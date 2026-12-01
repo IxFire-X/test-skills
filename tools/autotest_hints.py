@@ -177,6 +177,28 @@ def _ge_zero_assertions(code: str) -> list[int]:
     return found
 
 
+def _helper_ge_zero_calls(plain: str, names: list[str]) -> list[int]:
+    """Where a call of each helper in *names* takes a zero last argument, as ``finditer`` found them for ``\\bname\\s*\\([^;{}]*?,\\s*0\\s*\\)\\s*;`` (a
+    helper that checks ``>=``), name by name: the first ``, 0 ) ;`` tail after the parenthesis counts if no ``;``, ``{`` or ``}`` comes before it.
+    The tails and those stops are found once — the pattern read from every unclosed call to the end of the body (n squared)."""
+    if not names:
+        return []
+    stops = [match.start() for match in re.finditer(r"[;{}]", plain)]
+    tails = list(re.finditer(rf",\s*{_ZERO}\s*\)\s*;", plain))  # a tail ends at its «;» and holds no other «,»: no two overlap
+    tail_starts = [match.start() for match in tails]
+    found: list[int] = []
+    for name in names:
+        resume = 0
+        for match in re.finditer(rf"\b{re.escape(name)}\s*\(", plain):
+            if match.start() < resume:
+                continue
+            index, stop = bisect.bisect_left(tail_starts, match.end()), bisect.bisect_left(stops, match.end())
+            if index < len(tails) and (stop == len(stops) or tail_starts[index] < stops[stop]):
+                found.append(match.start())
+                resume = tails[index].end()
+    return found
+
+
 def _path_calls(plain: str) -> list[int]:
     """Where ``contains…(``, ``startsWith(`` or ``endsWith(`` takes a path-prefix literal as its last argument (``"/x/"``, nothing but ``;``-free text
     and a comma before it, or straight after the parenthesis), as ``finditer`` found them for ``_JAVA_PATH`` (that pattern read to the end of the text
@@ -424,9 +446,8 @@ def _java(text: str) -> Iterator[tuple[str, int, str]]:
         start, end = masked.block(match.end() - 1)
         if end - start <= 400 and re.search(r"\bisGreaterThanOrEqualTo\(|>=", code[start:end]):
             helpers.add(match.group(1))
-    for name in sorted(helpers):
-        for match in re.finditer(rf"\b{re.escape(name)}\s*\([^;{{}}]*?,\s*{_ZERO}\s*\)\s*;", plain):
-            yield "AT_ALWAYS_TRUE", match.start(), "ge-zero"
+    for start in _helper_ge_zero_calls(plain, sorted(helpers)):
+        yield "AT_ALWAYS_TRUE", start, "ge-zero"
     for match in _JAVA_ASSERT_TRUE.finditer(code):
         yield "AT_ALWAYS_TRUE", match.start(), "assert-true"
     covered = -1
@@ -502,12 +523,14 @@ _PY_TEST = re.compile(r"^(\s*)(?:async\s+)?def\s+test\w*\s*\(")
 
 
 def _strip_python_comment(line: str) -> str:
-    quote = None
+    quote, escaped = None, False
     for position, char in enumerate(line):
         if quote:
-            if char == "\\":
-                continue
-            if char == quote:
+            if escaped:  # the char after a backslash is no quote: ``"a \" # b"`` is one string
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
                 quote = None
         elif char in "\"'":
             quote = char

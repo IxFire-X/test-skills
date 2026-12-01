@@ -161,7 +161,7 @@ def looks_truncated(text: str) -> bool:
         json.loads(text)
     except json.JSONDecodeError as error:
         return error.pos >= len(text.rstrip()) - 6 or error.msg.startswith("Unterminated string")  # 6: a cut inside true, false, null
-    except ValueError:  # a nesting past the recursion limit and the like: as before, open at the end is cut
+    except (ValueError, RecursionError):  # a nesting past the recursion limit (RecursionError is no ValueError) and the like: open at the end is cut
         pass
     return True
 

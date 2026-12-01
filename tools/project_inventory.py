@@ -353,8 +353,8 @@ def _secret_value(raw: bytes) -> bool:
         value = value[1:-1].strip()
     if not value or value.lower() in _FLAG_VALUES:
         return False
-    placeholders = list(_PLACEHOLDER.finditer(value))
-    if placeholders and not _PLACEHOLDER.sub(b"", value).strip():
+    placeholders = list(_PLACEHOLDER.finditer(value, 0, value.rfind(b"}") + 1))  # each match ends at a «}»: past the last one only failures, each to the end
+    if placeholders and not b"".join(value[a:b] for a, b in zip([0, *(m.end() for m in placeholders)], [*(m.start() for m in placeholders), len(value)])).strip():
         return any((match.group("default") or b"").strip() for match in placeholders)
     return True
 

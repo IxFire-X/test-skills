@@ -185,7 +185,7 @@ def _java_class(path: Path, text: str) -> tuple[str, str] | None:
     pairs = _brace_pairs(text)
     pieces: list[str] = []
     search_at = copied = 0
-    while (match := nested.search(text, search_at)) is not None:
+    while (match := nested.search(text, search_at, text.rfind("{") + 1)) is not None:  # past the last «{» only failures, each read to the end
         nested_end = pairs.get(match.end() - 1)
         if nested_end is None:
             return None

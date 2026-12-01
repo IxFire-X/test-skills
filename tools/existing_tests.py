@@ -14,6 +14,7 @@ the reviewer's hint ``CV_EXISTING_TEST`` and the run report.  A hint, never a ve
 from __future__ import annotations
 
 import ast
+import bisect
 import hashlib
 import json
 import os
@@ -48,7 +49,7 @@ _NAMED_STATUS = {"isOk": 200, "isCreated": 201, "isAccepted": 202, "isNoContent"
 _KOTLIN_FUN = re.compile(r"\bfun\s+(?:`([^`\n]+)`|(\w+))\s*\(")  # a Kotlin test is often named in backticks, blanks and all
 _PY_TEST = re.compile(r"^([ \t]*)(?:async[ \t]+)?def[ \t]+(test_\w+)[ \t]*\(", re.MULTILINE)  # a method of a class too (pytest, unittest)
 _PY_CLASS = re.compile(r"^([ \t]*)class[ \t]+(\w+)", re.MULTILINE)
-_PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import\s+(\([^)]*\)|[\w, ]+)|import\s+([\w., ]+))", re.MULTILINE)  # ``( … )`` over lines too
+_PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import\s+(\([^()]*\)|[\w, ]+)|import\s+([\w., ]+))", re.MULTILINE)  # ``( … )`` over lines too
 _PY_DEFINED = re.compile(r"^(?:class|def|async\s+def)\s+([A-Za-z]\w*)", re.MULTILINE)  # the top level of a module: what a test imports by name
 _JVM = {".java", ".kt"}
 _TEST_DATA = {"test", "tests", "__tests__", "testdata", "test-data", "fixture", "fixtures", "node_modules"}  # a contract there is test data, not the project's
@@ -100,14 +101,40 @@ def _java_methods(text: str, kotlin: bool = False) -> Iterable[tuple[str, str]]:
             yield name[-1], text[start:end]
 
 
-def _python_owner(text: str, match: re.Match[str]) -> str | None:
-    """The class an indented ``def test_*`` is a method of: the nearest class above it indented less, with no line of code between them
-    indented as little as that class (such a line closes it); None — a function nested in a function, no test."""
-    classes = [found for found in _PY_CLASS.finditer(text, 0, match.start()) if len(found.group(1)) < len(match.group(1))]
-    if not classes:
-        return None
-    closing = re.compile(rf"^[ \t]{{0,{len(classes[-1].group(1))}}}[^ \t\r\n#]", re.MULTILINE)
-    return None if closing.search(text, classes[-1].end(), match.start()) else classes[-1].group(2)
+def _python_owners(text: str, marks: list[re.Match[str]]) -> list[str | None]:
+    """The class each indented ``def test_*`` of *marks* is a method of: the nearest class above it indented less, with no line of code between
+    them indented as little as that class (such a line closes it); None — a function nested in a function, no test.  The classes and the lines
+    of code are found once (each def read from the top of the file and from its class again was n squared on a text that does not parse)."""
+    classes, lines = list(_PY_CLASS.finditer(text)), [0, *(match.end() for match in re.finditer(r"\n", text))]
+    code = [(start, _indent(text, start)) for start in lines]
+    code = [(start, indent) for start, indent in code if start + indent < len(text) and text[start + indent] not in "\r\n#"]
+    closing: dict[int, list[int]] = {}  # an indent: the starts of the lines of code indented as little or less
+    owners: list[str | None] = []
+    last: dict[int, re.Match[str]] = {}  # an indent: the last class above, of that indent
+    seen = 0
+    for match in marks:
+        while seen < len(classes) and classes[seen].start() < match.start():
+            last[len(classes[seen].group(1))] = classes[seen]
+            seen += 1
+        above = [found for indent, found in last.items() if indent < len(match.group(1))]
+        if not above:
+            owners.append(None)
+            continue
+        owner = max(above, key=lambda found: found.start())
+        if len(owner.group(1)) not in closing:  # built once per indent (setdefault would build the list for every def)
+            closing[len(owner.group(1))] = [start for start, indent in code if indent <= len(owner.group(1))]
+        starts = closing[len(owner.group(1))]
+        at = bisect.bisect_left(starts, owner.end())
+        owners.append(None if at < len(starts) and starts[at] < match.start() else owner.group(2))
+    return owners
+
+
+def _indent(text: str, start: int) -> int:
+    """The spaces and tabs a line starting at *start* begins with."""
+    end = start
+    while end < len(text) and text[end] in " \t":
+        end += 1
+    return end - start
 
 
 def _python_parsed(text: str) -> dict[int, str] | None:
@@ -130,12 +157,14 @@ def _python_tests(text: str) -> Iterable[tuple[str, str]]:
     hold one method name); a body runs to the next test."""
     parsed = _python_parsed(text)
     marks = list(_PY_TEST.finditer(text))
+    owners = _python_owners(text, [match for match in marks if match.group(1)]) if parsed is None else []
+    owner_of = dict(zip((match.start() for match in marks if match.group(1)), owners))
     for index, match in enumerate(marks):
         end = marks[index + 1].start() if index + 1 < len(marks) else len(text)
         if parsed is not None:
             name = parsed.get(text.count("\n", 0, match.start()) + 1)  # a def the parser does not see as a test (in a string, nested in a function): none
         else:
-            owner = _python_owner(text, match) if match.group(1) else ""
+            owner = owner_of[match.start()] if match.group(1) else ""
             name = None if owner is None else f"{owner}::{match.group(2)}" if owner else match.group(2)
         if name is not None:
             yield name, text[match.start():end]

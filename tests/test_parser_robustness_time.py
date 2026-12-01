@@ -1,0 +1,53 @@
+"""Parser robustness (external audit 9b3d1d20): the n-squared inputs of the audit, 100–190 KB each, through the production calls in a child
+interpreter (the frame of test_hunt8_d6_regex_time: the budget is many times a linear pass, a child past HARD_LIMIT is killed).  At 7c1bf4e3,
+on these inputs R1 did not finish in 8 s, R2 and R3 took 3–6 s, R4 (190 KB) 1.6 s, R5b (190 KB) 0.8 s; the fixes 0.003–0.06 s for R4 and R5b.
+Not timed during a parallel run of the gate."""
+from __future__ import annotations
+
+from tests.test_hunt8_d6_regex_time import _time
+
+
+def test_r1_an_unclosed_placeholder_of_a_password() -> None:
+    _time(r"""
+from pathlib import Path
+from tools.project_inventory import _has_password
+def run():
+    assert _has_password(Path("app.properties"), b"password=" + b"${" * 50_000)
+""", 1.0)
+
+
+def test_r2_calls_of_a_helper_left_open() -> None:
+    _time(r"""
+from tools.autotest_hints import _java
+text = "class T {\n  void helper(int a, int b) { assertThat(a).isGreaterThanOrEqualTo(b); }\n  @Test void t() {\n" + "helper(" * 14_000 + "\n}}\n"
+def run():
+    list(_java(text))
+""", 1.0)
+
+
+def test_r3_the_test_methods_of_a_python_file_that_does_not_parse() -> None:
+    _time(r"""
+from tools.existing_tests import _python_tests
+text = "class C:\n" + "    def test_a(self): pass\n" * 4_000 + "def (\n"
+def run():
+    assert len(list(_python_tests(text))) == 4_000
+""", 1.0)
+
+
+def test_r4_class_heads_without_a_brace() -> None:
+    _time(r"""
+from pathlib import Path
+from tools.run_tests import _java_class
+text = "class T { " + "class A " * 24_000 + "}"
+def run():
+    _java_class(Path("T.java"), text)
+""", 0.5)
+
+
+def test_r5b_import_lists_left_open() -> None:
+    _time(r"""
+from tools.existing_tests import _PY_IMPORT
+text = "from a import (\n" * 12_000
+def run():
+    _PY_IMPORT.findall(text)
+""", 0.25)

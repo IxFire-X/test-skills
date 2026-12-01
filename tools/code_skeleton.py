@@ -59,9 +59,10 @@ def _head(text: str, member: bool) -> bool:
             and all(char.isalnum() or char in "_<>[],?.$ " for char in " ".join(before)))
 
 
-def _braced(rows: list[str], types: set[str], words: set[str]) -> list[tuple[int, str]]:
+def _braced(rows: list[str], types: set[str], words: set[str], masked: list[str] | None = None) -> list[tuple[int, str]]:
+    """``masked`` — the rows without their comments (Java, Kotlin): a commented-out class is no declaration and its «{» opens nothing."""
     found, depth, opened, header = [], 0, [], None  # opened: the depths of the open types; header: the parens of a type head not opened yet
-    for number, line in enumerate(rows, 1):
+    for number, line in enumerate(masked or rows, 1):
         text = line.strip()
         comment = text.startswith(("//", "/*", "*"))
         change, parens = (0, 0) if comment else _balance(line)  # a line over the limit is no declaration, its braces still count
@@ -70,7 +71,7 @@ def _braced(rows: list[str], types: set[str], words: set[str]) -> list[tuple[int
         if (depth == 0 or member) and not skip and text.strip("}){;,"):
             word, then = _words(text)
             if text.startswith("@") or word in types or word in words or text.split()[0] in _MODIFIERS or (not words & {"fun", "func"} and _head(text, member)):
-                found.append((number, text))
+                found.append((number, rows[number - 1].strip() if masked else text))
             if word in types and then not in ("func", "var", "let", "fun", "val"):
                 header = None if change > 0 else parens
                 opened += [depth] if change > 0 else []
@@ -104,6 +105,11 @@ def _python(rows: list[str]) -> list[tuple[int, str]]:
 
 def skeleton(text: str, suffix: str) -> list[tuple[int, str]]:
     """``[(line number, line without its indentation)]`` of the declarations of a code file; [] for a language it does not read."""
+    if suffix in (".java", ".kt", ".kts"):
+        from tools.java_text import mask_java_comments
+
+        rows, masked = text.splitlines(), mask_java_comments(text).splitlines()
+        return _braced(rows, *LANGUAGES[suffix], masked if len(masked) == len(rows) else None)
     return _python(text.splitlines()) if suffix == ".py" else _braced(text.splitlines(), *LANGUAGES[suffix]) if suffix in LANGUAGES else []
 
 
