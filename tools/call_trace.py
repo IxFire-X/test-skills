@@ -9,7 +9,6 @@ skipped.  The three counters wrap functions of their modules for the life of the
 from __future__ import annotations
 
 import contextlib
-import importlib
 import json
 import os
 import re
@@ -21,8 +20,7 @@ from pathlib import Path
 from typing import Any
 
 FLAG = "TRASSA_TRACE"
-COUNTED = (("inventory", "tools.project_inventory", "_build_inventory"), ("journal_full", "tools.run_journal", "_events_full"),
-           ("scan_disk", "tools.pack_registry", "scan_disk"))
+COUNTED = (("inventory", "project_inventory", "_build_inventory"), ("journal_full", "run_journal", "_events_full"), ("scan_disk", "pack_registry", "scan_disk"))
 _RUN_ID = re.compile(r"[0-9a-f]{32}")
 _COUNTS: dict[str, int] = {}
 _SCANNED: list[str] = []  # the run a scan made: it is in no argument (run_pipeline notes it)
@@ -47,8 +45,12 @@ def _counting(name: str, function: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _count_calls() -> None:
+    # named here: importlib is the gate's alone (test_exec_split)
+    from tools import pack_registry, project_inventory, run_journal
+
+    owners = {"project_inventory": project_inventory, "run_journal": run_journal, "pack_registry": pack_registry}
     for name, module, attribute in COUNTED:
-        owner = importlib.import_module(module)
+        owner = owners[module]
         if not getattr(getattr(owner, attribute), "__counted__", False):
             setattr(owner, attribute, _counting(name, getattr(owner, attribute)))
 
