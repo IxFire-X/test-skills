@@ -105,7 +105,7 @@ def _python(rows: list[str]) -> list[tuple[int, str]]:
 
 def skeleton(text: str, suffix: str) -> list[tuple[int, str]]:
     """``[(line number, line without its indentation)]`` of the declarations of a code file; [] for a language it does not read."""
-    if suffix in (".java", ".kt", ".kts"):
+    if suffix in (".java", ".kt", ".kts") and "/*" in text:  # a block comment over lines; «//» and a «*» line the reading skips by itself (the mask: 0.3 s per MB)
         from tools.java_text import mask_java_comments
 
         rows, masked = text.splitlines(), mask_java_comments(text).splitlines()
