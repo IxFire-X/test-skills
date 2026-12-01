@@ -3,7 +3,8 @@
 whole and walks of the pack it made — and ``report.json`` sums them under ``calls``.  Without the flag nothing runs and nothing is written:
 the commands are byte for byte as before.  The file is outside the folder of the run (the journal and the receipts are not touched); a line
 holds ids, codes and numbers only — no path, text or message.  The trace is a measure, never a refusal: a line that cannot be written is
-skipped.  The three counters wrap functions of their modules for the life of the command (``COUNTED``), so those modules carry no line of it.
+skipped.  A line is added by a read and an atomic rewrite of the file, not an append: two commands of one run at once may lose one line —
+enough for the measure of a campaign (the commands of a run take its lock one at a time anyway).  The three counters wrap functions of their modules for the life of the command (``COUNTED``), so those modules carry no line of it.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Any
 FLAG = "TRASSA_TRACE"
 COUNTED = (("inventory", "project_inventory", "_build_inventory"), ("journal_full", "run_journal", "_events_full"), ("scan_disk", "pack_registry", "scan_disk"))
 _RUN_ID = re.compile(r"[0-9a-f]{32}")
+_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")  # a stage id as json_cli reads it: any other text of --stage is not kept
 _COUNTS: dict[str, int] = {}
 _SCANNED: list[str] = []  # the run a scan made: it is in no argument (run_pipeline notes it)
 
@@ -86,7 +88,7 @@ def _write(module: str, argv: list[str], code: int, ms: int) -> None:
     project, run_id = _where(argv)
     if project is None or run_id is None or not _RUN_ID.fullmatch(run_id):
         return
-    row = {"command": _name(module, argv), "stage": _value(argv, "--stage"), "dry_run": "--dry-run" in argv, "rc": code, "ms": ms,
+    row = {"command": _name(module, argv), "stage": stage if (stage := _value(argv, "--stage")) and _LABEL.fullmatch(stage) else None, "dry_run": "--dry-run" in argv, "rc": code, "ms": ms,
            **{name: _COUNTS.get(name, 0) for name, _module, _attribute in COUNTED}, "at": utc_now_z()}
     confined, target = project / ".pilot-runs", project / ".pilot-runs" / ".trace" / f"{run_id}.jsonl"
     old = read_confined_bytes(project, confined, target) or b""
@@ -104,7 +106,7 @@ def run(module: str, main: Callable[[], int]) -> int:
     try:
         code = main()
     except SystemExit as stop:
-        code = stop.code if isinstance(stop.code, int) else 2
+        code = 0 if stop.code is None else stop.code if isinstance(stop.code, int) else 1  # as Python exits: None is success, a message is 1
     with contextlib.suppress(Exception):  # the trace is a measure: a line that cannot be written (a link in its place, a full disk) is skipped
         _write(module, argv, int(code or 0), round((time.perf_counter() - start) * 1000))
     return code

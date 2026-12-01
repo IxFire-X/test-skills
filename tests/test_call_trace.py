@@ -112,3 +112,16 @@ def test_the_report_sums_the_trace_and_without_it_has_no_calls(tmp_path: Path, m
     call_trace.run("run_pipeline", lambda: 0)
     write_report(project, run_id)
     assert json.loads((run_root / "report.json").read_text(encoding="utf-8"))["calls"]["commands"] == {"run_pipeline status": {"count": 1, "ms": 0}}
+
+
+@pytest.mark.parametrize("stop, code", [(None, 0), (3, 3), ("сообщение", 1)])
+def test_an_exit_keeps_the_code_python_gives_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop, code: int) -> None:
+    def main() -> int:
+        raise SystemExit(stop)
+
+    assert _command(monkeypatch, tmp_path, "status", main=main) == code and _lines(tmp_path)[0]["rc"] == code
+
+
+def test_a_stage_that_is_no_label_is_not_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _command(monkeypatch, tmp_path, "submit", "--stage", "текст агента с пробелами")
+    assert _lines(tmp_path)[0]["stage"] is None
