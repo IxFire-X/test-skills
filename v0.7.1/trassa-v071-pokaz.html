@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>«Трасса» v0.7.1 — показ</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { color-scheme: dark; }
+  html, body { height: 100%; background: #060912; font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color: #0F172A; }
+  .stage { position: fixed; overflow: hidden;
+           top: env(safe-area-inset-top, 0px); right: env(safe-area-inset-right, 0px);
+           bottom: env(safe-area-inset-bottom, 0px); left: env(safe-area-inset-left, 0px); }
+  .deck { width: 960px; height: 540px; position: absolute; left: 50%; top: 50%; transform-origin: center center; transform: translate(-50%, -50%); }
+  .slide { position: absolute; inset: 0; width: 960px; height: 540px; background: #FFFFFF; overflow: hidden; display: none; }
+  .slide.on { display: block; }
+  .slide.dark { background: radial-gradient(circle at 92% 8%, rgba(79,70,229,.55), transparent 42%),
+                             linear-gradient(135deg, #1E1B4B, #0B1020 60%); }
+  .tt { position: absolute; left: 64px; top: 40px; width: 832px; height: 84px; font-size: 30px; font-weight: 600; line-height: 1.33; color: #0F172A; white-space: pre-line; }
+  .tx { position: absolute; display: flex; flex-direction: column; line-height: 1.33; white-space: pre-line; }
+  .bx, .ln { position: absolute; }
+  .dt { position: absolute; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; line-height: 1; }
+  .src { position: absolute; left: 64px; top: 499px; width: 776px; font-size: 11px; color: #64748B; line-height: 1.33; }
+  .num { position: absolute; left: 848px; top: 500px; width: 48px; text-align: right; font-size: 10.5px; color: #64748B; line-height: 1.33; }
+  .dark .num { color: #A5B4FC; }
+  .hint { position: fixed; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+          color: #818CF8; font-size: 12px; opacity: .7; font-family: "Segoe UI", system-ui, sans-serif; }
+  @media print {
+    @page { size: 960px 540px; margin: 0; }
+    html, body { background: none; }
+    .stage { position: static; }
+    .deck { transform: none !important; position: static; width: auto; height: auto; }
+    .slide { position: relative; display: block !important; page-break-after: always; break-after: page; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage" lang="ru"><div class="deck" id="deck">
+<section class="slide dark on" data-notes="Одна фраза: черновую часть пути тестировщика берёт агент, каждый шаг проверяет код, решения остаются у человека." role="group" aria-roledescription="слайд" aria-label="Слайд 1 из 19: Тест-кейсы и автотесты по требованиям, проверенные на каждом шаге">
+<div class="tx" style="left:64px;top:150px;width:600px;height:20px;font-size:14px;color:#22D3EE;font-weight:700;justify-content:flex-start;text-align:left"><span>ТРАССА · ВЕРСИЯ v0.7.1</span></div>
+<div class="tx" style="left:64px;top:182px;width:860px;height:120px;font-size:40px;color:#FFFFFF;font-weight:600;justify-content:flex-start;text-align:left"><span>Тест-кейсы и автотесты по требованиям,
+проверенные на каждом шаге</span></div>
+<div class="tx" style="left:64px;top:318px;width:840px;height:30px;font-size:18px;color:#CBD5E1;font-weight:400;justify-content:flex-start;text-align:left"><span>Пакет для ИИ-агента: требования → кейсы → ревью → Zephyr, а по желанию — автотесты</span></div>
+<div class="tx" style="left:64px;top:362px;width:840px;height:24px;font-size:15px;color:#A5B4FC;font-weight:600;justify-content:flex-start;text-align:left"><span>«Трасса» — будущий «Камертон»</span></div>
+<div class="ln" style="left:64px;top:439.0px;width:832px;height:2px;background:#3730A3" aria-hidden="true"></div>
+<div class="dt" style="left:59px;top:435px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:267px;top:435px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:475px;top:435px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:683px;top:435px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:891px;top:435px;width:10px;height:10px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:478px;width:400px;height:18px;font-size:12px;color:#A5B4FC;font-weight:400;justify-content:flex-start;text-align:left"><span>Внутренний показ</span></div>
+</section>
+<section class="slide" data-notes="Начинаем с узнаваемой ситуации. Просьба к модели ускоряет письмо, но не решает ни одну из трёх проблем: потерю требований, додумывание и проверку на веру." role="group" aria-roledescription="слайд" aria-label="Слайд 2 из 19: Сегодня кейсы по требованиям пишут вручную или «просьбой к модели» — и проверить их трудно">
+<h1 class="tt">Сегодня кейсы по требованиям пишут вручную или «просьбой к модели» — и проверить их трудно</h1>
+<div class="bx" style="left:64px;top:176px;width:256px;height:224px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:88px;top:200px;width:40px;height:40px;background:#475569;color:#FFFFFF;font-size:18px" aria-hidden="true">−</div>
+<div class="tx" style="left:88px;top:256px;width:208px;height:52px;font-size:18px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Требование теряется</span></div>
+<div class="tx" style="left:88px;top:314px;width:208px;height:80px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>В длинном документе легко пропустить пункт — и никто этого не заметит</span></div>
+<div class="bx" style="left:352px;top:176px;width:256px;height:224px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:376px;top:200px;width:40px;height:40px;background:#475569;color:#FFFFFF;font-size:18px" aria-hidden="true">?</div>
+<div class="tx" style="left:376px;top:256px;width:208px;height:52px;font-size:18px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Поведение додумывается</span></div>
+<div class="tx" style="left:376px;top:314px;width:208px;height:80px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Где требование молчит, ожидаемый результат пишут «от себя»</span></div>
+<div class="bx" style="left:640px;top:176px;width:256px;height:224px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:664px;top:200px;width:40px;height:40px;background:#475569;color:#FFFFFF;font-size:18px" aria-hidden="true">≈</div>
+<div class="tx" style="left:664px;top:256px;width:208px;height:52px;font-size:18px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Проверка на веру</span></div>
+<div class="tx" style="left:664px;top:314px;width:208px;height:80px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Кейсы смотрит тот, кто их писал, и неизвестно, насколько внимательно</span></div>
+<div class="tx" style="left:64px;top:430px;width:832px;height:26px;font-size:17px;color:#0F172A;font-weight:600;justify-content:flex-start;text-align:left"><span>Просьба к модели ускоряет письмо, но не решает ни одну из этих трёх проблем.</span></div>
+<div class="num">2</div>
+</section>
+<section class="slide" data-notes="Папку пакета кладут прямо в рабочий проект, в .tools/test-skills, и запускают оттуда: ничего не устанавливается, нужен только Python. Агент — рабочий CLI с моделью. Он читает инструкции «Трассы» и ведёт прогон короткими командами пакета; на каждом шаге пакет выдаёт задачу, модель отвечает, код проверяет ответ. Все результаты остаются в проекте, в .pilot-runs." role="group" aria-roledescription="слайд" aria-label="Слайд 3 из 19: Как работает «Трасса»: папка в рабочем проекте и один запрос агенту">
+<h1 class="tt">Как работает «Трасса»:
+папка в рабочем проекте и один запрос агенту</h1>
+<div class="bx" style="left:64px;top:160px;width:360px;height:300px;border-radius:14px;background:linear-gradient(150deg,#312E81,#0B1020 85%)" aria-hidden="true"></div>
+<div class="tx" style="left:92px;top:182px;width:320px;height:18px;font-size:12px;color:#22D3EE;font-weight:700;justify-content:flex-start;text-align:left"><span>ПАПКА РАБОЧЕГО ПРОЕКТА</span></div>
+<div class="tx" style="left:92px;top:216px;width:320px;height:26px;font-size:15px;color:#FFFFFF;font-weight:400;justify-content:flex-start;text-align:left;font-family:Consolas,'Cascadia Mono',monospace;white-space:pre"><span>мой-проект/</span></div>
+<div class="tx" style="left:92px;top:246px;width:320px;height:26px;font-size:15px;color:#CBD5E1;font-weight:400;justify-content:flex-start;text-align:left;font-family:Consolas,'Cascadia Mono',monospace;white-space:pre"><span>├─ src/</span></div>
+<div class="tx" style="left:92px;top:276px;width:320px;height:26px;font-size:15px;color:#CBD5E1;font-weight:400;justify-content:flex-start;text-align:left;font-family:Consolas,'Cascadia Mono',monospace;white-space:pre"><span>├─ openspec/</span></div>
+<div class="tx" style="left:92px;top:306px;width:320px;height:26px;font-size:15px;color:#22D3EE;font-weight:400;justify-content:flex-start;text-align:left;font-family:Consolas,'Cascadia Mono',monospace;white-space:pre"><span>├─ .tools/test-skills/</span></div>
+<div class="tx" style="left:92px;top:336px;width:320px;height:26px;font-size:15px;color:#A5B4FC;font-weight:400;justify-content:flex-start;text-align:left;font-family:Consolas,'Cascadia Mono',monospace;white-space:pre"><span>│     ← папка «Трассы»</span></div>
+<div class="tx" style="left:92px;top:366px;width:320px;height:26px;font-size:15px;color:#22D3EE;font-weight:400;justify-content:flex-start;text-align:left;font-family:Consolas,'Cascadia Mono',monospace;white-space:pre"><span>└─ .pilot-runs/&lt;прогон&gt;/</span></div>
+<div class="tx" style="left:92px;top:396px;width:320px;height:26px;font-size:15px;color:#A5B4FC;font-weight:400;justify-content:flex-start;text-align:left;font-family:Consolas,'Cascadia Mono',monospace;white-space:pre"><span>      ← результаты прогона</span></div>
+<div class="dt" style="left:456px;top:160px;width:28px;height:28px;background:#0F172A;color:#FFFFFF;font-size:13px">1</div>
+<div class="tx" style="left:500px;top:162px;width:396px;height:24px;font-size:17px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Положить папку в проект</span></div>
+<div class="tx" style="left:500px;top:190px;width:396px;height:44px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>папку пакета — в .tools/test-skills рабочего проекта; ничего не устанавливается, нужен только Python</span></div>
+<div class="dt" style="left:456px;top:236px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:13px">2</div>
+<div class="tx" style="left:500px;top:238px;width:396px;height:24px;font-size:17px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Дать агенту один запрос</span></div>
+<div class="tx" style="left:500px;top:266px;width:396px;height:44px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>из памятки: проект, требования, режим — только кейсы или с автотестами</span></div>
+<div class="dt" style="left:456px;top:312px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:13px">3</div>
+<div class="tx" style="left:500px;top:314px;width:396px;height:24px;font-size:17px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Агент ведёт прогон</span></div>
+<div class="tx" style="left:500px;top:342px;width:396px;height:44px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>пакет выдаёт задачу на шаг, модель отвечает, код проверяет ответ; неясное — вопросом человеку</span></div>
+<div class="dt" style="left:456px;top:388px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:13px">4</div>
+<div class="tx" style="left:500px;top:390px;width:396px;height:24px;font-size:17px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Забрать результат</span></div>
+<div class="tx" style="left:500px;top:418px;width:396px;height:44px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>в .pilot-runs проекта: кейсы, CSV для Zephyr, отчёт и вопросы аналитику</span></div>
+<div class="num">3</div>
+</section>
+<section class="slide" data-notes="Общий путь — требования, разметка, кейсы, ревью кейсов. Дальше два режима. Только кейсы: принятый набор уходит в CSV для Zephyr. С автотестами (режим Б): по принятым кейсам модель пишет автотесты, их код проверяет отдельное ревью до запуска, сборку запускает человек по напечатанной команде, отчёт оставляет упавшие тесты находками. CSV для Zephyr в режиме Б тоже есть." role="group" aria-roledescription="слайд" aria-label="Слайд 4 из 19: «Трасса»: модель пишет, код проверяет каждый шаг, решает человек">
+<h1 class="tt">«Трасса»: модель пишет, код проверяет каждый шаг, решает человек</h1>
+<div class="ln" style="left:110px;top:242.5px;width:726px;height:3px;background:#4F46E5" aria-hidden="true"></div>
+<div class="ln" style="left:450.5px;top:244px;width:3px;height:102px;background:#0891B2" aria-hidden="true"></div>
+<div class="ln" style="left:452px;top:344.5px;width:384px;height:3px;background:#0891B2" aria-hidden="true"></div>
+<div class="tx" style="left:528px;top:218px;width:232px;height:20px;font-size:14px;color:#4F46E5;font-weight:700;justify-content:flex-start;text-align:center"><span>только кейсы</span></div>
+<div class="tx" style="left:196px;top:335px;width:222px;height:22px;font-size:14px;color:#0891B2;font-weight:700;justify-content:center;text-align:right"><span>с автотестами (режим Б)</span></div>
+<div class="tx" style="left:53.0px;top:150px;width:114px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>Требования</span></div>
+<div class="tx" style="left:53.0px;top:174px;width:114px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>документ или OpenSpec</span></div>
+<div class="dt" style="left:96px;top:230px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:167.0px;top:150px;width:114px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>Разметка</span></div>
+<div class="tx" style="left:167.0px;top:174px;width:114px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>пишет модель, сверяет код</span></div>
+<div class="dt" style="left:210px;top:230px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:281.0px;top:150px;width:114px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>Кейсы</span></div>
+<div class="tx" style="left:281.0px;top:174px;width:114px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>пишет модель, сверяет код</span></div>
+<div class="dt" style="left:324px;top:230px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:395.0px;top:150px;width:114px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>Ревью кейсов</span></div>
+<div class="tx" style="left:395.0px;top:174px;width:114px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>свежую сессию открывает тестировщик</span></div>
+<div class="dt" style="left:438px;top:230px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:776.0px;top:150px;width:120px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>CSV для Zephyr</span></div>
+<div class="tx" style="left:776.0px;top:174px;width:120px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>импортирует человек</span></div>
+<div class="dt" style="left:822px;top:230px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:438px;top:332px;width:28px;height:28px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:392px;top:370px;width:120px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>Автотесты</span></div>
+<div class="tx" style="left:392px;top:394px;width:120px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>по принятым кейсам</span></div>
+<div class="dt" style="left:566px;top:332px;width:28px;height:28px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:520px;top:370px;width:120px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>Ревью тестов</span></div>
+<div class="tx" style="left:520px;top:394px;width:120px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>статическое, до запуска</span></div>
+<div class="dt" style="left:694px;top:332px;width:28px;height:28px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:648px;top:370px;width:120px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>Запуск</span></div>
+<div class="tx" style="left:648px;top:394px;width:120px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>сборку запускает человек</span></div>
+<div class="dt" style="left:822px;top:332px;width:28px;height:28px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:776px;top:370px;width:120px;height:22px;font-size:15px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:center"><span>Отчёт</span></div>
+<div class="tx" style="left:776px;top:394px;width:120px;height:40px;font-size:13px;color:#475569;font-weight:400;justify-content:flex-start;text-align:center"><span>упавшие тесты — находки</span></div>
+<div class="ln" style="left:64px;top:474.5px;width:28px;height:3px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:102px;top:466px;width:360px;height:20px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Только кейсы: принятый набор — в CSV для Zephyr</span></div>
+<div class="ln" style="left:476px;top:474.5px;width:28px;height:3px;background:#0891B2" aria-hidden="true"></div>
+<div class="tx" style="left:514px;top:466px;width:382px;height:20px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>С автотестами: то же и дальше автотесты; CSV тоже есть</span></div>
+<div class="num">4</div>
+</section>
+<section class="slide" data-notes="Просьба к модели — разговор без шагов. Скилл из одного SKILL.md даёт повторяемые шаги, но всё держится на том, последует ли модель тексту. Внутренние скиллы коллег: логика в тексте инструкций и субагентах; ревью — чек-лист самопроверки; после падения тест «чинится»; тестов своего кода нет. Зато у них есть память о проекте (кэш знаний с хэшами) и замер покрытия существующими тестами — это сильнее нашего, карта покрытия есть в нашем плане. У нас повтор готового берётся без модели, только если проект не менялся." role="group" aria-roledescription="слайд" aria-label="Слайд 5 из 19: Чем «Трасса» отличается: правила проверяет код, а не текст инструкции">
+<h1 class="tt">Чем «Трасса» отличается:
+правила проверяет код, а не текст инструкции</h1>
+<div class="bx" style="left:772px;top:146px;width:124px;height:334px;border-radius:14px;background:#EEF2FF" aria-hidden="true"></div>
+<div class="tx" style="left:406px;top:150px;width:112px;height:44px;font-size:13px;color:#0F172A;font-weight:700;justify-content:center;text-align:center"><span>Просьба к модели</span></div>
+<div class="tx" style="left:530px;top:150px;width:112px;height:44px;font-size:13px;color:#0F172A;font-weight:700;justify-content:center;text-align:center"><span>Скилл из одного SKILL.md</span></div>
+<div class="tx" style="left:654px;top:150px;width:112px;height:44px;font-size:13px;color:#0F172A;font-weight:700;justify-content:center;text-align:center"><span>Внутренние скиллы коллег</span></div>
+<div class="tx" style="left:778px;top:150px;width:112px;height:44px;font-size:13px;color:#4F46E5;font-weight:700;justify-content:center;text-align:center"><span>«Трасса»</span></div>
+<div class="ln" style="left:64px;top:203.5px;width:832px;height:1px;background:#E2E8F0" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:204px;width:330px;height:39px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Повторяемые шаги, а не разговор</span></div>
+<div class="dt" style="left:450.0px;top:211.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:574.0px;top:211.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:698.0px;top:211.5px;width:24px;height:24px;background:#C7D2FE;color:#0F172A;font-size:13px" role="img" aria-label="частично">≈</div>
+<div class="dt" style="left:822.0px;top:211.5px;width:24px;height:24px;background:#4F46E5;color:#FFFFFF;font-size:12px" role="img" aria-label="да">✓</div>
+<div class="ln" style="left:64px;top:242.5px;width:832px;height:1px;background:#E2E8F0" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:243px;width:330px;height:39px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Каждый ответ модели проверяет код</span></div>
+<div class="dt" style="left:450.0px;top:250.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:574.0px;top:250.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:698.0px;top:250.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:822.0px;top:250.5px;width:24px;height:24px;background:#4F46E5;color:#FFFFFF;font-size:12px" role="img" aria-label="да">✓</div>
+<div class="ln" style="left:64px;top:281.5px;width:832px;height:1px;background:#E2E8F0" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:282px;width:330px;height:39px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Свежее ревью с замером внимательности</span></div>
+<div class="dt" style="left:450.0px;top:289.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:574.0px;top:289.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:698.0px;top:289.5px;width:24px;height:24px;background:#C7D2FE;color:#0F172A;font-size:13px" role="img" aria-label="частично">≈</div>
+<div class="dt" style="left:822.0px;top:289.5px;width:24px;height:24px;background:#4F46E5;color:#FFFFFF;font-size:12px" role="img" aria-label="да">✓</div>
+<div class="ln" style="left:64px;top:320.5px;width:832px;height:1px;background:#E2E8F0" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:321px;width:330px;height:39px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Упавший автотест остаётся находкой</span></div>
+<div class="tx" style="left:442.0px;top:321px;width:40px;height:39px;font-size:14px;color:#64748B;font-weight:400;justify-content:center;text-align:center"><span>—</span></div>
+<div class="tx" style="left:566.0px;top:321px;width:40px;height:39px;font-size:14px;color:#64748B;font-weight:400;justify-content:center;text-align:center"><span>—</span></div>
+<div class="dt" style="left:698.0px;top:328.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:822.0px;top:328.5px;width:24px;height:24px;background:#4F46E5;color:#FFFFFF;font-size:12px" role="img" aria-label="да">✓</div>
+<div class="ln" style="left:64px;top:359.5px;width:832px;height:1px;background:#E2E8F0" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:360px;width:330px;height:39px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Тесты собственного кода</span></div>
+<div class="tx" style="left:442.0px;top:360px;width:40px;height:39px;font-size:14px;color:#64748B;font-weight:400;justify-content:center;text-align:center"><span>—</span></div>
+<div class="tx" style="left:566.0px;top:360px;width:40px;height:39px;font-size:14px;color:#64748B;font-weight:400;justify-content:center;text-align:center"><span>—</span></div>
+<div class="dt" style="left:698.0px;top:367.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:822.0px;top:367.5px;width:24px;height:24px;background:#4F46E5;color:#FFFFFF;font-size:12px" role="img" aria-label="да">✓</div>
+<div class="ln" style="left:64px;top:398.5px;width:832px;height:1px;background:#E2E8F0" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:399px;width:330px;height:39px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Помнит проект между задачами</span></div>
+<div class="dt" style="left:450.0px;top:406.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:574.0px;top:406.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:698.0px;top:406.5px;width:24px;height:24px;background:#4F46E5;color:#FFFFFF;font-size:12px" role="img" aria-label="да">✓</div>
+<div class="dt" style="left:822.0px;top:406.5px;width:24px;height:24px;background:#C7D2FE;color:#0F172A;font-size:13px" role="img" aria-label="частично">≈</div>
+<div class="ln" style="left:64px;top:437.5px;width:832px;height:1px;background:#E2E8F0" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:438px;width:330px;height:39px;font-size:14px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Замеряет покрытие существующими тестами</span></div>
+<div class="dt" style="left:450.0px;top:445.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:574.0px;top:445.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="dt" style="left:698.0px;top:445.5px;width:24px;height:24px;background:#4F46E5;color:#FFFFFF;font-size:12px" role="img" aria-label="да">✓</div>
+<div class="dt" style="left:822.0px;top:445.5px;width:24px;height:24px;background:#E2E8F0;color:#475569;font-size:11px" role="img" aria-label="нет">✕</div>
+<div class="src">Источник: Внутренние скиллы коллег — сравнение по коду их версии 2.3.0 от 28.10.2026, без прогонов. «≈» — частично</div>
+<div class="num">5</div>
+</section>
+<section class="slide" data-notes="Все 128 требований учтены: у 126 есть кейсы, два без кейса пакет назвал поимённо в сводке — ни одно не потерялось молча. Число требований код сверяет с номерами документа." role="group" aria-roledescription="слайд" aria-label="Слайд 6 из 19: Код не даёт потерять ни одно требование">
+<h1 class="tt">Код не даёт потерять ни одно требование</h1>
+<div class="tx" style="left:64px;top:176px;width:560px;height:128px;font-size:96px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>128 из 128</span></div>
+<div class="tx" style="left:64px;top:306px;width:540px;height:30px;font-size:22px;color:#0F172A;font-weight:600;justify-content:flex-start;text-align:left"><span>требований учтены</span></div>
+<div class="tx" style="left:64px;top:342px;width:540px;height:26px;font-size:17px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>126 с кейсами, 2 без кейса названы в сводке поимённо</span></div>
+<div class="tx" style="left:640px;top:202px;width:256px;height:90px;font-size:18px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Требование без кейса не теряется молча: пакет называет его в сводке.</span></div>
+<div class="tx" style="left:640px;top:312px;width:256px;height:70px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Число требований код сверяет с номерами в документе.</span></div>
+<div class="src">Источник: Прогоны перед выпуском, 18–19.11.2026: учебный REST-документ в 128 требований, 4 прогона по разделам</div>
+<div class="num">6</div>
+</section>
+<section class="slide" data-notes="Контрольные ошибки — от 3 до 15 по размеру набора. Слабая модель в роли ревьюера ловила 3 из 8 — и отчёт сам предупредил." role="group" aria-roledescription="слайд" aria-label="Слайд 7 из 19: Внимательность ревьюера измеряет код">
+<h1 class="tt">Внимательность ревьюера измеряет код</h1>
+<div class="bx" style="left:64px;top:168px;width:256px;height:236px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="tx" style="left:88px;top:190px;width:208px;height:18px;font-size:12px;color:#4F46E5;font-weight:700;justify-content:flex-start;text-align:left"><span>КОД</span></div>
+<div class="tx" style="left:88px;top:214px;width:208px;height:56px;font-size:19px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Подкладывает контрольные ошибки</span></div>
+<div class="tx" style="left:88px;top:280px;width:208px;height:110px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>От 3 до 15 намеренных ошибок в то, что видит ревьюер. В сам набор они не попадают</span></div>
+<div class="tx" style="left:320px;top:262px;width:32px;height:44px;font-size:32px;color:#4F46E5;font-weight:700;justify-content:center;text-align:center"><span>→</span></div>
+<div class="bx" style="left:352px;top:168px;width:256px;height:236px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="tx" style="left:376px;top:190px;width:208px;height:18px;font-size:12px;color:#4F46E5;font-weight:700;justify-content:flex-start;text-align:left"><span>РЕВЬЮЕР</span></div>
+<div class="tx" style="left:376px;top:214px;width:208px;height:56px;font-size:19px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Ищет их в свежей сессии</span></div>
+<div class="tx" style="left:376px;top:280px;width:208px;height:110px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Без истории генерации: он не видел, как писались кейсы</span></div>
+<div class="tx" style="left:608px;top:262px;width:32px;height:44px;font-size:32px;color:#4F46E5;font-weight:700;justify-content:center;text-align:center"><span>→</span></div>
+<div class="bx" style="left:640px;top:168px;width:256px;height:236px;border-radius:14px;background:#EEF2FF;border:2px solid #4F46E5;box-sizing:border-box" aria-hidden="true"></div>
+<div class="tx" style="left:664px;top:190px;width:208px;height:18px;font-size:12px;color:#4F46E5;font-weight:700;justify-content:flex-start;text-align:left"><span>ОТЧЁТ</span></div>
+<div class="tx" style="left:664px;top:212px;width:208px;height:64px;font-size:46px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>11 из 11</span></div>
+<div class="tx" style="left:664px;top:284px;width:208px;height:110px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>контрольных ошибок поймано. Поймал мало — отчёт прямо предупреждает: перечитайте набор</span></div>
+<div class="src">Источник: Прогоны перед выпуском: на наборах около ста кейсов поймано 10 из 10, 8 из 8 и 11 из 11 контрольных ошибок</div>
+<div class="num">7</div>
+</section>
+<section class="slide" data-notes="Это строка из файла questions-for-analyst.md. Агент прочёл код и требование и записал, где они расходятся. Тестов ещё не было." role="group" aria-roledescription="слайд" aria-label="Слайд 8 из 19: Расхождение кода и требования видно до первого теста">
+<h1 class="tt">Расхождение кода и требования видно до первого теста</h1>
+<div class="bx" style="left:64px;top:160px;width:832px;height:196px;border-radius:14px;background:linear-gradient(150deg,#312E81,#0B1020 85%)" aria-hidden="true"></div>
+<div class="tx" style="left:96px;top:186px;width:760px;height:18px;font-size:12px;color:#22D3EE;font-weight:700;justify-content:flex-start;text-align:left"><span>ВОПРОС АНАЛИТИКУ · УЧЕБНОЕ ИЗМЕНЕНИЕ «ОПИСАНИЕ ВИЗИТА ДО 500 СИМВОЛОВ»</span></div>
+<div class="tx" style="left:96px;top:222px;width:760px;height:130px;font-size:32px;color:#FFFFFF;font-weight:600;justify-content:flex-start;text-align:left"><span>«Колонка description — VARCHAR(255), а требование ждёт приём 500 символов»</span></div>
+<div class="tx" style="left:64px;top:378px;width:832px;height:60px;font-size:18px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Агент прочёл код и требование и записал расхождение — тестов ещё не было.
+В том же наборе таких мест нашлось десять.</span></div>
+<div class="src">Источник: Прогоны перед выпуском: учебный Petclinic с OpenSpec, файл вопросов аналитику</div>
+<div class="num">8</div>
+</section>
+<section class="slide" data-notes="Раньше генератор писал кейсы «посмотреть, что будет», и ревью их отклоняло. Теперь неописанное поведение уходит вопросами, а прогон не останавливается." role="group" aria-roledescription="слайд" aria-label="Слайд 9 из 19: Неясное требование уходит вопросом аналитику">
+<h1 class="tt">Неясное требование уходит вопросом аналитику</h1>
+<div class="bx" style="left:64px;top:168px;width:384px;height:236px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="tx" style="left:92px;top:192px;width:330px;height:18px;font-size:12px;color:#475569;font-weight:700;justify-content:flex-start;text-align:left"><span>РАНЬШЕ</span></div>
+<div class="tx" style="left:92px;top:216px;width:330px;height:76px;font-size:60px;color:#475569;font-weight:600;justify-content:flex-start;text-align:left"><span>7 из 9</span></div>
+<div class="tx" style="left:92px;top:300px;width:330px;height:90px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>кейсов отклонило ревью: где требование молчит, кейсы проверяли «что будет»</span></div>
+<div class="tx" style="left:448px;top:262px;width:64px;height:44px;font-size:32px;color:#4F46E5;font-weight:700;justify-content:center;text-align:center"><span>→</span></div>
+<div class="bx" style="left:512px;top:168px;width:384px;height:236px;border-radius:14px;background:#EEF2FF" aria-hidden="true"></div>
+<div class="tx" style="left:540px;top:192px;width:330px;height:18px;font-size:12px;color:#4F46E5;font-weight:700;justify-content:flex-start;text-align:left"><span>ТЕПЕРЬ</span></div>
+<div class="tx" style="left:540px;top:216px;width:330px;height:76px;font-size:60px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>7 из 7</span></div>
+<div class="tx" style="left:540px;top:300px;width:330px;height:90px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>кейсов приняты, а неописанное поведение ушло пятью вопросами аналитику</span></div>
+<div class="src">Источник: Прогоны перед выпуском: изменение OpenSpec для новой области, кода ещё нет</div>
+<div class="num">9</div>
+</section>
+<section class="slide" data-notes="Ревью оценивает каждый кейс. Отклонённые один раз дорабатываются, если их не больше половины. Раньше такой набор целиком уходил в «требует доработки» без выгрузки." role="group" aria-roledescription="слайд" aria-label="Слайд 10 из 19: Плохие кейсы дорабатываются и не топят весь набор">
+<h1 class="tt">Плохие кейсы дорабатываются и не топят весь набор</h1>
+<div class="tx" style="left:64px;top:172px;width:140px;height:32px;font-size:16px;color:#0F172A;font-weight:600;justify-content:center;text-align:left"><span>37 кейсов</span></div>
+<div class="bx" style="left:210px;top:177px;width:134.41px;height:22px;border-radius:0px;background:#7C85F2" aria-hidden="true"></div>
+<div class="bx" style="left:346.41px;top:177px;width:64.52px;height:22px;border-radius:4px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:424.92px;top:172px;width:180px;height:32px;font-size:15px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>12 после доработки</span></div>
+<div class="tx" style="left:64px;top:230px;width:140px;height:32px;font-size:16px;color:#0F172A;font-weight:600;justify-content:center;text-align:left"><span>26 кейсов</span></div>
+<div class="bx" style="left:210px;top:235px;width:123.66px;height:22px;border-radius:0px;background:#7C85F2" aria-hidden="true"></div>
+<div class="bx" style="left:335.66px;top:235px;width:16.13px;height:22px;border-radius:4px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:365.78px;top:230px;width:180px;height:32px;font-size:15px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>3 после доработки</span></div>
+<div class="tx" style="left:64px;top:288px;width:140px;height:32px;font-size:16px;color:#0F172A;font-weight:600;justify-content:center;text-align:left"><span>18 кейсов</span></div>
+<div class="bx" style="left:210px;top:293px;width:80.65px;height:22px;border-radius:0px;background:#7C85F2" aria-hidden="true"></div>
+<div class="bx" style="left:292.65px;top:293px;width:16.13px;height:22px;border-radius:4px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:322.77px;top:288px;width:180px;height:32px;font-size:15px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>3 после доработки</span></div>
+<div class="tx" style="left:64px;top:346px;width:140px;height:32px;font-size:16px;color:#0F172A;font-weight:600;justify-content:center;text-align:left"><span>93 кейса</span></div>
+<div class="bx" style="left:210px;top:351px;width:344.09px;height:22px;border-radius:0px;background:#7C85F2" aria-hidden="true"></div>
+<div class="bx" style="left:556.09px;top:351px;width:155.91px;height:22px;border-radius:4px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:726.0px;top:346px;width:180px;height:32px;font-size:15px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>29 после доработки</span></div>
+<div class="bx" style="left:64px;top:412px;width:14px;height:14px;border-radius:3px;background:#7C85F2" aria-hidden="true"></div>
+<div class="tx" style="left:86px;top:408px;width:200px;height:22px;font-size:14px;color:#475569;font-weight:400;justify-content:center;text-align:left"><span>приняты сразу</span></div>
+<div class="bx" style="left:230px;top:412px;width:14px;height:14px;border-radius:3px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:252px;top:408px;width:260px;height:22px;font-size:14px;color:#475569;font-weight:400;justify-content:center;text-align:left"><span>приняты после доработки</span></div>
+<div class="tx" style="left:64px;top:444px;width:832px;height:26px;font-size:16px;color:#0F172A;font-weight:600;justify-content:flex-start;text-align:left"><span>Раньше каждый из этих наборов целиком ушёл бы в «требует доработки» — без выгрузки.</span></div>
+<div class="src">Источник: Прогоны перед выпуском: OpenSpec «как на работе», все четыре набора приняты целиком</div>
+<div class="num">10</div>
+</section>
+<section class="slide" data-notes="Класс автотестов считается так, как он лежит в проекте после прогона. Один дефект на этой базе данных не меняет поведения — поймать его нельзя." role="group" aria-roledescription="слайд" aria-label="Слайд 11 из 19: Автотест проверяет требование, упавший тест остаётся находкой">
+<h1 class="tt">Автотест проверяет требование,
+упавший тест остаётся находкой</h1>
+<div class="tx" style="left:64px;top:160px;width:420px;height:112px;font-size:84px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>10 из 11</span></div>
+<div class="tx" style="left:64px;top:278px;width:420px;height:56px;font-size:19px;color:#0F172A;font-weight:600;justify-content:flex-start;text-align:left"><span>подложенных дефектов нашли автотесты, ложных срабатываний — 0</span></div>
+<div class="tx" style="left:64px;top:348px;width:420px;height:90px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Ожидаемый результат автотест берёт из требования. Упавший тест остаётся в проекте как находка: пакет его не правит и не отключает.</span></div>
+<div class="bx" style="left:520px;top:176px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:520px;top:176px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:584px;top:176px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:584px;top:176px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:648px;top:176px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:648px;top:176px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:712px;top:176px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:712px;top:176px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:776px;top:176px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:776px;top:176px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:840px;top:176px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:840px;top:176px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:520px;top:240px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:520px;top:240px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:584px;top:240px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:584px;top:240px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:648px;top:240px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:648px;top:240px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:712px;top:240px;width:56px;height:56px;border-radius:8px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:712px;top:240px;width:56px;height:56px;font-size:20px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>✓</span></div>
+<div class="bx" style="left:776px;top:240px;width:56px;height:56px;border-radius:8px;background:#EEF2FF;border:1.5px solid #A5B4FC;box-sizing:border-box" aria-hidden="true"></div>
+<div class="tx" style="left:776px;top:240px;width:56px;height:56px;font-size:20px;color:#4F46E5;font-weight:700;justify-content:center;text-align:center"><span>—</span></div>
+<div class="tx" style="left:520px;top:312px;width:376px;height:60px;font-size:14px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Каждая клетка — один подложенный дефект. Одиннадцатый на этой базе данных не меняет поведения.</span></div>
+<div class="src">Источник: Прогоны перед выпуском: учебный Petclinic с 11 намеренно подложенными дефектами</div>
+<div class="num">11</div>
+</section>
+<section class="slide" data-notes="Это устройство кода, а не обещание: пакет читает файлы только внутри проекта и пишет только в свою папку прогона." role="group" aria-roledescription="слайд" aria-label="Слайд 12 из 19: Модель работает в вашем агенте, сборку запускает человек, пакет только проверяет">
+<h1 class="tt">Модель работает в вашем агенте,
+сборку запускает человек, пакет только проверяет</h1>
+<div class="ln" style="left:64px;top:295.5px;width:832px;height:1px;background:#E2E8F0" aria-hidden="true"></div>
+<div class="dt" style="left:64px;top:180px;width:36px;height:36px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true">✓</div>
+<div class="tx" style="left:118px;top:182px;width:340px;height:26px;font-size:18px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Не ходит в сеть</span></div>
+<div class="tx" style="left:118px;top:212px;width:340px;height:50px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>и сам не обращается к модели — ответы пишет агент, пакет их проверяет</span></div>
+<div class="dt" style="left:496px;top:180px;width:36px;height:36px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true">✓</div>
+<div class="tx" style="left:550px;top:182px;width:340px;height:26px;font-size:18px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Ничего не запускает</span></div>
+<div class="tx" style="left:550px;top:212px;width:340px;height:50px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>сборку, тесты и git — команду печатает, запускает человек</span></div>
+<div class="dt" style="left:64px;top:316px;width:36px;height:36px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true">✓</div>
+<div class="tx" style="left:118px;top:318px;width:340px;height:26px;font-size:18px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Не меняет код продукта</span></div>
+<div class="tx" style="left:118px;top:348px;width:340px;height:50px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>в проект идут только новые файлы тестов</span></div>
+<div class="dt" style="left:496px;top:316px;width:36px;height:36px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true">✓</div>
+<div class="tx" style="left:550px;top:318px;width:340px;height:26px;font-size:18px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Пароли и ключи — мимо модели</span></div>
+<div class="tx" style="left:550px;top:348px;width:340px;height:50px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>файлы с секретами не попадают в модель</span></div>
+<div class="tx" style="left:64px;top:430px;width:832px;height:24px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Нужен только Python, без сторонних библиотек · 4 658 тестов собственного кода</span></div>
+<div class="num">12</div>
+</section>
+<section class="slide dark" data-notes="Здесь переключаемся на живой показ на нашем проекте." role="group" aria-roledescription="слайд" aria-label="Слайд 13 из 19: Вживую — на нашем проекте">
+<div class="tx" style="left:64px;top:190px;width:600px;height:20px;font-size:14px;color:#22D3EE;font-weight:700;justify-content:flex-start;text-align:left"><span>ДЕМОНСТРАЦИЯ</span></div>
+<div class="tx" style="left:64px;top:220px;width:820px;height:70px;font-size:44px;color:#FFFFFF;font-weight:600;justify-content:flex-start;text-align:left"><span>Вживую — на нашем проекте</span></div>
+<div class="tx" style="left:64px;top:300px;width:820px;height:30px;font-size:20px;color:#E2E8F0;font-weight:400;justify-content:flex-start;text-align:left"><span>проверка готовности → запрос агенту → отчёт, кейсы, вопросы аналитику, выгрузка</span></div>
+<div class="ln" style="left:64px;top:399.0px;width:832px;height:2px;background:#3730A3" aria-hidden="true"></div>
+<div class="dt" style="left:59px;top:395px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:267px;top:395px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:475px;top:395px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:683px;top:395px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="dt" style="left:891px;top:395px;width:10px;height:10px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="num">13</div>
+</section>
+<section class="slide" data-notes="29 минут против примерно полутора часов раньше — на том же объёме. Импорт в Zephyr прошёл, когда в CSV дали поля АС, Команда и другие. Коллега прогнал сам." role="group" aria-roledescription="слайд" aria-label="Слайд 14 из 19: На работе: 27 из 27 кейсов за 29 минут вместо полутора часов">
+<h1 class="tt">На работе: 27 из 27 кейсов за 29 минут вместо полутора часов</h1>
+<div class="bx" style="left:64px;top:168px;width:384px;height:200px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="tx" style="left:92px;top:190px;width:330px;height:18px;font-size:12px;color:#475569;font-weight:700;justify-content:flex-start;text-align:left"><span>БЫЛО · ПЕРВЫЙ РАБОЧИЙ ПРОГОН</span></div>
+<div class="tx" style="left:92px;top:212px;width:330px;height:84px;font-size:64px;color:#475569;font-weight:600;justify-content:flex-start;text-align:left"><span>5 из 13</span></div>
+<div class="tx" style="left:92px;top:300px;width:330px;height:56px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>кейсов отклонило ревью — весь набор «требует доработки», выгрузки нет</span></div>
+<div class="tx" style="left:448px;top:246px;width:64px;height:44px;font-size:32px;color:#4F46E5;font-weight:700;justify-content:center;text-align:center"><span>→</span></div>
+<div class="bx" style="left:512px;top:168px;width:384px;height:200px;border-radius:14px;background:#EEF2FF" aria-hidden="true"></div>
+<div class="tx" style="left:540px;top:190px;width:330px;height:18px;font-size:12px;color:#4F46E5;font-weight:700;justify-content:flex-start;text-align:left"><span>СТАЛО · v0.7.1</span></div>
+<div class="tx" style="left:540px;top:212px;width:330px;height:84px;font-size:64px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>27 из 27</span></div>
+<div class="tx" style="left:540px;top:300px;width:330px;height:56px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>кейсов приняты, 3 — после доработки;
+CSV для Zephyr есть, 18 вызовов модели</span></div>
+<div class="tx" style="left:64px;top:396px;width:832px;height:30px;font-size:20px;color:#0F172A;font-weight:600;justify-content:flex-start;text-align:left"><span>«Кейсы понравились» — отзыв тестировщика</span></div>
+<div class="src">Источник: Рабочие прогоны на изменениях OpenSpec: первый — 18.11.2026, на v0.7.1 — 23.11.2026</div>
+<div class="num">14</div>
+</section>
+<section class="slide" data-notes="Это не сравнение с ручной работой, а проверка, что маршрут доходит до результата на разных стеках и форматах." role="group" aria-roledescription="слайд" aria-label="Слайд 15 из 19: На учебных проектах маршрут проверен 32 сценариями">
+<h1 class="tt">На учебных проектах маршрут проверен 32 сценариями</h1>
+<div class="tx" style="left:64px;top:172px;width:212px;height:72px;font-size:46px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>346</span></div>
+<div class="ln" style="left:64px;top:253.0px;width:184px;height:2px;background:#A5B4FC" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:268px;width:184px;height:110px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>кейсов одним файлом для Zephyr по документу в 128 требований</span></div>
+<div class="tx" style="left:280px;top:172px;width:212px;height:72px;font-size:46px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>4</span></div>
+<div class="ln" style="left:280px;top:253.0px;width:184px;height:2px;background:#A5B4FC" aria-hidden="true"></div>
+<div class="tx" style="left:280px;top:268px;width:184px;height:110px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>стека: Maven, многомодульный Maven, Gradle, Python — плюс требования в OpenSpec</span></div>
+<div class="tx" style="left:496px;top:172px;width:212px;height:72px;font-size:46px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>47 с</span></div>
+<div class="ln" style="left:496px;top:253.0px;width:184px;height:2px;background:#A5B4FC" aria-hidden="true"></div>
+<div class="tx" style="left:496px;top:268px;width:184px;height:110px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>повтор без вызовов модели</span></div>
+<div class="tx" style="left:712px;top:172px;width:212px;height:72px;font-size:46px;color:#4F46E5;font-weight:600;justify-content:flex-start;text-align:left"><span>35 из 35</span></div>
+<div class="ln" style="left:712px;top:253.0px;width:184px;height:2px;background:#A5B4FC" aria-hidden="true"></div>
+<div class="tx" style="left:712px;top:268px;width:184px;height:110px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>требований размечает слабая модель три прогона подряд</span></div>
+<div class="tx" style="left:64px;top:400px;width:832px;height:26px;font-size:16px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>OpenSpec «как на работе»: пять наборов приняты целиком, один ревью вернуло целиком.</span></div>
+<div class="src">Источник: Прогоны перед выпуском, 18–19.11.2026: открытые учебные проекты (Petclinic, RealWorld, marshmallow), не рабочая модель</div>
+<div class="num">15</div>
+</section>
+<section class="slide" data-notes="Сколько времени экономит против ручной работы, мы не мерили — это на слайде границ." role="group" aria-roledescription="слайд" aria-label="Слайд 16 из 19: Процессу — проверяемость, тестировщику — меньше рутины">
+<h1 class="tt">Процессу — проверяемость,
+тестировщику — меньше рутины</h1>
+<div class="bx" style="left:64px;top:160px;width:190px;height:36px;border-radius:18px;background:#0F172A" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:160px;width:190px;height:36px;font-size:16px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>Для процесса</span></div>
+<div class="dt" style="left:66px;top:229px;width:10px;height:10px;background:#0F172A;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:90px;top:222px;width:380px;height:52px;font-size:16px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Видно покрытие: что осталось без кейса</span></div>
+<div class="dt" style="left:66px;top:289px;width:10px;height:10px;background:#0F172A;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:90px;top:282px;width:380px;height:52px;font-size:16px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Проблемы требований — до написания тестов</span></div>
+<div class="dt" style="left:66px;top:349px;width:10px;height:10px;background:#0F172A;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:90px;top:342px;width:380px;height:52px;font-size:16px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Внутри периметра: рабочая модель, без сети</span></div>
+<div class="dt" style="left:66px;top:409px;width:10px;height:10px;background:#0F172A;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:90px;top:402px;width:380px;height:52px;font-size:16px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Пакет сам говорит, когда результату не верить</span></div>
+<div class="bx" style="left:496px;top:160px;width:190px;height:36px;border-radius:18px;background:#4F46E5" aria-hidden="true"></div>
+<div class="tx" style="left:496px;top:160px;width:190px;height:36px;font-size:16px;color:#FFFFFF;font-weight:700;justify-content:center;text-align:center"><span>Для тестировщика</span></div>
+<div class="dt" style="left:498px;top:229px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:522px;top:222px;width:380px;height:52px;font-size:16px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Кейсы на все требования и CSV для Zephyr</span></div>
+<div class="dt" style="left:498px;top:289px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:522px;top:282px;width:380px;height:52px;font-size:16px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Тест-дизайн: границы, классы, таблицы решений</span></div>
+<div class="dt" style="left:498px;top:349px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:522px;top:342px;width:380px;height:52px;font-size:16px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Свои кейсы целы при обновлении</span></div>
+<div class="dt" style="left:498px;top:409px;width:10px;height:10px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:522px;top:402px;width:380px;height:52px;font-size:16px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Решения за тобой: неясное и что импортировать</span></div>
+<div class="num">16</div>
+</section>
+<section class="slide" data-notes="Честно о границах. Длинный прогон в рабочем инструменте лечится словом «продолжай», сделанное сохраняется." role="group" aria-roledescription="слайд" aria-label="Слайд 17 из 19: Чего «Трасса» пока не умеет">
+<h1 class="tt">Чего «Трасса» пока не умеет</h1>
+<div class="bx" style="left:64px;top:146px;width:832px;height:44px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:80px;top:155px;width:26px;height:26px;background:#475569;color:#FFFFFF;font-size:13px" aria-hidden="true">!</div>
+<div class="tx" style="left:124px;top:146px;width:756px;height:44px;font-size:16px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Сравнения с ручной работой по времени нет — обещать «в N раз быстрее» нечем</span></div>
+<div class="bx" style="left:64px;top:198px;width:832px;height:44px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:80px;top:207px;width:26px;height:26px;background:#475569;color:#FFFFFF;font-size:13px" aria-hidden="true">!</div>
+<div class="tx" style="left:124px;top:198px;width:756px;height:44px;font-size:16px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Ревью — тоже модель; на наборах из одних ручных шагов его внимательность не измерить</span></div>
+<div class="bx" style="left:64px;top:250px;width:832px;height:44px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:80px;top:259px;width:26px;height:26px;background:#475569;color:#FFFFFF;font-size:13px" aria-hidden="true">!</div>
+<div class="tx" style="left:124px;top:250px;width:756px;height:44px;font-size:16px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Конфликт в спецификации останавливает всё изменение, даже здоровые требования</span></div>
+<div class="bx" style="left:64px;top:302px;width:832px;height:44px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:80px;top:311px;width:26px;height:26px;background:#475569;color:#FFFFFF;font-size:13px" aria-hidden="true">!</div>
+<div class="tx" style="left:124px;top:302px;width:756px;height:44px;font-size:16px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Изменение MODIFIED останавливает прогон, если базовая спецификация не размечена</span></div>
+<div class="bx" style="left:64px;top:354px;width:832px;height:44px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:80px;top:363px;width:26px;height:26px;background:#475569;color:#FFFFFF;font-size:13px" aria-hidden="true">!</div>
+<div class="tx" style="left:124px;top:354px;width:756px;height:44px;font-size:16px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Поля Zephyr «АС», «Команда» и другие — шаблоном-заглушкой или вручную</span></div>
+<div class="bx" style="left:64px;top:406px;width:832px;height:44px;border-radius:14px;background:#F1F5F9" aria-hidden="true"></div>
+<div class="dt" style="left:80px;top:415px;width:26px;height:26px;background:#475569;color:#FFFFFF;font-size:13px" aria-hidden="true">!</div>
+<div class="tx" style="left:124px;top:406px;width:756px;height:44px;font-size:16px;color:#0F172A;font-weight:400;justify-content:center;text-align:left"><span>Длинный прогон может оборвать защита инструмента — слово «продолжай», и он идёт дальше</span></div>
+<div class="tx" style="left:64px;top:466px;width:832px;height:22px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Большая часть этих ограничений — в плане следующей версии.</span></div>
+<div class="num">17</div>
+</section>
+<section class="slide" data-notes="Порядок версий без дат: версия выходит, когда живые прогоны подтверждают, что всё работает. Следующая версия уже в работе. «Только изменение»: кейсы только на требования изменения, спорное требование не останавливает прогон, а уходит вопросом аналитику — это закрывает ограничение про конфликт в спецификации. Карта покрытия существующими тестами — то, в чём сейчас сильнее внутренние скиллы коллег." role="group" aria-roledescription="слайд" aria-label="Слайд 18 из 19: В планах: закрываем ограничения и идём по вашим отзывам">
+<h1 class="tt">В планах: закрываем ограничения
+и идём по вашим отзывам</h1>
+<div class="ln" style="left:78px;top:166.5px;width:818px;height:3px;background:#C7D2FE" aria-hidden="true"></div>
+<div class="dt" style="left:64px;top:154px;width:28px;height:28px;background:#0F172A;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:64px;top:196px;width:256px;height:24px;font-size:17px;color:#0F172A;font-weight:700;justify-content:flex-start;text-align:left"><span>Сейчас · v0.7.1</span></div>
+<div class="dt" style="left:65px;top:243px;width:8px;height:8px;background:#0F172A;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:84px;top:236px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Кейсы и автотесты, выгрузка в Zephyr</span></div>
+<div class="dt" style="left:65px;top:297px;width:8px;height:8px;background:#0F172A;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:84px;top:290px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Рабочая модель в периметре</span></div>
+<div class="dt" style="left:65px;top:351px;width:8px;height:8px;background:#0F172A;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:84px;top:344px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Отзывы с ваших проектов</span></div>
+<div class="dt" style="left:352px;top:154px;width:28px;height:28px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:352px;top:196px;width:256px;height:24px;font-size:17px;color:#4F46E5;font-weight:700;justify-content:flex-start;text-align:left"><span>Следующая версия</span></div>
+<div class="dt" style="left:353px;top:243px;width:8px;height:8px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:372px;top:236px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Быстрее: модель читает меньше</span></div>
+<div class="dt" style="left:353px;top:297px;width:8px;height:8px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:372px;top:290px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>OpenSpec: кейсы только на изменение, спорное — вопросом</span></div>
+<div class="dt" style="left:353px;top:351px;width:8px;height:8px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:372px;top:344px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Группировка падений автотестов</span></div>
+<div class="dt" style="left:353px;top:405px;width:8px;height:8px;background:#4F46E5;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:372px;top:398px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Повтор — только по изменённому</span></div>
+<div class="dt" style="left:640px;top:154px;width:28px;height:28px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:640px;top:196px;width:256px;height:24px;font-size:17px;color:#0891B2;font-weight:700;justify-content:flex-start;text-align:left"><span>Дальше</span></div>
+<div class="dt" style="left:641px;top:243px;width:8px;height:8px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:660px;top:236px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Покрытие тестами проекта</span></div>
+<div class="dt" style="left:641px;top:297px;width:8px;height:8px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:660px;top:290px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Запрос Postman в выгрузке</span></div>
+<div class="dt" style="left:641px;top:351px;width:8px;height:8px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:660px;top:344px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Кейсы в стиле команды</span></div>
+<div class="dt" style="left:641px;top:405px;width:8px;height:8px;background:#0891B2;color:#FFFFFF;font-size:15px" aria-hidden="true"></div>
+<div class="tx" style="left:660px;top:398px;width:240px;height:48px;font-size:15px;color:#0F172A;font-weight:400;justify-content:flex-start;text-align:left"><span>Новые стеки по запросам</span></div>
+<div class="tx" style="left:64px;top:466px;width:832px;height:22px;font-size:15px;color:#475569;font-weight:400;justify-content:flex-start;text-align:left"><span>Сроков не называем: версия выходит, когда живые прогоны подтверждают, что всё работает.</span></div>
+<div class="num">18</div>
+</section>
+<section class="slide dark" data-notes="Просим коллег провести настоящий прогон «Трассы» на своих требованиях — обычный документ или OpenSpec — и прислать отзыв вместе с report.md прогона: в нём нет текстов требований и кейсов, только числа, коды и пути. Важно: если текущих изменений OpenSpec нет, не берите архивное изменение — будет ошибка; берите всю спецификацию openspec/specs или документ требований. Архивное изменение нужно только для обновления старых кейсов из Zephyr (--cases)." role="group" aria-roledescription="слайд" aria-label="Слайд 19 из 19: Попробуйте на своих требованиях — отзывы задают следующую версию">
+<div class="tx" style="left:64px;top:80px;width:800px;height:110px;font-size:36px;color:#FFFFFF;font-weight:600;justify-content:flex-start;text-align:left"><span>Попробуйте на своих требованиях — отзывы задают следующую версию</span></div>
+<div class="dt" style="left:64px;top:214px;width:40px;height:40px;background:#4F46E5;color:#FFFFFF;font-size:16px">1</div>
+<div class="tx" style="left:64px;top:268px;width:256px;height:28px;font-size:19px;color:#FFFFFF;font-weight:700;justify-content:flex-start;text-align:left"><span>Взять v0.7.1</span></div>
+<div class="tx" style="left:64px;top:300px;width:256px;height:50px;font-size:15px;color:#CBD5E1;font-weight:400;justify-content:flex-start;text-align:left"><span>поставка и памятка тестировщику</span></div>
+<div class="dt" style="left:352px;top:214px;width:40px;height:40px;background:#4F46E5;color:#FFFFFF;font-size:16px">2</div>
+<div class="tx" style="left:352px;top:268px;width:256px;height:28px;font-size:19px;color:#FFFFFF;font-weight:700;justify-content:flex-start;text-align:left"><span>Провести прогон</span></div>
+<div class="tx" style="left:352px;top:300px;width:256px;height:50px;font-size:15px;color:#CBD5E1;font-weight:400;justify-content:flex-start;text-align:left"><span>на своих требованиях:
+документ или OpenSpec</span></div>
+<div class="dt" style="left:640px;top:214px;width:40px;height:40px;background:#0891B2;color:#FFFFFF;font-size:16px">3</div>
+<div class="tx" style="left:640px;top:268px;width:256px;height:28px;font-size:19px;color:#FFFFFF;font-weight:700;justify-content:flex-start;text-align:left"><span>Прислать отзыв</span></div>
+<div class="tx" style="left:640px;top:300px;width:256px;height:50px;font-size:15px;color:#CBD5E1;font-weight:400;justify-content:flex-start;text-align:left"><span>обратную связь пишите в чат,
+приложите report.md прогона</span></div>
+<div class="tx" style="left:64px;top:366px;width:832px;height:24px;font-size:15px;color:#A5B4FC;font-weight:400;justify-content:flex-start;text-align:left"><span>Начните с кейсов, режим с автотестами — следующим шагом.</span></div>
+<div class="tx" style="left:64px;top:392px;width:832px;height:24px;font-size:15px;color:#A5B4FC;font-weight:400;justify-content:flex-start;text-align:left"><span>Нет текущих изменений OpenSpec — берите всю спецификацию openspec/specs, а не архивное изменение.</span></div>
+<div class="tx" style="left:64px;top:438px;width:600px;height:50px;font-size:34px;color:#FFFFFF;font-weight:600;justify-content:flex-start;text-align:left"><span>Спасибо! Вопросы?</span></div>
+<div class="num">19</div>
+</section>
+</div></div>
+<div class="hint" lang="ru">← → листать · Home — в начало · F — во весь экран</div>
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var stage = document.getElementById('stage');
+  var deck = document.getElementById('deck');
+  function fromHash() { return (parseInt(location.hash.slice(1), 10) || 1) - 1; }
+  var cur = 0;
+  function show(i) {
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach(function (s, k) { s.classList.toggle('on', k === cur); });
+    try { history.replaceState(null, '', '#' + (cur + 1)); } catch (e) {}
+  }
+  function fit() {
+    var k = Math.min(stage.clientWidth / 960, stage.clientHeight / 540);
+    deck.style.transform = 'translate(-50%, -50%) scale(' + k + ')';
+  }
+  function quiet(p) { if (p && p.catch) p.catch(function () {}); }
+  function toggleFull() {
+    try {
+      var d = document.documentElement;
+      if (!document.fullscreenElement) { if (d.requestFullscreen) quiet(d.requestFullscreen()); }
+      else if (document.exitFullscreen) quiet(document.exitFullscreen());
+    } catch (e) {}
+  }
+  document.addEventListener('keydown', function (e) {
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].indexOf(e.key) >= 0) { e.preventDefault(); show(cur + 1); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].indexOf(e.key) >= 0) { e.preventDefault(); show(cur - 1); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') toggleFull();
+  });
+  document.addEventListener('click', function (e) { show(cur + (e.clientX > window.innerWidth / 3 ? 1 : -1)); });
+  window.addEventListener('hashchange', function () { var n = fromHash(); if (n !== cur) show(n); });
+  window.addEventListener('resize', fit);
+  fit(); show(fromHash());
+})();
+</script>
+</body>
+</html>
