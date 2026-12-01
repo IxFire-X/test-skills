@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from tools import execution_gate, output_guard
+from tools import call_trace, execution_gate, output_guard
 from tools.clock import parse_z
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS
 from tools.openspec_scope import question as openspec_question
@@ -1647,7 +1647,7 @@ def _write_report(project: Path, run_id: str) -> list[str]:
     if imported and (imported.get("verdicts") or (report.get("acceptance") or {}).get("restored")):
         imported = {**imported, "verdict_texts": _verdict_texts(root, kept)}  # so do the texts of the cases and of the verdicts
     outputs = {
-        "report.json": json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",
+        "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown(report).encode("utf-8"),
         "questions-for-analyst.md": analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, _last_attempt(root))).encode("utf-8"),
     }

@@ -10,7 +10,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import execution_gate
+from tools import call_trace, execution_gate
 from tools.fixes import fix_for, human_for
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.run_facts import (
@@ -225,6 +225,7 @@ def cmd_scan(args: Any) -> int:
     code = _scan(args)
     run_id = _PRINTED[-1].get("run_id") if _PRINTED else None
     if run_id:
+        call_trace.note_run(run_id)  # the trace of the campaign (TRASSA_TRACE=1) names the run scan made
         print(f"run_id: {run_id}")
     return code
 
@@ -778,4 +779,4 @@ if __name__ == "__main__":
     # (its own ``_print``, ``_PRINTED``), so hand over to the imported module — one ``main``
     from tools.run_pipeline import main as _main
 
-    raise SystemExit(_main())
+    raise SystemExit(call_trace.run("run_pipeline", _main))  # TRASSA_TRACE=1: the line of this command in the trace of its run

@@ -269,4 +269,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from tools import call_trace
+
+    raise SystemExit(call_trace.run("assemble_sections", main))  # TRASSA_TRACE=1: the line of this command in the trace of its run
