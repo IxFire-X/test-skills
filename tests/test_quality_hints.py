@@ -445,15 +445,19 @@ def _refused(text: str) -> list[dict]:
     return [{**step, "expectations": [{**step["expectations"][0], "text": text}]}]
 
 
-def _quality(claimed: int, plain: int, text: str = "Отказ 400, владелец не создан") -> dict | None:
+def _quality(claimed: int, plain: int, text: str = "Отказ 400, владелец не создан") -> list[dict] | None:
     from tools.test_design_hints import quality_pass
 
     return quality_pass(_document(*([_refused(text)] * claimed), *([[_step("STEP-x-1", [_assert("status", "equals", 200)])]] * plain)))
 
 
+def _rules(found: list[dict] | None) -> list[str]:
+    return [entry["rule"] for entry in found or []]
+
+
 def test_a_batch_whose_refusals_claim_the_state_unchecked_gets_a_quality_pass() -> None:
-    found = _quality(5, 15)
-    assert found["code"] == "TD_NEGATIVE_NO_STATE_CHECK" and [row["case_id"] for row in found["cases"]] == [f"TC-x-{index:03d}" for index in range(1, 6)]
+    [found] = _quality(5, 15)
+    assert found["rule"] == "S" and found["code"] == "TD_NEGATIVE_NO_STATE_CHECK" and [row["case_id"] for row in found["cases"]] == [f"TC-x-{index:03d}" for index in range(1, 6)]
 
 
 @pytest.mark.parametrize("claimed, plain", [(4, 0), (5, 16)])  # fewer than five cases; under a quarter of the batch
@@ -465,6 +469,56 @@ def test_a_refusal_whose_expectation_claims_no_state_is_not_listed() -> None:
     assert _quality(5, 0, text="Отказ 400 с полем name") is None
 
 
+UNSEEN = "Форма показана с ошибкой поля lastName; владелец не сохранён."
+
+
+def test_a_refusal_that_claims_the_state_with_no_check_at_all_is_named_once_by_s() -> None:
+    assert _rules(_quality(5, 15, UNSEEN)) == ["S"]
+
+
+def test_the_same_refusal_with_a_visible_sign_is_not() -> None:
+    assert _quality(5, 15, "Форма показана с ошибкой поля lastName; число владельцев по-прежнему 3.") is None
+
+
+def test_a_state_checked_by_a_machine_but_not_seen_in_the_text_is_the_rule_r2() -> None:  # V0-3 of R&D-31 §3a: savedOwnerCount = 0 in the step, «не сохранён» in the text
+    from tools.test_design_hints import quality_pass
+
+    step = _step("STEP-x-2", [*REJECTED, _assert("savedOwnerCount", "equals", 0)], method="POST")
+    document = _document(*([[{**step, "expectations": [{**step["expectations"][0], "text": UNSEEN}]}]] * 5))
+    assert _rules(quality_pass(document)) == ["R2"] and "TD_NEGATIVE_NO_STATE_CHECK" not in _codes(document)  # the hints of the reviewer are as they were
+
+
+def test_a_vague_expectation_is_the_rule_r1() -> None:
+    assert _rules(_quality(5, 15, "Операция выполнена успешно.")) == ["R1"]
+
+
+def test_incorrect_is_no_vague_word() -> None:  # «не-корректный» was caught by «корректн» in the first measure
+    assert _quality(5, 15, "Запрос отклонён как некорректный: ошибка поля lastName, заголовок «Bad Request».") is None
+
+
+def test_every_rule_over_its_threshold_has_an_entry_and_one_fix_for_one_request() -> None:
+    from tools.test_design_hints import quality_pass
+
+    document = _document(*([_refused("Операция выполнена успешно.")] * 5), *([_refused(UNSEEN)] * 5), *([[_step("STEP-x-1", [_assert("status", "equals", 200)])]] * 5))
+    found = quality_pass(document)
+    assert _rules(found) == ["S", "R1"] and all("по всем записям `quality` сразу" in entry["fix"] for entry in found)
+
+
+def _imported(case: dict) -> dict:
+    return {**case, "management": {"external_keys": {"zephyr_scale": "PC-T1"}}}
+
+
+def test_the_human_cases_of_an_import_are_counted_neither_among_the_named_nor_among_the_cases() -> None:
+    from tools.test_design_hints import quality_pass
+
+    document = _document(*([_refused(UNSEEN)] * 5))
+    document["test_cases"] = [_imported(case) for case in document["test_cases"]]
+    assert quality_pass(document) is None
+    document = _document(*([_refused(UNSEEN)] * 5), *([[_step("STEP-x-1", [_assert("status", "equals", 200)])]] * 3))
+    document["test_cases"] = [_imported(case) for case in document["test_cases"][5:]] + document["test_cases"][:5]  # five new cases and three of the human's: 5 of 5
+    assert _rules(quality_pass(document)) == ["S"]
+
+
 def test_the_agent_is_told_what_to_do_with_quality() -> None:
     text = (PACK_ROOT / "skills" / "orchestrate" / "references" / "fragment-sample.md").read_text(encoding="utf-8")
     assert ("An answer with `quality` is no refusal: ask the generator once to fix the listed cases (the same request of the stage, its answer and "
@@ -472,5 +526,5 @@ def test_the_agent_is_told_what_to_do_with_quality() -> None:
 
 
 def test_the_tester_reads_what_the_quality_pass_found() -> None:  # approved 28.11 (QUALITY_HUMAN, state-check-hint plan p. 5), word for word
-    assert _quality(5, 15)["human"] == ("Код нашёл кейсы, где ожидание обещает «запись не создана» или «не изменилась», а шага, который это проверяет, нет: "
-                                        "5 из 20 кейсов пачки. Агент один раз попросит генератор дописать проверку до ревью.")
+    assert _quality(5, 15)[0]["human"] == ("Код нашёл кейсы, где ожидание обещает «запись не создана» или «не изменилась», а шага, который это проверяет, нет: "
+                                           "5 из 20 кейсов пачки. Агент один раз попросит генератор дописать проверку до ревью.")

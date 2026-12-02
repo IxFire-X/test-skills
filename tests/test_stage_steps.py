@@ -990,7 +990,7 @@ def test_an_import_with_documents_refuses_an_answer_without_the_links_of_the_cas
 
 
 def test_a_dry_run_of_a_batch_says_quality_and_the_submit_writes_as_before(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    quality = {"code": "TD_NEGATIVE_NO_STATE_CHECK", "cases": [{"case_id": "TC-x", "step_id": "STEP-x"}], "fix": "f", "human": "h"}
+    quality = [{"rule": "S", "code": "TD_NEGATIVE_NO_STATE_CHECK", "cases": [{"case_id": "TC-x", "step_id": "STEP-x"}], "fix": "f", "human": "h"}]
     monkeypatch.setattr(stage_steps, "quality_pass", lambda _value: quality)
     run = _generator(tmp_path)
     _call(capsys, "prepare", run["root"], run["stages"][0])

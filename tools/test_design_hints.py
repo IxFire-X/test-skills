@@ -323,28 +323,68 @@ def technique_counts(document: Mapping[str, Any]) -> dict[str, int]:
     return {name: counts.get(name, 0) for name in (*TECHNIQUES, "none")}
 
 
-# The quality pass of a batch (state-check-hint, 28.11): a refused write whose expectation claims the state — nothing created, saved, changed
-# or added — and no step checks it.  The claim is what makes the hint precise: on the runs of live/ the bare hint named a case the review
-# blocked on the state in 20 % (94 of 464), with the claim in 62 % (72 of 116; C1 35 of 35).  Offered at ``submit --dry-run`` of the batch,
-# never a refusal: the agent may ask the generator once to add the check, the one repeat of the stage stays.
+# The quality pass of a batch (state-check-hint, 28.11; the rules of the human text, 02.12): the code names the cases of a batch whose human text a
+# tester would mark «no», offered at ``submit --dry-run`` of the batch — never a refusal: the agent asks the generator once, for every entry together,
+# before the batch is written; the one repeat of the stage stays.  Three rules, each over its own threshold (``QUALITY_SHARE`` of the cases and
+# ``QUALITY_MIN`` cases; C1 61 %, v07 c3-B 36 % on the first, every accepted run of live/ ≤ 18 %):
+#   S  — a refused write whose expectation claims the state (nothing created, saved, changed) and no step checks it (live/: 62 % of the cases named were
+#        blocked by the review on the state, 35 of 35 in C1; the bare hint 20 %);
+#   R2 — «не сохранён» in the expectation of the refusal, and no visible sign of it (a number, «прежн», a search…): a machine check does not put it out,
+#        the tester reads the text (R&D-31 §3a, R&D-32: 5 of 5 cases of the readers' «no», 0 of 27 of the «yes»);
+#   R1 — a vague expectation: «успешно», «корректно», «ошибка поля» without the field, «данные изменены» without values (R&D-32: 7 of 25, 0 of 47).
+# The cases of an import that carry a Zephyr Key are the human's — their text and steps are not the generator's to change — and are counted neither
+# among the named nor among the cases of the batch.  The rules are fitted on one project (PQ1, Haiku): on the wave of live/v08-camp 2 of 38 batches
+# are over a threshold (Sonnet 0 of 18).
 _STATE_CLAIM = re.compile(r"не\s+(?:был[аио]?\s+)?(?:созда|сохран|измен|добав|появ|запис|удал)|остал\w*\s+(?:прежн|без\s+измен)|не\s+меня", re.IGNORECASE)
-QUALITY_SHARE, QUALITY_MIN = 0.25, 5  # of the cases of the batch: C1 61 %, v07 c3-B 36 % above; every accepted run of live/ ≤ 18 %
-QUALITY_FIX = ("в этих кейсах ожидание обещает, что запись не создана или не изменилась, а шага проверки нет: один раз попроси генератора дописать "
-               "после отказа шаг чтения или поиска (тот же запрос стадии, его прежний ответ и этот перечень), положи новый ответ в слот, "
-               "повтори --dry-run, затем submit; без прохода — сразу submit")
+_VISIBLE = re.compile(r"\d|прежн|по-прежнему|числ|количеств|запис\w* (?:нет|не)|не найден|пуст|в списке|в карточке|в базе нет|ровно", re.IGNORECASE)
+_VAGUE = re.compile(r"успешн|(?<!не)корректн|ошибк\w* пол[яе](?=\s*(?:[;.,]|$))|данные изменен\w*(?=\s*(?:[;.,]|$))", re.IGNORECASE)
+QUALITY_SHARE, QUALITY_MIN = 0.25, 5
+_QUALITY_ONCE = ("; попроси генератора один раз по всем записям `quality` сразу (тот же запрос стадии, его прежний ответ и все записи), положи новый "
+                 "ответ в слот, повтори --dry-run, затем submit; без прохода — сразу submit")
+QUALITY_FIX = "в этих кейсах ожидание обещает, что запись не создана или не изменилась, а шага проверки нет: допиши после отказа шаг чтения или поиска" + _QUALITY_ONCE
 QUALITY_HUMAN = ("Код нашёл кейсы, где ожидание обещает «запись не создана» или «не изменилась», а шага, который это проверяет, нет: {found} из {cases} "
                  "кейсов пачки. Агент один раз попросит генератор дописать проверку до ревью.")
+QUALITY_FIX_R2 = "в этих кейсах ожидание говорит «не сохранён» или «не изменилось», но не называет, по чему это видно: допиши в ожидание число записей, повторное открытие или поиск" + _QUALITY_ONCE
+QUALITY_HUMAN_R2 = ("Код нашёл кейсы, где ожидание говорит «не сохранён» или «не изменилось», но не называет, по чему это видно (число записей, повторное "
+                    "открытие, поиск): {found} из {cases} кейсов пачки. Агент один раз попросит генератор дописать признак до ревью.")
+QUALITY_FIX_R1 = "в этих кейсах ожидание расплывчатое: назови поле, значение или код ответа вместо «успешно», «корректно», «ошибка поля»" + _QUALITY_ONCE
+QUALITY_HUMAN_R1 = ("Код нашёл кейсы с расплывчатым ожиданием («успешно», «корректно», «ошибка поля» без названия поля, «данные изменены» без значений): "
+                    "{found} из {cases} кейсов пачки. Агент один раз попросит генератор уточнить их до ревью.")
 
 
-def quality_pass(fragment: Mapping[str, Any]) -> dict[str, Any] | None:
-    """``quality`` of a batch: the refused writes whose expectation claims the state with no check of it, when they are in at least
-    ``QUALITY_SHARE`` of the cases of the batch and ``QUALITY_MIN`` cases; None otherwise."""
-    steps = {(case.get("case_id"), step.get("step_id")): step for case in fragment.get("test_cases") or [] for step in case.get("steps") or []}
-    found = [hint for hint in expectation_hints(fragment) if hint["code"] == "TD_NEGATIVE_NO_STATE_CHECK" and any(
-        _STATE_CLAIM.search(str(expectation.get("text") or "")) for expectation in steps[(hint["case_id"], hint["step_id"])].get("expectations") or [])]
-    cases = len(fragment.get("test_cases") or [])
-    named = sorted({hint["case_id"] for hint in found})
-    if len(named) < QUALITY_MIN or len(named) < QUALITY_SHARE * cases:
-        return None
-    return {"code": "TD_NEGATIVE_NO_STATE_CHECK", "cases": [{"case_id": hint["case_id"], "step_id": hint["step_id"]} for hint in found], "fix": QUALITY_FIX,
-            "human": QUALITY_HUMAN.format(found=len(named), cases=cases)}
+def _imported(case: Mapping[str, Any]) -> bool:
+    return bool(((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"))
+
+
+def _expectation_texts(step: Mapping[str, Any]) -> list[str]:
+    return [str(expectation.get("text") or "") for expectation in step.get("expectations") or []]
+
+
+def _unseen_state(case: Mapping[str, Any]) -> str | None:
+    """R2: the id of the last step, when its expectation claims the state of a refusal and no expectation of it names a visible sign."""
+    steps = case.get("steps") or []
+    texts = _expectation_texts(steps[-1]) if steps else []
+    claims = any(_STATE_CLAIM.search(text) and re.search(r"ошибк|форм|отказ", text, re.IGNORECASE) for text in texts)
+    return steps[-1].get("step_id") if claims and not any(_VISIBLE.search(_STATE_CLAIM.sub("", text)) for text in texts) else None
+
+
+def _vague_text(case: Mapping[str, Any]) -> str | None:
+    """R1: the id of the first step whose expectation is vague."""
+    return next((step.get("step_id") for step in case.get("steps") or [] if any(_VAGUE.search(text) for text in _expectation_texts(step))), None)
+
+
+def quality_pass(fragment: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """``quality`` of a batch: one entry for each rule (S, R2, R1) that names at least ``QUALITY_MIN`` cases and ``QUALITY_SHARE`` of the cases of the batch
+    (the human's cases of an import left out of both), with its cases, its ``fix`` and its ``human`` line; None when no rule is over."""
+    cases = [case for case in fragment.get("test_cases") or [] if not _imported(case)]
+    steps = {(case.get("case_id"), step.get("step_id")): step for case in cases for step in case.get("steps") or []}
+    unchecked = [hint for hint in expectation_hints({**fragment, "test_cases": cases}) if hint["code"] == "TD_NEGATIVE_NO_STATE_CHECK" and any(
+        _STATE_CLAIM.search(text) for text in _expectation_texts(steps[(hint["case_id"], hint["step_id"])]))]
+    named = [("S", "TD_NEGATIVE_NO_STATE_CHECK", QUALITY_FIX, QUALITY_HUMAN, [(hint["case_id"], hint["step_id"]) for hint in unchecked]),
+             ("R2", "TEXT_STATE_NOT_VISIBLE", QUALITY_FIX_R2, QUALITY_HUMAN_R2, [(case["case_id"], step) for case in cases  # a case S names is told once: R2 is what S leaves
+                                                                                if case["case_id"] not in {hint["case_id"] for hint in unchecked} and (step := _unseen_state(case))]),
+             ("R1", "TEXT_VAGUE_EXPECTATION", QUALITY_FIX_R1, QUALITY_HUMAN_R1, [(case["case_id"], step) for case in cases if (step := _vague_text(case))])]
+    found = [{"rule": rule, "code": code, "cases": [{"case_id": case_id, "step_id": step} for case_id, step in rows], "fix": fix,
+              "human": human.format(found=len({case_id for case_id, _step in rows}), cases=len(cases))}
+             for rule, code, fix, human, rows in named if len({case_id for case_id, _step in rows}) >= max(QUALITY_MIN, QUALITY_SHARE * len(cases))]
+    return found or None
