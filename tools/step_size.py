@@ -29,7 +29,7 @@ from typing import Any, Iterable, Mapping
 # by the attribute: a test that replaces stand.module_stand reaches step_modes and with_test_env
 from tools import stand as stand_rules
 from tools.clock import utc_now_z
-from tools.json_cli import JsonArgumentParser, cli_error
+from tools.json_cli import JsonArgumentParser, cli_error, one_closure
 from tools.output_guard import OutputRefused, input_file, project_path, run_name
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW
 from tools.run_store import project_of
@@ -1062,6 +1062,46 @@ def record(project: Path, run_id: str, step: str, report: dict[str, Any]) -> str
     return str(path)
 
 
+@one_closure  # the journal whole at its first read and again on leaving — before the answer and the line of the run — not on every read
+def _measured(args: Any) -> dict[str, Any]:
+    """The report of the size of the step the command names: its files and, with a run, what the journal binds (the views of the step and the
+    list of reading are written on the way, as the step reads them); the line of the measurement is the caller's."""
+    project = Path(args.project).resolve()
+    files = [input_file(item, project, base=project) for item in args.files]  # inside the project, checked before it is measured
+    requested, held = None, 0
+    stage_role = args.stage.split(":", 1)[0] if args.stage else None
+    if args.stage and stage_role not in _STAGE_ROLES and stage_role not in _REQUEST_STAGES:
+        raise ValueError(f"unknown --stage: {args.stage}")
+    if args.run:
+        run_name(args.run)  # a run id, not a path: before a path is built from it, to read a journal or to write a measurement
+        if not args.stage and not files:
+            raise ValueError("--run needs --stage or --files")
+        if stage_role in _REQUEST_STAGES:
+            requested = request_files(project / ".pilot-runs" / args.run, args.stage)
+            files += [Path(row["path"]) for row in requested["files"]]
+        elif args.stage:
+            found, held = journal_inputs(project, args.run, args.stage, args.batch)
+            files += found
+    role = args.role or stage_role
+    budget = args.budget_bytes
+    if budget is None and args.run:  # the budget of the .skillsrc the run froze
+        from tools.pilot_state import derive_state
+
+        run_root = project / ".pilot-runs" / args.run
+        state = derive_state(run_root)
+        if state["attempts"]:
+            budget = step_budget(project, run_limits(project, run_root, state, str(state["attempts"][-1]["attempt_id"]))[0])
+    modes = step_modes(project / ".pilot-runs" / args.run, args.stage) if args.run and args.stage and role == stage_role else ()
+    report = measure(project, list(dict.fromkeys(files)), role, tokens_per_byte=args.tokens_per_byte, budget=budget,
+                     extra_bytes=(sum(row["bytes"] for row in requested["bindings"]) if requested else 0) + held, modes=modes)
+    if requested is not None:
+        report.update(files_summary=compact_inputs(project / ".pilot-runs" / args.run, args.stage, requested)["files_summary"],
+                      input_bindings=requested["bindings"], unresolved=requested["unresolved"], size_complete=not requested["unresolved"],
+                      input_warning=INPUT_UNRESOLVED if requested["unresolved"] else None)
+        report.update({key: requested[key] for key in ("java_level", "junit_params") if key in requested})
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -1078,44 +1118,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.stage == "context-marker:baseline":  # the name of the stage of the request; the journal and the report know the step as context-marker
         args.stage = "context-marker"
-    project = Path(args.project).resolve()
     try:
-        files = [input_file(item, project, base=project) for item in args.files]  # inside the project, checked before it is measured
-        requested, held = None, 0
-        stage_role = args.stage.split(":", 1)[0] if args.stage else None
-        if args.stage and stage_role not in _STAGE_ROLES and stage_role not in _REQUEST_STAGES:
-            raise ValueError(f"unknown --stage: {args.stage}")
-        if args.run:
-            run_name(args.run)  # a run id, not a path: before a path is built from it, to read a journal or to write a measurement
-            if not args.stage and not files:
-                raise ValueError("--run needs --stage or --files")
-            if stage_role in _REQUEST_STAGES:
-                requested = request_files(project / ".pilot-runs" / args.run, args.stage)
-                files += [Path(row["path"]) for row in requested["files"]]
-            elif args.stage:
-                found, held = journal_inputs(project, args.run, args.stage, args.batch)
-                files += found
-        role = args.role or stage_role
-        budget = args.budget_bytes
-        if budget is None and args.run:  # the budget of the .skillsrc the run froze
-            from tools.pilot_state import derive_state
-
-            run_root = project / ".pilot-runs" / args.run
-            state = derive_state(run_root)
-            if state["attempts"]:
-                budget = step_budget(project, run_limits(project, run_root, state, str(state["attempts"][-1]["attempt_id"]))[0])
-        modes = step_modes(project / ".pilot-runs" / args.run, args.stage) if args.run and args.stage and role == stage_role else ()
-        report = measure(project, list(dict.fromkeys(files)), role, tokens_per_byte=args.tokens_per_byte, budget=budget,
-                         extra_bytes=(sum(row["bytes"] for row in requested["bindings"]) if requested else 0) + held, modes=modes)
-        if requested is not None:
-            report.update(files_summary=compact_inputs(project / ".pilot-runs" / args.run, args.stage, requested)["files_summary"],
-                          input_bindings=requested["bindings"], unresolved=requested["unresolved"], size_complete=not requested["unresolved"],
-                          input_warning=INPUT_UNRESOLVED if requested["unresolved"] else None)
-            report.update({key: requested[key] for key in ("java_level", "junit_params") if key in requested})
+        report = _measured(args)
         report["recorded"] = False
         if args.run:
             stage = args.stage and (f"{args.stage}:batch-{args.batch:03d}" if args.batch is not None else args.stage)
-            report["recorded"] = record(project, args.run, args.step or stage or role or "step", report)
+            report["recorded"] = record(Path(args.project).resolve(), args.run, args.step or stage or report["role"] or "step", report)
     except (OSError, ValueError, KeyError) as error:
         print(json.dumps(cli_error(error, fix="--project и --run — проект и id прогона (их создаёт scan); --stage — стадия прогона из списка в сообщении; "
                                    "журнал прогона: `python -m tools.run_pipeline status --project <проект> --run <run_id>`"), ensure_ascii=False))

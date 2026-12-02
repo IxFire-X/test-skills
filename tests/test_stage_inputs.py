@@ -12,6 +12,7 @@ from tests.test_automation_revision_budget import automated_document
 from tests.test_cases_import_docs import _request_requirements, _scanned
 from tests.test_finish import _project
 from tests.test_generated_delta import _reviewer_protocol_inputs
+from tests.test_s2a_command_closure import _count_full_checks
 from tests.test_self_review import _run
 from tests.test_step_inputs import _generator_run
 from tools import pilot_state, step_size
@@ -148,3 +149,31 @@ def test_a_bundle_path_outside_the_project_is_unresolved_never_measured(tmp_path
     found = step_size.stage_inputs(run_root, "tc-to-autotest:r1")
     assert {"digest": effective["document_digest"], "reason": "outside-project"} in found["unresolved"], found
     assert not any(row["path"] == str(outside) for row in found["files"])
+
+
+def _measure_generator(root: Path) -> int:
+    return step_size.main(["--project", str(root.parent.parent), "--run", root.name, "--stage", "tc-generator:BATCH-fixture"])
+
+
+def test_a_measure_checks_the_journal_whole_at_most_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """One closure for the command: the first read and the check before the answer, not one on every read (v0.9 B1)."""
+    root, *_rest = _published_generator(tmp_path)
+    counts = _count_full_checks(monkeypatch)
+    assert _measure_generator(root) == 0, capsys.readouterr().out
+    assert 1 <= counts["full"] <= 2, counts
+
+
+def test_a_journal_changed_during_a_measure_is_refused_and_nothing_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The closing check of the journal stands before the answer and before the line of ``step-sizes.jsonl``."""
+    root, *_rest = _published_generator(tmp_path)
+    real = step_size.measure
+
+    def measure_while_the_journal_changes(*args, **kwargs):
+        (root / "events" / "0000000001.json").write_bytes(b"{}\n")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(step_size, "measure", measure_while_the_journal_changes)
+    recorded = (root / step_size.RECORD).read_bytes()  # the lines the preparing of the fixture wrote
+    assert _measure_generator(root) == 2
+    assert json.loads(capsys.readouterr().out)["code"] == "JOURNAL_CORRUPT"
+    assert (root / step_size.RECORD).read_bytes() == recorded
