@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
-from tools.digests import json_bytes as _canonical_bytes, json_digest as _digest
+from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest
+from tools.drift_scan import scanner_digest
 from tools.scan_rules import INCLUDABLE_RULES, SECRET_DIRS, directory_reason, include_mode, is_source, path_reason
 from tools.stack_catalog import MANIFEST_LANGUAGES
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
@@ -569,19 +570,23 @@ def build_inventory(
     generated_roots: Iterable[Path] = (),
     proved_dependency_files: Iterable[Path] = (),
     include: Iterable[str] | None = None,
+    scanned: Iterable[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Return a complete metadata-only inventory for one controller-selected module (once per command)."""
+    """Return a complete metadata-only inventory for one controller-selected module (once per command).  ``scanned``: inputs of a baseline
+    this scanner froze (``drift_scan``) — a file with the same path and bytes is not judged by its content again, and such a build is not
+    cached; None: every file is judged."""
     generated_roots, proved_dependency_files = tuple(generated_roots), tuple(proved_dependency_files)
+    passed = {str(row["project_path"]): str(row["content_digest"]) for row in scanned or ()}
     cache = _INVENTORY_CACHE.get()
-    if cache is None:
+    if cache is None or passed:
         return _build_inventory(project_root, module_root, skill_pack_root=skill_pack_root, generated_roots=generated_roots,
-                                proved_dependency_files=proved_dependency_files, include=include)
+                                proved_dependency_files=proved_dependency_files, include=include, passed=passed)
     skip = (*generated_roots, *((skill_pack_root,) if skill_pack_root is not None else ()))
     key = (str(Path(project_root).resolve()), str(Path(module_root).resolve()), str(skill_pack_root), tuple(map(str, generated_roots)),
            tuple(sorted(map(str, proved_dependency_files))), None if include is None else tuple(include), _tree_stamp(project_root, skip))
     if key not in cache:
         cache[key] = _build_inventory(project_root, module_root, skill_pack_root=skill_pack_root, generated_roots=generated_roots,
-                                      proved_dependency_files=proved_dependency_files, include=include)
+                                      proved_dependency_files=proved_dependency_files, include=include, passed=passed)
     return copy.deepcopy(cache[key])
 
 
@@ -593,6 +598,7 @@ def _build_inventory(
     generated_roots: Iterable[Path] = (),
     proved_dependency_files: Iterable[Path] = (),
     include: Iterable[str] | None = None,
+    passed: Mapping[str, str],
 ) -> dict[str, Any]:
     """Return a complete metadata-only inventory for one controller-selected module.
 
@@ -712,7 +718,8 @@ def _build_inventory(
                 if b"\0" in contents[:8192]:
                     exclusions.append(_exclusion(project_path, "BINARY_OR_GENERATED", "binary-content-v1", "binary-or-generated"))
                     continue
-                secret = _secret_rule(path, contents, project_path)
+                digest = digest_bytes(contents)
+                secret = None if passed.get(project_path) == digest else _secret_rule(path, contents, project_path)  # these bytes passed
                 if secret is not None:
                     rule, label = secret
                     exclusions.append(_exclusion(project_path, "SECRET_SUSPECTED", rule, label))
@@ -723,7 +730,7 @@ def _build_inventory(
                     "kind": _kind(project_path, path),
                     "language": _language(path),
                     "size": len(contents),
-                    "content_digest": "sha256:" + hashlib.sha256(contents).hexdigest(),
+                    "content_digest": digest,
                     **({"origin": origin} if origin else {}),
                 })
     walk(module_root, None)
@@ -1080,6 +1087,7 @@ def build_execution_baseline(
             baseline["wrapper_identity"] = wrapper_identity
         if secret_inputs:
             baseline["secret_inputs"] = secret_inputs
+    baseline["scanner_digest"] = scanner_digest()  # status takes the bytes this scanner passed as passed (drift_scan)
     baseline["digest"] = _digest(baseline)
     _validate_receipt_schema(baseline, "execution-baseline.schema.json", InventoryError)
     return baseline

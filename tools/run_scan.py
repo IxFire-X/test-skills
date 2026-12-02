@@ -882,8 +882,10 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
     return " ".join([*parts, *extra])
 
 
-def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], module_root: Path, request: Any = None) -> Mapping[str, Any]:
-    """The one baseline check of materialize/ingest (with the request) and status (from the baseline alone); only reads."""
+def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], module_root: Path, request: Any = None, *, of_status: bool = False) -> Mapping[str, Any]:
+    """The one baseline check of materialize/ingest (with the request), scan and status (from the baseline alone); only reads.  ``of_status``:
+    status alone does not judge again the bytes the scanner passed at ``scan`` (``drift_scan``)."""
+    from tools.drift_scan import passed_inputs
     from tools.project_inventory import (
         baseline_external_input_paths,
         build_inventory,
@@ -904,6 +906,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
     current = build_inventory(
         project, module_root, skill_pack_root=ROOT, generated_roots=(root.parent,),
         proved_dependency_files=baseline_external_input_paths(project, baseline),
+        scanned=passed_inputs(baseline) if of_status else None,
     )
     current["files"] = [row for row in current["files"] if row.get("project_path") not in generated_paths]
     body = {key: value for key, value in current.items() if key != "digest"}

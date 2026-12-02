@@ -160,7 +160,7 @@ def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attemp
     """Status of an open attempt names the files changed since the scan — the same check as materialize/ingest."""
     module_root = project if attempt.get("module") == "." else project.joinpath(*str(attempt.get("module")).split("/"))
     try:
-        result = _baseline_check(project, root, attempt, module_root)
+        result = _baseline_check(project, root, attempt, module_root, of_status=True)
     except Exception as error:  # not a drift — but said, with its code and fix; the hint never fails status
         from tools.json_cli import error_fields
 
@@ -627,12 +627,11 @@ def cmd_report(args: Any) -> int:
 def cmd_status(args: Any) -> int:
     _refuse_run_of_full_delivery(args)
     from tools.pilot_state import closure_cache, moved_project_allowed
-    from tools.project_inventory import inventory_cache
 
     project = Path(args.project).resolve()
     # one block, so the run manifest is validated and the journal derived once; the answer is printed after
-    # the block's final full journal check. And the module's inventory built once.
-    with moved_project_allowed(), closure_cache(), inventory_cache():  # status of a moved project works (the final check of closure_cache too)
+    # the block's final full journal check.
+    with moved_project_allowed(), closure_cache():  # status of a moved project works (the final check of closure_cache too)
         result = _status_result(project, args.run)
     _print(result)
     return 0
