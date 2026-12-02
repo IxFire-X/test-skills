@@ -34,7 +34,7 @@ def test_the_files_the_review_read_are_the_new_runs_too(monkeypatch: pytest.Monk
     assert _said(monkeypatch, [FILE, {"project_path": "other.py", "content_digest": "sha256:" + "b" * 64}], {"files": [FILE]})[0] is None
 
 
-def test_a_file_with_another_fingerprint_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_file_with_another_fingerprint_is_named(monkeypatch: pytest.MonkeyPatch) -> None:  # the refusal as the user approved it, word for word (approved 02.12, texts-approval-20261202 p. 1)
     here = [{**FILE, "content_digest": "sha256:" + "d" * 64}]
     assert _said(monkeypatch, here, {"files": [FILE]})[0] == "ревью источника читало файл «doc/swagger.json», а в новом прогоне его нет или он иной — такой набор не берётся"
 
