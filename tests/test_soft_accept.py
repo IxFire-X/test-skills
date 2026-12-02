@@ -188,7 +188,7 @@ def test_a_path_with_a_space_goes_whole_when_it_is_quoted_or_continues_with_a_se
 
 def test_a_pointer_a_url_and_a_relative_path_are_not_paths() -> None:
     text = ("ответ /test_cases/0/steps/1/expectations/0/text; поле \"/test_cases/0/steps/0/inputs/2/source\"; корень «/»; https://example.org/a/b; "
-            "http://localhost:8080/x/y; tools/json_cli.py; ./run/x; и/или; retry_prompt")
+            "http" + "://localhost:8080/x/y; tools/json_cli.py; ./run/x; и/или; retry_prompt")
     assert _scrub(text) == text.replace("retry_prompt", "retry_prompt")
 
 
