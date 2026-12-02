@@ -496,6 +496,13 @@ def test_incorrect_is_no_vague_word() -> None:  # «не-корректный» 
     assert _quality(5, 15, "Запрос отклонён как некорректный: ошибка поля lastName, заголовок «Bad Request».") is None
 
 
+def test_unsuccessful_is_no_vague_word_and_successful_is() -> None:  # review of f9855aae: «успешн» had no «не» before it, «корректн» had
+    from tools.test_design_hints import _VAGUE
+
+    assert _VAGUE.search("Вход неуспешен: 401, заголовок «Unauthorized».") is None
+    assert _VAGUE.search("Операция выполнена успешно.")
+
+
 def test_every_rule_over_its_threshold_has_an_entry_and_one_fix_for_one_request() -> None:
     from tools.test_design_hints import quality_pass
 
