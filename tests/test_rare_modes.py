@@ -88,6 +88,7 @@ def test_every_insert_is_small() -> None:
     ("tc-to-autotest", "stand", "is not deleted, whatever the case says"),
     ("autotest-reviewer", "stand", "`SHARED_CLEANUP_LINK`: deletes a record"),
     ("tc-to-autotest", "stand", "Cleanup never fails the test"),
+    ("tc-to-autotest", "stand", "every record the test made, leaves first"),
     ("autotest-reviewer", "stand", "a negative case included"),
 ])
 def test_a_moved_line_is_in_its_insert_only(role: str, mode: str, words: str) -> None:
