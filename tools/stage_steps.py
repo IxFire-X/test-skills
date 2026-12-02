@@ -188,6 +188,7 @@ def _reviewer_steps(root: Path) -> list[dict[str, Any]]:
     reviewed = _events(state, attempt_id, REWORK_REVIEW_STAGE, "MODEL_RESPONSE_RECEIVED")
     if answered and (reviewed or read_effective_canonical_if_present(root, attempt_id) is None):  # the rework is answered and the set is not published (or the answer of the second round stands): the second round, on the reworked cases only
         steps.append({"stage": REWORK_REVIEW_STAGE, "input_digests": [], "done": bool(_events(state, attempt_id, REWORK_REVIEW_STAGE, "MODEL_RESPONSE_RECEIVED")),
+                      "extra": "evidence",  # taken out as in the first round, then not used (``_reviewer_check``): a reviewer that names files here is not refused by the schema
                       "invocation": rework_label(root, attempt_id, REWORK_STAGE),  # no label from the host: the generator's of the rework (the same session)
                       "open": lambda model_id, invocation_id, fresh, reuse_from=None: open_rework_review(root, attempt_id, model_id=model_id, invocation_id=invocation_id, fresh_context=fresh),
                       "abort": lambda reason, dry_run: abort_rework_review(root, attempt_id, reason, dry_run)})

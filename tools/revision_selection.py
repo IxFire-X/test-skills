@@ -481,6 +481,7 @@ def rework_request(candidate: dict[str, Any], outcome: dict[str, Any]) -> dict[s
     the ids of that case) — a function of r1 and the outcome.  The texts are the reviewer's: a view is data, each finding cut at ``REWORK_TEXT_MAX``."""
     owners = _owners(candidate)
     return {"view": REWORK_VIEW, "cases": [case for case in candidate["test_cases"] if case["case_id"] in outcome["rejected"]],
+            "capabilities": candidate["operation_capabilities"],  # every one: a case that lacked a read step needs the capability of one it did not name (R6, TC-B1-011)
             "findings": {case_id: [{"code": finding_code(finding.get("code")), "message": str(finding.get("message"))[:REWORK_TEXT_MAX],
                                     "related_ids": [item for item in finding.get("related_ids") or [] if owners.get(item) == case_id]}
                                    for finding in findings[:REWORK_FINDINGS_MAX]] for case_id, findings in outcome["said"].items()}}

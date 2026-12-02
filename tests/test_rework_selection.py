@@ -41,6 +41,12 @@ def test_the_view_holds_the_rejected_cases_and_their_blocking_findings_cut_to_th
     assert len(view["findings"]["TC-B1-001"][0]["message"]) == 2000
 
 
+def test_the_view_holds_every_operation_of_the_candidate() -> None:  # R6: a rejected case that named no read operation still needs one
+    document = r1_document()
+    view = rework_request(document, _outcome(document, [_finding("BLOCKING", ["TC-B1-001"], "Нет проверки.")]))
+    assert view["capabilities"] == document["operation_capabilities"] and view["capabilities"]
+
+
 def test_the_code_of_a_finding_in_the_view_is_a_code_or_OTHER() -> None:
     document = r1_document()
     phrase = "Требование REQ-7 нарушено: " + "ж" * 5000

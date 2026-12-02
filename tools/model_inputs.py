@@ -16,7 +16,7 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping, Sequence
 
-from tools import execution_gate, run_lock
+from tools import execution_gate, reuse_evidence, run_lock
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import CLOSE_RUN_FIX, REVIEW_CHAIN
 from tools.schema_validation import StrictJsonError, loads_json_strict
@@ -733,8 +733,8 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
     effective = _strict(run_id, "effective-canonicals", lambda: read_effective_canonical_if_present(sroot, satt))
     if ledger.get("status") != "COMPLETED" or effective is None:
         return "ревью источника не закрыто принятым набором"
-    if any(str(row.get("event_type", "")).startswith("EVIDENCE") for row in ledger["events"]):
-        return "ревью источника запрашивало файлы (evidence) — такой набор не берётся"
+    if any(str(row.get("event_type", "")).startswith("EVIDENCE") for row in ledger["events"]) and (said := reuse_evidence.said(project, root, state, attempt_id, source, ledger["events"])) is not None:
+        return said
     source["boundary"] = boundary
     if boundary["host_isolation"]["fresh_context"]:
         answer = _strict(run_id, "model-stage-artifacts (tc-reviewer:canonical)", lambda: _read_model_stage_artifact_with_state(
@@ -857,7 +857,7 @@ def _reuse_source(
         raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: входы иные: у источника {given}, здесь {here}; fix: prepare без --reuse-from")
     if str(request.get("model_id") or "").startswith("controller:"):
         raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: {stage_instance_id} источника сделан кодом (merge) — сделай его тем же merge")
-    return {"run_id": run_id, "attempt_id": str(source["attempt"]["attempt_id"]), "request_digest": str(request["digest"]), "response_digest": response}
+    return {"run_id": run_id, "attempt_id": str(source["attempt"]["attempt_id"]), "request_digest": str(request["digest"]), "response_digest": response, **({"evidence_receipts": source["evidence_receipts"]} if source.get("evidence_receipts") and family == "review" else {})}
 
 
 def _marker_inputs(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> list[str]:

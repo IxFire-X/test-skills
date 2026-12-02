@@ -102,3 +102,8 @@ def test_the_example_skillsrc_is_one_java_project_and_valid() -> None:
     document = parse_skillsrc_bytes(text.encode("utf-8"))
     assert [module["stack"]["language"] for module in document["modules"]] == ["java"]
     assert "typescript" not in text.lower() and "npm" not in text.lower() and "frontend" not in text.lower()
+
+
+def test_a_role_is_not_told_to_run_what_it_cannot_run() -> None:  # the campaign of 02.12: validate-canonical without a path, validate_artifact refused by the host
+    assert "validate-canonical --document" not in (ROOT / "skills" / "tc-reviewer" / "SKILL.md").read_text(encoding="utf-8")
+    assert "validate_artifact" not in (ROOT / "skills" / "context-marker" / "SKILL.md").read_text(encoding="utf-8")

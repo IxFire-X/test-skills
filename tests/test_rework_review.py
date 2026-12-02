@@ -294,3 +294,13 @@ def test_a_set_accepted_whole_after_a_second_round_in_the_same_session_is_not_ca
     report, _warnings = build_report(run["project"], root.name)
     text = render_markdown(report)
     assert report["reviewer_isolation_state"] == "verified" and "SELF" in report["review"] and "Ревью: в той же сессии (SELF), 2 круга" in text and "INDEPENDENT" not in text
+
+
+def test_a_reviewer_that_names_evidence_in_the_second_round_is_not_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # R6 of the campaign: the schema is closed
+    run = _ready(tmp_path, monkeypatch, capsys)
+    root = run["run_root"]
+    _open(run, capsys)
+    _put(root, REVIEW, {**_answer(run), "evidence": ["doc/swagger.json"]})
+    assert _call(capsys, "submit", root, REVIEW, "--dry-run")[0] == 0
+    code, out = _call(capsys, "submit", root, REVIEW)
+    assert code == 0 and out["result"]["outcome"] and "evidence" not in json.dumps(out)

@@ -46,7 +46,8 @@
         "run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
         "attempt_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
         "request_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
-        "response_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        "response_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "evidence_receipts": {"description": "The files a reused review read (its evidence): the context receipts of the source, which the new run's inventory holds with the same fingerprints.", "type": "array", "items": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
       }
     },
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
