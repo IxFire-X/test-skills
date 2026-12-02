@@ -336,7 +336,7 @@ def technique_counts(document: Mapping[str, Any]) -> dict[str, int]:
 # among the named nor among the cases of the batch.  The rules are fitted on one project (PQ1, Haiku): on the wave of live/v08-camp 2 of 38 batches
 # are over a threshold (Sonnet 0 of 18).
 _STATE_CLAIM = re.compile(r"не\s+(?:был[аио]?\s+)?(?:созда|сохран|измен|добав|появ|запис|удал)|остал\w*\s+(?:прежн|без\s+измен)|не\s+меня"
-                         r"|(?:создани|сохранени|изменени|добавлени|удалени)\w*[^.;:]{0,40}?\s+не\s+(?:выполнен|произош|прошл|состоял)", re.IGNORECASE)
+                         r"|(?:создани|сохранени|изменени|добавлени|удалени)\w{0,6}[^.;:\n]{0,40}?\s+не\s+(?:выполнен|произош|прошл|состоял)", re.IGNORECASE)
 _VISIBLE = re.compile(r"\d|прежн|по-прежнему|числ|количеств|запис\w* (?:нет|не)|не найден|пуст|в списке|в карточке|в базе нет|ровно", re.IGNORECASE)
 _VAGUE = re.compile(r"(?<!не)успешн|(?<!не)корректн|ошибк\w* пол[яе](?=\s*(?:[;.,]|$))|данные изменен\w*(?=\s*(?:[;.,]|$))", re.IGNORECASE)
 QUALITY_SHARE, QUALITY_MIN = 0.25, 5

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -508,6 +509,15 @@ def test_a_verbal_promise_of_the_state_is_a_claim_as_the_generator_rewrote_it_in
                  "Изменение не произошло.", "Сохранение питомца не прошло."):
         assert _rules(_quality(5, 15, text)) == ["S"], text
     assert _quality(5, 15, "Приложение отклоняет создание: поле пусто, ответ 400.") is None
+
+
+@pytest.mark.parametrize("text", ["создани" * 20_000, "создание " * 20_000], ids=["roots-joined", "roots-spaced"])
+def test_the_state_claim_is_linear_on_a_text_made_of_its_own_roots(text: str) -> None:  # the first form had «\w*» before the gap: n squared (review of abf4b895)
+    from tools.test_design_hints import _STATE_CLAIM
+
+    started = time.monotonic()
+    assert _STATE_CLAIM.search(text) is None
+    assert time.monotonic() - started < 0.5
 
 
 def test_the_fix_of_the_state_rules_keeps_the_promise_and_leaves_a_manual_check_where_the_operation_has_no_read() -> None:
