@@ -60,6 +60,12 @@ _SECRET_NAME = re.compile(r"(?:^|[._-])(credentials?|passwords?|passwd|private|s
 # ``URL_USERINFO_TEXT`` any user info (group 1 is everything before the user info, so a sub keeps it); the matches are the old ones.
 URL_CREDENTIALS_TEXT = re.compile(r"(?<![A-Za-z0-9+.-])(?>[0-9+.-]*)[A-Za-z][A-Za-z0-9+.-]*+://[^/\s:@]+:[^/\s@]+@")
 URL_USERINFO_TEXT = re.compile(r"(?<![A-Za-z0-9+.-])((?>[0-9+.-]*)[A-Za-z][A-Za-z0-9+.-]*+://)[^/@\s]+@")
+# a credential URL of a SOURCE that is an example, not a secret (validate.py of marshmallow: «# e.g. 'ftp://foo:bar@ftp.example.org/'»): BOTH its host is a
+# name RFC 2606 keeps for examples and its user and password are words of examples (or a <…>, ${…}, {{…}} placeholder) — a real password under
+# example.com is still a secret.  Any other credential URL, anywhere in the file, keeps the file out.
+_EXAMPLE_HOST = re.compile(rb"(?i)(?:^|\.)example\.(?:com|org|net)$|\.example$")
+_EXAMPLE_WORD = re.compile(rb"(?i)(?:foo|bar|baz|user|username|login|pass|password|passwd|pwd|secret|xxx|changeme|example|<[^<>]*>|\$\{[^}]*\}|\{\{[^}]*\}\})")
+_URL_PARTS = re.compile(rb"(?<![A-Za-z0-9+.-])(?>[0-9+.-]*)[A-Za-z][A-Za-z0-9+.-]*+://(?P<user>[^/\s:@]+):(?P<password>[^/\s@]+)@(?P<host>[^/\s:?#'\"<>)\]]*)")
 _TOKEN_SIGNATURES = (
     ("token-assignment-v1", re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\s*[:=]\s*['\"]?[A-Za-z0-9_./+=-]{8,}")),
     ("github-token-v1", re.compile(rb"\b(?:ghp|github_pat)_[A-Za-z0-9_]{16,}\b")),
@@ -309,14 +315,20 @@ def _kind(project_path: str, path: Path) -> str:
     return "resource"
 
 
+def _real_credential_url(contents: bytes) -> bool:
+    """Is there a credential URL that is no example: its host is no reserved name, or its user or password is no word of examples."""
+    return any(not (_EXAMPLE_HOST.search(m["host"]) and _EXAMPLE_WORD.fullmatch(m["user"]) and _EXAMPLE_WORD.fullmatch(m["password"]))
+               for m in _URL_PARTS.finditer(contents))
+
+
 def token_signature_rule(contents: bytes, *, source: bool = False, settings: bool = False) -> str | None:
     """Return the existing scanner rule for a credential-like byte sequence; ``settings``: a settings file, where the key may be quoted."""
     if source:
         # in source code only a string literal is a secret — `this.password = password;` or
         # `Token token = read();` assign a variable, and a dotted property name ("java.net.socks.password") is a name.
         literal = any(not _PROPERTY_NAME.fullmatch(match.group("value")) for match in _SOURCE_TOKEN_LITERAL.finditer(contents))
-        return "token-assignment-v1" if literal else next(
-            (rule_id for rule_id, signature in _TOKEN_SIGNATURES if rule_id != "token-assignment-v1" and signature.search(contents)), None)
+        return "token-assignment-v1" if literal else next((rule_id for rule_id, signature in _TOKEN_SIGNATURES if rule_id != "token-assignment-v1" and (
+            signature.search(contents) if rule_id != "url-credentials-v1" else _real_credential_url(contents))), None)
     # Shell ${NAME:+word} substitutes word; it does not assign word to NAME.
     # Keep word visible, including any real assignment or service token inside it.
     assignments = re.sub(rb"(\$\{[A-Za-z_][A-Za-z0-9_]*):\+", rb"\1 ", contents)
