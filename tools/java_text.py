@@ -1,18 +1,22 @@
 """The one lexer of Java text (W2.3): the spans of comments and literals, and the masks built on them — for the map of existing tests
 (mode A), the hints on generated tests and the checks of generated tests (mode B).  A literal ends at its quote or at the end of its
 line (a Java string does not cross lines), a text block ``\"\"\"`` at an unescaped ``\"\"\"``, a comment at its end or at the end of the
-text; a Kotlin name in backticks (``fun `doesn't fail`()``) is code up to its closing backtick on its line.  String operations only;
-every mask keeps each offset and every line break."""
+text; a Kotlin name in backticks (``fun `doesn't fail`()``) is code up to its closing backtick on its line.  String operations, and one
+pattern of a single character (linear on any text) to jump over the code between them; every mask keeps each offset and every line break."""
 
 from __future__ import annotations
 
+import re
+
 _STRINGS, _CHAR = frozenset({"string", "text"}), frozenset({"char"})  # the kinds of literals: strings and text blocks, chars
+_OPENER = re.compile("[/\"'`]")  # the characters a comment or a literal can start with: the code between two of them is not walked
 
 def java_spans(text: str) -> list[tuple[str, int, int, int, int]]:
     """``[(kind, start, end, opening, closing)]`` of the comments and literals in order: kind ``comment``, ``string``, ``text`` (a text
     block), ``char`` or ``name`` (a Kotlin name in backticks, kept by every mask); ``opening`` and ``closing`` — the length of the delimiters inside ``[start, end)``, ``closing`` 0 when unclosed."""
     found, index, length = [], 0, len(text)
-    while index < length:
+    while opener := _OPENER.search(text, index):
+        index = opener.start()
         char = text[index]
         if text.startswith("//", index):
             end = text.find("\n", index)

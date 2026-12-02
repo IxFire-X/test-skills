@@ -3,10 +3,14 @@ reading for Java, Kotlin, Swift, JS/TS — the file level and one level of brace
 Python by indentation.  Generated code is left out, another language is its path and size; a line over ``LINE_LIMIT`` is no declaration."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 LINE_LIMIT = 2048
+# the next place that can change the count of ``_balance``, outside a string (a quote or the «//» of a comment) and inside one (its quote or
+# a «\»); patterns without a repetition, linear on any line — a declaration is still told by string operations
+_MARKS = {"": re.compile("\"|'|//"), '"': re.compile('["\\\\]'), "'": re.compile("['\\\\]")}
 _KT = ({"class", "interface", "object", "enum"}, {"fun", "val", "var", "typealias", "constructor", "init", "package"})
 _TS = ({"class", "interface", "enum", "namespace"}, {"function", "type", "const", "let", "var"})
 LANGUAGES = {".java": ({"class", "interface", "enum", "record"}, {"package"}), ".kt": _KT, ".kts": _KT, ".js": ({"class"}, _TS[1]), ".jsx": ({"class"}, _TS[1]),
@@ -23,26 +27,28 @@ HEAD = ("# Skeleton of the other code files\n\nDeclarations of the context files
         "module, not its code. Behaviour comes from the requirements and the files read whole.\n\n")
 
 
+def _counts(code: str) -> tuple[int, int]:
+    return code.count("{") - code.count("}"), code.count("(") - code.count(")")
+
+
 def _balance(line: str) -> tuple[int, int]:
     """``{`` less ``}`` and ``(`` less ``)`` of a line outside its strings and its ``//`` comment."""
     if not ('"' in line or "'" in line or "//" in line):  # most lines: counted at the speed of the string methods
-        return line.count("{") - line.count("}"), line.count("(") - line.count(")")
-    braces, parens, quote, index = 0, 0, "", 0
-    while index < len(line):
-        char = line[index]
+        return _counts(line)
+    code, quote, index = [], "", 0
+    while mark := _MARKS[quote].search(line, index):
+        at, found = mark.start(), mark.group()
         if quote:
-            index += 2 if char == "\\" else 1
-            quote = "" if char == quote else quote
+            index = at + (2 if found == "\\" else 1)
+            quote = "" if found == quote else quote
             continue
-        if char in "\"'":
-            quote = char
-        elif line.startswith("//", index):
-            break
-        else:
-            braces += (char == "{") - (char == "}")
-            parens += (char == "(") - (char == ")")
-        index += 1
-    return braces, parens
+        code.append(line[index:at])
+        if found == "//":
+            return _counts("".join(code))
+        quote, index = found, at + 1
+    if not quote:  # the code after the last mark; an unclosed string runs to the end of the line
+        code.append(line[index:])
+    return _counts("".join(code))
 
 
 def _words(text: str) -> tuple[str, str]:
@@ -105,7 +111,7 @@ def _python(rows: list[str]) -> list[tuple[int, str]]:
 
 def skeleton(text: str, suffix: str) -> list[tuple[int, str]]:
     """``[(line number, line without its indentation)]`` of the declarations of a code file; [] for a language it does not read."""
-    if suffix in (".java", ".kt", ".kts") and "/*" in text:  # a block comment over lines; «//» and a «*» line the reading skips by itself (the mask: 0.3 s per MB)
+    if suffix in (".java", ".kt", ".kts") and "/*" in text:  # a block comment over lines; «//» and a «*» line the reading skips by itself
         from tools.java_text import mask_java_comments
 
         rows, masked = text.splitlines(), mask_java_comments(text).splitlines()
