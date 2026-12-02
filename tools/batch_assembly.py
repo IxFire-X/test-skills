@@ -11,7 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_blocks, json_type, line_opening_bracket, quote_bare, rfc6901_tokens, validate_canonical_document_all
+from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_blocks, json_type, line_opening_bracket, quote_templates, rfc6901_tokens, validate_canonical_document_all
 from tools.fixes import delete_field_fix, fix_for
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
@@ -872,9 +872,9 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
         if isinstance(requirement, dict):
             put(requirement, "display_order", index)
     for case_number, case in enumerate(value.get("test_cases") or [], start=1):
-        if not isinstance(case, dict):
-            continue
+        if not isinstance(case, dict): continue  # noqa: E701
         put(case, "display_order", case_number)
+        quote_templates(case, counts)  # a bare «<…>» of a JSON template is put into quotes before the example body is laid out
         case_id = case.get("case_id")
         tail = case_id.removeprefix("TC-") if isinstance(case_id, str) else None
         outputs_by_step: dict[str, dict[str, Any]] = {}
@@ -947,11 +947,6 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                 put(step, "manual_reason", None)
             put(step, "automation_blockers", [])
             operation = step.get("operation")
-            imported = bool(((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"))  # an imported case keeps its text
-            if isinstance(operation, dict) and operation.get("kind") == "http" and isinstance(step.get("test_data"), str) and not imported:
-                if (quoted := quote_bare(step["test_data"])) is not None:  # a bare <…> of the request body: the model wrote the right body, the code puts the quotes
-                    step["test_data"] = quoted
-                    counts["http_body_quoted"] = counts.get("http_body_quoted", 0) + 1
             step_id = step.get("step_id") if isinstance(step.get("step_id"), str) else None
             fill_data(step, f"{tail}-{number:02d}" if tail is not None else None, outputs_by_step.setdefault(step_id, {}) if step_id is not None else {})
             for e_position, expectation in enumerate(step.get("expectations") or [], start=1):
@@ -962,10 +957,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                 put(expectation, "display_order", e_position)
                 text = expectation.get("text")
                 if (isinstance(operation, dict) and operation.get("kind") == "http" and step.get("manual_only") is False and isinstance(text, str) and text.strip()
-                        and not imported):
-                    if (quoted := quote_bare(text)) is not None:  # the same for the response template
-                        text = expectation["text"] = quoted
-                        counts["http_body_quoted"] = counts.get("http_body_quoted", 0) + 1
+                        and not (((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"))):  # an imported case keeps its text
                     new, done = _with_body_example(text, _body_rows(step, expectation.get("assertions")))
                     if new != text:
                         expectation["text"] = new

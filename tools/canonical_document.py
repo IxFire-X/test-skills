@@ -200,6 +200,21 @@ def quote_bare_placeholders(text: str) -> str | None:
     return None
 
 
+def quote_case_templates(case: dict[str, Any], counts: dict[str, int]) -> None:
+    """``quote_bare_placeholders`` on the ``test_data`` and on the text of every expectation of each HTTP step of *case* (an imported case keeps its text);
+    the fields changed are counted in ``counts["http_body_quoted"]``, the name of the mechanics of ``fill_fragment_mechanics``."""
+    if ((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"):
+        return
+    for step in case.get("steps") or []:
+        if not (isinstance(step, dict) and isinstance(step.get("operation"), dict) and step["operation"].get("kind") == "http"):
+            continue
+        holders = [(step, "test_data"), *((item, "text") for item in step.get("expectations") or [] if isinstance(item, dict))]
+        for holder, key in holders:
+            if isinstance(holder.get(key), str) and (quoted := quote_bare_placeholders(holder[key])) is not None:
+                holder[key] = quoted
+                counts["http_body_quoted"] = counts.get("http_body_quoted", 0) + 1
+
+
 def _json_blocks(text: str):
     """``(start, end)`` of each JSON container that opens a line and is not inside another one, one by one (a caller that needs two stops at two)."""
     decoder, end = json.JSONDecoder(), 0
@@ -1160,6 +1175,6 @@ def document_sha256(document: dict[str, Any]) -> str:
 # Public name for batch_assembly: the same object under a name without an underscore; a rename of the private name is then a rename here.
 json_type = _json_type
 json_blocks = _json_blocks
-quote_bare = quote_bare_placeholders
+quote_templates = quote_case_templates
 line_opening_bracket = _LINE_OPENING_BRACKET
 rfc6901_tokens = _rfc6901_tokens
