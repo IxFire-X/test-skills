@@ -36,7 +36,7 @@ from typing import Any, Collection, Iterable, Mapping, Sequence
 from tools.json_cli import JsonArgumentParser, cli_error
 from tools.reference_match import reference_match
 from tools.style_samples import hint_lines as style_hint_lines
-from tools.test_case_projections import SLOT, shown_groups, template_texts
+from tools.test_case_projections import SLOT, add_middles, shown_groups, template_texts
 from tools.run_store import project_of
 
 VIEW_VERSION = "review-view-v2"
@@ -616,34 +616,33 @@ def _case_lines(case: Mapping[str, Any], actions: Mapping[str, str]) -> list[str
     return lines
 
 
-def _as_first(case: Mapping[str, Any], first: Mapping[str, Any], line: str) -> str:
-    """A line of a group case with its step, input, expectation and setup IDs written as those of the first case (same positions)."""
-    pairs: list[tuple[str, str]] = []
-    for kind, key in (("steps", "step_id"), ("setup", "setup_id")):
-        for own, base in zip(case.get(kind, []), first.get(kind, [])):
-            pairs.append((own[key], base[key]))
-            for rows, row_key in (("inputs", "input_id"), ("expectations", "expectation_id")):
-                pairs += [(one[row_key], other[row_key]) for one, other in zip(own.get(rows, []), base.get(rows, []))]
-    for own_id, base_id in pairs:
-        if own_id != base_id and own_id in line:
-            line = re.sub(r"(?<![A-Za-z0-9_:-])" + re.escape(own_id) + r"(?![A-Za-z0-9_:-])", base_id, line)
-    return line
+def _case_ids(case: Mapping[str, Any]) -> Iterable[str]:
+    """The IDs of the steps and the setup of a case, of their inputs and expectations, by position."""
+    for item in [*case["steps"], *case.get("setup", [])]:
+        yield item.get("step_id") or item["setup_id"]
+        yield from (row["input_id"] for row in item.get("inputs", []))
+        yield from (row["expectation_id"] for row in item.get("expectations", []))
+
+
+def _as_first(case: Mapping[str, Any], first: Mapping[str, Any], lines: list[str]) -> list[str]:
+    """The lines of a group case with its IDs written as those of the first case (the cases of a group have the same positions)."""
+    for own_id, base_id in [(own, base) for own, base in zip(_case_ids(case), _case_ids(first)) if own != base]:
+        pattern = re.compile(r"(?<![A-Za-z0-9_:-])" + re.escape(own_id) + r"(?![A-Za-z0-9_:-])")
+        lines = [pattern.sub(base_id, line) if own_id in line else line for line in lines]
+    return lines
 
 
 def _group_lines(group: Mapping[str, Any], actions: Mapping[str, str]) -> list[str]:
     """The lines of a group once — ``<параметр>`` where its cases differ — and a row per case ID."""
     cases, parameter = group["cases"], group["parameter"]
-    per_case = [[_as_first(case, cases[0], line) for line in _case_lines(case, actions)] for case in cases]
+    per_case = [_as_first(case, cases[0], _case_lines(case, actions)) for case in cases]
     values: list[list[str]] = [[] for _ in cases]
     expected: list[list[str]] = [[] for _ in cases]
     shown = []
     for texts in zip(*per_case):
         line, middles = template_texts(list(texts))
         into = expected if line.lstrip().startswith(("Ожидание", "Проверки")) else values
-        for own, middle in zip(into, middles):
-            shown_middle = middle if middle and middle == middle.strip() else _json(middle)  # empty, or blank at an edge: told apart by its quotes, as in JSON
-            if shown_middle not in own:
-                own.append(shown_middle)
+        add_middles(into, middles)
         shown.append(line.replace(SLOT, f"<{parameter['name']}>"))
     title, _ = template_texts([case["title"] for case in cases])
     titled = len({case["title"] for case in cases}) > 1

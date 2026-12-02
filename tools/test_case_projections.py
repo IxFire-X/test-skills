@@ -8,7 +8,6 @@ import io
 import json
 import os
 import re
-from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import quote, urlencode
@@ -251,6 +250,14 @@ def template_texts(texts: list[str]) -> tuple[str, list[str]]:
     return "".join(tokens[0][:head]) + SLOT + "".join(tokens[0][len(tokens[0]) - tail:]), middles
 
 
+def add_middles(into: list[list[str]], middles: list[str]) -> None:
+    """The middle of each variant of a slot, once, into the list of the variant; an empty one and one with a blank at an edge is told apart by its quotes."""
+    for own, middle in zip(into, middles):
+        shown = middle if middle and middle == middle.strip() else json.dumps(middle, ensure_ascii=False)
+        if shown not in own:
+            own.append(shown)
+
+
 def _group_view(group: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """The first case of a group with slotted texts, and a row per case: its values, its expected result, its title, its ID."""
     cases = group["cases"]
@@ -260,10 +267,7 @@ def _group_view(group: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, s
 
     def slot(texts: list[str], into: list[list[str]]) -> str:
         text, middles = template_texts(texts)
-        for own, middle in zip(into, middles):
-            shown = middle if middle and middle == middle.strip() else json.dumps(middle, ensure_ascii=False)  # empty, or blank at an edge: told apart by its quotes
-            if shown not in own:
-                own.append(shown)
+        add_middles(into, middles)
         return text
 
     view["title"], _ = template_texts([case["title"] for case in cases])
@@ -291,12 +295,11 @@ def _leaves(value: Any, places: dict[tuple[int, str], int]) -> Iterable[tuple[in
     stack: list[tuple[int, Any]] = [(0, value)]
     while stack:
         place, item = stack.pop()
-        if isinstance(item, str) and item.lstrip().startswith(("{", "[")):
+        if isinstance(item, str) and item.lstrip().startswith(("{", "[")):  # what parses from such a start is an object or an array
             try:
-                opened = json.loads(item)
+                item = json.loads(item)
             except (ValueError, RecursionError):
-                opened = None
-            item = opened if isinstance(opened, (dict, list)) else item
+                pass
         if isinstance(item, (dict, list)) and item:
             pairs = item.items() if isinstance(item, dict) else enumerate(item)
             stack.extend((places.setdefault((place, str(key)), len(places) + 1), child) for key, child in pairs)
@@ -309,28 +312,25 @@ def _one_value_varies(cases: list[dict[str, Any]]) -> bool:
     at a place.  The same row in places of different steps is one value (a body is sent, then asked for); in two places of one step it is two — the data
     of that step holds it twice, and one slot would take in what stands between."""
     places: dict[tuple[int, str], int] = {}
-    given: dict[tuple[tuple[str, int], int, int], dict[int, str]] = {}  # (step or setup, input, place) -> the value of each case
+    given: dict[tuple[int, int, int], dict[int, str]] = {}  # (step or setup of the case, input, place) -> the value of each case
     for number, case in enumerate(cases):
-        holders = [*((("step", index), step) for index, step in enumerate(case["steps"])), *((("setup", index), item) for index, item in enumerate(case.get("setup", [])))]
-        for holder, owner in holders:
+        for holder, owner in enumerate([*case["steps"], *case.get("setup", [])]):  # the cases of a group have the same steps and setup
             for position, item in enumerate(owner["inputs"]):
                 if item["source"]["kind"] == "literal":
                     for place, value in _leaves(item["source"]["value"], places):
                         given.setdefault((holder, position, place), {})[number] = value
-    rows: dict[tuple[str | None, ...], Counter[tuple[str, int]]] = {}
-    for (holder, _position, _place), own in given.items():
-        row = tuple(own.get(number) for number in range(len(cases)))
-        if len(set(row)) > 1:
-            rows.setdefault(row, Counter())[holder] += 1
-    return sum(max(counter.values()) for counter in rows.values()) <= 1
+    rows = [(holder, tuple(own.get(number) for number in range(len(cases)))) for (holder, _position, _place), own in given.items()]
+    varying = [(holder, row) for holder, row in rows if len(set(row)) > 1]
+    return len({row for _holder, row in varying}) <= 1 and len({holder for holder, _row in varying}) == len(varying)  # one row, once in a step
 
 
 def shown_groups(document: dict[str, Any]) -> list[dict[str, Any]]:
     """The parameter groups shown as one section: those whose cases differ in at most one value of their inputs.  The others are shown case by case;
     the canonical keeps the group."""
-    if SLOT in json.dumps(document, ensure_ascii=False):
+    groups = param_groups(document)
+    if not groups or SLOT in json.dumps(document, ensure_ascii=False):  # a text of the document holds the mark of the slot: nothing is folded
         return []
-    return [group for group in param_groups(document) if _one_value_varies(group["cases"])]
+    return [group for group in groups if _one_value_varies(group["cases"])]
 
 
 def _grouped_cases(document: dict[str, Any], labels: dict[str, Any] | None = None) -> list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]]:
