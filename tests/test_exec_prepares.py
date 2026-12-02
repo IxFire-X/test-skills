@@ -2,53 +2,20 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
 from tests.test_finish import _module_python
-from tests.test_project_native_pytest import _reviewed_inputs
-from tests.helpers import MODULE_PYTHON
+from tests.helpers_mode_b import prepared_project as _project, has_receipt as _has
 from tools import exec_commands, execution_core, pilot_state, project_inventory
 from tools.exec_commands import cmd_materialize
 from tools.execution_adapters import PYTEST
-from tools.pilot_state import closure_cached, derive_state, publish_execution_inputs, read_model_stage_artifact, read_terminal_result
+from tools.pilot_state import derive_state, publish_execution_inputs, read_model_stage_artifact, read_terminal_result
 
 PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not the directory the run started in
 
 pytestmark = pytest.mark.contract
-
-
-@closure_cached  # W4.1: built in one closure_cache, as a command builds it
-def _project(tmp_path: Path, **options) -> tuple[Path, Path, str]:
-    fixture = Path(__file__).parent / "fixtures" / "projects" / "python-pytest"
-    project = tmp_path / "project"
-    shutil.copytree(fixture, project)
-    (project / ".skillsrc").write_text(json.dumps({
-        "schema_version": "5.0.0", "version": "3.0", "project": {"name": "fixture"},
-        "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
-        "modules": [{
-            "id": "python-pytest", "root": ".", "stack": {"language": "python", "build_tool": "pip"},
-            "paths": {"source": ["src"], "tests": ["tests"]},
-            "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": MODULE_PYTHON, "build_profile": "default", "adapter_parameters": {}},
-            "detected_from": ["pyproject.toml"],
-        }],
-    }, ensure_ascii=False), encoding="utf-8")
-    _module_python(project)
-    _document, _artifact, _review, _boundary, run_root, attempt_id, _authorization, delta = _reviewed_inputs(project, materialize=False, **options)
-    assert delta is None
-    return project, run_root, attempt_id
-
-
-def _has(run_root: Path, attempt_id: str, kind: str) -> bool:
-    from tools.pilot_state import read_attempt_receipt
-
-    try:
-        read_attempt_receipt(run_root, attempt_id, kind, "ARTIFACT_READ_BACK")
-    except (KeyError, ValueError, OSError):
-        return False
-    return True
 
 
 @pytest.mark.slow

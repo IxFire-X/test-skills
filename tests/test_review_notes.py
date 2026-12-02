@@ -165,10 +165,10 @@ AUTOTEST_SCHEMA = ROOT / "schemas" / "autotest-reviewer-output.schema.json"
 
 
 def _autotest_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, findings: list):
-    from tests import test_automation_revision_budget as budget
+    from tests import helpers_mode_b
     from tests.test_finish import _automation_chain
 
-    original, captured = budget.review, []
+    original, captured = helpers_mode_b.review, []
 
     def with_findings(*args, **kwargs):
         reviewed = original(*args, **kwargs)
@@ -176,7 +176,7 @@ def _autotest_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, findings: lis
         captured.append(reviewed)
         return reviewed
 
-    monkeypatch.setattr(budget, "review", with_findings)
+    monkeypatch.setattr(helpers_mode_b, "review", with_findings)
     run_root, attempt_id = _automation_chain(tmp_path, ["ПРИНЯТО"])
     return run_root, attempt_id, captured[0]
 

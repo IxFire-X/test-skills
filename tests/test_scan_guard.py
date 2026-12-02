@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -24,48 +23,14 @@ import pytest
 from tests.p4_flow import flow_args
 from tests.test_finish import _project
 from tests.test_first_run import _python_project, _write
-from tests.test_phase2_scan import _args
 from tests.test_reviewer_protocol import _new_run
 from tests.test_secret_inputs import SECRET, SECRET_PATH, _secret_project
+from tests.helpers_cli import ROOT
+from tests.helpers_run import DOCS, scan_nested as _scan, run_ids as _runs, status_payload as _status, run_command as _run_command
+from tests.helpers_run import send_to_rework as _rework
 from tools import pilot_state, project_inventory, run_pipeline
 from tools import exec_commands
 from tools.ready import _table, check
-
-ROOT = Path(__file__).resolve().parents[1]
-DOCS = "services/api/docs/feature.md"
-
-
-def _request(project: Path, **extra) -> SimpleNamespace:
-    args = _args(project)
-    args.docs = [DOCS]
-    for key, value in extra.items():
-        setattr(args, key, value)
-    return args
-
-
-def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, **extra) -> tuple[int, dict]:
-    payloads: list[dict] = []
-    monkeypatch.setattr(run_pipeline, "_print", payloads.append)
-    code = run_pipeline.cmd_scan(_request(project, **extra))
-    monkeypatch.undo()
-    return code, payloads[-1]
-
-
-def _runs(project: Path) -> list[str]:
-    return sorted(path.name for path in (project / ".pilot-runs").iterdir() if path.is_dir())
-
-
-def _status(project: Path, run_id: str, monkeypatch: pytest.MonkeyPatch) -> dict:
-    payloads: list[dict] = []
-    monkeypatch.setattr(run_pipeline, "_print", payloads.append)
-    run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_id))
-    monkeypatch.undo()
-    return payloads[-1]
-
-
-def _run_command(command: str) -> subprocess.CompletedProcess:
-    argv = command if os.name == "nt" else shlex.split(command)
-    return subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
 
 
 # --------------------------------------------------------------------------------------
@@ -164,18 +129,6 @@ def test_ready_says_not_to_change_the_project_after_the_scan(tmp_path: Path) -> 
 # --------------------------------------------------------------------------------------
 # the second pass, end to end
 # --------------------------------------------------------------------------------------
-
-def _rework(project: Path, scan: dict) -> None:
-    from tests.test_reviewer_protocol import _completed, _digest, _session, _started, _verdict
-    from tools.orchestrate_test_case_revision import open_reviewer_session, validate_reviewer_session
-
-    run_root, attempt_id = Path(scan["run_root"]), scan["attempt_id"]
-    session, binding, review = _session(_started(), _verdict(), _completed(), review_verdict="ТРЕБУЕТ ДОРАБОТКИ")
-    start = {key: session[key] for key in ("session_id", "generator_role", "reviewer_role", "generator_invocation_id",
-                                           "reviewer_invocation_id", "host_isolation", "context_budget_bytes")}
-    session["boundary_digest"] = open_reviewer_session(run_root, attempt_id, binding, start)["digest"]
-    session["digest"] = _digest({key: value for key, value in session.items() if key != "digest"})
-    validate_reviewer_session(session, binding, review, run_root=run_root, attempt_id=attempt_id)
 
 
 def _refused_automation(project: Path, scan: dict) -> None:

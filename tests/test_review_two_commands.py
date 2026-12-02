@@ -5,13 +5,11 @@
 - a ``submit`` without a slot, after the attempt is closed, a wrong answer: refused with its code, nothing written;
 - ``submit --dry-run`` runs every check of the verdict and writes nothing, byte for byte, refusals included.
 
-The helpers ``_open`` and ``_select_verdict`` are the cycle for the tests of other files (the answer of ``tests.test_review_requested._review_answer`` goes to the slot)."""
+The cycle the tests of other files use too — ``open_review``, ``select_verdict`` — is in ``tests/helpers_review.py``."""
 
 from __future__ import annotations
 
-import contextlib
 import copy
-import io
 import json
 from pathlib import Path
 
@@ -19,86 +17,18 @@ import pytest
 
 from tests.test_review_requested import build_generated_run, _generated_run, _journal, _put, _review_answer
 from tests.journal_helpers import assert_refused_once
-from tests import test_batch_assembly
-
-STAGE = "tc-reviewer:canonical"
+from tests import helpers_canon
+from tests.helpers_review import bundles_root as _bundles, review_cycle as _cycle, open_review as _open, candidate_file as _candidate_file
+from tests.helpers_review import verdict_file as _verdict, verdict_to_slot as _slot, select_verdict as _select_verdict, review_events as _events
+from tests.helpers_review import event_shape as _shape, review_ledger_of as _ledger, autofix_file as _autofix
 
 
 def _flags(run: dict) -> list[str]:
     return ["--run-root", str(run["run_root"]), "--attempt", run["attempt_id"]]
 
 
-def _bundles(run: dict) -> str:
-    return str(run["run_root"] / "published")
-
-
-def _cycle(command: str, run: dict, *args: str) -> tuple[int, dict]:
-    from tools import api
-
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        code = api.main([command, "--run-root", str(run["run_root"]), "--stage", STAGE, *args])
-    return code, json.loads(out.getvalue().strip().splitlines()[-1])
-
-
-def _open(run: dict, *extra: str, fresh: str | None = "yes", invocation: str = "reviewer-subagent-1") -> tuple[int, dict]:
-    fresh_flags = ["--fresh-context", fresh] if fresh is not None else []
-    return _cycle("prepare", run, "--invocation-id", invocation, *fresh_flags, *extra)
-
-
-def _candidate_file(run: dict) -> None:
-    """The file ``_review_answer`` reads the candidate from (the cycle writes none itself)."""
-    from tools.orchestrate_test_case_revision import journal_assembly
-
-    _put(run["tmp"] / "candidate.json", journal_assembly(run["run_root"], run["attempt_id"])[0])
-
-
-def _verdict(run: dict, verdict: str = "ПРИНЯТО") -> str:
-    _candidate_file(run)
-    return _review_answer(run, verdict)
-
-
-def _slot(run: dict, verdict: str) -> None:
-    from tools import stage_steps
-
-    slot = stage_steps.slot(run["run_root"], STAGE)
-    slot.parent.mkdir(exist_ok=True)
-    slot.write_bytes(Path(verdict).read_bytes())
-
-
-def _select_verdict(run: dict, verdict: str, *extra: str) -> tuple[int, dict]:
-    """The answer file into the slot, then ``submit``."""
-    _slot(run, verdict)
-    return _cycle("submit", run, *extra)
-
-
-def _events(run_root: Path) -> list[dict]:
-    return [json.loads(line) for line in _journal(run_root).decode("utf-8").splitlines()]
-
-
-def _shape(run_root: Path, without: str | None = None) -> list[tuple]:
-    """Event type, stage and batch of every event; the batch ids of two runs differ, so they are numbered in order of appearance.
-    ``without`` — the digest of a receipt whose event pair is left out (P7: ``prepare`` binds the canary receipt)."""
-    batches: dict[str, int] = {}
-
-    def name(value):
-        if value is None or value == "reviewer-ledger-v1":
-            return value
-        return f"batch-{batches.setdefault(str(value).removeprefix('tc-generator:'), len(batches) + 1)}"
-
-    return [(row["event_type"], name(row.get("stage_instance_id")) if str(row.get("stage_instance_id")).startswith("tc-generator:") else row.get("stage_instance_id"),
-             name(row.get("batch_id"))) for row in _events(run_root)
-            if row["event_type"] != "COMMAND_REFUSED" and (without is None or row.get("artifact_digest") != without)]  # J1: a refusal is a run-level event of its own, stated by the tests that cause one
-
-
 def _tree(root: Path) -> dict[str, bytes]:
     return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
-
-
-def _ledger(run: dict) -> dict:
-    from tools import pilot_state
-
-    return pilot_state.read_reviewer_session_ledger(run["run_root"], run["attempt_id"])
 
 
 def _boundary(run: dict) -> dict:
@@ -188,22 +118,6 @@ def test_a_bad_verdict_keeps_the_one_retry(tmp_path: Path) -> None:
 # --dry-run
 # --------------------------------------------------------------------------------------
 
-def _autofix(run: dict) -> str:
-    _candidate_file(run)
-    candidate = json.loads((run["tmp"] / "candidate.json").read_bytes())
-    case = candidate["test_cases"][0]
-    from tools.canonical_document import document_sha256
-    from tools.review_edits import reviewer_successor
-
-    value = json.loads(Path(_review_answer(run)).read_bytes())
-    report = value["artifacts"]["validation_report"]
-    report["verdict"] = "AUTO_FIX_APPLIED"
-    report["corrections"] = [{"id": "FIX-1", "correction_kind": "MECHANICAL", "related_ids": [case["case_id"]], "description": "опечатка в названии", "evidence": ["REQ"]}]
-    value["artifacts"]["successor_edits"] = [{"correction_id": "FIX-1", "case_id": case["case_id"], "field": "title", "old": case["title"], "new": case["title"] + "."}]
-    successor = reviewer_successor(candidate, value["artifacts"])
-    report["effective"] = {"document_id": successor["document_id"], "revision": successor["revision"], "document_sha256": document_sha256(successor)}
-    return _put(run["tmp"] / "autofix.json", value)
-
 
 @pytest.mark.parametrize("verdict", ["ПРИНЯТО", "ТРЕБУЕТ ДОРАБОТКИ", "AUTO_FIX_APPLIED"])
 def test_dry_run_changes_nothing_byte_for_byte(tmp_path: Path, verdict: str) -> None:
@@ -265,7 +179,7 @@ def test_prepare_publishes_the_candidate_of_an_answer_with_a_mixed_order(tmp_pat
     in order (assemble_candidate); prepare, which assembles from the journal, publishes it and opens the review — the one
     assembly per process does not go round the normalization."""
 
-    real = test_batch_assembly._fragment
+    real = helpers_canon.batch_fragment
 
     def mixed(plan, context, index):
         fragment = real(plan, context, index)
@@ -281,7 +195,7 @@ def test_prepare_publishes_the_candidate_of_an_answer_with_a_mixed_order(tmp_pat
         fragment["digest"] = ""  # empty: the code puts it
         return fragment
 
-    monkeypatch.setattr(test_batch_assembly, "_fragment", mixed)
+    monkeypatch.setattr(helpers_canon, "batch_fragment", mixed)
     run = build_generated_run(tmp_path)
     code, opened = _open(run)
     assert code == 0 and opened["status"] == "ok", opened

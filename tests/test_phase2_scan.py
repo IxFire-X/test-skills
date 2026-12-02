@@ -2,39 +2,10 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.helpers_project import nested_skillsrc as _skillsrc, nested_args as _args, nested_project as _project
 from tools import run_pipeline, run_scan
 from tools.init_skillsrc import _payload
 from tools import exec_commands
-
-
-def _skillsrc() -> bytes:
-    document = {
-        "schema_version": "5.0.0", "version": "3.0", "project": {"name": "demo"},
-        "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
-        "modules": [{
-            "id": "nested", "root": "services/api", "stack": {"language": "python", "build_tool": "pip"},
-            "paths": {"source": ["src"], "tests": ["tests"]},
-            "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": ".venv/Scripts/python.exe", "build_profile": "default", "adapter_parameters": {}},
-            "detected_from": ["services/api/pyproject.toml"],
-        }],
-    }
-    return _payload(document)
-
-
-def _args(project: Path, target: str | None = None) -> SimpleNamespace:
-    return SimpleNamespace(project=str(project), module="nested", target=target, docs=None)
-
-
-def _project(tmp_path: Path) -> tuple[Path, Path]:
-    project = tmp_path / "project"
-    module = project / "services" / "api"
-    (module / "src").mkdir(parents=True)
-    (project / ".skillsrc").write_bytes(_skillsrc())
-    (module / "pyproject.toml").write_text("[project]\nname = 'api'\n", encoding="utf-8")
-    runtime = module / ".venv" / "Scripts" / "python.exe"
-    runtime.parent.mkdir(parents=True)
-    runtime.write_bytes(b"fixture-runtime-v1")
-    return project, module
 
 
 def _durable(payload: dict) -> tuple[Path, str]:

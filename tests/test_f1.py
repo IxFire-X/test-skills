@@ -11,40 +11,12 @@ import pytest
 from tests.helpers import answer_stage, submit_stage
 from tests.test_finish import _project
 from tests.test_review_requested import build_generated_run, _generated_run, _put
-from tests.test_review_two_commands import _events, _open, _select_verdict, _verdict
+from tests.test_review_two_commands import _events, _select_verdict, _verdict
+from tests.helpers_review import api_main as _main, pipeline_main as _pipeline, run_report_of as _report, opened_review as _opened
+from tests.helpers_review import batch_request as _batch_request
 from tools import pilot_state, step_size
 from tools.fixes import human_for
 from tools.run_report import render_markdown
-
-
-def _main(capsys, argv: list[str]) -> tuple[int, dict]:
-    from tools import api
-
-    code = api.main(argv)
-    return code, json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-
-
-def _pipeline(capsys, argv: list[str]) -> tuple[int, dict]:
-    from tools import run_pipeline
-
-    code = run_pipeline.main(argv)
-    out = capsys.readouterr().out
-    body = out.rsplit("\nrun_id: ", 1)[0] if "\nrun_id: " in out else out
-    return code, json.loads(body.strip())
-
-
-def _report(run: dict) -> dict:
-    from tools.run_report import build_report
-
-    return build_report(run["project"], Path(run["run_root"]).name)[0]
-
-
-def _opened(tmp_path: Path) -> dict:
-    """A run with the candidate published and the review open (no verdict yet) — the shape of the report before a verdict."""
-    run = _generated_run(tmp_path)
-    code, opened = _open(run)
-    assert code == 0, opened
-    return run
 
 
 def _candidate_digest(run: dict) -> str:
@@ -92,21 +64,6 @@ def test_an_effective_file_that_cannot_be_read_is_named_and_gives_no_other_docum
 
 
 # --- 8.3 --------------------------------------------------------------------------------------------------------------
-
-def _batch_request(run: dict, index: int) -> tuple[str, Path]:
-    from tools.pilot_state import publish_generator_input, publish_model_request
-
-    header = json.loads(Path(run["header"]).read_bytes())
-    plan = json.loads(Path(run["plan"]).read_bytes())
-    context = json.loads(Path(run["context"]).read_bytes())
-    fragment = json.loads(Path(run["fragments"][index]).read_bytes())
-    if index == 0:
-        publish_generator_input(run["run_root"], run["attempt_id"], "header", header)
-        publish_generator_input(run["run_root"], run["attempt_id"], "plan", plan)
-    stage = f"tc-generator:{fragment['batch_id']}"
-    publish_model_request(run["run_root"], run["attempt_id"], stage, model_id="model-generator", invocation_id=f"invoke-{index + 1}",
-                          input_digests=[run["marker_digest"], context["digest"], fragment["plan_digest"], fragment["header_digest"]])
-    return stage, Path(run["fragments"][index])
 
 
 def test_an_edited_output_sizes_file_does_not_silence_step_output_large(tmp_path: Path, capsys, monkeypatch) -> None:

@@ -2,36 +2,20 @@
 (not out of the inventory), the composition check is as strict as before, and two named changes stop the scan before any run exists."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from tests.test_task_docs_context import _context_paths, _write
-from tools import api, run_pipeline, run_scan
+from tests.helpers_project import BASE, ADD, DROP, ARCHIVE, PROPOSAL, SPEC, ADDED, REMOVED, openspec_project as _project
+from tests.helpers_run import openspec_scan as _scan
+from tests.helpers_project import openspec_entries as _entries
+from tools import api, run_scan
 from tools.build_context import build_context
 from tools.pilot_state import read_run
-
-BASE = "openspec/specs/owners/spec.md"
-ADD = "openspec/changes/add-search/specs/owners/spec.md"
-DROP = "openspec/changes/drop-fax/specs/owners/spec.md"
-ARCHIVE = "openspec/changes/archive/2026-10-01-init/specs/owners/spec.md"
-PROPOSAL = "openspec/changes/add-search/proposal.md"
-SPEC = "## Requirements\n### Requirement: Create\nCreate an owner.\n#### Scenario: Ok\n- WHEN saved\n- THEN stored\n### Requirement: Fax\nKeep a fax.\n#### Scenario: Ok\n- WHEN saved\n- THEN shown\n"
-ADDED = "## ADDED Requirements\n### Requirement: Search\nFind an owner.\n#### Scenario: Ok\n- WHEN typed\n- THEN listed\n"
-REMOVED = "## REMOVED Requirements\n### Requirement: Fax\n"
-
-
-def _project(tmp_path: Path) -> Path:
-    project = tmp_path / "project"
-    for path, text in ((BASE, SPEC), (ADD, ADDED), (DROP, REMOVED), (ARCHIVE, ADDED), (PROPOSAL, "# Proposal\n\nREQ-9 SHALL search.\n"),
-                       ("openspec/changes/drop-fax/proposal.md", "# Proposal\n\nDrop the fax.\n")):
-        _write(project, path, text)
-    return project
 
 
 NOTE = "docs/note.md"  # a plain document with no requirement in it, named beside the OpenSpec files
@@ -41,19 +25,6 @@ def _model_scan(project: Path, monkeypatch: pytest.MonkeyPatch, docs: list[str])
     """A scan whose marker the model answers: a run of OpenSpec files alone is answered by code (q11), a mixed one is not — the check of its rows is what the tests below are about."""
     _write(project, NOTE, "A note about the owners page.\n")
     return _scan(project, monkeypatch, [*docs, NOTE])
-
-
-def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, docs: list[str], expect: int = 0, new_run: bool = True) -> dict:
-    payloads: list[dict] = []
-    monkeypatch.setattr(run_pipeline, "_print", payloads.append)
-    args = SimpleNamespace(project=str(project), module=None, target=None, docs=docs, profile="cases-only-v1", new_run=new_run)
-    assert run_pipeline.cmd_scan(args) == expect, payloads[-1]
-    return payloads[-1]
-
-
-def _entries(project: Path, docs: list[str]) -> list[dict[str, str]]:
-    data = [(doc, (project / doc).read_bytes()) for doc in docs]
-    return [{"path": doc, "sha256": "sha256:" + hashlib.sha256(raw).hexdigest(), "content": raw.decode("utf-8")} for doc, raw in data]
 
 
 def _answer(project: Path, scan: dict, rows_of: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:

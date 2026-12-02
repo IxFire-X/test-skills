@@ -307,7 +307,7 @@ def _closed_run(project: Path, capsys: pytest.CaptureFixture[str], *, close: boo
     from tools import pilot_state
     from tools.publish_test_case_bundle import publish_bundle
 
-    with mock.patch("tests.test_generated_delta._effective_bundle", _real_bundle):  # the receipt of the publication of the fixture is made up; here it is the real one
+    with mock.patch("tests.helpers_review.effective_bundle", _real_bundle):  # the receipt of the publication of the fixture is made up; here it is the real one
         run_root, attempt_id = _cases_only_effective(project)
     if close:
         publish_bundle(pilot_state.read_effective_canonical(run_root, attempt_id)["document"], run_root / "published")

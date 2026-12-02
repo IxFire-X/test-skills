@@ -21,6 +21,9 @@ from pathlib import Path
 import pytest
 
 from tests.test_review_requested import _generated_run
+from tests.helpers_review import fake_seed as _fake_seed, run_flags as _flags, open_with_canaries as _open, assembled_candidate as _candidate
+from tests.helpers_review import canary_answer as _answer, finding as _finding, submit_review as _select, first_two_cases as _ids
+from tests.helpers_review import boundary_and_removed as _boundary_and_removed, report_acceptance as _acceptance
 from tools import canonical_document, finalize_attempt, orchestrate_test_case_revision as orchestrate, pilot_state
 from tools import review_canaries, stage_steps
 from tools.canonical_document import document_sha256
@@ -38,77 +41,8 @@ from tools.schema_validation import schema_diagnostics
 STATUS_TEXT = "Результат"
 
 
-def _fake_seed(document):
-    """Two canaries on the fixture candidate: a boundary in the expectation text of case 1, a removed assertion of case 2."""
-    work = copy.deepcopy(dict(document))
-    first, second = work["test_cases"][0], work["test_cases"][1]
-    step, exp = first["steps"][0], first["steps"][0]["expectations"][0]
-    original = exp["text"]
-    exp["text"] = original + " 6"
-    other_step, other_exp = second["steps"][0], second["steps"][0]["expectations"][0]
-    rows = [
-        {"canary_id": "CAN-1", "class": "boundary", "case_id": first["case_id"], "step_id": step["step_id"], "expectation_id": exp["expectation_id"],
-         "assertion_id": None, "field": "expectation", "original": original, "mutated": exp["text"], "markers": ["6"]},
-        {"canary_id": "CAN-2", "class": "assertion_removed", "case_id": second["case_id"], "step_id": other_step["step_id"],
-         "expectation_id": other_exp["expectation_id"], "assertion_id": None, "field": "assertions", "original": "delta = 1", "mutated": "",
-         "markers": ["delta = 1", "delta"]},
-    ]
-    return work, rows
-
-
-def _flags(run: dict) -> tuple[Path, str]:
-    return run["run_root"], run["attempt_id"]
-
-
-def _open(run: dict, monkeypatch: pytest.MonkeyPatch, seed: bool = True, invocation: str = "reviewer-subagent-1", fresh: bool = True) -> dict:
-    from tools import review_canaries, stage_steps
-
-    if seed:
-        monkeypatch.setattr(review_canaries, "seed", _fake_seed)
-    return stage_steps.prepare(run["run_root"], "tc-reviewer:canonical", invocation_id=invocation, fresh_context=fresh)
-
-
-def _candidate(run: dict) -> dict:
-    from tools.orchestrate_test_case_revision import journal_assembly
-
-    return journal_assembly(*_flags(run))[0]
-
-
-def _answer(run: dict, verdict: str = "ПРИНЯТО", findings=(), edits=None, corrections=(), effective="candidate", codeword=None) -> dict:
-    from tools.canonical_document import document_sha256
-
-    candidate = _candidate(run)
-    ref = {"document_id": candidate["document_id"], "revision": candidate["revision"], "document_sha256": document_sha256(candidate)}
-    rejected = verdict == "ТРЕБУЕТ ДОРАБОТКИ"
-    report = {"verdict": verdict, "candidate": ref, "effective": None if rejected else ref if effective == "candidate" else effective,
-              "reviewed_case_ids": [case["case_id"] for case in candidate["test_cases"]], "findings": list(findings), "corrections": list(corrections)}
-    artifacts = {"validation_report": report, **({"successor_edits": edits} if edits else {})}
-    answer = {"schema_version": "5.0.0", "stage": "tc-reviewer", "artifacts": artifacts, "warnings": []}
-    if codeword is not False:
-        answer["codeword_seen"] = codeword
-    return answer
-
-
-def _finding(severity: str, related: list[str], message: str = "Контрольная ошибка в ожидании.", code: str = "REVIEW_NOTE") -> dict:
-    return {"severity": severity, "code": code, "message": message, "evidence": ["REQ"], "related_ids": related}
-
-
-def _select(run: dict, answer: dict, **extra) -> dict:
-    from tools import api, stage_steps
-
-    slot = stage_steps.slot(run["run_root"], "tc-reviewer:canonical")
-    slot.parent.mkdir(exist_ok=True)
-    slot.write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
-    return stage_steps.submit(run["run_root"], "tc-reviewer:canonical", api._load_answer, **extra)
-
-
 def _events(run_root: Path) -> list[dict]:
     return [json.loads(line) for line in (run_root / "events.jsonl").read_text(encoding="utf-8").splitlines()]
-
-
-def _ids(run: dict) -> tuple[dict, dict]:
-    candidate = _candidate(run)
-    return candidate["test_cases"][0], candidate["test_cases"][1]
 
 
 # --------------------------------------------------------------------------------------
@@ -563,12 +497,6 @@ def test_fixes_on_canaries_alone_accept_the_set_as_is_through_finish_and_the_rep
     assert (acceptance["verdict_given"], acceptance["outcome"]) == ("AUTO_FIX_APPLIED", "ACCEPTED_WHOLE")
 
 
-def _boundary_and_removed(run: dict) -> tuple[dict, dict]:
-    one, two = _ids(run)
-    return (_finding("BLOCKING", [one["steps"][0]["expectations"][0]["expectation_id"]], "Ожидание называет 6, а требование — 5.", code="BOUNDARY"),
-            _finding("BLOCKING", [two["steps"][0]["expectations"][0]["expectation_id"]], "Нет проверки delta = 1."))
-
-
 def test_a_rework_that_stands_on_canaries_alone_accepts_the_whole_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)
@@ -588,12 +516,6 @@ def test_an_accepting_ledger_with_no_effective_canonical_does_not_close_the_atte
     monkeypatch.setattr(pilot_state, "terminal_reviewer_evidence", lambda *_args: {**real, "authoritative_verdict": "ACCEPTED", "isolation": "verified"})
     with pytest.raises(finalize_attempt.FinalizationError, match="FINISH_FACT_UNDETERMINED"):
         finalize_attempt._durable_branch_facts(run["run_root"], run["attempt_id"])
-
-
-def _acceptance(run: dict):
-    from tools.run_report import build_report
-
-    return build_report(run["run_root"].parent.parent, run["run_root"].name)[0]["acceptance"]
 
 
 def test_the_report_says_nothing_of_acceptance_before_the_review_is_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

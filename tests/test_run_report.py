@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.pilot_state import closure_cached
+from tests.helpers_mode_b import build_finished_run, finished_run as _finished_run
 
 GAP_A = (
     "REQ-owner-create сценарий «пустое имя» (specs/owner.md#create) — не задан код ответа при пустом имени"
@@ -141,25 +141,6 @@ def test_model_calls_are_timed_from_request_to_response_and_show_attempts() -> N
     # FaT-6b: the first request has no earlier event, so its step runs from the request itself.
     assert first["stage"] == "tc-reviewer:canonical" and first["step_sec"] == 90.5 and first["transport_attempts"] == 2
     assert second["step_sec"] is None and second["transport_attempts"] == 1
-
-
-@closure_cached  # W4.1: built in one closure_cache, as a command builds it
-def build_finished_run(project: Path) -> Path:
-    """A failed execution of the three-function file with its dispositions decided, built in *project*; its run root."""
-    from tests.test_quarantine import THREE_FUNCTIONS, _fail
-    from tools.finalize_attempt import decide_dispositions
-
-    run_root, attempt_id, delta = _fail(project, content=THREE_FUNCTIONS)
-    decide_dispositions(project, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
-    return run_root
-
-
-def _finished_run(tmp_path: Path) -> Path:
-    """The run of build_finished_run, built once per test process and restored in its own project folder (tests/snapshots.py);
-    the project is ``run_root.parents[1]``, not *tmp_path*."""
-    from tests.snapshots import restored
-
-    return restored(tmp_path, "finished-run", build_finished_run)[1]
 
 
 def test_the_report_has_steps_counts_and_no_project_content(tmp_path: Path) -> None:

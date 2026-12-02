@@ -5,27 +5,28 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shutil
 import shutil as copying
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from tests.journal_helpers import assert_refused_once
 
-from tests.helpers import MODULE_PYTHON, answer_stage, prepare_stage, submit_stage
+from tests.helpers import answer_stage, prepare_stage, submit_stage
 from tests.p4_flow import flow_args, human_run
 from tests.test_automation_revision_budget import automated_document, durable_boundary, host_evidence, review
 from tests.test_requirement_traceability import canonical_fixture
 from tests.test_review_requested import _journal, _put
 from tests.test_review_two_commands import _candidate_file, _open, _select_verdict, _verdict
+from tests.helpers_project import HEADER, CSV, csv_project as _project, csv_row as _row
+from tests.helpers_run import csv_scan as _scan, manual_fragment as _manual_fragment, csv_to_generator as _to_generator, batch_skeleton as _skeleton
+from tests.helpers_run import batch_stage as _batch_stage
 from tools import api, context_marker_parts, exec_commands, ready
 from tools.automation_validation import automation_sha256
 from tools.batch_assembly import IMPORT_ANSWER_PER_HUMAN_BYTE, fill_fragment_mechanics, plan_batches
 from tools.batch_assembly import require_imported_human_fields, with_digest
 from tools.cases_import import imported_value, password_cells, read_cases, source_requirements, split_expected
-from tools.pilot_state import append_event, closure_cached, derive_state, publish_model_request, publish_model_stage_artifact
+from tools.pilot_state import append_event, derive_state, publish_model_request, publish_model_stage_artifact
 from tools.pilot_state import read_attempt_receipt, read_effective_canonical, read_model_request
 from tools.pilot_state import read_model_stage_artifact, read_terminal_result
 from tools.review_view import IMPORT_NOTE, render
@@ -34,50 +35,6 @@ from tools.schema_validation import schema_diagnostics
 from tools.test_case_projections import render_zephyr_csv
 
 pytestmark = pytest.mark.contract
-
-FIXTURE = Path(__file__).parent / "fixtures" / "projects" / "python-pytest"
-HEADER = "Name,Objective,Precondition,Priority,Test Script (Step-by-Step) - Step,Test Script (Step-by-Step) - Test Data,Test Script (Step-by-Step) - Expected Result"
-CSV = (HEADER + "\r\n"
-       "Склейка двух значений,\"Проверить, что combine соединяет значения через двоеточие\",Модуль sample доступен,High,"
-       "Вызвать combine с аргументами «a» и «b»,\"left = \"\"a\"\"\nright = \"\"b\"\"\",Возвращена строка «a:b»\r\n"
-       "Склейка с пустым значением,Проверить склейку с пустой правой частью,,Normal,Вызвать combine с «a» и пустой строкой,"
-       "\"left = \"\"a\"\"\nright = \"\"\"\"\",Возвращена строка «a:»\r\n"
-       ",,,,Сравнить результат с ожидаемым,—,\"Строки совпадают\n\nДлина строки 2\"\r\n")
-
-
-def _project(tmp_path: Path, csv_text: str = CSV) -> Path:
-    from tests.test_finish import _module_python
-
-    project = tmp_path / "project"
-    shutil.copytree(FIXTURE, project)
-    (project / ".skillsrc").write_text(json.dumps({
-        "schema_version": "5.0.0", "version": "3.0", "project": {"name": "fixture"},
-        "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
-        "modules": [{"id": "python-pytest", "root": ".", "stack": {"language": "python", "build_tool": "pip"},
-                     "paths": {"source": ["src"], "tests": ["tests"]},
-                     "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": MODULE_PYTHON,
-                              "build_profile": "default", "adapter_parameters": {}},
-                     "detected_from": ["pyproject.toml"]}],
-    }, ensure_ascii=False), encoding="utf-8")
-    _module_python(project)
-    (project / "cases").mkdir()
-    (project / "cases" / "zephyr.csv").write_bytes(csv_text.encode("utf-8"))
-    (project / "docs").mkdir()
-    (project / "docs" / "req.md").write_text("# Сумма\n\nR01. combine склеивает строки через двоеточие.\n", encoding="utf-8")
-    return project
-
-
-def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, **flags) -> tuple[int, dict]:
-    from tools import run_pipeline
-
-    printed: list[dict] = []
-    monkeypatch.setattr(run_pipeline, "_print", printed.append)
-    args = SimpleNamespace(project=str(project), module="python-pytest", target=None, docs=None, cases="cases/zephyr.csv",
-                           profile="local-pilot-v1", new_run=True)
-    for key, value in flags.items():
-        setattr(args, key, value)
-    code = run_pipeline.cmd_scan(args)
-    return code, json.loads(json.dumps(printed[-1], ensure_ascii=False))
 
 
 def test_scan_cases_makes_the_csv_the_requirement_document_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -153,80 +110,6 @@ def test_cases_import_answers_the_requirements_part_by_code_one_source_requireme
     assert len([event for event in derive_state(run_root)["events"] if event["event_type"] == "MODEL_RESPONSE_RECEIVED"]) == 1
 
 
-def _manual_fragment(plan: dict, context: dict, imported: dict, index: int) -> dict:
-    """A fragment of one batch as the generator would give it: the human fields of the import, manual steps."""
-    from tools.batch_assembly import with_digest
-
-    batch = plan["batches"][index]
-    ns = batch["namespace"]
-    rows = [case for case in imported["cases"] if case["source_requirement_id"] in batch["owned_source_requirement_ids"]]
-    management = {"status": None, "folder": None, "components": [], "labels": [], "owner": None, "estimated_time": None,
-                  "external_keys": {}, "external_links": {"issues": [], "pages": []}, "custom_fields": {}}
-    fragment = {
-        "schema_version": "1.0.0", "status": "COMPLETE", "batch_id": batch["batch_id"], "namespace": ns, "plan_digest": plan["digest"],
-        "header_digest": plan["header_digest"], "context_receipt_digest": context["digest"], "context_receipt": context,
-        "owned_source_requirement_ids": batch["owned_source_requirement_ids"],
-        "requirements": [{"requirement_id": f"CREQ-{ns}-{n:03d}", "display_order": n, "text": row["objective"], "provenance": [row["source_requirement_id"]]}
-                         for n, row in enumerate(rows, start=1)],
-        "source_to_canonical_mappings": [{"source_requirement_id": row["source_requirement_id"], "canonical_requirement_ids": [f"CREQ-{ns}-{n:03d}"]}
-                                         for n, row in enumerate(rows, start=1)],
-        "operation_capabilities": [],
-        "test_cases": [{
-            "case_id": f"TC-{ns}-{n:03d}", "display_order": n, "requirement_ids": [f"CREQ-{ns}-{n:03d}"], "title": row["title"],
-            "objective": row["objective"], "categories": ["functional"], "priority": row["priority"], "preconditions": row["preconditions"],
-            "management": management,
-            "steps": [{"step_id": f"STEP-{ns}-{n:03d}-{k}", "display_order": k, "action": step["action"], "test_data": step["test_data"],
-                       "manual_only": True, "manual_reason": "Импорт: машинная часть ещё не достроена.", "automation_blockers": [],
-                       "operation": None, "inputs": [], "outputs": [],
-                       "expectations": [{"expectation_id": f"EXP-{ns}-{n:03d}-{k}-{j}", "display_order": j, "text": text, "assertions": []}
-                                        for j, text in enumerate(step["expectations"], start=1)]}
-                      for k, step in enumerate(row["steps"], start=1)],
-        } for n, row in enumerate(rows, start=1)],
-        "diagnostics": [],
-    }
-    return with_digest(fragment)
-
-
-@closure_cached  # W4.1: built in one closure_cache, as a command builds it
-def _to_generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, csv_text: str = CSV, **plan_options) -> dict:
-    """scan --cases → the requirements answered by code (prepare) → the code part of the marker → merge → header and plan published."""
-    from tests.test_batch_assembly import _header
-    from tools import api, context_marker_parts, pilot_state
-    from tools.batch_assembly import plan_batches
-    from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
-
-    project = _project(tmp_path, csv_text)
-    _code, scan = _scan(project, monkeypatch)
-    root, attempt_id = Path(scan["run_root"]), scan["attempt_id"]
-    assert api.main(["prepare", "--run-root", str(root), "--stage", "context-marker:requirements"]) == 0
-    state = pilot_state.derive_state(root)
-    requirements_answer = next(event["artifact_digest"] for event in state["events"] if event["event_type"] == "MODEL_RESPONSE_RECEIVED")
-    answer = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", requirements_answer)["artifact"]
-    assert answer["artifacts"]["source_code_and_diff"]["sources"] == [REQUIREMENTS_PLACEHOLDER]
-    [part] = [row for row in context_marker_parts.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
-    pilot_state.publish_model_request(root, attempt_id, "context-marker:batch-001", model_id="model-context", invocation_id="context-part-1",
-                                      input_digests=part["input_digests"])
-    pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:batch-001", {
-        **answer, "artifacts": {**answer["artifacts"], "source_code_and_diff": {"sources": ["src/sample.py — combine склеивает два значения"]}}})
-    marker = context_marker_parts.merge_parts(root)
-    context = next(pilot_state.read_context_selection(root, attempt_id, event["artifact_digest"]) for event in pilot_state.derive_state(root)["events"]
-                   if event["event_type"] == "CONTEXT_SELECTED")
-    header = pilot_state.publish_generator_input(root, attempt_id, "header", _header())
-    imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
-    plan = plan_batches(answer["artifacts"]["analytics_documentation"]["requirements"],
-                        {"header_digest": header["digest"], "context_receipt_digest": context["digest"]},
-                        **({"imported": imported} if plan_options else {}), **plan_options)
-    published_plan = pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
-    return {"project": project, "root": root, "attempt_id": attempt_id, "marker": marker["content_digest"], "context": context,
-            "header": _header(), "header_digest": header["digest"], "plan": plan, "plan_digest": published_plan["digest"], "imported": imported,
-            "batch_skeletons": published_plan.get("batch_skeletons", {}), "published_plan": published_plan}
-
-
-def _skeleton(run: dict, index: int = 0) -> str:
-    """FaT-SKB: the digest of the skeleton of batch *index* — the last generator input of that batch."""
-    return run["batch_skeletons"][run["plan"]["batches"][index]["batch_id"]]
-
-
 def test_the_skeleton_keeps_the_human_fields_of_the_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _to_generator(tmp_path, monkeypatch)
     imported = run["imported"]
@@ -235,10 +118,6 @@ def test_the_skeleton_keeps_the_human_fields_of_the_csv(tmp_path: Path, monkeypa
     assert first["priority"] == "HIGH" and second["priority"] == "MEDIUM" and second["preconditions"] == []
     assert first["steps"][0]["test_data"] == 'left = "a"\nright = "b"'
     assert [step["expectations"] for step in second["steps"]] == [["Возвращена строка «a:»"], ["Строки совпадают", "Длина строки 2"]]
-
-
-def _batch_stage(run: dict, index: int = 0) -> str:
-    return f"tc-generator:{run['plan']['batches'][index]['batch_id']}"
 
 
 @pytest.mark.slow
@@ -359,8 +238,6 @@ def _automation(document: dict, bundle_digest: str) -> dict:
     }}
 
 
-
-
 @pytest.mark.slow
 def test_ready_cases_of_a_csv_become_an_executed_autotest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """e2e of stage 1, by commands: scan --cases → prepare (the code answers) → marker parts → plan → generator with the skeleton →
@@ -435,13 +312,6 @@ def test_a_case_of_the_import_traces_only_to_its_own_source_requirement(tmp_path
 
 
 # --- FaT-IMP2: findings 3.1, 3.3, 3.8 of bug hunt 3 -------------------------------------------------------------------
-
-ROW = "Склейка двух значений,{objective},,High,{step},{data},{expected}\r\n"
-
-
-def _row(objective: str = "Проверить склейку через двоеточие", step: str = "Вызвать combine с «a» и «b»", data: str = "—",
-         expected: str = "Возвращена строка «a:b»") -> str:
-    return HEADER + "\r\n" + ROW.format(objective=objective, step=step, data=data, expected=expected)
 
 
 @pytest.mark.parametrize(("csv_text", "named"), [

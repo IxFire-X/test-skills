@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_automation_revision_budget import automated_document
 from tests.test_execution_receipt import _execution_facts
-from tests.test_pilot_state import AUTHORIZATION, _baseline, _module_digest
+from tests.test_pilot_state import AUTHORIZATION
+from tests.helpers_run import marker_requirements as _requirements, marker_answer as _marker, parts_run as _run
+from tests.helpers_run import publish_requirements as _publish_requirements, publish_part as _publish_part
 from tools import pilot_state, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER, merge_marker_artifacts
 from tools.context_marker_parts import merge_parts, plan
-from tools.pilot_state import append_event, create_run
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,53 +22,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def _one_receipt_a_part(monkeypatch: pytest.MonkeyPatch) -> None:
     """The mechanics of the parts: with no model window a part holds one receipt (the groups are test_marker_groups)."""
     monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)
-
-
-def _requirements() -> list[dict]:
-    return automated_document()["source_requirements"]
-
-
-def _marker(sources: list[str], warnings: list[str] | None = None, requirements: list[dict] | None = None) -> dict:
-    return {"schema_version": "5.0.0", "stage": "context-marker",
-            "artifacts": {"analytics_documentation": {"requirements": requirements if requirements is not None else _requirements()},
-                          "source_code_and_diff": {"sources": sources}},
-            "warnings": list(warnings or [])}
-
-
-def _run(tmp_path: Path, files: int = 3) -> tuple[Path, str, dict, list[dict]]:
-    from tools.project_inventory import read_inventory_receipt, select_context_batches
-
-    for index in range(files):
-        (tmp_path / "src").mkdir(exist_ok=True)
-        (tmp_path / "src" / f"part{index}.py").write_text(f"# part {index}\n" + "X = 1\n" * 12000, encoding="utf-8")
-    root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    baseline = _baseline(root)
-    attempt = pilot_state.create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, baseline)
-    inventory = read_inventory_receipt(root.parent.parent, root, root / "inventories" / (baseline["inventory_digest"].removeprefix("sha256:") + ".json"))
-    ids = [item["opaque_id"] for item in inventory["files"]]
-    batches = select_context_batches(inventory, tmp_path, ids, byte_budget=100 * 1024)
-    receipts = [pilot_state.publish_context_selection(root, attempt["attempt_id"], batch["receipt"]) for batch in batches]
-    return root, attempt["attempt_id"], baseline, receipts
-
-
-def _publish_requirements(root: Path, attempt_id: str, baseline: dict) -> dict:
-    from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
-
-    pilot_state.publish_model_request(root, attempt_id, "context-marker:requirements", model_id="model-context", invocation_id="context-req",
-                                      input_digests=[baseline["requirements"]["digest"], baseline["inventory_digest"]])
-    return pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:requirements", _marker([REQUIREMENTS_PLACEHOLDER], ["док — требование без ожидаемого результата"]))
-
-
-def _publish_part(root: Path, attempt_id: str, baseline: dict, index: int, receipt: dict, requirements: dict, value: dict,
-                  *, legacy: bool = False) -> dict:
-    """FaT-P3: a part binds the inventory, its receipt and the requirements answer — not the documents again; ``legacy`` is
-    the form of the runs before P3 (the requirements digest first), which stays accepted."""
-    stage = f"context-marker:batch-{index:03d}"
-    head = [baseline["requirements"]["digest"]] if legacy else []
-    pilot_state.publish_model_request(root, attempt_id, stage, model_id="model-context", invocation_id=f"context-part-{index}",
-                                      input_digests=[*head, baseline["inventory_digest"], receipt["digest"], requirements["content_digest"]])
-    return pilot_state.publish_model_stage_artifact(root, attempt_id, stage, value)
 
 
 def test_three_batches_make_requirements_three_parts_and_a_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

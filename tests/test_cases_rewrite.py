@@ -104,11 +104,11 @@ def test_a_rework_keeps_the_key_of_an_imported_case(tmp_path: Path, monkeypatch:
 
 def _keyed(monkeypatch: pytest.MonkeyPatch, keys: tuple[str, str]) -> None:
     """The CSV of the helpers with a Key column: the Keys of its two cases."""
-    from tests import test_cases_import_docs
+    from tests import helpers_run
 
-    lines = test_cases_import_docs.CSV.split("\r\n")
+    lines = helpers_run.CSV.split("\r\n")
     prefixed = ["Key," + lines[0], keys[0] + "," + lines[1], keys[1] + "," + lines[2], "," + lines[3]]
-    monkeypatch.setattr(test_cases_import_docs, "CSV", "\r\n".join(prefixed))
+    monkeypatch.setattr(helpers_run, "CSV", "\r\n".join(prefixed))
 
 
 TWO_ON_ONE = [{"row": 2, "source_requirement_ids": ["SREQ-0001"], "verdict": "rewrite", "reason": "документ требует двоеточие"},

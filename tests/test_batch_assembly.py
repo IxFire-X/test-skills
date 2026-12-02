@@ -1,94 +1,16 @@
-import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
 from tests.helpers import prepare_stage, submit_stage
+from tests.helpers_canon import header_digest as _header_digest, self_digest as _self_digest, context_receipt as _context_receipt
+from tests.helpers_canon import batch_header as _header, batch_requirements as _requirements, batch_plan as _plan, batch_fragment as _fragment
+from tests.helpers_canon import refresh_digest as _refresh
 from tools.batch_assembly import BatchAssemblyError, assemble_candidate, canonical_bytes, validate_fragment
 from tools.batch_assembly import plan_batches, with_digest
 from tools.canonical_document import validate_canonical_document
 from tools.schema_validation import schema_diagnostics
-
-
-def _digest(letter: str) -> str:
-    return "sha256:" + letter * 64
-
-
-def _header_digest(header: dict) -> str:
-    return "sha256:" + hashlib.sha256(json.dumps(header, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-
-
-def _self_digest(value: dict) -> str:
-    body = {key: item for key, item in value.items() if key != "digest"}
-    return "sha256:" + hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-
-
-def _context_receipt() -> dict:
-    receipt = {
-        "schema_version": "1.0.0", "inventory_digest": _digest("e"), "batch_index": 1,
-        "files": [], "byte_count": 0, "byte_set_digest": _digest("f"),
-    }
-    receipt["digest"] = _self_digest(receipt)
-    return receipt
-
-
-def _header():
-    return {
-        "schema_version": "1.0.0",
-        "document_id": "TCDOC-pilot",
-        "revision": 1,
-        "parent_sha256": None,
-        "content_locale": "ru-RU",
-        "metadata": {"subject": {"kind": "generic", "name": "Платежи"}, "documentation": ["source"], "project": "pilot", "author": "controller", "date": "2026-08-26"},
-    }
-
-
-def _requirements():
-    return [
-        {"source_requirement_id": "SREQ-payment", "display_order": 1, "text": "Оплата", "provenance": ["source:payment"], "digest": _digest("a")},
-        {"source_requirement_id": "SREQ-refund", "display_order": 2, "text": "Возврат", "provenance": ["source:refund"], "digest": _digest("b")},
-    ]
-
-
-def _plan(header, context, requirements=None):
-    from tools.batch_assembly import canonical_bytes, plan_batches
-
-    requirements = _requirements() if requirements is None else requirements
-    # FaT-BO: a window that leaves room for one requirement's expected answer splits the two into two batches
-    input_bytes = int(10_000 * 0.85) - len(canonical_bytes(requirements)) - 600
-    return plan_batches(requirements, {"header_digest": _header_digest(header), "context_receipt_digest": context["digest"]},
-                        window_bytes=10_000, input_bytes=input_bytes)
-
-
-def _fragment(plan, context, batch_index: int):
-    batch = plan["batches"][batch_index]
-    source_id = batch["owned_source_requirement_ids"][0]
-    suffix = source_id.removeprefix("SREQ-")
-    namespace = batch["namespace"]
-    canonical_id = f"CREQ-{namespace}-{suffix}"
-    fragment = {
-        "schema_version": "1.0.0",
-        "status": "COMPLETE",
-        "batch_id": batch["batch_id"],
-        "namespace": batch["namespace"],
-        "plan_digest": plan["digest"],
-        "header_digest": plan["header_digest"],
-        "context_receipt_digest": context["digest"],
-        "context_receipt": context,
-        "owned_source_requirement_ids": [source_id],
-        "requirements": [{"requirement_id": canonical_id, "display_order": 99, "text": "Требование " + suffix, "provenance": ["source:" + suffix]}],
-        "source_to_canonical_mappings": [{"source_requirement_id": source_id, "canonical_requirement_ids": [canonical_id]}],
-        "operation_capabilities": [{"capability_id": "CAP-shared", "adapter": "native", "action": "call", "arguments": [], "results": [], "provenance": ["source:cap"]}],
-        "test_cases": [{"case_id": f"TC-{namespace}-{suffix}", "display_order": 99, "requirement_ids": [canonical_id], "title": "Проверка", "objective": "Проверить сценарий", "categories": ["functional"], "priority": "MEDIUM", "preconditions": [], "management": {"status": None, "folder": None, "components": [], "labels": [], "owner": None, "estimated_time": None, "external_keys": {}, "external_links": {"issues": [], "pages": []}, "custom_fields": {}}, "steps": [{"step_id": f"STEP-{namespace}-{suffix}", "display_order": 1, "action": "Выполнить действие", "test_data": "Данные", "manual_only": True, "manual_reason": "Ручная проверка", "automation_blockers": [], "operation": None, "inputs": [], "outputs": [], "expectations": [{"expectation_id": f"EXP-{namespace}-{suffix}", "display_order": 1, "text": "Результат", "assertions": []}]}]}],
-        "diagnostics": [],
-    }
-    fragment["digest"] = _self_digest(fragment)
-    return fragment
-
-
-def _refresh(fragment: dict) -> None:
-    fragment["digest"] = _self_digest(fragment)
 
 
 def test_generator_envelope_validates_nested_context_receipt(pack_root: Path):

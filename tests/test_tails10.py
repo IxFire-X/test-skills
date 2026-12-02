@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import test_cases_import_docs as docs
+from tests import helpers_run
 from tests.test_cases_import import _project
 from tests.test_cases_import_docs import _to_plan
 from tests.test_cases_import_new import _autofix, _rework
@@ -153,9 +153,9 @@ def test_a_project_result_name_with_a_line_break_does_not_make_a_line_of_the_vie
 def test_a_requirement_id_that_is_no_identifier_is_counted_in_the_report_and_not_printed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     long = "SREQ-" + "A" * 90
-    real = docs._requirements
-    monkeypatch.setattr(docs, "_requirements", lambda: [{**row, "source_requirement_id": long if row["source_requirement_id"] == "SREQ-0002" else row["source_requirement_id"]} for row in real()])
-    run = docs._to_plan(tmp_path, monkeypatch)
+    real = helpers_run.doc_requirements
+    monkeypatch.setattr(helpers_run, "doc_requirements", lambda: [{**row, "source_requirement_id": long if row["source_requirement_id"] == "SREQ-0002" else row["source_requirement_id"]} for row in real()])
+    run = helpers_run.docs_to_plan(tmp_path, monkeypatch)
     write_report(run["project"], run["root"].name)
     report = json.loads((run["root"] / "report.json").read_text(encoding="utf-8"))
     assert report["import"]["gaps"] == [{"source_requirement_id": None}] and report["import"]["new"] == [None]

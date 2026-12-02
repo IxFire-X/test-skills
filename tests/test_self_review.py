@@ -13,6 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 from tests.test_exit_policy import _local
+from tests.helpers_review import self_reviewed as _reviewed
+from tests.helpers_run import self_review_run as _run
 from tools import run_pipeline
 from tools.automation_validation import validate_accepted_autotest_review
 from tools.finalize_attempt import effective_canonical_required
@@ -24,36 +26,6 @@ from tools.ready import check
 from tools.run_pipeline import cmd_finish
 
 RECEIPT_KEYS = {"schema_version", "run_id", "request_id", "policy_profile", "execution_requested", "digest"}
-
-
-def _run(tmp_path: Path, profile: str = "local-pilot-v1", *, flag: bool) -> tuple[Path, str]:
-    from tests.helpers import build_phase_two_baseline
-    from tests.spine_helpers import run_phase_one_spine
-
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "tests").mkdir(exist_ok=True)
-    identity = {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": profile}
-    baseline = build_phase_two_baseline(tmp_path, identity, skill_pack_root=tmp_path / ".pilot-runs")
-    authorization = {"request_id": "self-review", "execution_requested": profile == "local-pilot-v1"}
-    if flag:
-        authorization["accept_self_review"] = True
-    run = run_phase_one_spine(tmp_path, profile, authorization, identity, baseline, {})
-    return Path(run["run"]["run_root"]), run["state"]["attempts"][0]["attempt_id"]
-
-
-def _reviewed(tmp_path: Path, profile: str = "local-pilot-v1", *, flag: bool, fresh_context: bool = False):
-    """A canonical review in the same session (fresh_context false), then the selection."""
-    from tests.test_automation_revision_budget import automated_document
-    from tests.test_generated_delta import _reviewer_protocol_inputs
-    from tools.orchestrate_test_case_revision import orchestrate_revision
-
-    run_root, attempt_id = _run(tmp_path, profile, flag=flag)
-    document = automated_document()
-    bundle_root = run_root / "bundle"
-    session, package, review, receipt = _reviewer_protocol_inputs(
-        document, run_root, attempt_id, bundle_root=bundle_root, fresh_context=fresh_context)
-    selected = orchestrate_revision(document, receipt, package, session, review, bundle_root, run_root=run_root, attempt_id=attempt_id)
-    return run_root, attempt_id, document, selected
 
 
 def _automation_boundary(run_root: Path, attempt_id: str, document: dict, *, fresh_context: bool):

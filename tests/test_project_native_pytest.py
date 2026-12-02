@@ -7,14 +7,14 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import venv
 import pytest
 
-from tests.test_automation_revision_budget import automated_document, automation, durable_boundary, host_evidence, review
-from tests.test_generated_delta import _effective_bundle_digest
+from tests.test_automation_revision_budget import automated_document, automation
 from tests.helpers import MODULE_PYTHON
+from tests.helpers_mode_b import local_attempt as _local_attempt, reviewed_inputs as _reviewed_inputs, native_request as _request
+from tests.helpers_project import module_python as _module_python
 from tools.execution_adapters import PYTEST, ExecutionRequest
-from tools.pilot_state import closure_cached, derive_state, read_attempt_receipt, read_effective_canonical, read_terminal_result
+from tools.pilot_state import derive_state, read_attempt_receipt, read_effective_canonical, read_terminal_result
 from tools.run_tests import validate_artifact_runner_compatibility
 
 
@@ -122,141 +122,6 @@ def _sealed_authorization(*, profile: str, execution_requested: bool) -> dict:
         (json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     ).hexdigest()
     return body
-
-
-def _local_attempt(project: Path, *, module: str = ".") -> tuple[Path, str, dict, dict]:
-    from tests.helpers import build_phase_two_baseline
-    from tools.pilot_state import read_run
-    from tests.spine_helpers import run_phase_one_spine
-
-    # The copied fixture names a Windows interpreter; bind the host path before freezing.
-    skillsrc = project / ".skillsrc"
-    if skillsrc.is_file():
-        config = json.loads(skillsrc.read_text(encoding="utf-8"))
-        for entry in config["modules"]:
-            if entry["root"] == module:
-                entry["test"]["interpreter"] = MODULE_PYTHON
-        skillsrc.write_text(json.dumps(config, ensure_ascii=False) + "\n", encoding="utf-8")
-    identity = {"project": str(project.resolve()), "module": module, "policy_profile": "local-pilot-v1"}
-    baseline = build_phase_two_baseline(project, identity, skill_pack_root=project / ".pilot-runs")
-    result = run_phase_one_spine(
-        project, "local-pilot-v1", {"request_id": "local-execution", "execution_requested": True}, identity, baseline, {}
-    )
-    run_root = Path(result["run"]["run_root"])
-    return run_root, result["state"]["attempts"][0]["attempt_id"], dict(read_run(run_root)["authorization"]), baseline
-
-
-@closure_cached  # W4.1: built in one closure_cache, as a command builds it
-def _reviewed_inputs(
-    project: Path, *, module: str = ".", generated_content: str | None = None,
-    wait_for_input: bool = False, materialize: bool = True, publish_static_review: bool = True, static_verdict: str = "ПРИНЯТО",
-) -> tuple[dict, dict, dict, dict, Path, str, dict, dict | None]:
-    document = automated_document()
-    artifact = automation(document, effective_bundle_receipt_digest=_effective_bundle_digest(document))
-    generated_content = generated_content or """import pytest
-
-from sample import combine
-
-
-@pytest.mark.native
-def test_selected(plugin_value: str, conftest_value: str) -> None:
-    assert combine(plugin_value, conftest_value) == \"from-project-plugin:from-conftest\"
-"""
-    artifact["artifacts"]["generated_files"][0].update({
-        "path": "tests/test_generated.py",
-        "content": generated_content,
-        "content_digest": "sha256:" + hashlib.sha256(generated_content.encode("utf-8")).hexdigest(),
-    })
-    artifact["artifacts"]["generated_symbols"][0]["locator"] = {
-        "kind": "python_module_function", "function_name": "test_selected",
-    }
-    module_root = project if module == "." else project.joinpath(*module.split("/"))
-    run_root, attempt_id, authorization, baseline = _local_attempt(project, module=module)
-    if wait_for_input:
-        from tools.pilot_state import append_event, read_attempt_receipt
-
-        waiting = read_attempt_receipt(
-            run_root, attempt_id, "structured-result", "WAITING_FOR_MODEL",
-        )
-        append_event(
-            run_root, "WAITING_FOR_INPUT", actor="controller", attempt_id=attempt_id,
-            artifact_digest=waiting["digest"],
-        )
-    suffix = attempt_id[:12]
-    evidence = host_evidence(
-        "static-session",
-        generator=f"automation-generator-{suffix}",
-        reviewer=f"automation-reviewer-{suffix}",
-    )
-    _run_root, _attempt_id, boundary = durable_boundary(
-        project, artifact, "static-session", evidence,
-        run_root=run_root, attempt_id=attempt_id, document=document,
-        generator=evidence["generator_invocation_id"], reviewer=evidence["reviewer_invocation_id"],
-    )
-    static_review = review(document, artifact, boundary, static_verdict, session_id="static-session")
-    if static_verdict == "ТРЕБУЕТ ДОРАБОТКИ":  # a rework verdict carries a blocking finding and no corrections
-        body = static_review["artifacts"]["autotest_review"]
-        body["corrections"] = []
-        body["findings"] = [{"severity": "BLOCKING", "code": "WEAK_ORACLE", "message": "Проверка не доказывает результат.",
-                             "evidence": ["relation"], "related_ids": [artifact["artifacts"]["generated_files"][0]["file_id"]]}]
-    from tools.automation_validation import automation_sha256
-    from tools.pilot_state import append_event, publish_model_request, publish_model_stage_artifact, read_attempt_receipt
-
-    if publish_static_review:
-        reviewer_stage = "autotest-reviewer:r1"
-        append_event(
-            run_root, "REVIEW_REQUESTED", actor="controller", attempt_id=attempt_id,
-            stage_instance_id=reviewer_stage, artifact_digest=automation_sha256(artifact),
-        )
-        boundary_receipt = read_attempt_receipt(
-            run_root, attempt_id, "automation-review-boundary-r1", "ARTIFACT_READ_BACK",
-        )
-        publish_model_request(
-            run_root, attempt_id, reviewer_stage,
-            model_id="model-automation-reviewer",
-            invocation_id=evidence["reviewer_invocation_id"],
-            input_digests=[automation_sha256(artifact), boundary_receipt["digest"]],
-        )
-        publish_model_stage_artifact(run_root, attempt_id, reviewer_stage, static_review)
-    if not materialize:  # FaT-E: the agent stops after the static review; exec prepares its inputs itself
-        return document, artifact, static_review, boundary, run_root, attempt_id, authorization, None
-    from tools.generated_delta import materialize_delta
-    from tools.pilot_state import read_attempt_receipt
-
-    materialize_delta(
-        project, module_root, baseline, artifact, static_review,
-        canonical_document=document, run_root=run_root, attempt_id=attempt_id,
-    )
-    durable_delta = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")
-    return document, artifact, static_review, boundary, run_root, attempt_id, authorization, dict(durable_delta["record"])
-
-
-def _module_python(project: Path) -> Path:
-    """Create a genuine module-local venv without installing test dependencies.
-
-    The `.pth` exposes this test suite's already-installed pytest to the local
-    interpreter. POSIX uses the same symlink layout as `python -m venv`.
-    """
-    environment = project / ".venv"
-    venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(environment)
-    local_python = environment / "Scripts" / "python.exe"
-    if os.name != "nt":
-        local_python = environment / "bin" / "python"
-    site_packages = next(path for path in sys.path if path.endswith("site-packages"))
-    target = environment / ("Lib/site-packages" if (environment / "Lib").is_dir() else "lib")
-    if target.name == "lib":
-        target = next((environment / "lib").glob("python*/site-packages"))
-    target.mkdir(parents=True, exist_ok=True)
-    (target / "fixture-test-dependencies.pth").write_text(site_packages + "\n", encoding="utf-8")
-    return local_python
-
-
-def _request(project: Path, document: dict, artifact: dict):
-    from tools.run_tests import build_closed_execution_request, resolve_execution_context
-
-    execution_root, language, module = resolve_execution_context(project, project / ".skillsrc", "python-pytest", None)
-    request, _ = build_closed_execution_request(execution_root, language, module, document, artifact)
-    return request
 
 
 def _the_run_of_a_person(request) -> dict[Path, bytes]:

@@ -39,9 +39,9 @@ def _rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
     from tests.test_stage_steps import _call
     from tools import orchestrate_test_case_revision as orchestrate
 
-    import tests.test_cases_import_docs as docs
+    from tests import helpers_run
 
-    scan, make = docs._scan, docs._project
+    scan, make = helpers_run.csv_scan, helpers_run.csv_project
 
     def project_with_template(path: Path, text: str) -> Path:  # the template of the project's Zephyr export is set before the scan, as a tester sets it
         from tests.test_zephyr_template import _template_bytes
@@ -53,9 +53,9 @@ def _rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
         (project / ".skillsrc").write_text(json.dumps({**skillsrc, "projection": {"zephyr": {"template": "zephyr/stubs.csv"}}}), encoding="utf-8")
         return project
 
-    monkeypatch.setattr(docs, "_project", project_with_template)
-    monkeypatch.setattr(docs, "CSV", CSV)
-    monkeypatch.setattr(docs, "_scan", lambda project, patch, **flags: scan(project, patch, profile=profile, **flags))
+    monkeypatch.setattr(helpers_run, "csv_project", project_with_template)
+    monkeypatch.setattr(helpers_run, "CSV", CSV)
+    monkeypatch.setattr(helpers_run, "csv_scan", lambda project, patch, **flags: scan(project, patch, profile=profile, **flags))
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: rounds)
     run = _to_plan(tmp_path, monkeypatch, links=LINKS)

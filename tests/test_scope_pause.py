@@ -9,57 +9,11 @@ import pytest
 
 from tests.test_batch_assembly import _fragment, _header, _header_digest
 from tests.test_batch_size_split import _context_receipt, _requirement
-from tests.test_marker_parts import _marker, _requirements, _run
-from tools import api, pilot_state
-
-GAP = "REQ-1 сценарий (docs/feature.md#pay) — нет наблюдаемого канала — блокирует проверку оплаты — как проверить оплату?"
-
-
-def _marker_rows() -> list[dict]:
-    texts = ["REQ-1 Оплата заказа картой.", "REQ-2 Возврат средств клиенту."]
-    return [dict(row, text=text) for row, text in zip(_requirements(), texts)]
-
-
-def _paused_run(tmp_path: Path, warnings: list[str] | None = None):
-    """A run whose single context marker is answered with two requirements and (by default) one gap warning."""
-    root, attempt_id, baseline, receipts = _run(tmp_path, files=1)
-    pilot_state.publish_model_request(root, attempt_id, "context-marker:baseline", model_id="m", invocation_id="marker",
-                                      input_digests=[baseline["requirements"]["digest"], baseline["inventory_digest"], receipts[0]["digest"]])
-    pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:baseline",
-                                             _marker(["src/part0.py — x"], [GAP] if warnings is None else warnings, requirements=_marker_rows()))
-    return root, attempt_id, baseline, receipts
-
-
-def _submit_plan(capsys: pytest.CaptureFixture[str], root: Path) -> tuple[int, dict]:
-    """The plan of the batches the way the agent asks for it: the subject in the slot, ``submit --stage plan``."""
-    slot = root / "incoming" / "plan.json"
-    slot.parent.mkdir(exist_ok=True)
-    slot.write_text(json.dumps({"subject": "Оплата и возврат"}, ensure_ascii=False), encoding="utf-8")
-    return _api(capsys, ["submit", "--run-root", str(root), "--stage", "plan"])
-
-
-def _published_plan_of(root: Path, attempt_id: str) -> dict:
-    return dict(pilot_state.generator_input(root.parents[1], root, pilot_state.derive_state(root), attempt_id, "plan"))
-
-
-def _record(root: Path, attempt_id: str, *, excluded: list[str], reason: str | None, proceed: bool) -> dict:
-    """The decision of the human, recorded the way ``submit --stage scope`` does it."""
-    from tools import scope_pause
-
-    answer = {"decision": "continue"} if proceed else {"decision": "exclude", "excluded": excluded, "reason": reason}
-    return scope_pause.commit_decision(root, attempt_id, scope_pause.prepare_decision(root, attempt_id, answer))
-
-
-def _submit_scope(capsys: pytest.CaptureFixture[str], root: Path, answer: object) -> tuple[int, dict]:
-    slot = root / "incoming" / "scope.json"
-    slot.parent.mkdir(exist_ok=True)
-    slot.write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
-    return _api(capsys, ["submit", "--run-root", str(root), "--stage", "scope"])
-
-
-def _api(capsys: pytest.CaptureFixture[str], argv: list[str]) -> tuple[int, dict]:
-    code = api.main(argv)
-    return code, json.loads(capsys.readouterr().out)
+from tests.test_marker_parts import _marker, _run
+from tests.helpers_run import GAP, payment_marker_rows as _marker_rows, paused_run as _paused_run, submit_plan as _submit_plan
+from tests.helpers_run import published_plan_of as _published_plan_of, record_scope as _record, submit_scope as _submit_scope
+from tests.helpers_run import scoped_plan as _published_plan
+from tools import pilot_state
 
 
 # --- the plan: out_of_scope --------------------------------------------------------------------------------
@@ -216,7 +170,6 @@ def test_a_wrong_answer_is_refused_and_nothing_is_recorded(tmp_path: Path, capsy
     code, payload = _submit_scope(capsys, root, answer)
     assert code == 2 and payload["code"] == code_name, payload
     assert scope_pause.read_decision(root, attempt_id) is None
-
 
 
 def test_the_published_plan_must_carry_the_answer(tmp_path: Path) -> None:
@@ -457,18 +410,6 @@ def test_a_continue_decision_on_a_marker_without_gaps_adds_no_section(tmp_path: 
 
 
 # --- the scope after the plan is the plan's (FaT-P3-fix2, hunt 7.2) ---------------------------------------------
-
-def _published_plan(tmp_path: Path, **decision):
-    from tools.batch_assembly import plan_batches
-    from tools import scope_pause
-
-    root, attempt_id, _baseline, receipts = _paused_run(tmp_path)
-    _record(root, attempt_id, **decision)
-    header = pilot_state.publish_generator_input(root, attempt_id, "header", {"kind": "header", "title": "Заголовок"})["digest"]
-    evidence = {"header_digest": header, "context_receipt_digest": receipts[0]["digest"]}
-    plan = dict(plan_batches(_marker_rows(), evidence, out_of_scope=scope_pause.out_of_scope(scope_pause.read_decision(root, attempt_id))))
-    pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
-    return root, attempt_id, plan
 
 
 def _rewrite(root: Path, attempt_id: str, value) -> None:

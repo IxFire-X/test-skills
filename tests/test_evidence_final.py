@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import test_project_native_pytest as native
+from tests import helpers_mode_b
 from tests.test_automation_revision_budget import automation
 from tests.p4_flow import run_the_build
 
@@ -40,7 +40,7 @@ def _two_tests(document: dict, **options) -> dict:
 def test_a_failed_test_beside_a_skipped_one_is_a_final_fail(tmp_path, capsys, monkeypatch) -> None:
     from tests.test_exec_prepares import _project
 
-    monkeypatch.setattr(native, "automation", _two_tests)
+    monkeypatch.setattr(helpers_mode_b, "automation", _two_tests)
     project, run_root, _attempt_id = _project(tmp_path, generated_content=TWO_TESTS)
     code, output = run_the_build(project, run_root, capsys)
     assert code == 1 and output["verdict"] == "FAIL" and output["finalization"] == "complete", output  # 1: a test failed

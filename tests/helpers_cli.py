@@ -7,19 +7,19 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import importlib
-import inspect
 import io
 import os
 import subprocess
 import sys
 import traceback
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# What a command keeps in globals of a module: a new process starts without it.  A cache keyed by the content of what it read stays:
-# it answers the same for the same bytes.
+# What a command keeps in globals of a module: a new process starts without it.  The diagnoses of a document (_VALIDATED) are keyed by its
+# bytes but would keep what a patched check answered.  The caches of schemas and source files are keyed by what they read and stay.
 _PROCESS_STATE = (
     ("tools.run_pipeline", ("_PRINTED", "_ARGS")),
     ("tools.canonical_document", ("_VALIDATED",)),
@@ -46,35 +46,18 @@ def run_cli(module: str, *argv: str | Path, cwd: Path | str = ROOT, env: Mapping
     buffers = io.BytesIO(), io.BytesIO()
     out, err = (io.TextIOWrapper(buffer, encoding="utf-8", newline="\n") for buffer in buffers)
     reset_process_state()
-    with contextlib.chdir(cwd), _process([getattr(command, "__file__", module), *arguments], env), \
-            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = contextvars.Context().run(_exit_code, command.main, arguments)  # no context variable of the caller, as in a new process
+    with contextlib.chdir(cwd), mock.patch.object(sys, "argv", [getattr(command, "__file__", module), *arguments]), \
+            mock.patch.dict(os.environ, env or {}, clear=env is not None), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = contextvars.Context().run(_exit_code, command.main)  # no context variable of the caller, as in a new process
     out.flush(), err.flush()
     printed, said = (buffer.getvalue().decode("utf-8").replace("\r\n", "\n").replace("\r", "\n") for buffer in buffers)
     return subprocess.CompletedProcess([sys.executable, "-m", module, *arguments], code, printed, said)
 
 
-@contextlib.contextmanager
-def _process(argv: list[str], env: Mapping[str, str] | None) -> Iterator[None]:
-    """``sys.argv`` and, when given, the environment of the command; both as they were afterwards."""
-    saved_argv, saved_env = sys.argv, dict(os.environ)
-    sys.argv = argv
+def _exit_code(main: Callable) -> int:
+    """The exit code of ``raise SystemExit(main())``, as the ``__main__`` block of a command ends: ``main`` reads ``sys.argv``."""
     try:
-        if env is not None:
-            os.environ.clear()
-            os.environ.update(env)
-        yield
-    finally:
-        sys.argv = saved_argv
-        if env is not None:
-            os.environ.clear()
-            os.environ.update(saved_env)
-
-
-def _exit_code(main: Callable, arguments: list[str]) -> int:
-    """The exit code of ``raise SystemExit(main())``: *arguments* are passed to a ``main`` that takes them, the others read ``sys.argv``."""
-    try:
-        return (main(arguments) if inspect.signature(main).parameters else main()) or 0
+        return main() or 0
     except SystemExit as stop:
         if stop.code is None or isinstance(stop.code, int):
             return stop.code or 0

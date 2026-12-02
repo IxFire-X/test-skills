@@ -25,8 +25,8 @@ def _command(monkeypatch: pytest.MonkeyPatch, main: Callable) -> str:
 
 @pytest.mark.parametrize("argv", [
     ("tools.api", "submit", "--no-such-flag"),  # argparse stops the command
-    ("tools.render_contract_docs", "--root", ".", "--check"),  # a main() that reads sys.argv
-    ("tools.step_size", "--project", ".", "--files", "pytest.ini"),  # a main(argv)
+    ("tools.render_contract_docs", "--root", ".", "--check"),  # a check that passes
+    ("tools.step_size", "--project", ".", "--files", "pytest.ini"),  # a measure with its report
 ], ids=lambda argv: argv[0])
 def test_a_command_answers_as_its_process_does(argv: tuple[str, ...]) -> None:
     process = subprocess.run([sys.executable, "-m", *argv], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
@@ -39,7 +39,7 @@ def test_a_command_sees_no_context_of_its_caller(monkeypatch: pytest.MonkeyPatch
     seen: list[str] = []
     token = _CALLER.set("of the caller")
     try:
-        run_cli(_command(monkeypatch, lambda argv: seen.append(_CALLER.get())))
+        run_cli(_command(monkeypatch, lambda: seen.append(_CALLER.get())))
     finally:
         _CALLER.reset(token)
     assert seen == ["fresh"]
@@ -48,7 +48,7 @@ def test_a_command_sees_no_context_of_its_caller(monkeypatch: pytest.MonkeyPatch
 def test_a_command_starts_with_the_process_caches_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[int] = []
     canonical_document._VALIDATED[("kind", "left behind")] = ()
-    run_cli(_command(monkeypatch, lambda argv: seen.append(len(canonical_document._VALIDATED))))
+    run_cli(_command(monkeypatch, lambda: seen.append(len(canonical_document._VALIDATED))))
     assert seen == [0]
 
 
@@ -58,7 +58,7 @@ def test_a_command_starts_with_the_process_caches_empty(monkeypatch: pytest.Monk
     (KeyError("run_id"), 1, "KeyError: 'run_id'\n"),
 ], ids=["exit code", "exit message", "error"])
 def test_a_stop_ends_the_command_as_its_process_would(monkeypatch: pytest.MonkeyPatch, stop: BaseException, code: int, said: str) -> None:
-    def main(argv: list[str]) -> int:
+    def main() -> int:
         raise stop
 
     done = run_cli(_command(monkeypatch, main))

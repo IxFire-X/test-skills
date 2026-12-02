@@ -16,64 +16,10 @@ from tests.helpers import prepare_stage, put_in_slot, submit_stage
 from tests.test_stage_steps import _events, _status
 from tools import pilot_state, stage_steps
 from tests.test_automation_revision_budget import automation
+from tests.helpers_mode_b import INDEPENDENT, autotest_run, run_generator, boundary_of, run_reviewer, next_of
 from tools.run_report import build_report
 
 GENERATOR, REVIEWER = "tc-to-autotest:r1", "autotest-reviewer:r1"
-INDEPENDENT = ("--invocation-id", "autotest-reviewer-subagent-1", "--fresh-context", "yes")
-
-
-def autotest_run(tmp_path: Path, *, self_review: bool = False, profile: str = "local-pilot-v1") -> dict:
-    """A run whose cases are accepted: the effective canonical is published, the automation is next."""
-    from tests.helpers import build_phase_two_baseline
-    from tests.spine_helpers import run_phase_one_spine
-    from tests.test_automation_revision_budget import automated_document
-    from tests.test_generated_delta import _effective_bundle, _published_reviewer_ledger
-    from tools.pilot_state import publish_effective_canonical
-
-    (tmp_path / "tests").mkdir(exist_ok=True)
-    document = automated_document()
-    identity = {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": profile}
-    baseline = build_phase_two_baseline(tmp_path, identity, skill_pack_root=tmp_path / ".pilot-runs")
-    authorization = {"request_id": "cycle", "execution_requested": profile == "local-pilot-v1", **({"accept_self_review": True} if self_review else {})}
-    started = run_phase_one_spine(tmp_path, profile, authorization, identity, baseline, {})
-    root, attempt = Path(started["run"]["run_root"]), started["state"]["attempts"][0]["attempt_id"]
-    effective = publish_effective_canonical(root, attempt, document, _effective_bundle(document), _published_reviewer_ledger(root, attempt, document))["record"]
-    return {"root": root, "attempt": attempt, "document": document, "bundle": effective["effective_bundle_receipt_digest"], "answers": {}}
-
-
-def run_generator(run: dict, revision: int = 1) -> tuple[int, dict]:
-    """``prepare`` the generator of ``revision``, its answer into the slot, ``submit``."""
-    from tests.test_automation_revision_budget import automation
-    from tools.automation_validation import automation_sha256, autotest_review_sha256
-
-    stage, answers = f"tc-to-autotest:r{revision}", run["answers"]
-    assert prepare_stage(run["root"], stage, "--model-id", "model-automation")[0] == 0
-    before = answers.get(revision - 1)
-    artifact = automation(run["document"], revision, effective_bundle_receipt_digest=run["bundle"], **(
-        {"predecessor": automation_sha256(before[0]), "correction_review": autotest_review_sha256(before[1])} if before else {}))
-    answers[revision] = [artifact]
-    put_in_slot(run["root"], stage, artifact)
-    return submit_stage(run["root"], stage, None)
-
-
-def boundary_of(run: dict, revision: int = 1) -> dict:
-    return dict(pilot_state.read_attempt_receipt(run["root"], run["attempt"], f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK")["record"])
-
-
-def run_reviewer(run: dict, verdict: str = "ПРИНЯТО", revision: int = 1, *flags: str) -> tuple[int, dict]:
-    """``prepare`` the reviewer of ``revision`` (by default an independent one), its answer into the slot, ``submit``."""
-    from tests.test_automation_revision_budget import review
-
-    stage = f"autotest-reviewer:r{revision}"
-    assert prepare_stage(run["root"], stage, *(flags or INDEPENDENT))[0] == 0
-    record = boundary_of(run, revision)
-    answer = review(run["document"], run["answers"][revision][0], record, verdict, session_id=record["reviewer_session_id"])
-    if verdict not in ("ПРИНЯТО", "AUTO_FIX_APPLIED"):
-        answer["artifacts"]["autotest_review"].update(corrections=[], findings=[{"severity": "BLOCKING", "code": "ASSERTION_MISSING", "message": "Проверка шага не реализована.",
-                                                                                "evidence": ["relation"], "related_ids": ["FILE-products"]}])
-    run["answers"][revision].append(answer)
-    put_in_slot(run["root"], stage, answer)
-    return submit_stage(run["root"], stage, None)
 
 
 def _closed(run: dict, capsys) -> None:
@@ -85,11 +31,6 @@ def _closed(run: dict, capsys) -> None:
     cmd_finish(SimpleNamespace(project=str(run["root"].parents[1]), run=run["root"].name, abandon="STAGE_RETRY_EXHAUSTED"))
     capsys.readouterr()
     assert pilot_state.read_terminal_result(run["root"], run["attempt"]) is not None
-
-
-def next_of(run: dict) -> tuple[str, str, str]:
-    status = _status(run["root"])
-    return status["state"], status["next"]["verb"], status["next"]["stage"]
 
 
 # ---- the generator: status → prepare → the slot → submit → status ----

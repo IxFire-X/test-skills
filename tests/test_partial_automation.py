@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-import tests.test_project_native_pytest as native
+from tests import helpers_mode_b
 from tests.p4_flow import run_the_build
 from tests.test_automation_revision_budget import automated_document, automation
 from tests.test_finish import _project
@@ -169,13 +169,10 @@ def partial_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Pa
 
     doc = document((3,))
     with monkeypatch.context() as patched:
-        patched.setattr(native, "automated_document", lambda: copy.deepcopy(doc))
-        patched.setattr(native, "automation", lambda value, **bindings: partial_artifact(value, ["TC-batch-a-003"], **bindings))
-        original = native._reviewed_inputs
-        patched.setattr(native, "_reviewed_inputs", lambda project, **kw: original(project, generated_content=_GENERATED, materialize=False, **kw))
-        import tests.test_finish as finish
-
-        patched.setattr(finish, "_reviewed_inputs", native._reviewed_inputs)
+        patched.setattr(helpers_mode_b, "automated_document", lambda: copy.deepcopy(doc))
+        patched.setattr(helpers_mode_b, "automation", lambda value, **bindings: partial_artifact(value, ["TC-batch-a-003"], **bindings))
+        original = helpers_mode_b.reviewed_inputs
+        patched.setattr(helpers_mode_b, "reviewed_inputs", lambda project, **kw: original(project, generated_content=_GENERATED, materialize=False, **kw))
         project, run_root, attempt_id, _values = _project(tmp_path)
     return project, run_root, attempt_id
 

@@ -1,4 +1,3 @@
-import hashlib
 import dataclasses
 import json
 from copy import deepcopy
@@ -6,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from helpers import build_phase_two_baseline
-
 from tests.test_batch_assembly import _fragment, _header, _plan
 from tests.test_requirement_traceability import canonical_fixture
+from tests.helpers_run import json_digest as _digest, review_package as _package, review_session as _session, new_run as _new_run
+from tests.helpers_run import bind_session as _bind_session, started_event as _started, verdict_event as _verdict, completed_event as _completed
 from tools.batch_assembly import assemble_candidate
 from tools.canonical_document import document_sha256
 from tools.orchestrate_test_case_revision import _review_rows, open_reviewer_session, publish_unreviewed_candidate
@@ -18,84 +17,6 @@ from tools.pilot_state import derive_state, publish_context_selection, publish_g
 from tools.pilot_state import publish_model_stage_artifact, read_attempt_receipt, read_reviewer_session_ledger
 from tools.project_inventory import read_execution_baseline, read_inventory_receipt, select_context_batches
 from tools.revision_selection import validate_review_decision
-
-
-def _digest(value):
-    return "sha256:" + hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-
-
-def _package(base_bytes=1):
-    context_digest = "sha256:" + "e" * 64
-    package = {"candidate_digest": "sha256:" + "a" * 64, "candidate_receipt_digest": "sha256:" + "b" * 64, "assembly_digest": "sha256:" + "c" * 64, "context_marker_output_digest": "sha256:" + "9" * 64, "generator_batches": [{"batch_id": "BATCH-fixture", "digest": "sha256:" + "f" * 64, "context_receipt_digest": context_digest}], "inventory_digest": "sha256:" + "d" * 64, "context_receipt_digests": [context_digest], "base_package_byte_count": base_bytes}
-    package["package_digest"] = _digest(package)
-    return package
-
-
-def _session(*events, same_model=True, same_invocation=False, host=True, status="COMPLETED", package=None, review_verdict="ПРИНЯТО"):
-    package = _package() if package is None else package
-    candidate = {"document_id": "TCDOC-x", "revision": 1, "document_sha256": "sha256:" + "a" * 64}
-    rejected = review_verdict == "ТРЕБУЕТ ДОРАБОТКИ"
-    review = {
-        "schema_version": "5.0.0",
-        "stage": "tc-reviewer",
-        "artifacts": {"validation_report": {
-            "verdict": review_verdict,
-            "candidate": candidate,
-            "effective": None if rejected else candidate,
-            "reviewed_case_ids": ["TC-x"],
-            "findings": ([{
-                "severity": "BLOCKING", "code": "REVIEW_REJECTED",
-                "message": "candidate needs rework", "evidence": ["REQ-x"],
-                "related_ids": ["TC-x"],
-            }] if rejected else []),
-            "corrections": [],
-        }},
-        "warnings": [],
-    }
-    event_rows = [dict(event) for event in events]
-    provided = []
-    for event in event_rows:
-        if event["event_type"] == "EVIDENCE_PROVIDED":
-            provided.append(event["provided_digest"])
-            event["cumulative_package_digest"] = _digest({"package_digest": package["package_digest"], "evidence_digests": provided})
-        if event["event_type"] == "AUTHORITATIVE_VERDICT":
-            report = review["artifacts"]["validation_report"]
-            event["report_digest"] = _digest(report)
-            event["verdict_digest"] = _digest({"verdict": report["verdict"], "effective": report["effective"]})
-            event["verdict"] = "REJECTED" if rejected else "ACCEPTED"
-    isolation = {"fresh_context": host, "distinct_invocations": not same_invocation, "role_policy": "canonical-reviewer-v1"}
-    isolation["evidence_digest"] = _digest(isolation)
-    value = {
-        "schema_version": "1.0.0", "session_id": "review-session-1",
-        "package_binding": package, "context_budget_bytes": 1000, "generator_role": "generator", "reviewer_role": "canonical-reviewer",
-        "generator_invocation_id": "invoke-1", "reviewer_invocation_id": "invoke-1" if same_invocation else "invoke-2",
-        "host_isolation": isolation,
-        "events": event_rows, "status": status,
-    }
-    value["digest"] = _digest(value)
-    return value, package, review
-
-
-def _new_run(tmp_path: Path, profile: str = "cases-only-v1"):
-    from tests.spine_helpers import run_phase_one_spine
-
-    identity = {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": profile}
-    baseline = build_phase_two_baseline(tmp_path, identity, skill_pack_root=tmp_path / ".pilot-runs")
-    run = run_phase_one_spine(tmp_path, profile, {"request_id": "review-1", "execution_requested": profile == "local-pilot-v1"}, identity, baseline, {})
-    run_root = Path(run["run"]["run_root"])
-    attempt_id = run["state"]["attempts"][0]["attempt_id"]
-    return run_root, attempt_id
-
-
-def _bind_session(tmp_path: Path, session: dict, package: dict, profile: str = "cases-only-v1"):
-    from tools.orchestrate_test_case_revision import open_reviewer_session
-
-    run_root, attempt_id = _new_run(tmp_path, profile)
-    start = {key: session[key] for key in ("session_id", "generator_role", "reviewer_role", "generator_invocation_id", "reviewer_invocation_id", "host_isolation", "context_budget_bytes")}
-    boundary = open_reviewer_session(run_root, attempt_id, package, start)
-    session["boundary_digest"] = boundary["digest"]
-    session["digest"] = _digest({key: value for key, value in session.items() if key != "digest"})
-    return run_root, attempt_id
 
 
 def _evidence_receipt(package: dict, byte_count: int = 100):
@@ -109,18 +30,6 @@ def _evidence_receipt(package: dict, byte_count: int = 100):
     }
     value["digest"] = _digest(value)
     return value
-
-
-def _started():
-    return {"ordinal": 1, "event_type": "REVIEW_SESSION_STARTED"}
-
-
-def _verdict():
-    return {"ordinal": 2, "event_type": "AUTHORITATIVE_VERDICT", "verdict": "ACCEPTED", "verdict_digest": "sha256:" + "1" * 64}
-
-
-def _completed():
-    return {"ordinal": 3, "event_type": "REVIEW_SESSION_COMPLETED"}
 
 
 def test_completed_canonical_session_has_one_verdict_and_verified_same_model_isolation(tmp_path: Path):

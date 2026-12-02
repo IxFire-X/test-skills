@@ -9,8 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import tests.test_batch_assembly as batch
-import tests.test_reviewer_protocol as protocol
+from tests import helpers_canon, helpers_run
 from tests.helpers import MODULE_PYTHON, answer_stage
 from tests.p4_flow import run_the_build
 from tests.test_exec_prepares import _module_python
@@ -40,9 +39,9 @@ def _fixture_run(monkeypatch: pytest.MonkeyPatch) -> None:
         _module_python(project)
         return _local_attempt(project)[:2]
 
-    fragment = batch._fragment
-    monkeypatch.setattr(protocol, "_new_run", new_run)
-    monkeypatch.setattr(batch, "_fragment", lambda *args: _automated(fragment(*args)))
+    fragment = helpers_canon.batch_fragment
+    monkeypatch.setattr(helpers_run, "new_run", new_run)
+    monkeypatch.setattr(helpers_canon, "batch_fragment", lambda *args: _automated(fragment(*args)))
 
 
 def _accepted_in_part(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str | None, capsys: pytest.CaptureFixture[str], *, rework: bool, abort: bool = False, give_up: bool = False) -> dict:

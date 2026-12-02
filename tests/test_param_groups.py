@@ -3,66 +3,14 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
 
 import pytest
 
+from tests.helpers_canon import EXAMPLE, NAMES, grouped, document_codes as _codes, variant_rows as _variant_rows
 from tools.canonical_document import _design_variants, param_groups, validate_canonical_document
 from tools.fixes import FIXES, fix_for
 from tools.review_view import render
 from tools.test_case_projections import render_html_preview, render_markdown, render_zephyr_csv
-
-ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = ROOT / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json"
-NAMES = ("Anna", "Boris", "Clara")
-
-
-def _variant(case: dict, number: int, name: str) -> dict:
-    """A copy of the first example case whose owner first name is ``name``: only literals and texts change."""
-    text = json.dumps(case, ensure_ascii=False).replace('"Anna"', json.dumps(name)).replace("Anna", name)
-    variant = json.loads(text)
-    suffix = f"-V{number}"
-    variant["case_id"] = case["case_id"] + suffix
-    ids = {step["step_id"]: step["step_id"] + suffix for step in variant["steps"]}
-    for step in variant["steps"]:
-        step["step_id"] = ids[step["step_id"]]
-        for item in step["inputs"]:
-            if item["source"]["kind"] == "step_output":
-                item["source"]["step_id"] = ids[item["source"]["step_id"]]
-        for expectation in step["expectations"]:
-            expectation["expectation_id"] += suffix
-            for assertion in expectation["assertions"]:
-                assertion["assertion_id"] += suffix
-                for key in ("actual", "expected"):
-                    if assertion.get(key, {}).get("kind") == "step_output":
-                        assertion[key]["step_id"] = ids[assertion[key]["step_id"]]
-    return variant
-
-
-def grouped(names: tuple[str, ...] = NAMES, *, version: str = "1.1.0") -> dict:
-    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
-    document["schema_version"] = version
-    first = document["test_cases"][0]
-    requirement = next(item for item in document["requirements"] if item["requirement_id"] == first["requirement_ids"][0])
-    requirement["design"] = {"parameters": [
-        {"id": "P-first", "name": "имя", "valid": [{"id": f"C-first-{index}"} for index in range(len(names))], "invalid": []},
-        {"id": "P-phone", "name": "телефон", "valid": [{"id": "C-phone-ok"}], "invalid": []},
-    ]}
-    variants = [first] + [_variant(first, number, name) for number, name in enumerate(names[1:], 1)]
-    for index, case in enumerate(variants):
-        case["param_group"] = "PG-first-name"
-        case["design_refs"] = [{"parameter": "P-first", "class": f"C-first-{index}", "value": names[index]},
-                               {"parameter": "P-phone", "class": "C-phone-ok"}]
-    document["test_cases"][1:1] = variants[1:]
-    for order, case in enumerate(document["test_cases"], 1):
-        case["display_order"] = order
-    return document
-
-
-def _codes(document: dict) -> list[tuple[str, str]]:
-    from tools.canonical_document import validate_canonical_document
-
-    return [(item["path"], item["code"]) for item in validate_canonical_document(document)]
 
 
 # --- the canonical ------------------------------------------------------------------------------
@@ -195,11 +143,6 @@ def test_the_group_parameter_is_the_one_whose_variants_differ() -> None:
 
 
 # --- projections --------------------------------------------------------------------------------
-
-def _variant_rows(text: str) -> list[str]:
-    """The rows of the table «Варианты данных» of the first group of a Markdown file, its head left out."""
-    block = text.split("**Варианты данных**")[1].split("\n---\n")[0]
-    return [line for line in block.splitlines() if line.startswith("| ")][1:]
 
 
 def test_html_shows_a_group_once_with_a_parameter_and_a_row_per_case() -> None:

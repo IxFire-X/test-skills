@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from pathlib import Path
 
 import pytest
@@ -9,154 +8,16 @@ import pytest
 from tests.helpers import build_phase_two_baseline
 from tests.spine_helpers import run_phase_one_spine
 from tests.test_generated_delta import _effective_bundle, _effective_bundle_digest, _published_reviewer_ledger
-from tests.test_requirement_traceability import canonical_fixture
+from tests.helpers_canon import automated_document
+from tests.helpers_mode_b import automation, host_evidence, durable_boundary, review, codes
+from tests.helpers_run import json_digest as _digest
 from tools.automation_validation import automation_sha256, autotest_review_sha256, validate_accepted_autotest_review
 from tools.automation_validation import validate_automation_artifact, validate_automation_revision_chain
-from tools.pilot_state import append_event, closure_cached, open_automation_review_boundary, publish_effective_canonical
+from tools.pilot_state import append_event, open_automation_review_boundary, publish_effective_canonical
 from tools.pilot_state import publish_model_request, publish_model_stage_artifact
 from tools.schema_validation import schema_diagnostics
 
 PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not the directory the run started in
-
-
-def _digest(value: object) -> str:
-    return "sha256:" + hashlib.sha256(
-        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-
-
-def automated_document() -> dict:
-    document = canonical_fixture()
-    step = document["test_cases"][0]["steps"][0]
-    step.update({
-        "manual_only": False,
-        "manual_reason": None,
-        "operation": {
-            "kind": "http", "binding_profile": "http-binding-v1",
-            "base_url_source": {"kind": "environment", "name": "BASE_URL", "provenance": ["test"]},
-            "method": "GET", "path": "/products",
-        },
-        "test_data": "Тело запроса отсутствует.",
-    })
-    step["expectations"][0]["text"] = "Отображается список доступных товаров.\n\nHTTP 200 OK"
-    step["expectations"][0]["assertions"] = [{
-        "assertion_id": "ASSERT-batch-a-001", "display_order": 1,
-        "actual": {"kind": "http_status"}, "operator": "equals",
-        "expected": {"kind": "literal", "value": 200},
-    }]
-    return document
-
-
-def automation(document: dict, revision: int = 1, *, predecessor: str | None = None, correction_review: str | None = None, effective_bundle_receipt_digest: str | None = None) -> dict:
-    from tools.canonical_document import document_sha256
-
-    source = {"document_id": document["document_id"], "revision": document["revision"], "source_digest": document_sha256(document), "effective_bundle_receipt_digest": effective_bundle_receipt_digest or "sha256:" + "0" * 64}
-    content = b"def test_products():\n    assert True\n"
-    file_digest = "sha256:" + hashlib.sha256(content).hexdigest()
-    artifacts = {
-        "automation_status": "GENERATED", "source": source,
-        "automation_revision": revision,
-        "predecessor_automation_sha256": predecessor,
-        "correction_review_sha256": correction_review,
-        "generated_files": [{"file_id": "FILE-products", "path": "tests/test_products.py", "language": "python", "framework": "pytest", "content": content.decode("utf-8"), "content_digest": file_digest}],
-        "generated_symbols": [{"file_id": "FILE-products", "symbol_id": "SYMBOL-products", "locator": {"kind": "python_module_function", "function_name": "test_products"}}],
-        "implementation_relations": [
-            {"kind": "operation", "case_id": "TC-batch-a-001", "step_id": "STEP-batch-a-001", "file_id": "FILE-products", "symbol_id": "SYMBOL-products"},
-            {"kind": "assertion", "case_id": "TC-batch-a-001", "step_id": "STEP-batch-a-001", "expectation_id": "EXP-batch-a-001", "assertion_id": "ASSERT-batch-a-001", "file_id": "FILE-products", "symbol_id": "SYMBOL-products"},
-        ],
-        "manual_dispositions": [], "diagnostics": [],
-    }
-    return {"schema_version": "5.0.0", "stage": "tc-to-autotest", "artifacts": artifacts, "warnings": []}
-
-
-def host_evidence(session_id: str, *, generator: str = "generator-1", reviewer: str = "reviewer-1") -> dict:
-    return {
-        "generator_invocation_id": generator, "reviewer_invocation_id": reviewer,
-        "fresh_context": True, "distinct_invocations": True,
-    }
-
-
-@closure_cached  # W4.1: built in one closure_cache, as a command builds it
-def durable_boundary(tmp_path, artifact: dict, session_id: str, evidence: dict, *, run_root: Path | None = None, attempt_id: str | None = None, generator: str = "generator-1", reviewer: str = "reviewer-1", policy_profile: str = "cases-only-v1", document: dict | None = None) -> tuple[Path, str, dict]:
-    from tests.test_reviewer_protocol import _new_run
-    from tools.automation_validation import automation_sha256
-    from tools.pilot_state import open_automation_review_boundary, publish_model_request, publish_model_stage_artifact
-
-    if run_root is None or attempt_id is None:
-        if policy_profile == "cases-only-v1":
-            run_root, attempt_id = _new_run(tmp_path)
-        else:
-            from tests.helpers import build_phase_two_baseline
-            from tests.spine_helpers import run_phase_one_spine
-
-            (tmp_path / "tests").mkdir(exist_ok=True)
-            identity = {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "local-pilot-v1"}
-            baseline = build_phase_two_baseline(tmp_path, identity, skill_pack_root=tmp_path / ".pilot-runs")
-            run = run_phase_one_spine(tmp_path, "local-pilot-v1", {"request_id": "auto-r2", "execution_requested": True}, identity, baseline, {})
-            run_root = Path(run["run"]["run_root"])
-            attempt_id = run["state"]["attempts"][0]["attempt_id"]
-    if document is not None:
-        from tests.test_generated_delta import _effective_bundle, _published_reviewer_ledger
-        from tools.pilot_state import publish_effective_canonical, read_effective_canonical
-
-        try:
-            selected = read_effective_canonical(run_root, attempt_id)
-        except (KeyError, TypeError, ValueError):
-            publish_effective_canonical(run_root, attempt_id, document, _effective_bundle(document), _published_reviewer_ledger(run_root, attempt_id, document))
-        else:
-            if selected.get("document") != document:
-                raise ValueError("test fixture effective selection mismatch")
-    body = {key: evidence[key] for key in ("fresh_context", "distinct_invocations")}
-    body["evidence_digest"] = _digest(body)
-    revision = artifact["artifacts"]["automation_revision"]
-    generator_stage = f"tc-to-autotest:r{revision}"
-    publish_model_request(
-        run_root, attempt_id, generator_stage,
-        model_id="model-automation", invocation_id=generator,
-        input_digests=[
-            artifact["artifacts"]["source"]["source_digest"],
-            artifact["artifacts"]["source"]["effective_bundle_receipt_digest"],
-        ],
-    )
-    publish_model_stage_artifact(run_root, attempt_id, generator_stage, artifact)
-    receipt = open_automation_review_boundary(run_root, attempt_id, {
-        "automation_digest": automation_sha256(artifact), "automation_revision": artifact["artifacts"]["automation_revision"],
-        "effective_canonical_digest": artifact["artifacts"]["source"]["source_digest"],
-        "effective_bundle_receipt_digest": artifact["artifacts"]["source"]["effective_bundle_receipt_digest"],
-        "reviewer_session_id": session_id, "generator_invocation_id": generator, "reviewer_invocation_id": reviewer,
-        "role_policy": "autotest-static-reviewer-v1", "host_isolation": body,
-    })
-    return run_root, attempt_id, dict(receipt["record"])
-
-
-def review(document: dict, artifact: dict, evidence: dict, verdict: str, *, session_id: str) -> dict:
-    from tools.automation_validation import (
-        automation_sha256,
-        implementation_relations_sha256,
-    )
-
-    generated = artifact["artifacts"]
-    return {
-        "schema_version": "5.0.0", "stage": "autotest-reviewer", "warnings": [],
-        "artifacts": {"autotest_review": {
-            "source": generated["source"], "automation_revision": generated["automation_revision"],
-            "automation_sha256": automation_sha256(artifact),
-            "reviewer_session_id": session_id,
-            "generator_invocation_id": evidence["generator_invocation_id"],
-            "reviewer_invocation_id": evidence["reviewer_invocation_id"],
-            "role_policy": "autotest-static-reviewer-v1",
-            "host_isolation_sha256": evidence.get("digest", _digest(evidence)),
-            "reviewed_files": [{"file_id": row["file_id"], "content_digest": row["content_digest"]} for row in generated["generated_files"]],
-            "reviewed_symbol_pairs": [{"file_id": row["file_id"], "symbol_id": row["symbol_id"]} for row in generated["generated_symbols"]],
-            "reviewed_relations_sha256": implementation_relations_sha256(generated["implementation_relations"]),
-            "verdict": verdict, "findings": [],
-            "corrections": [] if verdict == "ПРИНЯТО" else [{"id": "FIX-products", "related_ids": ["FILE-products"], "description": "Перегенерировать полный набор.", "evidence": ["relation"]}],
-        }},
-    }
-
-
-def codes(rows: list[dict[str, str]]) -> set[str]:
-    return {row["code"] for row in rows}
 
 
 def test_accepts_initial_and_one_complete_controller_bound_correction(tmp_path: Path) -> None:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,37 +9,17 @@ import pytest
 
 from tests import test_durable_execution_trace as trace
 from tests.helpers import MODULE_PYTHON
-from tests.test_project_native_pytest import _module_python, _reviewed_inputs
+from tests.test_project_native_pytest import _module_python
+from tests.helpers_mode_b import finish_project as _project, finish_run as _finish, cases_only_effective as _cases_only_effective
+from tests.helpers_mode_b import blocked_document as _blocked_document, automation_chain as _automation_chain
 from tools import pilot_state
 from tools.exec_commands import cmd_exec
 from tools.finalize_attempt import finalize_attempt
 from tools.orchestrate_test_case_revision import validate_reviewer_session
-from tools.pilot_state import closure_cached, derive_state, read_attempt_receipt, read_terminal_result
+from tools.pilot_state import derive_state, read_attempt_receipt, read_terminal_result
 from tools.run_pipeline import HostStop, build_parser, cmd_finish
 
 CARRIERS = ("canonical_document", "automation_artifact", "autotest_review", "authorization_receipt", "host_isolation_receipt", "generated_delta_receipt")
-
-
-@closure_cached  # W4.1: built in one closure_cache, as a command builds it
-def _project(tmp_path: Path) -> tuple[Path, Path, str, dict]:
-    fixture = Path(__file__).parent / "fixtures" / "projects" / "python-pytest"
-    project = tmp_path / "project"
-    shutil.copytree(fixture, project)
-    (project / ".skillsrc").write_text(json.dumps({
-        "schema_version": "5.0.0", "version": "3.0", "project": {"name": "fixture"},
-        "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
-        "modules": [{
-            "id": "python-pytest", "root": ".", "stack": {"language": "python", "build_tool": "pip"},
-            "paths": {"source": ["src"], "tests": ["tests"]},
-            "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": MODULE_PYTHON, "build_profile": "default", "adapter_parameters": {}},
-            "detected_from": ["pyproject.toml"],
-        }],
-    }, ensure_ascii=False), encoding="utf-8")
-    _module_python(project)
-    document, artifact, static_review, evidence, run_root, attempt_id, authorization, delta = _reviewed_inputs(project)
-    values = {"canonical_document": document, "automation_artifact": artifact, "autotest_review": static_review,
-              "authorization_receipt": authorization, "host_isolation_receipt": evidence, "generated_delta_receipt": delta}
-    return project, run_root, attempt_id, values
 
 
 def _args(project: Path, run_root: Path, **paths: str) -> SimpleNamespace:
@@ -84,13 +63,6 @@ def test_the_commands_take_no_carrier_path_so_there_is_nothing_to_forge(tmp_path
 AXES = ("completion", "verification", "coverage", "accepted", "reason_code")
 
 
-def _finish(project: Path, run_root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:
-    from tools.run_pipeline import cmd_finish
-
-    code = cmd_finish(SimpleNamespace(project=str(project), run=run_root.name))
-    return code, json.loads(capsys.readouterr().out)
-
-
 def _axes(result: dict) -> dict:
     return {key: result.get(key) for key in AXES}
 
@@ -122,28 +94,6 @@ def test_finish_closes_an_executed_attempt_like_the_manual_sequence(tmp_path: Pa
         dispositions = read_attempt_receipt(root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
         outcomes.append((_axes(result), [row["disposition"] for row in dispositions["files"]]))
     assert outcomes[0] == outcomes[1]
-
-
-def _cases_only_effective(tmp_path: Path, *, lowered: bool = False) -> tuple[Path, str]:
-    from tests.test_automation_revision_budget import automated_document
-    from tests.test_generated_delta import _effective_bundle, _published_reviewer_ledger
-    from tests.test_reviewer_protocol import _new_run
-    from tools import pilot_state
-
-    if lowered:
-        real = pilot_state.create_run
-        pilot_state.create_run = lambda project, profile, authorization: pilot_state.create_lowered_run(
-            project, authorization, {"reason": "интерпретатор модуля не найден", "fix": "создайте окружение модуля"})
-        try:
-            run_root, attempt_id = _new_run(tmp_path)
-        finally:
-            pilot_state.create_run = real
-    else:
-        run_root, attempt_id = _new_run(tmp_path)
-    document = automated_document()
-    pilot_state.publish_effective_canonical(run_root, attempt_id, document, _effective_bundle(document),
-                                            _published_reviewer_ledger(run_root, attempt_id, document))
-    return run_root, attempt_id
 
 
 def test_finish_closes_an_accepted_cases_only_attempt_like_the_manual_sequence(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -210,64 +160,6 @@ def test_finish_closes_a_reviewer_abort_branch(tmp_path: Path, capsys: pytest.Ca
 # --------------------------------------------------------------------------------------
 
 
-def _blocked_document() -> dict:
-    from tests.test_automation_revision_budget import automated_document
-
-    document = automated_document()
-    document["test_cases"][0]["steps"][0]["operation"] = None
-    document["test_cases"][0]["steps"][0]["automation_blockers"] = [{
-        "blocker_id": "BLOCK-products", "code": "UNRESOLVED_OPERATION", "field_path": "/operation",
-        "reason": "Адрес сервиса не подтверждён.", "provenance": ["test"]}]
-    return document
-
-
-@closure_cached  # W4.1: built in one closure_cache, as a command builds it
-def _automation_chain(tmp_path: Path, verdicts: list[str], *, blocked: bool = False, document: dict | None = None,
-                      edit_review=None) -> tuple[Path, str]:
-    from tests.test_automation_revision_budget import automated_document, automation, durable_boundary, host_evidence, review
-    from tools.automation_validation import automation_sha256, autotest_review_sha256
-    from tools.pilot_state import append_event, publish_model_request, publish_model_stage_artifact, read_attempt_receipt
-
-    from tests.test_generated_delta import _effective_bundle_digest
-
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    document = document or automated_document()
-    bundle_digest = _effective_bundle_digest(document)
-    run_root = attempt_id = None
-    previous = previous_review = None
-    for index, verdict in enumerate(verdicts, start=1):
-        artifact = automation(document, index, predecessor=automation_sha256(previous) if previous else None,
-                              correction_review=autotest_review_sha256(previous_review) if previous_review else None,
-                              effective_bundle_receipt_digest=bundle_digest)
-        if blocked:
-            artifact["artifacts"].update(automation_status="BLOCKED", generated_files=[], generated_symbols=[],
-                                         implementation_relations=[], manual_dispositions=[],
-                                         diagnostics=[{"path": "/artifacts", "code": "AUTOMATION_BLOCKED", "message": "Шаг заблокирован."}])
-        evidence = host_evidence(f"session-{index}", generator=f"generator-{index}", reviewer=f"reviewer-{index}")
-        run_root, attempt_id, boundary = durable_boundary(
-            tmp_path, artifact, f"session-{index}", evidence, run_root=run_root, attempt_id=attempt_id,
-            generator=evidence["generator_invocation_id"], reviewer=evidence["reviewer_invocation_id"],
-            policy_profile="local-pilot-v1", document=document)
-        if verdict is None:
-            return run_root, attempt_id
-        reviewed = review(document, artifact, boundary, verdict, session_id=f"session-{index}")
-        if verdict == "ТРЕБУЕТ ДОРАБОТКИ":
-            reviewed["artifacts"]["autotest_review"].update(corrections=[], findings=[{
-                "severity": "BLOCKING", "code": "ASSERTION_MISSING", "message": "Проверка шага не реализована.",
-                "evidence": ["relation"], "related_ids": ["FILE-products"]}])
-        if edit_review is not None:
-            edit_review(reviewed)
-        stage = f"autotest-reviewer:r{index}"
-        append_event(run_root, "REVIEW_REQUESTED", actor="controller", attempt_id=attempt_id, stage_instance_id=stage,
-                     artifact_digest=automation_sha256(artifact))
-        receipt = read_attempt_receipt(run_root, attempt_id, f"automation-review-boundary-r{index}", "ARTIFACT_READ_BACK")
-        publish_model_request(run_root, attempt_id, stage, model_id="model-automation-reviewer",
-                              invocation_id=evidence["reviewer_invocation_id"], input_digests=[automation_sha256(artifact), receipt["digest"]])
-        publish_model_stage_artifact(run_root, attempt_id, stage, reviewed)
-        previous, previous_review = artifact, reviewed
-    return run_root, attempt_id
-
-
 def _manual_refusal(run_root: Path, attempt_id: str, cause: str, *, blockers: int = 0) -> dict:
     from tools import pilot_state
     from tools.finalize_attempt import finalize_attempt
@@ -322,7 +214,6 @@ def test_finish_with_a_correction_still_possible_names_the_next_revision(
     with pytest.raises(HostStop) as stop:
         cmd_finish(SimpleNamespace(project=str(tmp_path), run=root.name))
     assert stop.value.code == "FINISH_FACT_UNDETERMINED" and revision in str(stop.value)
-
 
 
 def test_a_second_finish_in_a_cases_only_delivery_does_not_open_a_schema_the_delivery_lacks(tmp_path: Path, capsys: pytest.CaptureFixture[str],

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.pilot_state import closure_cached
+from tests.helpers_mode_b import THREE_FUNCTIONS, FAILURE, fail_execution as _fail
 
 JAVA = """package org.example;
 
@@ -31,26 +31,6 @@ class OwnerTest {
     }
 }
 """
-
-THREE_FUNCTIONS = '''import pytest
-
-from sample import combine
-
-
-@pytest.mark.native
-def test_selected(plugin_value: str, conftest_value: str) -> None:
-    assert combine(plugin_value, conftest_value) == "from-project-plugin:from-conftest"
-
-
-def test_other_one() -> None:
-    assert 1 == 1
-
-
-def test_other_two() -> None:
-    assert True
-'''
-
-FAILURE = "ASSERT-batch-a-001 expected: <2> but was: <3>\n\tat org.example.OwnerTest.findsOwner"
 
 
 def _java_locator(method: str) -> dict:
@@ -241,19 +221,6 @@ def test_a_failure_that_cannot_be_tied_to_a_method_is_unresolved(payload: dict) 
 
 
 # --- the durable FAIL branch ------------------------------------------------------------------
-
-@closure_cached  # W4.1: built in one closure_cache, as a command builds it
-def _fail(tmp_path: Path, *, content: str | None = None, message: str | None = FAILURE, kind: str = "assertion_failed"):
-    from tests.test_durable_execution_trace import _publish_execution
-    from tests.test_execution_receipt import _execution_facts
-
-    run_root, attempt_id, report, request, durable = _execution_facts(
-        tmp_path, project=tmp_path, failed=True, generated_content=content,
-    )
-    if message is not None:
-        report["failed_methods"] = [{"nodeid": "FILE-products::SYMBOL-products", "kind": kind, "message": message}]
-    _publish_execution(run_root, attempt_id, report, request=request)
-    return run_root, attempt_id, durable["delta"]
 
 
 def _receipt(run_root: Path, attempt_id: str) -> dict:

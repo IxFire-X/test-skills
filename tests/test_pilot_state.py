@@ -9,6 +9,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from tests.helpers import generator_requests_before_dg
 from tests.test_automation_revision_budget import automated_document
+from tests.helpers_run import AUTHORIZATION, module_digest as _module_digest, run_baseline as _baseline
 from tools import pilot_state
 from tools import confined_output
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive
@@ -17,7 +18,6 @@ from tools.project_inventory import read_inventory_receipt, select_context_batch
 from helpers import phase_two_baseline
 
 
-AUTHORIZATION = {"request_id": "request-1", "execution_requested": False}
 DIGEST_A = "sha256:" + "a" * 64
 DIGEST_B = "sha256:" + "b" * 64
 
@@ -64,14 +64,6 @@ def _snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
         for path in root.rglob("*")
         if path.is_file()
     }
-
-
-def _module_digest(root: Path) -> str:
-    return pilot_state.module_selection_digest(root.parent.parent, ".")
-
-
-def _baseline(root: Path) -> dict:
-    return phase_two_baseline(root, root.parent.parent, {"module": "."})
 
 
 def _receipt_schema() -> dict:

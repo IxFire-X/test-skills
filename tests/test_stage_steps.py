@@ -3,36 +3,17 @@ from __future__ import annotations
 
 import ast
 import json
-import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from tests.test_marker_parts import _marker, _requirements, _run
-from tools import api, pilot_state, run_pipeline, run_scan, stage_steps, stand, step_size
-
-
-def _call(capsys: pytest.CaptureFixture[str], command: str, root: Path, stage: str, *extra: str) -> tuple[int, dict]:
-    code = api.main([command, "--run-root", str(root), "--stage", stage, *extra])
-    return code, json.loads(capsys.readouterr().out)
-
-
-def _put(root: Path, stage: str, value: object) -> None:
-    slot = stage_steps.slot(root, stage)
-    slot.parent.mkdir(exist_ok=True)
-    slot.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-
-
-def _events(root: Path) -> list[str]:
-    """The facts of the run; the line a refusal leaves (``COMMAND_REFUSED``) is not a step."""
-    return [f"{row['event_type']}:{row.get('stage_instance_id')}" for row in pilot_state.derive_state(root)["events"] if row["event_type"] != "COMMAND_REFUSED"]
-
-
-def _status(root: Path) -> dict:
-    return run_pipeline._durable_status(root.parents[1], root, stage="status")
+from tests.helpers_project import junction as _junction
+from tests.helpers_run import stage_call as _call, write_slot as _put, step_events as _events, durable_status as _status, generator_run as _generator
+from tests.helpers_run import answer_batch as _answer
+from tools import api, pilot_state, run_scan, stage_steps, stand, step_size
 
 
 BASELINE = "context-marker:baseline"
@@ -105,14 +86,6 @@ def test_a_slot_that_is_a_link_is_refused(tmp_path: Path, capsys: pytest.Capture
     before = _events(root)
     code, out = _call(capsys, "submit", root, BASELINE)
     assert code == 2 and out["code"] == "INPUT_OUTSIDE_PROJECT" and _events(root) == before
-
-
-def _junction(link: Path, target: Path) -> None:
-    """``link`` leads to ``target``: a junction on Windows (no rights needed), a symbolic link elsewhere."""
-    if os.name == "nt":
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=True)
-    else:
-        link.symlink_to(target, target_is_directory=True)
 
 
 def test_an_incoming_directory_that_is_a_junction_gives_no_answer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -470,25 +443,6 @@ def test_a_decision_checked_without_a_marker_is_a_refusal_not_an_exception(tmp_p
     with pytest.raises(scope_pause.ScopeRefused, match="SCOPE_NO_MARKER"):
         scope_pause.prepare_decision(root, attempt_id, CONTINUE)
 # ---- the batches of the generator: ``prepare`` / ``submit`` over the plan the journal holds -------------------------------------------
-
-def _generator(tmp_path: Path) -> dict:
-    """A run with the context, the marker, the published header and plan (two batches) and a fragment for each; no request of the generator yet."""
-    from tests.test_review_requested import _generated_run
-
-    run = _generated_run(tmp_path, generated=False)
-    header = json.loads(Path(run["header"]).read_bytes())
-    header.pop("digest", None)
-    pilot_state.publish_generator_input(run["run_root"], run["attempt_id"], "header", header)
-    pilot_state.publish_generator_input(run["run_root"], run["attempt_id"], "plan", json.loads(Path(run["plan"]).read_bytes()))
-    fragments = [json.loads(Path(path).read_bytes()) for path in run["fragments"]]
-    return {**run, "root": run["run_root"], "stages": [f"tc-generator:{item['batch_id']}" for item in fragments], "values": fragments}
-
-
-def _answer(capsys: pytest.CaptureFixture[str], run: dict, index: int, *extra: str) -> tuple[int, dict]:
-    """``prepare`` the batch, put its fragment in the slot, ``submit``."""
-    assert _call(capsys, "prepare", run["root"], run["stages"][index])[0] == 0
-    _put(run["root"], run["stages"][index], run["values"][index])
-    return _call(capsys, "submit", run["root"], run["stages"][index], *extra)
 
 
 def test_prepare_of_a_batch_names_the_slot_the_files_and_the_control_word_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

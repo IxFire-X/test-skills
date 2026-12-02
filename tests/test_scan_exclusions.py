@@ -12,20 +12,13 @@ from pathlib import Path
 import pytest
 
 from tests.test_phase2_scan import _args, _project, _skillsrc
+from tests.helpers_project import JAVA, write_source as _write
 from tools import run_pipeline
 from tools.project_inventory import build_inventory
 from tools.scan_rules import exclusion_summary
 from tools.schema_validation import schema_diagnostics
 from tools.skillsrc_manifest import parse_skillsrc_bytes
 from tools.stack_catalog import confined_files, is_ignored_path
-
-JAVA = "package com.x;\n\npublic class Foo {\n}\n"
-
-
-def _write(root: Path, relative: str, text: str = JAVA) -> None:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def _paths(project: Path, **options) -> tuple[set[str], list[dict]]:

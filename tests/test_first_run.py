@@ -15,50 +15,10 @@ from pathlib import Path
 import pytest
 
 from tests.test_phase2_scan import _args, _skillsrc
+from tests.helpers_project import write as _write, python_project as _python_project, java_project as _java_project, fake_mvn as _fake_mvn
 from tools import run_pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
-POM = """<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>app</artifactId><version>1</version>
-<dependencies><dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.10.0</version>
-<scope>test</scope></dependency></dependencies></project>
-"""
-
-
-def _write(root: Path, relative: str, text: str) -> Path:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-def _python_project(tmp_path: Path, *, runtime: bool) -> Path:
-    project = tmp_path / "project"
-    module = project / "services" / "api"
-    _write(module, "src/app.py", "X = 1\n")
-    _write(module, "pyproject.toml", "[project]\nname = 'api'\n")
-    _write(project, "services/api/docs/feature.md", "Пользователь видит список.\n")
-    (project / ".skillsrc").write_bytes(_skillsrc())
-    if runtime:
-        _write(module, ".venv/Scripts/python.exe", "fixture-runtime-v1")
-    return project
-
-
-def _java_project(tmp_path: Path) -> Path:
-    project = tmp_path / "java"
-    _write(project, "pom.xml", POM)
-    _write(project, "src/main/java/x/App.java", "package x;\npublic class App {}\n")
-    _write(project, "src/test/java/x/AppTest.java", "package x;\nclass AppTest {}\n")
-    _write(project, "docs/feature.md", "Требование.\n")
-    return project
-
-
-def _fake_mvn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    bin_dir = tmp_path / "bin"
-    launcher = _write(bin_dir, "mvn.cmd" if os.name == "nt" else "mvn", "@echo off\n" if os.name == "nt" else "#!/bin/sh\n")
-    if os.name != "nt":
-        launcher.chmod(0o755)
-    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
-    return launcher
 
 
 def _levels(report: dict) -> dict[str, str]:

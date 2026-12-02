@@ -5,41 +5,10 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from tests.helpers_mode_b import RUN, ATTEMPT, result_facts as _facts, local_facts as _local
 from tools import pilot_state
 from tools.pilot_state import exit_code, publish_terminal_result, terminal_result
 from helpers import phase_two_baseline
-
-
-RUN = "a" * 32
-ATTEMPT = "b" * 32
-
-
-def _facts(**changes: object) -> dict:
-    facts = {
-        "run_id": RUN, "attempt_id": ATTEMPT, "attempt_state": "TERMINAL", "completion": "COMPLETE",
-        "verification": "NOT_APPLICABLE", "coverage": "MANUAL_ONLY", "reason_code": None,
-        "canonical_schema_valid": True, "canonical_semantics_valid": True, "canonical_provenance_valid": True,
-        "reviewer_session_complete": True, "authoritative_verdict": "ACCEPTED", "authoritative_verdict_count": 1,
-        "reviewer_pre_verdict_abort": False,
-        "reviewer_isolation_state": "verified", "blocker_count": 0, "trace_valid": True,
-        "finalization_completed": True, "finalization_read_back": True, "finalization_valid": True,
-        "materialization_applicability": "NOT_APPLICABLE", "execution_applicability": "NOT_APPLICABLE",
-        "automation_accepted": False, "generated_required_count": 0, "generated_materialized_count": 0,
-        "generated_retained_count": 0, "exact_target_pass": False, "mixed_manual_traceable": False,
-        "operational_reliable": True, "prior_stage_cause": "CANONICAL_COMPLETE",
-    }
-    facts.update(changes)
-    return facts
-
-
-def _local(**changes: object) -> dict:
-    values = {
-        "verification": "PASS", "coverage": "FULL", "materialization_applicability": "REQUIRED",
-        "execution_applicability": "REQUIRED", "automation_accepted": True, "generated_required_count": 2,
-        "generated_materialized_count": 2, "generated_retained_count": 2, "exact_target_pass": True,
-    }
-    values.update(changes)
-    return _facts(**values)
 
 
 def test_result_fact_shape_is_closed_and_rejects_aggregate_substitutes() -> None:

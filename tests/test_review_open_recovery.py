@@ -17,20 +17,8 @@ from tests.test_review_requested import build_generated_run, _generated_run, _jo
 from tests.test_f1 import _main  # noqa: F401  (other test files import it from here)
 from tests.test_review_two_commands import _cycle, _open, _select_verdict, _shape, _verdict
 from tests.test_scope_pause import _paused_run, _submit_plan
+from tests.helpers_run import crash_once as _crash_once
 from tools import review_canaries
-
-
-def _crash_once(monkeypatch, owner, name: str, when=lambda *a, **k: True) -> None:
-    real = getattr(owner, name)
-    state = {"done": False}
-
-    def crash(*args, **kwargs):
-        if not state["done"] and when(*args, **kwargs):
-            state["done"] = True
-            raise OSError(f"simulated crash in {name}")
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(owner, name, crash)
 
 
 def _crash_points(monkeypatch, point: str) -> None:

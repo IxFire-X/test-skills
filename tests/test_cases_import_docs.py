@@ -13,9 +13,13 @@ import pytest
 from tests.journal_helpers import assert_refused_in_order
 
 from tests.helpers import prepare_stage, submit_stage
-from tests.test_cases_import import CSV, _project, _scan
+from tests.test_cases_import import CSV, _scan
 from tests.test_requirement_traceability import canonical_fixture
 from tests.test_review_requested import _journal
+from tests.helpers_cli import ROOT as PACK_ROOT
+from tests.helpers_run import DOC, docs_csv_project as _docs_project, LINKS, links_answer as _answer
+from tests.helpers_run import scanned_docs as _scanned, request_requirements as _request_requirements, docs_to_plan as _to_plan
+from tests.helpers_run import imported_fragment as _fragment, changed_fragment as _changed
 from tools import context_marker_parts, pilot_state
 from tools.batch_assembly import _imported_groups
 from tools.cases_import import CasesImportError
@@ -23,51 +27,6 @@ from tools.fixes import FIXES
 from tools.review_view import render
 from tools.run_report import write_report
 from tools.step_size import journal_files
-
-PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not the directory the run started in
-
-DOC = "# Сумма\n\nR01. combine склеивает строки через двоеточие.\nR02. combine отказывает на None.\nR03. Результат — строка.\n"
-
-
-def _docs_project(tmp_path: Path) -> Path:
-    project = _project(tmp_path, CSV)
-    (project / "docs" / "req.md").write_bytes(DOC.encode("utf-8"))
-    return project
-
-
-def _requirements() -> list[dict]:
-    digest = "sha256:" + hashlib.sha256(DOC.encode("utf-8")).hexdigest()
-    return [{"source_requirement_id": f"SREQ-000{n}", "display_order": n, "text": text, "provenance": [f"docs/req.md:{n + 2}"], "digest": digest}
-            for n, text in enumerate(["combine склеивает строки через двоеточие.", "combine отказывает на None.", "Результат — строка."], start=1)]
-
-
-LINKS = [{"row": 2, "source_requirement_ids": ["SREQ-0001", "SREQ-0003"], "verdict": "fits"},  # a plain document: every row is judged
-         {"row": 3, "source_requirement_ids": [], "reason": "пустая правая часть в документах не описана", "verdict": "fits"}]
-
-
-def _answer(links=LINKS) -> dict:
-    from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
-
-    return {"schema_version": "5.0.0", "stage": "context-marker",
-            "artifacts": {"analytics_documentation": {"requirements": _requirements(), **({"case_links": links} if links is not None else {})},
-                          "source_code_and_diff": {"sources": [REQUIREMENTS_PLACEHOLDER]}},
-            "warnings": []}
-
-
-def _scanned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, str]:
-    project = _docs_project(tmp_path)
-    code, scan = _scan(project, monkeypatch, docs=["docs/req.md"])
-    assert code == 0, scan
-    return project, Path(scan["run_root"]), scan["attempt_id"]
-
-
-def _request_requirements(root: Path, attempt_id: str) -> None:
-    from tools import context_marker_parts, pilot_state
-
-    [step] = [row for row in context_marker_parts.plan(root)["parts"] if row["stage"] == "context-marker:requirements"]
-    assert "by_code" not in step, step  # with --docs the model answers the requirements step
-    pilot_state.publish_model_request(root, attempt_id, "context-marker:requirements", model_id="model-context",
-                                      invocation_id="context-req", input_digests=step["input_digests"])
 
 
 def _responses(root: Path) -> list[str]:
@@ -98,45 +57,6 @@ def test_wrong_case_links_are_refused_before_the_write(tmp_path: Path, monkeypat
     assert _responses(root) == []
 
 
-def _to_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude: tuple[str, ...] = (), links=LINKS) -> dict:
-    from tests.test_batch_assembly import _header
-    from tools import context_marker_parts, pilot_state
-    from tools.batch_assembly import plan_batches
-
-    project, root, attempt_id = _scanned(tmp_path, monkeypatch)
-    with pytest.raises(Exception, match="IMPORT_LINKS_NOT_ANSWERED"):
-        from tools.cases_import import import_requirements
-
-        import_requirements(root, attempt_id)
-    _request_requirements(root, attempt_id)
-    answer = pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:requirements", _answer(links))
-    pilot_state.publish_imported_cases(root, attempt_id)  # the skeleton: the first act of `submit --stage plan`
-    [part] = [row for row in context_marker_parts.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
-    pilot_state.publish_model_request(root, attempt_id, "context-marker:batch-001", model_id="model-context", invocation_id="part-1",
-                                      input_digests=part["input_digests"])
-    value = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer["content_digest"])["artifact"]
-    pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:batch-001", {
-        **value, "artifacts": {**value["artifacts"], "source_code_and_diff": {"sources": ["src/sample.py — combine склеивает два значения"]}}})
-    marker = context_marker_parts.merge_parts(root)
-    context = next(pilot_state.read_context_selection(root, attempt_id, event["artifact_digest"]) for event in pilot_state.derive_state(root)["events"]
-                   if event["event_type"] == "CONTEXT_SELECTED")
-    header = pilot_state.publish_generator_input(root, attempt_id, "header", _header())
-    imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
-    requirements = marker["artifact"]["artifacts"]["analytics_documentation"]["requirements"]
-    out_of_scope = ()
-    if exclude:  # the human leaves a requirement out on the pause
-        from tools import scope_pause
-
-        scope_pause.commit_decision(root, attempt_id, scope_pause.prepare_decision(
-            root, attempt_id, {"decision": "exclude", "excluded": list(exclude), "reason": "нет стенда"}))
-        out_of_scope = scope_pause.out_of_scope(scope_pause.read_decision(root, attempt_id))
-    plan = plan_batches(requirements, {"header_digest": header["digest"], "context_receipt_digest": context["digest"]}, imported=imported, out_of_scope=out_of_scope)
-    published = pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
-    return {"project": project, "root": root, "attempt_id": attempt_id, "marker": marker["content_digest"], "requirements": requirements,
-            "context": context, "header": _header(), "header_digest": header["digest"], "plan": plan, "plan_digest": published["digest"],
-            "imported": imported, "batch_skeletons": published.get("batch_skeletons", {})}
-
-
 def test_the_merged_marker_keeps_every_requirement_and_adds_one_for_a_case_outside_the_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _to_plan(tmp_path, monkeypatch)
     csv_digest = "sha256:" + hashlib.sha256(CSV.encode("utf-8")).hexdigest()
@@ -158,56 +78,6 @@ def test_the_cases_of_a_shared_requirement_and_its_requirements_are_one_group() 
                           {"source_requirement_ids": ["SREQ-2"]}, {"source_requirement_ids": ["SREQ-4"]}]}
     groups = _imported_groups(source, imported)
     assert groups["SREQ-1"] == groups["SREQ-3"] and len({groups["SREQ-1"], groups["SREQ-2"], groups["SREQ-4"]}) == 3
-
-
-NEW_MANAGEMENT = {"status": None, "folder": None, "components": [], "labels": [], "owner": None, "estimated_time": None,
-                  "external_keys": {}, "external_links": {"issues": [], "pages": []}, "custom_fields": {}}
-
-
-def _fragment(run: dict) -> dict:
-    """The fragment of the one batch: one canonical requirement per owned source requirement, the human fields and the
-    management of the import, a case traced to every requirement it is linked to; manual steps."""
-    from tools.batch_assembly import with_digest
-    from tools.cases_import import canonical_management, case_sources
-
-    [batch] = run["plan"]["batches"]
-    ns = batch["namespace"]
-    owned = batch["owned_source_requirement_ids"]
-    creq = {source: f"CREQ-{ns}-{n:03d}" for n, source in enumerate(owned, start=1)}
-    text = {row["source_requirement_id"]: row["text"] for row in run["requirements"]}
-    new = [{"source_requirement_ids": [gap["source_requirement_id"]], "title": f"Новый кейс {gap['source_requirement_id']}", "objective": gap["text"],
-            "priority": "MEDIUM", "preconditions": [], "management": NEW_MANAGEMENT,
-            "steps": [{"action": "Проверить требование", "test_data": "—", "expectations": [gap["text"]]}]}
-           for gap in run["imported"].get("gaps") or []]  # one case per requirement without a case, Key empty
-    return with_digest({
-        "schema_version": "1.0.0", "status": "COMPLETE", "batch_id": batch["batch_id"], "namespace": ns, "plan_digest": run["plan"]["digest"],
-        "header_digest": run["plan"]["header_digest"], "context_receipt_digest": run["context"]["digest"], "context_receipt": run["context"],
-        "owned_source_requirement_ids": owned,
-        "requirements": [{"requirement_id": creq[source], "display_order": n, "text": text[source], "provenance": [source]}
-                         for n, source in enumerate(owned, start=1)],
-        "source_to_canonical_mappings": [{"source_requirement_id": source, "canonical_requirement_ids": [creq[source]]} for source in owned],
-        "operation_capabilities": [],
-        "test_cases": [{
-            "case_id": f"TC-{ns}-{n:03d}", "display_order": n, "requirement_ids": [creq[source] for source in case_sources(row)], "title": row["title"],
-            "objective": row["objective"], "categories": ["functional"], "priority": row["priority"], "preconditions": row["preconditions"],
-            "management": canonical_management(row) if "key" in row else row["management"],
-            "steps": [{"step_id": f"STEP-{ns}-{n:03d}-{k}", "display_order": k, "action": step["action"], "test_data": step["test_data"],
-                       "manual_only": True, "manual_reason": "Импорт: машинная часть ещё не достроена.", "automation_blockers": [],
-                       "operation": None, "inputs": [], "outputs": [],
-                       "expectations": [{"expectation_id": f"EXP-{ns}-{n:03d}-{k}-{j}", "display_order": j, "text": item, "assertions": []}
-                                        for j, item in enumerate(step["expectations"], start=1)]}
-                      for k, step in enumerate(row["steps"], start=1)],
-        } for n, row in enumerate([*run["imported"]["cases"], *new], start=1)],
-        "diagnostics": [],
-    })
-
-
-def _changed(good: dict, change) -> dict:
-    from tools.batch_assembly import with_digest
-
-    value = json.loads(json.dumps({key: item for key, item in good.items() if key != "digest"}))
-    change(value)
-    return with_digest(value)
 
 
 def test_the_trace_goes_through_the_documents_and_the_management_stays_byte_for_byte(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

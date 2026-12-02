@@ -7,89 +7,12 @@ import pytest
 
 from tests.spine_helpers import finalize_phase_one_spine
 from tests.test_execution_receipt import _execution_facts
-from tests.test_exit_policy import _local
+from tests.helpers_mode_b import publish_execution as _publish_execution, trace_branch as _branch, execution_result_facts as _facts
+from tests.helpers_mode_b import prestart_report as _prestart_report, unknown_report as _unknown_report
 from tools import exec_commands, finalize_attempt, pilot_state
 from tools.execution_adapters import request_digest
 from tools.finalize_attempt import FinalizationError
 from tools.project_inventory import read_execution_baseline
-
-
-def _publish_execution(root: Path, attempt_id: str, report: dict, *, request=None) -> dict:
-    from tools import pilot_state
-    from tools.execution_adapters import request_digest
-
-    if request is not None:
-        pilot_state.claim_execution_start(root, attempt_id, request_digest(request))
-    published = pilot_state.publish_attempt_receipt(root, attempt_id, "execution-receipt", {"payload": report})
-    pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
-    pilot_state.append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
-    return published
-
-
-def _branch(root: Path, attempt_id: str, durable: dict, **extra: object) -> dict:
-    from tools import pilot_state
-
-    return {
-        "policy_profile": "local-pilot-v1",
-        "run_id": pilot_state.read_run(root)["manifest"]["run_id"],
-        "attempt_id": attempt_id,
-        # The controller must derive the V5 trace from these exact reviewed
-        # artifacts.  It must not accept caller-provided trace relations.
-        **durable["trace_inputs"],
-        **extra,
-    }
-
-
-def _facts(root: Path, attempt_id: str, *, verification: str, completion: str = "COMPLETE", retained: int = 0, exact_target_pass: bool = False, reason_code: str | None = None, prior_stage_cause: str = "EXECUTION_COMPLETE") -> dict:
-    from tools import pilot_state
-
-    return _local(
-        run_id=pilot_state.read_run(root)["manifest"]["run_id"],
-        attempt_id=attempt_id,
-        verification=verification,
-        completion=completion,
-        coverage="FULL",
-        generated_required_count=1,
-        generated_materialized_count=1,
-        generated_retained_count=retained,
-        exact_target_pass=exact_target_pass,
-        reason_code=reason_code,
-        prior_stage_cause=prior_stage_cause,
-    ) | {"policy_profile": "local-pilot-v1"}
-
-
-def _prestart_report(root: Path, durable: dict) -> dict:
-    from tools.automation_validation import automation_sha256, autotest_review_sha256
-    from tools.run_tests import _report
-
-    inputs = durable["trace_inputs"]
-    return _report(
-        "NOT_RUNNABLE", root.parent.parent, "python", inputs["automation_artifact"]["artifacts"]["source"],
-        automation_sha256(inputs["automation_artifact"]), autotest_review_sha256(inputs["autotest_review"]),
-        diagnostics=[{"path": "/execution", "code": "RUNNER_PRESTART", "message": "Execution cannot start."}],
-    )
-
-
-def _unknown_report(root: Path, attempt_id: str, durable: dict, request) -> dict:
-    from tools.automation_validation import automation_sha256, autotest_review_sha256
-    from tools.execution_adapters import PYTEST
-    from tools.run_tests import ProcessOutcome, _process_row, _report
-
-    inputs = durable["trace_inputs"]
-    source = inputs["automation_artifact"]["artifacts"]["source"]
-    timeout = ProcessOutcome(124, "", "", "TIMEOUT")
-    return _report(
-        "UNKNOWN", Path(request.cwd), "python", source,
-        automation_sha256(inputs["automation_artifact"]), autotest_review_sha256(inputs["autotest_review"]),
-        run_id="RUN-timeout",
-        process_evidence=[_process_row("TIMEOUT", timeout, "RUN-timeout", source, PYTEST, 1.0)],
-        authoritative=False,
-        exit_code=124,
-        request=request,
-        duration_sec=1.0,
-        run_root=root,
-        attempt_id=attempt_id,
-    )
 
 
 def _event_index(events: list[dict], event_type: str, digest: str) -> int:

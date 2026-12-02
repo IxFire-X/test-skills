@@ -145,9 +145,9 @@ def publish_fixture_generator_inputs(run_root, attempt_id: str, batch_ids, conte
 
 def run_tmp(tmp_path: Path) -> Path:
     """``<run>/tmp`` of a real run under *tmp_path*: where an agent puts the files a standalone checker reads (output_guard rule R)."""
-    from tests.test_self_review import _run
+    from tests.helpers_run import self_review_run
 
-    run_root, _attempt = _run(tmp_path, "cases-only-v1", flag=False)
+    run_root, _attempt = self_review_run(tmp_path, "cases-only-v1", flag=False)
     directory = run_root / "tmp"
     directory.mkdir(exist_ok=True)
     return directory

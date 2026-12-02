@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 
-import tests.test_reviewer_protocol as protocol
-from tests import snapshots
+from tests import helpers_run, snapshots
 from tests.test_review_requested import _build_is_patched, _generated_run
 from tests.test_rework_stage import _reviewed
 from tests.test_run_report import _finished_run
@@ -65,8 +64,8 @@ def test_a_second_run_of_one_key_in_one_test_is_a_fresh_build_beside_the_first(t
 
 
 def test_a_test_that_patched_a_function_of_the_build_gets_a_build_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    real = protocol._new_run
-    monkeypatch.setattr(protocol, "_new_run", lambda project: real(project))
+    real = helpers_run.new_run
+    monkeypatch.setattr(helpers_run, "new_run", lambda project: real(project))
     assert _generated_run(tmp_path)["project"] == tmp_path / "project"
 
 

@@ -2,8 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers_cli import reset_process_state
-from tools import run_lock
+# the builders the tests of many files share keep pytest's assertion messages: registered before any of them is imported
+pytest.register_assert_rewrite("tests.helpers_canon", "tests.helpers_project", "tests.helpers_run", "tests.helpers_review", "tests.helpers_mode_b")
+
+from tests import helpers_run  # noqa: E402,F401 — notes the functions of a run's build before any test patched them
+from tests.helpers_cli import reset_process_state  # noqa: E402
+from tools import run_lock  # noqa: E402
 
 run_lock.disable()  # the run lock belongs to the commands, not to the fixtures; the subprocesses of the tests keep it
 

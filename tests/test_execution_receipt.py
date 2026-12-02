@@ -6,11 +6,10 @@ from pathlib import Path
 
 import pytest
 import tools.pilot_state as pilot_state
-from tests.helpers import MODULE_PYTHON
 
-from tests.test_project_native_pytest import _reviewed_inputs
-from tools.automation_validation import automation_sha256, autotest_review_sha256
-from tools.execution_adapters import ExecutionRequest, PYTEST, request_digest
+from tests.helpers_cli import ROOT as PACK_ROOT
+from tests.helpers_mode_b import execution_facts as _execution_facts
+from tools.execution_adapters import request_digest
 from tools.pilot_state import (
     append_event,
     claim_execution_start,
@@ -21,146 +20,6 @@ from tools.pilot_state import (
 )
 from tools.run_tests import ProcessOutcome, _durable_execution_artifacts
 from tools.schema_validation import schema_diagnostics
-
-PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not the directory the run started in
-
-
-def _execution_facts(
-    tmp_path: Path, *, project: Path | None = None, failed: bool = False,
-    wait_for_input: bool = False, generated_content: str | None = None,
-) -> tuple[Path, str, dict, ExecutionRequest, dict]:
-    project = project or tmp_path / "project"
-    project.mkdir(exist_ok=True)
-    (project / "tests").mkdir(exist_ok=True)
-    document, automation, review, _boundary, run_root, attempt_id, _authorization, durable = _reviewed_inputs(
-        project, wait_for_input=wait_for_input, generated_content=generated_content,
-    )
-    attempt = next(row for row in derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)
-    delta = durable["delta"]
-    executable = project / MODULE_PYTHON
-    selector = "tests/test_generated.py::test_selected"
-    request = ExecutionRequest(
-        adapter_id=PYTEST,
-        executable=str(executable),
-        argv=(str(executable), "-m", "pytest", "--junitxml", "test-results/pytest.xml", selector),
-        cwd=str(project.resolve()),
-        selectors=(selector,),
-        timeout_seconds=600,
-        report_paths=("test-results/pytest.xml",),
-        environment_labels=("PROJECT_NATIVE_ENV",),
-        build_profile="default",
-        typed_parameters=(),
-    )
-    execution_digest = request_digest(request)
-    report_bytes = (
-        b"<testsuite tests='1' failures='1'><testcase classname='tests.test_generated' "
-        b"name='test_selected'><failure message='synthetic failure'/></testcase></testsuite>"
-        if failed else
-        b"<testsuite tests='1'><testcase classname='tests.test_generated' name='test_selected'/></testsuite>"
-    )
-    report_digest = "sha256:" + hashlib.sha256(report_bytes).hexdigest()
-    from tools.run_tests import (
-        DURABLE_NATIVE_REPORT_NORMALIZATION,
-        _normalize_durable_junit_report,
-    )
-
-    retained_report = publish_run_artifact_bytes(
-        run_root, attempt_id, "reports/pytest.xml",
-        _normalize_durable_junit_report(report_bytes),
-    )
-    generated_bytes = (project / "tests" / "test_generated.py").read_bytes()
-    retained_generated = publish_run_artifact_bytes(
-        run_root, attempt_id, "generated/tests/test_generated.py", generated_bytes,
-    )
-    artifact_evidence = [
-        {
-            "kind": "native_report", "source_path": "test-results/pytest.xml",
-            "source_digest": report_digest,
-            "normalization": DURABLE_NATIVE_REPORT_NORMALIZATION,
-            "path": retained_report["path"], "digest": retained_report["digest"],
-        },
-        {
-            "kind": "generated_test", "source_path": "tests/test_generated.py",
-            "path": retained_generated["path"], "digest": retained_generated["digest"],
-        },
-    ]
-    if failed:
-        runner_output = publish_run_artifact_bytes(
-            run_root, attempt_id, "runner-output.txt", b"synthetic failure\n",
-        )
-        artifact_evidence.append({
-            "kind": "runner_output",
-            "path": runner_output["path"],
-            "digest": runner_output["digest"],
-        })
-    report = {
-        "schema_version": "5.0.0",
-        "stage": "run-tests",
-        "source": dict(automation["artifacts"]["source"]),
-        "automation_sha256": automation_sha256(automation),
-        "autotest_review_sha256": autotest_review_sha256(review),
-        "verdict": "FAIL" if failed else "PASS",
-        "target": {
-            "language": "python",
-            "framework": "pytest",
-            "runner": "pytest",
-            "command": PYTEST,
-        },
-        "environment": {
-            "status": "ready",
-            "interpreter": str(executable),
-            "interpreter_path": str(executable),
-            "working_dir": str(project.resolve()),
-            "missing": None,
-            "safe_key_labels": ["PROJECT_NATIVE_ENV"],
-        },
-        "execution": {
-            "adapter_id": PYTEST,
-            "executable_path": str(executable),
-            "cwd": str(project.resolve()),
-            "run_id": attempt["run_id"],
-            "attempt_id": attempt_id,
-            "baseline_digest": attempt["baseline_digest"],
-            "generated_delta_digest": delta["digest"],
-            "build_profile": "default",
-            "typed_parameters": {},
-            "argv": list(request.argv),
-            "selectors": list(request.selectors),
-            "timeout_seconds": 600,
-            "report_paths": ["test-results/pytest.xml"],
-            "request_digest": execution_digest,
-            "report_evidence": [{"path": "test-results/pytest.xml", "digest": report_digest}],
-            "artifact_evidence": artifact_evidence,
-        },
-        "stats": {
-            "total": 1, "passed": 0 if failed else 1, "failed": 1 if failed else 0,
-            "errors": 0, "skipped": 0, "duration_sec": 0.1,
-        },
-        "failed_methods": None,
-        "root_cause": None,
-        "raw_output_excerpt": None,
-        "ran_at": "2026-08-28T00:00:00Z",
-        "exit_code": 1 if failed else 0,
-        "run_id": "RUN-framework-1",
-        "execution_evidence": [{
-            "run_id": "RUN-framework-1",
-            "source_digest": automation["artifacts"]["source"]["source_digest"],
-            "file_id": "FILE-products",
-            "symbol_id": "SYMBOL-products",
-            "file_digest": automation["artifacts"]["generated_files"][0]["content_digest"],
-            "status": "FAILED" if failed else "PASSED",
-        }],
-        "process_evidence": [],
-        "evidence_authoritative": True,
-        "diagnostics": [],
-    }
-    assert schema_diagnostics(report, (PACK_ROOT / "schemas/run-tests-output.schema.json"), PACK_ROOT) == []
-    durable["trace_inputs"] = {
-        "automation_artifact": automation,
-        "autotest_review": review,
-        "canonical_document": document,
-    }
-    return run_root, attempt_id, report, request, durable
 
 
 def test_execution_receipt_is_attempt_owned_digest_bound_and_read_back(tmp_path: Path) -> None:

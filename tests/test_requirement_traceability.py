@@ -4,40 +4,12 @@ from copy import deepcopy
 import hashlib
 from pathlib import Path
 
+from tests.helpers_canon import canonical_fixture
 from tools.build_context import build_context, extract_inventory, openspec_diagnostics
 from tools.canonical_document import validate_canonical_document
 from tools.schema_validation import schema_diagnostics
 
 PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not the directory the run started in
-
-
-def canonical_fixture() -> dict:
-    source = [
-        {"source_requirement_id": "SREQ-batch-a-001", "display_order": 1, "text": "Пользователь видит карточку товара.", "provenance": ["docs/feature.md — sha256:" + "a" * 64], "digest": "sha256:" + "a" * 64},
-        {"source_requirement_id": "SREQ-batch-a-002", "display_order": 2, "text": "Пользователь может открыть список товаров.", "provenance": ["docs/feature.md — sha256:" + "b" * 64], "digest": "sha256:" + "b" * 64},
-    ]
-    requirements = [
-        {"requirement_id": "CREQ-batch-a-001", "display_order": 1, "text": "Карточка товара отображается пользователю.", "provenance": ["SREQ-batch-a-001"]},
-        {"requirement_id": "CREQ-batch-a-002", "display_order": 2, "text": "Список товаров доступен пользователю.", "provenance": ["SREQ-batch-a-002"]},
-    ]
-    return {
-        "schema_version": "1.0.0",
-        "content_locale": "ru-RU",
-        "document_id": "TCDOC-batch-a",
-        "revision": 1,
-        "parent_sha256": None,
-        "metadata": {"subject": {"kind": "generic", "name": "Каталог"}, "documentation": ["docs/feature.md"], "project": "Демонстрация", "author": "pipeline", "date": "2026-08-26"},
-        "operation_capabilities": [],
-        "source_requirements": source,
-        "requirements": requirements,
-        "source_to_canonical_mappings": [
-            {"source_requirement_id": "SREQ-batch-a-001", "canonical_requirement_ids": ["CREQ-batch-a-001", "CREQ-batch-a-002"]},
-            {"source_requirement_id": "SREQ-batch-a-002", "canonical_requirement_ids": ["CREQ-batch-a-002"]},
-        ],
-        "test_cases": [
-            {"case_id": "TC-batch-a-001", "display_order": 1, "requirement_ids": ["CREQ-batch-a-001", "CREQ-batch-a-002"], "title": "Проверка отображения каталога", "objective": "Подтвердить доступность карточек товара.", "categories": ["functional"], "priority": "MEDIUM", "preconditions": ["Пользователь имеет доступ к каталогу."], "management": {"status": None, "folder": None, "components": [], "labels": [], "owner": None, "estimated_time": None, "external_keys": {}, "external_links": {"issues": [], "pages": []}, "custom_fields": {}}, "steps": [{"step_id": "STEP-batch-a-001", "display_order": 1, "action": "Открыть каталог товаров.", "test_data": "—", "manual_only": True, "manual_reason": "Автоматизация не входит в этот сценарий.", "automation_blockers": [], "operation": None, "inputs": [], "outputs": [], "expectations": [{"expectation_id": "EXP-batch-a-001", "display_order": 1, "text": "Отображается список доступных товаров.", "assertions": []}]}]},
-        ],
-    }
 
 
 def test_canonical_document_keeps_distinct_many_to_many_source_traceability() -> None:
