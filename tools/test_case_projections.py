@@ -78,10 +78,10 @@ def _readable_table_cell(value: str) -> str:
 
 # What the case files escape (``escape_human``): only the signs that can turn into markup where they stand — a link, an image, an HTML tag, a heading,
 # a quote, emphasis, a table cell.  ``escape_inline`` (the reports, the older profiles) keeps escaping every sign.
-_TAG_START = re.compile(r"<(?=[A-Za-z/!?])")  # a tag, a closing tag, a comment, an autolink, a processing instruction
+_TAG_START = re.compile(r"<(?=[!-~])")  # a tag, a closing tag, a comment, a processing instruction, a URL or an e-mail autolink (its address may begin with any sign)
 _LOOSE_UNDERSCORE = re.compile(r"(?<![^\W_])_|_(?![^\W_])")  # an underscore not between two letters or digits can open or close emphasis
-_BLOCK_START = re.compile(r"^( {0,3})([#>])")  # a heading, a quote
-_LINK_DEFINITION = re.compile(r"^ {0,3}\[[^\]]*\]:")  # ``[label]: url`` defines a link for every ``[label]`` of the file
+_BLOCK_START = re.compile(r"^( {0,3}(?:(?:[-+]|[0-9]{1,9}[.)])[ \t]+)*)([#>])")  # a heading, a quote — also inside a list item (every repeat takes a marker, so the match is linear)
+_LINK_PARTS = re.compile(r"\]\(|\]\[|\]:")  # a link, a reference link, the definition of a link (``[label]: url`` defines it for every ``[label]`` of the file)
 
 
 def _escape_human_plain(value: str, *, first: bool, linky: bool, cell: bool) -> str:
@@ -102,8 +102,9 @@ def escape_human(value: str, *, cell: bool = False) -> str:
 
     A paired backtick span stays a code span, as in ``escape_inline``.  ``cell``: the value is in a table cell (the pipe is escaped, an underscore is not)."""
     lines: list[str] = []
-    for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        linky = "](" in line or "][" in line or _LINK_DEFINITION.match(line) is not None  # a way to put a link together, or the definition of one
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    linky = _LINK_PARTS.search(value) is not None  # a way to put a link together or the definition of one, anywhere: the lines are joined by <br> into one
+    for line in value.split("\n"):
         parts: list[str] = []
         last = 0
         for span in _CODE_SPAN.finditer(line):
@@ -344,15 +345,18 @@ def _coverage(document: dict[str, Any], shown: list[tuple[dict[str, Any], dict[s
         label = f"ТК-{_number(extras, number, case, group)}"
         for item in dict.fromkeys(item for own in (group["cases"] if group else [case]) for item in own["requirement_ids"]):
             covered.setdefault(item, []).append(label)
-    rows = []
+    return [(requirement_label(document, requirement["requirement_id"]), ", ".join(covered[requirement["requirement_id"]]))
+            for requirement in document["requirements"] if requirement["requirement_id"] in covered]
+
+
+def requirement_label(document: dict[str, Any], requirement_id: str) -> str:
+    """A requirement as the tester reads it: where it stands in the sources and its first words, never its internal ID."""
+    requirement = next(item for item in document["requirements"] if item["requirement_id"] == requirement_id)
     origins = {item["source_requirement_id"]: item["provenance"] for item in document["source_requirements"]}
-    for requirement in document["requirements"]:
-        if requirement["requirement_id"] in covered:
-            words = " ".join(requirement["text"].split())
-            words = words if len(words) <= _WORDS else words[:_WORDS].rsplit(" ", 1)[0] + "…"
-            source = "; ".join(dict.fromkeys(place for entry in requirement["provenance"] for place in origins.get(entry, [entry])))  # a source ID is no place: its own provenance is
-            rows.append((f"{source} — «{words}»" if source else f"«{words}»", ", ".join(covered[requirement["requirement_id"]])))
-    return rows
+    words = " ".join(requirement["text"].split())
+    words = words if len(words) <= _WORDS else words[:_WORDS].rsplit(" ", 1)[0] + "…"
+    source = "; ".join(dict.fromkeys(place for entry in requirement["provenance"] for place in origins.get(entry, [entry])))  # a source ID is no place: its own provenance is
+    return f"{source} — «{words}»" if source else f"«{words}»"
 
 
 def _case_count(document: dict[str, Any], shown: list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]], extras: dict[str, Any] | None) -> str:

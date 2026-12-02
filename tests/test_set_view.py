@@ -11,7 +11,7 @@ from tests.test_param_groups import EXAMPLE, grouped
 from tests.test_partial_publication import _markdown, _partial, _rejected_files
 from tools.publish_test_case_bundle import build_bundle, status_payloads
 from tools.review_view import render
-from tools.test_case_projections import SLOT, _html_test_data, template_texts
+from tools.test_case_projections import SLOT, _html_test_data, requirement_label, template_texts
 
 PROFILE = "zephyr-scale-step-row-24-v5"
 ESCAPES = "<b>x</b> | y"
@@ -165,7 +165,7 @@ def test_the_status_header_stays_the_first_thing_in_both_files() -> None:
 def test_the_rejected_cases_have_no_line_of_requirements_but_name_the_one_left_alone() -> None:
     document = r1_document()
     text = _rejected_files(document, [_finding("BLOCKING", [document["test_cases"][2]["case_id"]])])["md"]
-    assert "**Требования:**" not in text and "**Без другого принятого кейса:** CREQ-B1-011" in text
+    assert "**Требования:**" not in text and "**Без другого принятого кейса:** " + requirement_label(document, "CREQ-B1-011") in text
 
 
 # --- P1, Q4: no repeated or empty text -------------------------------------------------------------

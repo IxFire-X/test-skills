@@ -23,6 +23,7 @@ from tools.test_case_projections import (
     render_html_preview_validated as _render_html_preview_validated,
     render_markdown_validated as _render_markdown_validated,
     render_zephyr_csv_validated as _render_zephyr_csv_validated,
+    requirement_label,
     restored_csv,
     section_labels,
 )
@@ -374,7 +375,7 @@ def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: 
                  "said": [[row["code"], row["message"]] for row in outcome["said"].get(case["case_id"], [])], "with_group": case["case_id"] in outcome["with_group"],
                  **({"said2": [[row["code"], row["message"]] for row in final["said"].get(case["case_id"], [])]} if final and case["case_id"] in final["reworked"] else {})}
                 for case in candidate["test_cases"] if case["case_id"] in out]
-    gaps = [{"requirement": item, "labels": [row["label"] for row in rejected if item in row["requirements"]],
+    gaps = [{"requirement": item, "shown": requirement_label(candidate, item), "labels": [row["label"] for row in rejected if item in row["requirements"]],
              "said": list(dict.fromkeys(text for row in rejected if item in row["requirements"] for _code, text in row["said"]))} for item in coverage_gaps(outcome["effective"])]
     restored = [{"case_id": case_id, "row": row} for case_id, row in restored_rows(candidate, out, imported)] if imported else []
     return {"total": len(candidate["test_cases"]), "kept": len(outcome["effective"]["test_cases"]), "labels": labels, "rejected": rejected, "gaps": gaps,
@@ -401,7 +402,7 @@ def restored_sentence(partial: dict[str, Any]) -> str:
 
 
 def gap_rows(partial: dict[str, Any]) -> list[tuple[str, str, str]]:
-    return [(row["requirement"], "Его покрывали только отклонённые кейсы: " + ", ".join(f"ТК-{label}" for label in row["labels"]) + ("; отклонён дважды" if partial["rework"] == "reviewed" else ""), "; ".join(" ".join(text.split()) for text in row["said"]) or "—")
+    return [(row["shown"], "Его покрывали только отклонённые кейсы: " + ", ".join(f"ТК-{label}" for label in row["labels"]) + ("; отклонён дважды" if partial["rework"] == "reviewed" else ""), "; ".join(" ".join(text.split()) for text in row["said"]) or "—")
             for row in partial["gaps"]]
 
 
@@ -443,10 +444,10 @@ def rejected_cases(candidate: dict[str, Any], partial: dict[str, Any], run_id: s
                            for case in shown["test_cases"] if case["case_id"] in ids]
     notes: dict[str, list[tuple[str, str]]] = {}
     for row in partial["rejected"]:
-        alone = [gap["requirement"] for gap in partial["gaps"] if gap["requirement"] in row["requirements"]]
+        alone = [gap["shown"] for gap in partial["gaps"] if gap["requirement"] in row["requirements"]]
         rounds = [(f"Замечание ревьюера (круг {number}, блокирующее, {code}):" if "said2" in row else f"Замечание ревьюера (блокирующее, {code}):", text)
                   for number, said in ((1, row["said"]), (2, row.get("said2", []))) for code, text in said]
-        notes[row["case_id"]] = [*([("Без другого принятого кейса:", ", ".join(alone) + ".")] if alone else []),
+        notes[row["case_id"]] = [*([("Без другого принятого кейса:", "; ".join(alone) + ".")] if alone else []),
                                  *([("Вынесен вместе с группой параметров:", "в ней остался один вариант, а группа из одного кейса невозможна.")] if row["with_group"] else []),
                                  *rounds]
     subject = candidate["metadata"]["subject"]

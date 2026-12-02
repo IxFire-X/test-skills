@@ -6,6 +6,7 @@ import copy
 import csv
 import io
 import re
+import time
 
 import pytest
 
@@ -106,12 +107,24 @@ def test_a_sign_that_becomes_no_markup_is_not_escaped(value: str) -> None:
 
 @pytest.mark.parametrize("value", [
     "<script>x</script>", "[a](http://x)", "![i](u)", "<http://x>", "# h", "> q", "*x*", "`", "[a][b]", "[1]: http://x", "   [a]: <u>", "<!-- c -->", "</b>",
-    "<?php", "\\", "_x_", "__x__", "[a](<u>)", "x\n# h",
+    "<?php", "\\", "_x_", "__x__", "[a](<u>)", "x\n# h", "[foo\nbar]: http://x", "<1user@evil.example>", "<.x@y.z>", "<+x@y.z>", "1. # h", "- > q", "+ # h", "2) > q",
 ])
 def test_a_sign_that_can_become_markup_stays_escaped(value: str) -> None:
     escaped = escape_human(value)
     bare = re.sub(r"\\.", "", escaped.replace("<br>", ""))  # what is left when every escaped sign is taken away
-    assert not re.search(r"<[A-Za-z/!?]|\]\(|\]\[|^ {0,3}[#>]|^ {0,3}\[[^\]]*\]:|\*|`|(?<![^\W_])_|_(?![^\W_])", bare, re.M), escaped
+    assert not re.search(r"<[!-~]|\]\(|\]\[|^ {0,3}(?:(?:[-+]|[0-9]{1,9}[.)])[ \t]+)*[#>]|^ {0,3}\[[^\]]*\]:|\*|`|(?<![^\W_])_|_(?![^\W_])", bare, re.M), escaped
+
+
+@pytest.mark.parametrize("value", ["a < b", "x < y", "1. a > b", "- C#", "a - # b"])
+def test_a_sign_after_a_list_marker_or_a_space_is_not_escaped_when_it_opens_nothing(value: str) -> None:
+    assert escape_human(value) == value
+
+
+@pytest.mark.parametrize("value", ["- " * 5000 + "x", "1. " * 5000 + "x", "-" + " " * 5000 + "x", "- " * 5000 + "# h", "9" * 5000])
+def test_the_block_signs_are_found_in_linear_time(value: str) -> None:
+    started = time.perf_counter()
+    escape_human(value)
+    assert time.perf_counter() - started < 1.0
 
 
 def test_a_pipe_is_escaped_in_a_table_cell_only() -> None:
@@ -124,8 +137,11 @@ def test_a_code_span_stays_a_code_span() -> None:
 
 def test_the_file_of_a_hostile_case_carries_no_live_markup() -> None:
     hostile = "<script>x</script> [a](http://x) ![i](u) <http://x>"
-    text = _text(_document(title=hostile, objective="# h\n[1]: http://x"))
+    document = _document(title=hostile, objective="# h\n[1]: http://x\nsee [foo\nbar] and <1user@evil.example>")
+    document["test_cases"][0]["steps"][0]["action"] = "[foo\nbar]: http://evil.example"
+    text = _text(document)
     assert not re.search(r"(?<!\\)<(script|http)", text) and "](http://x)" not in text.replace("\\](", "") and not re.search(r"(?m)^\[1\]:", text)
+    assert not re.search(r"(?m)^ {0,3}\[[^\]]*\]:", text) and not re.search(r"(?<!\\)\[foo<br>bar\]", text) and not re.search(r"(?<!\\)<1user", text)
 
 
 # --- the folder, the banner, the count ------------------------------------------------------------------------------------------------
@@ -140,6 +156,21 @@ def test_the_csv_has_the_folder_with_a_slash() -> None:
     document["test_cases"][0]["management"]["folder"] = "Ошибки и валидация"
     rows = list(csv.reader(io.StringIO(render_zephyr_csv(document, V5).payload.decode("utf-8-sig"), newline="")))
     assert rows[1][rows[0].index("Folder")] == "/Ошибки и валидация"
+
+
+def test_the_files_of_a_partial_set_and_of_the_rejected_cases_print_no_internal_id_of_a_requirement() -> None:
+    from tests.test_partial_publication import PROFILE, _partial, _rejected_files
+    from tests.test_partial_acceptance import _finding, r1_document
+    from tools.publish_test_case_bundle import build_bundle
+
+    document = r1_document()
+    effective, partial = _partial(document, [_finding("BLOCKING", [document["test_cases"][0]["case_id"]], "Шаг 6.")])
+    assert partial["gaps"]
+    bundle = build_bundle(effective, PROFILE, partial=partial)
+    rejected = _rejected_files(document, [_finding("BLOCKING", [document["test_cases"][2]["case_id"]], "Нет проверки.")])
+    for name, text in {"md": bundle.markdown_bytes.decode("utf-8"), "html": bundle.preview_bytes.decode("utf-8"), **{"rejected-" + key: value for key, value in rejected.items()}}.items():
+        assert "CREQ-" not in text and "SREQ-" not in text, name
+    assert "**Без другого принятого кейса:** docs/" in rejected["md"]
 
 
 def test_the_banner_of_the_markdown_has_no_html_entity() -> None:

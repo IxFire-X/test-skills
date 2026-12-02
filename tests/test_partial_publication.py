@@ -10,7 +10,7 @@ from tests.test_partial_acceptance import _finding, _grouped, _group_ids, _outco
 from tools.publish_test_case_bundle import BundleMismatchError, build_bundle, gap_rows, partial_context, publish_bundle
 from tools.publish_test_case_bundle import verify_bundle
 from tools.revision_selection import review_outcome
-from tools.test_case_projections import section_labels
+from tools.test_case_projections import requirement_label, section_labels
 
 PROFILE = "zephyr-scale-step-row-24-v5"
 
@@ -75,8 +75,9 @@ def test_the_gaps_are_the_last_section_with_the_reviewers_words() -> None:
     finding = _finding("BLOCKING", [document["test_cases"][0]["case_id"]], "Шаг 6 не проверяет, что питомец не изменился.")
     text = _markdown(*_partial(document, [finding]))
     section = text[text.index("## Пробелы покрытия"):]
-    assert "| Требование | Почему нет кейса | Что сказал ревьюер |" in section and section.count("\n| CREQ-") == 3
-    assert "| CREQ-B1-008 | Его покрывали только отклонённые кейсы: ТК-1 | Шаг 6 не проверяет, что питомец не изменился. |" in section
+    assert "| Требование | Почему нет кейса | Что сказал ревьюер |" in section and section.count("\n| ") == 4 and "CREQ-" not in section
+    shown = requirement_label(document, "CREQ-B1-008").replace("|", "\\|")
+    assert f"| {shown} | Его покрывали только отклонённые кейсы: ТК-1 | Шаг 6 не проверяет, что питомец не изменился. |" in section
     assert "## ТК-64." in text[:text.index("## Пробелы покрытия")]
 
 
@@ -132,7 +133,7 @@ def test_the_rejected_cases_are_whole_with_their_numbers_requirements_and_findin
     files = _rejected_files(document, [_finding("BLOCKING", [document["test_cases"][2]["case_id"]], "Нет <проверки> | состояния.")])
     text = files["md"]
     assert text.startswith("# НЕ ПРИНЯТЫ РЕВЬЮЕРОМ — не импортировать в Zephyr\n\nПрогон abc") and set(files) == {"html", "md"}
-    assert "## ТК-3. " in text and "**Требования:**" not in text and "**Без другого принятого кейса:** CREQ-B1-011" in text
+    assert "## ТК-3. " in text and "**Требования:**" not in text and "**Без другого принятого кейса:** " + requirement_label(document, "CREQ-B1-011") in text
     assert "**Замечание ревьюера (блокирующее, REVIEW_NOTE):**" in text and "Нет <проверки> | состояния" in text
     assert "&lt;проверки&gt;" in files["html"] and "<h2>ТК-3. " in files["html"] and "НЕ ПРИНЯТЫ РЕВЬЮЕРОМ" in files["html"]
 
