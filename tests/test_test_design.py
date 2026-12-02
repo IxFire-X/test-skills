@@ -210,8 +210,8 @@ def test_the_report_markdown_names_an_unused_test_design() -> None:
 
 def test_projections_show_the_technique_and_the_csv_does_not_change() -> None:
     designed, plain = _designed(), canonical_fixture()
-    assert "Техника: Граничные значения" in render_markdown(designed).payload.decode("utf-8")
-    assert "Техника: Граничные значения" in render_html_preview(designed).payload.decode("utf-8")
+    assert "Граничные значения" in render_markdown(designed).payload.decode("utf-8")
+    assert "Граничные значения" in render_html_preview(designed).payload.decode("utf-8")
     assert "Техника" not in render_markdown(plain).payload.decode("utf-8")
     assert render_zephyr_csv(designed).payload == render_zephyr_csv(plain).payload
 

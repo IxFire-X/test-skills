@@ -59,8 +59,9 @@ def test_a_variant_keeps_its_closing_bracket_in_the_html_table() -> None:
 
 
 def test_a_variant_keeps_its_closing_bracket_in_the_markdown_table() -> None:
-    rows = [line for line in _md(_bracketed()).splitlines() if line.startswith("| ") and "TC-B1-001" in line]
-    assert [row.split(" | ")[1] for row in rows] == ["Anna", "1 (int)", "Long.valueOf(10)", "true (boolean)"]
+    block = _md(_bracketed()).split("**Варианты данных**")[1].split("\n---\n")[0]
+    rows = [line for line in block.splitlines() if line.startswith("| ")][1:]
+    assert [row[2:-2].split(" | ")[1] for row in rows] == ["Anna", "1 (int)", "Long.valueOf(10)", "true (boolean)"]
 
 
 def test_the_reviewer_view_shows_the_variants_with_whole_pairs_too() -> None:
@@ -78,7 +79,7 @@ def test_the_technique_line_is_not_printed_for_another_technique() -> None:
     document = _doc(2)
     document["test_cases"][0]["technique"], document["test_cases"][1]["technique"] = "OTHER", "BVA"
     for text in (_html(document), _md(document)):
-        assert "Техника: Граничные значения" in text and "Другая техника" not in text
+        assert "Граничные значения" in text and "Другая техника" not in text and "Техника: " not in text
 
 
 def test_the_author_is_not_printed() -> None:
@@ -98,7 +99,7 @@ def test_the_markdown_starts_with_a_table_of_its_cases_in_their_order() -> None:
 
 def test_the_html_starts_with_a_table_of_its_cases() -> None:
     page = _html(_doc(3))
-    head = "<th>№</th><th>Название</th><th>Папка</th><th>Приоритет</th><th>Требования</th>"
+    head = "<th>№</th><th>Название</th><th>Папка</th><th>Приоритет</th>"
     assert "<h2>Кейсы набора</h2>" in page and head in page and page.index(head) < page.index("<section>")
     assert page.count("<tr><td>ТК-") == 3
 
@@ -110,13 +111,13 @@ def test_the_priority_is_said_in_the_words_of_the_csv() -> None:
     assert [row[3] for row in _table_rows(_md(document))] == ["High", "Normal", "Low"]
 
 
-def test_the_requirements_of_a_case_stand_in_the_table_and_under_its_title() -> None:
+def test_the_priority_of_a_case_stands_in_the_table_and_under_its_title_and_no_internal_id_of_a_requirement() -> None:
     document = _doc(2)
     document["test_cases"][0]["requirement_ids"] = ["CREQ-B1-001", "CREQ-B1-002"]
     text = _md(document)
-    assert _table_rows(text)[0][4] == "CREQ-B1-001, CREQ-B1-002"
-    assert "## ТК-1. " in text and "\n\n**Приоритет:** High. **Требования:** CREQ-B1-001, CREQ-B1-002\n\n" in text
-    assert "<p><strong>Приоритет:</strong> High. <strong>Требования:</strong> CREQ-B1-001, CREQ-B1-002</p>" in _html(document)
+    assert _table_rows(text)[0][3] == "High"
+    assert "## ТК-1. " in text and "\n\n**Приоритет:** High.\n\n" in text
+    assert "<p><strong>Приоритет:</strong> High.</p>" in _html(document) and "CREQ-" not in text + _html(document)
 
 
 def test_the_folder_is_a_column_of_the_table_and_a_missing_folder_is_a_dash() -> None:
@@ -130,14 +131,14 @@ def test_without_a_folder_in_any_case_there_is_no_folder_column() -> None:
     document = _doc(2)
     for case in document["test_cases"]:
         case["management"]["folder"] = None
-    assert "| № | Название | Приоритет | Требования |" in _md(document) and "Папка" not in _md(document) and "<th>Папка</th>" not in _html(document)
+    assert "| № | Название | Приоритет |" in _md(document) and "Папка" not in _md(document) and "<th>Папка</th>" not in _html(document)
 
 
 def test_a_group_is_one_row_of_the_table_with_the_requirements_of_all_its_cases() -> None:
     document = grouped()
     document["test_cases"][1]["requirement_ids"] = ["CREQ-B1-002"]
     rows = _table_rows(_md(document))
-    assert len(rows) == 64 and rows[0][0] == "ТК-1" and "CREQ-B1-002" in rows[0][4] and rows[1][0] == "ТК-2"
+    assert len(rows) == 64 and rows[0][0] == "ТК-1" and rows[1][0] == "ТК-2" and "CREQ-" not in _md(document)
 
 
 def test_a_subtraction_keeps_the_numbers_of_the_set_the_reviewer_read_in_its_table() -> None:
@@ -161,10 +162,10 @@ def test_the_status_header_stays_the_first_thing_in_both_files() -> None:
     assert files["md"].decode("utf-8").startswith("> **ОТКЛОНЁН РЕВЬЮЕРОМ") and b"**\xd0\x9a\xd0\xb5\xd0\xb9\xd1\x81\xd1\x8b \xd0\xbd\xd0\xb0\xd0\xb1\xd0\xbe\xd1\x80\xd0\xb0" in files["md"]
 
 
-def test_the_rejected_cases_say_their_requirements_once() -> None:
+def test_the_rejected_cases_have_no_line_of_requirements_but_name_the_one_left_alone() -> None:
     document = r1_document()
     text = _rejected_files(document, [_finding("BLOCKING", [document["test_cases"][2]["case_id"]])])["md"]
-    assert text.count("**Требования:**") == 1 and "**Без другого принятого кейса:** CREQ-B1-011" in text
+    assert "**Требования:**" not in text and "**Без другого принятого кейса:** CREQ-B1-011" in text
 
 
 # --- P1, Q4: no repeated or empty text -------------------------------------------------------------
@@ -223,16 +224,16 @@ def test_the_text_of_the_model_is_escaped_in_the_table_the_folders_and_the_commo
     for case in document["test_cases"]:
         case["title"], case["management"]["folder"] = ESCAPES, ESCAPES
     page, text = _html(document), _md(document)
-    assert "<b>" not in page and "<b>" not in text and page.count("&lt;b&gt;x&lt;/b&gt; | y") >= 10
-    assert [row[1:3] for row in _table_rows(text)][0] == [r"\<b\>x\</b\> \| y"] * 2
-    assert text[text.index("**Общие предусловия"):].startswith("**Общие предусловия:**\n- \\<b\\>x\\</b\\> \\| y")
+    assert "<b>" not in page and not re.search(r"(?<!\\)</?b>", text) and page.count("&lt;b&gt;x&lt;/b&gt; | y") >= 10
+    assert [row[1:3] for row in _table_rows(text)][0] == [r"\<b>x\</b> \| y"] * 2  # the pipe is escaped in a cell only, a tag always
+    assert text[text.index("**Общие предусловия"):].startswith("**Общие предусловия:**\n- \\<b>x\\</b> | y")
 
 
 # --- CSV and JSON are as they were ---------------------------------------------------------------------
 
-def test_the_csv_and_the_json_keep_their_bytes() -> None:
-    pins = {"r1": (r1_document(), "c83b5492ae57e52035da3139a15648e55189c56b7e2ab5e06655e466694a3538", "a2c0228dee0585e891cb5c7dd5b3cc15e936e712f51bdbc48d8c51d6a2632b78"),
-            "grouped": (grouped(), "52a41186010541ce6bbf05e9196fa574de75e724e0ffa02a69d61ea6aa259694", "eeab6190d5d6e446b918ce9709aa086f04e903704c72acaa4cfbb515ea81a606")}
+def test_the_json_keeps_its_bytes_and_the_csv_only_the_form_of_its_folder() -> None:
+    pins = {"r1": (r1_document(), "c83b5492ae57e52035da3139a15648e55189c56b7e2ab5e06655e466694a3538", "07f367eb1b84a3d1affe1d5684f3db245baaa252507248fbd53b806f2e0a9905"),
+            "grouped": (grouped(), "52a41186010541ce6bbf05e9196fa574de75e724e0ffa02a69d61ea6aa259694", "3a217653f3fa068643f6917e64189980382289f9d66f1317b38ce511e153114c")}
     for document, json_sha, csv_sha in pins.values():
         bundle = build_bundle(document, PROFILE)
         assert hashlib.sha256(bundle.json_bytes).hexdigest() == json_sha and hashlib.sha256(bundle.csv_bytes).hexdigest() == csv_sha

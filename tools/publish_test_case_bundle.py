@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import html
 import os
-import re
 import sys
 import tempfile
 import uuid
@@ -19,7 +18,7 @@ from tools.schema_validation import classify_version
 from tools.test_case_projections import (
     DEFAULT_PROFILE as _PROFILE,
     PUBLISHABLE_PROFILES as _CURRENT_PROFILES,
-    escape_inline,
+    escape_human,
     reject_unknown_profile as _reject_projection_profile,
     render_html_preview_validated as _render_html_preview_validated,
     render_markdown_validated as _render_markdown_validated,
@@ -295,7 +294,6 @@ def planned_receipt(document: dict[str, Any], output_dir: str | os.PathLike[str]
 
 
 _STATUS_HEADERS = {"REJECTED": "ОТКЛОНЁН РЕВЬЮЕРОМ", "UNREVIEWED": "НЕ ПРОВЕРЕН РЕВЬЮЕРОМ", "REJECTED-CASES": "НЕ ПРИНЯТЫ РЕВЬЮЕРОМ"}
-_MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]()#|>~])")
 
 
 def status_payloads(document: dict[str, Any], csv_profile: str, status: str, notes: Sequence[str] = (), *, extras: dict[str, Any] | None = None,
@@ -307,11 +305,11 @@ def status_payloads(document: dict[str, Any], csv_profile: str, status: str, not
     lines = [" ".join(html.escape(note).split()) for note in notes]
     if status == "REJECTED-CASES":
         header_html = f'<div style="border:3px solid #b00;background:#fee;padding:1rem;margin:0 0 1.5rem"><h1 style="margin:0 0 .5rem">{title}</h1><p>{html.escape(intro)}</p></div>'
-        header_md = f"# {title}\n\n{escape_inline(intro)}\n\n"
+        header_md = f"# {title}\n\n{escape_human(intro)}\n\n"
     else:
         header_html = ('<div style="border:3px solid #b00;background:#fee;padding:1rem;margin:0 0 1.5rem"><strong>' + title + "</strong>"
                        + ("<ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>" if lines else "") + "</div>")
-        header_md = f"> **{title}**\n" + "".join("> - " + _MARKDOWN_SPECIAL.sub(lambda m: "\\" + m.group(1), line) + "\n" for line in lines) + "\n"
+        header_md = f"> **{title}**\n" + "".join("> - " + escape_human(" ".join(note.split())) + "\n" for note in notes) + "\n"  # from the words of the note, not from its HTML: no «&lt;»
     _validate_once(document, csv_profile)
     if mode_b:
         extras = {**(extras or {}), "setup_by_autotest": True}
@@ -426,10 +424,10 @@ def _partial_markdown(page: bytes, partial: dict[str, Any]) -> bytes:
     head, _, tail = page.decode("utf-8").partition("\n\n")
     section = ""
     if partial["gaps"]:
-        cell = lambda value: escape_inline(value)  # noqa: E731
+        cell = lambda value: escape_human(value, cell=True)  # noqa: E731
         section = ("\n---\n\n## Пробелы покрытия\n\n| Требование | Почему нет кейса | Что сказал ревьюер |\n|---|---|---|\n"
                    + "".join("| " + " | ".join(cell(item) for item in row) + " |\n" for row in gap_rows(partial)))
-    return (head + f"\n\n> **{bold}** {escape_inline(rest)}\n\n" + tail + section).encode("utf-8")
+    return (head + f"\n\n> **{bold}** {escape_human(rest)}\n\n" + tail + section).encode("utf-8")
 
 
 REJECTED_WHY = {"not_started": "; доработка не запускалась.", "unfinished": "; доработка не завершена.", "reviewed": " после одного круга доработки."}  # the words of the intro, by what became of the rework

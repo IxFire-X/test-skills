@@ -196,15 +196,22 @@ def test_the_group_parameter_is_the_one_whose_variants_differ() -> None:
 
 # --- projections --------------------------------------------------------------------------------
 
+def _variant_rows(text: str) -> list[str]:
+    """The rows of the table «Варианты данных» of the first group of a Markdown file, its head left out."""
+    block = text.split("**Варианты данных**")[1].split("\n---\n")[0]
+    return [line for line in block.splitlines() if line.startswith("| ")][1:]
+
+
 def test_html_shows_a_group_once_with_a_parameter_and_a_row_per_case() -> None:
     plain = render_html_preview(json.loads(EXAMPLE.read_text(encoding="utf-8"))).payload.decode("utf-8")
     page = render_html_preview(grouped()).payload.decode("utf-8")
     assert page.count("<section>") == plain.count("<section>")
-    assert "<code>&lt;имя&gt;</code>" in page and "PG-first-name" in page
+    assert "<code>&lt;имя&gt;</code>" in page and "PG-first-name" not in page
     table = page[page.index("Варианты данных"):]
     table = table[:table.index("</table>")]
-    for case_id, name in zip(("TC-B1-001", "TC-B1-001-V1", "TC-B1-001-V2"), NAMES):
-        assert case_id in table and name in table
+    for name in NAMES:
+        assert name in table
+    assert "TC-B1" not in table, "the table of the variants carries no internal ID"
     assert "<th>Вариант</th>" not in table, "the same title in every row is not repeated"
 
 
@@ -215,8 +222,8 @@ def test_markdown_shows_a_group_once_with_a_parameter_and_a_row_per_case() -> No
     document["test_cases"][1]["steps"][4]["expectations"][0]["text"] = "Количество владельцев изменилось на 2."
     text = render_markdown(document).payload.decode("utf-8")
     assert text.count("\n## ТК-") == plain.count("\n## ТК-")
-    assert "<имя>" in text and "PG-first-name" in text
-    rows = [line for line in text.splitlines() if line.startswith("| ") and "TC-B1-001" in line]
+    assert "<имя>" in text and "PG-first-name" not in text and "TC-B1" not in text.split("**Варианты данных**")[1]
+    rows = _variant_rows(text)
     assert len(rows) == 3 and all(name in row for row, name in zip(rows, NAMES))
     assert "(Boris)" in rows[1], "a title that differs is shown in its row"
     assert "| Ожидаемый результат |" in text and "| 2 | Boris | 2 |" in rows[1] and "| 1 | Anna | 1 |" in rows[0]
@@ -224,7 +231,7 @@ def test_markdown_shows_a_group_once_with_a_parameter_and_a_row_per_case() -> No
 
 def test_an_empty_or_blank_value_of_a_group_is_shown_in_quotes_in_the_published_set_and_the_reviewer_view() -> None:
     document = grouped(("Anna", "", "   "))
-    rows = [line for line in render_markdown(document).payload.decode("utf-8").splitlines() if line.startswith("| ") and "TC-B1-001" in line]
+    rows = _variant_rows(render_markdown(document).payload.decode("utf-8"))
     assert '| 2 | "" |' in rows[1] and '| 3 | "   " |' in rows[2]
     page = render_html_preview(document).payload.decode("utf-8")
     assert "<td>&quot;&quot;</td>" in page and "<td>&quot;   &quot;</td>" in page

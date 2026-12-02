@@ -86,7 +86,7 @@ def test_a_quote_in_a_value_stays_one_argument() -> None:
 def test_the_v5_bytes_stay() -> None:
     document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     assert [hashlib.sha256(render(document, V5).payload).hexdigest() for render in (render_zephyr_csv, render_html_preview)] == [
-        "a2c0228dee0585e891cb5c7dd5b3cc15e936e712f51bdbc48d8c51d6a2632b78", "a76975e3318a38bf5e9dd00753a24b4a3c5af80a87829a381aa158680a56e77f"]
+        "07f367eb1b84a3d1affe1d5684f3db245baaa252507248fbd53b806f2e0a9905", "c0c3b2c91a788b6ce6020795b5d643c8b3bd51129ccd49d945b3044119835593"]
 
 
 def test_the_reader_drops_the_block_but_not_an_edited_one() -> None:

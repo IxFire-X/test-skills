@@ -17,9 +17,9 @@ def _with_bva() -> dict:
 
 def test_md_and_html_say_granichnye_znacheniya_and_json_keeps_bva() -> None:
     document = _with_bva()
-    assert "Техника: Граничные значения" in render_markdown(document).payload.decode("utf-8")
-    assert "Техника: Граничные значения" in render_html_preview(document).payload.decode("utf-8")
-    assert "Техника: BVA" not in render_markdown(document).payload.decode("utf-8")
+    assert "Граничные значения" in render_markdown(document).payload.decode("utf-8")
+    assert "Граничные значения" in render_html_preview(document).payload.decode("utf-8")
+    assert "BVA" not in render_markdown(document).payload.decode("utf-8")
     assert json.loads(json.dumps(document, ensure_ascii=False))["test_cases"][0]["technique"] == "BVA"
 
 

@@ -4,6 +4,7 @@ and a run closed without a verdict leave a status file (REJECTED / UNREVIEWED) w
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,7 @@ def test_a_rejected_set_has_no_csv_and_a_rejected_file_with_the_blocking_finding
     markdown, html = _files(run, "*.REJECTED.md"), _files(run, "*.REJECTED.html")
     assert len(markdown) == len(html) == 1
     text = markdown[0].read_text(encoding="utf-8")
-    assert text.startswith("> **ОТКЛОНЁН РЕВЬЮЕРОМ") and r"REVIEW\_REJECTED" in text and "Нужна доработка." in text
+    assert text.startswith("> **ОТКЛОНЁН РЕВЬЮЕРОМ") and "REVIEW_REJECTED" in text and "Нужна доработка." in text
     page = html[0].read_text(encoding="utf-8")
     assert "<body><div" in page and "ОТКЛОНЁН РЕВЬЮЕРОМ" in page and "REVIEW_REJECTED" in page
 
@@ -64,7 +65,7 @@ def test_the_reviewer_text_is_escaped_in_both_files(tmp_path: Path) -> None:
     html = _files(run, "*.REJECTED.html")[0].read_text(encoding="utf-8")
     markdown = _files(run, "*.REJECTED.md")[0].read_text(encoding="utf-8")
     assert "<script>alert(1)" not in html and "&lt;script&gt;alert(1)" in html and html.count("</body>") == 1
-    assert "<script>" not in markdown and "&lt;/body&gt;" in markdown
+    assert not re.search(r"(?<!\\)<script>", markdown) and "\\</body>" in markdown and "&lt;" not in markdown
 
 
 def test_a_run_closed_without_a_verdict_leaves_an_unreviewed_file_and_no_csv(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

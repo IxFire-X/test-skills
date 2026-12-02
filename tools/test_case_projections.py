@@ -76,7 +76,45 @@ def _readable_table_cell(value: str) -> str:
     return escape_inline(value).replace("\\_", "_")
 
 
-def _markdown_human_blocks(value: str, *, literal: bool = False) -> list[str]:
+# What the case files escape (``escape_human``): only the signs that can turn into markup where they stand — a link, an image, an HTML tag, a heading,
+# a quote, emphasis, a table cell.  ``escape_inline`` (the reports, the older profiles) keeps escaping every sign.
+_TAG_START = re.compile(r"<(?=[A-Za-z/!?])")  # a tag, a closing tag, a comment, an autolink, a processing instruction
+_LOOSE_UNDERSCORE = re.compile(r"(?<![^\W_])_|_(?![^\W_])")  # an underscore not between two letters or digits can open or close emphasis
+_BLOCK_START = re.compile(r"^( {0,3})([#>])")  # a heading, a quote
+_LINK_DEFINITION = re.compile(r"^ {0,3}\[[^\]]*\]:")  # ``[label]: url`` defines a link for every ``[label]`` of the file
+
+
+def _escape_human_plain(value: str, *, first: bool, linky: bool, cell: bool) -> str:
+    value = value.replace("\\", "\\\\").replace("`", "\\`").replace("*", "\\*")
+    if not cell:
+        value = _LOOSE_UNDERSCORE.sub(r"\\_", value)
+    if linky:
+        value = value.replace("[", "\\[").replace("]", "\\]")
+    value = _TAG_START.sub(r"\\<", value)
+    if first:
+        value = _BLOCK_START.sub(lambda match: match.group(1) + "\\" + match.group(2), value)
+    return value.replace("|", "\\|") if cell else value
+
+
+def escape_human(value: str, *, cell: bool = False) -> str:
+    """Escape one value of a case file for its Markdown position, only as far as a sign can become markup there (🟢: a link, an image, a tag, a
+    heading, a quote, emphasis and a table cell stay escaped; ``dump_default``, ``[1]``, ``<метка прогона>``, ``a > b`` stay as written).
+
+    A paired backtick span stays a code span, as in ``escape_inline``.  ``cell``: the value is in a table cell (the pipe is escaped, an underscore is not)."""
+    lines: list[str] = []
+    for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        linky = "](" in line or "][" in line or _LINK_DEFINITION.match(line) is not None  # a way to put a link together, or the definition of one
+        parts: list[str] = []
+        last = 0
+        for span in _CODE_SPAN.finditer(line):
+            parts += [_escape_human_plain(line[last:span.start()], first=last == 0, linky=linky, cell=cell), span.group(0).replace("|", "\\|") if cell else span.group(0)]
+            last = span.end()
+        parts.append(_escape_human_plain(line[last:], first=last == 0, linky=linky, cell=cell))
+        lines.append("".join(parts))
+    return "<br>".join(lines)
+
+
+def _markdown_human_blocks(value: str, *, literal: bool = False, escape: Any = escape_inline) -> list[str]:
     value = value.replace("\r\n", "\n").replace("\r", "\n").strip()
     trailing_json: str | None = None
     source_lines = value.splitlines()
@@ -98,17 +136,17 @@ def _markdown_human_blocks(value: str, *, literal: bool = False) -> list[str]:
         paragraph = paragraph.strip()
         if not paragraph:
             continue
-        rendered.append("\n\n".join(escape_inline(line) if literal else line for line in paragraph.splitlines()))
+        rendered.append("\n\n".join(escape(line) if literal else line for line in paragraph.splitlines()))
     if trailing_json is not None:
         fence = "`" * max(3, max(map(len, re.findall(r"`+", trailing_json)), default=0) + 1)  # longer than any run of backticks in the body, or the body closes it
         rendered.append(f"{fence}json\n{trailing_json}\n{fence}")
     return "\n\n".join(rendered).splitlines()
 
 
-def _markdown_subject(subject: dict[str, Any]) -> str:
+def _markdown_subject(subject: dict[str, Any], escape: Any = escape_inline) -> str:
     if subject["kind"] == "http_endpoint":
-        return f"# Тест-кейсы метода {escape_inline(subject['method'])} {escape_inline(subject['path'])}"
-    return f"# Тест-кейсы: {escape_inline(subject['name'])}"
+        return f"# Тест-кейсы метода {escape(subject['method'])} {escape(subject['path'])}"
+    return f"# Тест-кейсы: {escape(subject['name'])}"
 
 
 def _reject_unknown_profile(profile: str) -> None:
@@ -140,6 +178,45 @@ def _trailing_json(value: str) -> tuple[str, str | None]:
         if isinstance(parsed, (dict, list)) and _BLANK_TO_THE_END.match(joined, end):
             return "\n".join(lines[:index]).strip(), joined[start:].strip()
     return joined.strip(), None
+
+
+# The code marks a field the example body of a response only needs to show (an ``exists`` check) with this text (batch_assembly._BODY_PLACEHOLDER); the
+# canonical check needs the mark in the body, the tester does not: the files print the example body without it.
+BODY_PLACEHOLDER = "<значение присутствующего поля>"
+_GONE = object()
+_BODY_LABEL = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело):[^\S\n]*\Z")
+
+
+def _without_placeholders(value: Any) -> Any:
+    """*value* without the fields that hold only the mark of the code; a container the removal empties goes too (``_GONE`` when nothing is left)."""
+    if value == BODY_PLACEHOLDER:
+        return _GONE
+    if isinstance(value, dict):
+        kept: Any = {key: item for key, own in value.items() if (item := _without_placeholders(own)) is not _GONE}
+    elif isinstance(value, list):
+        kept = [item for own in value if (item := _without_placeholders(own)) is not _GONE]
+    else:
+        return value
+    return kept if kept or not value else _GONE
+
+
+def readable_expectation(text: str) -> str:
+    """The text of an expectation as the files print it: the example body (its last JSON block) without the fields that hold only the mark of the code, and
+    with no block and no label «Пример тела:» when no field is left.  A text with no such field is returned as it is."""
+    prose, body = _trailing_json(text)
+    if body is None:
+        return text
+    parsed = json.loads(body)
+    cleaned = _without_placeholders(parsed)
+    if cleaned == parsed:
+        return text
+    if cleaned is _GONE:
+        return _BODY_LABEL.sub("", prose).strip()
+    return (prose + ("\n" if _BODY_LABEL.search(prose) else "\n\n") if prose else "") + json.dumps(cleaned, ensure_ascii=False, indent=2)  # the body follows its label as it did
+
+
+def _expected_texts(step: dict[str, Any]) -> list[str]:
+    return [text for item in step["expectations"] if (text := readable_expectation(item["text"])).strip()]
 
 
 # a parameter group is shown once — the texts of its first case with a slot where the variants differ, and a
@@ -202,8 +279,7 @@ def _group_view(group: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, s
             ref = next(ref for ref in case["design_refs"] if ref["parameter"] == parameter)
             values[index] = [str(ref.get("value") or ref.get("bound") or ref.get("class"))]
         own = [item for item in expected[index] if item not in values[index]]  # the value itself is no extra expectation
-        rows.append({"values": "; ".join(values[index]), "expected": "; ".join(own) or "—", "title": case["title"],
-                     "case_id": case["case_id"]})
+        rows.append({"values": "; ".join(values[index]), "expected": "; ".join(own) or "—", "title": case["title"]})
     return view, rows
 
 
@@ -240,19 +316,56 @@ def _notes(extras: dict[str, Any] | None, case: dict[str, Any]) -> list[tuple[st
 
 
 def _facts(shown: list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]], extras: dict[str, Any] | None) -> list[tuple[str, ...]]:
-    """What the tester reads of every shown section in the table and under its title: ``(ТК-n, title, folder, priority, requirements)``."""
+    """What the tester reads of every shown section in the table and under its title: ``(ТК-n, title, folder, technique, priority)``."""
     rows = []
     for number, (case, group, _rows) in enumerate(shown, 1):
         title = case["title"].replace(SLOT, "<" + group["parameter"]["name"].replace("\n", " ") + ">") if group else case["title"]
-        requirements = dict.fromkeys(item for own in (group["cases"] if group else [case]) for item in own["requirement_ids"])
-        rows.append((f"ТК-{_number(extras, number, case, group)}", title, case["management"]["folder"] or "—", _PRIORITIES[case["priority"]], ", ".join(requirements)))
+        rows.append((f"ТК-{_number(extras, number, case, group)}", title, case["management"]["folder"] or "—", _technique(case), _PRIORITIES[case["priority"]]))
     return rows
 
 
+def _technique(case: dict[str, Any]) -> str:
+    return technique_name(case["technique"]) if case.get("technique", "OTHER") != "OTHER" else "—"
+
+
 def _overview(facts: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
-    """The table of the set, its head first; the folder column only when some case has a folder."""
-    keep = [index for index in range(5) if index != 2 or any(row[2] != "—" for row in facts)]
-    return [tuple(row[index] for index in keep) for row in (("№", "Название", "Папка", "Приоритет", "Требования"), *facts)]
+    """The table of the set, its head first; the folder and the technique columns only when some case has one."""
+    keep = [index for index in range(5) if index not in (2, 3) or any(row[index] != "—" for row in facts)]
+    return [tuple(row[index] for index in keep) for row in (("№", "Название", "Папка", "Техника", "Приоритет"), *facts)]
+
+
+_WORDS = 100  # the first characters of a requirement in the table of coverage
+
+
+def _coverage(document: dict[str, Any], shown: list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]], extras: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """The requirements the shown cases cover, ``(source and the first words of the requirement, the cases that cover it)``; the internal IDs stay in the canon."""
+    covered: dict[str, list[str]] = {}
+    for number, (case, group, _rows) in enumerate(shown, 1):
+        label = f"ТК-{_number(extras, number, case, group)}"
+        for item in dict.fromkeys(item for own in (group["cases"] if group else [case]) for item in own["requirement_ids"]):
+            covered.setdefault(item, []).append(label)
+    rows = []
+    origins = {item["source_requirement_id"]: item["provenance"] for item in document["source_requirements"]}
+    for requirement in document["requirements"]:
+        if requirement["requirement_id"] in covered:
+            words = " ".join(requirement["text"].split())
+            words = words if len(words) <= _WORDS else words[:_WORDS].rsplit(" ", 1)[0] + "…"
+            source = "; ".join(dict.fromkeys(place for entry in requirement["provenance"] for place in origins.get(entry, [entry])))  # a source ID is no place: its own provenance is
+            rows.append((f"{source} — «{words}»" if source else f"«{words}»", ", ".join(covered[requirement["requirement_id"]])))
+    return rows
+
+
+def _case_count(document: dict[str, Any], shown: list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]], extras: dict[str, Any] | None) -> str:
+    """One count of the cases of the set, the one of the file for Zephyr, and — when parameter groups are folded into sections — where they are and into how many cases they unfold."""
+    total, groups = len(document["test_cases"]), [(number, case, group) for number, (case, group, _rows) in enumerate(shown, 1) if group]
+    if not groups:
+        return str(total)
+    names = ", ".join(f"ТК-{_number(extras, number, case, group)}" for number, case, group in groups)
+    unfolded = sum(len(group["cases"]) for _number_, _case, group in groups)
+    word = "кейс" if unfolded % 10 == 1 and unfolded % 100 != 11 else "кейса" if unfolded % 10 in (2, 3, 4) and unfolded % 100 not in (12, 13, 14) else "кейсов"
+    if len(groups) == 1:
+        return f"{total}. Параметрический раздел показан одним: {names} (в файле для Zephyr он развёрнут на {unfolded} {word})"
+    return f"{total}. Параметрических разделов — {len(groups)}: {names} (в файле для Zephyr они развёрнуты на {unfolded} {word})"
 
 
 _SETUP_TAIL = " — готовит автотест"  # the tail of a precondition line an autotest prepares (mode B; approved by the user on 25.11)
@@ -290,24 +403,24 @@ def _variant_columns(rows: list[dict[str, str]]) -> tuple[bool, bool]:
 def _html_variants(group: dict[str, Any], rows: list[dict[str, str]]) -> str:
     name = _html_text(group["parameter"]["name"])
     titled, expects = _variant_columns(rows)
-    head = "<th>№</th><th>" + name + "</th>" + ("<th>Ожидаемый результат</th>" if expects else "") + ("<th>Вариант</th>" if titled else "") + "<th>ID кейса</th>"
+    head = "<th>№</th><th>" + name + "</th>" + ("<th>Ожидаемый результат</th>" if expects else "") + ("<th>Вариант</th>" if titled else "")
     body = "".join(
         f"<tr><td>{number}</td><td>{_html_text(row['values'])}</td>" + (f"<td>{_html_text(row['expected'])}</td>" if expects else "")
-        + (f"<td>{_html_text(row['title'])}</td>" if titled else "") + f"<td>{html.escape(row['case_id'])}</td></tr>"
+        + (f"<td>{_html_text(row['title'])}</td>" if titled else "") + "</tr>"
         for number, row in enumerate(rows, 1))
-    return (f"<h3>Варианты данных</h3><p>Группа {html.escape(group['group_id'])}, параметр «{name}»: кейс на каждую строку.</p>"
+    return (f"<h3>Варианты данных</h3><p>Параметр «{name}»: кейс на каждую строку.</p>"
             f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
 
 
 def _markdown_variants(group: dict[str, Any], rows: list[dict[str, str]]) -> list[str]:
-    name = _readable_table_cell(group["parameter"]["name"])
+    name = escape_human(group["parameter"]["name"], cell=True)
     titled, expects = _variant_columns(rows)
-    head = ["№", name, *(["Ожидаемый результат"] if expects else []), *(["Вариант"] if titled else []), "ID кейса"]
-    lines = ["", "**Варианты данных**", "", f"Группа {group['group_id']}, параметр «{name}»: кейс на каждую строку.", "",
+    head = ["№", name, *(["Ожидаемый результат"] if expects else []), *(["Вариант"] if titled else [])]
+    lines = ["", "**Варианты данных**", "", f"Параметр «{name}»: кейс на каждую строку.", "",
              "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for number, row in enumerate(rows, 1):
-        cells = [str(number), row["values"], *([row["expected"]] if expects else []), *([row["title"]] if titled else []), row["case_id"]]
-        lines.append("| " + " | ".join(_readable_table_cell(cell) for cell in cells) + " |")
+        cells = [str(number), row["values"], *([row["expected"]] if expects else []), *([row["title"]] if titled else [])]
+        lines.append("| " + " | ".join(escape_human(cell, cell=True) for cell in cells) + " |")
     return lines
 
 
@@ -359,6 +472,20 @@ def _url_placeholder(source: dict[str, Any], display_orders: dict[str, int] | No
     return f"<{source['safe_label']}>" if kind == "secret_handle" else f"<{kind}>"  # a kind no branch knows: its name, never a KeyError
 
 
+_URL_UNSAFE = frozenset("%&#?+= ")  # the signs that would break the address a tester reads; a letter of any alphabet, «:» and «<метка прогона>» stay as they are
+
+
+def _readable_quote(value: str, *, slash: bool = False) -> str:
+    """*value* for the address in the text of a step: a sign that breaks the address (a control or a sign no one sees included) as ``%XX``, the rest as it is."""
+    def coded(text: str) -> str:
+        return "".join("".join(f"%{byte:02X}" for byte in char.encode("utf-8")) if char in _URL_UNSAFE or char == "/" and slash or not char.isprintable() else char for char in text)
+
+    return "".join(part if number % 2 else coded(part) for number, part in enumerate(_PLACEHOLDER.split(value)))  # a «<метка прогона>» is the model's word for what to put there: as it is
+
+
+_PLACEHOLDER = re.compile(r"(<[^<>\n]*>)")
+
+
 def _http_url(step: dict[str, Any], display_orders: dict[str, int] | None = None) -> str | None:
     operation = step["operation"]
     if operation is None or operation["kind"] != "http":
@@ -371,12 +498,12 @@ def _http_url(step: dict[str, Any], display_orders: dict[str, int] | None = None
             continue
         if source["kind"] == "literal" and not target.get("sensitive"):
             value = _literal_url_value(source["value"])
-            path_value, query_value = quote(value, safe=""), urlencode([(target["name"], value)])
+            path_value, query_value = _readable_quote(value, slash=True), _readable_quote(target["name"]) + "=" + _readable_quote(value)
         else:
             # A dynamic or sensitive value cannot be printed; a readable placeholder replaces
             # the bare ``{name}`` so the tester knows what to substitute.
             path_value = _url_placeholder(source, display_orders)
-            query_value = urlencode([(target["name"], "")]) + path_value
+            query_value = _readable_quote(target["name"]) + "=" + path_value
         if target["location"] == "path":
             path = path.replace("{" + target["name"] + "}", path_value)
         else:
@@ -392,8 +519,12 @@ def _human_action(step: dict[str, Any], display_orders: dict[str, int] | None = 
         return action
     signature = f"{operation['method']} {operation['path']}"
     resolved = f"{operation['method']} {url}"
-    if signature in action:
-        action = action.replace(signature, resolved, 1)
+    # the token as the model may have written it, with a query of its own: when the inputs say the query, the resolved address replaces all of it
+    token = re.compile(re.escape(signature) + (r"(?:\?(?:<[^<>\n]*>|[^\s<])*)?" if "?" in url else ""))
+    found = token.search(action)
+    if found:
+        end = found.start() + len(found.group(0).rstrip(".,;:!)»\"'"))  # the sign that ends the sentence is not the end of the address
+        action = action[:found.start()] + resolved + action[max(end, found.start() + len(signature)):]
     elif resolved not in action:
         action = f"{action.rstrip('.')} — {resolved}."
     return action
@@ -553,6 +684,19 @@ def request_block(step: dict[str, Any], display_orders: dict[str, int], case: di
     return "\n".join((REQUEST_HEAD, " ".join(line), "; ".join("{{" + name + "}} — " + legend[name] for name in names) + "."))
 
 
+def _is_request(step: dict[str, Any]) -> bool:
+    """The step sends an HTTP request: an ``http`` operation, or a project action that takes a method and a path."""
+    operation = step["operation"]
+    if operation is None:
+        return False
+    return operation["kind"] == "http" or {"method", "path"} <= {item["target"].get("name") for item in step["inputs"] if item["target"]["location"] == "arg"}
+
+
+def _data_label(steps: Sequence[dict[str, Any]]) -> str:
+    """The head of the column or the line of the data: «Тестовые данные / запрос» where a step sends a request, «Данные» where none does."""
+    return "Тестовые данные / запрос" if any(_is_request(step) for step in steps) else "Данные"
+
+
 def _html_test_data(step: dict[str, Any]) -> str:
     if SLOT in step["test_data"]:  # a slotted request is no JSON any more; shown as it is
         data = step["test_data"]
@@ -572,8 +716,8 @@ def _html_test_data(step: dict[str, Any]) -> str:
 
 def _html_expected(step: dict[str, Any]) -> str:
     parts: list[str] = []
-    for expectation in step["expectations"]:
-        prose, body = _trailing_json(expectation["text"])
+    for text in _expected_texts(step):
+        prose, body = _trailing_json(text)
         if prose:
             parts.append(f"<p>{_html_text(prose)}</p>")
         if body is not None:
@@ -610,7 +754,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
     rows = [
         "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>" + html.escape(title, quote=True) + "</title>",
         "<style>body{font:16px/1.45 system-ui,sans-serif;margin:2rem;max-width:1200px}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:1rem 0 2rem}th,td{border:1px solid #bbb;padding:.75rem;vertical-align:top;text-align:left;overflow-wrap:anywhere}th{background:#f3f3f3}pre{margin:.5rem 0;white-space:pre-wrap}p{margin:.5rem 0}code{font-family:ui-monospace,monospace}</style></head><body>",
-        f"<h1>{html.escape(title, quote=True)}</h1><p><strong>Проект:</strong> {_html_text(metadata['project'])}<br><strong>Дата:</strong> {_html_text(metadata['date'])}</p><h2>Документация</h2>{docs}"
+        f"<h1>{html.escape(title, quote=True)}</h1><p><strong>Проект:</strong> {_html_text(metadata['project'])}<br><strong>Дата:</strong> {_html_text(metadata['date'])}<br><strong>Кейсов:</strong> {_html_text(_case_count(document, shown, extras))}</p><h2>Документация</h2>{docs}"
         + ("<h2>Общие предусловия</h2><ul>" + "".join(f"<li>{_html_text(item)}</li>" for item in _common_tailed(shown, common, extras)) + "</ul>" if common else "")
         + "<h2>Кейсы набора</h2><table><thead><tr>" + "".join(f"<th>{name}</th>" for name in table[0]) + "</tr></thead><tbody>"
         + "".join("<tr>" + "".join(f"<td>{_html_text(cell)}</td>" for cell in row) + "</tr>" for row in table[1:]) + "</tbody></table>",
@@ -620,10 +764,9 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         own = _tailed([item for item in case["preconditions"] if item not in common], _prepared(extras, case))
         notes = "".join(f"<p><strong>{_html_text(label)}</strong> {_html_text(text)}</p>" for label, text in _notes(extras, case))
         rows.extend((
-            f"<section><h2>ТК-{_number(extras, case_number, case, group)}. {_html_text(case['title'])}</h2><p><strong>Приоритет:</strong> {facts[case_number - 1][3]}. <strong>Требования:</strong> {_html_text(facts[case_number - 1][4])}</p>{notes}<p><strong>Цель:</strong> {_html_text(case['objective'])}</p>"
-            + (f"<p>Техника: {html.escape(technique_name(case['technique']))}</p>" if case.get("technique", "OTHER") != "OTHER" else "")
+            f"<section><h2>ТК-{_number(extras, case_number, case, group)}. {_html_text(case['title'])}</h2><p><strong>Приоритет:</strong> {facts[case_number - 1][4]}.</p>{notes}<p><strong>Цель:</strong> {_html_text(case['objective'])}</p>"
             + (("<h3>Предусловия</h3>" + ("<ul>" + "".join(f"<li>{_html_text(item)}</li>" for item in own) + "</ul>" if own else "<p>Не требуются.</p>")) if own or not common else ""),
-            "<table><colgroup><col style=\"width:27%\"><col style=\"width:41%\"><col style=\"width:32%\"></colgroup><thead><tr><th>Шаг</th><th>Тестовые данные / запрос</th><th>Ожидаемый результат</th></tr></thead><tbody>",
+            f"<table><colgroup><col style=\"width:27%\"><col style=\"width:41%\"><col style=\"width:32%\"></colgroup><thead><tr><th>Шаг</th><th>{_data_label(case['steps'])}</th><th>Ожидаемый результат</th></tr></thead><tbody>",
         ))
         display_orders = _orders(case)
         for step_number, step in enumerate(case["steps"], 1):
@@ -633,6 +776,10 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
         if group:
             rows[start:] = [row.replace(SLOT, f"<code>&lt;{_html_text(group['parameter']['name'])}&gt;</code>") for row in rows[start:]]
+    coverage = _coverage(document, shown, extras)
+    if coverage:
+        rows.append("<section><h2>Покрытие требований</h2><table><thead><tr><th>Требование</th><th>Кейсы</th></tr></thead><tbody>"
+                    + "".join("<tr>" + "".join(f"<td>{_html_text(cell)}</td>" for cell in row) + "</tr>" for row in coverage) + "</tbody></table></section>")
     rows.append("</body></html>\n")
     return Projection("".join(rows).encode("utf-8"), warnings)
 
@@ -653,44 +800,47 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
     metadata = document["metadata"]
     documentation = metadata["documentation"]
     warnings: tuple[str, ...] = ()
+    current = profile == _PROFILE_V4  # the files of an older profile keep their bytes: a receipt of theirs still has to verify
+    esc = escape_human if current else escape_inline  # the current files escape a sign only where it can become markup, the older ones every sign
+    cell = (lambda value: escape_human(value, cell=True)) if current else _readable_table_cell
     if documentation:
         if profile in {_PROFILE_V3, _PROFILE_V4}:
-            rendered_documentation = " • ".join(_readable_table_cell(item) for item in documentation)
+            rendered_documentation = " • ".join(esc(item) if current else cell(item) for item in documentation)
         else:
             rendered_documentation = "<br>".join(escape_inline(item) for item in documentation)
     else:
         rendered_documentation = "Не предоставлена"
         warnings = ('MISSING_DOCUMENTATION: metadata.documentation is empty; rendered as "Не предоставлена"',)
 
-    current = profile == _PROFILE_V4  # the files of an older profile keep their bytes: a receipt of theirs still has to verify
     shown = _grouped_cases(document) if current else [(case, None, []) for case in document["test_cases"]]
     facts, common = _facts(shown, extras), _common_preconditions(shown) if current else []
     lines = [
-        _markdown_subject(metadata["subject"]), "",
+        _markdown_subject(metadata["subject"], esc), "",
         f"**Документация:** {rendered_documentation}",
-        f"**{'Project' if profile == _PROFILE_V1 else 'Проект'}:** {escape_inline(metadata['project'])}",
+        f"**{'Project' if profile == _PROFILE_V1 else 'Проект'}:** {esc(metadata['project'])}",
         *([] if current else [f"**Автор:** {escape_inline(metadata['author'])}"]),
-        f"**Дата:** {escape_inline(metadata['date'])}",
+        f"**Дата:** {esc(metadata['date'])}",
+        *([f"**Кейсов:** {_case_count(document, shown, extras)}"] if current else []),
     ]
     if common:
-        lines.extend(["", "**Общие предусловия:**", *("- " + escape_inline(item) for item in _common_tailed(shown, common, extras))])
+        lines.extend(["", "**Общие предусловия:**", *("- " + esc(item) for item in _common_tailed(shown, common, extras))])
     if current:
         table = _overview(facts)
         lines.extend(["", "**Кейсы набора**", "", "| " + " | ".join(table[0]) + " |", "|" + "---|" * len(table[0]),
-                      *("| " + " | ".join(_readable_table_cell(cell) for cell in row) + " |" for row in table[1:])])
+                      *("| " + " | ".join(cell(item) for item in row) + " |" for row in table[1:])])
     for case_number, (case, group, variants) in enumerate(shown, 1):
         start = len(lines)
         own = _tailed([item for item in case["preconditions"] if item not in common], _prepared(extras, case))
-        lines.extend(["", "---", "", f"## ТК-{_number(extras, case_number, case, group)}. {escape_inline(case['title'])}", ""])
+        lines.extend(["", "---", "", f"## ТК-{_number(extras, case_number, case, group)}. {esc(case['title'])}", ""])
         if current:
-            lines.extend([f"**Приоритет:** {facts[case_number - 1][3]}. **Требования:** {_readable_table_cell(facts[case_number - 1][4])}", ""])
+            lines.extend([f"**Приоритет:** {facts[case_number - 1][4]}.", ""])
         for label, text in _notes(extras, case):
-            lines.extend([f"**{escape_inline(label)}** {escape_inline(text)}", ""])
-        lines.extend([f"**Цель:** {escape_inline(case['objective'])}", ""])
-        if case.get("technique", "OTHER") != "OTHER":
+            lines.extend([f"**{esc(label)}** {esc(text)}", ""])
+        lines.extend([f"**Цель:** {esc(case['objective'])}", ""])
+        if not current and case.get("technique", "OTHER") != "OTHER":
             lines.extend([f"Техника: {technique_name(case['technique'])}", ""])
         if own or not common:
-            lines.extend(["**Предусловия:**", *("- " + escape_inline(item) for item in own or ["Не требуются."])])
+            lines.extend(["**Предусловия:**", *("- " + esc(item) for item in own or ["Не требуются."])])
         if profile == _PROFILE_V1:
             lines.extend(["", "**Шаги:**", "", "| № | Действие | Ожидаемый результат |", "|---|---|---|"])
         elif profile == _PROFILE_V2:
@@ -706,7 +856,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
             else:
                 if profile in {_PROFILE_V3, _PROFILE_V4}:
                     data = step["test_data"]
-                    expected = "\n\n".join(item["text"] for item in step["expectations"])
+                    expected = "\n\n".join(_expected_texts(step) if current else (item["text"] for item in step["expectations"]))
                 else:
                     data = _detailed_step_data(step, display_orders, capabilities)
                     expected = _detailed_expected_result(step, display_orders)
@@ -715,13 +865,16 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
                     lines.append(f"| {step_number} | {render(step['action'])} | {render(data)} | {render(expected)} |")
                 else:
                     lines.extend([
-                        "", f"### Шаг {step_number}", "", escape_inline(_human_action(step, display_orders)) if profile == _PROFILE_V4 else step["action"], "",
-                        "**Тестовые данные / запрос**", "", *_markdown_human_blocks(data, literal=profile == _PROFILE_V4), "",
-                        "**Ожидаемый результат**", "", *_markdown_human_blocks(expected, literal=profile == _PROFILE_V4),
+                        "", f"### Шаг {step_number}", "", esc(_human_action(step, display_orders)) if current else step["action"], "",
+                        f"**{_data_label([step]) if current else 'Тестовые данные / запрос'}**", "", *_markdown_human_blocks(data, literal=current, escape=esc), "",
+                        "**Ожидаемый результат**", "", *_markdown_human_blocks(expected, literal=current, escape=esc),
                     ])
         if group:
-            slot = "<" + "".join("\\" + char if char in "\\<>[]" else char for char in group["parameter"]["name"].replace("\n", " ")) + ">"  # the name is the model's: no tag, no link
+            slot = esc("<" + group["parameter"]["name"].replace("\n", " ") + ">")  # the name is the model's: no tag, no link
             lines[start:] = [line.replace(SLOT, slot) for line in lines[start:]] + _markdown_variants(group, variants)
+    coverage = _coverage(document, shown, extras) if current else []
+    if coverage:
+        lines.extend(["", "---", "", "## Покрытие требований", "", "| Требование | Кейсы |", "|---|---|", *("| " + " | ".join(cell(item) for item in row) + " |" for row in coverage)])
     return Projection(("\n".join(lines) + "\n").encode("utf-8"), warnings)
 
 
@@ -840,12 +993,18 @@ def _step_data(step: dict[str, Any], display_orders: dict[str, int]) -> str:
     )
 
 
-def _case_metadata(case: dict[str, Any]) -> list[Any]:
+def _folder(value: str) -> str:
+    """The folder as Zephyr writes and reads it (and as the import of this package returns it): ``/Part/Part``, a slash first and none last."""
+    parts = [part.strip() for part in value.replace("\\", "/").split("/")]
+    return "".join("/" + part for part in parts if part)
+
+
+def _case_metadata(case: dict[str, Any], *, tidy: bool = False) -> list[Any]:
     management = case["management"]
     custom_fields = management["custom_fields"]
     return [
         management["external_keys"].get("zephyr_scale", ""), case["title"], management["status"] or "",
-        "\n".join(case["preconditions"]), case["objective"], management["folder"] or "",
+        "\n".join(case["preconditions"]), case["objective"], _folder(management["folder"] or "") if tidy else management["folder"] or "",
         _PRIORITIES[case["priority"]], ", ".join(management["components"]), ", ".join(management["labels"]),
         management["owner"] or "", management["estimated_time"] or "",
         ", ".join(management["external_links"]["issues"]), ", ".join(management["external_links"]["pages"]),
@@ -878,13 +1037,13 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
         warnings.extend(_custom_field_warnings(case))
         display_orders = _orders(case)
         capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
-        metadata = _case_metadata(case)
+        metadata = _case_metadata(case, tidy=profile in {_PROFILE_V5, _PROFILE_V6})  # the older profiles keep their bytes: a receipt of theirs still has to verify
         for step_index, step in enumerate(case["steps"]):
             record = metadata if step_index == 0 else [""] * 19
             if profile in {_PROFILE_V5, _PROFILE_V6}:
                 # Human scenario only: the action with its resolved URL, the authored test data
                 # and the expectation prose.  No operation, binding or assertion model.
-                expected = "\n\n".join(item["text"] for item in step["expectations"])
+                expected = "\n\n".join(_expected_texts(step))
                 block = request_block(step, display_orders, case) if profile == _PROFILE_V6 else None
                 data = step["test_data"] if block is None else step["test_data"] + "\n\n" + block
                 record = list(record) + [_human_action(step, display_orders), data, expected, "", ""]

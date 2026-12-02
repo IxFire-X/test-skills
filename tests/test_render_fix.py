@@ -1,0 +1,149 @@
+"""Package «Отрисовка кейсов»: what the case files print for a tester — no internal IDs, no mark of the code in an example body, an address without a doubled
+query or a code for a letter, Markdown signs escaped only where they can become markup, one form of the folder, one count of the cases."""
+from __future__ import annotations
+
+import copy
+import csv
+import io
+import re
+
+import pytest
+
+from tests.test_requirement_traceability import canonical_fixture
+from tools.test_case_projections import (BODY_PLACEHOLDER, _folder, _human_action, escape_human, readable_expectation, render_html_preview, render_markdown,
+                                         render_zephyr_csv)
+
+V5 = "zephyr-scale-step-row-24-v5"
+
+
+def _document(**changes: object) -> dict:
+    document = copy.deepcopy(canonical_fixture())
+    document["test_cases"][0].update(changes)
+    return document
+
+
+def _text(document: dict) -> str:
+    return render_markdown(document).payload.decode("utf-8")
+
+
+def test_a_case_prints_no_internal_id_of_a_requirement() -> None:
+    document = canonical_fixture()
+    for rendered in (_text(document), render_html_preview(document).payload.decode("utf-8")):
+        assert "CREQ-" not in rendered and "SREQ-" not in rendered
+
+
+def test_the_end_of_the_file_tells_what_covers_each_requirement() -> None:
+    text = _text(canonical_fixture())
+    tail = text[text.index("Карточка товара отображается"):]
+    assert "ТК-1" in tail and "Список товаров доступен пользователю" in tail
+
+
+# --- the mark of the code in an example body ---------------------------------------------------------------------------------------
+
+def test_an_example_body_loses_the_fields_that_hold_only_the_mark_of_the_code() -> None:
+    text = 'Ответ 200.\n\nПример тела:\n{\n  "id": "' + BODY_PLACEHOLDER + '",\n  "code": "0"\n}'
+    assert readable_expectation(text) == 'Ответ 200.\n\nПример тела:\n{\n  "code": "0"\n}'
+
+
+def test_a_body_of_marks_only_goes_with_its_label() -> None:
+    text = 'Ответ 200.\n\nПример тела:\n{\n  "id": "' + BODY_PLACEHOLDER + '",\n  "pets": [\n    "' + BODY_PLACEHOLDER + '"\n  ]\n}'
+    assert readable_expectation(text) == "Ответ 200."
+
+
+def test_a_word_of_the_model_in_a_body_stays() -> None:
+    text = 'Пример тела:\n{\n  "email": "<Строка email>"\n}'
+    assert readable_expectation(text) == text
+
+
+def test_a_text_with_no_mark_is_returned_as_it_is() -> None:
+    for text in ("Ответ 200.", 'Ответ: {"a": 1}', "Пример тела:\n[]"):
+        assert readable_expectation(text) == text
+
+
+def test_the_files_print_an_example_body_without_the_mark() -> None:
+    from tools.test_case_projections import render_zephyr_csv_validated
+
+    text = 'Ответ 200.\n\nПример тела:\n{\n  "id": "' + BODY_PLACEHOLDER + '",\n  "code": "0"\n}'
+    document = canonical_fixture()
+    document["test_cases"][0]["steps"][0]["expectations"][0]["text"] = text
+    cell = next(row for row in csv.reader(io.StringIO(render_zephyr_csv_validated(document, V5).payload.decode("utf-8-sig"), newline="")) if "Ответ 200." in row[21])[21]
+    assert BODY_PLACEHOLDER not in cell and '"code": "0"' in cell
+
+
+def test_the_mark_of_the_code_is_the_one_the_assembly_writes() -> None:
+    from tools.batch_assembly import _BODY_PLACEHOLDER
+
+    assert BODY_PLACEHOLDER == _BODY_PLACEHOLDER
+
+
+# --- the address of a step -------------------------------------------------------------------------------------------------------------
+
+def _http_step(action: str, value: str, name: str = "lastName") -> dict:
+    return {"action": action, "operation": {"kind": "http", "method": "GET", "path": "/owners"},
+            "inputs": [{"display_order": 1, "target": {"location": "query", "name": name}, "source": {"kind": "literal", "value": value}}]}
+
+
+def test_a_query_the_model_wrote_is_not_added_twice() -> None:
+    step = _http_step("Найти владельца: GET /owners?lastName=Smith.", "Smith")
+    assert _human_action(step) == "Найти владельца: GET /owners?lastName=Smith."
+
+
+def test_the_address_keeps_letters_of_every_alphabet() -> None:
+    assert _human_action(_http_step("GET /owners", "Иванов <метка прогона>"), None) == "GET /owners?lastName=Иванов%20<метка прогона>"
+
+
+@pytest.mark.parametrize("value, shown", [("a&b", "a%26b"), ("a#b", "a%23b"), ("a+b", "a%2Bb"), ("a=b", "a%3Db"), ("100%", "100%25"), ("a?b", "a%3Fb")])
+def test_the_address_codes_only_the_signs_that_break_it(value: str, shown: str) -> None:
+    assert _human_action(_http_step("GET /owners", value)) == "GET /owners?lastName=" + shown
+
+
+# --- Markdown signs ---------------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value", ["dump_default", "[1]", "<метка прогона>", "a > b", "C#", "x_y_z", "a | b"])
+def test_a_sign_that_becomes_no_markup_is_not_escaped(value: str) -> None:
+    assert escape_human(value) == value
+
+
+@pytest.mark.parametrize("value", [
+    "<script>x</script>", "[a](http://x)", "![i](u)", "<http://x>", "# h", "> q", "*x*", "`", "[a][b]", "[1]: http://x", "   [a]: <u>", "<!-- c -->", "</b>",
+    "<?php", "\\", "_x_", "__x__", "[a](<u>)", "x\n# h",
+])
+def test_a_sign_that_can_become_markup_stays_escaped(value: str) -> None:
+    escaped = escape_human(value)
+    bare = re.sub(r"\\.", "", escaped.replace("<br>", ""))  # what is left when every escaped sign is taken away
+    assert not re.search(r"<[A-Za-z/!?]|\]\(|\]\[|^ {0,3}[#>]|^ {0,3}\[[^\]]*\]:|\*|`|(?<![^\W_])_|_(?![^\W_])", bare, re.M), escaped
+
+
+def test_a_pipe_is_escaped_in_a_table_cell_only() -> None:
+    assert escape_human("a|b", cell=True) == "a\\|b" and escape_human("a|b") == "a|b"
+
+
+def test_a_code_span_stays_a_code_span() -> None:
+    assert escape_human("см. `Range.of(1)` и *x*") == "см. `Range.of(1)` и \\*x\\*"
+
+
+def test_the_file_of_a_hostile_case_carries_no_live_markup() -> None:
+    hostile = "<script>x</script> [a](http://x) ![i](u) <http://x>"
+    text = _text(_document(title=hostile, objective="# h\n[1]: http://x"))
+    assert not re.search(r"(?<!\\)<(script|http)", text) and "](http://x)" not in text.replace("\\](", "") and not re.search(r"(?m)^\[1\]:", text)
+
+
+# --- the folder, the banner, the count ------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value, shown", [("Ошибки", "/Ошибки"), ("/Ошибки", "/Ошибки"), ("Ошибки/", "/Ошибки"), (" /А\\Б ", "/А/Б"), ("А / Б", "/А/Б"), ("", ""), ("/", "")])
+def test_the_folder_is_written_in_one_form(value: str, shown: str) -> None:
+    assert _folder(value) == shown
+
+
+def test_the_csv_has_the_folder_with_a_slash() -> None:
+    document = _document()
+    document["test_cases"][0]["management"]["folder"] = "Ошибки и валидация"
+    rows = list(csv.reader(io.StringIO(render_zephyr_csv(document, V5).payload.decode("utf-8-sig"), newline="")))
+    assert rows[1][rows[0].index("Folder")] == "/Ошибки и валидация"
+
+
+def test_the_banner_of_the_markdown_has_no_html_entity() -> None:
+    from tools.publish_test_case_bundle import status_payloads
+
+    files = dict(status_payloads(canonical_fixture(), V5, "REJECTED", ["lastName=<метка прогона> & x"]))
+    assert b"&lt;" not in files["md"] and "lastName=<метка прогона> & x" in files["md"].decode("utf-8") and b"&lt;" in files["html"]

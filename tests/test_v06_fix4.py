@@ -84,7 +84,7 @@ def _grouped_with_parameter(name: str) -> dict:
 @pytest.mark.parametrize("name", ["<img src=x onerror=alert(1)>", "[нажми](javascript:alert(1))"])
 def test_the_name_of_the_parameter_of_a_group_is_no_markup_in_the_markdown(name: str) -> None:
     text = render_markdown(_grouped_with_parameter(name)).payload.decode("utf-8")
-    assert not re.search(r"(?<!\\)<img", text) and not re.search(r"(?<!\\)\]\(javascript", text) and "PG-first-name" in text  # a sign is there only with its backslash
+    assert not re.search(r"(?<!\\)<img", text) and not re.search(r"(?<!\\)\]\(javascript", text)  # a sign is there only with its backslash
 
 
 def test_a_harmless_name_of_the_parameter_keeps_its_bytes() -> None:
