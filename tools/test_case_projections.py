@@ -8,8 +8,9 @@ import io
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import quote, urlencode
 
 from tools.canonical_document import param_groups, require_valid_canonical_document
@@ -260,7 +261,7 @@ def _group_view(group: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, s
     def slot(texts: list[str], into: list[list[str]]) -> str:
         text, middles = template_texts(texts)
         for own, middle in zip(into, middles):
-            shown = middle.strip() or json.dumps(middle, ensure_ascii=False)  # an empty or blank value is told apart by its quotes, as in the reviewer's view
+            shown = middle if middle and middle == middle.strip() else json.dumps(middle, ensure_ascii=False)  # empty, or blank at an edge: told apart by its quotes
             if shown not in own:
                 own.append(shown)
         return text
@@ -284,9 +285,59 @@ def _group_view(group: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, s
     return view, rows
 
 
-def _grouped_cases(document: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]]:
-    """The cases as shown: a group at the place of its first case, its other cases folded into the group's table."""
-    groups = {group["cases"][0]["case_id"]: group for group in param_groups(document)} if SLOT not in json.dumps(document, ensure_ascii=False) else {}
+def _leaves(value: Any, places: dict[tuple[int, str], int]) -> Iterable[tuple[int, str]]:
+    """``(place, value)`` of the leaves of a literal: an object, an array and a string that holds one are opened.  A place is a number, the same for the
+    same way down in every case (*places* hands them out); no recursion, and a way down is not copied at each level."""
+    stack: list[tuple[int, Any]] = [(0, value)]
+    while stack:
+        place, item = stack.pop()
+        if isinstance(item, str) and item.lstrip().startswith(("{", "[")):
+            try:
+                opened = json.loads(item)
+            except (ValueError, RecursionError):
+                opened = None
+            item = opened if isinstance(opened, (dict, list)) else item
+        if isinstance(item, (dict, list)) and item:
+            pairs = item.items() if isinstance(item, dict) else enumerate(item)
+            stack.extend((places.setdefault((place, str(key)), len(places) + 1), child) for key, child in pairs)
+        else:
+            yield place, json.dumps(item, ensure_ascii=False, sort_keys=True)
+
+
+def _one_value_varies(cases: list[dict[str, Any]]) -> bool:
+    """Whether at most one value of the inputs differs between *cases*, so that one slot can tell the truth.  A value is the row of what the cases give
+    at a place.  The same row in places of different steps is one value (a body is sent, then asked for); in two places of one step it is two — the data
+    of that step holds it twice, and one slot would take in what stands between."""
+    places: dict[tuple[int, str], int] = {}
+    given: dict[tuple[tuple[str, int], int, int], dict[int, str]] = {}  # (step or setup, input, place) -> the value of each case
+    for number, case in enumerate(cases):
+        holders = [*((("step", index), step) for index, step in enumerate(case["steps"])), *((("setup", index), item) for index, item in enumerate(case.get("setup", [])))]
+        for holder, owner in holders:
+            for position, item in enumerate(owner["inputs"]):
+                if item["source"]["kind"] == "literal":
+                    for place, value in _leaves(item["source"]["value"], places):
+                        given.setdefault((holder, position, place), {})[number] = value
+    rows: dict[tuple[str | None, ...], Counter[tuple[str, int]]] = {}
+    for (holder, _position, _place), own in given.items():
+        row = tuple(own.get(number) for number in range(len(cases)))
+        if len(set(row)) > 1:
+            rows.setdefault(row, Counter())[holder] += 1
+    return sum(max(counter.values()) for counter in rows.values()) <= 1
+
+
+def shown_groups(document: dict[str, Any]) -> list[dict[str, Any]]:
+    """The parameter groups shown as one section: those whose cases differ in at most one value of their inputs.  The others are shown case by case;
+    the canonical keeps the group."""
+    if SLOT in json.dumps(document, ensure_ascii=False):
+        return []
+    return [group for group in param_groups(document) if _one_value_varies(group["cases"])]
+
+
+def _grouped_cases(document: dict[str, Any], labels: dict[str, Any] | None = None) -> list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]]:
+    """The cases as shown: a group at the place of its first case, its other cases folded into the group's table.  *labels* — the numbers of the set the
+    reviewer read, in a set the code took cases out of: a group whose cases had numbers of their own there is not folded here."""
+    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document)
+              if labels is None or len({labels[case["case_id"]] for case in group["cases"]}) == 1}
     folded = {case["case_id"] for group in groups.values() for case in group["cases"][1:]}
     shown = []
     for case in document["test_cases"]:
@@ -752,7 +803,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         warnings = ('MISSING_DOCUMENTATION: metadata.documentation is empty; rendered as "Не предоставлена"',)
     subject = metadata["subject"]
     title = f"Тест-кейсы метода {subject['method']} {subject['path']}" if subject["kind"] == "http_endpoint" else f"Тест-кейсы: {subject['name']}"
-    shown = _grouped_cases(document)
+    shown = _grouped_cases(document, (extras or {}).get("labels"))
     facts, common = _facts(shown, extras), _common_preconditions(shown)
     table = _overview(facts)
     rows = [
@@ -816,7 +867,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         rendered_documentation = "Не предоставлена"
         warnings = ('MISSING_DOCUMENTATION: metadata.documentation is empty; rendered as "Не предоставлена"',)
 
-    shown = _grouped_cases(document) if current else [(case, None, []) for case in document["test_cases"]]
+    shown = _grouped_cases(document, (extras or {}).get("labels")) if current else [(case, None, []) for case in document["test_cases"]]
     facts, common = _facts(shown, extras), _common_preconditions(shown) if current else []
     lines = [
         _markdown_subject(metadata["subject"], esc), "",

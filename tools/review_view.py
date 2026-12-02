@@ -33,11 +33,10 @@ import sys
 from pathlib import Path
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
-from tools.canonical_document import param_groups
 from tools.json_cli import JsonArgumentParser, cli_error
 from tools.reference_match import reference_match
 from tools.style_samples import hint_lines as style_hint_lines
-from tools.test_case_projections import SLOT, template_texts
+from tools.test_case_projections import SLOT, shown_groups, template_texts
 from tools.run_store import project_of
 
 VIEW_VERSION = "review-view-v2"
@@ -91,7 +90,7 @@ def _cut(text: str) -> str:
 
 def _input(item: Mapping[str, Any]) -> str:
     target = item.get("target") or {}
-    name = target.get("name") or item.get("input_id")
+    name = target.get("name") or target.get("pointer") or item.get("input_id")  # a field of a body is named by its pointer
     return f"{name}=***" if target.get("sensitive") else f"{name}={_cut(_value(item.get('source') or {}))}"
 
 
@@ -101,6 +100,9 @@ def _operation(step: Mapping[str, Any], actions: Mapping[str, str]) -> str:
     capability_id = operation.get("capability_id")
     if capability_id:
         head = f"{capability_id} ({actions.get(capability_id, '—')})"
+    elif operation.get("kind") == "http":  # whole, with no cut JSON: a cut leaves brackets open and the template of a group would take the line in
+        base = operation.get("base_url_source") or {}
+        head = f"http {operation.get('method')} {operation.get('path')}, адрес {base.get('kind')} {base.get('name')}"
     else:
         rest = {key: value for key, value in operation.items() if key != "kind"}
         head = str(operation.get("kind") or "—") + (f" {_cut(_json(rest))}" if rest else "")
@@ -580,7 +582,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
         "## Кейсы",
     ]
     actions = {row["capability_id"]: row["action"] for row in document.get("operation_capabilities") or []}
-    groups = {group["cases"][0]["case_id"]: group for group in param_groups(document)} if SLOT not in json.dumps(document, ensure_ascii=False) else {}
+    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document)}
     folded = {case["case_id"] for group in groups.values() for case in group["cases"][1:]}
     for case in document["test_cases"]:
         if case["case_id"] in groups:
@@ -615,12 +617,16 @@ def _case_lines(case: Mapping[str, Any], actions: Mapping[str, str]) -> list[str
 
 
 def _as_first(case: Mapping[str, Any], first: Mapping[str, Any], line: str) -> str:
-    """A line of a group case with its step and expectation IDs written as those of the first case (same positions)."""
-    for own_step, base_step in zip(case["steps"], first["steps"]):
-        pairs = [(own_step["step_id"], base_step["step_id"])]
-        pairs += [(own["expectation_id"], base["expectation_id"]) for own, base in zip(own_step["expectations"], base_step["expectations"])]
-        for own, base in pairs:
-            line = re.sub(r"(?<![A-Za-z0-9_:-])" + re.escape(own) + r"(?![A-Za-z0-9_:-])", base, line)
+    """A line of a group case with its step, input, expectation and setup IDs written as those of the first case (same positions)."""
+    pairs: list[tuple[str, str]] = []
+    for kind, key in (("steps", "step_id"), ("setup", "setup_id")):
+        for own, base in zip(case.get(kind, []), first.get(kind, [])):
+            pairs.append((own[key], base[key]))
+            for rows, row_key in (("inputs", "input_id"), ("expectations", "expectation_id")):
+                pairs += [(one[row_key], other[row_key]) for one, other in zip(own.get(rows, []), base.get(rows, []))]
+    for own_id, base_id in pairs:
+        if own_id != base_id and own_id in line:
+            line = re.sub(r"(?<![A-Za-z0-9_:-])" + re.escape(own_id) + r"(?![A-Za-z0-9_:-])", base_id, line)
     return line
 
 
@@ -635,7 +641,7 @@ def _group_lines(group: Mapping[str, Any], actions: Mapping[str, str]) -> list[s
         line, middles = template_texts(list(texts))
         into = expected if line.lstrip().startswith(("Ожидание", "Проверки")) else values
         for own, middle in zip(into, middles):
-            shown_middle = middle.strip() or _json(middle)  # an empty or blank value is told apart by its quotes, as in JSON
+            shown_middle = middle if middle and middle == middle.strip() else _json(middle)  # empty, or blank at an edge: told apart by its quotes, as in JSON
             if shown_middle not in own:
                 own.append(shown_middle)
         shown.append(line.replace(SLOT, f"<{parameter['name']}>"))

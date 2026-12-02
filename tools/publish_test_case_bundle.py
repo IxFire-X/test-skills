@@ -26,6 +26,7 @@ from tools.test_case_projections import (
     requirement_label,
     restored_csv,
     section_labels,
+    shown_groups,
 )
 
 
@@ -365,16 +366,17 @@ def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: 
     if final:
         outcome = {**outcome, "rejected": [*final["rejected"]], "with_group": final["with_group"], "effective": final["effective"]}
     labels, out = section_labels(candidate), {*outcome["rejected"], *outcome["with_group"]}
-    variants: dict[str, list[str]] = {}
-    for case in candidate["test_cases"]:
-        if "param_group" in case:
-            variants.setdefault(case["param_group"], []).append(case["case_id"])
-    # the variants of a group share one section number: when two or more of them are out, each is named by its place in the group, «42 (вариант 2)»
+    variants = {group["group_id"]: [case["case_id"] for case in group["cases"]] for group in shown_groups(candidate)}  # the groups shown as one section
+    # the variants of such a group share one section number: when two or more of them are out, each is named by its place in the group, «42 (вариант 2)»
     named = {item: f"{labels[item]} (вариант {place})" for ids in variants.values() if len(out & set(ids)) > 1 for place, item in enumerate(ids, 1) if item in out}
     rejected = [{"case_id": case["case_id"], "label": named.get(case["case_id"], labels[case["case_id"]]), "title": case["title"], "requirements": case["requirement_ids"],
                  "said": [[row["code"], row["message"]] for row in outcome["said"].get(case["case_id"], [])], "with_group": case["case_id"] in outcome["with_group"],
                  **({"said2": [[row["code"], row["message"]] for row in final["said"].get(case["case_id"], [])]} if final and case["case_id"] in final["reworked"] else {})}
                 for case in candidate["test_cases"] if case["case_id"] in out]
+    kept, folded = {case["case_id"] for case in outcome["effective"]["test_cases"]}, {group["group_id"] for group in shown_groups(outcome["effective"])}
+    for group_id, ids in variants.items():  # a group the rework made vary more: its variants stay under its number, each named by its place
+        if group_id not in folded and len(kept & set(ids)) > 1:
+            labels.update({item: f"{labels[item]} (вариант {place})" for place, item in enumerate(ids, 1) if item in kept})
     gaps = [{"requirement": item, "shown": requirement_label(candidate, item), "labels": [row["label"] for row in rejected if item in row["requirements"]],
              "said": list(dict.fromkeys(text for row in rejected if item in row["requirements"] for _code, text in row["said"]))} for item in coverage_gaps(outcome["effective"])]
     restored = [{"case_id": case_id, "row": row} for case_id, row in restored_rows(candidate, out, imported)] if imported else []
