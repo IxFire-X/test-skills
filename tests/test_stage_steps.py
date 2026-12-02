@@ -1002,3 +1002,8 @@ def test_a_dry_run_of_a_batch_says_quality_and_the_submit_writes_as_before(tmp_p
     assert code == 0 and out["result"]["quality"] == quality
     code, out = _call(capsys, "submit", run["root"], run["stages"][0])
     assert code == 0 and "quality" not in out["result"] and "dry_run" not in out["result"]
+
+
+def test_the_file_of_the_set_of_a_change_is_named_by_the_change() -> None:  # approved 02.12, texts-approval-20261202 p. 8
+    assert f"published/{pilot_state.header_document_id(['openspec/changes/owner-search-contains/design.md'], '.')}.r1.zephyr-scale.csv" == "published/TCDOC-owner-search-contains.r1.zephyr-scale.csv"
+    assert pilot_state.header_document_id(["openspec/changes/archive/2026-11-16-visit-description-limit/design.md"], ".") == "TCDOC-visit-description-limit"
