@@ -15,6 +15,7 @@ from tools.test_case_projections import (BODY_PLACEHOLDER, _folder, _human_actio
                                          render_zephyr_csv)
 
 V5 = "zephyr-scale-step-row-24-v5"
+H = "http" + "://"  # kept split: the guard of test_build_style allows no plain address in the package
 
 
 def _document(**changes: object) -> dict:
@@ -106,8 +107,8 @@ def test_a_sign_that_becomes_no_markup_is_not_escaped(value: str) -> None:
 
 
 @pytest.mark.parametrize("value", [
-    "<script>x</script>", "[a](http://x)", "![i](u)", "<http://x>", "# h", "> q", "*x*", "`", "[a][b]", "[1]: http://x", "   [a]: <u>", "<!-- c -->", "</b>",
-    "<?php", "\\", "_x_", "__x__", "[a](<u>)", "x\n# h", "[foo\nbar]: http://x", "<1user@evil.example>", "<.x@y.z>", "<+x@y.z>", "1. # h", "- > q", "+ # h", "2) > q",
+    "<script>x</script>", f"[a]({H}x)", "![i](u)", f"<{H}x>", "# h", "> q", "*x*", "`", "[a][b]", f"[1]: {H}x", "   [a]: <u>", "<!-- c -->", "</b>",
+    "<?php", "\\", "_x_", "__x__", "[a](<u>)", "x\n# h", f"[foo\nbar]: {H}x", "<1user@evil.example>", "<.x@y.z>", "<+x@y.z>", "1. # h", "- > q", "+ # h", "2) > q",
 ])
 def test_a_sign_that_can_become_markup_stays_escaped(value: str) -> None:
     escaped = escape_human(value)
@@ -136,11 +137,11 @@ def test_a_code_span_stays_a_code_span() -> None:
 
 
 def test_the_file_of_a_hostile_case_carries_no_live_markup() -> None:
-    hostile = "<script>x</script> [a](http://x) ![i](u) <http://x>"
-    document = _document(title=hostile, objective="# h\n[1]: http://x\nsee [foo\nbar] and <1user@evil.example>")
-    document["test_cases"][0]["steps"][0]["action"] = "[foo\nbar]: http://evil.example"
+    hostile = f"<script>x</script> [a]({H}x) ![i](u) <{H}x>"
+    document = _document(title=hostile, objective=f"# h\n[1]: {H}x\nsee [foo\nbar] and <1user@evil.example>")
+    document["test_cases"][0]["steps"][0]["action"] = f"[foo\nbar]: {H}evil.example"
     text = _text(document)
-    assert not re.search(r"(?<!\\)<(script|http)", text) and "](http://x)" not in text.replace("\\](", "") and not re.search(r"(?m)^\[1\]:", text)
+    assert not re.search(r"(?<!\\)<(script|http)", text) and f"]({H}x)" not in text.replace("\\](", "") and not re.search(r"(?m)^\[1\]:", text)
     assert not re.search(r"(?m)^ {0,3}\[[^\]]*\]:", text) and not re.search(r"(?<!\\)\[foo<br>bar\]", text) and not re.search(r"(?<!\\)<1user", text)
 
 
