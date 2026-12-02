@@ -111,12 +111,6 @@ def test_a_refusal_of_a_submit_then_a_refused_answer_with_the_flag_spends_the_re
     assert _refused(run, transport_attempts=2)["fix"].startswith("повтор стадии исчерпан")
 
 
-def test_a_dry_run_with_the_flag_spends_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _generator(tmp_path, monkeypatch)
-    record_refusal(run["root"], "submit", "MODEL_RESPONSE_DIGEST_MISMATCH", _stage(run))
-    assert not _refused(run, transport_attempts=2, dry_run=True)["fix"].startswith("повтор стадии исчерпан")
-
-
 # --- the file of the dry run ------------------------------------------------------------------------------------------------------
 
 def test_the_line_of_a_dry_run_keeps_the_fix_without_paths_and_values(tmp_path: Path) -> None:

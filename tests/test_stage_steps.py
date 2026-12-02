@@ -602,11 +602,13 @@ def test_a_refused_fragment_has_the_code_of_the_check_and_the_one_retry(tmp_path
 
 
 def _spent_retry(tmp_path: Path, capsys: pytest.CaptureFixture[str], *extra: str) -> tuple[dict, int, dict]:
-    """A generator run whose batch answer is refused, given as the one retry (``--transport-attempts 2``): ``(run, code, the refusal)``."""
+    """A generator run whose batch answer is refused, and refused again given as the one retry (``--transport-attempts 2``): ``(run, code, the refusal)``.
+    The first answer is refused as any first one (a retry is spent by the refusal that follows a refusal of the stage)."""
     run = _generator(tmp_path)
     bad = {**{key: value for key, value in run["values"][0].items() if key != "digest"}, "namespace": "B9"}
     _call(capsys, "prepare", run["root"], run["stages"][0])
     _put(run["root"], run["stages"][0], bad)
+    assert _call(capsys, "submit", run["root"], run["stages"][0])[0] == 2
     return (run, *_call(capsys, "submit", run["root"], run["stages"][0], "--transport-attempts", "2", *extra))
 
 
