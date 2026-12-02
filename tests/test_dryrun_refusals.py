@@ -50,7 +50,7 @@ def test_the_report_counts_the_dry_run_refusals_apart(tmp_path: Path) -> None:
     summary = refusals(root)
     assert summary["total"] == 0 and summary["mismatch"] is None
     assert summary["dry_run"] == {"total": 2, "by_code": {"BATCH_SEMANTIC_CONFLICT": 2},
-                                  "row_codes": {"SEMANTIC_PARAM_GROUP_MISMATCH": 1, "SEMANTIC_TYPE_MISMATCH": 2}}
+                                  "row_codes": {"SEMANTIC_PARAM_GROUP_MISMATCH": 1, "SEMANTIC_TYPE_MISMATCH": 2}, "rows_total": 0}
 
 
 def test_a_report_without_dry_run_refusals_has_no_such_key(tmp_path: Path) -> None:
