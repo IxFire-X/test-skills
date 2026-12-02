@@ -143,10 +143,11 @@ _ABSOLUTE_PATH = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s\"'`;,)]*|\\\\[^
 
 def _scrubbed_fix(text: object, *roots: tuple[str, str]) -> str | None:
     """The fix of a refusal as a line of a dry run keeps it: the roots of the run and of the project named ``<run>`` and ``<project>`` (both slashes), any
-    other absolute path ``<path>``, at most ``_FIX_LIMIT`` characters.  What stays is the words of the code and the pointers into the answer — never its values
-    (a fix is built from the table of codes and from the fix of each diagnostic; the test of the package puts a value into an answer and looks for it)."""
+    other absolute path ``<path>``, at most ``_FIX_LIMIT`` characters.  What stays is the words of the code and the pointers into the answer — never its values:
+    the ``retry_prompt`` a schema refusal carries quotes them («пришло …»), so it is cut off; a test puts a value into an answer and looks for it in the file."""
     if not isinstance(text, str) or not text.strip():
         return None
+    text = text.split("retry_prompt:", 1)[0] + "retry_prompt: <не сохранён: он цитирует значения ответа>" if "retry_prompt:" in text else text  # it quotes what the answer held
     for root, name in roots:
         for form in (root, root.replace("\\", "/")):
             text = text.replace(form, name) if form else text

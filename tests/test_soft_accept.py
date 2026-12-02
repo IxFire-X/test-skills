@@ -149,3 +149,16 @@ def test_a_refusal_for_an_unknown_stage_names_the_next_step(tmp_path: Path, monk
     run = _to_generator(tmp_path, monkeypatch)
     code, out = prepare_stage(run["root"], "tc-generator:nope")
     assert code == 2 and out["code"] == "STAGE_UNKNOWN" and _stage(run) in out["fix"] and out["fix"].count("BATCH-") == 1, out
+
+
+def test_a_value_of_the_answer_does_not_reach_the_file_of_the_dry_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The fix a dry run keeps is the words of the code: a value the answer carries is in the message at most, never in the line."""
+    from tests.test_stage_steps import _call, _generator, _put
+
+    run = _generator(tmp_path)
+    _call(capsys, "prepare", run["root"], run["stages"][0])
+    marker = "VALUE-OF-THE-ANSWER-7731"
+    _put(run["root"], run["stages"][0], {**{key: value for key, value in run["values"][0].items() if key != "digest"}, "namespace": marker})
+    code, out = _call(capsys, "submit", run["root"], run["stages"][0], "--dry-run")
+    kept = (run["root"] / "dry-run-refusals.jsonl").read_text(encoding="utf-8")
+    assert code == 2 and '"fix"' in kept and marker not in kept, kept
