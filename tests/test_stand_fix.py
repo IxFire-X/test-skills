@@ -110,3 +110,20 @@ def test_the_drift_line_of_status_is_the_approved_one(tmp_path: Path, monkeypatc
     assert stand.drift_warning(root, root / ".pilot-runs" / "run", ATTEMPT) == (
         "STAND_SKILLSRC_DRIFT: .skillsrc изменён после scan — правила стенда в этом прогоне не действуют (адрес не сверяется с service_url_env, "
         "вкладыш стенда не читается); fix: верните .skillsrc как был или начните новый прогон тем же scan с --new-run")  # approved 02.12
+
+
+def test_a_module_with_a_source_folder_and_a_stand_answered_gets_no_default_level_hint(tmp_path: Path) -> None:
+    import shutil
+
+    from tests.test_stand_setup import _init, _project, _tests_module
+
+    root = _project(tmp_path)
+    tests = root / "api-tests"
+    shutil.rmtree(tests / "src")  # ``src`` with no code is the source folder; the tests lie in ``tests`` — the module is asked for its stand
+    (tests / "src").mkdir()
+    (tests / "src" / "readme.txt").write_text("x", encoding="utf-8")
+    (tests / "tests" / "java").mkdir(parents=True)
+    (tests / "tests" / "java" / "OwnerApiTest.java").write_text("class OwnerApiTest {}\n", encoding="utf-8")
+    report = _init(root, service_url_env="PETCLINIC_URL", **{"paths.context": "no-application-code"})
+    assert (_tests_module(root)["test"]["level"], _tests_module(root)["paths"]["source"]) == ("stand", ["src"])
+    assert not [row for row in report["warnings"] if row.startswith("TEST_LEVEL_IN_PROCESS") and "api-tests" in row]
