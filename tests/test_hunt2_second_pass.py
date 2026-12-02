@@ -90,7 +90,7 @@ def test_a_question_of_a_module_that_is_not_selected_answers_itself(tmp_path: Pa
     assert ensure_skillsrc(project, {}, write=False)["status"] == "needs_input"
     receipt = ensure_skillsrc(project, {}, write=True, selected_module=ids["customers"])
     assert receipt["status"] == "created" and receipt["questions"] == [], receipt
-    assert receipt["warnings"] == [f"modules.{ids['admin']}.test.framework=junit5: default:not-selected-module"]
+    assert [row for row in receipt["warnings"] if not row.startswith("TEST_LEVEL_IN_PROCESS")] == [f"modules.{ids['admin']}.test.framework=junit5: default:not-selected-module"]
     # the module that is selected is never answered for the human
     selected_admin = tmp_path / "again"
     project2, ids2 = _microservices(selected_admin)

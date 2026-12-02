@@ -17,10 +17,14 @@ STAND_TESTS_RULE = "уровень автотестов — стенд: тест
 def _frozen_module(project: Path, root: Path, attempt: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The attempt's module in the ``.skillsrc`` the run froze (the live file while its bytes are those of the baseline); None on a drifted or unreadable file."""
     from tools.pilot_state import frozen_skillsrc_matches
+
+    return _live_module(project, attempt) if frozen_skillsrc_matches(project, root, attempt) is True else None
+
+
+def _live_module(project: Path, attempt: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The attempt's module in the ``.skillsrc`` on the disk now; None when the file does not read."""
     from tools.skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc
 
-    if frozen_skillsrc_matches(project, root, attempt) is not True:
-        return None
     try:
         modules = normalize_skillsrc(load_skillsrc(Path(project) / ".skillsrc"))["modules"]
     except (OSError, SkillsrcError, ValueError, KeyError, TypeError):
@@ -63,7 +67,8 @@ def module_stand(project: Path, root: Path, attempt: Mapping[str, Any]) -> dict[
     module = _frozen_module(project, root, attempt)
     if module is None or (module_test_level(module) or ("",))[0] != "stand" or not module.get("service_url_env"):
         return None
-    return {"service_url_env": str(module["service_url_env"]), "tests_only": bool((module.get("paths") or {}).get("context"))}
+    paths = module.get("paths") or {}
+    return {"service_url_env": str(module["service_url_env"]), "tests_only": bool(paths.get("context") or not paths.get("source"))}  # no application code
 
 
 def stand_skip_note(project: Path, root: Path, attempt: Mapping[str, Any], report: Mapping[str, Any], verdict: str | None) -> dict[str, str]:
@@ -75,3 +80,19 @@ def stand_skip_note(project: Path, root: Path, attempt: Mapping[str, Any], repor
     stand = module_stand(project, root, attempt)
     return {"stand_note": f"часть тестов пропущена; если не была задана переменная {stand['service_url_env']} — задайте её и выполните "
                           "напечатанную команду ещё раз"} if stand else {}
+
+
+def drift_warning(project: Path, root: Path, attempt: Mapping[str, Any]) -> str | None:
+    """STAND_SKILLSRC_DRIFT for ``status``: the ``.skillsrc`` on the disk differs from the one the run froze and its module is at a stand — then
+    ``module_stand`` is silent (no ``read.stand``, no insert, no STAND_URL_NAME, no line of ingest) and the run goes on without the rules of the stand."""
+    from tools.execution_gate import execution_available
+    from tools.pilot_state import frozen_skillsrc_matches
+    from tools.skillsrc_manifest import module_test_level
+
+    if not execution_available() or attempt.get("policy_profile") == "cases-only-v1" or frozen_skillsrc_matches(project, root, attempt) is not False:
+        return None
+    module = _live_module(project, attempt)
+    if module is None or ((module_test_level(module) or ("",))[0] != "stand" and not module.get("service_url_env")):
+        return None
+    return ("STAND_SKILLSRC_DRIFT: .skillsrc изменён после scan — правила стенда в этом прогоне не действуют (адрес не сверяется с service_url_env, "
+            "вкладыш стенда не читается); fix: верните .skillsrc как был или начните новый прогон тем же scan с --new-run")

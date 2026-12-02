@@ -891,6 +891,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     effective_answers = _existing_discovery_answers(existing, working_discovery, {**defaults, **answers})
     try:
         proposed = compile_skillsrc(working_discovery, effective_answers, root, notes)
+        in_process: list[str] = []  # the modules with code that got the level in-process by default
         for module in proposed.get("modules") or []:  # the answered context roots of a tests-only module
             if isinstance(module, dict) and module.get("id") in context_paths:
                 module.setdefault("paths", {})["context"] = list(context_paths[module["id"]])
@@ -903,9 +904,17 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             if (declared.get("paths") or {}).get("source") and not (module.get("paths") or {}).get("source"):
                 module.setdefault("paths", {})["source"] = list(declared["paths"]["source"])
             _keep_declared_test_keys(module, declared, new_file=existing is None)
+            if existing is None and isinstance(module, dict) and (module.get("test") or {}).get("level") == "in-process" and (module.get("paths") or {}).get("source"):
+                in_process.append(str(module.get("id")))
             if isinstance(module, dict) and module.get("id") in stand:  # the answered stand of a tests-only module (after the default level)
                 if stand[module["id"]]: module["service_url_env"] = stand[module["id"]]
                 if isinstance(module.get("test"), dict): module["test"]["level"] = "stand" if stand[module["id"]] else "in-process"
+        from tools.execution_gate import execution_available
+
+        if in_process and execution_available():  # the stand is the person's word (service_url_env), the default is not asked about
+            notes.append(f"TEST_LEVEL_IN_PROCESS: у {'модуля' if len(in_process) == 1 else 'модулей'} {', '.join(in_process)} уровень автотестов in-process "
+                         "(тесты сами поднимают приложение); если они ходят в поднятый стенд — впишите в .skillsrc у модуля test.level: stand и "
+                         "service_url_env: <ИМЯ> — переменную окружения с адресом стенда")
     except NeedsInput as error:
         return _receipt("needs_input", root, False, modules, error.questions, [], fingerprint)
     except InitError as error:

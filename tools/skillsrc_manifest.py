@@ -60,7 +60,10 @@ def level_derived_note(module: Mapping[str, Any]) -> tuple[str, str] | None:
         return None
     value, name = found[0], module.get("id")
     why = "есть paths.context: исходники приложения лежат отдельно" if value == "stand" else "paths.context нет"
-    return f"уровень автотестов модуля {name} выведен ({value}: {why})", f"укажите в .skillsrc у модуля {name} test.level: {value}"
+    fix = f"укажите в .skillsrc у модуля {name} test.level: {value}"
+    if value == "in-process":
+        fix += "; если тесты ходят в поднятый стенд — test.level: stand и service_url_env: <ИМЯ> (переменная окружения с адресом стенда)"
+    return f"уровень автотестов модуля {name} выведен ({value}: {why})", fix
 
 
 def _validate_test_levels(document: Mapping[str, Any]) -> None:

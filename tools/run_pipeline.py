@@ -652,6 +652,10 @@ def _status_result(project: Path, run_id: str) -> dict[str, Any]:
         from tools.review_canaries import status_fields
 
         result.update(status_fields(root, str(attempt["attempt_id"]), result))  # the canaries of the review, REVIEW_UNRELIABLE
+        from tools.stand import drift_warning
+
+        if (drift := drift_warning(project, root, attempt)) is not None:  # the module at a stand, the .skillsrc changed after the scan
+            result["warnings"] = [*(result.get("warnings") or []), drift]
     if attempt is not None and attempt.get("state") == "TERMINAL":
         from tools.pilot_state import read_terminal_result
 

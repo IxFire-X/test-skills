@@ -87,6 +87,8 @@ def test_every_insert_is_small() -> None:
     ("tc-reviewer", "shared-data", "BLOCKING `SHARED_CLEANUP_LINK`"),
     ("tc-to-autotest", "stand", "is not deleted, whatever the case says"),
     ("autotest-reviewer", "stand", "`SHARED_CLEANUP_LINK`: deletes a record"),
+    ("tc-to-autotest", "stand", "Cleanup never fails the test"),
+    ("autotest-reviewer", "stand", "a negative case included"),
 ])
 def test_a_moved_line_is_in_its_insert_only(role: str, mode: str, words: str) -> None:
     ordinary = "".join(path.read_text(encoding="utf-8") for path in step_size.role_files(role))
