@@ -247,9 +247,17 @@ def test_a_source_without_a_review_is_not_taken(tmp_path: Path) -> None:
     assert "ревью кейсов не принято (ревью нет)" in str(_refused(run, run["stages"][0]))
 
 
-def test_a_review_that_asked_for_evidence_is_not_taken(tmp_path: Path) -> None:
+def test_a_review_that_read_a_file_is_taken_when_the_new_run_holds_the_same_file(tmp_path: Path) -> None:  # R10 of the campaign: it was refused whatever the file
     run = _follow(_source(tmp_path, evidence=["src/extra.py"]))
-    assert "evidence" in str(_refused(run, run["stages"][0]))
+    assert _reuse(run, run["stages"][0])
+
+
+def test_a_review_that_read_a_file_the_new_run_lacks_is_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import reuse_evidence
+
+    monkeypatch.setattr(reuse_evidence, "said", lambda *_args: "ревью источника читало файл «src/extra.py», а в новом прогоне его нет или он иной")
+    run = _follow(_source(tmp_path, evidence=["src/extra.py"]))
+    assert "«src/extra.py»" in str(_refused(run, run["stages"][0]))
 
 
 @pytest.mark.parametrize("stage", ["tc-generator:rework-2", "tc-reviewer:rework-2", "tc-to-autotest:r2", "autotest-reviewer:r1"])
@@ -429,12 +437,22 @@ def test_the_scan_names_a_self_review_and_the_consent_it_needs(tmp_path: Path) -
     assert review["review"] == "SELF" and "SELF" in review["needs"] and "--accept-self-review" not in review["command"]
 
 
-def test_the_scan_offers_the_marker_alone_and_says_why_when_the_cases_are_not_taken(tmp_path: Path) -> None:
+def test_the_scan_offers_the_marker_alone_and_says_why_when_the_cases_are_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import reuse_evidence
+
+    monkeypatch.setattr(reuse_evidence, "said", lambda *_args: "ревью источника читало файл «src/extra.py», а в новом прогоне его нет или он иной")
     src = _source(tmp_path, evidence=["src/extra.py"])
     run_root, attempt_id = _scanned(src)
     offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] == src["run_root"].name and not [row for row in offered["stages"] if row["stage"] in ("plan", REVIEW)]
-    assert offered["cases"]["reused"] is False and "evidence" in offered["cases"]["reason"]
+    assert offered["cases"]["reused"] is False and "«src/extra.py»" in offered["cases"]["reason"]
+
+
+def test_the_scan_offers_the_review_that_read_files_the_new_run_holds(tmp_path: Path) -> None:
+    src = _source(tmp_path, evidence=["src/extra.py"])
+    run_root, attempt_id = _scanned(src)
+    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    assert "cases" not in offered and offered["stages"][-1]["stage"] == REVIEW  # no reason is given when the cases are taken
 
 
 # ---- the texts ------------------------------------------------------------------------------------------------------------------
