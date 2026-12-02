@@ -503,6 +503,20 @@ def test_unsuccessful_is_no_vague_word_and_successful_is() -> None:  # review of
     assert _VAGUE.search("Операция выполнена успешно.")
 
 
+def test_a_verbal_promise_of_the_state_is_a_claim_as_the_generator_rewrote_it_in_run_4() -> None:  # R3 run 4 (Haiku): after the hint the «не создана» became «создание не выполнено»
+    for text in ("Приложение отклоняет создание: name равен null, создание не выполнено.", "Приложение отклоняет создание: username пуст; ответ содержит ProblemDetail, создание не выполнено.",
+                 "Изменение не произошло.", "Сохранение питомца не прошло."):
+        assert _rules(_quality(5, 15, text)) == ["S"], text
+    assert _quality(5, 15, "Приложение отклоняет создание: поле пусто, ответ 400.") is None
+
+
+def test_the_fix_of_the_state_rules_keeps_the_promise_and_leaves_a_manual_check_where_the_operation_has_no_read() -> None:
+    from tools.test_design_hints import QUALITY_FIX, QUALITY_FIX_R2
+
+    for fix in (QUALITY_FIX, QUALITY_FIX_R2):
+        assert "не убирай и не переписывай другими словами" in fix and "`manual_only` с причиной" in fix and "GET по id" in fix
+
+
 def test_every_rule_over_its_threshold_has_an_entry_and_one_fix_for_one_request() -> None:
     from tools.test_design_hints import quality_pass
 
