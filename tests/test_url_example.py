@@ -2,12 +2,14 @@
 examples — the comment of marshmallow's ``validate.py`` — and a secret in every other case, a real password under ``example.com`` included."""
 from __future__ import annotations
 
+import random
 import time
 from pathlib import Path
 
 import pytest
 
-from tools.project_inventory import _secret_rule, token_signature_rule
+from tools.project_inventory import (_EXAMPLE_HOST, _EXAMPLE_WORD, _TOKEN_SIGNATURES, _URL_PARTS, _real_credential_url, _secret_rule,
+                                     token_signature_rule)
 
 
 def _rule(name: str, text: str) -> str | None:
@@ -50,3 +52,44 @@ def test_the_check_of_the_url_is_no_slower_than_the_signature() -> None:
     started = time.perf_counter()
     token_signature_rule(data, source=True)
     assert time.perf_counter() - started < 2
+
+
+def test_a_password_with_an_at_sign_is_not_taken_for_an_example_host() -> None:
+    assert _rule("a.py", "# https://user:secret@2026@api.example.com/x\n") == "url-credentials-v1"  # the password is «secret@2026», the host «2026»
+
+
+def test_a_real_url_that_begins_inside_an_example_url_keeps_the_source_out() -> None:
+    assert _rule("a.py", "# ftp://foo:bar@x.example.com://admin:Real9@corp.local/\n") == "url-credentials-v1"
+
+
+# every start the old signature finds is judged: brute force, start by start, against the rule
+_OLD = next(signature for rule_id, signature in _TOKEN_SIGNATURES if rule_id == "url-credentials-v1")
+_WORDS = ("ftp", "://", "foo", ":", "bar", "@", "x.example.com", "example.org", " ", "user", "corp.local", "pass", "/", ".example", "Real9")
+
+
+def _by_every_start(data: bytes) -> bool:
+    for start in range(len(data)):
+        if _OLD.match(data, start):
+            parts = _URL_PARTS.match(data, start)
+            assert parts is not None, data
+            if not (_EXAMPLE_HOST.search(parts["host"]) and _EXAMPLE_WORD.fullmatch(parts["user"]) and _EXAMPLE_WORD.fullmatch(parts["password"])):
+                return True
+    return False
+
+
+def _urls(chooser: random.Random) -> str:
+    """One to three credential URLs of parts that mix the examples with the real, glued by separators that make them begin inside each other."""
+    scheme, user, password = ("ftp", "x.example.com", "a"), ("foo", "admin", "user", "<u>", "{{user}}"), ("bar", "Real9", "secret@2026", "pass", "${P}")
+    host, glue = ("ftp.example.org", "x.example.com", "corp.local", "example", "host.example", "2026"), (" ", "", "/", "://", "@", "'")
+    one = lambda: f"{chooser.choice(scheme)}://{chooser.choice(user)}:{chooser.choice(password)}@{chooser.choice(host)}"  # noqa: E731
+    return chooser.choice(glue).join(one() for _ in range(chooser.randint(1, 3)))
+
+
+def test_the_rule_judges_every_match_of_the_old_signature() -> None:
+    chooser = random.Random(20261202)
+    letters = "ftp:/@.example.com foobar x"
+    samples = ["".join(chooser.choice(letters) for _ in range(chooser.randint(1, 30))) for _ in range(20_000)]
+    samples += ["".join(chooser.choice(_WORDS) for _ in range(chooser.randint(1, 7))) for _ in range(20_000)]
+    samples += [_urls(chooser) for _ in range(20_000)]
+    wrong = [text for text in samples if _real_credential_url(text.encode()) != _by_every_start(text.encode())]
+    assert wrong == [] and any(_OLD.search(text.encode()) for text in samples)
