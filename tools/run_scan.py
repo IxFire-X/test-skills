@@ -376,7 +376,6 @@ def _style_samples(project: Path) -> tuple[str, bytes, list[dict[str, Any]], lis
     """``.skillsrc`` ``style.samples`` (v0.9): ``(path, bytes, samples, warnings of the scan)``; None when the project names none.
     The CSV is a file of the project as ``--reference`` (inside it, no link), refused above ``FILE_BYTES`` before the parse and with a
     secret as ``--cases`` before a sample is taken."""
-    from tools.cases_import import CasesImportError, refuse_secrets
     from tools.skillsrc_manifest import load_skillsrc
     from tools.style_samples import FILE_BYTES, select
     from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
@@ -385,6 +384,8 @@ def _style_samples(project: Path) -> tuple[str, bytes, list[dict[str, Any]], lis
     named = (load_skillsrc(manifest).get("style") or {}).get("samples") if manifest.is_file() else None
     if not named:
         return None
+    from tools.cases_import import CasesImportError, refuse_secrets
+
     rel, data = _input_files(project, [named], "style.samples", outside_fix="укажите в .skillsrc style.samples путём внутри проекта")[0]
     if len(data) > FILE_BYTES:
         raise HostStop("ZEPHYR_CSV_ROWS", f"{rel}: образцы стиля — {len(data)} Б, больше {FILE_BYTES} Б",

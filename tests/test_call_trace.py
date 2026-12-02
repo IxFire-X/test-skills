@@ -51,7 +51,7 @@ SHARED_RUN = "\\\\" + HOST + "\\share\\p\\.pilot-runs\\" + RUN
     ("--run-root", SHARED_RUN),
     ("--run-root=" + SHARED_RUN.replace("\\", "/"),),
     ("--project", "\\\\?\\UNC\\" + HOST + "\\share\\p", "--run", RUN),
-    ("--run-root", "LOCAL", "--project", "\\\\" + HOST + "\\share\\p"),
+    ("--run-root", ".pilot-runs/" + RUN, "--project", "\\\\" + HOST + "\\share\\p"),  # a local run beside a share
 ])
 def test_a_share_in_the_arguments_gets_no_trace_and_no_look(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...]) -> None:
     looked: list[str] = []
@@ -68,10 +68,11 @@ def test_a_share_in_the_arguments_gets_no_trace_and_no_look(tmp_path: Path, monk
         raise SystemExit(2)  # the parser's refusal of the share
 
     (tmp_path / ".pilot-runs").mkdir()
+    monkeypatch.chdir(tmp_path)
     for owner, name in ((Path, "resolve"), (os, "stat"), (os, "lstat")):
         monkeypatch.setattr(owner, name, watched(getattr(owner, name)))
     monkeypatch.setenv(call_trace.FLAG, "1")
-    monkeypatch.setattr(sys, "argv", ["x", "status", *(str(tmp_path / ".pilot-runs" / RUN) if item == "LOCAL" else item for item in argv)])
+    monkeypatch.setattr(sys, "argv", ["x", "status", *argv])
     assert call_trace.run("api", refused) == 2 and looked == []
     assert list((tmp_path / ".pilot-runs").iterdir()) == []
 
