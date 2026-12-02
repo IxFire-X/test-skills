@@ -265,3 +265,26 @@ def test_a_text_of_thousands_of_brackets_is_looked_through_in_a_moment() -> None
     start = time.perf_counter()
     _broken_note(text)
     assert time.perf_counter() - start < 2.0
+
+
+def test_a_row_of_pointers_and_paths_is_cut_in_a_moment_without_a_recursion() -> None:
+    import time
+
+    pointers = " ".join(f"/test_cases/{n}/steps/0" for n in range(5000))
+    mixed = " ".join(f"/test_cases/{n}/steps/0 /home/user{n}/x" for n in range(2500))
+    start = time.perf_counter()
+    kept, cut = _scrub("смотри " + pointers), _scrub("смотри " + mixed)
+    assert time.perf_counter() - start < 2.0
+    assert kept == ("смотри " + pointers)[:6000]  # the limit of the line
+    assert cut == ("смотри " + " ".join(f"/test_cases/{n}/steps/0 <path>" for n in range(2500)))[:6000]
+    assert _scrub("/test_cases/0 /home/x /test_cases/1") == "/test_cases/0 <path> /test_cases/1"
+
+
+def test_a_line_that_cannot_be_built_never_changes_the_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_run_lock import _run
+    from tools import json_cli
+
+    monkeypatch.setattr(json_cli, "_scrubbed_fix", lambda *_args, **_kw: (_ for _ in ()).throw(RecursionError("deep")))
+    root = _run(tmp_path)
+    record_refusal(root, "submit", "BATCH_SEMANTIC_CONFLICT", "plan", dry_run=True, fix="x")  # no exception
+    assert not (root / "dry-run-refusals.jsonl").exists()

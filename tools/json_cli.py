@@ -146,17 +146,15 @@ _POINTER_ROOTS = frozenset(  # the first segment of a pointer into an answer (th
 _PATH_CHUNK = r"[^\s\"'`;,)»]*"  # a word of a path: up to a blank, a quote or a mark of the text
 _ABSOLUTE_PATH = re.compile(  # a quoted path to its closing quote; a drive or UNC path; a POSIX one — a blank goes into a path only before a word that holds a separator
     r"""(?P<q>["'`])(?P<quoted>(?:[A-Za-z]:[\\/]|\\\\|/)[^"'`\r\n]*)(?P=q)"""
-    rf"""|(?<![A-Za-z0-9])(?P<win>(?:[A-Za-z]:[\\/]|\\\\){_PATH_CHUNK}(?: (?={_PATH_CHUNK}[\\/]){_PATH_CHUNK})*)"""
-    rf"""|(?<![\w:/.~%-])(?P<posix>/(?!/){_PATH_CHUNK}(?: (?={_PATH_CHUNK}/){_PATH_CHUNK})*)""")
+    rf"""|(?<![A-Za-z0-9])(?P<win>(?:[A-Za-z]:[\\/]|\\\\){_PATH_CHUNK}(?: (?!/)(?={_PATH_CHUNK}[\\/]){_PATH_CHUNK})*)"""
+    rf"""|(?<![\w:/.~%-])(?P<posix>/(?!/){_PATH_CHUNK}(?: (?!/)(?={_PATH_CHUNK}/){_PATH_CHUNK})*)""")
 
 
 def _path_or_pointer(match: re.Match[str]) -> str:
-    """``<path>`` for an absolute path; a pointer into the answer (and a lone «/») stays, and the text after it is judged again."""
+    """``<path>`` for an absolute path; a pointer into the answer (and a lone «/») stays.  A word that opens with «/» never joins the match before it
+    (``(?!/)``), so a chain of pointers and paths is a row of matches — no recursion, no depth by the number of words."""
     text = match.group("quoted") or match.group("posix") or ""
-    if not text.startswith("/") or text[1:].split("/", 1)[0] not in _POINTER_ROOTS | {""}:
-        return "<path>"
-    word = text.split(" ", 1)[0] if match.group("posix") else text
-    return match.group(0)[: len(match.group(0)) - len(text) + len(word)] + _ABSOLUTE_PATH.sub(_path_or_pointer, text[len(word):])
+    return match.group(0) if text.startswith("/") and text[1:].split("/", 1)[0] in _POINTER_ROOTS | {""} else "<path>"
 
 
 def _scrubbed_fix(text: object, *roots: tuple[str, str]) -> str | None:
@@ -225,7 +223,7 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
             if not dry_run:
                 pilot_state.append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest="sha256:" + hashlib.sha256(line).hexdigest())
             atomic_write_confined_bytes_at_root(project, root, path, (read_confined_bytes(project, root, path) or b"") + line + b"\n")
-    except (OSError, ValueError, KeyError, TypeError):
+    except Exception:  # the line of a refusal never changes the refusal the agent gets: whatever builds or writes it, the command goes on
         return
 
 
