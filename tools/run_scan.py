@@ -374,7 +374,9 @@ def _section_entry(rel: str, text: str, headings: list[str]) -> dict[str, str]:
 
 def _style_samples(project: Path) -> tuple[str, bytes, list[dict[str, Any]], list[str]] | None:
     """``.skillsrc`` ``style.samples`` (v0.9): ``(path, bytes, samples, warnings of the scan)``; None when the project names none.
-    The CSV is a file of the project as ``--reference`` (inside it, no link), refused above ``FILE_BYTES`` before the parse."""
+    The CSV is a file of the project as ``--reference`` (inside it, no link), refused above ``FILE_BYTES`` before the parse and with a
+    secret as ``--cases`` before a sample is taken."""
+    from tools.cases_import import CasesImportError, refuse_secrets
     from tools.skillsrc_manifest import load_skillsrc
     from tools.style_samples import FILE_BYTES, select
     from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
@@ -390,8 +392,11 @@ def _style_samples(project: Path) -> tuple[str, bytes, list[dict[str, Any]], lis
     try:
         cases = parse_zephyr_csv(data)
         require_human_csv(cases)
+        refuse_secrets(project, rel, data, cases, "style.samples ")
     except ZephyrCsvError as error:
         raise HostStop(error.code, f"{rel}: {error}", fix="style.samples — экспорт тест-кейсов Zephyr Scale в CSV (профиль v5 или v6)") from error
+    except CasesImportError as error:  # the fix of the code names the command of --cases: here it is the scan itself
+        raise HostStop(error.code, str(error), fix=error.fix.replace("scan --cases", "scan")) from error
     samples, warnings = select(cases, rel)
     return (rel, data, samples, warnings) if samples else None
 
@@ -934,22 +939,12 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
 
 def check_cases(project: Path, cases: str) -> tuple[str, int]:
     """``(path in the project, number of cases)`` of the Zephyr CSV of ``--cases`` — only reads; a refusal is ``HostStop`` or ``CasesImportError`` (scan and ready)."""
-    from tools.cases_import import CasesImportError, read_cases
+    from tools.cases_import import read_cases, refuse_secrets
 
     [(rel, data)] = _input_files(project, [cases], "--cases",
                                  outside_fix="CSV кейсов должен лежать внутри проекта: укажите --cases путём от корня проекта")
-    from tools.cases_import import password_cells, secret_cell
-    from tools.project_inventory import _secret_rule
-
     cases_read = read_cases(data)
-    passwords = password_cells(cases_read)  # a plain password in a cell, by row and column, never the value
-    if passwords:
-        raise CasesImportError("IMPORT_CSV_SECRET", f"{rel}: " + "; ".join(passwords[:5]))
-    secret = _secret_rule(project / rel, data, rel)  # the rule the inventory would leave the CSV out by
-    if secret is not None:
-        cell = secret_cell(cases_read, secret[0])  # and the cell it is in, as for a password
-        raise CasesImportError("IMPORT_CSV_SECRET", f"{rel}: " + (f"{cell}: " if cell else "")
-                               + f"правило секретов {secret[0]} ({secret[1]}) — файл не войдёт в опись")
+    refuse_secrets(project, rel, data, cases_read)
     return rel, len(cases_read)
 
 

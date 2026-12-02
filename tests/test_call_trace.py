@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -39,6 +40,39 @@ def _lines(project: Path) -> list[dict]:
 def test_without_the_flag_nothing_is_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / ".pilot-runs").mkdir()
     assert _command(monkeypatch, tmp_path, "submit", main=lambda: 3, flag=None) == 3
+    assert list((tmp_path / ".pilot-runs").iterdir()) == []
+
+
+HOST = "no-such-host"
+SHARED_RUN = "\\\\" + HOST + "\\share\\p\\.pilot-runs\\" + RUN
+
+
+@pytest.mark.parametrize("argv", [
+    ("--run-root", SHARED_RUN),
+    ("--run-root=" + SHARED_RUN.replace("\\", "/"),),
+    ("--project", "\\\\?\\UNC\\" + HOST + "\\share\\p", "--run", RUN),
+    ("--run-root", "LOCAL", "--project", "\\\\" + HOST + "\\share\\p"),
+])
+def test_a_share_in_the_arguments_gets_no_trace_and_no_look(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...]) -> None:
+    looked: list[str] = []
+
+    def watched(look):
+        def seen(path, *args, **kwargs):
+            if HOST in str(path):
+                looked.append(str(path))
+                raise OSError("a look at the share")  # the test itself never reaches the network
+            return look(path, *args, **kwargs)
+        return seen
+
+    def refused() -> int:
+        raise SystemExit(2)  # the parser's refusal of the share
+
+    (tmp_path / ".pilot-runs").mkdir()
+    for owner, name in ((Path, "resolve"), (os, "stat"), (os, "lstat")):
+        monkeypatch.setattr(owner, name, watched(getattr(owner, name)))
+    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setattr(sys, "argv", ["x", "status", *(str(tmp_path / ".pilot-runs" / RUN) if item == "LOCAL" else item for item in argv)])
+    assert call_trace.run("api", refused) == 2 and looked == []
     assert list((tmp_path / ".pilot-runs").iterdir()) == []
 
 

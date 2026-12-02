@@ -82,6 +82,29 @@ def test_a_large_samples_file_is_refused_before_the_parse(tmp_path: Path, monkey
     assert code == 2 and "образцы стиля" in payload["detail"] and not (project / ".pilot-runs").exists(), payload
 
 
+@pytest.mark.parametrize(("data", "named"), [
+    ("логин anna пароль: Qwerty123", "похоже на пароль"),
+    ("https://tester:Secr3t9@stand.local/login", "url-credentials-v1"),
+])
+def test_samples_with_a_secret_are_refused_before_one_is_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str, named: str) -> None:
+    from tests.test_cases_import import _row
+    from tests.test_first_run import _python_project
+    from tests.test_scan_guard import _scan
+    from tools import style_samples
+
+    taken: list[tuple] = []
+    monkeypatch.setattr(style_samples, "select", lambda *args: taken.append(args) or ([], []))
+    project = _python_project(tmp_path, runtime=False)
+    _with_style(project)
+    (project / SAMPLES_PATH).write_bytes(_row(data=data).encode("utf-8"))
+    code, refused = _scan(project, monkeypatch)
+    assert code == 2 and refused["reason"] == "IMPORT_CSV_SECRET" and named in refused["detail"], refused
+    assert refused["detail"].startswith(f"IMPORT_CSV_SECRET: style.samples {SAMPLES_PATH}: строка 2, колонка Test Data: "), refused
+    said = json.dumps(refused, ensure_ascii=False)
+    assert "Qwerty123" not in said and "Secr3t9" not in said and "плейсхолдер" in refused["fix"] and "--cases" not in refused["fix"]
+    assert taken == [] and not (project / ".pilot-runs").exists()
+
+
 def test_the_samples_are_an_input_of_the_batch_before_its_skeleton(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.helpers import prepare_stage
     from tests.test_cases_import import _to_generator

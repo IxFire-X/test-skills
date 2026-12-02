@@ -67,12 +67,17 @@ def _value(argv: list[str], flag: str) -> str | None:
 
 
 def _where(argv: list[str]) -> tuple[Path | None, str | None]:
-    """The project and the run a command names: ``--run-root <project>/.pilot-runs/<run>``, or ``--project`` with ``--run`` (or the run a scan noted)."""
-    run_root = _value(argv, "--run-root")
+    """The project and the run a command names: ``--run-root <project>/.pilot-runs/<run>``, or ``--project`` with ``--run`` (or the run a scan noted).
+    The values are the raw arguments, also of a command the parser refused: a share or a device is judged by its text, as the parser does,
+    and gives no place — nothing resolves or opens it."""
+    from tools.output_guard import local_path_text
+
+    run_root, project = _value(argv, "--run-root"), _value(argv, "--project")
+    if not all(local_path_text(value) for value in (run_root, project) if value):
+        return None, None
     if run_root:
         root = Path(run_root).resolve()
         return root.parents[1], root.name
-    project = _value(argv, "--project")
     return (Path(project).resolve() if project else None), (_value(argv, "--run") or (_SCANNED[0] if _SCANNED else None))
 
 

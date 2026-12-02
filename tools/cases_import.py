@@ -96,6 +96,20 @@ def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
     return None
 
 
+def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> None:
+    """A CSV the model would read (``--cases``; ``style.samples``, said by ``name``) with a secret is refused: ``IMPORT_CSV_SECRET``, by row and column, never the value."""
+    from tools.project_inventory import _secret_rule
+
+    passwords = password_cells(cases)  # a plain password in a cell, by row and column, never the value
+    if passwords:
+        raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + "; ".join(passwords[:5]))
+    secret = _secret_rule(project / rel, data, rel)  # the rule the inventory would leave the CSV out by
+    if secret is not None:
+        cell = secret_cell(cases, secret[0])  # and the cell it is in, as for a password
+        raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + (f"{cell}: " if cell else "")
+                               + f"правило секретов {secret[0]} ({secret[1]}) — файл не войдёт в опись")
+
+
 def _cells(cases: list[dict[str, Any]], case_columns: tuple[str, ...]) -> list[tuple[int, str, str]]:
     fields = {"Name": "title", "Objective": "objective", "Precondition": "preconditions"}
     cells = [(case["row"], column, case[fields[column]]) for case in cases for column in case_columns]
