@@ -134,3 +134,13 @@ def question(line: str) -> str | None:
     operation, name, place, cause = match.groups()
     cause = cause.split("; смежные с ним: ", 1)[0]
     return f"- {operation} «{name}» ({place}): {cause}. Кейсы на него не написаны. Поправьте изменение или spec.md и повторите прогон."
+
+
+_CHANGE = re.compile(r"^openspec/changes/(?:archive/(?:\d{4}-\d{2}-\d{2}-)?)?([^/]+)(?:/|$)")
+
+
+def change_name(path: str) -> str | None:
+    """The name of the change a path of ``--docs`` is in — ``openspec/changes/<name>/…`` or ``openspec/changes/archive/<date>-<name>/…`` — else None;
+    the set of a change is named by it, not by the first file of its folder (``design.md``)."""
+    found = _CHANGE.match(path.replace("\\", "/"))
+    return None if found is None or found.group(1) == "archive" else found.group(1)

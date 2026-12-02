@@ -779,7 +779,10 @@ def test_submit_plan_publishes_the_header_and_the_plan_of_the_journal_in_one_cal
 
 @pytest.mark.parametrize("docs, module, wanted", [(["docs/Cart Checkout.md"], ".", "TCDOC-cart-checkout"), (["docs/Требования.md"], "python-pytest", "TCDOC-python-pytest"),
                                                   (["docs/!!!.md"], ".", "TCDOC-run"), (["a/Спец.md", "b/ok.md"], "m", "TCDOC-m"), (["docs/ok.md", "x.md"], ".", "TCDOC-ok"),
-                                                  (["docs/" + "d" * 200 + ".md"], ".", "TCDOC-" + "d" * 80), ([], ".", "TCDOC-run"), (["docs/a.b.md#Раздел"], ".", "TCDOC-a.b")])
+                                                  (["docs/" + "d" * 200 + ".md"], ".", "TCDOC-" + "d" * 80), ([], ".", "TCDOC-run"), (["docs/a.b.md#Раздел"], ".", "TCDOC-a.b"),
+                                                  (["openspec/changes/owner-search-contains/design.md"], ".", "TCDOC-owner-search-contains"),  # the set of a change is named by the change
+                                                  (["openspec/changes/archive/2026-11-16-visit-description-limit/specs/visits/spec.md"], ".", "TCDOC-visit-description-limit"),
+                                                  (["openspec/changes/add-search"], ".", "TCDOC-add-search"), (["openspec/specs/owners/spec.md"], ".", "TCDOC-spec")])
 def test_the_document_id_is_a_slug_that_is_never_empty(docs: list[str], module: str, wanted: str) -> None:
     import re
 

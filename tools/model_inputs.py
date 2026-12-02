@@ -16,7 +16,7 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping, Sequence
 
-from tools import execution_gate, reuse_evidence, run_lock
+from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import CLOSE_RUN_FIX, REVIEW_CHAIN
 from tools.schema_validation import StrictJsonError, loads_json_strict
@@ -1127,12 +1127,12 @@ PLAN_FORM = {"subject": "<название предмета проверки п�
 
 
 def header_document_id(docs: Sequence[str], module: str) -> str:
-    """``TCDOC-`` and the slug of the name of the first document (without its section and extension), else of the module, else ``run``:
+    """``TCDOC-`` and the slug of the name of the first document (without its section and extension; of a change of OpenSpec — its name), else of the module, else ``run``:
     lower case, ``[a-z0-9_.-]``, at most 80 signs — a name in Cyrillic has no slug of its own."""
     def slug(text: str) -> str:
         return re.sub(r"[^a-z0-9_.-]+", "-", text.lower()).strip("-._")[:80].strip("-._")
 
-    first = PurePosixPath(str(docs[0]).split("#", 1)[0].replace("\\", "/")).stem if docs else ""
+    first = (openspec_scope.change_name(str(docs[0])) or PurePosixPath(str(docs[0]).split("#", 1)[0].replace("\\", "/")).stem) if docs else ""
     return "TCDOC-" + (slug(first) or slug(module) or "run")
 
 

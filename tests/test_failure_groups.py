@@ -189,8 +189,8 @@ def test_the_summary_tells_the_causes() -> None:
     report = {**_report(groups, 8), "acceptance": {"generated": 2, "accepted": 2, "removed": 0, "outcome": "ACCEPTED_WHOLE"},
               "counts": {"automation": 1, "execution": "FAIL"}, "execution_stats": {"total": 10, "passed": 2, "failed": 8, "errors": 0}}
     summary = _acceptance_lines(report)
-    assert ("**Одна причина у 6 из 8 упавших автотестов: ответ 403 вместо ожидаемого 201 (6).** Скорее всего это одно расхождение "
-            "окружения или адреса, а не 6 дефектов — разберите её первой.") in summary
+    assert any(line.startswith("**Одна причина у 6 из 8 упавших автотестов: ответ 403 вместо ожидаемого 201 (6).**") and "разберите её первой" in line and "окружения" not in line
+               for line in summary)
     assert "упали 8 из 10 методов, причин: 3" in summary[2]
 
 

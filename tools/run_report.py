@@ -141,7 +141,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         lines += [f"- без изменений: {len(kept)}" + (f" — строки {row_ranges(kept)}" if kept else "") + f"; вне документов: {len(outside)}" + (" — см. раздел ниже" if outside else ""), ""]
     if gap_rows:  # a requirement of the documents no imported case checks — new cases are written for it
         lines += ["## Требования без кейса в CSV", "",
-                  *(f"- {row['source_requirement_id']}: {row['text']} — в CSV нет кейса; "
+                  *(f"- {row['source_requirement_id']}: {_one_line(row['text'])} — в CSV нет кейса; "
                     + ("генератор пишет под него новый кейс — проверьте его" if _identifier(row["source_requirement_id"]) in written else "исключено из охвата — кейс не пишется")
                     for row in gap_rows), ""]
     if outside:
@@ -156,7 +156,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     if unclear:  # the document's own unclear places and the doubts of the marker: a question each, the run does not stop
         lines += ["## Неясности в требованиях", ""]
         for row in _merged_doubts(unclear):
-            lines += ([f"- {row['source_requirement_id']}: в тексте требования отмечена неясность («{row['mark']}»): {row['text']}", "  - Вопрос: какое поведение требуется?" + (" Кейс на это требование не написан." if row.get("no_case") else "")]
+            lines += ([f"- {row['source_requirement_id']}: в тексте требования отмечена неясность («{row['mark']}»): {_one_line(row['text'])}", "  - Вопрос: какое поведение требуется?" + (" Кейс на это требование не написан." if row.get("no_case") else "")]
                       if "mark" in row else [f"- Требование и источник: {row['source']}", f"  - Что неясно: {row['unclear']}", f"  - Вопрос: {row['question']}"])
         lines.append("")
     if generated:
@@ -1419,8 +1419,8 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     lines += [escape_inline(line), ""] if (line := next((line for line in report.get("openspec_scope") or [] if line.startswith(PARTIAL)), None)) else []  # never a clean «ПРИНЯТ» with a scope not whole
     one = _one_cause(report)
     if one:
-        lines += [f"**Одна причина у {one['count']} из {len(report['quarantine'])} упавших автотестов: {escape_inline(one['cause'])}.** Скорее всего это одно расхождение "
-                  f"окружения или адреса, а не {one['count']} дефектов — разберите её первой.", ""]
+        lines += [f"**Одна причина у {one['count']} из {len(report['quarantine'])} упавших автотестов: {escape_inline(one['cause'])}.** Похоже, это одно расхождение, "
+                  f"а не {one['count']} дефектов — разберите её первой: сверьте, что отвечает приложение, что написано в документе и что проверяет тест.", ""]
     if report.get("quarantine"):
         lines += ["Находки: тесты упали при запуске, это расхождения кода с требованиями или ошибки самих тестов — разберите каждый (список — в разделе «Находки»; "
                   "вид падения: assertion_failed — не совпала проверка, возможный дефект приложения; error — исключение при выполнении, чаще ошибка теста или окружения). "

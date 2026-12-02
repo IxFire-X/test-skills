@@ -268,6 +268,12 @@ def test_a_prefix_of_many_labels_and_a_chain_of_numbers_still_count() -> None:
     assert [label for _line, label in counted_labels("FR-01. а\nFR-02. б\nUTF-8 в\n1.1.1. г\n1.1.2. д\n")] == ["FR-01", "FR-02", "1.1.1", "1.1.2"]
 
 
+def test_one_label_with_a_letter_prefix_and_no_hyphen_is_a_number_not_a_name() -> None:  # G01, M01 of the campaign: the view wrote 26 for 27
+    from tools.build_context import counted_labels
+
+    assert [label for _line, label in counted_labels("G01. а\nFR-01. б\nFR-02. в\nUTF-8 г\n")] == ["G01", "FR-01", "FR-02"]
+
+
 # --- the report without a review -----------------------------------------------------------------------------------------------------
 
 def test_the_warning_of_the_numbers_stands_in_a_report_whose_review_did_not_take_place() -> None:

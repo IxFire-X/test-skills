@@ -103,13 +103,13 @@ _NAME = re.compile(r"[^\W\d_]+")
 
 def counted_labels(text: str) -> list[tuple[int, str]]:
     """``(line, label)`` of the labels that stand for requirements.  A label that another label of the document continues (``1.1`` before ``1.1.1``) is the
-    number of a section; a letter prefix with one distinct label in the document (``UTF-8``, ``SHA-256``) is a name, not a numbering."""
+    number of a section; a letter prefix and a hyphen with one distinct label in the document (``UTF-8``, ``SHA-256``) is a name, not a numbering (``G01.`` is one)."""
     ends = [match.start() for match in re.finditer("\n", text)]
     found = [(bisect.bisect_left(ends, match.start()) + 1, match.group(1) or match.group(2) or match.group(3)) for match in _LABEL.finditer(text)]
     distinct = {label for _line, label in found}
     parents = {".".join(parts[:cut]) for label in distinct for parts in [label.split(".")] for cut in range(1, len(parts))}
     names = Counter(match.group() for label in distinct if (match := _NAME.match(label)))
-    return [(line, label) for line, label in found if label not in parents and not ((match := _NAME.match(label)) and names[match.group()] == 1)]
+    return [(line, label) for line, label in found if label not in parents and not ((match := _NAME.match(label)) and names[match.group()] == 1 and label[len(match.group())] in "-_")]
 
 
 def document_label_counts(documents: dict[str, str], project: Path) -> dict[str, list[str]]:

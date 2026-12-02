@@ -1,6 +1,6 @@
 # Batch-fragment generation contract (candidate fragment 1.0.0)
 
-The generator emits one schema-valid immutable candidate fragment for its controller-owned batch, never the assembled document. The controller deterministically assembles fragments into the bare canonical 1.0.0/1.1.0 document validated by `tools.canonical_document`.
+The generator emits one schema-valid immutable candidate fragment for its controller-owned batch, never the assembled document. The controller deterministically assembles fragments into the bare canonical document (1.0.0, 1.1.0 or 1.2.0) validated by `tools.canonical_document`; a case with `setup` makes it 1.2.0 — the code puts the version, the header's does not forbid `setup`.
 
 The fragment preserves `SREQ-*` source requirements with exact provenance/digests,
 `CREQ-*` canonical requirements within the controller-owned batch namespace, and

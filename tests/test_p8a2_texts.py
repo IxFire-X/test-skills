@@ -107,3 +107,23 @@ def test_the_example_skillsrc_is_one_java_project_and_valid() -> None:
 def test_a_role_is_not_told_to_run_what_it_cannot_run() -> None:  # the campaign of 02.12: validate-canonical without a path, validate_artifact refused by the host
     assert "validate-canonical --document" not in (ROOT / "skills" / "tc-reviewer" / "SKILL.md").read_text(encoding="utf-8")
     assert "validate_artifact" not in (ROOT / "skills" / "context-marker" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_the_lines_of_the_roles_of_the_campaign_fixes_are_there() -> None:  # package 7 of 02.12: the part of the marker, the run label, the version of the document
+    skills = ROOT / "skills"
+    marker = (skills / "context-marker" / "SKILL.md").read_text(encoding="utf-8")
+    contract = (skills / "tc-generator" / "references" / "case-generation-contract.md").read_text(encoding="utf-8")
+    insert = (skills / "tc-generator" / "modes" / "shared-data.md").read_text(encoding="utf-8")
+    assert "leave `analytics_documentation` out or `{}`" in marker
+    assert "instead of the batch label of the contract" in insert and "the batch label (`namespace`" in contract  # the contract keeps its rule, the insert replaces it where the data are shared
+    assert "1.0.0/1.1.0 document" not in contract and "(1.0.0, 1.1.0 or 1.2.0)" in contract
+    assert len(insert.encode("utf-8")) <= 1600
+
+
+@pytest.mark.parametrize("artifacts", [{"source_code_and_diff": {"sources": ["a.py — x"]}}, {"analytics_documentation": {}, "source_code_and_diff": {"sources": ["a.py — x"]}}])
+def test_a_part_of_the_marker_gets_its_requirements_with_the_key_or_without(artifacts: dict) -> None:
+    from tools.context_marker_merge import with_requirements
+
+    answer = {"artifacts": {"analytics_documentation": {"requirements": [{"source_requirement_id": "SREQ-1"}]}}}
+    part = with_requirements({"schema_version": "5.0.0", "stage": "context-marker", "artifacts": artifacts, "warnings": []}, answer)
+    assert part["artifacts"]["analytics_documentation"]["requirements"] == [{"source_requirement_id": "SREQ-1"}]

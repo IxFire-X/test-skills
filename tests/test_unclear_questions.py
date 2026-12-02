@@ -97,3 +97,11 @@ def test_a_run_without_marks_has_no_unconfirmed_entry(tmp_path: Path) -> None:
     root, _attempt_id = _marked_run(tmp_path, "REQ-1 Оплата заказа картой.")
     report, _warnings = build_report(root.parent.parent, root.name)
     assert "unconfirmed" not in report
+
+
+def test_a_multiline_requirement_is_one_line_in_the_questions() -> None:  # a «#### Scenario:» inside the text broke the sections of the file
+    from tools.run_report import analyst_questions
+
+    text = "Требование.\n#### Scenario: Один\n- WHEN a"
+    said = analyst_questions([], unclear=[{"source_requirement_id": "SREQ-1", "mark": "TBD", "text": text}], imported={"gaps": [{"source_requirement_id": "SREQ-2", "text": text}]})
+    assert not [line for line in said.splitlines() if line.startswith("####")]
