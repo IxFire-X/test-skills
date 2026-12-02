@@ -73,3 +73,40 @@ def test_init_of_several_modules_with_code_says_it_once_and_names_them(tmp_path:
     receipt = ensure_skillsrc(project, {}, write=True, selected_module=ids["customers"])
     [row] = [row for row in receipt["warnings"] if row.startswith("TEST_LEVEL_IN_PROCESS")]
     assert row.startswith("TEST_LEVEL_IN_PROCESS: у модулей ") and ids["admin"] in row and ids["customers"] in row
+
+
+# the texts approved by the user on 02.12 (texts-approval-20261202, п. 4–7), word for word
+IN_PROCESS = ("TEST_LEVEL_IN_PROCESS: у {who} уровень автотестов in-process (тесты сами поднимают приложение); "
+              "если они ходят в поднятый стенд — впишите в .skillsrc у модуля test.level: stand и service_url_env: <ИМЯ> — переменную окружения с адресом стенда")
+
+
+def test_the_hint_of_init_for_one_module_is_the_approved_one(tmp_path: Path) -> None:
+    report = ensure_skillsrc(_service(tmp_path), {}, True)
+    [row] = [row for row in report["warnings"] if row.startswith("TEST_LEVEL_IN_PROCESS")]
+    assert row == IN_PROCESS.format(who=f"модуля {report['module_ids'][0]}")  # approved 02.12
+
+
+def test_the_hint_of_init_for_several_modules_is_the_approved_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_hunt2_second_pass import _fake_mvn, _microservices
+
+    _fake_mvn(tmp_path, monkeypatch)
+    project, ids = _microservices(tmp_path)
+    report = ensure_skillsrc(project, {}, write=True, selected_module=ids["customers"])
+    [row] = [row for row in report["warnings"] if row.startswith("TEST_LEVEL_IN_PROCESS")]
+    named = [module for module in report["module_ids"] if module in (ids["admin"], ids["customers"])]
+    assert row == IN_PROCESS.format(who=f"модулей {', '.join(named)}")  # approved 02.12
+
+
+def test_the_derived_in_process_hint_of_ready_is_the_approved_one() -> None:
+    _what, fix = level_derived_note({"id": "svc", "test": {}})
+    assert fix == ("укажите в .skillsrc у модуля svc test.level: in-process; если тесты ходят в поднятый стенд — "
+                   "test.level: stand и service_url_env: <ИМЯ> (переменная окружения с адресом стенда)")  # approved 02.12
+
+
+def test_the_drift_line_of_status_is_the_approved_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _stand(tmp_path)
+    _declare(root, ["app"], "PETCLINIC_URL")
+    monkeypatch.setattr(pilot_state, "frozen_skillsrc_matches", lambda *_args: False)
+    assert stand.drift_warning(root, root / ".pilot-runs" / "run", ATTEMPT) == (
+        "STAND_SKILLSRC_DRIFT: .skillsrc изменён после scan — правила стенда в этом прогоне не действуют (адрес не сверяется с service_url_env, "
+        "вкладыш стенда не читается); fix: верните .skillsrc как был или начните новый прогон тем же scan с --new-run")  # approved 02.12
