@@ -528,3 +528,17 @@ def test_the_agent_is_told_what_to_do_with_quality() -> None:
 def test_the_tester_reads_what_the_quality_pass_found() -> None:  # approved 28.11 (QUALITY_HUMAN, state-check-hint plan p. 5), word for word
     assert _quality(5, 15)[0]["human"] == ("Код нашёл кейсы, где ожидание обещает «запись не создана» или «не изменилась», а шага, который это проверяет, нет: "
                                            "5 из 20 кейсов пачки. Агент один раз попросит генератор дописать проверку до ревью.")
+
+
+def test_the_tester_reads_what_the_rules_of_the_text_found() -> None:  # approved 02.12 (texts-approval-20261202 p. 2 and 3), word for word
+    from tools.test_design_hints import quality_pass
+
+    step = _step("STEP-x-2", [*REJECTED, _assert("savedOwnerCount", "equals", 0)], method="POST")
+    state = [{**step, "expectations": [{**step["expectations"][0], "text": UNSEEN}]}]
+    plain = [[_step("STEP-x-1", [_assert("status", "equals", 200)])]]
+    [r2] = quality_pass(_document(*([state] * 5), *(plain * 15)))
+    [r1] = _quality(5, 15, "Операция выполнена успешно.")
+    assert r2["human"] == ("Код нашёл кейсы, где ожидание говорит «не сохранён» или «не изменилось», но не называет, по чему это видно (число записей, повторное "
+                           "открытие, поиск): 5 из 20 кейсов пачки. Агент один раз попросит генератор дописать признак до ревью.")
+    assert r1["human"] == ("Код нашёл кейсы с расплывчатым ожиданием («успешно», «корректно», «ошибка поля» без названия поля, «данные изменены» без значений): "
+                           "5 из 20 кейсов пачки. Агент один раз попросит генератор уточнить их до ревью.")
