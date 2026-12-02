@@ -200,7 +200,7 @@ def _record_refusal(args: argparse.Namespace, envelope: Mapping[str, Any], row_c
     code = envelope.get("code") or (rows[0].get("code") if isinstance(rows, list) and rows and isinstance(rows[0], Mapping) else None)
     codes = [*(row.get("code") for row in rows if isinstance(row, Mapping)), *row_codes] if isinstance(rows, list) else list(row_codes)
     record_refusal(getattr(args, "run_root", None), args.command, code, getattr(args, "stage", None), spent=str(envelope.get("fix") or "").startswith(RETRY_SPENT),
-                   codes=codes, dry_run=dry_run)
+                   codes=codes, dry_run=dry_run, fix=envelope.get("fix"), rows=sum(isinstance(item, str) for item in codes))
 
 
 def main(argv: list[str] | None = None) -> int:

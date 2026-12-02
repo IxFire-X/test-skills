@@ -137,11 +137,29 @@ _LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")  # a stage or a batc
 _ROW_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")  # a code of a diagnostic row: an identifier, never a text, a path or a message
 
 
+_FIX_LIMIT = 6000  # the characters of the fix a line of a dry run keeps
+_ABSOLUTE_PATH = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s\"'`;,)]*|\\\\[^\s\"'`;,)]+")  # a path with a drive letter or a UNC one
+
+
+def _scrubbed_fix(text: object, *roots: tuple[str, str]) -> str | None:
+    """The fix of a refusal as a line of a dry run keeps it: the roots of the run and of the project named ``<run>`` and ``<project>`` (both slashes), any
+    other absolute path ``<path>``, at most ``_FIX_LIMIT`` characters.  What stays is the words of the code and the pointers into the answer — never its values
+    (a fix is built from the table of codes and from the fix of each diagnostic; the test of the package puts a value into an answer and looks for it)."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    for root, name in roots:
+        for form in (root, root.replace("\\", "/")):
+            text = text.replace(form, name) if form else text
+    return _ABSOLUTE_PATH.sub("<path>", text)[:_FIX_LIMIT]
+
+
 def record_refusal(run_root: object, command: str, code: object, stage: object = None, batch: object = None, spent: bool = False,
-                   codes: Iterable[object] = (), dry_run: bool = False) -> None:
+                   codes: Iterable[object] = (), dry_run: bool = False, fix: object = None, rows: int = 0) -> None:
     """One line ``{at, command, code, stage, batch}`` in ``<run>/refusals.jsonl`` for a refusal envelope (status error or
     invalid) of a command that names its run; the run report counts the file.  No content, no paths, no messages — the code
-    of the refusal and where in the run it was met; without a known run nothing is written; a line that cannot be written
+    of the refusal, the codes of its rows (``codes``, and ``rows``: how many diagnostics) and where in the run it was met; the line of a dry run also
+    holds the fix (``_scrubbed_fix``: the words of the code, no path, no value of the answer), because the host cuts the text the agent reads and
+    no other place keeps it (campaign v0.8, R4); without a known run nothing is written; a line that cannot be written
     never changes the refusal the agent gets. The line goes with a ``COMMAND_REFUSED`` event of the journal whose digest is the sha256 of
     the line's bytes — the report counts the events, the line only carries the detail.  Both under the lock of the run (2 s at most: a run
     another command keeps longer gets neither), the event first: a journal that takes no event gets no line, so no line is ever alone.
@@ -163,10 +181,11 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
             return
         stage = stage if isinstance(stage, str) and _LABEL.fullmatch(stage) else None
         batch = batch if isinstance(batch, str) and _LABEL.fullmatch(batch) else (stage.split(":", 1)[1] if stage and stage.startswith("tc-generator:") else None)
-        rows = sorted({str(item) for item in codes if isinstance(item, str) and _ROW_CODE.fullmatch(item)})  # the codes of the rows a bag code hides (R&D-29)
+        found = sorted({str(item) for item in codes if isinstance(item, str) and _ROW_CODE.fullmatch(item)})  # the codes of the rows a bag code hides (R&D-29)
         row = {"at": utc_now_z(), "command": str(command),
                "code": str(code or "INVALID"), "stage": stage, "batch": batch, **({"spent": True} if spent and not dry_run else {}),  # spent: the one retry of the stage was refused (a bool, no text)
-               **({"codes": rows} if rows else {})}
+               **({"codes": found, "rows": rows} if found and rows > 0 else {"codes": found} if found else {}),
+               **({"fix": kept} if dry_run and (kept := _scrubbed_fix(fix, (str(root), "<run>"), (str(root.parent.parent), "<project>"))) else {})}
         path, project = root / (DRY_RUN_REFUSALS if dry_run else _REFUSALS), root.parent.parent  # = run_store.project_of: this leaf does not load run_store
         line = json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8")
         from tools import pilot_state, run_lock
@@ -188,7 +207,14 @@ def dry_run_refusals(root: Path) -> dict[str, Any] | None:
     count = lambda values: {value: values.count(value) for value in sorted(set(values))}  # noqa: E731
     found = [str(code) for row in rows if isinstance(row.get("codes"), list) for code in row["codes"] if isinstance(code, str) and _ROW_CODE.fullmatch(code)]
     return {"total": len(rows), "by_code": count([str(row["code"]) for row in rows if isinstance(row.get("code"), str) and _ROW_CODE.fullmatch(row["code"])]),
-            **({"row_codes": count(found)} if found else {})}
+            **({"row_codes": count(found), "rows_total": sum(row["rows"] for row in rows if isinstance(row.get("rows"), int))} if found else {})}
+
+
+def stage_refused(run_root: object, stage: str) -> bool:
+    """Whether the stage has a refusal of ``submit`` already — a line of ``refusals.jsonl`` or of ``DRY_RUN_REFUSALS`` (a check refused it, the model answered
+    again).  The one retry of a stage is spent by the refusal of the answer that follows such a refusal; a first answer given with the flag is a first answer."""
+    return any(isinstance(row, dict) and row.get("command") == "submit" and row.get("stage") == stage
+               for name in (_REFUSALS, DRY_RUN_REFUSALS) for row in jsonl_rows(Path(str(run_root)) / name))
 
 
 def spent_stages(run_root: object) -> set[str]:

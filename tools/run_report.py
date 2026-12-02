@@ -572,7 +572,7 @@ def refusals(root: Path, events: Sequence[Mapping[str, Any]] | None = None) -> d
                 counts[value] = counts.get(value, 0) + 1
         summary[name] = dict(sorted(counts.items()))
     if found := [value for row in rows if isinstance(row.get("codes"), list) for value in row["codes"] if _identifier(value)]:  # R&D-29: the codes of the rows a bag code hides
-        summary["row_codes"] = {value: found.count(value) for value in sorted(set(found))}  # lines per code; a run whose lines carry none has no key
+        summary["row_codes"], summary["rows_total"] = {value: found.count(value) for value in sorted(set(found))}, sum(row["rows"] for row in rows if isinstance(row.get("rows"), int))  # lines per code, the diagnostics in all; none: no key
     pairs: dict[tuple[str, str], int] = {}
     for row in rows:
         pair = (_identifier(row.get("command")) or "?", _identifier(row.get("code")) or "?")

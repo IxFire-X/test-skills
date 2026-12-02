@@ -534,7 +534,10 @@ def publish_model_stage_artifact(
         return _publish_model_stage_artifact(run_root, attempt_id, stage_instance_id, artifact, transport_attempts=transport_attempts,
                                              raw_bytes=raw_bytes, dry_run=dry_run, before_write=before_write)
     except Exception as error:
-        if transport_attempts == 2 and "--transport-attempts 2" in str(error):
+        from tools.json_cli import stage_refused
+
+        # the retry is spent by the refusal of an answer that follows a refusal of the stage; the first answer given with the flag (R4 of the campaign) is a first one
+        if transport_attempts == 2 and "--transport-attempts 2" in str(error) and not dry_run and stage_refused(run_root, stage_instance_id):
             spent = _spent_fix(run_root, stage_instance_id)
             error.args = tuple(_retry_spent(arg, spent) if isinstance(arg, str) and "--transport-attempts 2" in arg else arg for arg in error.args)
             if isinstance(getattr(error, "fix", None), str):

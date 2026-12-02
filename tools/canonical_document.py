@@ -123,6 +123,83 @@ def _trailing_json(text: str) -> Any:
     return _NO_JSON
 
 
+_BARE_PLACEHOLDER_MAX = 200  # a «<…>» longer than this is no placeholder
+_BARE_BLOCKS_TRIED = 3  # the blocks of a text that are tried (a hostile text has thousands of bracket lines)
+
+
+def _broken_block(text: str) -> tuple[int, int, str] | None:
+    """Where the trailing block of a human text — the one ``_trailing_json`` looks for — is there and is not JSON: ``(line, column, the parser's reason)``
+    in the text of the field; None where there is no such block (nothing opens a line before the end, or the block parses and something else is wrong)."""
+    last = text.rstrip()[-1:]
+    for match in _LINE_OPENING_BRACKET.finditer(text):
+        start = match.start(1)
+        if _CLOSER[text[start]] != last:
+            continue
+        try:
+            json.JSONDecoder().raw_decode(text, start)
+        except json.JSONDecodeError as error:
+            return text.count("\n", 0, error.pos) + 1, error.pos - (text.rfind("\n", 0, error.pos) + 1) + 1, error.msg
+        except RecursionError:
+            return None
+        return None
+    return None
+
+
+def _broken_note(text: str) -> str:
+    """«line L, column C: reason» of ``_broken_block`` for a message, else an empty string."""
+    found = _broken_block(text)
+    return "" if found is None else f"the trailing block is there but is not valid JSON (line {found[0]}, column {found[1]}: {found[2]}); "
+
+
+def quote_bare_placeholders(text: str) -> str | None:
+    """The text with the bare ``<…>`` of its trailing JSON block put into quotes — ``"id": <id of the owner>`` → ``"id": "<id of the owner>"`` — or None
+    where that does not make the block valid JSON ending the text (the text is then left as it is).  A placeholder is what ``<`` … ``>`` holds on one line
+    outside the strings of the block; the quotes are what the role asks for, so the text says what it said.  A block that parses is never touched."""
+    last = text.rstrip()[-1:]
+    if "<" not in text or last not in "}]":
+        return None
+    tried = 0
+    for match in _LINE_OPENING_BRACKET.finditer(text):
+        start = match.start(1)
+        if _CLOSER[text[start]] != last:
+            continue
+        tried += 1
+        if tried > _BARE_BLOCKS_TRIED:
+            return None
+        out, index, in_string, escaped = [], start, False, False
+        while index < len(text):
+            char = text[index]
+            if in_string:
+                out.append(char)
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+            elif char == '"':
+                in_string = True
+                out.append(char)
+            elif char == "<":
+                end = text.find(">", index + 1)
+                inner = text[index:end + 1] if end != -1 else ""
+                if not inner or "\n" in inner or "<" in inner[1:] or len(inner) > _BARE_PLACEHOLDER_MAX:
+                    return None
+                out.append(json.dumps(inner, ensure_ascii=False))
+                index = end
+            else:
+                out.append(char)
+            index += 1
+        repaired = "".join(out)
+        try:
+            value, stop = json.JSONDecoder().raw_decode(repaired)
+        except (json.JSONDecodeError, RecursionError):
+            continue
+        if isinstance(value, (dict, list)) and not repaired[stop:].strip():
+            return None if repaired == text[start:] else text[:start] + repaired  # a block that parsed as it stood was no bare placeholder's
+    return None
+
+
 def _json_blocks(text: str):
     """``(start, end)`` of each JSON container that opens a line and is not inside another one, one by one (a caller that needs two stops at two)."""
     decoder, end = json.JSONDecoder(), 0
@@ -184,7 +261,7 @@ def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], d
         diagnostics.append(_diagnostic(
             _pointer(*step_path, "test_data"),
             "SEMANTIC_HUMAN_BODY_MISSING",
-            "structured body inputs require one trailing human JSON request body",
+            _broken_note(step["test_data"]) + "structured body inputs require one trailing human JSON request body",
         ))
     elif request is not _NO_JSON and not inputs_blocked:
         missing = [
@@ -255,7 +332,7 @@ def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], d
                 diagnostics.append(_diagnostic(
                     _pointer(*step_path, "expectations", expectation_index, "text"),
                     "SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING",
-                    "HTTP body assertions require one trailing human JSON response template",
+                    _broken_note(expectation["text"]) + "HTTP body assertions require one trailing human JSON response template",
                 ))
             continue
         if len(list(islice(_json_blocks(expectation["text"]), 2))) > 1:  # the check reads the last one; the one before it would be read by nobody and could say anything
@@ -1083,5 +1160,6 @@ def document_sha256(document: dict[str, Any]) -> str:
 # Public name for batch_assembly: the same object under a name without an underscore; a rename of the private name is then a rename here.
 json_type = _json_type
 json_blocks = _json_blocks
+quote_bare = quote_bare_placeholders
 line_opening_bracket = _LINE_OPENING_BRACKET
 rfc6901_tokens = _rfc6901_tokens

@@ -11,7 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_blocks, json_type, line_opening_bracket, rfc6901_tokens, validate_canonical_document_all
+from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_blocks, json_type, line_opening_bracket, quote_bare, rfc6901_tokens, validate_canonical_document_all
 from tools.fixes import delete_field_fix, fix_for
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
@@ -947,6 +947,11 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                 put(step, "manual_reason", None)
             put(step, "automation_blockers", [])
             operation = step.get("operation")
+            imported = bool(((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"))  # an imported case keeps its text
+            if isinstance(operation, dict) and operation.get("kind") == "http" and isinstance(step.get("test_data"), str) and not imported:
+                if (quoted := quote_bare(step["test_data"])) is not None:  # a bare <…> of the request body: the model wrote the right body, the code puts the quotes
+                    step["test_data"] = quoted
+                    counts["http_body_quoted"] = counts.get("http_body_quoted", 0) + 1
             step_id = step.get("step_id") if isinstance(step.get("step_id"), str) else None
             fill_data(step, f"{tail}-{number:02d}" if tail is not None else None, outputs_by_step.setdefault(step_id, {}) if step_id is not None else {})
             for e_position, expectation in enumerate(step.get("expectations") or [], start=1):
@@ -957,7 +962,10 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                 put(expectation, "display_order", e_position)
                 text = expectation.get("text")
                 if (isinstance(operation, dict) and operation.get("kind") == "http" and step.get("manual_only") is False and isinstance(text, str) and text.strip()
-                        and not (((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"))):  # an imported case keeps its text
+                        and not imported):
+                    if (quoted := quote_bare(text)) is not None:  # the same for the response template
+                        text = expectation["text"] = quoted
+                        counts["http_body_quoted"] = counts.get("http_body_quoted", 0) + 1
                     new, done = _with_body_example(text, _body_rows(step, expectation.get("assertions")))
                     if new != text:
                         expectation["text"] = new
@@ -968,7 +976,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                             put(assertion, "assertion_id", f"ASSERT-{tail}-{number:02d}-{e_position}-{a_position}")
                         put(assertion, "display_order", a_position)
     order = ["diagnostics", "display_order", "setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "manual_only", "manual_reason",
-             "automation_blockers", "sensitive", "semantic_type", "http_body_template", "http_body_replaced", "http_body_removed"]
+             "automation_blockers", "sensitive", "semantic_type", "http_body_quoted", "http_body_template", "http_body_replaced", "http_body_removed"]
     return value, [f"{name} ×{counts[name]}" for name in order if name in counts]
 
 

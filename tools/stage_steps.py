@@ -390,8 +390,9 @@ def _locate(run_root: Path, stage: str) -> tuple[Path, Path, Mapping[str, Any], 
     if step is None and stage.startswith("context-marker:batch-") and any(item["stage"] == "context-marker:requirements" and not item["done"] for item in steps):
         raise ValueError(f"STAGE_WAITS: {stage}: ждёт ответа context-marker:requirements — по нему считаются части; fix: сначала prepare и submit этой стадии")
     if step is None:
+        waiting = next((item["stage"] for item in steps if not item["done"]), None)  # the step `status` names; the others are done or later
         raise ValueError(f"STAGE_UNKNOWN: {stage} — не стадия, которую ведут prepare и submit; fix: next.stage из `status` "
-                         f"({', '.join(item['stage'] for item in steps) or 'эта стадия идёт своей командой или её в этом прогоне нет (scope: разметка ещё не принята) — next.verb'})")
+                         f"({waiting or ', '.join(item['stage'] for item in steps) or 'эта стадия идёт своей командой или её в этом прогоне нет (scope: разметка ещё не принята) — next.verb'})")
     return project, root, state, str(state["attempts"][-1]["attempt_id"]), step
 
 
