@@ -309,7 +309,7 @@ def _refused_prepare(root: Path) -> int:
     return api.main(["prepare", "--run-root", str(root), "--stage", "tc-generator:BATCH-x"])  # no such batch in the plan
 
 
-def test_a_refusal_with_a_run_root_is_one_line_with_five_fields(tmp_path: Path, capsys) -> None:
+def test_a_refusal_with_a_run_root_is_one_line_with_six_fields(tmp_path: Path, capsys) -> None:
     from tests.test_marker_parts import _run
 
     root, attempt_id, *_rest = _run(tmp_path, files=1)
@@ -318,7 +318,7 @@ def test_a_refusal_with_a_run_root_is_one_line_with_five_fields(tmp_path: Path, 
     lines = (root / "refusals.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     row = json.loads(lines[0])
-    assert sorted(row) == ["at", "batch", "code", "command", "stage"], row
+    assert sorted(row) == ["at", "attempt", "batch", "code", "command", "stage"], row
     assert row["command"] == "prepare" and row["stage"] == "tc-generator:BATCH-x" and row["batch"] == "BATCH-x" and row["code"]
     assert _refused_prepare(root) == 2
     assert len((root / "refusals.jsonl").read_text(encoding="utf-8").splitlines()) == 2  # appended

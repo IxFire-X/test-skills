@@ -138,7 +138,25 @@ _ROW_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")  # a code of a diagnostic row:
 
 
 _FIX_LIMIT = 6000  # the characters of the fix a line of a dry run keeps
-_ABSOLUTE_PATH = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s\"'`;,)]*|\\\\[^\s\"'`;,)]+")  # a path with a drive letter or a UNC one
+_POINTER_ROOTS = frozenset(  # the first segment of a pointer into an answer (the keys of the answer schemas): «/test_cases/0/steps/1» is no path, «/home/alice/x» is
+    ("test_cases requirements source_requirements source_to_canonical_mappings operation_capabilities metadata revision document_id schema_version content_locale "
+     "parent_sha256 artifacts warnings stage codeword_seen header_digest plan_digest namespace digest batch_id batches context_receipt context_receipt_digest "
+     "context_receipt_digests context_files context_skeleton out_of_scope analyst_questions owned_source_requirements owned_source_requirement_ids "
+     "diagnostics failure status").split())
+_PATH_CHUNK = r"[^\s\"'`;,)»]*"  # a word of a path: up to a blank, a quote or a mark of the text
+_ABSOLUTE_PATH = re.compile(  # a quoted path to its closing quote; a drive or UNC path; a POSIX one — a blank goes into a path only before a word that holds a separator
+    r"""(?P<q>["'`])(?P<quoted>(?:[A-Za-z]:[\\/]|\\\\|/)[^"'`\r\n]*)(?P=q)"""
+    rf"""|(?<![A-Za-z0-9])(?P<win>(?:[A-Za-z]:[\\/]|\\\\){_PATH_CHUNK}(?: (?={_PATH_CHUNK}[\\/]){_PATH_CHUNK})*)"""
+    rf"""|(?<![\w:/.~%-])(?P<posix>/(?!/){_PATH_CHUNK}(?: (?={_PATH_CHUNK}/){_PATH_CHUNK})*)""")
+
+
+def _path_or_pointer(match: re.Match[str]) -> str:
+    """``<path>`` for an absolute path; a pointer into the answer (and a lone «/») stays, and the text after it is judged again."""
+    text = match.group("quoted") or match.group("posix") or ""
+    if not text.startswith("/") or text[1:].split("/", 1)[0] not in _POINTER_ROOTS | {""}:
+        return "<path>"
+    word = text.split(" ", 1)[0] if match.group("posix") else text
+    return match.group(0)[: len(match.group(0)) - len(text) + len(word)] + _ABSOLUTE_PATH.sub(_path_or_pointer, text[len(word):])
 
 
 def _scrubbed_fix(text: object, *roots: tuple[str, str]) -> str | None:
@@ -151,7 +169,18 @@ def _scrubbed_fix(text: object, *roots: tuple[str, str]) -> str | None:
     for root, name in roots:
         for form in (root, root.replace("\\", "/")):
             text = text.replace(form, name) if form else text
-    return _ABSOLUTE_PATH.sub("<path>", text)[:_FIX_LIMIT]
+    return _ABSOLUTE_PATH.sub(_path_or_pointer, text)[:_FIX_LIMIT]
+
+
+def _attempt_of(root: Path) -> str | None:
+    """The attempt the run is in (the last of its journal), as an identifier: a refusal met in an earlier attempt of the run is not a refusal of this one."""
+    try:
+        from tools import run_journal
+
+        attempts = run_journal.derive_state(root)["attempts"]
+        return str(attempts[-1]["attempt_id"]) if attempts and _LABEL.fullmatch(str(attempts[-1]["attempt_id"])) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def record_refusal(run_root: object, command: str, code: object, stage: object = None, batch: object = None, spent: bool = False,
@@ -184,7 +213,8 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
         batch = batch if isinstance(batch, str) and _LABEL.fullmatch(batch) else (stage.split(":", 1)[1] if stage and stage.startswith("tc-generator:") else None)
         found = sorted({str(item) for item in codes if isinstance(item, str) and _ROW_CODE.fullmatch(item)})  # the codes of the rows a bag code hides (R&D-29)
         row = {"at": utc_now_z(), "command": str(command),
-               "code": str(code or "INVALID"), "stage": stage, "batch": batch, **({"spent": True} if spent and not dry_run else {}),  # spent: the one retry of the stage was refused (a bool, no text)
+               "code": str(code or "INVALID"), "stage": stage, "batch": batch, **({"attempt": attempt} if stage and (attempt := _attempt_of(root)) else {}),
+               **({"spent": True} if spent and not dry_run else {}),  # spent: the one retry of the stage was refused (a bool, no text)
                **({"codes": found, "rows": rows} if found and rows > 0 else {"codes": found} if found else {}),
                **({"fix": kept} if dry_run and (kept := _scrubbed_fix(fix, (str(root), "<run>"), (str(root.parent.parent), "<project>"))) else {})}
         path, project = root / (DRY_RUN_REFUSALS if dry_run else _REFUSALS), root.parent.parent  # = run_store.project_of: this leaf does not load run_store
@@ -211,17 +241,23 @@ def dry_run_refusals(root: Path) -> dict[str, Any] | None:
             **({"row_codes": count(found), "rows_total": sum(row["rows"] for row in rows if isinstance(row.get("rows"), int))} if found else {})}
 
 
-def stage_refused(run_root: object, stage: str) -> bool:
+def _of_attempt(row: object, attempt: str | None) -> bool:
+    """A line counts for ``attempt`` when it names it, or when it names none (a line written before the attempt was written: the old reading) or none is asked."""
+    return isinstance(row, dict) and (attempt is None or row.get("attempt") in (None, attempt))
+
+
+def stage_refused(run_root: object, stage: str, attempt: str | None = None) -> bool:
     """Whether the stage has a refusal of ``submit`` already — a line of ``refusals.jsonl`` or of ``DRY_RUN_REFUSALS`` (a check refused it, the model answered
-    again).  The one retry of a stage is spent by the refusal of the answer that follows such a refusal; a first answer given with the flag is a first answer."""
-    return any(isinstance(row, dict) and row.get("command") == "submit" and row.get("stage") == stage
+    again), in ``attempt`` when it is given: a refusal of an earlier attempt of the run is no refusal of this one.  The one retry of a stage is spent by the
+    refusal of the answer that follows such a refusal; a first answer given with the flag is a first answer."""
+    return any(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage
                for name in (_REFUSALS, DRY_RUN_REFUSALS) for row in jsonl_rows(Path(str(run_root)) / name))
 
 
-def spent_stages(run_root: object) -> set[str]:
-    """The stages whose one retry was refused, by the lines of ``refusals.jsonl`` (a dry run writes none)."""
+def spent_stages(run_root: object, attempt: str | None = None) -> set[str]:
+    """The stages whose one retry was refused, by the lines of ``refusals.jsonl`` (a dry run writes none), in ``attempt`` when it is given."""
     rows = jsonl_rows(Path(str(run_root)) / _REFUSALS)  # a damaged line is skipped: it never gives a spent retry back
-    return {str(row["stage"]) for row in rows if isinstance(row, dict) and row.get("spent") is True and row.get("stage")}
+    return {str(row["stage"]) for row in rows if _of_attempt(row, attempt) and row.get("spent") is True and row.get("stage")}
 
 
 def _module_name(prog: str | None) -> str:

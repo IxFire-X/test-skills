@@ -56,7 +56,7 @@ def test_a_refusal_is_an_event_bound_to_its_line(tmp_path: Path) -> None:
     [row] = _rows(run["run_root"])
     assert len(refused) == 1 and refused[0]["artifact_digest"] == "sha256:" + hashlib.sha256(row).hexdigest()
     assert not {"attempt_id", "batch_id", "stage_instance_id"} & set(refused[0])  # run-level, the fields named and no others
-    assert set(json.loads(row)) == {"at", "command", "code", "stage", "batch"}  # no message, no path, no content
+    assert set(json.loads(row)) == {"at", "command", "code", "stage", "batch", "attempt"}  # no message, no path, no content: the attempt is an identifier
 
 
 def test_the_event_passes_the_schema_and_the_journal_is_still_valid(tmp_path: Path) -> None:

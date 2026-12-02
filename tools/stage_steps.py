@@ -618,7 +618,7 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     pending = [part for part in parts if not part["done"]]
     asked = next((part for part in pending if _events(state, attempt_id, part["stage"], "MODEL_REQUESTED")), None)
     step = asked or (pending[0] if pending else parts[-1])  # every part of the marker answered, the merge not: submit repeats it
-    if asked and step["stage"] in spent_stages(root) and (cause := spent_abandon(step["stage"])):  # the one retry was refused: submit again is no way on, the run is closed
+    if asked and step["stage"] in spent_stages(root, attempt_id) and (cause := spent_abandon(step["stage"])):  # the one retry was refused: submit again is no way on, the run is closed
         return {"next": {"verb": "finish", "stage": None}, "abandon": cause, "waiting_for": "agent",
                 "recovery": f"повтор стадии {step['stage']} исчерпан, третьего вызова модели нет: закрой прогон командой next_command (finish --abandon {cause}) и выполни команду нового scan, которую она напечатает"}
     verb = "submit" if asked or not pending or ("direct" in step and slot(root, step["stage"]).is_file()) else "prepare"

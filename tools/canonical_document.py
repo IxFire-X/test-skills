@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import hashlib
 import json
 import re
@@ -127,21 +128,23 @@ _BARE_PLACEHOLDER_MAX = 200  # a «<…>» longer than this is no placeholder
 _BARE_BLOCKS_TRIED = 3  # the blocks of a text that are tried (a hostile text has thousands of bracket lines)
 
 
+_BROKEN_BLOCKS_TRIED = 20  # the candidates (from the end) a broken block is looked for among
+
+
 def _broken_block(text: str) -> tuple[int, int, str] | None:
     """Where the trailing block of a human text — the one ``_trailing_json`` looks for — is there and is not JSON: ``(line, column, the parser's reason)``
-    in the text of the field; None where there is no such block (nothing opens a line before the end, or the block parses and something else is wrong)."""
+    in the text of the field; None where there is no such block (nothing opens a line before the end, or the block parses and something else is wrong).
+    The brackets that open a line and close with the last character are tried from the end: a line of prose before the block («[1, 2 и 3] — порядок») is
+    not the block, and a value that parses (a «[1]» of the prose, an object inside the block) is passed over."""
     last = text.rstrip()[-1:]
-    for match in _LINE_OPENING_BRACKET.finditer(text):
-        start = match.start(1)
-        if _CLOSER[text[start]] != last:
-            continue
+    near = collections.deque((match.start(1) for match in _LINE_OPENING_BRACKET.finditer(text) if _CLOSER[text[match.start(1)]] == last), maxlen=_BROKEN_BLOCKS_TRIED)
+    for start in reversed(near):
         try:
             json.JSONDecoder().raw_decode(text, start)
         except json.JSONDecodeError as error:
             return text.count("\n", 0, error.pos) + 1, error.pos - (text.rfind("\n", 0, error.pos) + 1) + 1, error.msg
         except RecursionError:
             return None
-        return None
     return None
 
 

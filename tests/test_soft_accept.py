@@ -162,3 +162,106 @@ def test_a_value_of_the_answer_does_not_reach_the_file_of_the_dry_run(tmp_path: 
     code, out = _call(capsys, "submit", run["root"], run["stages"][0], "--dry-run")
     kept = (run["root"] / "dry-run-refusals.jsonl").read_text(encoding="utf-8")
     assert code == 2 and '"fix"' in kept and marker not in kept, kept
+
+
+# --- the review of the stack (f9855aae): paths of every kind, the attempt of a refusal, the place of a broken block -----------------
+
+def _scrub(text: str) -> str:
+    from tools.json_cli import _scrubbed_fix
+
+    return _scrubbed_fix(text) or ""
+
+
+@pytest.mark.parametrize("path", ["/home/alice/project/x.py", "/opt/app/data", "/var/tmp/run-1/answer.json", "/Users/ivan/Documents/x", "/private/tmp/x",
+                                  "/srv/ci/builds/42/src", "/mnt/c/Users/Ivan/x", "/some-unknown-root/with/parts"])
+def test_a_posix_absolute_path_is_cut_out_of_the_line_of_a_dry_run(path: str) -> None:
+    kept = _scrub(f"смотри {path} и пробуй снова; ещё слова")
+    assert kept == "смотри <path> и пробуй снова; ещё слова", kept
+
+
+def test_a_path_with_a_space_goes_whole_when_it_is_quoted_or_continues_with_a_separator() -> None:
+    assert _scrub(r'файл "C:\Users\Ivan Petrov\x" не найден') == "файл <path> не найден"
+    assert _scrub(r"файл C:\Users\Ivan Petrov\x не найден") == "файл <path> не найден"
+    assert _scrub("файл `/home/Ivan Petrov/x` не найден") == "файл <path> не найден"
+    assert _scrub("файл /home/Ivan Petrov/x не найден") == "файл <path> не найден"
+
+
+def test_a_pointer_a_url_and_a_relative_path_are_not_paths() -> None:
+    text = ("ответ /test_cases/0/steps/1/expectations/0/text; поле \"/test_cases/0/steps/0/inputs/2/source\"; корень «/»; https://example.org/a/b; "
+            "http://localhost:8080/x/y; tools/json_cli.py; ./run/x; и/или; retry_prompt")
+    assert _scrub(text) == text.replace("retry_prompt", "retry_prompt")
+
+
+def _line(root: Path, name: str, **row: Any) -> None:
+    with (root / name).open("ab") as handle:
+        handle.write(json.dumps({"at": "2026-12-02T00:00:00Z", "command": "submit", "code": "X", **row}).encode("utf-8") + b"\n")
+
+
+def test_a_refusal_of_an_earlier_attempt_does_not_make_the_first_answer_of_the_new_one_a_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.json_cli import spent_stages, stage_refused
+
+    run = _generator(tmp_path, monkeypatch)
+    stage = _stage(run)
+    for name in ("refusals.jsonl", "dry-run-refusals.jsonl"):
+        _line(run["root"], name, stage=stage, attempt="a" * 32, spent=True)
+    assert not stage_refused(run["root"], stage, run["attempt_id"]) and stage not in spent_stages(run["root"], run["attempt_id"])
+    assert not _refused(run, transport_attempts=2)["fix"].startswith("повтор стадии исчерпан")
+
+
+def test_a_refusal_of_this_attempt_and_a_line_without_an_attempt_still_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.json_cli import spent_stages, stage_refused
+
+    run = _generator(tmp_path, monkeypatch)
+    stage = _stage(run)
+    _line(run["root"], "refusals.jsonl", stage=stage, attempt=run["attempt_id"], spent=True)
+    assert stage_refused(run["root"], stage, run["attempt_id"]) and stage in spent_stages(run["root"], run["attempt_id"])
+    other = tmp_path / "other"
+    other.mkdir()
+    _line(other, "dry-run-refusals.jsonl", stage=stage)  # an old line: no attempt written, the attempt is not known
+    assert stage_refused(other, stage, run["attempt_id"])
+
+
+def test_a_refusal_line_names_the_attempt_it_was_met_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _generator(tmp_path, monkeypatch)
+    record_refusal(run["root"], "submit", "MODEL_RESPONSE_DIGEST_MISMATCH", _stage(run))
+    record_refusal(run["root"], "submit", "MODEL_RESPONSE_DIGEST_MISMATCH", _stage(run), dry_run=True)
+    for name in ("refusals.jsonl", "dry-run-refusals.jsonl"):
+        assert json.loads((run["root"] / name).read_bytes().splitlines()[-1])["attempt"] == run["attempt_id"], name
+
+
+def test_a_broken_block_is_named_by_its_place_not_by_a_line_of_prose_before_it() -> None:
+    from tools.canonical_document import _broken_note
+
+    text = 'Ответ.\n[1, 2 и 3] — порядок.\n\nHTTP 200 OK\n\n[\n  {"id": 5 <a>}\n]'
+    note = _broken_note(text)
+    assert "line 7, column" in note, note
+
+
+def test_the_pointer_roots_hold_every_key_of_the_answers() -> None:
+    """A key of an answer that is not a pointer root would have its pointer cut as a path: the roots follow the schemas the answers are checked by."""
+    from tools.json_cli import _POINTER_ROOTS
+
+    keys: set[str] = set()
+    for name in ("canonical-test-document", "candidate-fragment", "batch-plan", "tc-generator-output", "tc-reviewer-output", "tc-to-autotest-output"):
+        keys |= set(json.loads((Path(__file__).resolve().parents[1] / "schemas" / f"{name}.schema.json").read_text(encoding="utf-8")).get("properties", {})) - {"$schema"}
+    assert keys - _POINTER_ROOTS == set(), sorted(keys - _POINTER_ROOTS)
+
+
+def test_a_long_fix_of_paths_and_blanks_is_cut_in_a_moment() -> None:
+    import time
+
+    hostile = ("/a " * 20000) + ('"/x ' * 20000) + ("C:\a b " * 20000) + ("'/ " * 20000)
+    start = time.perf_counter()
+    _scrub(hostile)
+    assert time.perf_counter() - start < 2.0
+
+
+def test_a_text_of_thousands_of_brackets_is_looked_through_in_a_moment() -> None:
+    import time
+
+    from tools.canonical_document import _broken_note
+
+    text = "[1, 2\n" * 50000 + "{\n" * 50000 + "]"
+    start = time.perf_counter()
+    _broken_note(text)
+    assert time.perf_counter() - start < 2.0
