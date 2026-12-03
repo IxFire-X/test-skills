@@ -129,4 +129,4 @@ Generated from `contracts/pipeline.json`. Do not edit manually.
 
 ## Durability
 
-A run recovers after the process of a command is cut off: the next command finishes or rolls back the half-written record of the journal. A crash of the operating system and a power loss are not promised.
+A run recovers after the process of a command is cut off: the journal is replaced whole, so it is the old one or the new one, and a journal head one event behind it is finished by the next command that writes. A crash of the operating system and a power loss are not promised.
