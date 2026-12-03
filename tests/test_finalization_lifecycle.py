@@ -17,7 +17,7 @@ PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not t
 
 
 def _branch():
-    return {"policy_profile": "local-pilot-v1", "run_id": "a" * 32, "attempt_id": "b" * 32, "canonical_digest": "sha256:" + "1" * 64, "effective_canonical_digest": "sha256:" + "1" * 64, "reviewer": {"digest": "sha256:" + "2" * 64, "session_complete": True, "authoritative_verdict": "ACCEPTED", "authoritative_verdict_count": 1, "isolation": "verified"}, "execution_trace": {"applicability": "PRESENT", "trace_receipt_digest": "sha256:" + "5" * 64, "trace_sha256": "sha256:" + "6" * 64, "audit_receipt_digest": "sha256:" + "7" * 64, "audit_valid": True}, "execution": {"verification": "PASS"}, "evidence": {}, "stage_causes": ["EXECUTION_COMPLETE"]}
+    return {"policy_profile": "local-pilot-v1", "run_id": "a" * 32, "attempt_id": "b" * 32, "canonical_digest": "sha256:" + "1" * 64, "effective_canonical_digest": "sha256:" + "1" * 64, "reviewer": {"digest": "sha256:" + "2" * 64, "session_complete": True, "authoritative_verdict": "ACCEPTED", "authoritative_verdict_count": 1, "isolation": "verified"}, "execution_trace": {"applicability": "PRESENT", "trace_sha256": "sha256:" + "6" * 64, "audit_valid": True}, "execution": {"verification": "PASS"}, "evidence": {}, "stage_causes": ["EXECUTION_COMPLETE"]}
 
 
 def _dispositions():
@@ -67,8 +67,8 @@ def test_durable_closure_binds_publications_then_terminal_event_and_derives_acce
     events = pilot_state.derive_state(root)["events"]
     event_types = [item["event_type"] for item in events]
     terminal_index = event_types.index("ATTEMPT_TERMINAL")
-    assert [(item["event_type"], item.get("kind")) for item in events[terminal_index - 6:terminal_index + 1]] == [
-        *(("ARTIFACT_PUBLISHED", kind) for kind in ("execution-trace", "trace-audit", "disposition-plan", "disposition-receipt",
+    assert [(item["event_type"], item.get("kind")) for item in events[terminal_index - 4:terminal_index + 1]] == [
+        *(("ARTIFACT_PUBLISHED", kind) for kind in ("disposition-plan", "disposition-receipt",
                                                     "pre_finalization_trace", "terminal")),
         ("ATTEMPT_TERMINAL", None),
     ]
@@ -134,7 +134,7 @@ def test_low_level_terminal_publication_cannot_claim_local_pass_without_executio
             "digest", "session_complete", "authoritative_verdict",
             "authoritative_verdict_count", "pre_verdict_abort", "isolation",
         )},
-        "execution_trace": {"applicability": "NOT_APPLICABLE", "trace_receipt_digest": None, "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None},
+        "execution_trace": {"applicability": "NOT_APPLICABLE", "trace_sha256": None, "audit_valid": None},
         "execution": {"verification": "NOT_APPLICABLE"},
         "evidence": {},
         "stage_causes": ["CANONICAL_COMPLETE"],

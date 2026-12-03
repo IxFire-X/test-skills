@@ -95,18 +95,20 @@ def test_a_resealed_forged_receipt_is_validated_again_not_taken_from_the_cache(t
 
 
 def test_a_nested_execution_receipt_is_validated_on_every_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.execution_journal import execution_trace_of
+
     root, attempt_id = _passed(tmp_path)
 
     finalize_durable_execution_attempt(root, attempt_id)
     counts: collections.Counter = collections.Counter()
     _count(monkeypatch, counts, "_validate_closed_execution_request")
-    pilot_state.read_attempt_receipt(root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED")
-    pilot_state.read_attempt_receipt(root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED")
+    execution_trace_of(root, attempt_id)
+    execution_trace_of(root, attempt_id)
     without = counts["_validate_closed_execution_request"]
     counts.clear()
     with pilot_state.closure_cache():
-        pilot_state.read_attempt_receipt(root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED")
-        pilot_state.read_attempt_receipt(root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED")
+        execution_trace_of(root, attempt_id)
+        execution_trace_of(root, attempt_id)
     assert without >= 2 and counts["_validate_closed_execution_request"] == without
 
 

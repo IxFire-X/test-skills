@@ -62,7 +62,7 @@ def test_a_row_without_a_path_has_no_writer_and_says_where_the_artifact_lives(co
     placeless = [row for row in contract["published_artifacts"] if row["path"] is None]
     assert {row.get("registry_id") for row in placeless if row.get("registry_id")} == {
         "skillsrc_proposal_receipt", "normalized_requirements", "pre_review_audit", "reviewer_evidence_transfer", "environment_receipt",
-        "orchestrator_output"}
+        "orchestrator_output", "execution_trace", "trace_audit"}
     assert all(row.get("note") and not row.get("writer") and not row.get("kind") for row in placeless)
 
     def change(rows: list) -> None:

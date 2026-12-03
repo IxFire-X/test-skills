@@ -11,6 +11,7 @@ from tests.helpers_mode_b import publish_execution as _publish_execution, trace_
 from tests.helpers_mode_b import prestart_report as _prestart_report, unknown_report as _unknown_report
 from tools import exec_commands, finalize_attempt, pilot_state
 from tools.execution_adapters import request_digest
+from tools.execution_journal import execution_trace_of
 from tools.finalize_attempt import FinalizationError
 from tools.project_inventory import read_execution_baseline
 
@@ -28,17 +29,15 @@ def test_pass_trace_order(tmp_path: Path) -> None:
         facts=_facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True),
     )
 
-    execution_trace = pilot_state.read_attempt_receipt(root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED")
-    trace_audit = pilot_state.read_attempt_receipt(root, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED")
-    plan = pilot_state.read_attempt_receipt(root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")
+    projected = execution_trace_of(root, attempt_id)
+    pre = pilot_state.read_closure_artifact_if_present(root, attempt_id, "pre_finalization_trace")
     assert result["result"]["accepted"] is True
-    assert execution_trace["record"]["payload"]["stage"] == "trace"
-    assert execution_trace["record"]["payload"]["lifecycle"] == {"projection": "PRE_FINALIZATION", "verification": "PASS"}
-    assert trace_audit["record"]["payload"]["stage"] == "trace-check"
-    assert trace_audit["record"]["payload"]["valid"] is True
-    events = pilot_state.derive_state(root)["events"]
-    assert _event_index(events, "ARTIFACT_PUBLISHED", execution_trace["digest"]) < _event_index(events, "ARTIFACT_PUBLISHED", plan["digest"])
-    assert _event_index(events, "ARTIFACT_PUBLISHED", trace_audit["digest"]) < _event_index(events, "ARTIFACT_PUBLISHED", plan["digest"])
+    assert projected["trace"]["stage"] == "trace"
+    assert projected["trace"]["lifecycle"] == {"projection": "PRE_FINALIZATION", "verification": "PASS"}
+    assert projected["audit"]["stage"] == "trace-check"
+    assert projected["audit"]["valid"] is True
+    assert pre["execution_trace"] == {"applicability": "PRESENT", "trace_sha256": projected["trace_sha256"], "audit_valid": True}
+    assert not list((root / "receipts").glob("*.execution-trace.json")) and not list((root / "receipts").glob("*.trace-audit.json"))
 
 
 def test_not_runnable_closure(tmp_path: Path) -> None:

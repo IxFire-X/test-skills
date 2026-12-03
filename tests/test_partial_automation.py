@@ -216,10 +216,11 @@ def test_three_cases_one_blocked_run_two_autotests_and_close_partial(tmp_path: P
     assert _automation_facts(run_root) == (True, {"TC-batch-a-001", "TC-batch-a-002"})
 
     # the published trace: its exclusion list is checked against the canon, never taken on its word
-    from tools.pilot_state import read_attempt_receipt, read_effective_canonical
+    from tools.execution_journal import execution_trace_of
+    from tools.pilot_state import read_effective_canonical
     from tools.trace_check import check
 
-    trace = dict(read_attempt_receipt(run_root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED")["record"]["payload"])
+    trace = dict(execution_trace_of(run_root, attempt_id)["trace"])
     canon = read_effective_canonical(run_root, attempt_id)["document"]
     assert check(trace, require_execution=True, canonical=canon)["valid"] is True
     assert "TRACE_EXCLUSION_UNVERIFIED" in check(trace, require_execution=True)["trace_audit"]["errors"]

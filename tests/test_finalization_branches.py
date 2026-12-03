@@ -199,8 +199,8 @@ def test_invalid_finalization_keeps_execution_facts_and_prior_cause_immutable() 
             "pre_verdict_abort": False, "isolation": "verified",
         },
         "execution_trace": {
-            "applicability": "PRESENT", "trace_receipt_digest": "sha256:" + "5" * 64,
-            "trace_sha256": "sha256:" + "6" * 64, "audit_receipt_digest": "sha256:" + "7" * 64,
+            "applicability": "PRESENT",
+            "trace_sha256": "sha256:" + "6" * 64,
             "audit_valid": True,
         },
         "execution": {"verification": "FAIL"},
