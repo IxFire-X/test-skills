@@ -317,12 +317,11 @@ def _validate_published_artifacts(contract: Mapping[str, Any], root: Path, error
     if state is None:
         errors.append("published_artifacts: tools/run_receipts.py unavailable")
         return
-    directories = _module_assignment(state[1], "RECEIPT_DIRECTORIES") or {}
-    prefixes = {"prior-capabilities-<batch>": _module_assignment(state[1], "_PRIOR_KIND"), "imported-cases-<batch>": _module_assignment(state[1], "_SKELETON_KIND")}
-    folders = {*directories.values(), *(prefix.removesuffix("-") for prefix in prefixes.values() if isinstance(prefix, str))}  # as _RECEIPT_FOLDERS
+    receipt_kinds = set(_module_assignment(state[1], "RECEIPT_KINDS") or ())
+    families = {f"{_module_assignment(state[1], name)}<batch>" for name in ("_PRIOR_KIND", "_SKELETON_KIND")}
     registry_ids = {row.get("id") for row in contract.get("artifact_registry", []) if isinstance(row, Mapping)}
     stages = {row.get("stage") for row in contract.get("stage_registry", []) if isinstance(row, Mapping)}
-    kinds, row_folders, seen_ids = set(), set(), []
+    kinds, seen_ids = set(), []
     for row in rows:
         label = f"published_artifacts {row.get('path') or row.get('registry_id') or row.get('stage')}"
         registry_id = row.get("registry_id")
@@ -336,27 +335,16 @@ def _validate_published_artifacts(contract: Mapping[str, Any], root: Path, error
                 errors.append(f"{label}: a row without a path has a note and no writer or kind")
             if registry_id is not None:
                 seen_ids.append(registry_id)
-                if registry_id.replace("_", "-") in directories or any(other is not row and other.get("registry_id") == registry_id for other in rows):
+                if registry_id.replace("_", "-") in receipt_kinds or any(other is not row and other.get("registry_id") == registry_id for other in rows):
                     errors.append(f"{label}: {registry_id} has a writer after all")
             continue
         kind = row.get("kind")
         if kind is not None:
             kinds.add(kind)
-            first = path.split("/", 1)[0]
-            row_folders.add(first)
-            if kind in prefixes:
-                prefix = prefixes[kind]
-                if not isinstance(prefix, str) or not kind.startswith(prefix):
-                    errors.append(f"{label}: the prefix of the kind {kind} is not the one of run_receipts")
-                elif directories.get(kind) is None and first != prefix.removesuffix("-"):
-                    errors.append(f"{label}: folder does not follow its kind")
-            elif kind == "imported-cases":
-                if first != "imported-cases":
-                    errors.append(f"{label}: folder does not follow its kind")
-            elif directories.get(kind) != first:
-                errors.append(f"{label}: kind {kind} is not written to {first} by RECEIPT_DIRECTORIES")
-            elif kind.startswith("automation-review-boundary-r") and not path.endswith(f".{kind[-2:]}.json"):
-                errors.append(f"{label}: the suffix of {kind} is not {kind[-2:]}")
+            if kind not in receipt_kinds | families:
+                errors.append(f"{label}: the kind {kind} is not of RECEIPT_KINDS or a family of run_receipts")
+            elif path != f"receipts/<attempt>.{kind}.json":
+                errors.append(f"{label}: the kind {kind} is written to receipts/<attempt>.{kind}.json")
         writer = row.get("writer")
         if writer is None:
             errors.append(f"{label}: no writer")
@@ -379,11 +367,9 @@ def _validate_published_artifacts(contract: Mapping[str, Any], root: Path, error
             literal = max(re.split(r"<[^>]*>", path.rsplit("/", 1)[-1] if "<" not in path.split("/")[0] else path), key=len).strip("/")
             if literal not in text:
                 errors.append(f"{label}: {module} has no literal {literal!r}")
-    if folders != row_folders & folders or row_folders - folders:
-        errors.append(f"published_artifacts: the folders of the rows {sorted(row_folders)} are not the folders of run_receipts {sorted(folders)}")
-    missing = sorted(set(directories) - kinds)
+    missing = sorted((receipt_kinds | families) - kinds)
     if missing:
-        errors.append(f"published_artifacts: kinds of RECEIPT_DIRECTORIES without a row: {missing}")
+        errors.append(f"published_artifacts: kinds of run_receipts without a row: {missing}")
 
 
 def validate_pipeline_contract(contract: Mapping[str, Any], root: Path, check_drift: bool = False) -> dict[str, Any]:

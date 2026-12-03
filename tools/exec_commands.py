@@ -1028,7 +1028,9 @@ def _attempt_time(root: Path, attempt_id: str) -> str:
 
 def _printed_time(root: Path, attempt_id: str) -> str:
     """A time that is a fact of the attempt, not a clock: the modification time of the receipt of the printed command."""
-    path = root / "materialization-commands" / f"{attempt_id}.json"
+    from tools.pilot_state import receipt_target
+
+    path = receipt_target(root, attempt_id, "materialization-command")
     return datetime.fromtimestamp(os.stat(path).st_mtime_ns / 1_000_000_000, timezone.utc).isoformat()
 
 

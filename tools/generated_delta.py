@@ -349,7 +349,9 @@ def materialization_precheck(
     _accepted_chain(automation, review, canonical_document, run_root, attempt_id, automation_history, review_history)
     generated, _automation_digest, _review_digest = _reviewed_generated_files(automation, review)
     test_root, root = _test_root(module, frozen, generated)
-    if (Path(run_root) / "generated-deltas" / f"{attempt_id}.json").exists():
+    from tools.pilot_state import receipt_target
+
+    if receipt_target(Path(run_root), attempt_id, "generated-delta").exists():
         return  # an earlier materialize wrote it: reusing it is materialize's own check
     _plan_files(project, module, root, test_root, frozen, generated, run_root, attempt_id)
 
@@ -434,15 +436,14 @@ def materialize_delta(
     # A retry is safe only when immutable ownership proves the exact same first
     # materialization and the bytes are still unchanged.  Any other existing path
     # remains a conflict; it is never silently reclassified as not materialized.
-    receipt_path = Path(run_root) / "generated-deltas" / f"{attempt_id}.json"
-    if receipt_path.exists():
+    from tools.pilot_state import bind_installed_receipt, receipt_target
+
+    if receipt_target(Path(run_root), attempt_id, "generated-delta").exists():
         try:
             existing = _read_durable_delta(run_root, attempt_id)
         except GeneratedDeltaError as error:
             try:
-                from tools.pilot_state import recover_phase5_receipt_events
-
-                existing = recover_phase5_receipt_events(run_root, attempt_id, "generated-delta")["record"]["delta"]
+                existing = bind_installed_receipt(run_root, attempt_id, "generated-delta")["record"]["delta"]
             except (KeyError, TypeError, ValueError) as recovery_error:
                 raise error from recovery_error
         if (
@@ -794,7 +795,7 @@ def apply_dispositions(
             key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")
         } | {"operation": operation, "requested_disposition": expected})
     from tools.execution_journal import publish_phase5_receipt
-    from tools.pilot_state import read_attempt_receipt, sealed as _seal_receipt
+    from tools.pilot_state import bind_installed_receipt, read_attempt_receipt, receipt_target, sealed as _seal_receipt
 
     execution_payload: Mapping[str, Any] = {}
     if verification in {"FAIL", "NOT_RUNNABLE"}:
@@ -834,22 +835,19 @@ def apply_dispositions(
 
     module, root = _delta_root(project, result)
 
-    def fixed_exists(kind: str) -> bool:
-        directory = {"disposition-plan": "disposition-plans", "disposition-receipt": "disposition-receipts"}[kind]
-        return (run_root / directory / f"{attempt_id}.json").exists()
+    def durable(kind: str, broken: str) -> Mapping[str, Any] | None:
+        """The payload of a disposition receipt; None where no file lies; a file a cut command left unbound is bound first."""
+        try:
+            return read_attempt_receipt(run_root, attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]["payload"]
+        except ValueError:
+            if not receipt_target(run_root, attempt_id, kind).exists():
+                return None
+        try:
+            return bind_installed_receipt(run_root, attempt_id, kind)["record"]["payload"]
+        except (KeyError, TypeError, ValueError) as error:
+            raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", broken) from error
 
-    try:
-        existing_plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
-    except ValueError:
-        if fixed_exists("disposition-plan"):
-            try:
-                from tools.pilot_state import recover_phase5_receipt_events
-
-                existing_plan = recover_phase5_receipt_events(run_root, attempt_id, "disposition-plan")["record"]["payload"]
-            except (KeyError, TypeError, ValueError) as recovery_error:
-                raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "disposition plan is invalid or unbound") from recovery_error
-        else:
-            existing_plan = None
+    existing_plan = durable("disposition-plan", "disposition plan is invalid or unbound")
     if existing_plan is not None:
         plan_rows = existing_plan.get("files")
         if not isinstance(plan_rows, list) or existing_plan.get("generated_delta_digest") != generated_delta_digest or existing_plan.get("verification") != verification or existing_plan.get("execution_unknown_evidence_digest") != execution_unknown_evidence_digest or len(plan_rows) != len(base_plan_rows) or any(
@@ -890,18 +888,7 @@ def apply_dispositions(
     if interrupt_after_plan:
         raise GeneratedDeltaError("MATERIALIZATION_INTERRUPTED", "injected interruption after disposition plan readback")
 
-    try:
-        final = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
-    except ValueError:
-        if fixed_exists("disposition-receipt"):
-            try:
-                from tools.pilot_state import recover_phase5_receipt_events
-
-                final = recover_phase5_receipt_events(run_root, attempt_id, "disposition-receipt")["record"]["payload"]
-            except (KeyError, TypeError, ValueError) as recovery_error:
-                raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "final disposition receipt is invalid or unbound") from recovery_error
-        else:
-            final = None
+    final = durable("disposition-receipt", "final disposition receipt is invalid or unbound")
     if final is not None:
         try:
             prior_plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]

@@ -729,8 +729,8 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
     from tools.review_canaries import codeword_state
 
     ledger = _strict(run_id, "reviewer-session-ledgers", lambda: read_reviewer_session_ledger(sroot, satt))
-    boundary = _strict(run_id, "reviewer-session-boundaries", lambda: dict(read_attempt_receipt(sroot, satt, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]))
-    effective = _strict(run_id, "effective-canonicals", lambda: read_effective_canonical_if_present(sroot, satt))
+    boundary = _strict(run_id, "reviewer-session-boundary", lambda: dict(read_attempt_receipt(sroot, satt, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]))
+    effective = _strict(run_id, "effective-canonical", lambda: read_effective_canonical_if_present(sroot, satt))
     if ledger.get("status") != "COMPLETED" or effective is None:
         return "ревью источника не закрыто принятым набором"
     if any(str(row.get("event_type", "")).startswith("EVIDENCE") for row in ledger["events"]) and (said := reuse_evidence.said(project, root, state, attempt_id, source, ledger["events"])) is not None:
@@ -747,7 +747,7 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
             if reuse_family(stage) in ("marker", "batch") and mine.get(stage) != response:
                 return f"ответ {stage} нового прогона не тот, что у источника"
         for kind in ("plan", "header"):
-            theirs = _strict(run_id, "generator-headers / batch-plans", lambda: _generator_input(project, sroot, source["state"], satt, kind))["digest"]
+            theirs = _strict(run_id, "generator-header / batch-plan",lambda: _generator_input(project, sroot, source["state"], satt, kind))["digest"]
             try:
                 same = _generator_input(project, root, state, attempt_id, kind)["digest"] == theirs
             except ModelInputsMismatch:
@@ -1246,8 +1246,8 @@ def reuse_plan(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
     attempt = _attempt_of(state, attempt_id)
     source, _family = _checked_source(project, root, state, attempt, "plan", run_id)
     satt = str(source["attempt"]["attempt_id"])
-    header = _strict(run_id, "generator-headers", lambda: _generator_input(project, source["root"], source["state"], satt, "header"))
-    plan = _strict(run_id, "batch-plans", lambda: _generator_input(project, source["root"], source["state"], satt, "plan"))
+    header = _strict(run_id, "generator-header", lambda: _generator_input(project, source["root"], source["state"], satt, "header"))
+    plan = _strict(run_id, "batch-plan", lambda: _generator_input(project, source["root"], source["state"], satt, "plan"))
     answer, date = {"subject": header["metadata"]["subject"]["name"]}, header["metadata"]["date"]
     shown = publish_plan(run_root, attempt_id, answer, dry_run=True, header_date=date)
     for name, built, kept in (("заголовок", shown["header"]["digest"], header["digest"]), ("план", shown["plan"]["digest"], plan["digest"])):

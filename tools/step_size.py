@@ -327,8 +327,9 @@ def _compact(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-_RECEIPT_SLOTS = ("batch-plans/{a}.json", "generator-headers/{a}.json", "style-samples/{a}.json", "prior-capabilities/{a}.*.json", "imported-cases/{a}.*.json",
-                  "imported-cases/{a}.json", "reviewer-session-boundaries/{a}.json", "automation-review-boundaries/{a}.*.json",
+_RECEIPT_SLOTS = ("receipts/{a}.batch-plan.json", "receipts/{a}.generator-header.json", "receipts/{a}.style-samples.json",
+                  "receipts/{a}.prior-capabilities-*.json", "receipts/{a}.imported-cases-*.json", "receipts/{a}.imported-cases.json",
+                  "receipts/{a}.reviewer-session-boundary.json", "receipts/{a}.automation-review-boundary-*.json",
                   "artifacts/{a}/*")  # run artifacts of the attempt (publish_run_artifact_bytes), also without a suffix
 _BUNDLES = ("cases", "candidate-bundle")  # where publish_test_case_bundle writes the document of the run
 
@@ -401,7 +402,9 @@ class _Journal:
                 if isinstance(value, dict) and _sealed(value):  # the ``digest`` field of a file nobody sealed is a claim, not a receipt
                     for nested in (value, *(item for item in value.values() if isinstance(item, dict) and _sealed(item))):
                         self._file(nested["digest"], path)
-        effective = root / "effective-canonicals" / f"{attempt_id}.json"
+        from tools.pilot_state import receipt_target
+
+        effective = receipt_target(root, attempt_id, "effective-canonical")
         if effective.is_file():
             value = json.loads(effective.read_text(encoding="utf-8"))
             self.documents[str(value["document_digest"])] = effective  # the effective canonical gives the document with its carrier

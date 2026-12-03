@@ -395,7 +395,7 @@ def step_sizes(root: Path) -> list[dict[str, Any]]:
 
 
 _KINDS = ("documents", "code", "markup", "plan_header", "map", "other")
-_RUN_PLAN_SLOTS = ("generator-headers", "batch-plans")
+_RUN_PLAN_RECEIPTS = (".generator-header.json", ".batch-plan.json")  # the ends of the names of the two plan receipts of a run
 
 
 def _composition(found: Mapping[str, Any], project: Path, root: Path) -> dict[str, int]:
@@ -424,7 +424,7 @@ def _composition(found: Mapping[str, Any], project: Path, root: Path) -> dict[st
             kind = "code"
         elif target.relative_to(run).parts[0] == "model-stage-artifacts":
             kind = "markup" if _stage_of(target) == "context-marker" else "other"
-        elif target.relative_to(run).parts[0] in _RUN_PLAN_SLOTS:
+        elif target.relative_to(run).parts[0] == "receipts" and target.name.endswith(_RUN_PLAN_RECEIPTS):
             kind = "plan_header"
         else:
             kind = "other"

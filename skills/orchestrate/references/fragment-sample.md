@@ -121,7 +121,7 @@ The types of both sides of `equals` are compatible (integer with integer, string
    preconditions, `operation`, operators, the number of steps and the references between them are the same. A group is cases with one changing design parameter: in `design_refs` each has its own class of one `parameter`, the other `design_refs` are equal
    (`SEMANTIC_PARAM_GROUP_PARAMETER`). A group is the values of one field; two fields change — not a group.
 
-Input projections: the `read` list names files in `<run>/review-views/` (the inventory — `inventory-view-v1`, the batch plan — `plan-view-v1` without requirement lines: they are in the marking answer, `requirements[]` by `source_requirement_id`). Read them, not `inventories/` and `batch-plans/`.
+Input projections: the `read` list names files in `<run>/review-views/` (the inventory — `inventory-view-v1`, the batch plan — `plan-view-v1` without requirement lines: they are in the marking answer, `requirements[]` by `source_requirement_id`). Read them, not `inventories/` and `receipts/*.batch-plan.json`.
 
 ## An imported case (an `imported` row → a fragment case)
 

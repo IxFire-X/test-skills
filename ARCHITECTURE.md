@@ -82,7 +82,7 @@
 | `run_lock` | обе | блокировка ОС на прогон и типовые отказы журнала |
 | `run_store` | обе | файлы прогона: канонические байты, печать, строгий разбор, схемы, корень, публикация и чтение |
 | `run_journal` | обе | события и переходы, `derive_state` и кэш в пределах команды, `append_event`, попытки, замороженные входы |
-| `run_receipts` | обе | квитанции попытки: `RECEIPT_DIRECTORIES` (вид → папка), публикация, чтение, диспетчер проверок видов |
+| `run_receipts` | обе | квитанции попытки в `receipts/`: `RECEIPT_KINDS`, публикация, чтение, диспетчер проверок видов |
 | `review_ledger` | обе | журнал ревьюера, согласие на самопроверку, свежий контекст |
 | `pilot_state` | обе | фасад старых имён журнала (до v0.9) |
 | `model_records` | обе | где лежат запрос, ответ и выбор контекста шага модели; проверка источников разметки |
@@ -175,7 +175,7 @@
 |---|---|---|
 | новый код отказа или его подсказка | `fixes.py` (таблица) | тексты — по-русски; `grep -rn "<код>" tests/` |
 | новая стадия или шаг | `stages.py`, `stage_steps.py`, `contracts/pipeline.json` (`stage_registry`) | `render_contract_docs`, `test_stages` |
-| новый вид квитанции | `run_receipts.RECEIPT_DIRECTORIES` + `RECEIPT_CHECKS` модуля-владельца | строка `published_artifacts` в `pipeline.json` (`contract_check` сверяет) |
+| новый вид квитанции | `run_receipts.RECEIPT_KINDS` + `RECEIPT_CHECKS` модуля-владельца | строка `published_artifacts` в `pipeline.json` (`contract_check` сверяет путь `receipts/<attempt>.<вид>.json`) |
 | правило OpenSpec | `build_context` (разбор), `openspec_scope` (объём), `model_steps` (код-шаг разметки) | `ready` печатает объём |
 | проекция кейсов в Zephyr | `test_case_projections` (профили `zephyr-scale-step-row-24-v*`), `zephyr_csv` (чтение), `zephyr_template_export` | профиль — и в `contracts/pipeline.json`, `contract_check` |
 | роль модели | `skills/<роль>/SKILL.md`, `references/` | бюджет — `tests/contract/role_bytes.py` |
@@ -189,7 +189,7 @@
 - **прогон** (run) — папка `<проект>/.pilot-runs/<run_id>/`: журнал, квитанции, входы, `published/`; создаёт его `scan`.
 - **попытка** (attempt) — проход стадий внутри прогона; текущая — последняя в `derive_state(root)["attempts"]`.
 - **журнал** — `events.jsonl` прогона, только дописывается; **состояние** — то, что `derive_state` выводит из событий.
-- **квитанция** — запечатанный JSON, который код публикует о шаге; **вид квитанции** — её тип (`RECEIPT_DIRECTORIES`).
+- **квитанция** — запечатанный JSON, который код публикует о шаге; **вид квитанции** — её тип (`RECEIPT_KINDS`).
 - **стадия** — шаг прогона (`stages.STAGES`); у модели — `context-marker`, `tc-generator`, `tc-reviewer`, `tc-to-autotest`, `autotest-reviewer`.
 - **маркер контекста** — что модель взяла из документов и кода; **принятый набор** (effective canonical) — кейсы после ревью.
 - **журнал ревьюера** — сессии ревьюера и свежесть их контекста (`review_ledger`).

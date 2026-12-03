@@ -1,7 +1,8 @@
-"""The receipts of an attempt (v0.8, the cut of the core): the folder of each kind, the publication and the reading of a factual
-receipt and the dispatcher of its kind, the files bound to the journal, the lost receipts and the written files, the execution
-inputs and their recovery.  Right above the journal of events (``run_journal``) and below every other module of the journal: it
-imports none of them at its top (the dispatcher asks the owners of the kinds above it when it runs).
+"""The receipts of an attempt (v0.8, the cut of the core): the one folder of them (``receipts/<attempt>.<kind>.json``) and the closed
+list of their kinds, the publication and the reading of a factual receipt and the dispatcher of its kind, the files bound to the
+journal, the lost receipts and the written files, the execution inputs and the binding of a file a cut command left.  Right above the
+journal of events (``run_journal``) and below every other module of the journal: it imports none of them at its top (the dispatcher
+asks the owners of the kinds above it when it runs).
 
 Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/r6.tsv``);
 ``pilot_state`` takes from here what its code reads and still serves every name to its callers (the facade of the cut).
@@ -12,7 +13,7 @@ import hashlib
 import json
 import re
 from pathlib import Path, PurePosixPath
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from tools import execution_gate
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
@@ -42,27 +43,24 @@ _DEDICATED_RECEIPT_TOKEN = object()
 _UNCACHED_RECEIPT_KINDS = frozenset({"phase1-artifact", "execution-receipt", "resume-validation", "execution-trace", "trace-audit"})
 
 
-# a kind of factual receipt -> its folder under the run (a family by its prefix: _receipt_target); contract_check reads this literal
-RECEIPT_DIRECTORIES = {"phase1-artifact": "phase1-artifacts", "structured-result": "structured-results", "reviewer-session-boundary": "reviewer-session-boundaries", "effective-canonical": "effective-canonicals", "automation-review-boundary-r1": "automation-review-boundaries", "automation-review-boundary-r2": "automation-review-boundaries", "execution-inputs": "execution-inputs", "materialization-ownership": "materialization-ownership", "generated-delta": "generated-deltas", "materialization-command": "materialization-commands", "execution-receipt": "execution-receipts", "resume-validation": "resume-validations", "execution-trace": "execution-traces", "trace-audit": "trace-audits", "disposition-plan": "disposition-plans", "disposition-receipt": "disposition-receipts", "batch-plan": "batch-plans", "generator-header": "generator-headers", "reference-cases": "reference-cases", "style-samples": "style-samples", "review-canaries": "review-canaries", "rework-round": "rework-rounds"}
+# every kind of factual receipt, one file a kind and an attempt: ``receipts/<attempt>.<kind>.json``; a family adds a batch to its
+# prefix.  contract_check reads these three literals.
+RECEIPT_KINDS = (
+    "phase1-artifact", "structured-result", "reviewer-session-boundary", "effective-canonical", "automation-review-boundary-r1",
+    "automation-review-boundary-r2", "execution-inputs", "materialization-ownership", "generated-delta", "materialization-command",
+    "execution-receipt", "resume-validation", "execution-trace", "trace-audit", "disposition-plan", "disposition-receipt", "batch-plan",
+    "generator-header", "reference-cases", "style-samples", "review-canaries", "rework-round", "imported-cases",
+)
+_PRIOR_KIND = "prior-capabilities-"  # + batch_id — the fifth tc-generator input from batch 2
+_SKELETON_KIND = "imported-cases-"  # + batch_id — the skeleton of the batch, its last tc-generator input
 
 
 def _receipt_target(root: Path, attempt_id: str, kind: str) -> Path:
-    if kind.startswith(_SKELETON_KIND):  # the skeleton of one batch, next to the whole one
-        if not re.fullmatch(r"BATCH-[a-z0-9-]+", kind[len(_SKELETON_KIND):]) or not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
-            raise ValueError("invalid factual receipt")
-        return root / "imported-cases" / f"{attempt_id}.{kind[len(_SKELETON_KIND):]}.json"
-    if kind == "imported-cases":  # the skeleton of an import, one per attempt
-        if not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
-            raise ValueError("invalid factual receipt")
-        return root / "imported-cases" / f"{attempt_id}.json"
-    if kind.startswith(_PRIOR_KIND):  # one receipt per batch, in its own folder
-        if not re.fullmatch(r"BATCH-[a-z0-9-]+", kind[len(_PRIOR_KIND):]) or not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
-            raise ValueError("invalid factual receipt")
-        return root / "prior-capabilities" / f"{attempt_id}.{kind[len(_PRIOR_KIND):]}.json"
-    if kind not in RECEIPT_DIRECTORIES or not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
+    family = next((prefix for prefix in (_PRIOR_KIND, _SKELETON_KIND) if kind.startswith(prefix)), None)
+    known = re.fullmatch(r"BATCH-[a-z0-9-]+", kind[len(family):]) if family else kind in RECEIPT_KINDS
+    if not known or not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
         raise ValueError("invalid factual receipt")
-    suffix = "" if not kind.startswith("automation-review-boundary-r") else f".{kind[-2:]}"
-    return root / RECEIPT_DIRECTORIES[kind] / f"{attempt_id}{suffix}.json"
+    return root / "receipts" / f"{attempt_id}.{kind}.json"
 
 
 def _phase5_generated_delta(
@@ -232,9 +230,6 @@ def read_attempt_receipt(
     )
 
 
-_RECEIPT_FOLDERS = (*dict.fromkeys(RECEIPT_DIRECTORIES.values()), "imported-cases", "prior-capabilities")  # the two of the families last
-
-
 def _binds_a_receipt(event: Mapping[str, Any]) -> bool:
     return event.get("event_type") == "ARTIFACT_PUBLISHED" and event.get("kind") not in MARK_KINDS
 
@@ -248,7 +243,7 @@ def lost_attempt_receipts(root: Path, state: Mapping[str, Any], attempt_id: str)
         return []
     present: set[str] = set()
     project, run = _run_root(root)
-    for pattern in (*(f"{folder}/{attempt_id}*.json" for folder in _RECEIPT_FOLDERS), f"closure/{attempt_id}/*.json", f"terminal-results/{attempt_id}.json"):  # the closure and the result are bound as receipts too
+    for pattern in (f"receipts/{attempt_id}.*.json", f"closure/{attempt_id}/*.json", f"terminal-results/{attempt_id}.json"):  # the closure and the result are bound as receipts too
         for path in run.glob(pattern):  # the paths of the run as the core pins it (root may be written relative or in another case)
             try:
                 value = _check_sealed(json.loads(read_confined_bytes(project, run, path)), "receipt")  # through the core: a link in the place of a file is no receipt; the digest field must be the digest of the body
@@ -272,9 +267,18 @@ def written_files(run_root: Path) -> dict[str, set[str]]:
         return _written_files(run_root)
 
 
-def _read_back(project: Path, root: Path) -> dict[str, set[str]]:
-    """``{attempt id: digests its journal bound as receipts}``, in the order the attempts were made: of a run of this format by its checked
-    state, of another one by ``_read_back_of_another_format``."""
+# the two receipts the ownership of files reads -> their folders in a run of v0.8
+_V08_FOLDERS = {"materialization-ownership": "materialization-ownership", "disposition-receipt": "disposition-receipts"}
+
+
+def _v08_target(root: Path, attempt_id: str, kind: str) -> Path:
+    _receipt_target(root, attempt_id, kind)  # the same refusal of an attempt id the journal of that run may carry
+    return root / _V08_FOLDERS[kind] / f"{attempt_id}.json"
+
+
+def _read_back(project: Path, root: Path) -> tuple[dict[str, set[str]], Callable[[Path, str, str], Path]]:
+    """``{attempt id: digests its journal bound as receipts}``, in the order the attempts were made, and where a run keeps a receipt:
+    of a run of this format by its checked state, of another one by ``_read_back_of_another_format``."""
     from tools import run_lock
 
     try:
@@ -282,10 +286,10 @@ def _read_back(project: Path, root: Path) -> dict[str, set[str]]:
     except run_lock.JournalRefusal as refusal:
         if refusal.code != "RUN_FORMAT_OLD":
             raise
-        return _read_back_of_another_format(project, root)
+        return _read_back_of_another_format(project, root), _v08_target
     return {str(attempt["attempt_id"]): {event["artifact_digest"] for event in state["events"]
                                          if _binds_a_receipt(event) and event.get("attempt_id") == attempt["attempt_id"]}
-            for attempt in state["attempts"]}
+            for attempt in state["attempts"]}, _receipt_target
 
 
 def _read_back_of_another_format(project: Path, root: Path) -> dict[str, set[str]]:
@@ -322,13 +326,21 @@ def _read_back_of_another_format(project: Path, root: Path) -> dict[str, set[str
     return bound
 
 
+def may_have_written(run_root: Path) -> bool:
+    """Whether a run of ``.pilot-runs`` may hold files the package wrote, by names alone (``written_files`` then reads it strictly):
+    the folder of the ownership receipt in a run of v0.8; here that receipt, or the delta of a materialize that was begun."""
+    return (run_root / "materialization-ownership").is_dir() or any(
+        path for kind in ("materialization-ownership", "generated-delta") for path in run_root.glob(f"receipts/*.{kind}.json"))
+
+
 def _written_files(run_root: Path) -> dict[str, set[str]]:
     project, root = _run_root(run_root)
     found: dict[str, set[str]] = {}
-    for attempt_id, bound in _read_back(project, root).items():
+    bound_by_attempt, slot = _read_back(project, root)
+    for attempt_id, bound in bound_by_attempt.items():
         payloads = {}
         for kind in ("materialization-ownership", "disposition-receipt"):
-            target = _receipt_target(root, attempt_id, kind)
+            target = slot(root, attempt_id, kind)
             if target.exists():
                 receipt = _read_artifact(project, root, target, kind)
                 if receipt["digest"] not in bound:
@@ -456,11 +468,13 @@ def _execution_inputs_frontier_closed(run_root: Path, attempt_id: str) -> bool:
     return False
 
 
-def recover_execution_inputs_events(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
-    """Bind an installed input receipt only before materialization/execution."""
-    if _execution_inputs_frontier_closed(run_root, attempt_id):
-        raise ValueError("execution-inputs frontier is closed")
-    return _recover_attempt_receipt_events(run_root, attempt_id, "execution-inputs")
+def receipt_installed(run_root: Path, attempt_id: str, kind: str, unsafe: str) -> bool:
+    """Whether the file of a receipt lies there, bound or not; a path that leaves the run raises ``ValueError(unsafe)``."""
+    project, root = _run_root(run_root)
+    try:
+        return read_confined_bytes(project, root, _receipt_target(root, attempt_id, kind)) is not None
+    except OutputConfinementError as error:
+        raise ValueError(unsafe) from error
 
 
 def read_execution_inputs(
@@ -473,16 +487,9 @@ def read_execution_inputs(
             run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED",
         )["record"]
     except (KeyError, TypeError, ValueError) as error:
-        project, root = _run_root(run_root)
-        try:
-            installed = read_confined_bytes(
-                project, root, _receipt_target(root, attempt_id, "execution-inputs"),
-            )
-        except OutputConfinementError as confinement_error:
-            raise ValueError("unsafe execution-inputs receipt path") from confinement_error
-        if installed is None:
+        if not receipt_installed(run_root, attempt_id, "execution-inputs", "unsafe execution-inputs receipt path"):
             raise error
-        return recover_execution_inputs_events(root, attempt_id)["record"]
+        return bind_installed_receipt(run_root, attempt_id, "execution-inputs")["record"]
 
 
 def read_resume_validation_if_present(
@@ -490,25 +497,30 @@ def read_resume_validation_if_present(
     attempt_id: str,
 ) -> Mapping[str, Any] | None:
     """Return or finish binding the one installed post-receipt validation."""
-    project, root = _run_root(run_root)
-    target = _receipt_target(root, attempt_id, "resume-validation")
-    try:
-        raw = read_confined_bytes(project, root, target)
-    except OutputConfinementError as error:
-        raise ValueError("unsafe resume validation path") from error
-    if raw is None:
+    if not receipt_installed(run_root, attempt_id, "resume-validation", "unsafe resume validation path"):
         return None
+    return read_or_bind_installed(run_root, attempt_id, "resume-validation")["record"]
+
+
+def read_or_bind_installed(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any]:
+    """The receipt of a kind whose file lies on the disk: read; where the journal does not bind it yet (a cut command), bound first."""
     try:
-        return read_attempt_receipt(
-            root, attempt_id, "resume-validation", "ARTIFACT_PUBLISHED",
-        )["record"]
+        return read_attempt_receipt(run_root, attempt_id, kind, "ARTIFACT_PUBLISHED")
     except (KeyError, TypeError, ValueError):
-        pass
-    return _recover_attempt_receipt_events(root, attempt_id, "resume-validation")["record"]
+        return bind_installed_receipt(run_root, attempt_id, kind)
 
 
-def _recover_attempt_receipt_events(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any]:
-    """Write the missing journal binding of one exact fixed receipt."""
+# the kinds whose file a cut command may leave without its publication, which a later command then binds as it lies
+_BOUND_AS_INSTALLED = frozenset({"execution-inputs", "resume-validation", "generated-delta", "disposition-plan", "disposition-receipt"})
+
+
+def bind_installed_receipt(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any]:
+    """Write the missing journal binding of one exact fixed receipt that lies in the run; the execution inputs only before
+    materialization or execution."""
+    if kind not in _BOUND_AS_INSTALLED:
+        raise ValueError("invalid phase5 receipt recovery kind")
+    if kind == "execution-inputs" and _execution_inputs_frontier_closed(run_root, attempt_id):
+        raise ValueError("execution-inputs frontier is closed")
     project, root = _run_root(run_root)
     state = derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
@@ -521,15 +533,6 @@ def _recover_attempt_receipt_events(run_root: Path, attempt_id: str, kind: str) 
     return read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
 
 
-def recover_phase5_receipt_events(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any]:
-    """Repair only missing journal bindings for an already exact fixed Phase 5 receipt."""
-    if kind not in {"generated-delta", "disposition-plan", "disposition-receipt"}:
-        raise ValueError("invalid phase5 receipt recovery kind")
-    return _recover_attempt_receipt_events(run_root, attempt_id, kind)
-
-
-_PRIOR_KIND = "prior-capabilities-"  # + batch_id — the fifth tc-generator input from batch 2
-_SKELETON_KIND = "imported-cases-"  # + batch_id — the skeleton of the batch, its last tc-generator input
 # a kind -> its check (``_validate_factual_receipt``); the kinds of the modules above the journal are in their ``RECEIPT_CHECKS``
 # (``effective_canonical``, ``run_closure``, ``model_inputs``; the families of cases: ``model_inputs.RECEIPT_FAMILIES``)
 _RECEIPT_CHECKS = {

@@ -748,8 +748,7 @@ def finalize_attempt(
     )
     durable_dispositions = None
     if delta is not None and run_root is not None:
-        disposition_path = run_root / "disposition-receipts" / f"{branch['attempt_id']}.json"
-        if disposition_path.exists():
+        if pilot_state.receipt_target(run_root, str(branch["attempt_id"]), "disposition-receipt").exists():
             try:
                 durable_dispositions = pilot_state.read_attempt_receipt(
                     run_root, str(branch["attempt_id"]), "disposition-receipt", "ARTIFACT_PUBLISHED"
@@ -905,16 +904,8 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str) -> Mapp
         trace_valid = audit.get("valid") is True
         unknown_digest = str(execution_record["digest"]) if verification == "UNKNOWN" else None
         existing_plan = None
-        plan_path = Path(run_root) / "disposition-plans" / f"{attempt_id}.json"
-        if plan_path.exists():
-            try:
-                existing_plan = pilot_state.read_attempt_receipt(
-                    run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED",
-                )["record"]["payload"]
-            except ValueError:
-                existing_plan = pilot_state.recover_phase5_receipt_events(
-                    run_root, attempt_id, "disposition-plan",
-                )["record"]["payload"]
+        if pilot_state.receipt_target(Path(run_root), attempt_id, "disposition-plan").exists():
+            existing_plan = pilot_state.read_or_bind_installed(run_root, attempt_id, "disposition-plan")["record"]["payload"]
         if isinstance(existing_plan, Mapping):
             plan_rows = existing_plan.get("files")
             if not isinstance(plan_rows, list) or any(
@@ -1104,9 +1095,9 @@ def _abandon_command(code: str) -> str:
 def _accepted_unprepared(run_root: Path, attempt_id: str) -> bool:
     """Materialize began to prepare the accepted automation (inputs published) and wrote nothing into the project."""
     root = Path(run_root)
-    return ((root / "execution-inputs" / f"{attempt_id}.json").exists()
-            and not (root / "materialization-ownership" / f"{attempt_id}.json").exists()
-            and not (root / "generated-deltas" / f"{attempt_id}.json").exists())
+    inputs, ownership, delta = (pilot_state.receipt_target(root, attempt_id, kind).exists()
+                                for kind in ("execution-inputs", "materialization-ownership", "generated-delta"))
+    return inputs and not ownership and not delta
 
 
 def _automation_refusal(run_root: Path, attempt_id: str, canonical_blockers: int, abandon: str | None = None) -> str:

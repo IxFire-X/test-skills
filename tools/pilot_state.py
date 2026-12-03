@@ -76,7 +76,6 @@ from tools.run_receipts import (  # the receipts of an attempt (П1 of the cut o
     read_attempt_receipt_with_state as _read_attempt_receipt_with_state,
     read_resume_validation_if_present,
     receipt_target as _receipt_target,
-    recover_execution_inputs_events,
 )
 from tools.review_ledger import (  # the ledger of the reviewer (П1 of the cut of v0.8): what the code here reads and serves
     LEFT_MARK,

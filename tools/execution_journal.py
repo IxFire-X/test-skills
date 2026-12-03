@@ -43,7 +43,8 @@ from tools.pilot_state import (  # noqa: F401  (a name per line of the journal t
     read_attempt_receipt,
     read_resume_validation_if_present,
     read_run,
-    recover_execution_inputs_events,
+    bind_installed_receipt,
+    receipt_installed,
     require_fresh_context_statement,
     canonical_digest as _digest,
     run_root_of as _run_root,
@@ -1117,15 +1118,8 @@ def publish_execution_inputs(
         if any(existing["record"].get(key) != value for key, value in expected.items()):
             raise ValueError("conflicting execution inputs receipt")
         return {**existing, "created": False, "installed_identity": None}
-    project, root = _run_root(run_root)
-    try:
-        installed = read_confined_bytes(
-            project, root, _receipt_target(root, attempt_id, "execution-inputs"),
-        )
-    except OutputConfinementError as error:
-        raise ValueError("unsafe execution-inputs receipt path") from error
-    if installed is not None:
-        recovered = recover_execution_inputs_events(root, attempt_id)
+    if receipt_installed(run_root, attempt_id, "execution-inputs", "unsafe execution-inputs receipt path"):
+        recovered = bind_installed_receipt(run_root, attempt_id, "execution-inputs")
         if any(recovered["record"].get(key) != value for key, value in expected.items()):
             raise ValueError("conflicting execution inputs receipt")
         return {**recovered, "created": False, "installed_identity": None}

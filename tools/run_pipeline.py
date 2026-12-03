@@ -517,7 +517,7 @@ def cmd_finish(args: Any) -> int:
     attempt = state["attempts"][-1]
     attempt_id = str(attempt["attempt_id"])
     # the branch is the journal's - the start event, or an execution receipt the journal binds (a NOT_RUNNABLE
-    # execution has a receipt and no start); a bare file execution-receipts/<attempt>.json decides nothing
+    # execution has a receipt and no start); a bare file receipts/<attempt>.execution-receipt.json decides nothing
     executed = (any(event.get("attempt_id") == attempt_id and event["event_type"] == "EXECUTION_STARTED" for event in derive_state(root)["events"])
                 or _execution_receipt_bound(root, attempt_id))
     refusal = None

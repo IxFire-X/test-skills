@@ -198,7 +198,7 @@ def own_files(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, st
     digests = {str(row.get("project_path")): row.get("content_digest") for row in inventory.get("files") or []}
     own: dict[str, str] = {}
     unread: list[str] = []
-    for run_root in sorted(path for path in (project / ".pilot-runs").glob("*") if re.fullmatch(r"[0-9a-f]{32}", path.name) and (path / "materialization-ownership").is_dir()):  # a name of no run is not looked at, not printed
+    for run_root in sorted(path for path in (project / ".pilot-runs").glob("*") if re.fullmatch(r"[0-9a-f]{32}", path.name) and pilot_state.may_have_written(path)):  # a name of no run is not looked at, not printed
         try:
             written = pilot_state.written_files(run_root)
         except (OSError, KeyError, TypeError, AttributeError, ValueError):
