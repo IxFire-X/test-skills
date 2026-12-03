@@ -38,9 +38,9 @@ _DEDICATED_RECEIPT_TOKEN = object()
 
 
 # These validations look at the project tree (module directory, runtime paths), not only at the run directory —
-# directly (phase1-artifact, execution-receipt) or through a nested read of execution-receipt (resume-validation,
-# execution-trace, trace-audit).  Nothing else reads one of these five, so the set is closed.
-_UNCACHED_RECEIPT_KINDS = frozenset({"phase1-artifact", "execution-receipt", "resume-validation", "execution-trace", "trace-audit"})
+# directly (phase1-artifact, execution-receipt) or through a nested read of execution-receipt (resume-validation).  Nothing else
+# reads one of these three, so the set is closed.
+_UNCACHED_RECEIPT_KINDS = frozenset({"phase1-artifact", "execution-receipt", "resume-validation"})
 
 
 # every kind of factual receipt, one file a kind and an attempt: ``receipts/<attempt>.<kind>.json``; a family adds a batch to its
@@ -48,7 +48,7 @@ _UNCACHED_RECEIPT_KINDS = frozenset({"phase1-artifact", "execution-receipt", "re
 RECEIPT_KINDS = (
     "phase1-artifact", "structured-result", "reviewer-session-boundary", "effective-canonical", "automation-review-boundary-r1",
     "automation-review-boundary-r2", "execution-inputs", "materialization-ownership", "generated-delta", "materialization-command",
-    "execution-receipt", "resume-validation", "execution-trace", "trace-audit", "disposition-plan", "disposition-receipt", "batch-plan",
+    "execution-receipt", "resume-validation", "disposition-plan", "disposition-receipt", "batch-plan",
     "generator-header", "reference-cases", "style-samples", "review-canaries", "rework-round", "imported-cases",
 )
 _PRIOR_KIND = "prior-capabilities-"  # + batch_id — the fifth tc-generator input from batch 2
@@ -537,7 +537,7 @@ _RECEIPT_CHECKS = {
 # the kinds of mode B: their checks are in its module (``execution_journal``), which a delivery of cases does not carry
 _MODE_B_KINDS = frozenset({
     "automation-review-boundary-r1", "automation-review-boundary-r2", "execution-inputs", "generated-delta", "execution-receipt",
-    "materialization-command", "resume-validation", "execution-trace", "trace-audit", "materialization-ownership", "disposition-plan",
+    "materialization-command", "resume-validation", "materialization-ownership", "disposition-plan",
     "disposition-receipt",
 })
 

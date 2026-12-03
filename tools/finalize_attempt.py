@@ -255,10 +255,6 @@ def build_pre_finalization_trace(branch: Mapping[str, Any], dispositions: Mappin
         evidence.setdefault("dispositions", "PRESENT")
     if any(evidence.get(key) not in {"REQUIRED", "NOT_APPLICABLE", "PRESENT"} for key in ("materialization", "execution", "dispositions")):
         raise FinalizationError("invalid applicability evidence")
-    no_execution_trace = {
-        "applicability": "NOT_APPLICABLE", "trace_receipt_digest": None,
-        "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None,
-    }
     supplied_trace = branch.get("execution_trace")
     resume_validation_digest = branch.get("resume_validation_digest")
     if resume_validation_digest is not None and (
@@ -267,18 +263,14 @@ def build_pre_finalization_trace(branch: Mapping[str, Any], dispositions: Mappin
     ):
         raise FinalizationError("resume validation binding is invalid")
     if profile == "cases-only-v1" or not rows or execution.get("verification") == "NOT_APPLICABLE":
-        execution_trace = no_execution_trace
+        execution_trace = dict(pilot_state.NO_EXECUTION_TRACE)
     else:
-        required_trace_keys = set(no_execution_trace)
+        required_trace_keys = set(pilot_state.NO_EXECUTION_TRACE)
         if (
             not isinstance(supplied_trace, Mapping)
             or set(supplied_trace) != required_trace_keys
             or supplied_trace.get("applicability") != "PRESENT"
-            or any(
-                not isinstance(supplied_trace.get(key), str)
-                or not supplied_trace[key].startswith("sha256:")
-                for key in ("trace_receipt_digest", "trace_sha256", "audit_receipt_digest")
-            )
+            or not str(supplied_trace.get("trace_sha256")).startswith("sha256:")
             or not isinstance(supplied_trace.get("audit_valid"), bool)
         ):
             raise FinalizationError("execution trace receipt pair is incomplete")
@@ -310,11 +302,7 @@ def _required_trace_artifacts(pre_trace: Mapping[str, Any]) -> dict[str, str]:
     }
     execution_trace = pre_trace.get("execution_trace")
     if isinstance(execution_trace, Mapping):
-        candidates.update({
-            "execution_trace_receipt_digest": execution_trace.get("trace_receipt_digest"),
-            "execution_trace_sha256": execution_trace.get("trace_sha256"),
-            "trace_audit_receipt_digest": execution_trace.get("audit_receipt_digest"),
-        })
+        candidates["execution_trace_sha256"] = execution_trace.get("trace_sha256")
     execution = pre_trace.get("execution")
     if isinstance(execution, Mapping):
         candidates.update({
@@ -404,20 +392,14 @@ def verify_finalization(inputs: Mapping[str, Any], pre_trace: Mapping[str, Any])
         elif profile == "cases-only-v1":
             if any(evidence.get(key) != "NOT_APPLICABLE" for key in ("materialization", "execution", "dispositions")) or rows or pre_trace.get("generated_delta_digest") is not None or pre_trace.get("disposition_receipt_digest") is not None or pre_trace.get("disposition_verification") is not None:
                 errors.append("CASES_ONLY_APPLICABILITY_INVALID")
-            if not isinstance(execution_trace, Mapping) or execution_trace != {
-                "applicability": "NOT_APPLICABLE", "trace_receipt_digest": None,
-                "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None,
-            }:
+            if execution_trace != pilot_state.NO_EXECUTION_TRACE:
                 errors.append("CASES_ONLY_TRACE_APPLICABILITY_INVALID")
         elif profile == "local-pilot-v1":
             applicability = tuple(evidence.get(key) for key in ("materialization", "execution", "dispositions"))
             if applicability == ("NOT_APPLICABLE", "NOT_APPLICABLE", "NOT_APPLICABLE"):
                 if rows or pre_trace.get("generated_delta_digest") is not None or pre_trace.get("disposition_receipt_digest") is not None or pre_trace.get("disposition_verification") is not None:
                     errors.append("LOCAL_PREEXECUTION_APPLICABILITY_INVALID")
-                if not isinstance(execution_trace, Mapping) or execution_trace != {
-                    "applicability": "NOT_APPLICABLE", "trace_receipt_digest": None,
-                    "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None,
-                }:
+                if execution_trace != pilot_state.NO_EXECUTION_TRACE:
                     errors.append("LOCAL_PREEXECUTION_TRACE_INVALID")
             elif applicability[0] in {"REQUIRED", "PRESENT"} and applicability[2] in {"REQUIRED", "PRESENT"} and applicability[1] in {"NOT_APPLICABLE", "REQUIRED", "PRESENT"}:
                 if not rows or not isinstance(pre_trace.get("generated_delta_digest"), str) or not isinstance(pre_trace.get("disposition_receipt_digest"), str):
@@ -433,10 +415,7 @@ def verify_finalization(inputs: Mapping[str, Any], pre_trace: Mapping[str, Any])
                     if (
                         not isinstance(execution_trace, Mapping)
                         or execution_trace.get("applicability") != "PRESENT"
-                        or any(
-                            not isinstance(execution_trace.get(key), str)
-                            for key in ("trace_receipt_digest", "trace_sha256", "audit_receipt_digest")
-                        )
+                        or not isinstance(execution_trace.get("trace_sha256"), str)
                     ):
                         errors.append("LOCAL_EXECUTION_TRACE_INVALID")
                     elif execution_trace.get("audit_valid") is not True:
@@ -560,10 +539,7 @@ def _durable_branch(
         raise FinalizationError("terminal cause does not bind reviewer evidence")
     profile = str(attempt["policy_profile"])
     execution: dict[str, Any] = {"verification": "NOT_APPLICABLE"}
-    execution_trace: dict[str, Any] = {
-        "applicability": "NOT_APPLICABLE", "trace_receipt_digest": None,
-        "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None,
-    }
+    execution_trace: dict[str, Any] = dict(pilot_state.NO_EXECUTION_TRACE)
     unknown_evidence: str | None = None
     resume_validation: Mapping[str, Any] | None = None
     if facts.get("execution_applicability") == "NOT_APPLICABLE":
@@ -617,21 +593,11 @@ def _durable_branch(
         if not isinstance(automation, Mapping) or not isinstance(autotest_review, Mapping):
             raise FinalizationError("durable execution trace sources are unavailable")
         try:
-            trace_pair = execution_gate.from_mode_b("execution_journal", "publish_execution_trace_pair")[0](
-                run_root, attempt_id, automation, autotest_review,
-            )
-            trace_record = trace_pair["trace"]["record"]
-            audit_record = trace_pair["audit"]["record"]
-            audit_payload = audit_record["payload"]
+            projected = execution_gate.from_mode_b("execution_journal", "execution_trace_of")[0](run_root, attempt_id, (automation, autotest_review))
         except (KeyError, TypeError, ValueError) as error:
             raise FinalizationError("durable execution trace pair is unavailable") from error
-        execution_trace = {
-            "applicability": "PRESENT",
-            "trace_receipt_digest": trace_record["digest"],
-            "trace_sha256": trace_record["trace_sha256"],
-            "audit_receipt_digest": audit_record["digest"],
-            "audit_valid": audit_payload.get("valid"),
-        }
+        audit_payload = projected["audit"]
+        execution_trace = {"applicability": "PRESENT", "trace_sha256": projected["trace_sha256"], "audit_valid": audit_payload.get("valid")}
         if verification == "UNKNOWN":
             unknown_evidence = str(execution_record["digest"])
         steps = [
@@ -901,10 +867,7 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str) -> Mapp
         if verification == "UNKNOWN":
             execution_gate.from_mode_b("execution_journal", "record_execution_unknown")[0](run_root, attempt_id, str(execution_record["digest"]))
         pilot_state.validate_execution_event_branch(pilot_state.derive_state(run_root)["events"], attempt_id, verification, str(execution_record["digest"]))
-        trace_pair = execution_gate.from_mode_b("execution_journal", "publish_execution_trace_pair")[0](
-            run_root, attempt_id, automation_artifact, autotest_review,
-        )
-        audit = trace_pair["audit"]["record"]["payload"]
+        audit = execution_gate.from_mode_b("execution_journal", "execution_trace_of")[0](run_root, attempt_id, (automation_artifact, autotest_review))["audit"]
         trace_valid = audit.get("valid") is True
         unknown_digest = str(execution_record["digest"]) if verification == "UNKNOWN" else None
         existing_plan = None

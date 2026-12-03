@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping
 
+from tools import execution_gate
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CLOSURE_KINDS as _CLOSURE_KINDS,
@@ -38,6 +39,14 @@ from tools.effective_canonical import (  # the names of the effective canonical 
     read_effective_canonical,
     read_effective_canonical_if_present,
 )
+
+
+# the binding of the pre-finalization trace where no execution has a trace
+NO_EXECUTION_TRACE = {"applicability": "NOT_APPLICABLE", "trace_sha256": None, "audit_valid": None}
+
+
+def _execution_trace(root: Path, attempt_id: str) -> Mapping[str, Any]:  # MODE_B_NOT_IN_PACKAGE in a delivery of cases
+    return execution_gate.from_mode_b("execution_journal", "execution_trace_of")[0](root, attempt_id)
 
 
 def _check_review_canaries(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:  # the digests of the canary map and of the reviewer's view, bound to the assembled candidate
@@ -96,14 +105,11 @@ def _check_pre_finalization(root: Path, state: Mapping[str, Any], attempt_id: st
     ):
         raise ValueError("pre-finalization canonical lineage is invalid")
     disposition_digest = value.get("disposition_receipt_digest")
-    disposition_event_digest = None
     if disposition_digest is not None:
         try:
-            disposition_record = read_attempt_receipt(
+            disposition = read_attempt_receipt(
                 root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED",
-            )["record"]
-            disposition = disposition_record["payload"]
-            disposition_event_digest = disposition_record["digest"]
+            )["record"]["payload"]
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("pre-finalization disposition binding is invalid") from error
         if (
@@ -158,49 +164,20 @@ def _check_pre_finalization(root: Path, state: Mapping[str, Any], attempt_id: st
     if not isinstance(trace_binding, Mapping):
         raise ValueError("pre-finalization execution trace binding is invalid")
     if trace_binding.get("applicability") == "PRESENT":
-        trace_digest = trace_binding.get("trace_receipt_digest")
-        audit_digest = trace_binding.get("audit_receipt_digest")
         try:
-            trace_record = read_attempt_receipt(
-                root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED",
-            )["record"]
-            audit_record = read_attempt_receipt(
-                root, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED",
-            )["record"]
+            projected = _execution_trace(root, attempt_id)
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("pre-finalization execution trace binding is invalid") from error
-        audit_payload = audit_record.get("payload")
-        audit_lifecycle = audit_payload.get("trace_audit", {}).get("lifecycle") if isinstance(audit_payload, Mapping) else None
+        lifecycle = projected["audit"].get("trace_audit", {}).get("lifecycle")
         if (
-            trace_record.get("digest") != trace_digest
-            or trace_record.get("trace_sha256") != trace_binding.get("trace_sha256")
-            or audit_record.get("digest") != audit_digest
-            or audit_record.get("execution_trace_receipt_digest") != trace_digest
-            or audit_record.get("trace_sha256") != trace_binding.get("trace_sha256")
-            or not isinstance(audit_payload, Mapping)
-            or trace_binding.get("audit_valid") is not audit_payload.get("valid")
-            or not isinstance(audit_lifecycle, Mapping)
-            or audit_lifecycle.get("verification") != execution.get("verification")
+            projected["trace_sha256"] != trace_binding.get("trace_sha256")
+            or trace_binding.get("audit_valid") is not projected["audit"].get("valid")
+            or not isinstance(lifecycle, Mapping)
+            or lifecycle.get("verification") != execution.get("verification")
         ):
             raise ValueError("pre-finalization execution trace binding is invalid")
-        bound_positions = {
-            event_digest: index
-            for index, event in enumerate(state["events"])
-            if event.get("attempt_id") == attempt_id
-            and event.get("event_type") == "ARTIFACT_PUBLISHED"
-            and (event_digest := event.get("artifact_digest")) in {trace_digest, audit_digest, disposition_event_digest}
-        }
-        if (
-            set(bound_positions) != {trace_digest, audit_digest, disposition_event_digest}
-            or not (bound_positions[trace_digest] < bound_positions[audit_digest] < bound_positions[disposition_event_digest])
-        ):
-            raise ValueError("pre-finalization lifecycle order is invalid")
-    elif trace_binding != {
-        "applicability": "NOT_APPLICABLE", "trace_receipt_digest": None,
-        "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None,
-    }:
+    elif trace_binding != NO_EXECUTION_TRACE:
         raise ValueError("pre-finalization execution trace binding is invalid")
-
 
 def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -> None:
     """The section ``finalization``: the verification of the published pre-finalization trace, computed again."""
@@ -406,10 +383,7 @@ def _validate_accepted_terminal_closure(
             or rows
             or pre_trace.get("generated_delta_digest") is not None
             or pre_trace.get("disposition_receipt_digest") is not None
-            or trace_binding != {
-                "applicability": "NOT_APPLICABLE", "trace_receipt_digest": None,
-                "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None,
-            }
+            or trace_binding != NO_EXECUTION_TRACE
             or evidence.get("materialization_applicability") != "NOT_APPLICABLE"
             or evidence.get("execution_applicability") != "NOT_APPLICABLE"
             or any(evidence.get(key) != 0 for key in (
@@ -421,16 +395,10 @@ def _validate_accepted_terminal_closure(
     if profile != "local-pilot-v1":
         raise ValueError("accepted terminal result has unknown policy profile")
     try:
-        trace_record = read_attempt_receipt(
-            root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED",
-        )["record"]
-        audit_record = read_attempt_receipt(
-            root, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED",
-        )["record"]
-        trace_document = trace_record["payload"]
-        audit_document = audit_record["payload"]
-        relations = trace_document["implementation_relations"]
-        trace_files = trace_document["files"]
+        projected = _execution_trace(root, attempt_id)
+        audit_document = projected["audit"]
+        relations = projected["trace"]["implementation_relations"]
+        trace_files = projected["trace"]["files"]
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("accepted local result lacks durable trace evidence") from error
     if (
@@ -440,12 +408,9 @@ def _validate_accepted_terminal_closure(
         or not isinstance(pre_trace.get("generated_delta_digest"), str)
         or not isinstance(pre_trace.get("disposition_receipt_digest"), str)
         or trace_binding.get("applicability") != "PRESENT"
-        or trace_binding.get("trace_receipt_digest") != trace_record.get("digest")
-        or trace_binding.get("trace_sha256") != trace_record.get("trace_sha256")
-        or trace_binding.get("audit_receipt_digest") != audit_record.get("digest")
+        or trace_binding.get("trace_sha256") != projected["trace_sha256"]
         or trace_binding.get("audit_valid") is not True
         or audit_document.get("valid") is not True
-        or audit_record.get("execution_trace_receipt_digest") != trace_record.get("digest")
         or not isinstance(relations, list)
         or not isinstance(trace_files, list)
         or not rows

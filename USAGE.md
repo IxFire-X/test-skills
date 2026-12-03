@@ -346,7 +346,7 @@ closed adapters:
 Физический порядок неизменяем:
 
 ```text
-materialization -> execution -> execution trace -> retain/cleanup decision
+materialization -> execution -> retain/cleanup decision
 -> disposition receipts -> pre-finalization trace -> finalization verification
 -> terminal file (finalization, terminal result, derived terminal trace; one write)
 -> terminal event

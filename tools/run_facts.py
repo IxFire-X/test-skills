@@ -356,7 +356,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         ("rework-round", GENERATOR),
         ("effective-canonical", CLOSURE if attempt["policy_profile"] == "cases-only-v1" else AUTOMATION),
         ("execution-inputs", MATERIALIZE), ("generated-delta", MATERIALIZE),
-        ("materialization-command", HUMAN_RUN), ("execution-receipt", CLOSURE), ("execution-trace", CLOSURE),
+        ("materialization-command", HUMAN_RUN), ("execution-receipt", CLOSURE),
         ("disposition-receipt", CLOSURE), ("resume-validation", DRIFT),
     ):
         path = pilot._receipt_target(root, attempt_id, kind)

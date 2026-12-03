@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from tools import execution_gate
-from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes
+from tools.confined_output import create_confined_bytes_exclusive, read_confined_bytes
 from tools.digests import json_digest
 from tools.project_inventory import URL_CREDENTIALS_TEXT, token_signature_rule
 from tools.schema_validation import schema_diagnostics
@@ -687,92 +687,6 @@ def _check_resume_validation(project: Path, root: Path, attempt: Mapping[str, An
         raise ValueError("invalid resume validation receipt")
 
 
-def _check_execution_trace(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:
-    automation_sha256, autotest_review_sha256 = execution_gate.from_mode_b("automation_validation", "automation_sha256", "autotest_review_sha256")
-    TraceBuildError, build_trace, trace_sha256 = execution_gate.from_mode_b(
-        "build_trace_document", "TraceBuildError", "build_trace", "trace_sha256",
-    )
-
-    payload = receipt.get("payload")
-    automation = receipt.get("automation_artifact")
-    review = receipt.get("autotest_review")
-    expected_keys = common | {
-        "effective_canonical_digest", "generated_delta_digest", "execution_receipt_digest",
-        "automation_artifact", "autotest_review", "trace_sha256", "payload",
-    }
-    try:
-        effective = _read_effective_canonical_with_state(
-            project, root, state, str(attempt["attempt_id"]),
-        )
-        delta = _phase5_generated_delta(project, root, state, attempt)
-        execution_record = _read_attempt_receipt_with_state(
-            project, root, state, str(attempt["attempt_id"]),
-            "execution-receipt", "ARTIFACT_PUBLISHED",
-        )["record"]
-        report = execution_record["payload"]
-        review_revision = review["artifacts"]["autotest_review"]["automation_revision"]
-        review_boundary = _read_attempt_receipt_with_state(
-            project, root, state, str(attempt["attempt_id"]),
-            f"automation-review-boundary-r{review_revision}",
-            "ARTIFACT_PUBLISHED",
-        )["record"]
-        expected_trace = build_trace(
-            effective["document"], automation, review, report,
-            host_isolation_receipt=review_boundary, run_root=root,
-            attempt_id=str(attempt["attempt_id"]),
-        )
-    except (KeyError, TypeError, ValueError, TraceBuildError) as error:
-        raise ValueError("invalid execution trace receipt") from error
-    if (
-        set(receipt) != expected_keys
-        or not identity_matches
-        or not isinstance(automation, Mapping)
-        or not isinstance(review, Mapping)
-        or not isinstance(payload, Mapping)
-        or schema_diagnostics(dict(payload), _SCHEMA_ROOT / "trace-document.schema.json", _PACK_ROOT)
-        or dict(payload) != expected_trace
-        or receipt.get("trace_sha256") != trace_sha256(payload)
-        or receipt.get("effective_canonical_digest") != effective.get("document_digest")
-        or receipt.get("generated_delta_digest") != delta.get("digest")
-        or receipt.get("execution_receipt_digest") != execution_record.get("digest")
-        or automation_sha256(automation) != delta.get("automation_digest")
-        or autotest_review_sha256(review) != delta.get("review_digest")
-    ):
-        raise ValueError("invalid execution trace receipt")
-
-
-def _check_trace_audit(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:
-    (check,) = execution_gate.from_mode_b("trace_check", "check")
-
-    payload = receipt.get("payload")
-    expected_keys = common | {"execution_trace_receipt_digest", "trace_sha256", "payload"}
-    try:
-        trace_record = _read_attempt_receipt_with_state(
-            project, root, state, str(attempt["attempt_id"]),
-            "execution-trace", "ARTIFACT_PUBLISHED",
-        )["record"]
-        execution_record = _read_attempt_receipt_with_state(
-            project, root, state, str(attempt["attempt_id"]),
-            "execution-receipt", "ARTIFACT_PUBLISHED",
-        )["record"]
-        effective = _read_effective_canonical_with_state(
-            project, root, state, str(attempt["attempt_id"]),
-        )
-        expected_audit = check(trace_record["payload"], require_execution=True, canonical=effective["document"])
-    except (KeyError, TypeError, ValueError) as error:
-        raise ValueError("invalid trace audit receipt") from error
-    if (
-        set(receipt) != expected_keys
-        or not identity_matches
-        or not isinstance(payload, Mapping)
-        or schema_diagnostics(dict(payload), _SCHEMA_ROOT / "trace-audit-output.schema.json", _PACK_ROOT)
-        or dict(payload) != expected_audit
-        or receipt.get("execution_trace_receipt_digest") != trace_record.get("digest")
-        or receipt.get("trace_sha256") != trace_record.get("trace_sha256")
-    ):
-        raise ValueError("invalid trace audit receipt")
-
-
 def _check_phase5_receipt(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:
     payload = receipt.get("payload")
     if set(receipt) != common | {"payload"} or not identity_matches or not isinstance(payload, Mapping):
@@ -932,8 +846,6 @@ RECEIPT_CHECKS = {
     "execution-receipt": _check_execution_receipt,
     "materialization-command": _check_materialization_command,
     "resume-validation": _check_resume_validation,
-    "execution-trace": _check_execution_trace,
-    "trace-audit": _check_trace_audit,
     "materialization-ownership": _check_phase5_receipt,
     "disposition-plan": _check_phase5_receipt,
     "disposition-receipt": _check_phase5_receipt,
@@ -1022,13 +934,10 @@ def record_execution_unknown(run_root: Path, attempt_id: str, execution_receipt_
     )
 
 
-def publish_execution_trace_pair(
-    run_root: Path,
-    attempt_id: str,
-    automation_artifact: Mapping[str, Any],
-    autotest_review: Mapping[str, Any],
-) -> Mapping[str, Any]:
-    """Build, persist, and read back the sole V5 execution trace and audit pair."""
+def execution_trace_of(run_root: Path, attempt_id: str, supplied: tuple[Mapping[str, Any], Mapping[str, Any]] | None = None) -> Mapping[str, Any]:
+    """The execution trace of an attempt and its audit, projected from the facts of its journal and never stored: the effective
+    canonical set, the durable execution inputs (bound to the generated delta, as are the sources ``supplied``), the execution receipt
+    and the boundary of the automation review; the trace and the audit are held to their schemas."""
     automation_sha256, autotest_review_sha256 = execution_gate.from_mode_b("automation_validation", "automation_sha256", "autotest_review_sha256")
     TraceBuildError, build_trace, trace_sha256 = execution_gate.from_mode_b("build_trace_document", "TraceBuildError", "build_trace", "trace_sha256")
     (check,) = execution_gate.from_mode_b("trace_check", "check")
@@ -1036,65 +945,30 @@ def publish_execution_trace_pair(
     project, root = _run_root(run_root)
     state = derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
-    if attempt is None or attempt["state"] == "TERMINAL" or attempt.get("policy_profile") != "local-pilot-v1":
+    if attempt is None or attempt.get("policy_profile") != "local-pilot-v1":
         raise ValueError("invalid execution trace attempt")
-    try:
-        existing_trace = _read_attempt_receipt_with_state(
-            project, root, state, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED",
-        )
-        existing_audit = _read_attempt_receipt_with_state(
-            project, root, state, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED",
-        )
-    except (KeyError, TypeError, ValueError):
-        existing_trace = existing_audit = None
-    if existing_trace is not None and existing_audit is not None:
-        return {"trace": existing_trace, "audit": existing_audit}
-    for later_kind in ("disposition-plan", "disposition-receipt"):
-        try:
-            later_bytes = read_confined_bytes(project, root, _receipt_target(root, attempt_id, later_kind))
-        except OutputConfinementError as error:
-            raise ValueError("unsafe execution trace lifecycle path") from error
-        if later_bytes is not None:
-            raise ValueError("execution trace must precede dispositions")
     try:
         effective = _read_effective_canonical_with_state(project, root, state, attempt_id)
         delta = _phase5_generated_delta(project, root, state, attempt)
-        execution_record = _read_attempt_receipt_with_state(
-            project, root, state, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
-        )["record"]
-        report = execution_record["payload"]
-        if (
-            automation_sha256(automation_artifact) != delta.get("automation_digest")
-            or autotest_review_sha256(autotest_review) != delta.get("review_digest")
-        ):
-            raise ValueError("trace sources do not bind the generated delta")
-        review_revision = autotest_review["artifacts"]["autotest_review"]["automation_revision"]
-        review_boundary = _read_attempt_receipt_with_state(
-            project, root, state, attempt_id, f"automation-review-boundary-r{review_revision}",
+        execution_record, inputs = (_read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]
+                                    for kind in ("execution-receipt", "execution-inputs"))
+        automation, review = inputs["automation_artifact"], inputs["autotest_review"]
+        for source, reviewed in ((automation, review), *([supplied] if supplied is not None else [])):
+            if automation_sha256(source) != delta.get("automation_digest") or autotest_review_sha256(reviewed) != delta.get("review_digest"):
+                raise ValueError("trace sources do not bind the generated delta")
+        boundary = _read_attempt_receipt_with_state(
+            project, root, state, attempt_id, f"automation-review-boundary-r{review['artifacts']['autotest_review']['automation_revision']}",
             "ARTIFACT_PUBLISHED",
         )["record"]
-        trace = build_trace(
-            effective["document"], automation_artifact, autotest_review, report,
-            host_isolation_receipt=review_boundary, run_root=root, attempt_id=attempt_id,
-        )
+        trace = build_trace(effective["document"], automation, review, execution_record["payload"], host_isolation_receipt=boundary,
+                            run_root=root, attempt_id=attempt_id)
+        audit = check(trace, require_execution=True, canonical=effective["document"])
     except (KeyError, TypeError, ValueError, TraceBuildError) as error:
         raise ValueError("authoritative execution trace cannot be built") from error
-    trace_receipt = publish_bound(root, attempt_id, "execution-trace", {
-        "effective_canonical_digest": effective["document_digest"],
-        "generated_delta_digest": delta["digest"],
-        "execution_receipt_digest": execution_record["digest"],
-        "automation_artifact": dict(automation_artifact),
-        "autotest_review": dict(autotest_review),
-        "trace_sha256": trace_sha256(trace),
-        "payload": trace,
-    })
-    audit = check(trace, require_execution=True, canonical=effective["document"])
-    audit_receipt = publish_bound(root, attempt_id, "trace-audit", {
-        "execution_trace_receipt_digest": trace_receipt["digest"],
-        "trace_sha256": trace_receipt["record"]["trace_sha256"],
-        "payload": audit,
-    })
-    return {"trace": trace_receipt, "audit": audit_receipt}
+    if (schema_diagnostics(dict(trace), _SCHEMA_ROOT / "trace-document.schema.json", _PACK_ROOT)
+            or schema_diagnostics(dict(audit), _SCHEMA_ROOT / "trace-audit-output.schema.json", _PACK_ROOT)):
+        raise ValueError("authoritative execution trace does not hold its schema")
+    return {"trace": trace, "trace_sha256": trace_sha256(trace), "audit": audit}
 
 
 def publish_execution_inputs(
