@@ -11,6 +11,7 @@ import pytest
 from tools import run_store
 from tools.digests import json_digest
 from tools.existing_tests import own_files
+from tools.fixes import FIXES, human_for
 from tools.run_journal import create_scan_run
 from tools.run_lock import JournalRefusal
 from tools.run_receipts import written_files
@@ -59,6 +60,20 @@ def test_a_run_of_another_format_is_refused_with_the_scan_of_its_request(tmp_pat
         run_store.read_run(Path(run["run_root"]))
     assert refused.value.code == "RUN_FORMAT_OLD"
     assert " scan " in refused.value.fix and "--docs \"docs/req.md\"" in refused.value.fix and refused.value.fix.endswith("--new-run")
+
+
+def test_the_words_of_a_run_of_another_format_are_the_approved_ones(tmp_path: Path) -> None:
+    root = _earlier_run(tmp_path, ("ATTEMPT_CREATED",))
+    _put(root / "attempts" / f"{ATTEMPT}.json", {"attempt_id": ATTEMPT})
+    with pytest.raises(JournalRefusal) as refused:
+        run_store.read_run(root)
+    assert str(refused.value) == "RUN_FORMAT_OLD: прогон сделан другой версией пакета, эта его не открывает"
+    assert refused.value.fix.startswith("новый прогон того же запроса: ")
+    assert FIXES["RUN_FORMAT_OLD"] == ("прогон сделан другой версией пакета: начни новый прогон — scan с теми же --module, --docs и --profile "
+                                       "и --new-run; этот прогон не правь и не удаляй")
+    assert human_for("RUN_FORMAT_OLD") == ("Этот прогон сделан другой версией пакета, эта его не открывает. "
+                                           "Откройте его той версией или скажите агенту начать новый прогон.")
+    assert _open_run_of(tmp_path.resolve(), REQUEST)[1] == [f"{RUN} (сделан другой версией пакета: не продолжается и для повтора не предлагается)"]
 
 
 def test_a_test_an_earlier_run_wrote_is_no_test_of_the_project(tmp_path: Path) -> None:
