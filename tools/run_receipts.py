@@ -234,12 +234,15 @@ def read_attempt_receipt(
 _RECEIPT_FOLDERS = (*dict.fromkeys(RECEIPT_DIRECTORIES.values()), "imported-cases", "prior-capabilities")  # the two of the families last
 
 
+def _reads_back_a_receipt(event: Mapping[str, Any]) -> bool:
+    return event.get("event_type") == "ARTIFACT_READ_BACK" and event.get("batch_id") is None
+
+
 def lost_attempt_receipts(root: Path, state: Mapping[str, Any], attempt_id: str) -> list[str]:
     """The digests the journal read back as receipts of the attempt (``ARTIFACT_READ_BACK`` without a batch) that no receipt file of the
     run carries any more — deleted or replaced.  Reads files, writes nothing."""
     wanted = [str(event["artifact_digest"]) for event in state["events"]
-              if event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == attempt_id and event.get("batch_id") is None
-              and isinstance(event.get("artifact_digest"), str)]
+              if _reads_back_a_receipt(event) and event.get("attempt_id") == attempt_id and isinstance(event.get("artifact_digest"), str)]
     if not wanted:
         return []
     present: set[str] = set()
@@ -279,8 +282,8 @@ def _read_back(project: Path, root: Path) -> dict[str, set[str]]:
         if refusal.code != "RUN_FORMAT_OLD":
             raise
         return _read_back_of_another_format(project, root)
-    return {str(attempt["attempt_id"]): {event["artifact_digest"] for event in state["events"] if event["event_type"] == "ARTIFACT_READ_BACK"
-                                         and event.get("attempt_id") == attempt["attempt_id"] and event.get("batch_id") is None}
+    return {str(attempt["attempt_id"]): {event["artifact_digest"] for event in state["events"]
+                                         if _reads_back_a_receipt(event) and event.get("attempt_id") == attempt["attempt_id"]}
             for attempt in state["attempts"]}
 
 
@@ -312,7 +315,7 @@ def _read_back_of_another_format(project: Path, root: Path) -> dict[str, set[str
             bound.setdefault(attempt, set())
         elif kind == "ATTEMPT_TERMINAL":
             closed.add(attempt)
-        elif kind == "ARTIFACT_READ_BACK" and event.get("batch_id") is None and attempt in bound and attempt not in closed:
+        elif _reads_back_a_receipt(event) and attempt in bound and attempt not in closed:
             bound[attempt].add(str(event.get("artifact_digest")))
     return bound
 

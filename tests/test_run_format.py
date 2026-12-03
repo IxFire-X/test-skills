@@ -92,13 +92,13 @@ def test_scan_names_an_unfinished_earlier_run_of_the_same_request(tmp_path: Path
     assert blocking is None and [line.split()[0] for line in left] == ([] if closed else [RUN])
 
 
-# the schemas of the files of a run; their digest under the number of the format they are of
-RUN_SCHEMAS = ("run-manifest", "attempt", "event", "terminal-result", "pre-finalization-trace", "derived-terminal-trace", "model-request")
-HELD = {2: "sha256:a4e03c7a0c3c8f18d4ab2f23ef48390286b5fd0e08005c6849b93148b701a681"}
+# the schemas that are of no file of a run (the pack, the project's settings); the digest of all the others under the number of the format
+NOT_OF_A_RUN = {"pipeline", "release-manifest", "skillsrc", "skillsrc-init-output", "project-discovery-output"}
+HELD = {2: "sha256:0e1585a55aefd5242758befee5fbdc129b57bc464f57c25f8346145584b746ae"}
 
 
 def test_a_changed_schema_of_a_run_asks_for_its_format() -> None:
-    names = sorted({*(f"{name}.schema.json" for name in RUN_SCHEMAS), *(path.name for path in SCHEMAS.glob("*receipt*.schema.json"))})
+    names = sorted(path.name for path in SCHEMAS.glob("*.schema.json") if path.name.removesuffix(".schema.json") not in NOT_OF_A_RUN)
     held = json_digest({name: json.loads((SCHEMAS / name).read_text(encoding="utf-8")) for name in names})
     assert HELD.get(run_store.RUN_FORMAT) == held, (
         f"схема файлов прогона изменилась ({held}): подними run_store.RUN_FORMAT (один раз на выпуск) и запиши его отпечаток в HELD; "

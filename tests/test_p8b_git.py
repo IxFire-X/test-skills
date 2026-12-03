@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from tools.pilot_state import closure_cached
+from tools.run_store import RUN_FORMAT
 
 pytestmark = pytest.mark.contract
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,7 +90,7 @@ def test_a_manifest_with_the_old_git_tree_state_is_not_a_manifest(tmp_path: Path
     from tools.schema_validation import schema_diagnostics
 
     state = pilot_state._sealed({"kind": "GIT_TREE", "status": ["?? a"], "files": [{"path": "a", "digest": "sha256:" + "a" * 64}]})
-    manifest = {"schema_version": "1.0.0", "run_format": 2, "run_id": "r" * 32, "project": str(tmp_path), "policy_profile": "local-pilot-v1",
+    manifest = {"schema_version": "1.0.0", "run_format": RUN_FORMAT, "run_id": "r" * 32, "project": str(tmp_path), "policy_profile": "local-pilot-v1",
                 "authorization_digest": "sha256:" + "b" * 64, "project_state": state}
     assert schema_diagnostics(pilot_state._sealed(manifest), ROOT / "schemas" / "run-manifest.schema.json", ROOT)
 
