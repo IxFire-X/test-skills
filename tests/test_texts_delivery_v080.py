@@ -1,5 +1,5 @@
-"""The texts of a delivery the user approved, word for word: two of v0.8 (02.12, items 18 and 19), one of v0.9 (03.12, the recovery
-after a cut)."""
+"""The texts of a delivery the user approved, word for word: two of v0.8 (02.12, items 18 and 19), of v0.9 (03.12) the recovery
+after a cut and the file of a closed attempt in the two guides."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -21,6 +21,10 @@ RECOVERY = (
 )
 
 
+CLOSED_ROW = "| `closure/<attempt_id>/terminal.json` | итоговый статус закрытой попытки — раздел `result` |"
+CLOSED_MODE_B = "итог попытки в `closure/<attempt_id>/terminal.json` (раздел `result`)"
+
+
 def _section(name: str, title: str) -> str:
     text = (ROOT / name).read_text(encoding="utf-8")
     return text.split(f"\n## {title}\n", 1)[1].split("\n## ", 1)[0]
@@ -33,6 +37,11 @@ def test_the_readme_asks_for_a_strong_review_model_right_after_the_program_with_
 
 def test_the_readme_says_how_a_cut_command_is_recovered() -> None:
     assert " ".join(_section("README.md", "Если команду оборвали").split()).startswith(RECOVERY + " Крах операционной системы")
+
+
+def test_the_guides_name_the_file_of_a_closed_attempt() -> None:
+    assert f"\n{CLOSED_ROW}\n" in (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
+    assert CLOSED_MODE_B in (ROOT / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
 
 
 def test_the_mode_b_text_says_a_failed_test_is_a_finding_where_the_result_is_read() -> None:

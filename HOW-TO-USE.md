@@ -202,7 +202,7 @@ ready и scan напишут объём строкой «Объём OpenSpec: т
 | `questions-for-analyst.md` | вопросы к требованиям |
 | `assembled/sections-<…>.zephyr-scale.csv`, `….summary.json` | один CSV из прогонов по разделам документа (`python -m tools.assemble_sections --project <проект> --doc <документ> --write`; без `--write` — какие разделы пройдены) и сводка: числа, коды, повторы названий, без текстов |
 | отчёт ревью | приняты ли кейсы и что исправить |
-| `terminal-results/<attempt_id>.json` | итоговый статус закрытой попытки |
+| `closure/<attempt_id>/terminal.json` | итоговый статус закрытой попытки — раздел `result` |
 
 Как понимать итог (`accepted`, `verification`) — в [README.md](README.md#чем-всё-закончилось).
 
