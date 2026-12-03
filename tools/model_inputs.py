@@ -31,7 +31,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     canonical_digest as _digest,
     closure_cache,
     closure_cached,
-    derive_state,
+    derive_state, head_behind,
     frozen_baseline,
     frozen_inventory as _frozen_inventory,
     publish_bound,
@@ -593,15 +593,15 @@ def _strict(run_id: str, name: str, read: Callable[[], Any]) -> Any:
 def _run_source(project: Path, run_id: str, whole: bool = True, wait: float | None = None) -> dict[str, Any]:
     """The earlier run with a recorded context marker: attempt, verdict, drift and every model stage it answered (request, answer digest), the whole journal
     and every answer read strictly (``whole``; the scan looks at the markers of every earlier run and reads the rest of one).  Reads only, under the lock of that
-    run for this read only (``wait``: a suggestion skips a busy run): a run with pending journal events is refused, nothing is recovered or written there."""
+    run for this read only (``wait``: a suggestion skips a busy run): a run a writer was cut in is refused, nothing is written there."""
     root = project / ".pilot-runs" / run_id
     if not re.fullmatch(r"[0-9a-f]{32}", run_id) or not (root / "events.jsonl").is_file():
         raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: нет прогона {run_id} в {project / '.pilot-runs'}")
-    if (root / "pending-events").is_dir() and any((root / "pending-events").glob("*.json")):
-        raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: журнал прогона {run_id} не закрыт")
     with run_lock.for_one_read(project, root.resolve(), wait):
         _project, root = _strict(run_id, "run-manifest.json", lambda: _run_root(root))
         state = _strict(run_id, "events.jsonl", lambda: derive_state(root))
+        if head_behind(root, state["events"]):
+            raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: журнал прогона {run_id} не закрыт")
         for attempt in reversed(state["attempts"]):
             attempt_id = str(attempt["attempt_id"])
             stages: dict[str, tuple[Mapping[str, Any], str]] = {}

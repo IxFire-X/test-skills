@@ -334,7 +334,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         confirmed.append((assembly["seq"], {
             "last_confirmed_stage": "assembly-publication-event",
             "next_step": REVIEW,
-            "evidence_path": str(root / "events" / f"{assembly['seq']:010d}.json"),
+            "evidence_path": str(root / "events.jsonl"),
         }))
     ledger_events = [row for row in events if row["event_type"] == "ARTIFACT_READ_BACK" and row.get("batch_id") == "reviewer-ledger-v1"]
     aborted = False  # a review closed without a verdict leaves its request without an answer for good: nothing waits for it

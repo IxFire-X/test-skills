@@ -94,7 +94,7 @@ def test_scan_names_an_unfinished_earlier_run_of_the_same_request(tmp_path: Path
 
 # the schemas that are of no file of a run (the pack, the project's settings); the digest of all the others under the number of the format
 NOT_OF_A_RUN = {"pipeline", "release-manifest", "skillsrc", "skillsrc-init-output", "project-discovery-output"}
-HELD = {2: "sha256:14ebff942854804a90fc4508d044e4e9ea1d1153e7ffffb3b91689e5a5ff981c"}
+HELD = {2: "sha256:8818f47a4062bbaac4c99b37f5a877b5a334fb0366ba8d73e78d67a1b8e89948"}
 
 
 def test_a_changed_schema_of_a_run_asks_for_its_format() -> None:

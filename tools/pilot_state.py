@@ -55,6 +55,7 @@ from tools.run_journal import (  # the journal of events, right above the files 
     derive_state,
     frozen_baseline,
     frozen_inventory as _frozen_inventory,
+    head_behind,
     model_lifecycle_projection_with_state as _model_lifecycle_projection_with_state,
     read_closure_artifact,
     validate_execution_event_branch as _validate_execution_event_branch,

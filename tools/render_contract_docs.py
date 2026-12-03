@@ -12,7 +12,8 @@ from tools.json_cli import JsonArgumentParser
 MARKER = "Generated from `contracts/pipeline.json`. Do not edit manually."
 RUNTIME_SIGNATURE_ORDER = ("create_run", "append_event", "create_attempt", "derive_state", "terminal_result", "exit_code")
 RESULT_AXIS_ORDER = ("attempt_state", "completion", "verification", "coverage", "reason_code", "accepted")
-DURABILITY = ("A run recovers after the process of a command is cut off: the next command finishes or rolls back the half-written record of the journal. "
+DURABILITY = ("A run recovers after the process of a command is cut off: the journal is replaced whole, so it is the old one or the new one, and a "
+              "journal head one event behind it is finished by the next command that writes. "
               "A crash of the operating system and a power loss are not promised.")
 POLICY_ORDER = ("cases-only-v1", "local-pilot-v1")
 ADAPTER_ORDER = ("pytest:selected-symbols-v1", "maven-wrapper:selected-symbols-v1", "maven:selected-symbols-v1", "gradle-wrapper:selected-symbols-v1")

@@ -63,11 +63,9 @@ def state_minus_refusals(run_root: Path) -> dict:
 
 
 def files_minus_journal(run_root: Path) -> dict:
-    """Every file of the run but the journal (``events.jsonl``, ``events/``, ``pending-events/``) and the line file of the refusals."""
-    root = Path(run_root)
-    skipped = {"events", "pending-events"}
-    return {path: path.read_bytes() for path in root.rglob("*")
-            if path.is_file() and path.name not in {"refusals.jsonl", "events.jsonl"} and not skipped & set(path.relative_to(root).parts[:1])}
+    """Every file of the run but the journal (``events.jsonl``, its head) and the line file of the refusals."""
+    return {path: path.read_bytes() for path in Path(run_root).rglob("*")
+            if path.is_file() and path.name not in {"refusals.jsonl", "events.jsonl", "journal-head.json"}}
 
 
 def assert_refused_once(run_root: Path, before: "Journal | list", code: str, command: str | None = None) -> None:

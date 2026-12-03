@@ -66,7 +66,7 @@ PACKAGE_VERSION_FORMAT = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.]+)?")
 CONTROLLER_SCHEMAS = [row[0] for row in SCHEMA_ROWS if row[2] == "IMPLEMENTED"]
 # schemas the code reads that are no artifact of the pipeline contract (no row of its registry): checked for the same form; any other file of
 # schemas/ outside both lists is an error — a schema nobody checks
-AUXILIARY_SCHEMAS = ("project-discovery-output.schema.json", "review-canaries.schema.json")
+AUXILIARY_SCHEMAS = ("journal-head.schema.json", "project-discovery-output.schema.json", "review-canaries.schema.json")
 VERSIONLESS_RECEIPT_SCHEMAS = {"materialization-receipt.schema.json", "disposition-receipt.schema.json"}
 EXPECTED_EVENT_ORDER = [
     "RUN_CREATED", "MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND",
