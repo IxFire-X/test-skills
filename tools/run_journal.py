@@ -256,7 +256,8 @@ def _check_head(project: Path, root: Path, manifest: Mapping[str, Any], events: 
         return
     head = _check_sealed(_parse_json_bytes(data, "journal head"), "journal head")
     _validate_schema("journal-head.schema.json", head)
-    if head["run_id"] != manifest["run_id"] or head["seq"] not in (len(events), len(events) - 1) or events[head["seq"] - 1]["digest"] != head["event_digest"]:
+    seq = head["seq"]  # the schema takes 2.0 for an integer: the type is checked here
+    if head["run_id"] != manifest["run_id"] or type(seq) is not int or seq not in (len(events), len(events) - 1) or events[seq - 1]["digest"] != head["event_digest"]:
         raise ValueError("invalid event journal")
 
 

@@ -7,6 +7,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from tools import pilot_state
+from tests.journal_helpers import journal_events, rewrite_journal
 from tests.spine_helpers import resume_phase_one_spine, run_phase_one_spine
 from helpers import build_phase_two_baseline, phase_two_baseline
 from tools import exec_commands
@@ -204,16 +205,9 @@ def test_resume_rejects_mutated_artifact_result_or_binding(tmp_path: Path) -> No
             target = root / result["result"]["path"]
             target.write_bytes(target.read_bytes() + b" ")
         else:
-            event_path = root / "events" / "0000000006.json"
-            event = json.loads(event_path.read_text(encoding="utf-8"))
-            event["artifact_digest"] = "sha256:" + "b" * 64
-            event.pop("digest")
-            event["digest"] = pilot_state._digest(event)
-            data = pilot_state._canonical_bytes(event)
-            event_path.write_bytes(data)
-            lines = (root / "events.jsonl").read_bytes().splitlines(keepends=True)
-            lines[5] = data
-            (root / "events.jsonl").write_bytes(b"".join(lines))
+            events = journal_events(root)
+            events[5]["artifact_digest"] = "sha256:" + "b" * 64
+            rewrite_journal(root, events)
         with pytest.raises(ValueError):
             resume_phase_one_spine(root)
 
@@ -231,19 +225,9 @@ def test_resume_rejects_resealed_phase1_artifact_semantic_mismatches_without_mut
         artifact["digest"] = pilot_state._digest(artifact)
         artifact_data = pilot_state._canonical_bytes(artifact)
         artifact_path.write_bytes(artifact_data)
-        events = [json.loads(line) for line in (root / "events.jsonl").read_text(encoding="utf-8").splitlines()]
-        artifact_event_index = next(index for index, event in enumerate(events) if event["event_type"] == "ARTIFACT_READ_BACK")
-        waiting_event_index = next(index for index, event in enumerate(events) if event["event_type"] == "WAITING_FOR_MODEL")
-        events[artifact_event_index]["artifact_digest"] = artifact["digest"]
-        events[artifact_event_index].pop("digest")
-        events[artifact_event_index]["digest"] = pilot_state._digest(events[artifact_event_index])
-        events[waiting_event_index]["prev_digest"] = events[artifact_event_index]["digest"]
-        events[waiting_event_index].pop("digest")
-        events[waiting_event_index]["digest"] = pilot_state._digest(events[waiting_event_index])
-        event_data = [pilot_state._canonical_bytes(event) for event in events]
-        for index in (artifact_event_index, waiting_event_index):
-            (root / "events" / f"{index + 1:010d}.json").write_bytes(event_data[index])
-        (root / "events.jsonl").write_bytes(b"".join(event_data))
+        events = journal_events(root)
+        next(event for event in events if event["event_type"] == "ARTIFACT_READ_BACK")["artifact_digest"] = artifact["digest"]
+        rewrite_journal(root, events)
         before = _tree(root)
         with pytest.raises(ValueError, match="phase1 artifact"):
             resume_phase_one_spine(root)

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.journal_helpers import unreadable_after_write
 from tools import fixes, json_cli, pilot_state
 
 pytestmark = pytest.mark.contract
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AUTHORIZATION = {"request_id": "request-1", "execution_requested": False}
 _ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
 
-# a writer: the event copy is made, then it waits for the reader (or for ever) before the journal is replaced
+# a writer: the journal is replaced, then it waits for the reader (or for ever) before the head follows
 _WRITER = """
 import sys, time
 from pathlib import Path
@@ -29,11 +30,12 @@ from tools import pilot_state
 root, flags, mode = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 real = pilot_state.atomic_write_confined_bytes_at_root
 def pause(*args):
-    (flags / "copy-made").write_text("x")
-    end = time.time() + (600 if mode == "hang" else 20)
-    while time.time() < end and not (mode == "meet" and (flags / "reader-ready").exists()):
-        time.sleep(0.02)
-    time.sleep(1.0)
+    if args[2].name == "journal-head.json":
+        (flags / "journal-written").write_text("x")
+        end = time.time() + (600 if mode == "hang" else 20)
+        while time.time() < end and not (mode == "meet" and (flags / "reader-ready").exists()):
+            time.sleep(0.02)
+        time.sleep(1.0)
     return real(*args)
 if mode != "plain":
     pilot_state.atomic_write_confined_bytes_at_root = pause
@@ -70,6 +72,10 @@ def _run(tmp_path: Path) -> Path:
     return Path(pilot_state.create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
 
 
+def _head_seq(root: Path) -> int:
+    return json.loads((root / "journal-head.json").read_bytes())["seq"]
+
+
 def _spawn(script: str, *args: object) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-c", script, *map(str, args)], cwd=ROOT, env=_ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
 
@@ -91,29 +97,30 @@ def _cli(*args: str) -> dict:
     return json.loads(done.stdout[done.stdout.index("{"):])
 
 
-def test_a_status_between_the_copy_and_the_journal_leaves_the_journal_readable(tmp_path: Path) -> None:
+def test_a_status_between_the_journal_and_its_head_leaves_the_journal_readable(tmp_path: Path) -> None:
     root = _run(tmp_path)
     flags = tmp_path / "flags"
     flags.mkdir()
     writer = _spawn(_WRITER, root, flags, "meet")
-    _wait_for(flags / "copy-made")
+    _wait_for(flags / "journal-written")
     reader = _spawn(_STATUS, tmp_path, root.name, flags, 0)
     assert _answer(reader)["status"] == "ok"
     assert writer.wait(timeout=60) == 0, writer.stderr.read()
     assert [event["seq"] for event in pilot_state.derive_state(root)["events"]] == [1, 2]
 
 
-def test_a_killed_writer_frees_the_lock_and_the_next_command_finishes_its_record(tmp_path: Path) -> None:
+def test_a_killed_writer_frees_the_lock_and_the_next_command_finishes_its_head(tmp_path: Path) -> None:
     root = _run(tmp_path)
     flags = tmp_path / "flags"
     flags.mkdir()
     writer = _spawn(_WRITER, root, flags, "hang")
-    _wait_for(flags / "copy-made")
+    _wait_for(flags / "journal-written")
     writer.kill()
     writer.wait()
+    assert _head_seq(root) == 1
     assert _spawn(_WRITER, root, flags, "plain").wait(timeout=60) == 0
     assert [event["seq"] for event in pilot_state.derive_state(root)["events"]] == [1, 2]
-    assert not list((root / "pending-events").glob("*.json"))
+    assert _head_seq(root) == 2
 
 
 def test_a_command_waits_for_the_command_that_holds_the_run(tmp_path: Path) -> None:
@@ -145,7 +152,7 @@ def test_a_wait_that_is_too_long_is_concurrent_writer_with_its_fix(tmp_path: Pat
 
 def test_a_corrupt_journal_is_journal_corrupt_with_its_fix_not_input_invalid(tmp_path: Path) -> None:
     root = _run(tmp_path)
-    (root / "events" / "0000000001.json").write_bytes(b"x")
+    (root / "events.jsonl").write_bytes(b"x")
     answer = _cli("tools.api", "prepare", "--run-root", str(root), "--stage", "tc-generator:b1")
     assert answer["code"] == "JOURNAL_CORRUPT"
     assert answer["fix"] == fixes.FIXES["JOURNAL_CORRUPT"]
@@ -154,7 +161,7 @@ def test_a_corrupt_journal_is_journal_corrupt_with_its_fix_not_input_invalid(tmp
 
 def test_a_corrupt_journal_stays_the_refusal_after_the_refusal_is_recorded(tmp_path: Path) -> None:
     root = _run(tmp_path)
-    (root / "events" / "0000000001.json").write_bytes(b"x")
+    (root / "events.jsonl").write_bytes(b"x")
     _cli("tools.api", "prepare", "--run-root", str(root), "--stage", "tc-generator:b1")
     assert _cli("tools.api", "prepare", "--run-root", str(root), "--stage", "tc-generator:b1")["code"] == "JOURNAL_CORRUPT"
 
@@ -170,15 +177,7 @@ def test_a_missing_journal_or_run_is_still_an_input_error(tmp_path: Path) -> Non
 def test_a_publication_that_cannot_be_proved_is_publication_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _run(tmp_path)
     digest = pilot_state.module_selection_digest(tmp_path, ".")
-    original = pilot_state.read_confined_bytes
-    target = root / "events" / "0000000002.json"
-
-    def unreadable(*args: object, **kwargs: object):
-        if Path(args[2]) == target:
-            raise OSError("gone")
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(pilot_state, "read_confined_bytes", unreadable)
+    unreadable_after_write(monkeypatch)
     with pytest.raises(ValueError) as caught:
         pilot_state.append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=digest)
     envelope = json_cli.error_envelope(caught.value)
@@ -226,17 +225,18 @@ def test_a_manifest_that_is_a_link_is_refused_not_followed(tmp_path: Path) -> No
     assert _cli("tools.run_pipeline", "status", "--project", str(tmp_path), "--run", root.name)["status"] == "error"
 
 
-def test_a_read_command_does_not_recover_the_record_of_a_killed_writer(tmp_path: Path) -> None:
+def test_a_read_command_does_not_finish_the_head_of_a_killed_writer(tmp_path: Path) -> None:
     root = _run(tmp_path)
     flags = tmp_path / "flags"
     flags.mkdir()
     writer = _spawn(_WRITER, root, flags, "hang")
-    _wait_for(flags / "copy-made")
+    _wait_for(flags / "journal-written")
     writer.kill()
     writer.wait()
-    before = sorted(path.name for path in root.rglob("*.json"))
+    assert _head_seq(root) == 1
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
     assert _cli("tools.run_pipeline", "status", "--project", str(tmp_path), "--run", root.name)["status"] == "ok"
-    assert sorted(path.name for path in root.rglob("*.json")) == before
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
 
 
 def test_no_tool_switches_the_lock_off() -> None:

@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from tests.journal_helpers import forge_line
 from tests.test_p6a_portability import _open_run
 from tests.test_run_report import _finished_run
 from tools import pilot_state
@@ -65,7 +66,7 @@ def test_status_derives_once_validates_the_manifest_once_and_starts_no_process(
 
 def test_status_still_checks_the_whole_journal_before_it_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                  capsys: pytest.CaptureFixture[str]) -> None:
-    """The block's final full check runs before the answer is printed: a forged event copy is an error, not a status."""
+    """The block's final full check runs before the answer is printed: a forged journal line is an error, not a status."""
     run_root = _terminal_run(tmp_path)
     project = run_root.parents[1]
     capsys.readouterr()
@@ -76,7 +77,6 @@ def test_status_still_checks_the_whole_journal_before_it_answers(tmp_path: Path,
     assert calls["full"] >= 1
     capsys.readouterr()
 
-    copy = run_root / "events" / "0000000001.json"
-    copy.write_bytes(copy.read_bytes().replace(b'"seq":1', b'"seq":1 ', 1))
+    forge_line(run_root, 1)
     assert main(["status", "--project", str(project), "--run", run_root.name]) == 2
     assert json.loads(capsys.readouterr().out)["status"] == "error"

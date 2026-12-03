@@ -12,8 +12,8 @@ from tests.test_finish import _automation_chain
 from tests.test_mode_b_split import ABSENT
 
 
-def _tree(root: Path) -> dict[str, int]:
-    return {path.relative_to(root).as_posix(): path.stat().st_size for path in root.rglob("*") if path.is_file()}
+def _tree(root: Path) -> dict[str, bytes]:
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
 def _answer(text: str) -> dict:
@@ -52,8 +52,8 @@ def test_a_cases_delivery_refuses_a_run_of_the_full_delivery_with_a_way_out(tmp_
     # read and leave the run as it was (external review 9b3d1d20, item 2); no report, nothing published
     after = _tree(run_root)
     written = command == "finish"
-    assert {name for name in after if name not in before} == ({"refusals.jsonl", f"events/{len(events) + 1:010d}.json"} if written else set()), set(after) - set(before)
-    assert [name for name in before if after[name] != before[name]] == (["events.jsonl"] if written else [])
+    assert {name for name in after if name not in before} == ({"refusals.jsonl"} if written else set()), set(after) - set(before)
+    assert sorted(name for name in before if after[name] != before[name]) == (["events.jsonl", "journal-head.json"] if written else [])
     assert [event["event_type"] for event in _events(run_root)[len(events):]] == (["COMMAND_REFUSED"] if written else [])
     assert not any(name.startswith(("report", "published")) for name in after)
 

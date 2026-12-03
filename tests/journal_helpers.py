@@ -6,13 +6,16 @@ WITHOUT those events (``journal_minus_refusals``) and then states the one event 
 the check stays as strong as it was, and tests the new event besides.
 
 A refusal that adds NO event (a broken journal, a run that does not exist yet, ``--dry-run``) is stated with ``assert_no_refusal_event``:
-a missing event is a thing the test says, never a thing it skips."""
+a missing event is a thing the test says, never a thing it skips.
+
+Below them, the journal as the tests of its checks write and damage it: ``events.jsonl`` and the head that names its last line."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 from pathlib import Path
+from typing import Any, Callable
 
 
 class Journal(bytes):
@@ -87,3 +90,86 @@ def assert_refused_in_order(run_root: Path, before: "Journal | list", *expected:
 def assert_no_refusal_event(run_root: Path, before: "Journal | list") -> None:
     """The refusal added no event: the journal could not take it (broken), the run did not exist, or the call was a dry run."""
     assert refusal_log(run_root)[_seen(before):] == []
+
+
+def journal_events(run_root: Path) -> list[dict]:
+    """The lines of the journal as they are written, unchecked."""
+    return [json.loads(line) for line in _lines(run_root)]
+
+
+def reseal_head(run_root: Path, **changes: Any) -> None:
+    """The head of the journal with ``changes``, sealed again: a head that is whole by its own bytes."""
+    from tools import run_store
+
+    path = Path(run_root) / "journal-head.json"
+    body = {**json.loads(path.read_bytes()), **changes}
+    del body["digest"]
+    path.write_bytes(run_store.canonical_bytes(run_store.sealed(body)))
+
+
+def name_head(run_root: Path, seq: int) -> None:
+    """The head as it stood after the event ``seq``."""
+    reseal_head(run_root, seq=seq, event_digest=journal_events(run_root)[seq - 1]["digest"])
+
+
+def rewrite_journal(run_root: Path, events: list[dict]) -> None:
+    """``events`` written as the journal of the run — numbered, chained and sealed again, the head naming the last: a journal whole by
+    its own bytes, so only what its events say is left to refuse."""
+    from tools import run_store
+
+    lines: list[bytes] = []
+    previous = None
+    for seq, event in enumerate(events, 1):
+        sealed = run_store.sealed({**{key: value for key, value in event.items() if key != "digest"}, "seq": seq, "prev_digest": previous})
+        previous = sealed["digest"]
+        lines.append(run_store.canonical_bytes(sealed))
+    (Path(run_root) / "events.jsonl").write_bytes(b"".join(lines))
+    reseal_head(run_root, seq=len(lines), event_digest=previous)
+
+
+def forge_line(run_root: Path, seq: int = 2) -> None:
+    """The line ``seq`` of the journal in other bytes: the same JSON, not canonical."""
+    path = Path(run_root) / "events.jsonl"
+    lines = path.read_bytes().splitlines(keepends=True)
+    lines[seq - 1] = lines[seq - 1].replace(b'"seq":', b'"seq": ', 1)
+    path.write_bytes(b"".join(lines))
+
+
+def forge_after(monkeypatch: Any, owner: Any, name: str, run_of: Callable[..., Any]) -> list[Path]:
+    """``forge_line`` once, right after ``owner.name`` returns for arguments ``run_of`` names a run for.  Hooked on what a command does
+    last, the damage lies behind every read of the command: only the full check on leaving its block can meet it.  The list holds the run
+    once it is forged."""
+    original = getattr(owner, name)
+    forged: list[Path] = []
+
+    def hooked(*args: Any, **kwargs: Any) -> Any:
+        result = original(*args, **kwargs)
+        run_root = run_of(*args)
+        if run_root is not None and not forged:
+            forged.append(Path(run_root))
+            forge_line(forged[0])
+        return result
+
+    monkeypatch.setattr(owner, name, hooked)
+    return forged
+
+
+def unreadable_after_write(monkeypatch: Any) -> None:
+    """The journal cannot be read once it has been replaced: the one read after the write of an event fails."""
+    from tools import run_journal
+
+    write, read = run_journal.atomic_write_confined_bytes_at_root, run_journal.read_confined_bytes
+    replaced: list[Path] = []
+
+    def replacing(project: Path, root: Path, target: Path, data: bytes) -> None:
+        write(project, root, target, data)
+        if target.name == "events.jsonl":
+            replaced.append(target)
+
+    def reading(project: Path, root: Path, target: Path) -> bytes | None:
+        if target in replaced:
+            raise OSError("injected read fault")
+        return read(project, root, target)
+
+    monkeypatch.setattr(run_journal, "atomic_write_confined_bytes_at_root", replacing)
+    monkeypatch.setattr(run_journal, "read_confined_bytes", reading)

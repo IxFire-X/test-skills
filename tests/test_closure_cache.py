@@ -110,18 +110,6 @@ def test_a_nested_execution_receipt_is_validated_on_every_read(tmp_path: Path, m
     assert without >= 2 and counts["_validate_closed_execution_request"] == without
 
 
-def test_a_pending_marker_bypasses_the_cached_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root, _attempt_id = _passed(tmp_path)
-    counts: collections.Counter = collections.Counter()
-    monkeypatch.setattr(pilot_state, "_derive_state", lambda run_root: counts.update(["_derive_state"]) or {"events": [], "attempts": []})
-    (root / "pending-events").mkdir(exist_ok=True)
-    (root / "pending-events" / "0000000999.json").write_text("{}", encoding="utf-8")
-    with pilot_state.closure_cache():
-        pilot_state.derive_state(root)
-        pilot_state.derive_state(root)
-    assert counts["_derive_state"] == 2
-
-
 def test_a_cached_state_still_checks_the_module_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, _attempt_id = _passed(tmp_path)
     counts: collections.Counter = collections.Counter()

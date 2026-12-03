@@ -10,6 +10,7 @@ from helpers import phase_two_baseline
 import tools.pilot_state as state
 from tools import pilot_state
 from tools.pilot_state import append_event, create_attempt, create_run, derive_state, module_selection_digest
+from tests.journal_helpers import journal_events, rewrite_journal
 from tests.test_pilot_state import _append_synthetic_terminal, _append_synthetic_unknown
 from tests.test_durable_execution_trace import _publish_execution, _unknown_report
 from tests.test_execution_receipt import _execution_facts
@@ -201,15 +202,10 @@ def test_late_process_stopped_cannot_retroactively_validate_child(tmp_path: Path
     _append_synthetic_terminal(root, parent["attempt_id"], DIGEST, monkeypatch)
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
     child = state._publish(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": parent_baseline["digest"], "parent_attempt_id": parent["attempt_id"], "retry_reason": "retry-1"}, "attempt")
-    journal = root / "events.jsonl"
-    events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+    events = journal_events(root)
     for event_type, attempt_id, digest in (("ATTEMPT_CREATED", child["attempt_id"], child["digest"]), ("PROCESS_STOPPED", parent["attempt_id"], DIGEST)):
-        previous = events[-1]
-        event = state._sealed({"schema_version": "1.0.0", "seq": len(events) + 1, "event_type": event_type, "run_id": manifest["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "prev_digest": previous["digest"], "attempt_id": attempt_id, "artifact_digest": digest})
-        data = state._canonical_bytes(event)
-        (root / "events" / f"{event['seq']:010d}.json").write_bytes(data)
-        journal.write_bytes(journal.read_bytes() + data)
-        events.append(event)
+        events.append({"schema_version": "1.0.0", "event_type": event_type, "run_id": manifest["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "attempt_id": attempt_id, "artifact_digest": digest})
+    rewrite_journal(root, events)
     with pytest.raises(ValueError, match="unproved process-stop"):
         derive_state(root)
 

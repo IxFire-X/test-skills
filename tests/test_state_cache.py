@@ -35,10 +35,10 @@ def test_a_new_event_inside_a_closure_is_seen(tmp_path: Path) -> None:
     assert len(after["events"]) > len(before["events"]) and after == pilot_state.derive_state(run["run_root"])
 
 
-@pytest.mark.parametrize("target", ["copy", "journal"])
+@pytest.mark.parametrize("target", ["head", "journal"])
 def test_an_edit_of_the_journal_files_is_not_hidden_by_the_closure(tmp_path: Path, target: str) -> None:
     run = _generated_run(tmp_path)
-    path = run["run_root"] / ("events/0000000003.json" if target == "copy" else "events.jsonl")
+    path = run["run_root"] / ("journal-head.json" if target == "head" else "events.jsonl")
     with pytest.raises(ValueError), pilot_state.closure_cache():
         pilot_state.derive_state(run["run_root"])
         data = bytearray(path.read_bytes())

@@ -16,6 +16,7 @@ from pathlib import Path
 
 
 from tests.helpers import submit_stage
+from tests.journal_helpers import forge_line
 from tests.test_review_requested import build_generated_run
 from tests.test_review_two_commands import _cycle, _open, _select_verdict, _verdict
 from tools import pilot_state
@@ -62,7 +63,7 @@ def test_a_refusal_is_an_event_bound_to_its_line(tmp_path: Path) -> None:
 def test_the_event_passes_the_schema_and_the_journal_is_still_valid(tmp_path: Path) -> None:
     run = build_generated_run(tmp_path)
     _refuse(run, 3)
-    state = pilot_state.derive_state(run["run_root"])  # the chain, the copies, the schema of every event
+    state = pilot_state.derive_state(run["run_root"])  # the chain, the head, the schema of every event
     assert sum(row["event_type"] == "COMMAND_REFUSED" for row in state["events"]) == 3
     assert state["attempts"][0]["state"] != "TERMINAL"
 
@@ -99,8 +100,7 @@ def test_the_basis_says_the_journal(tmp_path: Path) -> None:
 
 def test_a_journal_that_does_not_pass_its_checks_takes_no_event_and_no_line(tmp_path: Path) -> None:
     run = build_generated_run(tmp_path)
-    copy = run["run_root"] / "events" / "0000000003.json"
-    copy.write_bytes(copy.read_bytes() + b" ")  # the journal no longer passes its checks
+    forge_line(run["run_root"], 3)  # the journal no longer passes its checks
     before = _raw(run["run_root"])
     code, refused = submit_stage(run["run_root"], "tc-unknown:x")
     assert code == 2

@@ -8,9 +8,10 @@ import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 
 from tests.helpers import generator_requests_before_dg
+from tests.journal_helpers import forge_line, journal_events, name_head, reseal_head, rewrite_journal, unreadable_after_write
 from tests.test_automation_revision_budget import automated_document
 from tests.helpers_run import AUTHORIZATION, module_digest as _module_digest, run_baseline as _baseline
-from tools import pilot_state
+from tools import pilot_state, run_lock
 from tools import confined_output
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive
 from tools.pilot_state import append_event, create_attempt, create_run, derive_state
@@ -53,11 +54,6 @@ def _sealed(value: dict) -> dict:
     return value
 
 
-def _recover(root: Path) -> list:
-    """What the writer does first, under the lock: check the journal and finish or roll back the record a killed writer left."""
-    return pilot_state._events(*pilot_state._run_root(root), repair=True)
-
-
 def _snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
     return {
         str(path.relative_to(root)): (path.read_bytes(), path.stat().st_mtime_ns)
@@ -88,16 +84,18 @@ def _append_synthetic_unknown(root: Path, attempt_id: str, digest: str) -> None:
     )
 
 
-def test_run_publishes_schema_valid_bound_artifacts_and_event_counterparts(tmp_path: Path) -> None:
+def test_run_publishes_schema_valid_bound_artifacts_and_its_journal_head(tmp_path: Path) -> None:
     run = create_run(tmp_path, "cases-only-v1", AUTHORIZATION)
     root = Path(run["run_root"])
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
     receipt = json.loads((root / "run-authorization-receipt.json").read_text(encoding="utf-8"))
-    event_bytes = (root / "events" / "0000000001.json").read_bytes()
+    head = json.loads((root / "journal-head.json").read_text(encoding="utf-8"))
+    [first] = journal_events(root)
     assert manifest["run_id"] == receipt["run_id"] == root.name
     assert manifest["authorization_digest"] == receipt["digest"]
-    assert event_bytes == (root / "events.jsonl").read_bytes()
-    for name, value in (("run-manifest.schema.json", manifest), ("run-authorization-receipt.schema.json", receipt)):
+    assert first["event_type"] == "RUN_CREATED" and first["artifact_digest"] == manifest["digest"]
+    assert (head["run_id"], head["seq"], head["event_digest"]) == (root.name, 1, first["digest"])
+    for name, value in (("run-manifest.schema.json", manifest), ("run-authorization-receipt.schema.json", receipt), ("journal-head.schema.json", head)):
         schema = json.loads((Path(__file__).parents[1] / "schemas" / name).read_text(encoding="utf-8"))
         Draft202012Validator(schema).validate(value)
 
@@ -130,37 +128,40 @@ def test_authorization_rejects_missing_nonstring_multiline_overlong_and_host_tok
     assert create_run(tmp_path, "local-pilot-v1", {"request_id": "request-2", "host_id": "host-1", "execution_requested": True})["authorization"]["execution_requested"] is True
 
 
-def test_event_journal_requires_exact_counterparts_and_detects_truncation_or_rewrite(tmp_path: Path) -> None:
+def test_event_journal_detects_truncation_or_rewrite(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     event = append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     assert append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root)) == event
     assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
     journal = root / "events.jsonl"
-    journal.write_bytes(journal.read_bytes().rsplit(b"\n", 2)[0] + b"\n")
-    event_path = root / "events" / "0000000003.json"
-    event_path.write_bytes(event_path.read_bytes() + b" ")
+    whole = journal.read_bytes()
+    journal.write_bytes(whole.rsplit(b"\n", 2)[0] + b"\n")
+    with pytest.raises(ValueError, match="event journal"):
+        derive_state(root)
+    journal.write_bytes(whole)
+    forge_line(root, 3)
     with pytest.raises(ValueError, match="event journal"):
         derive_state(root)
 
 
 def test_event_file_rewrite_and_duplicate_key_fail_closed(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    event_path = root / "events" / "0000000001.json"
-    event_path.write_bytes(event_path.read_bytes() + b" ")
+    journal = root / "events.jsonl"
+    journal.write_bytes(journal.read_bytes() + b" ")
     with pytest.raises(ValueError, match="event journal"):
         derive_state(root)
 
 
-def test_event_counterpart_deletion_rewrite_and_rejected_transition_allocate_nothing(tmp_path: Path) -> None:
+def test_a_rejected_event_allocates_nothing_and_a_lost_head_is_refused(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_A)["seq"] == 3
     assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 4
-    before = (root / "events.jsonl").read_bytes()
+    before = _snapshot(root)
     with pytest.raises(ValueError, match="invalid event"):
         append_event(root, "INVENTED", actor="controller", artifact_digest=DIGEST_A)
-    assert (root / "events.jsonl").read_bytes() == before
-    (root / "events" / "0000000004.json").unlink()
+    assert _snapshot(root) == before
+    (root / "journal-head.json").unlink()
     with pytest.raises(ValueError, match="event journal"):
         derive_state(root)
 
@@ -244,12 +245,8 @@ def test_replay_revalidates_all_run_boundary_bindings(tmp_path: Path) -> None:
     fourth_project = tmp_path / "fourth"
     fourth_project.mkdir()
     fourth = Path(create_run(fourth_project, "cases-only-v1", AUTHORIZATION)["run_root"])
-    event_path = fourth / "events" / "0000000001.json"
-    event = json.loads(event_path.read_text(encoding="utf-8"))
-    event["artifact_digest"] = DIGEST_A
-    event = _sealed({key: value for key, value in event.items() if key != "digest"})
-    event_path.write_bytes(pilot_state._canonical_bytes(event))
-    (fourth / "events.jsonl").write_bytes(event_path.read_bytes())
+    [event] = journal_events(fourth)
+    rewrite_journal(fourth, [{**event, "artifact_digest": DIGEST_A}])
     with pytest.raises(ValueError, match="event journal"):
         derive_state(fourth)
 
@@ -422,7 +419,7 @@ def test_ordered_state_reducer_uses_latest_valid_transition(tmp_path: Path) -> N
     assert derive_state(root)["attempts"][0]["state"] == "WAITING_FOR_INPUT"
 
 
-def test_event_pair_failure_rolls_back_and_retry_reuses_next_sequence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_publication_writes_nothing_and_the_retry_takes_the_next_sequence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     before = _snapshot(root)
     monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", lambda *_args: (_ for _ in ()).throw(OSError("journal")))
@@ -431,17 +428,6 @@ def test_event_pair_failure_rolls_back_and_retry_reuses_next_sequence(tmp_path: 
     assert _snapshot(root) == before
     monkeypatch.undo()
     assert append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))["seq"] == 2
-    previous = json.loads((root / "events" / "0000000002.json").read_text(encoding="utf-8"))
-    orphan = _sealed({"schema_version": "1.0.0", "seq": 3, "event_type": "ARTIFACT_PUBLISHED", "run_id": previous["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "prev_digest": previous["digest"], "artifact_digest": DIGEST_B})
-    orphan_path = root / "events" / "0000000003.json"
-    orphan_data = pilot_state._canonical_bytes(orphan)
-    orphan_path.write_bytes(orphan_data)
-    marker_path = root / "pending-events" / "0000000003.json"
-    marker_path.parent.mkdir(exist_ok=True)
-    marker_path.write_bytes(pilot_state._canonical_bytes(pilot_state._pending_event_value(orphan, orphan_data, (root / "events.jsonl").read_bytes())))
-    _recover(root)
-    assert not orphan_path.exists()
-    assert not marker_path.exists()
 
 
 def test_failed_run_creation_leaves_no_accepted_partial_boundary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -517,9 +503,8 @@ def test_run_and_module_reparse_components_never_escape(tmp_path: Path) -> None:
 
 def test_duplicate_key_documents_really_fail_strict_replay(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    event = root / "events" / "0000000001.json"
-    event.write_bytes(event.read_bytes().replace(b'"seq":1', b'"seq":1,"seq":1'))
-    (root / "events.jsonl").write_bytes(event.read_bytes())
+    journal = root / "events.jsonl"
+    journal.write_bytes(journal.read_bytes().replace(b'"seq":1', b'"seq":1,"seq":1'))
     with pytest.raises(ValueError, match="event journal"):
         derive_state(root)
 
@@ -538,23 +523,21 @@ def test_real_artifacts_validate_with_format_checker(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, _baseline(root))
-    names = {"run-manifest.json": "run-manifest.schema.json", "run-authorization-receipt.json": "run-authorization-receipt.schema.json"}
+    names = {"run-manifest.json": "run-manifest.schema.json", "run-authorization-receipt.json": "run-authorization-receipt.schema.json",
+             "journal-head.json": "journal-head.schema.json"}
     for filename, schema_name in names.items():
         value = json.loads((root / filename).read_text(encoding="utf-8"))
         schema = json.loads((Path(__file__).parents[1] / "schemas" / schema_name).read_text(encoding="utf-8"))
         assert not list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(value))
     schema = json.loads((Path(__file__).parents[1] / "schemas" / "event.schema.json").read_text(encoding="utf-8"))
-    for event_path in sorted((root / "events").glob("*.json")):
-        event = json.loads(event_path.read_text(encoding="utf-8"))
+    events = journal_events(root)
+    for event in events:
         assert not list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(event))
-    event = json.loads((root / "events" / "0000000001.json").read_text(encoding="utf-8"))
-    event["observed_at"] = "not-a-date"
+    event = {**events[0], "observed_at": "not-a-date"}
     assert list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(event))
-    event = json.loads((root / "events" / "0000000002.json").read_text(encoding="utf-8"))
-    event["prev_digest"] = None
+    event = {**events[1], "prev_digest": None}
     assert list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(event))
-    attempt_event = next(path for path in sorted((root / "events").glob("*.json")) if json.loads(path.read_text(encoding="utf-8"))["event_type"] == "ATTEMPT_CREATED")
-    event = json.loads(attempt_event.read_text(encoding="utf-8"))
+    event = dict(next(row for row in events if row["event_type"] == "ATTEMPT_CREATED"))
     event.pop("attempt_id")
     assert list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(event))
     attempt_schema = json.loads((Path(__file__).parents[1] / "schemas" / "attempt.schema.json").read_text(encoding="utf-8"))
@@ -581,12 +564,9 @@ def test_replay_rejects_resealed_attempt_identity_and_two_nonterminal_attempts(t
     first = create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, _baseline(root))
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
     second = pilot_state._publish(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": DIGEST_A, "parent_attempt_id": first["attempt_id"], "retry_reason": "retry-1"}, "attempt")
-    prior = json.loads((root / "events" / "0000000003.json").read_text(encoding="utf-8"))
-    event = _sealed({"schema_version": "1.0.0", "seq": 4, "event_type": "ATTEMPT_CREATED", "run_id": manifest["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "prev_digest": prior["digest"], "attempt_id": second["attempt_id"], "artifact_digest": second["digest"]})
-    data = pilot_state._canonical_bytes(event)
-    (root / "events" / "0000000004.json").write_bytes(data)
-    (root / "events.jsonl").write_bytes((root / "events.jsonl").read_bytes() + data)
-    with pytest.raises(ValueError):
+    event = {"schema_version": "1.0.0", "event_type": "ATTEMPT_CREATED", "run_id": manifest["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "attempt_id": second["attempt_id"], "artifact_digest": second["digest"]}
+    rewrite_journal(root, [*journal_events(root), event])
+    with pytest.raises(ValueError, match="event journal"):
         derive_state(root)
     assert first["attempt_id"] != second["attempt_id"]
 
@@ -641,97 +621,47 @@ def test_uncommitted_attempt_recovery_preserves_every_conflict(tmp_path: Path) -
         assert orphan["attempt_id"] == "b" * 32
 
 
-def test_recovery_distinguishes_pending_publication_from_committed_truncation(tmp_path: Path) -> None:
+def test_recovery_distinguishes_a_head_behind_from_committed_truncation(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     journal = root / "events.jsonl"
-    counterpart = root / "events" / "0000000002.json"
-    journal.write_bytes(journal.read_bytes().splitlines(keepends=True)[0])
+    whole = journal.read_bytes()
+    journal.write_bytes(whole.splitlines(keepends=True)[0])
     before = _snapshot(root)
     with pytest.raises(ValueError, match="event journal"):
         derive_state(root)
+    with pytest.raises(ValueError, match="event journal"):
+        append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)
     assert _snapshot(root) == before
-    assert counterpart.exists()
-    before_project = tmp_path / "before-no-counterpart"
-    before_project.mkdir()
-    before_root = Path(create_run(before_project, "cases-only-v1", AUTHORIZATION)["run_root"])
-    prior = (before_root / "events.jsonl").read_bytes()
-    first = json.loads((before_root / "events" / "0000000001.json").read_text(encoding="utf-8"))
-    future = _sealed({"schema_version": "1.0.0", "seq": 2, "event_type": "MODULE_SELECTED", "run_id": first["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "prev_digest": first["digest"], "artifact_digest": DIGEST_A})
-    future_data = pilot_state._canonical_bytes(future)
-    marker = before_root / "pending-events" / "0000000002.json"
-    marker.parent.mkdir(exist_ok=True)
-    marker.write_bytes(pilot_state._canonical_bytes(pilot_state._pending_event_value(future, future_data, prior)))
-    assert _recover(before_root)[-1]["seq"] == 1
-    assert not marker.exists()
-    after_project = tmp_path / "after-counterpart"
-    after_project.mkdir()
-    after_root = Path(create_run(after_project, "cases-only-v1", AUTHORIZATION)["run_root"])
-    append_event(after_root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(after_root))
-    after_event = json.loads((after_root / "events" / "0000000002.json").read_text(encoding="utf-8"))
-    after_data = pilot_state._canonical_bytes(after_event)
-    after_marker = after_root / "pending-events" / "0000000002.json"
-    after_marker.write_bytes(pilot_state._canonical_bytes(pilot_state._pending_event_value(after_event, after_data, (after_root / "events.jsonl").read_bytes().rsplit(after_data, 1)[0])))
-    assert _recover(after_root)[-1]["seq"] == 2
-    assert not after_marker.exists()
-    mismatches = {
-        "run_id": "0" * 32,
-        "seq": 3,
-        "prior_digest": DIGEST_A,
-        "prior_bytes_digest": DIGEST_A,
-        "prior_bytes_length": 1,
-        "event_path": "events/0000000009.json",
-        "event_digest": DIGEST_B,
-        "bytes_digest": DIGEST_B,
-        "bytes_length": 1,
-    }
-    for field, value in mismatches.items():
-        project = tmp_path / f"marker-{field}"
-        project.mkdir()
-        marker_root = Path(create_run(project, "cases-only-v1", AUTHORIZATION)["run_root"])
-        future, future_data = _next_module_event(marker_root)
-        marker, _marker_data = _pending_marker(marker_root, future, (marker_root / "events.jsonl").read_bytes())
-        (marker_root / "events" / "0000000002.json").write_bytes(future_data)
-        changed = json.loads(marker.read_text(encoding="utf-8"))
-        changed.pop("digest")
-        changed[field] = value
-        marker.write_bytes(pilot_state._canonical_bytes(_sealed(changed)))
-        before = _snapshot(marker_root)
-        try:
-            derive_state(marker_root)
-        except ValueError as error:
-            assert "event journal" in str(error), field
-        else:
-            pytest.fail(f"marker mismatch accepted: {field}")
-        assert _snapshot(marker_root) == before, field
-    for label, mutate in (("multiple", "multiple"), ("counterpart", "counterpart"), ("other", "other"), ("ahead", "ahead")):
-        project = tmp_path / f"marker-{label}"
-        project.mkdir()
-        marker_root = Path(create_run(project, "cases-only-v1", AUTHORIZATION)["run_root"])
-        future, future_data = _next_module_event(marker_root)
-        marker, marker_data = _pending_marker(marker_root, future, (marker_root / "events.jsonl").read_bytes())
-        if mutate == "multiple":
-            (marker.parent / "0000000003.json").write_bytes(marker_data)
-        elif mutate == "counterpart":
-            (marker_root / "events" / "0000000002.json").write_bytes(b"mismatch\n")
-        elif mutate == "other":
-            (marker_root / "events.jsonl").write_bytes(b"other\n")
-        else:
-            append_event(marker_root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(marker_root))
-            append_event(marker_root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)
-            marker, marker_data = _pending_marker(
-                marker_root,
-                future,
-                (marker_root / "events.jsonl").read_bytes().splitlines(keepends=True)[0],
-            )
-        before = _snapshot(marker_root)
-        try:
-            derive_state(marker_root)
-        except ValueError as error:
-            assert "event journal" in str(error), label
-        else:
-            pytest.fail(f"marker anomaly accepted: {label}")
-        assert _snapshot(marker_root) == before, label
+    journal.write_bytes(whole)
+    name_head(root, 1)  # the writer was cut between the journal and the head
+    before = _snapshot(root)
+    assert [event["seq"] for event in derive_state(root)["events"]] == [1, 2]
+    assert _snapshot(root) == before
+    assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
+    assert json.loads((root / "journal-head.json").read_bytes())["seq"] == 3
+
+
+@pytest.mark.parametrize("damage", [
+    lambda root: reseal_head(root, run_id="0" * 32),
+    lambda root: reseal_head(root, seq=4),
+    lambda root: reseal_head(root, event_digest=DIGEST_B),
+    lambda root: reseal_head(root, schema_version="2.0.0"),
+    lambda root: reseal_head(root, event_path="events/0000000009.json"),
+    lambda root: name_head(root, 1),
+    lambda root: (root / "events.jsonl").write_bytes(b"other\n"),
+], ids=["of another run", "ahead", "another event", "another version", "a field more", "two behind", "another journal"])
+def test_a_head_that_does_not_fit_is_refused_and_nothing_is_written(tmp_path: Path, damage: object) -> None:
+    root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
+    append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
+    append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_A)
+    damage(root)
+    before = _snapshot(root)
+    for call in (lambda: derive_state(root), lambda: append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)):
+        with pytest.raises(run_lock.JournalRefusal) as refused:
+            call()
+        assert refused.value.code == "JOURNAL_CORRUPT"
+        assert _snapshot(root) == before
 
 
 def test_idempotent_event_revalidates_bound_artifact(tmp_path: Path) -> None:
@@ -784,69 +714,29 @@ def test_atomic_no_replace_postinstall_failure_removes_only_owned_final(tmp_path
     assert not list(root.glob("*.tmp"))
 
 
-def _pending_marker(root: Path, event: dict, prior: bytes) -> tuple[Path, bytes]:
-    """Install an exact sealed pending marker for recovery-window tests."""
-    data = pilot_state._canonical_bytes(event)
-    marker = root / "pending-events" / f"{event['seq']:010d}.json"
-    marker.parent.mkdir(exist_ok=True)
-    marker_data = pilot_state._canonical_bytes(pilot_state._pending_event_value(event, data, prior))
-    marker.write_bytes(marker_data)
-    return marker, marker_data
-
-
-def _next_module_event(root: Path) -> tuple[dict, bytes]:
-    first = json.loads((root / "events" / "0000000001.json").read_text(encoding="utf-8"))
-    event = _sealed({
-        "schema_version": "1.0.0",
-        "seq": 2,
-        "event_type": "MODULE_SELECTED",
-        "run_id": first["run_id"],
-        "actor": "controller",
-        "observed_at": "2026-08-26T00:00:00.000000Z",
-        "prev_digest": first["digest"],
-        "artifact_digest": DIGEST_A,
-    })
-    return event, pilot_state._canonical_bytes(event)
-
-
-def test_round4_marker_recovery_keeps_marker_last_across_cleanup_faults(
+def test_a_head_that_cannot_be_finished_keeps_the_writer_from_the_journal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A durable marker stays until its owned counterpart is gone."""
+    """The head is never two lines behind: a writer brings it to the last line before it adds one."""
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    event, data = _next_module_event(root)
-    marker, marker_data = _pending_marker(root, event, (root / "events.jsonl").read_bytes())
-    counterpart = root / "events" / "0000000002.json"
-    counterpart.write_bytes(data)
-    original = pilot_state.remove_confined_bytes_if_equal
+    append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
+    name_head(root, 1)
+    original = pilot_state.atomic_write_confined_bytes_at_root
 
-    def fail_counterpart(*args: object, **kwargs: object) -> bool:
-        if Path(args[2]) == counterpart:
-            return False
-        return original(*args, **kwargs)
+    def no_head(project: Path, confined: Path, target: Path, data: bytes) -> None:
+        if target.name == "journal-head.json":
+            raise OSError("head")
+        original(project, confined, target, data)
 
-    monkeypatch.setattr(pilot_state, "remove_confined_bytes_if_equal", fail_counterpart)
+    monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", no_head)
     before = _snapshot(root)
-    with pytest.raises(ValueError, match="event journal"):
-        _recover(root)
+    with pytest.raises(run_lock.JournalRefusal) as refused:
+        append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)
+    assert refused.value.code == "PUBLICATION_UNKNOWN" and not isinstance(refused.value, pilot_state._PublicationUnknown)
     assert _snapshot(root) == before
-    assert marker.read_bytes() == marker_data and counterpart.read_bytes() == data
-
-    monkeypatch.setattr(pilot_state, "remove_confined_bytes_if_equal", original)
-
-    def fail_marker(*args: object, **kwargs: object) -> bool:
-        if Path(args[2]) == marker:
-            return False
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(pilot_state, "remove_confined_bytes_if_equal", fail_marker)
-    with pytest.raises(ValueError, match="event journal"):
-        _recover(root)
-    assert not counterpart.exists()
-    assert marker.read_bytes() == marker_data
-    monkeypatch.setattr(pilot_state, "remove_confined_bytes_if_equal", original)
-    assert _recover(root)[-1]["seq"] == 1
-    assert not marker.exists()
+    monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", original)
+    assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
+    assert json.loads((root / "journal-head.json").read_bytes())["seq"] == 3
 
 
 def test_round4_postwrite_commit_classification_preserves_attempt_and_run_boundaries(
@@ -858,9 +748,10 @@ def test_round4_postwrite_commit_classification_preserves_attempt_and_run_bounda
     _baseline(root)
     original_writer = pilot_state.atomic_write_confined_bytes_at_root
 
-    def commit_then_raise(*args: object, **kwargs: object) -> None:
-        original_writer(*args, **kwargs)
-        raise OSError("crash after journal replacement")
+    def commit_then_raise(project: Path, confined: Path, target: Path, data: bytes) -> None:
+        original_writer(project, confined, target, data)
+        if target.name == "events.jsonl":
+            raise OSError("crash after journal replacement")
 
     monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", commit_then_raise)
     attempt = create_attempt(
@@ -883,18 +774,18 @@ def test_round4_postwrite_commit_classification_preserves_attempt_and_run_bounda
 def test_round4_unknown_postwrite_outcomes_preserve_all_available_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Missing counterpart and OTHER journal outcomes stay durable-unknown."""
+    """A head not written after the commit and an OTHER journal outcome stay durable-unknown."""
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     baseline = _baseline(root)
     original_writer = pilot_state.atomic_write_confined_bytes_at_root
 
-    def commit_mutate_then_raise(project: Path, confined: Path, target: Path, data: bytes) -> None:
+    def commit_then_lose_the_head(project: Path, confined: Path, target: Path, data: bytes) -> None:
+        if target.name == "journal-head.json":
+            raise OSError("head not written after journal commit")
         original_writer(project, confined, target, data)
-        (root / "events" / "0000000006.json").write_bytes(b"replaced\n")
-        raise OSError("counterpart replaced after journal commit")
 
-    monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", commit_mutate_then_raise)
+    monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", commit_then_lose_the_head)
     with pytest.raises(pilot_state._PublicationUnknown):
         create_attempt(
             root,
@@ -919,99 +810,25 @@ def test_round4_unknown_postwrite_outcomes_preserve_all_available_evidence(
     assert (run_dirs[0] / "run-manifest.json").exists()
 
 
-def test_round4_create_once_counterpart_and_marker_races_do_not_mutate_journal(
+def test_round4_unreadable_final_journal_is_publication_unknown_not_attempt_rollback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    original = pilot_state.create_confined_bytes_exclusive
-    journal_before = (root / "events.jsonl").read_bytes()
-
-    def marker_race(*args: object, **kwargs: object) -> bool:
-        target = Path(args[2])
-        if target.parent.name == "pending-events":
-            return False
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(pilot_state, "create_confined_bytes_exclusive", marker_race)
-    with pytest.raises(ValueError, match="publication failed"):
-        append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    assert (root / "events.jsonl").read_bytes() == journal_before
-
-    monkeypatch.setattr(pilot_state, "create_confined_bytes_exclusive", original)
-
-    def counterpart_race(*args: object, **kwargs: object) -> bool:
-        target = Path(args[2])
-        if target.parent.name == "events":
-            return False
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(pilot_state, "create_confined_bytes_exclusive", counterpart_race)
-    with pytest.raises(ValueError, match="publication failed"):
-        append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    assert (root / "events.jsonl").read_bytes() == journal_before
-
-
-def test_round4_unreadable_final_counterpart_is_publication_unknown_not_attempt_rollback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A read fault after journal replacement cannot authorize deleting an attempt."""
+    """A read fault after journal replacement cannot authorize deleting an attempt, and the head is not moved before that read."""
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    original = pilot_state.read_confined_bytes
-    target = root / "events" / "0000000006.json"
-
-    def unreadable_event(*args: object, **kwargs: object) -> bytes | None:
-        if Path(args[2]) == target:
-            raise OutputConfinementError("injected final read fault")
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(pilot_state, "read_confined_bytes", unreadable_event)
-    with pytest.raises(pilot_state._PublicationUnknown):
-        create_attempt(
-            root,
-            {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"},
-            _baseline(root),
-        )
+    baseline = _baseline(root)
+    head = (root / "journal-head.json").read_bytes()
+    with monkeypatch.context() as patch:
+        unreadable_after_write(patch)
+        with pytest.raises(pilot_state._PublicationUnknown):
+            create_attempt(
+                root,
+                {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"},
+                baseline,
+            )
     assert list((root / "attempts").glob("*.json"))
     assert b"ATTEMPT_CREATED" in (root / "events.jsonl").read_bytes()
-
-
-def test_round5_final_counterpart_failure_preserves_pending_marker_before_cleanup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The marker remains the recovery proof until both final reads are exact."""
-    root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    marker_snapshot: dict[str, tuple[bytes, int]] = {}
-    original_create = pilot_state.create_confined_bytes_exclusive
-    original_read = pilot_state.read_confined_bytes
-    event_path = root / "events" / "0000000006.json"
-
-    def record_marker(*args: object, **kwargs: object) -> bool:
-        created = original_create(*args, **kwargs)
-        target = Path(args[2])
-        if target.parent.name == "pending-events" and created:
-            marker_snapshot["marker"] = (target.read_bytes(), target.stat().st_mtime_ns)
-        return created
-
-    def fail_final_counterpart(*args: object, **kwargs: object) -> bytes | None:
-        if Path(args[2]) == event_path:
-            raise OutputConfinementError("injected final counterpart read failure")
-        return original_read(*args, **kwargs)
-
-    monkeypatch.setattr(pilot_state, "create_confined_bytes_exclusive", record_marker)
-    monkeypatch.setattr(pilot_state, "read_confined_bytes", fail_final_counterpart)
-    with pytest.raises(pilot_state._PublicationUnknown):
-        create_attempt(
-            root,
-            {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"},
-            _baseline(root),
-        )
-    marker = root / "pending-events" / "0000000006.json"
-    assert marker_snapshot and marker.exists()
-    assert (marker.read_bytes(), marker.stat().st_mtime_ns) == marker_snapshot["marker"]
-    assert list((root / "attempts").glob("*.json"))
-    assert b"ATTEMPT_CREATED" in (root / "events.jsonl").read_bytes()
+    assert (root / "journal-head.json").read_bytes() == head
 
 
 def test_round5_temporary_replacement_is_preserved_and_fails_publication(

@@ -375,28 +375,18 @@ def test_a_controller_merge_is_a_code_step_outside_the_model_budget(tmp_path: Pa
     assert parts and all(call["by"] == "model" and call["fits"] is not None for call in parts)
 
 
-def test_a_forged_copy_during_report_is_one_error_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    from tools import pilot_state
+def test_a_line_forged_during_report_is_one_error_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.journal_helpers import forge_after
+    from tools import run_report
     from tools.run_pipeline import main
 
     run_root = _finished_run(tmp_path)
     project = run_root.parents[1]
-    copy = run_root / "events" / "0000000002.json"
-    original = pilot_state._derive_state
-    forged = {"done": False}
-
-    def derive_then_forge(root):
-        state = original(root)
-        if not forged["done"] and pilot_state._CLOSURE_CACHE.get() is not None:
-            forged["done"] = True
-            copy.write_bytes(copy.read_bytes().replace(b'"seq":2', b'"seq":2 '))
-        return state
-
-    monkeypatch.setattr(pilot_state, "_derive_state", derive_then_forge)
+    forged = forge_after(monkeypatch, run_report, "_write_report", lambda *_args: run_root)
     capsys.readouterr()
     code = main(["report", "--project", str(project), "--run", run_root.name])
     out = capsys.readouterr()
-    assert forged["done"] and code == 2 and "Traceback" not in out.out + out.err
+    assert forged and code == 2 and "Traceback" not in out.out + out.err
     answer = json.loads(out.out)
     assert answer["status"] == "error" and out.out.count('"status"') == 1
 

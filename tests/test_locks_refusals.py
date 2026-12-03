@@ -96,10 +96,10 @@ def test_status_writes_no_refusal_into_its_run(tmp_path: Path, monkeypatch) -> N
 
 def test_a_refusal_of_a_corrupt_journal_writes_nothing(tmp_path: Path) -> None:
     root = _run(tmp_path)
-    (root / "events" / "0000000001.json").write_bytes(b"x")
+    (root / "events.jsonl").write_bytes(b"x")
     record_refusal(root, "prepare", "JOURNAL_CORRUPT")
     record_refusal(root, "prepare", "INVALID_ARGUMENT")  # another code on the same journal: no event, so no line either
-    assert not (root / "refusals.jsonl").exists()
+    assert not (root / "refusals.jsonl").exists() and (root / "events.jsonl").read_bytes() == b"x"
 
 
 def test_a_refusal_writes_its_event_and_its_line(tmp_path: Path) -> None:

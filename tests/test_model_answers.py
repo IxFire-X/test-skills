@@ -11,18 +11,14 @@ from tools.model_records import ModelStageArtifactInvalid
 from tools.model_steps import check_model_stage_artifact
 
 
-def test_a_pending_event_with_a_number_for_its_run_id_is_journal_corrupt(tmp_path: Path) -> None:
-    """J1: a field of another type in the pending marker was a TypeError past ``_typed_corruption``."""
+def test_a_journal_head_with_a_number_for_its_run_id_is_journal_corrupt(tmp_path: Path) -> None:
+    """J1: a field of another type in a record beside the journal was a TypeError past ``_typed_corruption``."""
+    from tests.journal_helpers import reseal_head
     from tests.test_run_lock import _cli, _run
     from tools import fixes
-    from tools.run_store import _canonical_bytes, _sealed
 
     root = _run(tmp_path)
-    digest = "sha256:" + "0" * 64
-    marker = _sealed({"schema_version": "1.0.0", "run_id": 1, "seq": 2, "event_path": "events/0000000002.json", "event_digest": digest,
-                      "bytes_digest": digest, "bytes_length": 1, "prior_digest": None, "prior_bytes_digest": digest, "prior_bytes_length": 0})
-    (root / "pending-events").mkdir(exist_ok=True)
-    (root / "pending-events" / "0000000002.json").write_bytes(_canonical_bytes(marker))
+    reseal_head(root, run_id=1)
     answer = _cli("tools.run_pipeline", "status", "--project", str(tmp_path), "--run", root.name)
     assert answer["code"] == "JOURNAL_CORRUPT" and answer["fix"] == fixes.FIXES["JOURNAL_CORRUPT"], answer
 
