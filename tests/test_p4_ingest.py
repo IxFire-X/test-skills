@@ -146,16 +146,16 @@ def test_story_materialize_refusals_then_a_real_run_cut_planted_and_repeated(tmp
     assert printed["challenge"] == "suite-name" and any(token.startswith("junit_suite_name=PILOT-") for token in printed["command"])
     assert "tests/test_generated.py::test_selected" in printed["command"] and _terminal(run_root, attempt_id) is None and not (project / REPORT).exists()
     # row: materialize twice — the same command, nothing more written
-    before = {path.name: path.read_bytes() for path in (run_root / "materialization-commands").glob("*.json")}
+    before = {path.name: path.read_bytes() for path in (run_root / "receipts").glob("*.materialization-command.json")}
     again = _materialize(project, run_root, capsys)
     assert again["command"] == printed["command"] and again["repeated"] is True
-    assert {path.name: path.read_bytes() for path in (run_root / "materialization-commands").glob("*.json")} == before
+    assert {path.name: path.read_bytes() for path in (run_root / "receipts").glob("*.materialization-command.json")} == before
 
     suite = _word(printed)
     # row: no report at all — a refusal with both ways out
     code, output = _ingest(project, run_root, capsys)
     assert code == 2 and output["reason"] == "INGEST_REPORT_MISSING" and "--no-reports" in output["fix"] and "materialize" in output["fix"], output
-    assert _terminal(run_root, attempt_id) is None and not (run_root / "execution-receipts").exists()
+    assert _terminal(run_root, attempt_id) is None and not list(run_root.glob("receipts/*.execution-receipt.json"))
     # row: the report of another module, extra tests, a duplicate
     _write(project / REPORT, _junit([("other.module.tests", "test_x")], suite=suite))
     assert _reason(_ingest(project, run_root, capsys)) == "INGEST_REPORT_MISMATCH"
@@ -193,7 +193,7 @@ def test_story_materialize_refusals_then_a_real_run_cut_planted_and_repeated(tmp
     completed = _human_run(project, printed)
     assert completed.returncode == 0, completed.stdout + completed.stderr
     # row: a result file planted before the ingest is refused, not bound (and left as it lies)
-    planted = run_root / "execution-receipts" / f"{attempt_id}.json"
+    planted = run_root / "receipts" / f"{attempt_id}.execution-receipt.json"
     _write(planted, '{"planted":true}\n')
     assert _reason(_ingest(project, run_root, capsys)) != "INGEST_REPORT_MISSING"
     assert planted.read_text(encoding="utf-8") == '{"planted":true}\n' and _terminal(run_root, attempt_id) is None
@@ -219,7 +219,7 @@ def test_story_materialize_refusals_then_a_real_run_cut_planted_and_repeated(tmp
     from tools.pilot_state import read_attempt_receipt
 
     payload = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
-    command_digest = json.loads(next((run_root / "materialization-commands").glob("*.json")).read_text(encoding="utf-8"))["command_digest"]
+    command_digest = json.loads(next((run_root / "receipts").glob("*.materialization-command.json")).read_text(encoding="utf-8"))["command_digest"]
     assert payload["execution_source"]["human_command_digest"] == command_digest and payload["exit_code"] is None
     # row: ingest again on the closed attempt — the same answer
     code, repeated = _ingest(project, run_root, capsys)
@@ -269,7 +269,7 @@ def test_story_a_test_file_changed_after_materialize_is_refused_by_name_and_rest
     printed = _materialize(project, run_root, capsys)
     target = project / "tests" / "test_generated.py"
     original = target.read_bytes()
-    expected = json.loads(next((run_root / "materialization-commands").glob("*.json")).read_text(encoding="utf-8"))["files"][0]["content_digest"]
+    expected = json.loads(next((run_root / "receipts").glob("*.materialization-command.json")).read_text(encoding="utf-8"))["files"][0]["content_digest"]
     target.write_bytes(original + b"\n# formatted by hand\n")
     assert _human_run(project, printed).returncode == 0
     # a report of code that is not the reviewed code is not evidence of the reviewed code: refused, nothing recorded; the file and its digest are named
@@ -277,7 +277,7 @@ def test_story_a_test_file_changed_after_materialize_is_refused_by_name_and_rest
     assert code == 2 and output["reason"] == "INGEST_TESTS_CHANGED", output
     assert "tests/test_generated.py" in output["message"] and expected in output["message"] and output["files_changed"] == ["tests/test_generated.py"]
     assert "materialize" in output["fix"] and "--restore" in output["fix"] and "--no-reports --reason RESULT_UNAVAILABLE" in output["fix"]
-    assert _terminal(run_root, attempt_id) is None and not (run_root / "execution-receipts").exists()
+    assert _terminal(run_root, attempt_id) is None and not list(run_root.glob("receipts/*.execution-receipt.json"))
     # the command of the fix puts the reviewed bytes back
     code = exec_commands.cmd_materialize(_with_restore(_args(project, run_root)))
     restored = _out(capsys)

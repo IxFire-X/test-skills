@@ -111,7 +111,7 @@ def test_plan_of_an_import_cut_between_a_skeleton_file_and_its_event(tmp_path: P
         _crash_event(broken, "ARTIFACT_PUBLISHED", f"imported-cases-{plan['batches'][0]['batch_id']}")
         with pytest.raises(Exception):
             pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
-    assert any((root / "imported-cases").glob(f"{attempt_id}.BATCH-*.json")), "the cut left the skeleton file"
+    assert any((root / "receipts").glob(f"{attempt_id}.imported-cases-BATCH-*.json")), "the cut left the skeleton file"
     again = pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
     assert again["kind"] == "plan" and again.get("batch_skeletons"), again
 

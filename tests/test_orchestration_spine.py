@@ -140,7 +140,7 @@ def test_waiting_event_failure_leaves_no_false_waiting_result(tmp_path: Path, mo
     with pytest.raises(OSError, match="waiting event"):
         _run(tmp_path)
     root = next((tmp_path / ".pilot-runs").glob("*"))
-    assert not list((root / "structured-results").glob("*.json"))
+    assert not list((root / "receipts").glob("*.structured-result.json"))
 
     unknown_project = tmp_path / "unknown"
     unknown_project.mkdir()
@@ -154,7 +154,7 @@ def test_waiting_event_failure_leaves_no_false_waiting_result(tmp_path: Path, mo
     with pytest.raises(pilot_state._PublicationUnknown):
         _run(unknown_project)
     unknown_root = next((unknown_project / ".pilot-runs").glob("*"))
-    assert list((unknown_root / "structured-results").glob("*.json"))
+    assert list((unknown_root / "receipts").glob("*.structured-result.json"))
 
 
 def test_fresh_process_resume_is_recursive_byte_and_mtime_noop(tmp_path: Path) -> None:
@@ -239,7 +239,7 @@ def test_factual_receipt_semantic_rejection_and_public_readback_never_leave_orph
     root = Path(run["run_root"])
     pilot_state.append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=pilot_state.module_selection_digest(tmp_path, "."))
     attempt = pilot_state.create_attempt(root, _identity(tmp_path), phase_two_baseline(root, tmp_path, _identity(tmp_path)))
-    artifact_target = root / "phase1-artifacts" / f"{attempt['attempt_id']}.json"
+    artifact_target = root / "receipts" / f"{attempt['attempt_id']}.phase1-artifact.json"
     with pytest.raises(ValueError, match="phase1 artifact"):
         pilot_state.publish_attempt_receipt(root, attempt["attempt_id"], "phase1-artifact", {
             "module_selection_digest": pilot_state.module_selection_digest(tmp_path, "."),
@@ -247,7 +247,7 @@ def test_factual_receipt_semantic_rejection_and_public_readback_never_leave_orph
         })
     assert not artifact_target.exists()
 
-    target = root / "structured-results" / f"{attempt['attempt_id']}.json"
+    target = root / "receipts" / f"{attempt['attempt_id']}.structured-result.json"
     original_read = pilot_state.read_confined_bytes
     reads = 0
 
@@ -284,7 +284,7 @@ def test_factual_receipt_postcreate_readback_rollback_is_identity_safe(tmp_path:
     root = Path(run["run_root"])
     pilot_state.append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=pilot_state.module_selection_digest(tmp_path, "."))
     attempt = pilot_state.create_attempt(root, _identity(tmp_path), phase_two_baseline(root, tmp_path, _identity(tmp_path)))
-    target = root / "structured-results" / f"{attempt['attempt_id']}.json"
+    target = root / "receipts" / f"{attempt['attempt_id']}.structured-result.json"
     original_read = pilot_state.read_confined_bytes
 
     def fail_target(*args: object, **kwargs: object) -> bytes | None:
@@ -320,7 +320,7 @@ def test_waiting_cleanup_drift_projects_bound_controller_error_without_waiting_c
         if event_type == "WAITING_FOR_MODEL":
             root = Path(run_root)
             attempt_id = str(kwargs["attempt_id"])
-            target = root / "structured-results" / f"{attempt_id}.json"
+            target = root / "receipts" / f"{attempt_id}.structured-result.json"
             target.write_bytes(target.read_bytes() + b" ")
             raise OSError("injected ordinary waiting failure")
         return original(run_root, event_type, **kwargs)
@@ -333,4 +333,4 @@ def test_waiting_cleanup_drift_projects_bound_controller_error_without_waiting_c
     assert outcome["controller_error"]["run_id"] == outcome["run"]["manifest"]["run_id"]
     assert outcome["controller_error"]["attempt_id"] == outcome["state"]["attempts"][0]["attempt_id"]
     assert not any(event["event_type"] == "WAITING_FOR_MODEL" for event in outcome["state"]["events"])
-    assert list((root / "structured-results").glob("*.json"))
+    assert list((root / "receipts").glob("*.structured-result.json"))

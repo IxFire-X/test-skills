@@ -54,7 +54,7 @@ def test_the_report_counts_the_journal_candidate_not_a_planted_case_sets_folder(
 
 def test_an_effective_file_that_cannot_be_read_is_named_and_gives_no_other_document(tmp_path: Path) -> None:
     run = _opened(tmp_path)
-    planted = Path(run["run_root"]) / "effective-canonicals" / f"{run['attempt_id']}.json"
+    planted = Path(run["run_root"]) / "receipts" / f"{run['attempt_id']}.effective-canonical.json"
     planted.parent.mkdir(exist_ok=True)
     planted.write_text("{не json", encoding="utf-8")
     _put(Path(run["run_root"]) / "case-sets" / "r7" / "planted.json", _forged_document(run))
@@ -116,7 +116,7 @@ def _refusal_of_the_receipt(run: dict, kind: str) -> dict:
 
 def test_the_receipt_of_a_boundary_the_journal_knows_but_whose_file_is_gone_is_a_refusal_with_a_code_and_a_fix(tmp_path: Path) -> None:
     run = _opened(tmp_path)
-    next((Path(run["run_root"]) / "reviewer-session-boundaries").glob("*.json")).unlink()
+    next((Path(run["run_root"]) / "receipts").glob("*.reviewer-session-boundary.json")).unlink()
     answer = _refusal_of_the_receipt(run, "reviewer-session-boundary")
     assert answer["code"] not in ("ValueError", None) and answer.get("fix"), answer  # never «not yet»
 
@@ -138,10 +138,10 @@ def _gone(run: dict, kind: str) -> Path:
     if kind == "context":
         return next((root / "context-selections" / run["attempt_id"]).glob("*.json"))
     if kind == "boundary":
-        return next((root / "reviewer-session-boundaries").glob("*.json"))
+        return next((root / "receipts").glob("*.reviewer-session-boundary.json"))
     if kind == "header":
-        return root / "generator-headers" / f"{run['attempt_id']}.json"
-    return root / "batch-plans" / f"{run['attempt_id']}.json"
+        return root / "receipts" / f"{run['attempt_id']}.generator-header.json"
+    return root / "receipts" / f"{run['attempt_id']}.batch-plan.json"
 
 
 @pytest.mark.parametrize("kind", ["marker", "ledger", "context", "boundary", "plan", "header"])
@@ -171,11 +171,11 @@ def test_the_effective_file_removed_after_an_accepting_verdict_is_named_by_statu
     code, selected = _select_verdict(run, _verdict(run))
     assert code == 0, selected
     root = Path(run["run_root"])
-    effective = root / "effective-canonicals" / f"{run['attempt_id']}.json"
+    effective = root / "receipts" / f"{run['attempt_id']}.effective-canonical.json"
     assert effective.is_file()
     effective.unlink()
     code, status = _pipeline(capsys, ["status", "--project", str(run["project"]), "--run", root.name])
-    assert any("effective-canonicals" in str(row.get("path")) for row in status.get("evidence_errors") or []), status
+    assert any("effective-canonical" in str(row.get("path")) for row in status.get("evidence_errors") or []), status
 
 
 def test_an_unreadable_published_plan_never_gives_the_scope_to_the_decision_file(tmp_path: Path) -> None:

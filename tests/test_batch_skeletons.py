@@ -63,7 +63,7 @@ def test_a_forged_batch_skeleton_is_refused_on_read(run: dict) -> None:
 
     batch_id = run["plan"]["batches"][0]["batch_id"]
     target = _receipt_target(run["root"], run["attempt_id"], "imported-cases-" + batch_id)
-    assert target.parent.name == "imported-cases" and target.name == f"{run['attempt_id']}.{batch_id}.json"
+    assert target.parent.name == "receipts" and target.name == f"{run['attempt_id']}.imported-cases-{batch_id}.json"
     forged = json.loads(target.read_bytes())
     forged["imported"]["cases"][0]["title"] = "Подделка"
     target.write_text(json.dumps(forged, ensure_ascii=False), encoding="utf-8")

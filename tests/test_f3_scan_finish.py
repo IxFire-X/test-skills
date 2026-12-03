@@ -146,7 +146,7 @@ def _finish_argv(run: dict) -> list[str]:
 
 def test_a_planted_execution_receipt_does_not_make_finish_take_the_execution_branch(tmp_path: Path, capsys) -> None:
     run = _rework_closed(tmp_path, capsys)
-    _put(Path(run["run_root"]) / "execution-receipts" / f"{run['attempt_id']}.json", {"planted": True})
+    _put(Path(run["run_root"]) / "receipts" / f"{run['attempt_id']}.execution-receipt.json", {"planted": True})
     code, closed = _pipeline(capsys, _finish_argv(run))
     assert closed.get("status") == "ok" and closed["branch"] == "no-execution", closed
 

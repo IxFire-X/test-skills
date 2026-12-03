@@ -66,7 +66,7 @@ def _cut_rework(tmp_path: Path, monkeypatch) -> tuple[dict, dict]:
             _select(run, answer)
         except OSError:
             pass
-    assert (Path(run["run_root"]) / "rework-rounds" / f"{run['attempt_id']}.json").is_file()  # the file is there, the event is not
+    assert (Path(run["run_root"]) / "receipts" / f"{run['attempt_id']}.rework-round.json").is_file()  # the file is there, the event is not
     return run, answer
 
 
@@ -106,7 +106,7 @@ def test_a_cut_materialize_that_left_the_ownership_file_without_its_event_forbid
         _crash_once(broken, pilot_state, "_bind_events", when=lambda root, attempt, digest, kind: kind == "materialization-ownership")
         with pytest.raises(Exception):  # noqa: B017 - the simulated crash, in whatever envelope the command gives it
             materialize_delta(tmp_path, tmp_path, baseline, automation, review, canonical_document=document, run_root=run_root, attempt_id=attempt_id)
-    assert (run_root / "materialization-ownership" / f"{attempt_id}.json").is_file()
+    assert (run_root / "receipts" / f"{attempt_id}.materialization-ownership.json").is_file()
     with pytest.raises(ValueError, match="automation revision two is forbidden after materialization"):
         pilot_state.open_automation_review_boundary(run_root, attempt_id, {"automation_revision": 2})
     delta = materialize_delta(tmp_path, tmp_path, baseline, automation, review, canonical_document=document, run_root=run_root, attempt_id=attempt_id)  # the honest way: the repeat finishes

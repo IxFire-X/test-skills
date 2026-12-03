@@ -79,7 +79,7 @@ def test_an_accepted_review_materialize_cannot_write_is_closed_by_finish(tmp_pat
     assert closed["reason_code"] == "AUTOMATION_NOT_MATERIALIZABLE" and closed["completion"] == "PARTIAL"
     assert closed["verification"] == "NOT_APPLICABLE" and closed["accepted"] is False and code != 0
     assert "chain is invalid" in closed["materialization_refusal"], closed
-    assert not (root / "execution-inputs").exists() or not any((root / "execution-inputs").iterdir())
+    assert not list(root.glob("receipts/*.execution-inputs.json"))
 
     # the attempt is closed: status is terminal, a repeated finish and materialize answer the same result
     assert _status(tmp_path, root, capsys)["attempt_state"] == "TERMINAL"
@@ -157,7 +157,7 @@ def test_d_an_interrupted_ingest_is_finished_by_ingest(tmp_path: Path, capsys: p
         _run(capsys, "ingest", project, run_root)
     monkeypatch.undo()
     assert any(row["event_type"] == "EXECUTION_STARTED" for row in derive_state(run_root)["events"])
-    assert not (run_root / "execution-receipts" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.execution-receipt.json").exists()
 
     code, finish = _run(capsys, "finish", project, run_root)
     assert code == 2 and finish["status"] == "error" and "ingest" in finish["fix"] and "RESULT_UNAVAILABLE" in finish["fix"], finish

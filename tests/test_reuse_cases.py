@@ -306,12 +306,12 @@ def test_a_batch_generated_otherwise_in_the_new_run_makes_the_review_not_taken(a
 # ---- the source is read whole and strictly -------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("folder", "hint", "old", "new"), [("events.jsonl", "events.jsonl", b"MODULE_SELECTED", b"MODULE_SELECTEX"), ("reviewer-session-ledgers", "ledger", b"COMPLETED", b"COMPLETEX"),
-                                                            ("reviewer-session-boundaries", "reviewer-session-boundary", b"reviewer-session-boundary", b"reviewer-session-boundarx"),
-                                                            ("effective-canonicals", "effective", b"effective", b"effectivx"), ("model-stage-artifacts", "model-stage-artifacts", b"test_cases", b"test_casex")])
+                                                            ("receipts/*.reviewer-session-boundary.json", "reviewer-session-boundary", b"reviewer-session-boundary", b"reviewer-session-boundarx"),
+                                                            ("receipts/*.effective-canonical.json", "effective", b"effective", b"effectivx"), ("model-stage-artifacts", "model-stage-artifacts", b"test_cases", b"test_casex")])
 def test_a_damaged_file_of_the_source_is_refused_with_its_name_and_nothing_is_written(accepted: dict, folder: str, hint: str, old: bytes, new: bytes) -> None:
     src = accepted
     run = _follow(src)
-    target = src["run_root"] / folder
+    target = next(iter(sorted(src["run_root"].glob(folder))))
     path = target if target.is_file() else next(item for item in sorted(target.rglob("*.json")) if old in item.read_bytes())
     kept = path.read_bytes()
     path.write_bytes(kept.replace(old, new, 1))

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests import helpers_mode_b
+from tests.helpers_run import mark_written
 from tests.test_automation_revision_budget import automation
 from tests.p4_flow import run_the_build
 
@@ -98,7 +99,7 @@ def test_a_reader_of_the_old_runs_leaves_them_free(tmp_path) -> None:
     from tests.test_run_lock import _STATUS, _answer, _run, _spawn, _wait_for
 
     root = _run(tmp_path)
-    (root / "materialization-ownership").mkdir()
+    mark_written(root)
     flags = tmp_path / "flags"
     flags.mkdir()
     reader = _spawn(_READER, tmp_path, flags)
@@ -113,7 +114,7 @@ def test_a_reader_of_the_old_runs_waits_for_a_short_holder_and_reads(tmp_path) -
     from tests.test_run_lock import _HOLDER, _run, _spawn, _wait_for
 
     root = _run(tmp_path)
-    (root / "materialization-ownership").mkdir()
+    mark_written(root)
     flags = tmp_path / "flags"
     flags.mkdir()
     holder = _spawn(_HOLDER, root, flags)

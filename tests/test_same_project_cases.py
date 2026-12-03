@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_run import mark_written
 from tests.test_marker_reuse import _fresh, _request, _source as _marker_source
 from tests.test_phase2_scan import _skillsrc
 from tests.test_reuse_cases import REVIEW, _new, _source
@@ -88,7 +89,7 @@ def test_a_planted_receipt_does_not_hide_the_change_of_a_file_that_is_no_test(tm
     (tmp_path / "src" / "app.py").write_bytes(b"x = 1\n")
     source_root, _attempt = _marker_source(tmp_path)
     (tmp_path / "src" / "app.py").write_bytes(b"x = 2\n")
-    (source_root / "materialization-ownership").mkdir(exist_ok=True)
+    mark_written(source_root)
     _planted(monkeypatch, "src/app.py", b"x = 1\n", b"x = 2\n")
     run_root, attempt_id, inputs = _fresh(tmp_path)
     assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
@@ -101,7 +102,7 @@ def test_a_planted_receipt_does_not_hide_a_test_outside_the_test_root_of_the_ski
     (tmp_path / "src" / "app_test.py").write_bytes(b"x = 1\n")  # a test by its kind, but not under the tests root of the .skillsrc (tests/)
     source_root, _attempt = _marker_source(tmp_path)
     (tmp_path / "src" / "app_test.py").write_bytes(b"x = 2\n")
-    (source_root / "materialization-ownership").mkdir(exist_ok=True)
+    mark_written(source_root)
     _planted(monkeypatch, "src/app_test.py", b"x = 1\n", b"x = 2\n")
     run_root, attempt_id, _inputs = _fresh(tmp_path)
     assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
@@ -128,7 +129,7 @@ def test_a_nested_skillsrc_does_not_widen_the_test_roots(tmp_path: Path, monkeyp
     (tmp_path / "src" / "app_test.py").write_bytes(b"x = 1\n")
     source_root, _attempt = _marker_source(tmp_path)
     (tmp_path / "src" / "app_test.py").write_bytes(b"x = 2\n")
-    (source_root / "materialization-ownership").mkdir(exist_ok=True)
+    mark_written(source_root)
     _planted(monkeypatch, "src/app_test.py", b"x = 1\n", b"x = 2\n")
     run_root, attempt_id, _inputs = _fresh(tmp_path)
     assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None

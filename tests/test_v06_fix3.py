@@ -91,7 +91,7 @@ def test_finish_after_an_ingest_cut_at_its_receipt_tells_to_repeat_the_ingest(tm
     original = pilot_state.append_event
 
     def cut_before_the_publication(root, event_type, **kwargs):  # the receipt file is on the disk, the journal does not bind it
-        if event_type == "ARTIFACT_PUBLISHED" and (Path(root) / "execution-receipts" / f"{attempt_id}.json").exists():
+        if event_type == "ARTIFACT_PUBLISHED" and (Path(root) / "receipts" / f"{attempt_id}.execution-receipt.json").exists():
             raise RuntimeError("cut")
         return original(root, event_type, **kwargs)
 

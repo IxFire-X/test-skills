@@ -223,10 +223,10 @@ def test_execution_inputs_are_fixed_and_read_back_before_materialization(tmp_pat
     assert input_positions[-1] < ownership_publish
 
     before_events = derive_state(run_root)["events"]
-    before_bytes = (run_root / "execution-inputs" / f"{attempt_id}.json").read_bytes()
+    before_bytes = (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").read_bytes()
     assert _materialize(tmp_path, inputs) == delta
     assert derive_state(run_root)["events"] == before_events
-    assert (run_root / "execution-inputs" / f"{attempt_id}.json").read_bytes() == before_bytes
+    assert (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").read_bytes() == before_bytes
 
     conflicting = json.loads(json.dumps(review))
     conflicting["warnings"] = ["different reviewed carrier"]
@@ -242,9 +242,9 @@ def test_materialization_rejects_missing_automation_model_lifecycle_before_side_
         _materialize(tmp_path, inputs)
 
     assert not (tmp_path / "tests" / "test_products.py").exists()
-    assert not (run_root / "execution-inputs" / f"{attempt_id}.json").exists()
-    assert not (run_root / "materialization-ownership" / f"{attempt_id}.json").exists()
-    assert not (run_root / "generated-deltas" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.materialization-ownership.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.generated-delta.json").exists()
     assert "ATTEMPT_TERMINAL" not in {
         event["event_type"]
         for event in derive_state(run_root)["events"]
@@ -260,7 +260,7 @@ def test_execution_inputs_publication_interruption_recovers_before_any_project_w
     original_append = pilot_state.append_event
 
     def interrupt_publication(root: Path, event_type: str, **kwargs):
-        slot = Path(root) / "execution-inputs" / f"{attempt_id}.json"
+        slot = Path(root) / "receipts" / f"{attempt_id}.execution-inputs.json"
         if event_type == "ARTIFACT_PUBLISHED" and slot.exists():
             receipt = json.loads(slot.read_text(encoding="utf-8"))
             if kwargs.get("artifact_digest") == receipt.get("digest"):
@@ -271,9 +271,9 @@ def test_execution_inputs_publication_interruption_recovers_before_any_project_w
     with pytest.raises(RuntimeError, match="execution-input publication"):
         _materialize(tmp_path, inputs)
     assert not (tmp_path / "tests" / "test_products.py").exists()
-    assert not (run_root / "materialization-ownership" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.materialization-ownership.json").exists()
 
-    installed = (run_root / "execution-inputs" / f"{attempt_id}.json").read_bytes()
+    installed = (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").read_bytes()
     monkeypatch.setattr(pilot_state, "append_event", original_append)
     conflicting_review = json.loads(json.dumps(inputs[2]))
     conflicting_review["warnings"] = ["caller carrier must not replace installed bytes"]
@@ -284,13 +284,13 @@ def test_execution_inputs_publication_interruption_recovers_before_any_project_w
     durable = pilot_state.read_execution_inputs(run_root, attempt_id)
     assert durable["automation_artifact"] == inputs[1]
     assert durable["autotest_review"] == inputs[2]
-    assert (run_root / "execution-inputs" / f"{attempt_id}.json").read_bytes() == installed
+    assert (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").read_bytes() == installed
     assert not (tmp_path / "tests" / "test_products.py").exists()
-    assert not (run_root / "materialization-ownership" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.materialization-ownership.json").exists()
 
     delta = _materialize(tmp_path, inputs)
     assert delta["facts"]["completion"] == "COMPLETE"
-    assert (run_root / "execution-inputs" / f"{attempt_id}.json").read_bytes() == installed
+    assert (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").read_bytes() == installed
 
 
 def test_execution_inputs_recovery_is_forbidden_after_execution_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -301,7 +301,7 @@ def test_execution_inputs_recovery_is_forbidden_after_execution_start(tmp_path: 
     original_append = pilot_state.append_event
 
     def interrupt_publication(root: Path, event_type: str, **kwargs):
-        slot = Path(root) / "execution-inputs" / f"{attempt_id}.json"
+        slot = Path(root) / "receipts" / f"{attempt_id}.execution-inputs.json"
         if event_type == "ARTIFACT_PUBLISHED" and slot.exists():
             receipt = json.loads(slot.read_text(encoding="utf-8"))
             if kwargs.get("artifact_digest") == receipt.get("digest"):
@@ -460,8 +460,8 @@ def test_complete_not_applicable_cleanup_is_rejected_before_plan_or_effect(tmp_p
 
     assert conflict.value.code == "MATERIALIZATION_CONFLICT"
     assert generated.is_file()
-    assert not (run_root / "disposition-plans" / f"{attempt_id}.json").exists()
-    assert not (run_root / "disposition-receipts" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.disposition-plan.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.disposition-receipt.json").exists()
 
 
 def test_execution_derived_cleanup_rejects_missing_or_mismatched_execution_receipt(tmp_path: Path):
@@ -482,8 +482,8 @@ def test_execution_derived_cleanup_rejects_missing_or_mismatched_execution_recei
 
     assert conflict.value.code == "MATERIALIZATION_CONFLICT"
     assert generated.is_file()
-    assert not (run_root / "disposition-plans" / f"{attempt_id}.json").exists()
-    assert not (run_root / "disposition-receipts" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.disposition-plan.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.disposition-receipt.json").exists()
 
     mismatch_project = tmp_path / "mismatch"
     mismatch_project.mkdir()
@@ -498,7 +498,7 @@ def test_execution_derived_cleanup_rejects_missing_or_mismatched_execution_recei
 
     assert conflict.value.code == "MATERIALIZATION_CONFLICT"
     assert generated.is_file()
-    assert not (run_root / "disposition-plans" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.disposition-plan.json").exists()
 
 
 def test_disposition_requires_a_decision_for_every_generated_file(tmp_path: Path):
@@ -560,7 +560,7 @@ def test_disposition_plan_recovers_when_persisted_before_its_event(tmp_path: Pat
     monkeypatch.setattr(pilot_state, "append_event", fail_plan_event)
     with pytest.raises(GeneratedDeltaError, match="plan publication is uncertain"):
         apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")
-    raw_path = run_root / "disposition-plans" / f"{attempt_id}.json"
+    raw_path = run_root / "receipts" / f"{attempt_id}.disposition-plan.json"
     assert raw_path.exists()
 
     monkeypatch.setattr(pilot_state, "append_event", original_append)
@@ -592,7 +592,7 @@ def test_conflicting_raw_disposition_plan_remains_blocked(tmp_path: Path, monkey
     monkeypatch.setattr(pilot_state, "append_event", fail_plan_event)
     with pytest.raises(GeneratedDeltaError, match="plan publication is uncertain"):
         apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")
-    (run_root / "disposition-plans" / f"{attempt_id}.json").write_bytes(b"{}")
+    (run_root / "receipts" / f"{attempt_id}.disposition-plan.json").write_bytes(b"{}")
     monkeypatch.setattr(pilot_state, "append_event", original_append)
     with pytest.raises(GeneratedDeltaError, match="disposition plan is invalid or unbound"):
         apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")

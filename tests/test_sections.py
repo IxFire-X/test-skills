@@ -120,7 +120,7 @@ def test_the_plan_of_a_set_the_review_cannot_hold_is_refused_before_the_generato
     code, out = _plan(scan, capsys)
     assert code == 2 and "PLAN_REVIEW_TOO_LARGE" in json.dumps(out, ensure_ascii=False), out
     assert f'--docs "{DOC}#' in out["fix"]
-    assert not list((Path(scan["run_root"]) / "batch-plans").glob("*.json"))
+    assert not list((Path(scan["run_root"]) / "receipts").glob("*.batch-plan.json"))
 
 
 def test_the_plan_of_a_document_without_numbers_counts_the_requirements_of_the_marker_and_says_it_cannot_be_divided(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -130,7 +130,7 @@ def test_the_plan_of_a_document_without_numbers_counts_the_requirements_of_the_m
     assert _marker(project, scan, 70, capsys)[0] == 0
     code, out = _plan(scan, capsys)
     assert code == 2 and "PLAN_REVIEW_TOO_LARGE" in json.dumps(out, ensure_ascii=False) and "70 номерах" in json.dumps(out, ensure_ascii=False), out
-    assert "разделить нечем" in out["fix"] and "--docs" in out["fix"] and not list((Path(scan["run_root"]) / "batch-plans").glob("*.json"))
+    assert "разделить нечем" in out["fix"] and "--docs" in out["fix"] and not list((Path(scan["run_root"]) / "receipts").glob("*.batch-plan.json"))
 
 
 def _import_plan_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cases: int) -> list[str]:

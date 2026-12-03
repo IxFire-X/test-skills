@@ -127,7 +127,7 @@ def test_public_execution_receipt_records_unknown_immediately_after_its_publicat
     assert events[-1]["event_type"] == "EXECUTION_UNKNOWN"
     assert events[-1]["artifact_digest"] == receipt["digest"]
     assert _event_index(events, "ARTIFACT_PUBLISHED", receipt["digest"]) < len(events) - 1
-    assert not (root / "disposition-receipts" / f"{attempt_id}.json").exists()
+    assert not (root / "receipts" / f"{attempt_id}.disposition-receipt.json").exists()
     assert not (root / "closure" / attempt_id).exists()
 
 
@@ -323,7 +323,7 @@ def test_preexecution_closure_is_rejected_before_disposition_after_execution_sta
         )
 
     assert generated.exists()
-    for directory in ("disposition-plans", "disposition-receipts", "terminal-results"):
-        assert not (root / directory / f"{attempt_id}.json").exists()
+    for slot in ("receipts/{}.disposition-plan.json", "receipts/{}.disposition-receipt.json", "terminal-results/{}.json"):
+        assert not (root / slot.format(attempt_id)).exists()
     assert not (root / "closure" / attempt_id).exists()
     assert not any(event["event_type"] == "ATTEMPT_TERMINAL" for event in pilot_state.derive_state(root)["events"])

@@ -306,7 +306,7 @@ def test_an_ingest_cut_between_the_receipt_and_its_event_is_recovered_with_the_s
     original_append = pilot_state.append_event
 
     def interrupt_execution_publication(root, event_type, **kwargs):
-        slot = Path(root) / "execution-receipts" / f"{attempt_id}.json"
+        slot = Path(root) / "receipts" / f"{attempt_id}.execution-receipt.json"
         if event_type == "ARTIFACT_PUBLISHED" and slot.exists():
             receipt = json.loads(slot.read_text(encoding="utf-8"))
             if kwargs.get("artifact_digest") == receipt.get("digest"):
@@ -318,7 +318,7 @@ def test_an_ingest_cut_between_the_receipt_and_its_event_is_recovered_with_the_s
         exec_commands.cmd_ingest(flow_args(project, run_root))
     capsys.readouterr()
     monkeypatch.setattr(pilot_state, "append_event", original_append)
-    slot = run_root / "execution-receipts" / f"{attempt_id}.json"
+    slot = run_root / "receipts" / f"{attempt_id}.execution-receipt.json"
     installed = slot.read_bytes()
 
     code, output = ingest(project, run_root, capsys)
@@ -340,7 +340,7 @@ def test_a_started_ingest_without_a_receipt_is_closed_unknown_by_the_statement_w
         exec_commands.cmd_ingest(flow_args(project, run_root))
     capsys.readouterr()
     monkeypatch.setattr(exec_commands, "_publish_result_receipt", real_publish)
-    assert len(_events(run_root, attempt_id, "EXECUTION_STARTED")) == 1 and not (run_root / "execution-receipts" / f"{attempt_id}.json").exists()
+    assert len(_events(run_root, attempt_id, "EXECUTION_STARTED")) == 1 and not (run_root / "receipts" / f"{attempt_id}.execution-receipt.json").exists()
 
     code, output = ingest(project, run_root, capsys, no_reports=True, reason="RESULT_UNAVAILABLE")
 
@@ -363,7 +363,7 @@ def test_a_started_ingest_never_falls_back_from_corrupt_durable_execution_inputs
     with pytest.raises(RuntimeError):
         exec_commands.cmd_ingest(flow_args(project, run_root))
     capsys.readouterr()
-    receipt_path = run_root / "execution-inputs" / f"{attempt_id}.json"
+    receipt_path = run_root / "receipts" / f"{attempt_id}.execution-inputs.json"
     receipt_path.write_bytes(receipt_path.read_bytes() + b" ")
     monkeypatch.undo()
 
@@ -372,7 +372,7 @@ def test_a_started_ingest_never_falls_back_from_corrupt_durable_execution_inputs
     assert code == 2 and output["status"] == "error", output
     with pytest.raises(KeyError):
         pilot_state.read_terminal_result(run_root, attempt_id)
-    assert not (run_root / "disposition-receipts" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.disposition-receipt.json").exists()
     assert (project / "tests" / "test_generated.py").is_file()
 
 
@@ -389,7 +389,7 @@ def test_a_prestart_rejection_cut_before_its_finalization_is_finished_by_the_nex
                         lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("interrupt before prestart finalization")))
     assert exec_commands.cmd_materialize(flow_args(project, run_root)) == 2
     assert json.loads(capsys.readouterr().out)["reason"] == "FINALIZATION"
-    assert (run_root / "execution-receipts" / f"{attempt_id}.json").is_file()
+    assert (run_root / "receipts" / f"{attempt_id}.execution-receipt.json").is_file()
     with pytest.raises(KeyError):
         read_terminal_result(run_root, attempt_id)
     monkeypatch.undo()
@@ -517,7 +517,7 @@ def test_resume_after_pretrace_records_late_drift_without_rewriting_closure(tmp_
     assert terminal["accepted"] is False and terminal["verification"] == "PASS"
     assert terminal["reason_code"] in {"BASELINE_DRIFT", "SKILLSRC_DRIFT"}
     assert terminal["finalization_valid"] is True
-    assert (run_root / "resume-validations" / f"{attempt_id}.json").is_file()
+    assert (run_root / "receipts" / f"{attempt_id}.resume-validation.json").is_file()
     assert pilot_state.read_closure_artifact_if_present(run_root, attempt_id, "pre_finalization_trace")["digest"] == pretrace["digest"]
 
 

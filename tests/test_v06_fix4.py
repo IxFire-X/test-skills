@@ -23,7 +23,7 @@ from tools.test_case_projections import render_markdown
 
 def _header_row(run: dict, stage: str) -> tuple[dict, dict | None]:
     found = step_size.stage_inputs(run["run_root"], stage, write_views=False)
-    return found, next((row for row in found["files"] if Path(row["path"]).parent.name == "generator-headers"), None)
+    return found, next((row for row in found["files"] if Path(row["path"]).name.endswith(".generator-header.json")), None)
 
 
 @pytest.mark.parametrize("planted", [lambda digest: {"digest": digest}, lambda digest: {"x": {"digest": digest}}], ids=["own-digest-field", "nested-digest-field"])
@@ -31,7 +31,7 @@ def test_a_planted_file_that_names_the_digest_of_an_input_does_not_take_its_plac
     run, stage = _generator_stage(tmp_path)
     assert _main(capsys, _prepare_argv(run, stage))[0] == 0
     found, header = _header_row(run, stage)
-    extra = run["run_root"] / "prior-capabilities" / f"{run['attempt_id']}.planted.json"  # a place the glob of the journal reads; no event stands behind it
+    extra = run["run_root"] / "receipts" / f"{run['attempt_id']}.prior-capabilities-planted.json"  # a place the glob of the journal reads; no event stands behind it
     extra.parent.mkdir(exist_ok=True)
     extra.write_text(json.dumps(planted(header["digest"])), encoding="utf-8")
     after, again = _header_row(run, stage)

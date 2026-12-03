@@ -332,11 +332,11 @@ def test_a_receipt_of_another_answer_of_the_reviewer_is_no_rework_round(tmp_path
 def test_a_planted_receipt_file_and_a_forged_event_open_no_rework(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run, _done = _reviewed(tmp_path, monkeypatch, rounds=0)
     root = run["run_root"]
-    (root / "rework-rounds").mkdir()
-    (root / "rework-rounds" / f"{run['attempt_id']}.json").write_text(json.dumps({"rounds": 1}), encoding="utf-8")  # a file the agent can write: no event binds it
+    (root / "receipts").mkdir(exist_ok=True)
+    (root / "receipts" / f"{run['attempt_id']}.rework-round.json").write_text(json.dumps({"rounds": 1}), encoding="utf-8")  # a file the agent can write: no event binds it
     before = _events(root)
     assert _call(capsys, "prepare", root, STAGE)[0] == 2 and _events(root) == before
-    (root / "rework-rounds" / f"{run['attempt_id']}.json").unlink()
+    (root / "receipts" / f"{run['attempt_id']}.rework-round.json").unlink()
     try:  # the event alone, written by code that is not this one, opens only the request: the inputs still come from a valid receipt
         pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=run["attempt_id"], kind=pilot_state.REWORK_KIND, artifact_digest="sha256:" + "1" * 64)
     except ValueError:

@@ -119,7 +119,7 @@ def test_the_samples_are_an_input_of_the_batch_before_its_skeleton(tmp_path: Pat
     samples = pilot_state.read_style_samples(run["root"], run["attempt_id"])["digest"]
     assert [digest for digest, _source in expected][-2] == samples  # the skeleton of the import stays the last input
     found = step_size.request_files(run["root"], stage)
-    assert any("style-samples" in Path(row["path"]).parts for row in found["files"]) and found["unresolved"] == []
+    assert any(Path(row["path"]).name.endswith(".style-samples.json") for row in found["files"]) and found["unresolved"] == []
 
 
 def test_a_fact_of_a_sample_is_a_hint_and_a_word_of_form_is_not() -> None:

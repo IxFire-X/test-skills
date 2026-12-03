@@ -57,7 +57,7 @@ def test_finish_abandon_in_the_middle_of_a_rework_of_a_cases_run_writes_nothing(
 def test_finish_with_a_spoiled_rework_receipt_says_a_new_run_not_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run, _done = _reviewed(tmp_path, monkeypatch)
     root = run["run_root"]
-    receipt = root / "rework-rounds" / f"{run['attempt_id']}.json"
+    receipt = root / "receipts" / f"{run['attempt_id']}.rework-round.json"
     receipt.write_bytes(receipt.read_bytes() + b" ")  # one file of the run, changed: the journal binds its digest
     before = (_events(root), _published(run))
     code, out = _finish(root, capsys)
@@ -73,8 +73,8 @@ def test_finish_does_not_close_an_attempt_whose_bound_receipts_of_the_written_te
     written = sorted(path for path in project.rglob("test_generated.py") if ".pilot-runs" not in path.parts)
     assert written, "materialize wrote nothing into the project"
     capsys.readouterr()
-    for folder in ("materialization-ownership", "generated-deltas"):
-        (root / folder / f"{attempt_id}.json").unlink()
+    for kind in ("materialization-ownership", "generated-delta"):
+        (root / "receipts" / f"{attempt_id}.{kind}.json").unlink()
     before = (_events(root), [])
     code, out = _finish(root, capsys)
     assert code == 2 and out["code"] == "EVIDENCE_UNVERIFIED", out

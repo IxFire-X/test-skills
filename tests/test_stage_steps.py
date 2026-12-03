@@ -472,7 +472,7 @@ def test_the_second_batch_gets_the_capabilities_of_the_first_from_the_code(tmp_p
     run = shared_generator_run(tmp_path)
     assert _answer(capsys, run, 0)[0] == 0
     code, out = _call(capsys, "prepare", run["root"], run["stages"][1])
-    assert code == 0 and (run["root"] / "prior-capabilities").is_dir() and _events(run["root"])[-1] == f"MODEL_REQUESTED:{run['stages'][1]}"
+    assert code == 0 and list(run["root"].glob("receipts/*.prior-capabilities-*.json")) and _events(run["root"])[-1] == f"MODEL_REQUESTED:{run['stages'][1]}"
     request = pilot_state.read_model_request(run["root"], run["attempt_id"], run["stages"][1], out["result"]["request_digest"])
     assert len(request["input_digests"]) == 5
 
@@ -893,7 +893,7 @@ def _answer_the_part(capsys: pytest.CaptureFixture[str], root: Path, attempt_id:
 
 def _skeletons(root: Path, attempt_id: str) -> list[bool]:
     plan = _published(root, attempt_id, "plan")
-    return [(root / "imported-cases" / f"{attempt_id}.{row['batch_id']}.json").is_file() for row in plan["batches"]]
+    return [(root / "receipts" / f"{attempt_id}.imported-cases-{row['batch_id']}.json").is_file() for row in plan["batches"]]
 
 
 def test_an_import_without_documents_goes_by_prepare_and_submit_to_a_plan_with_a_skeleton_for_each_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -924,13 +924,13 @@ def test_an_import_with_documents_publishes_the_skeleton_at_submit_plan_and_a_dr
     _put(root, REQUIREMENTS, _answer())  # the model's answer, with the links of the cases
     assert _call(capsys, "submit", root, REQUIREMENTS)[0] == 0
     _answer_the_part(capsys, root, attempt_id)
-    assert not list((root / "imported-cases").glob("*")) if (root / "imported-cases").exists() else True  # no skeleton before the plan
+    assert not list(root.glob("receipts/*.imported-cases-*.json"))  # no skeleton before the plan
     _put(root, PLAN, SUBJECT)
     code, out = _call(capsys, "submit", root, PLAN, "--dry-run")
     assert code == 0 and out["result"]["plan"]["batches"]
-    assert not list((root / "imported-cases").glob("*")) if (root / "imported-cases").exists() else True  # a dry run publishes no skeleton
+    assert not list(root.glob("receipts/*.imported-cases-*.json"))  # a dry run publishes no skeleton
     code, out = _call(capsys, "submit", root, PLAN)
-    assert code == 0 and list((root / "imported-cases").glob(f"{attempt_id}.json")) and all(_skeletons(root, attempt_id))
+    assert code == 0 and list((root / "receipts").glob(f"{attempt_id}.imported-cases.json")) and all(_skeletons(root, attempt_id))
     header = _published(root, attempt_id, "header")
     assert header["metadata"]["documentation"] == ["docs/req.md"] and header["document_id"] == "TCDOC-req", header  # nothing absolute in the header
 

@@ -44,7 +44,7 @@ def test_prior_capabilities_cut_before_the_request_is_finished_by_the_same_prepa
             _crash_raw_event(broken, "MODEL_REQUESTED")
         code, first = _main(capsys, argv)
         assert code == 2, first
-    assert (run["run_root"] / "prior-capabilities" / f"{run['attempt_id']}.{fragments[1]['batch_id']}.json").exists()  # the cut left the file
+    assert (run["run_root"] / "receipts" / f"{run['attempt_id']}.prior-capabilities-{fragments[1]['batch_id']}.json").exists()  # the cut left the file
     code, again = _main(capsys, argv)
     assert code == 0 and again["result"]["request_digest"], f"{point}: {again}"
     bound = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], f"prior-capabilities-{fragments[1]['batch_id']}", "ARTIFACT_PUBLISHED")  # the scene: bound now, once
@@ -64,7 +64,7 @@ def test_a_prior_capabilities_file_with_other_bytes_and_no_events_is_refused_wit
     with monkeypatch.context() as broken:
         _crash_event(broken, "ARTIFACT_PUBLISHED", f"prior-capabilities-{fragments[1]['batch_id']}")
         assert _main(capsys, argv)[0] == 2
-    path = run["run_root"] / "prior-capabilities" / f"{run['attempt_id']}.{fragments[1]['batch_id']}.json"
+    path = run["run_root"] / "receipts" / f"{run['attempt_id']}.prior-capabilities-{fragments[1]['batch_id']}.json"
     value = json.loads(path.read_bytes())
     value["schema_version"] = "9.9.9"
     path.write_bytes(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))

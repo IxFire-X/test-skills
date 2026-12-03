@@ -214,7 +214,7 @@ def test_a_review_fix_of_the_text_of_a_new_case_is_accepted(tmp_path: Path, monk
 
 def test_a_review_fix_of_an_import_is_refused_when_the_receipt_of_the_import_is_lost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_docs_to_plan(tmp_path, monkeypatch)
-    code, refused = _autofix(run, 1, lambda: (run["root"] / "imported-cases" / f"{run['attempt_id']}.json").unlink())
+    code, refused = _autofix(run, 1, lambda: (run["root"] / "receipts" / f"{run['attempt_id']}.imported-cases.json").unlink())
     assert code == 2 and "MODEL_INPUTS_MISMATCH" in str(refused), refused  # was: the check of the human fields went off and the fix of an imported case was accepted
 
 

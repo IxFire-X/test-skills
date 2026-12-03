@@ -49,7 +49,7 @@ def test_copies_in_tmp_change_neither_the_paths_nor_the_bytes(tmp_path: Path) ->
 
 def test_a_journal_file_that_is_gone_is_not_in_journal_and_nothing_is_guessed(tmp_path: Path) -> None:
     root, attempt_id, _plan, header = _published_generator(tmp_path)
-    (root / "generator-headers" / f"{attempt_id}.json").unlink()
+    (root / "receipts" / f"{attempt_id}.generator-header.json").unlink()
     found = stage_inputs(root, "tc-generator:BATCH-fixture")
     assert found["unresolved"] == [{"digest": header["digest"], "reason": "not-in-journal"}], found
     assert not any(row["digest"] == header["digest"] for row in found["files"])

@@ -153,7 +153,7 @@ def test_submit_cut_between_the_effective_canonical_file_and_its_event(tmp_path:
         _crash_event(broken, "ARTIFACT_PUBLISHED", "effective-canonical")
         code, first = _select_verdict(run, verdict)
         assert code == 2, first
-    assert (run["run_root"] / "effective-canonicals" / f"{run['attempt_id']}.json").exists(), "the probe expects the effective canonical file on disk"
+    assert (run["run_root"] / "receipts" / f"{run['attempt_id']}.effective-canonical.json").exists(), "the probe expects the effective canonical file on disk"
     code, again = _select_verdict(run, verdict)
     assert code == 0 and again["result"]["status"] == "EFFECTIVE_SELECTED", again
     effective = _effective(run)
@@ -272,7 +272,7 @@ def test_another_verdict_after_the_cut_does_not_become_a_second_decision(tmp_pat
     assert code == 0 and again["result"]["answered"] is True and again["result"]["status"] == "EFFECTIVE_SELECTED", again
     events = _events(run["run_root"])
     assert sum(row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("stage_instance_id") == "tc-reviewer:canonical" for row in events) == 1
-    assert (run["run_root"] / "effective-canonicals" / f"{run['attempt_id']}.json").exists()  # the first verdict's canonical, not the rejection
+    assert (run["run_root"] / "receipts" / f"{run['attempt_id']}.effective-canonical.json").exists()  # the first verdict's canonical, not the rejection
 
 
 def test_status_after_the_cut_leads_to_the_submit_and_the_repeat_closes_the_review(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -348,10 +348,10 @@ def test_a_fully_closed_review_whose_effective_file_is_gone_is_still_a_refusal(t
     """The guard of PT2/F1: ACCEPTED, the ledger published, the effective canonical published — and the file deleted."""
     run = _opened(tmp_path)
     assert _select_verdict(run, _verdict(run))[0] == 0
-    (run["run_root"] / "effective-canonicals" / f"{run['attempt_id']}.json").unlink()
+    (run["run_root"] / "receipts" / f"{run['attempt_id']}.effective-canonical.json").unlink()
     status = _status(capsys, run)
     assert status.get("stop_reason") == "EVIDENCE_UNVERIFIED", status
-    assert any("effective-canonicals" in str(row.get("path")) for row in status.get("evidence_errors") or []), status.get("evidence_errors")
+    assert any("effective-canonical" in str(row.get("path")) for row in status.get("evidence_errors") or []), status.get("evidence_errors")
     with pytest.raises(ValueError):  # a file gone where the journal recorded the acceptance: the refusal that status and the report name
         _effective_or_reason(run)
     report = build_report(run["project"], run["run_root"].name)[0]

@@ -107,4 +107,4 @@ def test_cases_import_refuses_a_forged_baseline_before_it_publishes_anything(tmp
     before = _journal(root)
     code, refused = _main(capsys, ["prepare", "--run-root", str(root), "--stage", "context-marker:requirements"])
     assert code == 2 and refused["code"] == "BASELINE_UNBOUND" and refused["fix"], refused
-    assert _journal(root) == before and not list((root / "imported-cases").glob("*")) if (root / "imported-cases").exists() else True
+    assert _journal(root) == before and not list(root.glob("receipts/*.imported-cases*.json"))

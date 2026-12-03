@@ -233,9 +233,9 @@ def _forge(run: dict, what: str) -> None:
     elif what == "view-deleted":
         view.unlink()
     elif what == "receipt-deleted":
-        (run["run_root"] / "review-canaries" / f"{run['attempt_id']}.json").unlink()
+        (run["run_root"] / "receipts" / f"{run['attempt_id']}.review-canaries.json").unlink()
     elif what == "receipt-edited":
-        target = run["run_root"] / "review-canaries" / f"{run['attempt_id']}.json"
+        target = run["run_root"] / "receipts" / f"{run['attempt_id']}.review-canaries.json"
         value = json.loads(target.read_bytes())
         value["canary_count"] = 0
         target.write_bytes(review_canaries.canonical_bytes(value))

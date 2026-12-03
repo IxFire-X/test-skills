@@ -93,7 +93,7 @@ def test_the_automation_inputs_come_from_the_published_requests(tmp_path: Path) 
         places[stage] = [Path(row["path"]).relative_to(run_root).parts[0] for row in found["files"] if row.get("basis") != "окружение тестов"]
     # the document file itself answers before the carrier that holds the same document inside
     assert places["tc-to-autotest:r1"] == ["candidate-bundle"], places
-    assert places["autotest-reviewer:r1"] == ["review-views", "review-views", "review-views", "automation-review-boundaries"], places  # V5: the reviewer reads the document its answer is checked against; o2a: the answer as the code file and the tables; o2b: the document as its view of the cases
+    assert places["autotest-reviewer:r1"] == ["review-views", "review-views", "review-views", "receipts"], places  # V5: the reviewer reads the document its answer is checked against; o2a: the answer as the code file and the tables; o2b: the document as its view of the cases
 
 
 def test_the_receipt_inside_the_effective_carrier_is_a_binding_not_a_second_document(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -106,7 +106,7 @@ def test_the_receipt_inside_the_effective_carrier_is_a_binding_not_a_second_docu
     assert [row["digest"] for row in found["files"] if row.get("basis") != "окружение тестов"] == [effective["document_digest"]], found
     assert [{key: row[key] for key in ("digest", "key", "bytes")} for row in found["bindings"]] == [
         {"digest": effective["effective_bundle_receipt_digest"], "key": "effective_bundle_receipt", "bytes": len(receipt)}], found
-    assert Path(found["bindings"][0]["carrier"]).relative_to(run_root).parts[0] == "effective-canonicals"
+    assert Path(found["bindings"][0]["carrier"]).name.endswith(".effective-canonical.json")
     code = step_size.main(["--project", str(project), "--run", run_root.name, "--stage", "tc-to-autotest:r1"])
     report = json.loads(capsys.readouterr().out)
     document = Path(found["files"][0]["path"]).stat().st_size
@@ -183,7 +183,7 @@ def test_a_document_kept_only_in_its_carrier_is_read_once_from_it(tmp_path: Path
     for path in (run_root / "candidate-bundle").rglob("*.json"):
         path.unlink()
     found = request_files(run_root, "tc-to-autotest:r1")
-    assert [Path(row["path"]).relative_to(run_root).parts[0] for row in found["files"] if row.get("basis") != "окружение тестов"] == ["effective-canonicals"], found
+    assert [Path(row["path"]).name.partition(".")[2] for row in found["files"] if row.get("basis") != "окружение тестов"] == ["effective-canonical.json"], found
     assert [(row["digest"], row["bytes"]) for row in found["bindings"]] == [(effective["effective_bundle_receipt_digest"], 0)], found
 
 

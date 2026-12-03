@@ -122,7 +122,7 @@ def test_an_own_file_the_human_named_in_paths_include_stays_in_the_context(tmp_p
 
 def test_a_run_that_does_not_read_whole_hides_nothing_and_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run_root, _attempt_id, path = _prior(tmp_path)
-    receipt = next((run_root / "materialization-ownership").glob("*.json"))
+    receipt = next((run_root / "receipts").glob("*.materialization-ownership.json"))
     receipt.write_bytes(receipt.read_bytes().replace(b"FILE-products", b"FILE-productz"))  # the digest of the body no longer fits
     code, scan = _scan(tmp_path, monkeypatch)
     assert code == 0 and path in _selected_paths(_receipts(scan)) and "own_files" not in scan, scan

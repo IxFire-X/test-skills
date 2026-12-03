@@ -306,9 +306,9 @@ def _real_shaped_run(tmp_path: Path) -> tuple[Path, dict]:
     (root / "context-selections" / "a").mkdir(parents=True)
     (root / "context-selections" / "a" / ("c" * 64 + ".json")).write_text(json.dumps(context), encoding="utf-8")
     bundle = {"kind": "bundle", "digest": "sha256:" + "b" * 64, "rows": ["x" * 500]}
-    (root / "effective-canonicals").mkdir()
-    (root / "effective-canonicals" / "a.json").write_text(json.dumps({"document": document, "effective_bundle_receipt": bundle,
-                                                                      "digest": "sha256:" + "e" * 64}), encoding="utf-8")
+    (root / "receipts").mkdir()
+    (root / "receipts" / ("a" * 32 + ".effective-canonical.json")).write_text(json.dumps({"document": document, "effective_bundle_receipt": bundle,
+                                                                                         "digest": "sha256:" + "e" * 64}), encoding="utf-8")
     doc_digest = "sha256:" + hashlib.sha256(doc_bytes).hexdigest()
     return root, {"doc": doc_digest, "doc_bytes": len(doc_bytes), "context": context["digest"], "bundle": bundle["digest"],
                   "bundle_bytes": len(json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")), "document": document}

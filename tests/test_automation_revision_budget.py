@@ -123,7 +123,7 @@ def test_static_review_boundary_rejects_wrong_effective_selection_before_publica
             "reviewer_invocation_id": "reviewer-1", "role_policy": "autotest-static-reviewer-v1",
             "host_isolation": isolation,
         })
-    assert not (run_root / "automation-review-boundaries" / f"{attempt_id}.r1.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.automation-review-boundary-r1.json").exists()
 
 
 def test_generated_file_binds_exact_utf8_content_bytes() -> None:

@@ -122,6 +122,12 @@ def put_json(path: Path, value) -> str:
     return str(path)
 
 
+def mark_written(run_root: Path) -> None:
+    """An ownership receipt in the run by its name, of no attempt of its journal: enough for the reader of the written files to open the run."""
+    (run_root / "receipts").mkdir(exist_ok=True)
+    (run_root / "receipts" / f"{'0' * 32}.materialization-ownership.json").write_text("{}", encoding="utf-8")
+
+
 def journal_bytes(run_root: Path) -> bytes:
     """J1: the journal WITHOUT its COMMAND_REFUSED events (every refusal adds one); the value remembers how many there were, so a test
     that compares «before / after a refusal» states the one event the refusal added with ``assert_refused_once``."""

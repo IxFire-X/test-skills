@@ -80,8 +80,8 @@ def test_what_the_code_binds_with_a_publication_is_bound_in_the_table(contract: 
     """J1: ``bind_bytes`` / ``publish_bound`` write the file and its ARTIFACT_PUBLISHED."""
     rows = {row["path"]: row for row in contract["published_artifacts"] if row["path"]}
     for path in ("left-before-review.json", "artifacts/<attempt>/scope-decision.json", "reviewer-session-ledgers/<attempt>/<digest>.json",
-                 "reference-cases/<attempt>.json", "review-canaries/<attempt>.json", "imported-cases/<attempt>.json",
-                 "prior-capabilities/<attempt>.<batch>.json"):
+                 "receipts/<attempt>.reference-cases.json", "receipts/<attempt>.review-canaries.json", "receipts/<attempt>.imported-cases.json",
+                 "receipts/<attempt>.prior-capabilities-<batch>.json"):
         assert rows[path]["event"] == "bound", path
     assert {path for path, row in rows.items() if row["event"] == "none"} == {
         "refusals.jsonl", "step-sizes.jsonl", "output-sizes.jsonl", "report.md", "report.json", "questions-for-analyst.md", "doc-sections/<name>.md",

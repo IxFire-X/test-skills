@@ -121,7 +121,7 @@ def test_cases_only_attempt_never_creates_ownership_or_test_bytes(tmp_path: Path
     with pytest.raises(GeneratedDeltaError, match="local-pilot execution authorization is absent"):
         materialize_delta(tmp_path, tmp_path, baseline, automation, review, canonical_document=document, run_root=run_root, attempt_id=attempt_id)
     assert not (tmp_path / "tests" / "test_products.py").exists()
-    assert not (run_root / "materialization-ownership" / f"{attempt_id}.json").exists()
+    assert not (run_root / "receipts" / f"{attempt_id}.materialization-ownership.json").exists()
 
 
 @pytest.mark.parametrize("published", [False, True])

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_run import mark_written
 from tests.test_marker_reuse import _fresh, _marker, _request, _source
 from tests.test_phase2_scan import _skillsrc
 from tests.test_quarantine import THREE_FUNCTIONS, _fail
@@ -26,7 +27,7 @@ def _own(project: Path, source_root: Path, monkeypatch: pytest.MonkeyPatch, path
 
     (project / path).parent.mkdir(parents=True, exist_ok=True)
     (project / path).write_bytes(content)
-    (source_root / "materialization-ownership").mkdir(exist_ok=True)
+    mark_written(source_root)
     monkeypatch.setattr(pilot_state, "written_files", lambda run_root: {path: {"sha256:" + hashlib.sha256(content).hexdigest()}})
 
 
