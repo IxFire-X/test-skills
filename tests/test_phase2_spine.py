@@ -41,7 +41,7 @@ def test_phase_two_inputs_are_read_back_before_attempt_and_fake_digest_fails(tmp
     attempt = pilot_state.create_attempt(root, identity, frozen["baseline"])
 
     assert [event["event_type"] for event in pilot_state.derive_state(root)["events"]] == [
-        "RUN_CREATED", "MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED",
+        "RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED",
     ]
     assert attempt["baseline_digest"] == baseline["digest"] == frozen["baseline"]["digest"]
 

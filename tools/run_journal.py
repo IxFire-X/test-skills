@@ -55,7 +55,7 @@ REWORK_BATCH = "rework-round-v1"  # the mark of the events of the receipt ``rewo
 _REWORK_STAGE = "tc-generator:rework-1"
 
 
-_EVENT_TYPES = {"MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
+_EVENT_TYPES = {"MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
 _ACTORS = {"controller"}
 _ATTEMPT_EVENTS = {"ATTEMPT_CREATED", "CONTEXT_SELECTED", *_MODEL_EVENT_TYPES, "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL"}
 _CLOSURE_KINDS = {"pre_finalization_trace", "finalization_receipt", "terminal_trace"}
@@ -88,8 +88,6 @@ def _typed_corruption(function):
 def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
     """Validate the closed Phase 1 order without inferring later-phase semantics."""
     module_selected = False
-    inventory_ready = False
-    snapshot_bound = False
     phase_two_ready = False
     created: set[str] = set()
     states: dict[str, str] = {}
@@ -110,18 +108,8 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
             if module_selected or attempt_id is not None:
                 raise ValueError("invalid event journal")
             module_selected = True
-        if event_type == "INVENTORY_READY":
+        if event_type == "EXECUTION_BASELINE_FROZEN":  # a later freeze, of the inputs of a new attempt, takes the place of the earlier
             if not module_selected or attempt_id is not None:
-                raise ValueError("invalid event journal")
-            inventory_ready = True
-            snapshot_bound = False
-            phase_two_ready = False
-        if event_type == "SNAPSHOT_BOUND":
-            if not inventory_ready or snapshot_bound or phase_two_ready or attempt_id is not None:
-                raise ValueError("invalid event journal")
-            snapshot_bound = True
-        if event_type == "EXECUTION_BASELINE_FROZEN":
-            if not module_selected or not snapshot_bound or phase_two_ready or attempt_id is not None:
                 raise ValueError("invalid event journal")
             phase_two_ready = True
         if event_type == "ATTEMPT_CREATED":
@@ -599,7 +587,7 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
         raise ValueError("module already selected")
     if event_type in _ATTEMPT_EVENTS and attempt_id is None:
         raise ValueError("attempt event requires attempt id")
-    if event_type in {"RUN_CREATED", "MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND", "EXECUTION_BASELINE_FROZEN", "COMMAND_REFUSED"} and attempt_id is not None:
+    if event_type in {"RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "COMMAND_REFUSED"} and attempt_id is not None:
         raise ValueError("event must not name attempt")
     if event_type in _MODEL_EVENT_TYPES:
         if not isinstance(stage_instance_id, str) or _MODEL_STAGE_INSTANCE.fullmatch(stage_instance_id) is None:
@@ -881,7 +869,6 @@ def create_attempt(run_root: Path, identity: Mapping[str, Any], baseline: Mappin
         or frozen_baseline.get("module") != module
         or frozen_baseline.get("project_identity") != project_identity(project)
         or frozen_baseline.get("inventory_digest") != frozen_inventory.get("digest")
-        or not any(event["event_type"] == "INVENTORY_READY" and event.get("artifact_digest") == frozen_inventory["digest"] for event in events)
         or not any(event["event_type"] == "EXECUTION_BASELINE_FROZEN" and event.get("artifact_digest") == frozen_baseline["digest"] for event in events)
     ):
         raise ValueError("execution baseline proof is invalid")
@@ -958,20 +945,25 @@ def freeze_phase_two_inputs(run_root: Path, project_root: Path, module_root: Pat
         frozen_baseline = freeze_execution_baseline(project, root, baseline_target, baseline)
     except InventoryError as error:
         raise ValueError("phase two input receipt is invalid") from error
-    append_event(root, "INVENTORY_READY", actor="controller", artifact_digest=frozen_inventory["digest"])
-    append_event(root, "SNAPSHOT_BOUND", actor="controller", artifact_digest=frozen_baseline["digest"])
     append_event(root, "EXECUTION_BASELINE_FROZEN", actor="controller", artifact_digest=frozen_baseline["digest"])
     return {"inventory": frozen_inventory, "exclusions": frozen_exclusions, "baseline": frozen_baseline}
 
 
 def _frozen_inventory(project: Path, root: Path, inventory_digest: str) -> dict[str, Any]:
+    """The inventory receipt that a baseline the journal froze names (``EXECUTION_BASELINE_FROZEN``, the latest first)."""
+    from tools.project_inventory import read_execution_baseline
+
     if not _DIGEST.fullmatch(inventory_digest):
         raise ValueError("invalid frozen inventory digest")
     receipt = read_inventory_receipt(project, root, root / "inventories" / (inventory_digest.removeprefix("sha256:") + ".json"))
-    events = _events(project, root)
-    if receipt.get("digest") != inventory_digest or not any(event["event_type"] == "INVENTORY_READY" and event.get("artifact_digest") == inventory_digest for event in events):
-        raise ValueError("unbound frozen inventory")
-    return receipt
+    for event in reversed(_events(project, root)):
+        if event["event_type"] != "EXECUTION_BASELINE_FROZEN":
+            continue
+        digest = str(event["artifact_digest"])
+        baseline = read_execution_baseline(project, root, root / "baselines" / (digest.removeprefix("sha256:") + ".json"))
+        if baseline.get("digest") == digest and receipt.get("digest") == inventory_digest == baseline.get("inventory_digest"):
+            return receipt
+    raise ValueError("unbound frozen inventory")
 
 
 class BaselineUnbound(ValueError):

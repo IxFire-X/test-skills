@@ -669,7 +669,7 @@ def plan_view_path(root: Path, plan_digest: str) -> Path:
 
 def inventory_view_bytes(project: Path, root: Path, inventory_digest: str) -> bytes:
     """What the model reads of the inventory - the path, the kind and the size of each file.  A pure function of the
-    inventory receipt the journal binds (INVENTORY_READY); the digests and opaque ids stay in the receipt and in ``input_digests``."""
+    inventory receipt the journal binds (through the frozen baseline); the digests and opaque ids stay in the receipt and in ``input_digests``."""
     from tools.pilot_state import frozen_inventory
 
     inventory = frozen_inventory(project, root, inventory_digest)

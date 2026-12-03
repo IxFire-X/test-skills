@@ -35,11 +35,10 @@ def test_scan_publishes_full_nested_inventory_and_safe_receipts(tmp_path: Path, 
     inventory = read_inventory_receipt(run_root.parent.parent, run_root, run_root / "inventories" / (scan["inventory_digest"].removeprefix("sha256:") + ".json"))
     exclusions = read_exclusion_receipt(run_root.parent.parent, run_root, run_root / "exclusions" / (scan["exclusion_digest"].removeprefix("sha256:") + ".json"))
     context_receipts = sorted((run_root / "context-selections" / attempt_id).glob("*.json"))
-    assert [event["event_type"] for event in state["events"]][:6] == [
-        "RUN_CREATED", "MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND",
-        "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED",
+    assert [event["event_type"] for event in state["events"]][:4] == [
+        "RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED",
     ]
-    assert all(event["event_type"] == "CONTEXT_SELECTED" for event in state["events"][6:])
+    assert all(event["event_type"] == "CONTEXT_SELECTED" for event in state["events"][4:])
     assert run["manifest"]["run_id"] == scan["run_id"]
     assert state["attempts"][0]["attempt_id"] == attempt_id
     assert inventory["module"] == "services/api"
@@ -98,8 +97,7 @@ def test_scan_rejects_an_oversized_context_file_without_silent_truncation(tmp_pa
     run_root, attempt_id = _durable(payloads[-1])
     assert not (run_root / "context-selections" / attempt_id).exists()
     assert [event["event_type"] for event in derive_state(run_root)["events"]] == [
-        "RUN_CREATED", "MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND",
-        "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED",
+        "RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED",
     ]
     # FaT-A: an oversized source is a named stop with a fix, no longer the anonymous CONTEXT_SELECTION_INVALID.
     assert payloads[-1]["reason"] == "CONTEXT_FILE_TOO_LARGE" and "paths.exclude" in payloads[-1]["fix"]

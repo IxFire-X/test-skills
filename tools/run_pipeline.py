@@ -340,7 +340,7 @@ def _resume_scan(project: Path, args: Any, run_root: Path, abandoned: Sequence[s
     scope: dict[str, Any] = {"module": None, "parent_files": None, "dependency_files": []}
     try:
         # the journal's readers only: the baseline is the attempt's (its self-digest is the attempt's baseline_digest), the
-        # inventory is the one the journal has as INVENTORY_READY
+        # inventory is the one a baseline the journal froze names
         try:  # the one reader of the attempt's baseline — the file, its self-digest and the journal's EXECUTION_BASELINE_FROZEN
             baseline = pilot.frozen_baseline(run_root, attempt)
         except pilot.BaselineUnbound:

@@ -98,8 +98,7 @@ def resume_phase_one_spine(run_root: Path) -> Mapping[str, Any]:
         raise ValueError("not a resumable F4 waiting spine")
     attempt = state["attempts"][0]
     if [event["event_type"] for event in state["events"]] != [
-        "RUN_CREATED", "MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND",
-        "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "ARTIFACT_READ_BACK",
+        "RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "ARTIFACT_READ_BACK",
         "WAITING_FOR_MODEL",
     ]:
         raise ValueError("invalid F4 event order")

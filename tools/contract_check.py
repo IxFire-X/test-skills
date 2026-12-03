@@ -69,7 +69,7 @@ CONTROLLER_SCHEMAS = [row[0] for row in SCHEMA_ROWS if row[2] == "IMPLEMENTED"]
 AUXILIARY_SCHEMAS = ("journal-head.schema.json", "project-discovery-output.schema.json", "review-canaries.schema.json")
 VERSIONLESS_RECEIPT_SCHEMAS = {"materialization-receipt.schema.json", "disposition-receipt.schema.json"}
 EXPECTED_EVENT_ORDER = [
-    "RUN_CREATED", "MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND",
+    "RUN_CREATED", "MODULE_SELECTED",
     "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "CONTEXT_SELECTED",
     "MODEL_REQUESTED", "MODEL_RESPONSE_RECEIVED", "CANDIDATE_PUBLISHED",
     "REVIEW_REQUESTED", "ARTIFACT_READ_BACK", "WAITING_FOR_MODEL",
@@ -91,11 +91,9 @@ EXPECTED_SIGNATURES = {
 EXPECTED_GLOBAL_CONSTRAINTS = [
     {"before": "RUN_CREATED", "after": "SCAN_OR_MODEL_REQUEST"},
     {"before": "MODULE_SELECTED", "after": "ATTEMPT_CREATED"},
-    {"before": "SNAPSHOT_BOUND", "after": "ATTEMPT_CREATED"},
     {"before": "EXECUTION_BASELINE_FROZEN", "after": "ATTEMPT_CREATED"},
     {"before": "ATTEMPT_CREATED", "after": "SOURCE_BYTES_TRANSMITTED_TO_MODEL"},
-    {"before": "INVENTORY_READY", "after": "MODEL_REQUESTED"},
-    {"before": "SNAPSHOT_BOUND", "after": "MODEL_REQUESTED"},
+    {"before": "EXECUTION_BASELINE_FROZEN", "after": "MODEL_REQUESTED"},
     {"before": "CONTEXT_SELECTED", "after": "MODEL_REQUESTED"},
     {"before": "MODEL_RESPONSE_RECEIVED", "after": "CANDIDATE_PUBLISHED"},
     {"before": "CANDIDATE_PUBLISHED", "after": "REVIEW_REQUESTED"},

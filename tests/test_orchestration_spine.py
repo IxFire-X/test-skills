@@ -37,7 +37,7 @@ def _run(project: Path) -> dict:
 def test_spine_persists_truthful_waiting_result_and_exact_event_order(tmp_path: Path) -> None:
     result = _run(tmp_path)
     events = result["state"]["events"]
-    assert [event["event_type"] for event in events] == ["RUN_CREATED", "MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "ARTIFACT_READ_BACK", "WAITING_FOR_MODEL"]
+    assert [event["event_type"] for event in events] == ["RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "ARTIFACT_READ_BACK", "WAITING_FOR_MODEL"]
     waiting = result["result"]["record"]
     assert waiting["attempt_state"] == "WAITING_FOR_MODEL"
     assert waiting["completion"] is waiting["verification"] is waiting["coverage"] is None
@@ -45,8 +45,8 @@ def test_spine_persists_truthful_waiting_result_and_exact_event_order(tmp_path: 
     schema = json.loads((Path(__file__).parents[1] / "schemas" / "terminal-result.schema.json").read_text(encoding="utf-8"))
     Draft202012Validator(schema).validate(waiting)
     assert pilot_state.exit_code(waiting) == result["exit_code"] == 3
-    assert result["artifact"]["digest"] == events[6]["artifact_digest"]
-    assert result["result"]["digest"] == events[7]["artifact_digest"]
+    assert result["artifact"]["digest"] == events[4]["artifact_digest"]
+    assert result["result"]["digest"] == events[5]["artifact_digest"]
     assert result["exit_code"] == 3
 
 
@@ -206,7 +206,7 @@ def test_resume_rejects_mutated_artifact_result_or_binding(tmp_path: Path) -> No
             target.write_bytes(target.read_bytes() + b" ")
         else:
             events = journal_events(root)
-            events[5]["artifact_digest"] = "sha256:" + "b" * 64
+            events[3]["artifact_digest"] = "sha256:" + "b" * 64
             rewrite_journal(root, events)
         with pytest.raises(ValueError):
             resume_phase_one_spine(root)
