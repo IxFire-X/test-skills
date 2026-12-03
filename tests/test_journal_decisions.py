@@ -12,7 +12,8 @@ from pathlib import Path
 
 from tests.test_cut_review import _crash_event
 from tests.test_release_ways_out import _main
-from tests.test_scope_pause import _paused_run, _submit_scope
+from tests.test_scope_pause import _submit_scope
+from tests.helpers_run import shared_paused_run
 
 
 def _events(root: Path, kind: str) -> list[tuple]:
@@ -111,7 +112,7 @@ def _decision_bytes(excluded: list[str] | None = None, reason: str = "r") -> byt
 def test_the_decision_is_written_with_its_publication_and_read_from_the_journal(tmp_path: Path, capsys) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     code, answered = _submit_scope(capsys, root, {"decision": "continue"})
     assert code == 0, answered
     assert _events(root, "scope-decision") == [("ARTIFACT_PUBLISHED", attempt_id)]
@@ -121,7 +122,7 @@ def test_the_decision_is_written_with_its_publication_and_read_from_the_journal(
 def test_a_planted_decision_of_the_right_shape_without_events_is_none_and_the_pause_stays(tmp_path: Path) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     target = root / "artifacts" / attempt_id / scope_pause.DECISION_NAME
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(_decision_bytes())
@@ -134,7 +135,7 @@ def test_a_planted_decision_of_the_right_shape_without_events_is_none_and_the_pa
 def test_the_same_answer_after_a_planted_file_binds_it_and_another_is_refused(tmp_path: Path, capsys) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     target = root / "artifacts" / attempt_id / scope_pause.DECISION_NAME
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(_decision_bytes(["SREQ-batch-a-001"], "planted"))
@@ -151,7 +152,7 @@ def test_the_same_answer_after_a_planted_file_binds_it_and_another_is_refused(tm
 def test_a_cut_between_the_decision_and_its_event_is_finished_by_the_repeat(tmp_path: Path, capsys, monkeypatch) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     with monkeypatch.context() as broken:
         _crash_event(broken, "ARTIFACT_PUBLISHED", "scope-decision")
         code, cut_answer = _submit_scope(capsys, root, {"decision": "continue"})

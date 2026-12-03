@@ -20,6 +20,7 @@ from tests.helpers_cli import ROOT as PACK_ROOT
 from tests.helpers_run import DOC, docs_csv_project as _docs_project, LINKS, links_answer as _answer
 from tests.helpers_run import scanned_docs as _scanned, request_requirements as _request_requirements, docs_to_plan as _to_plan
 from tests.helpers_run import imported_fragment as _fragment, changed_fragment as _changed
+from tests.helpers_run import shared_docs_to_plan
 from tools import context_marker_parts, pilot_state
 from tools.batch_assembly import _imported_groups
 from tools.cases_import import CasesImportError
@@ -58,7 +59,7 @@ def test_wrong_case_links_are_refused_before_the_write(tmp_path: Path, monkeypat
 
 
 def test_the_merged_marker_keeps_every_requirement_and_adds_one_for_a_case_outside_the_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
     csv_digest = "sha256:" + hashlib.sha256(CSV.encode("utf-8")).hexdigest()
     assert [(row["source_requirement_id"], row["provenance"]) for row in run["requirements"]] == [
         ("SREQ-0001", ["docs/req.md:3"]), ("SREQ-0002", ["docs/req.md:4"]), ("SREQ-0003", ["docs/req.md:5"]),
@@ -81,7 +82,7 @@ def test_the_cases_of_a_shared_requirement_and_its_requirements_are_one_group() 
 
 
 def test_the_trace_goes_through_the_documents_and_the_management_stays_byte_for_byte(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
     [batch] = run["plan"]["batches"]
     stage = f"tc-generator:{batch['batch_id']}"
     code, prepared = prepare_stage(run["root"], stage)
@@ -107,7 +108,7 @@ def test_the_trace_goes_through_the_documents_and_the_management_stays_byte_for_
 
 
 def test_the_report_and_the_analyst_name_the_gap_and_the_case_outside_the_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
     write_report(run["project"], run["root"].name)
     report = json.loads((run["root"] / "report.json").read_text(encoding="utf-8"))
     assert report["import"]["gaps"] == [{"source_requirement_id": "SREQ-0002"}]  # v0.6 fix6: the text of the requirement is not in the report

@@ -15,6 +15,7 @@ from tests.helpers_cli import ROOT
 from tests.helpers_project import module_python
 from tests.helpers_review import effective_bundle, effective_bundle_digest, published_reviewer_ledger
 from tests.helpers_run import durable_status, json_digest
+from tests.snapshots import restored, shared
 from tools import pilot_state
 from tools.automation_validation import automation_sha256, autotest_review_sha256
 from tools.execution_adapters import ExecutionRequest, PYTEST, request_digest
@@ -395,6 +396,11 @@ def autotest_run(tmp_path: Path, *, self_review: bool = False, profile: str = "l
     root, attempt = Path(started["run"]["run_root"]), started["state"]["attempts"][0]["attempt_id"]
     effective = publish_effective_canonical(root, attempt, document, effective_bundle(document), published_reviewer_ledger(root, attempt, document))["record"]
     return {"root": root, "attempt": attempt, "document": document, "bundle": effective["effective_bundle_receipt_digest"], "answers": {}}
+
+
+def shared_autotest_run(tmp_path: Path, **options) -> dict:
+    """``autotest_run`` built once per test process (tests/snapshots.shared)."""
+    return shared(tmp_path, autotest_run, **options)
 
 
 def run_generator(run: dict, revision: int = 1) -> tuple[int, dict]:
@@ -881,6 +887,4 @@ def build_finished_run(project: Path) -> Path:
 def finished_run(tmp_path: Path) -> Path:
     """The run of build_finished_run, built once per test process and restored in its own project folder (tests/snapshots.py);
     the project is ``run_root.parents[1]``, not *tmp_path*."""
-    from tests.snapshots import restored
-
     return restored(tmp_path, "finished-run", build_finished_run)[1]

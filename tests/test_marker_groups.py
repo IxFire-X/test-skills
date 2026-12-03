@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_marker_parts import _marker, _publish_requirements, _run
+from tests.helpers_run import shared_parts_run
 from tools import pilot_state, step_size
 from tools.context_marker_parts import merge_parts, plan
 from tools.model_records import part_receipts
@@ -23,7 +24,7 @@ def _groups(root: Path) -> list[list[str]]:
 
 
 def test_small_receipts_are_one_part(tmp_path):
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     _publish_requirements(root, attempt_id, baseline)
     assert _groups(root) == [[receipt["digest"] for receipt in receipts]]
 
@@ -36,7 +37,7 @@ def test_a_part_ends_where_its_worst_case_leaves_the_window(tmp_path, monkeypatc
 
 
 def test_a_part_asked_keeps_its_receipts(tmp_path):
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     requirements = _publish_requirements(root, attempt_id, baseline)
     _part(root, attempt_id, baseline, 1, receipts[:1], requirements)
     assert _groups(root) == [[receipts[0]["digest"]], [receipts[1]["digest"], receipts[2]["digest"]]]
@@ -48,13 +49,13 @@ def test_a_part_before_fat_p3_binds_one_receipt():
 
 
 def test_a_part_grows_only_while_its_maps_fit_the_step_budget(tmp_path):
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     _publish_requirements(root, attempt_id, baseline)
     assert [len(part["input_digests"]) - 2 for part in plan(root, budget=1_000)["parts"][1:]] == [1, 1, 1]
 
 
 def test_an_unpublished_digest_in_the_place_of_a_receipt_is_refused(tmp_path):
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     requirements = _publish_requirements(root, attempt_id, baseline)
     _part(root, attempt_id, baseline, 1, receipts[:1], requirements)
     with pytest.raises(ValueError, match="must bind context receipts in a row"):
@@ -63,7 +64,7 @@ def test_an_unpublished_digest_in_the_place_of_a_receipt_is_refused(tmp_path):
 
 
 def test_a_merge_refuses_parts_that_miss_a_receipt(tmp_path):
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     requirements = _publish_requirements(root, attempt_id, baseline)
     _part(root, attempt_id, baseline, 1, receipts[:2], requirements)
     with pytest.raises(ValueError, match="CONTEXT_MARKER_PARTS_INCOMPLETE"):
@@ -76,7 +77,7 @@ def test_a_merge_refuses_parts_that_miss_a_receipt(tmp_path):
 
 @pytest.mark.parametrize("order", [(0, 2), (1, 0)])
 def test_a_part_with_a_gap_or_out_of_order_is_refused(tmp_path, order):
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     requirements = _publish_requirements(root, attempt_id, baseline)
     with pytest.raises(ValueError, match="must bind context receipts in a row"):
         _part(root, attempt_id, baseline, 1, [receipts[index] for index in order], requirements)

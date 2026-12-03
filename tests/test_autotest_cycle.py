@@ -16,7 +16,7 @@ from tests.helpers import prepare_stage, put_in_slot, submit_stage
 from tests.test_stage_steps import _events, _status
 from tools import pilot_state, stage_steps
 from tests.test_automation_revision_budget import automation
-from tests.helpers_mode_b import INDEPENDENT, autotest_run, run_generator, boundary_of, run_reviewer, next_of
+from tests.helpers_mode_b import INDEPENDENT, autotest_run, run_generator, boundary_of, run_reviewer, next_of, shared_autotest_run
 from tools.run_report import build_report
 
 GENERATOR, REVIEWER = "tc-to-autotest:r1", "autotest-reviewer:r1"
@@ -36,12 +36,12 @@ def _closed(run: dict, capsys) -> None:
 # ---- the generator: status → prepare → the slot → submit → status ----
 
 def test_status_names_prepare_with_the_revision_of_the_stage(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     assert next_of(run) == ("automation", "prepare", GENERATOR)
 
 
 def test_prepare_publishes_the_request_and_names_the_slot_the_view_and_the_budget(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     code, out = prepare_stage(run["root"], GENERATOR, "--model-id", "model-automation")
     result = out["result"]
     assert code == 0 and result["answer_slot"] == str(stage_steps.slot(run["root"], GENERATOR)) and result["budget"]["fits"]
@@ -50,7 +50,7 @@ def test_prepare_publishes_the_request_and_names_the_slot_the_view_and_the_budge
 
 
 def test_a_repeated_prepare_of_the_generator_writes_nothing(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
     before = _events(run["root"])
     code, again = prepare_stage(run["root"], GENERATOR)
@@ -58,14 +58,14 @@ def test_a_repeated_prepare_of_the_generator_writes_nothing(tmp_path: Path) -> N
 
 
 def test_submit_records_the_generator_and_status_names_the_reviewer(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     code, out = run_generator(run)
     assert code == 0 and "artifact" not in out["result"] and _events(run["root"])[-2:] == [f"MODEL_RESPONSE_RECEIVED:{GENERATOR}", f"CANDIDATE_PUBLISHED:{GENERATOR}"]
     assert next_of(run) == ("automation_review", "prepare", REVIEWER)
 
 
 def test_a_submit_again_says_answered_and_writes_nothing(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     before = _events(run["root"])
     code, again = submit_stage(run["root"], GENERATOR, None)
@@ -73,7 +73,7 @@ def test_a_submit_again_says_answered_and_writes_nothing(tmp_path: Path) -> None
 
 
 def test_submit_dry_run_checks_and_writes_nothing(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
     put_in_slot(run["root"], GENERATOR, automation(run["document"], effective_bundle_receipt_digest=run["bundle"]))
     before = _events(run["root"])
@@ -85,7 +85,7 @@ def test_submit_dry_run_checks_and_writes_nothing(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("stage", "code"), [(REVIEWER, "STAGE_WAITS"), ("tc-to-autotest:r2", "STAGE_UNKNOWN"), ("tc-to-autotest:r3", "STAGE_UNKNOWN")])
 def test_a_stage_out_of_order_is_refused(tmp_path: Path, stage: str, code: str) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     before = _events(run["root"])
     status, out = prepare_stage(run["root"], stage, *INDEPENDENT)
     assert status == 2 and out["code"] == code and _events(run["root"]) == before
@@ -93,7 +93,7 @@ def test_a_stage_out_of_order_is_refused(tmp_path: Path, stage: str, code: str) 
 
 @pytest.mark.parametrize("command", [prepare_stage, submit_stage])
 def test_a_cases_only_run_refuses_the_stages_of_the_automation_by_its_profile(tmp_path: Path, command) -> None:
-    run = autotest_run(tmp_path, profile="cases-only-v1")
+    run = shared_autotest_run(tmp_path, profile="cases-only-v1")
     before = _events(run["root"])
     for stage in (GENERATOR, REVIEWER):
         code, out = command(run["root"], stage)
@@ -101,7 +101,7 @@ def test_a_cases_only_run_refuses_the_stages_of_the_automation_by_its_profile(tm
 
 
 def test_a_canon_the_journal_accepted_and_the_disk_lost_is_a_damaged_run_not_an_unknown_stage(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     pilot_state._receipt_target(run["root"], run["attempt"], "effective-canonical").unlink()
     before = _events(run["root"])
     code, out = prepare_stage(run["root"], GENERATOR)
@@ -109,7 +109,7 @@ def test_a_canon_the_journal_accepted_and_the_disk_lost_is_a_damaged_run_not_an_
 
 
 def test_the_slot_of_another_stage_is_not_read(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
     put_in_slot(run["root"], "tc-to-autotest:r2", automation(run["document"], 2, effective_bundle_receipt_digest=run["bundle"]))
     before = _events(run["root"])
@@ -118,7 +118,7 @@ def test_the_slot_of_another_stage_is_not_read(tmp_path: Path) -> None:
 
 
 def test_an_answer_of_another_shape_is_refused_and_the_slot_stays(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
     put_in_slot(run["root"], GENERATOR, {"schema_version": "5.0.0", "stage": "tc-to-autotest", "artifacts": {"automation_revision": 1}, "warnings": []})
     before = _events(run["root"])
@@ -127,7 +127,7 @@ def test_an_answer_of_another_shape_is_refused_and_the_slot_stays(tmp_path: Path
 
 
 def test_an_answer_that_is_wrong_by_its_meaning_is_refused_before_it_is_written(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
     artifact = automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
     artifact["artifacts"]["implementation_relations"][0]["case_id"] = "TC-unknown"  # the form is right, the case is not the document's
@@ -140,7 +140,7 @@ def test_an_answer_that_is_wrong_by_its_meaning_is_refused_before_it_is_written(
 def _refused_fix(tmp_path: Path, spoil) -> str:
     from tests.test_automation_revision_budget import automation
 
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
     artifact = automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
     spoil(artifact["artifacts"])
@@ -166,7 +166,7 @@ def test_relations_out_of_order_are_refused_with_the_order(tmp_path: Path) -> No
 
 def test_code_that_the_runner_cannot_take_is_refused_before_it_is_written(tmp_path: Path) -> None:
 
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
     artifact = automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
     row = artifact["artifacts"]["generated_files"][0]
@@ -179,7 +179,7 @@ def test_code_that_the_runner_cannot_take_is_refused_before_it_is_written(tmp_pa
 
 
 def test_a_closed_attempt_takes_no_answer_and_no_request(tmp_path: Path, capsys) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
 
     put_in_slot(run["root"], GENERATOR, automation(run["document"], effective_bundle_receipt_digest=run["bundle"]))
@@ -192,7 +192,7 @@ def test_a_closed_attempt_takes_no_answer_and_no_request(tmp_path: Path, capsys)
 
 def test_a_big_answer_is_taken_with_the_warning_of_its_size(tmp_path: Path) -> None:
 
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     prepare_stage(run["root"], GENERATOR)
     artifact = automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
     row = artifact["artifacts"]["generated_files"][0]
@@ -206,7 +206,7 @@ def test_a_big_answer_is_taken_with_the_warning_of_its_size(tmp_path: Path) -> N
 # ---- the reviewer: the boundary, REVIEW_REQUESTED and the request in one prepare ----
 
 def test_prepare_of_the_reviewer_opens_the_boundary_and_the_request_in_one_call(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     code, out = prepare_stage(run["root"], REVIEWER, *INDEPENDENT)
     result = out["result"]
@@ -218,7 +218,7 @@ def test_prepare_of_the_reviewer_opens_the_boundary_and_the_request_in_one_call(
 
 
 def test_the_reviewer_reads_the_effective_document(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     prepare_stage(run["root"], REVIEWER, *INDEPENDENT)
     listed = json.loads(next((run["root"] / "tmp").glob("step-inputs-autotest-reviewer-r1.json")).read_text(encoding="utf-8"))["files"]
@@ -226,7 +226,7 @@ def test_the_reviewer_reads_the_effective_document(tmp_path: Path) -> None:
 
 
 def test_a_repeated_prepare_of_the_reviewer_writes_nothing(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     prepare_stage(run["root"], REVIEWER, *INDEPENDENT)
     before = _events(run["root"])
@@ -235,7 +235,7 @@ def test_a_repeated_prepare_of_the_reviewer_writes_nothing(tmp_path: Path) -> No
 
 
 def test_another_reviewer_is_refused_once_the_boundary_is_open(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     prepare_stage(run["root"], REVIEWER, *INDEPENDENT)
     before = _events(run["root"])
@@ -245,7 +245,7 @@ def test_another_reviewer_is_refused_once_the_boundary_is_open(tmp_path: Path) -
 
 @pytest.mark.parametrize("cut", ["request_review", "publish_model_request"])
 def test_a_prepare_cut_short_is_finished_by_the_repeat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     real = getattr(pilot_state, cut)
 
@@ -269,7 +269,7 @@ def test_a_prepare_cut_short_is_finished_by_the_repeat(tmp_path: Path, monkeypat
     pytest.param(("--fresh-context", "no"), "INDEPENDENCE_UNVERIFIED", id="the-same-session-without-self"),
 ])
 def test_a_reviewer_call_that_is_not_independent_is_refused_before_anything_is_written(tmp_path: Path, flags: tuple, refusal: str) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     before = _events(run["root"])
     code, out = prepare_stage(run["root"], REVIEWER, *flags)
@@ -281,7 +281,7 @@ def test_a_reviewer_call_that_is_not_independent_is_refused_before_anything_is_w
 @pytest.mark.parametrize("flags", [("--fresh-context", "no"), ("--fresh-context", "no", "--invocation-id", "tc-to-autotest-r1"),
                                    ("--fresh-context", "no", "--invocation-id", "same-session-reviewer"), ()])
 def test_in_a_run_with_self_the_same_session_reviews_without_independence(tmp_path: Path, flags: tuple) -> None:
-    run = autotest_run(tmp_path, self_review=True)
+    run = shared_autotest_run(tmp_path, self_review=True)
     run_generator(run)
     code, out = prepare_stage(run["root"], REVIEWER, *flags)
     boundary = boundary_of(run)
@@ -292,7 +292,7 @@ def test_in_a_run_with_self_the_same_session_reviews_without_independence(tmp_pa
 
 
 def test_a_repeat_of_the_same_session_with_the_label_of_the_generator_changes_nothing(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path, self_review=True)
+    run = shared_autotest_run(tmp_path, self_review=True)
     run_generator(run)
     flags = ("--fresh-context", "no", "--invocation-id", "tc-to-autotest-r1")
     prepare_stage(run["root"], REVIEWER, *flags)
@@ -302,7 +302,7 @@ def test_a_repeat_of_the_same_session_with_the_label_of_the_generator_changes_no
 
 
 def test_another_label_after_the_boundary_is_refused_in_a_run_with_self(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path, self_review=True)
+    run = shared_autotest_run(tmp_path, self_review=True)
     run_generator(run)
     prepare_stage(run["root"], REVIEWER, "--fresh-context", "no")
     before = _events(run["root"])
@@ -311,14 +311,14 @@ def test_another_label_after_the_boundary_is_refused_in_a_run_with_self(tmp_path
 
 
 def test_in_a_run_with_self_a_fresh_context_still_needs_a_label_of_its_own(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path, self_review=True)
+    run = shared_autotest_run(tmp_path, self_review=True)
     run_generator(run)
     code, out = prepare_stage(run["root"], REVIEWER, "--invocation-id", "tc-to-autotest-r1", "--fresh-context", "yes")
     assert code == 2 and out["code"] == "INDEPENDENCE_UNVERIFIED"
 
 
 def test_the_report_names_the_automation_that_was_reviewed_in_the_same_session(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path, self_review=True)
+    run = shared_autotest_run(tmp_path, self_review=True)
     assert run_generator(run)[0] == 0
     assert run_reviewer(run, "ПРИНЯТО", 1, "--fresh-context", "no")[0] == 0
     assert next_of(run)[:2] == ("materialize", "materialize")
@@ -376,7 +376,7 @@ def test_a_run_with_self_goes_from_the_cases_to_materialize_on_no_label_of_the_h
 # ---- the outcomes of the review and the second revision ----
 
 def test_an_accepted_review_leads_to_materialize(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     code, out = run_reviewer(run)
     assert code == 0 and "artifact" not in out["result"] and _events(run["root"])[-1] == f"MODEL_RESPONSE_RECEIVED:{REVIEWER}"
@@ -385,7 +385,7 @@ def test_an_accepted_review_leads_to_materialize(tmp_path: Path) -> None:
 
 
 def test_a_correction_leads_to_the_second_revision_and_its_acceptance_to_materialize(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "AUTO_FIX_APPLIED")
     assert next_of(run) == ("automation", "prepare", "tc-to-autotest:r2")
@@ -397,7 +397,7 @@ def test_a_correction_leads_to_the_second_revision_and_its_acceptance_to_materia
 
 def test_a_rejection_of_the_last_revision_leads_to_finish(tmp_path: Path) -> None:
     """V7e: the first rejection no longer ends the chain (it offers r2: ``test_automation_second_try``); the rejection of r2 does."""
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "AUTO_FIX_APPLIED")
     run_generator(run, 2)
@@ -407,7 +407,7 @@ def test_a_rejection_of_the_last_revision_leads_to_finish(tmp_path: Path) -> Non
 
 
 def test_the_second_revision_reads_the_first_and_its_review(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "AUTO_FIX_APPLIED")
     code, out = prepare_stage(run["root"], "tc-to-autotest:r2", "--model-id", "model-automation")
@@ -415,7 +415,7 @@ def test_the_second_revision_reads_the_first_and_its_review(tmp_path: Path) -> N
 
 
 def test_the_second_revision_is_not_a_stage_after_the_materialization_began(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "AUTO_FIX_APPLIED")
     real = pilot_state.read_attempt_receipt
@@ -425,7 +425,7 @@ def test_the_second_revision_is_not_a_stage_after_the_materialization_began(tmp_
 
 
 def test_a_file_in_the_directory_of_the_ownership_is_no_materialization(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "AUTO_FIX_APPLIED")
     target = pilot_state._receipt_target(run["root"], run["attempt"], "materialization-ownership")
@@ -435,7 +435,7 @@ def test_a_file_in_the_directory_of_the_ownership_is_no_materialization(tmp_path
 
 
 def test_a_view_changed_after_the_generator_is_made_again_for_the_reviewer(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     view = next((run["root"] / "review-views").glob("*.autotest.md"))
     good = view.read_bytes()
@@ -444,7 +444,7 @@ def test_a_view_changed_after_the_generator_is_made_again_for_the_reviewer(tmp_p
 
 
 def test_a_reviewer_of_the_second_revision_is_a_new_session(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "AUTO_FIX_APPLIED")
     run_generator(run, 2)
@@ -455,7 +455,7 @@ def test_a_reviewer_of_the_second_revision_is_a_new_session(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("name", ["_open_automation_review", "_automation_check"])
 def test_the_calls_of_the_automation_run_under_one_cache_of_the_journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     seen = []
     real = getattr(stage_steps, name)
     monkeypatch.setattr(stage_steps, name, lambda *args, **kwargs: (seen.append(pilot_state._CLOSURE_CACHE.get() is not None), real(*args, **kwargs))[1])
@@ -466,7 +466,7 @@ def test_the_calls_of_the_automation_run_under_one_cache_of_the_journal(tmp_path
 
 
 def test_a_closed_attempt_takes_no_answer_of_the_reviewer(tmp_path: Path, capsys) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     prepare_stage(run["root"], REVIEWER, *INDEPENDENT)
     _closed(run, capsys)

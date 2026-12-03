@@ -15,7 +15,6 @@ from tests.helpers_cli import run_cli
 from tools.init_skillsrc import ensure_skillsrc
 from tools.ready import check_skillsrc
 
-ROOT = Path(__file__).resolve().parents[1]
 HUMAN_TOP = {"limits": {"context_batch_bytes": 1000000}, "review": {"self": False}, "disposition_policy": "cleanup"}
 HUMAN_PATHS = {"exclude": ["src/generated/**"], "include": ["src/vendored/Keep.py"]}
 

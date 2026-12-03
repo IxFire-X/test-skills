@@ -11,9 +11,10 @@ import pytest
 
 from tests.helpers import prepare_stage
 from tests.test_automation_revision_budget import automated_document, automation, codes, host_evidence, review
-from tests.test_autotest_cycle import GENERATOR, INDEPENDENT, REVIEWER, autotest_run, next_of, run_generator, run_reviewer
+from tests.test_autotest_cycle import GENERATOR, INDEPENDENT, REVIEWER, next_of, run_generator, run_reviewer
 from tests.test_profile_flows import mode_b_pack  # noqa: F401  (the fixture: a copy of the delivery of mode B)
 from tests.test_self_consent import FLAG, SAME_SESSION
+from tests.helpers_mode_b import shared_autotest_run
 from tools import pilot_state, step_size
 from tools.automation_validation import automation_sha256, autotest_review_sha256, validate_automation_revision_chain
 from tools.exec_commands import _not_prepared_fix
@@ -24,7 +25,7 @@ SECOND = ("--invocation-id", "autotest-reviewer-subagent-2", "--fresh-context", 
 
 def _sent_back(tmp_path: Path) -> dict:
     """An automation run whose first revision the review sent back for rework."""
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, REWORK)
     return run
@@ -108,7 +109,7 @@ def test_materialize_after_a_rework_verdict_names_the_second_revision_not_a_dead
 
 
 def test_an_accepted_review_does_not_offer_the_second_revision(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "ПРИНЯТО")
     assert prepare_stage(run["root"], "tc-to-autotest:r2")[1]["code"] == "STAGE_UNKNOWN"

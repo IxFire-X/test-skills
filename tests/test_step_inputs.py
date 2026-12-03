@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import prepare_stage
-from tests.test_autotest_cycle import REVIEWER, autotest_run, run_generator, run_reviewer
+from tests.test_autotest_cycle import REVIEWER, run_generator, run_reviewer
 from tests.test_finish import _project
 from tests.test_marker_parts import _marker, _run
+from tests.helpers_mode_b import shared_autotest_run
 from tools import pilot_state, review_view, step_size
 from tools.batch_assembly import with_digest
 from tools.pilot_state import derive_state, read_effective_canonical
@@ -195,7 +196,7 @@ OF_THE_REVIEWER = ("код", "таблицы", "вид кейсов")
 
 
 def _second(tmp_path: Path) -> dict:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "ТРЕБУЕТ ДОРАБОТКИ")
     return run

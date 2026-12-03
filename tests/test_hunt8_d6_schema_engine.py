@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from tests.helpers_run import shared_generator_run
 
 jsonschema = pytest.importorskip("jsonschema")
 referencing = pytest.importorskip("referencing")
@@ -210,10 +211,9 @@ def test_control_loader_pairs_a_surrogate_escape_pair_into_one_code_point(text: 
 
 def _fragment_submit(tmp_path: Path, tail: str, capsys) -> list[str]:
     """``submit`` of the first batch of a run with the slot holding the fragment with ``tail`` put into it."""
-    from tests.test_stage_steps import _generator
     from tools import api, stage_steps
 
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     stage = run["stages"][0]
     assert api.main(["prepare", "--run-root", str(run["root"]), "--stage", stage]) == 0
     capsys.readouterr()

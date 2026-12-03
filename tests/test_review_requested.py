@@ -11,6 +11,7 @@ from tests.journal_helpers import assert_refused_once
 from tests.helpers_run import put_json as _put, journal_bytes as _journal, generated_run as _generated_run, build_is_patched as _build_is_patched
 from tests.helpers_run import build_generated_run, document_digest_of as _digest_of, write_review_answer as _review_answer
 from tests.helpers_cli import run_cli
+from tests.helpers_mode_b import shared_autotest_run
 
 
 def _cmd(*args: str) -> tuple[int, dict]:
@@ -23,11 +24,11 @@ def _api(command: str, *args: str) -> tuple[int, dict]:
 
 
 def test_the_reviewer_of_r2_before_r1_is_refused_and_r1_is_recorded_once(tmp_path: Path) -> None:
-    from tests.test_autotest_cycle import REVIEWER, autotest_run, next_of, run_generator
+    from tests.test_autotest_cycle import REVIEWER, next_of, run_generator
     from tests.test_stage_steps import _events
     from tests.helpers import prepare_stage
 
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     assert run_generator(run)[0] == 0
     before = _journal(run["root"])
     code, refused = prepare_stage(run["root"], "autotest-reviewer:r2", "--invocation-id", "reviewer-1", "--fresh-context", "yes")

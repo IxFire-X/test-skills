@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -17,6 +18,23 @@ from tools.run_pipeline import main
 def _build(project: Path) -> dict:
     (project / "a.txt").write_text("built", encoding="utf-8")
     return {"calls": [1]}
+
+
+def test_a_shared_build_is_restored_for_a_test_that_patched_nothing(tmp_path: Path) -> None:
+    assert snapshots.shared(tmp_path, _build, own=lambda: pytest.fail("built for the test alone")) == {"calls": [1]}
+    assert (tmp_path.parent / "c4-snapshots" / snapshots.key_of("_build", (), {}) / "project" / "a.txt").is_file()
+
+
+def test_a_test_that_patched_anything_gets_its_own_build_of_a_shared_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("C4_ANY_PATCH", "1")
+    snapshots.shared(tmp_path, _build)
+    assert (tmp_path / "a.txt").is_file()
+
+
+def test_a_replaced_function_of_the_build_gives_a_build_of_its_own(tmp_path: Path) -> None:
+    with mock.patch.object(helpers_run, "new_run", lambda _project: None):
+        snapshots.shared(tmp_path, _build)
+    assert (tmp_path / "a.txt").is_file()
 
 
 def test_a_restore_puts_back_the_tree_as_built(tmp_path: Path) -> None:

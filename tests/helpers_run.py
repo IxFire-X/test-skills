@@ -17,6 +17,7 @@ from tests.helpers import build_phase_two_baseline, phase_two_baseline
 from tests.helpers_canon import automated_document
 from tests.helpers_cli import ROOT
 from tests.helpers_project import CSV, csv_project, nested_args
+from tests.snapshots import key_of, restored, shared
 from tools import api, pilot_state, run_pipeline, stage_steps
 from tools.pilot_state import append_event, closure_cached, create_run
 
@@ -136,11 +137,9 @@ def generated_run(tmp_path: Path, self_review: bool = False, generated: bool = T
     (tests/snapshots.py): use ``run["project"]``, not ``tmp_path / "project"``.  Where a test patched a function the build calls (another
     project, other fragments, a spy on the requests) it gets a build of its own; a patch deeper than these, or of a value, needs
     build_generated_run."""
-    from tests.snapshots import restored
-
     if build_is_patched():
         return build_generated_run(tmp_path, self_review, generated, header, requirements)
-    key = "generated-run-" + hashlib.sha256(json.dumps([self_review, generated, header, requirements], sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    key = key_of("generated-run", self_review, generated, header, requirements)
     return restored(tmp_path, key, lambda project: build_generated_run(project.parent, self_review, generated, header, requirements))[1]
 
 
@@ -310,6 +309,11 @@ def parts_run(tmp_path: Path, files: int = 3) -> tuple[Path, str, dict, list[dic
     return root, attempt["attempt_id"], baseline, receipts
 
 
+def shared_parts_run(tmp_path: Path, files: int = 3) -> tuple[Path, str, dict, list[dict]]:
+    """``parts_run`` built once per test process (tests/snapshots.shared)."""
+    return shared(tmp_path, parts_run, files)
+
+
 def publish_requirements(root: Path, attempt_id: str, baseline: dict) -> dict:
     from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
@@ -347,6 +351,11 @@ def paused_run(tmp_path: Path, warnings: list[str] | None = None):
     pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:baseline",
                                              marker_answer(["src/part0.py — x"], [GAP] if warnings is None else warnings, requirements=payment_marker_rows()))
     return root, attempt_id, baseline, receipts
+
+
+def shared_paused_run(tmp_path: Path, warnings: list[str] | None = None):
+    """``paused_run`` built once per test process (tests/snapshots.shared)."""
+    return shared(tmp_path, paused_run, warnings)
 
 
 def submit_plan(capsys: pytest.CaptureFixture[str], root: Path) -> tuple[int, dict]:
@@ -425,6 +434,11 @@ def generator_run(tmp_path: Path) -> dict:
     pilot_state.publish_generator_input(run["run_root"], run["attempt_id"], "plan", json.loads(Path(run["plan"]).read_bytes()))
     fragments = [json.loads(Path(path).read_bytes()) for path in run["fragments"]]
     return {**run, "root": run["run_root"], "stages": [f"tc-generator:{item['batch_id']}" for item in fragments], "values": fragments}
+
+
+def shared_generator_run(tmp_path: Path) -> dict:
+    """``generator_run`` built once per test process (tests/snapshots.shared)."""
+    return shared(tmp_path, generator_run)
 
 
 def answer_batch(capsys: pytest.CaptureFixture[str], run: dict, index: int, *extra: str) -> tuple[int, dict]:
@@ -702,6 +716,21 @@ def docs_to_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude: tuple
     return {"project": project, "root": root, "attempt_id": attempt_id, "marker": marker["content_digest"], "requirements": requirements,
             "context": context, "header": batch_header(), "header_digest": header["digest"], "plan": plan, "plan_digest": published["digest"],
             "imported": imported, "batch_skeletons": published.get("batch_skeletons", {})}
+
+
+def _docs_plan_alone(project: Path, exclude: tuple[str, ...], links) -> dict:
+    """``docs_to_plan`` into the folder of a snapshot, under patches of its own: none of the build outlives it."""
+    project.rmdir()  # the project of the CSV is copied to <folder>/project, which must not be there yet
+    with pytest.MonkeyPatch.context() as patches:
+        return docs_to_plan(project.parent, patches, exclude, links)
+
+
+def shared_docs_to_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude: tuple[str, ...] = (), links=LINKS) -> dict:
+    """``docs_to_plan`` built once per test process (tests/snapshots.shared).  As after a build of its own, the scan leaves
+    ``run_pipeline._print`` patched."""
+    run = shared(tmp_path, _docs_plan_alone, exclude, links, own=lambda: docs_to_plan(tmp_path, monkeypatch, exclude, links))
+    monkeypatch.setattr(run_pipeline, "_print", lambda _payload: None)
+    return run
 
 
 NEW_MANAGEMENT = {"status": None, "folder": None, "components": [], "labels": [], "owner": None, "estimated_time": None,

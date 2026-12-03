@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_cases_import_docs import _to_plan
 from tests.test_finish import _cases_only_effective, _finish
 from tests.test_quality_hints import REJECTED, _assert, _document, _step
 from tests.test_run_report import _finished_run
 from tests.test_zephyr_template import _cases_only_run
+from tests.helpers_run import shared_docs_to_plan
 from tools import run_report
 from tools.run_pipeline import main
 from tools.run_report import _identifier, _step_size_lines, _zephyr_import, step_sizes, write_report
@@ -28,7 +28,7 @@ def _both(run_root: Path) -> bytes:
 # 1. the text of a document requirement stays in questions-for-analyst.md ----------------------------------------------
 
 def test_a_gap_of_the_import_is_an_id_in_the_report_and_a_text_in_the_questions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
     write_report(run["project"], run["root"].name)
     report = json.loads((run["root"] / "report.json").read_text(encoding="utf-8"))
     assert report["import"]["gaps"] == [{"source_requirement_id": "SREQ-0002"}]

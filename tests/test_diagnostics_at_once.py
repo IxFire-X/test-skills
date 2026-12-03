@@ -15,8 +15,9 @@ from tests.helpers import answer_stage
 from tests.test_batch_assembly import _context_receipt, _fragment, _header, _plan, _refresh
 from tests.test_marker_parts import AUTHORIZATION
 from tests.test_pg1 import _plain_split
-from tests.test_scope_pause import _paused_run, _submit_plan
+from tests.test_scope_pause import _submit_plan
 from tests.test_step_inputs import _generator_run, _request
+from tests.helpers_run import shared_parts_run, shared_paused_run
 from tools import pilot_state, run_pipeline, step_size
 from tools.batch_assembly import BatchAssemblyError, assemble_candidate, canonical_bytes, fill_fragment_bindings
 from tools.batch_assembly import normalize_fragment, validate_fragment
@@ -257,9 +258,7 @@ def test_an_unknown_zephyr_profile_is_a_coded_refusal() -> None:
 
 
 def test_the_ledger_of_a_closed_attempt_is_refused_with_attempt_terminal(tmp_path: Path, monkeypatch) -> None:
-    from tests.test_marker_parts import _run
-
-    root, attempt_id, _baseline, _receipts = _run(tmp_path, files=1)
+    root, attempt_id, _baseline, _receipts = shared_parts_run(tmp_path, files=1)
     real = pilot_state.derive_state
 
     def closed(run_root):
@@ -290,9 +289,7 @@ def test_a_request_writes_a_step_measurement_for_the_stages_the_journal_resolves
 
 
 def test_a_failed_measurement_is_named_in_the_output_and_never_refuses_the_request(tmp_path: Path, monkeypatch) -> None:
-    from tests.test_marker_parts import _run
-
-    root, attempt_id, baseline, receipts = _run(tmp_path, files=1)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path, files=1)
 
     def broken(*_args, **_kwargs):
         raise OSError("disk")
@@ -310,9 +307,7 @@ def _refused_prepare(root: Path) -> int:
 
 
 def test_a_refusal_with_a_run_root_is_one_line_with_six_fields(tmp_path: Path, capsys) -> None:
-    from tests.test_marker_parts import _run
-
-    root, attempt_id, *_rest = _run(tmp_path, files=1)
+    root, attempt_id, *_rest = shared_parts_run(tmp_path, files=1)
     assert _refused_prepare(root) == 2
     capsys.readouterr()
     lines = (root / "refusals.jsonl").read_text(encoding="utf-8").splitlines()
@@ -406,7 +401,7 @@ def test_the_fix_of_a_canonical_order_says_the_code_lays_it_out() -> None:
 
 
 def test_a_scope_pause_is_not_a_refusal_of_the_journal(tmp_path: Path, capsys) -> None:
-    root, *_ = _paused_run(tmp_path)
+    root, *_ = shared_paused_run(tmp_path)
     code, payload = _submit_plan(capsys, root)
     assert code == 2 and payload["code"] == "SCOPE_PENDING", payload
     assert not (root / "refusals.jsonl").exists()  # the pause is routine; the report shows it, not the refusals

@@ -29,14 +29,14 @@ def _reviewed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rounds: int = 1, 
               answered: pytest.CaptureFixture[str] | None = None) -> tuple[dict, dict]:
     """The first review of the two-case fixture: the first case rejected by a blocking finding beside the canaries; the select's printed answer.
     *answered*: the generator of the rework has answered too (``test_rework_review._answered``)."""
-    from tests.snapshots import restored
+    from tests.snapshots import patched, restored
     from tests.test_review_canaries import _fake_seed
-    from tests.test_review_requested import _build_is_patched, build_generated_run
+    from tests.test_review_requested import build_generated_run
     from tools import orchestrate_test_case_revision as orchestrate, review_canaries
 
     # C4: the review is built once per test process and restored, unless the test patched anything before (the review reads too much
     # to list) or brings its own findings; the patches of the review itself are set on every call
-    clean = findings is None and not monkeypatch._setattr and not monkeypatch._setitem and not _build_is_patched()
+    clean = findings is None and not patched()
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: rounds)
     if clean:

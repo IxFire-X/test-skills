@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 
 from tests.test_cases_import import CSV
-from tests.test_cases_import_docs import LINKS, _changed, _fragment, _to_plan
+from tests.test_cases_import_docs import LINKS, _changed, _fragment
 from tests.test_cases_import_new import _autofix, _receipt, _rework, _submit
+from tests.helpers_run import shared_docs_to_plan
 from tools import cases_import
 from tools.cases_import import OBSOLETE_LABEL, imported_value
 from tools.orchestrate_test_case_revision import _imported_human_changes
@@ -20,7 +21,7 @@ FITS_WITH_DOUBT = [{**LINKS[0], "reason": "не уверена, что скле�
 
 
 def _plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, links=REWRITE) -> dict:
-    return _to_plan(tmp_path, monkeypatch, links=links)
+    return shared_docs_to_plan(tmp_path, monkeypatch, links=links)
 
 
 def test_the_skeleton_keeps_the_verdict_of_a_case_and_its_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

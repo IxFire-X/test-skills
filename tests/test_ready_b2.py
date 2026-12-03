@@ -19,7 +19,6 @@ from tests.test_secret_inputs import _two_test_roots
 from tests.helpers_cli import run_cli
 from tools.ready import _table, check, check_scan
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def _big_task_document(project: Path) -> None:

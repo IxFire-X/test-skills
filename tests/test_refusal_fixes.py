@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_marker_parts import _run
 from tests.test_review_requested import _generated_run
+from tests.helpers_run import shared_parts_run
 from tools import pilot_state
 from tools.batch_assembly import with_digest
 from tools.fixes import fix_for
@@ -58,7 +58,7 @@ def test_a_repeated_request_says_the_answer_goes_to_model_response(tmp_path: Pat
 
 
 def test_a_schema_refusal_of_an_answer_carries_diagnostics_and_the_retry_prompt(tmp_path: Path) -> None:
-    root, attempt_id, baseline, receipts = _run(tmp_path, files=1)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path, files=1)
     publish_model_request(root, attempt_id, "context-marker:baseline", model_id="m", invocation_id="marker",
                           input_digests=[baseline["requirements"]["digest"], baseline["inventory_digest"], receipts[0]["digest"]])
     before = (root / "events.jsonl").read_bytes()

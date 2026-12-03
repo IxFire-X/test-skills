@@ -13,6 +13,7 @@ from tests.helpers import prepare_stage
 from tests.test_answer_bindings import _fragment, _stage
 from tests.test_cases_import import _to_generator
 from tests.test_http_mechanics import _body, _laid, _step
+from tests.helpers_run import shared_generator_run
 from tools import pilot_state
 from tools.canonical_document import quote_bare_placeholders, validate_canonical_document
 from tools.json_cli import error_fields, record_refusal
@@ -153,9 +154,9 @@ def test_a_refusal_for_an_unknown_stage_names_the_next_step(tmp_path: Path, monk
 
 def test_a_value_of_the_answer_does_not_reach_the_file_of_the_dry_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The fix a dry run keeps is the words of the code: a value the answer carries is in the message at most, never in the line."""
-    from tests.test_stage_steps import _call, _generator, _put
+    from tests.test_stage_steps import _call, _put
 
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     _call(capsys, "prepare", run["root"], run["stages"][0])
     marker = "VALUE-OF-THE-ANSWER-7731"
     _put(run["root"], run["stages"][0], {**{key: value for key, value in run["values"][0].items() if key != "digest"}, "namespace": marker})

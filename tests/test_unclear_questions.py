@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_marker_parts import _marker, _requirements, _run
+from tests.test_marker_parts import _marker, _requirements
+from tests.helpers_run import shared_parts_run
 from tools import pilot_state, scope_pause
 from tools.run_report import build_report, write_report
 
@@ -17,7 +18,7 @@ GAP = "REQ-1 сценарий (docs/feature.md#pay) — нет наблюдае�
 
 def _marked_run(tmp_path: Path, first: str, warnings: list[str] | None = None):
     """A run whose marker has two requirements, the first with the given text, and the given warnings."""
-    root, attempt_id, baseline, receipts = _run(tmp_path, files=1)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path, files=1)
     pilot_state.publish_model_request(root, attempt_id, "context-marker:baseline", model_id="m", invocation_id="marker",
                                       input_digests=[baseline["requirements"]["digest"], baseline["inventory_digest"], receipts[0]["digest"]])
     rows = [dict(row, text=text) for row, text in zip(_requirements(), [first, "REQ-2 Возврат средств клиенту."])]

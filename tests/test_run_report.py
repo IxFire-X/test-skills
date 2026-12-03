@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_mode_b import build_finished_run, finished_run as _finished_run
+from tests.helpers_run import shared_parts_run
 
 GAP_A = (
     "REQ-owner-create сценарий «пустое имя» (specs/owner.md#create) — не задан код ответа при пустом имени"
@@ -257,11 +258,11 @@ def test_an_extra_key_is_told_as_an_extra_key_not_as_a_code_the_value_should_be(
 
 
 def test_questions_read_the_merged_marker_of_all_parts(tmp_path: Path) -> None:
-    from tests.test_marker_parts import _marker, _publish_part, _publish_requirements, _run
+    from tests.test_marker_parts import _marker, _publish_part, _publish_requirements
     from tools.context_marker_parts import merge_parts
     from tools.run_report import write_report
 
-    root, attempt_id, baseline, receipts = _run(tmp_path, files=2)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path, files=2)
     requirements = _publish_requirements(root, attempt_id, baseline)
     gaps = [GAP_A, GAP_B]
     for index, receipt in enumerate(receipts, start=1):

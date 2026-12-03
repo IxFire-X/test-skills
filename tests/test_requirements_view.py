@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from tests.test_marker_parts import _publish_requirements, _run
+from tests.helpers_run import shared_parts_run
 from tools import pilot_state
 from tools.context_marker_parts import plan
 from tools.run_report import _composition
@@ -29,7 +30,7 @@ def _view(answer: dict) -> dict:
 
 
 def _asked_part(tmp_path: Path) -> tuple[Path, dict]:
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     answer = _publish_requirements(root, attempt_id, baseline)
     pilot_state.publish_model_request(root, attempt_id, PART, model_id="model-context", invocation_id="part-1",
                                       input_digests=[baseline["inventory_digest"], receipts[0]["digest"], answer["content_digest"]])
@@ -61,7 +62,7 @@ def test_old_part_reads_the_answer(tmp_path: Path) -> None:
 
 
 def test_plan_counts_the_view(tmp_path: Path) -> None:
-    root, attempt_id, baseline, _receipts = _run(tmp_path)
+    root, attempt_id, baseline, _receipts = shared_parts_run(tmp_path)
     answer = _publish_requirements(root, attempt_id, baseline)
     artifact = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer["content_digest"])["artifact"]
     part = next(row for row in plan(root)["parts"] if row["stage"] == PART)

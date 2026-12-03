@@ -10,7 +10,7 @@ import pytest
 from tests.test_first_run import _python_project, _write
 from tests.test_review_requested import _generated_run, _journal
 from tests.test_scan_guard import _scan
-from tests.test_scope_pause import _paused_run
+from tests.helpers_run import shared_paused_run
 from tools import pilot_state, step_size
 from tools.run_report import _composition
 from tools.scan_rules import non_code_class
@@ -106,7 +106,7 @@ def _marker_stage(run_root: Path) -> str:
 
 
 def test_the_marker_reads_the_projection_of_the_inventory(tmp_path: Path) -> None:
-    root, attempt_id, baseline, _receipts_ = _paused_run(tmp_path)
+    root, attempt_id, baseline, _receipts_ = shared_paused_run(tmp_path)
     before = _journal(root)
     found = step_size.stage_inputs(root, "context-marker:baseline")
     [row] = [item for item in found["files"] if item["digest"] == baseline["inventory_digest"]]
@@ -126,7 +126,7 @@ def test_the_marker_reads_the_projection_of_the_inventory(tmp_path: Path) -> Non
 
 
 def test_a_changed_projection_file_is_rewritten_and_does_not_change_the_measure(tmp_path: Path) -> None:
-    root, _attempt_id, baseline, _receipts_ = _paused_run(tmp_path)
+    root, _attempt_id, baseline, _receipts_ = shared_paused_run(tmp_path)
     first = step_size.stage_inputs(root, "context-marker:baseline")
     [row] = [item for item in first["files"] if item["digest"] == baseline["inventory_digest"]]
     target = Path(row["path"])

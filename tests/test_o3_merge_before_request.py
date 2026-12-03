@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_marker_parts import _marker, _publish_part, _publish_requirements, _run
+from tests.test_marker_parts import _marker, _publish_part, _publish_requirements
+from tests.helpers_run import shared_parts_run
 from tools import pilot_state
 from tools.context_marker_parts import merge_parts
 from tools.json_cli import error_fields
@@ -18,7 +19,7 @@ def _baseline_requests(root: Path) -> list[dict]:
 
 
 def test_a_refused_merge_writes_no_request_and_the_merge_goes_on_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     requirements = _publish_requirements(root, attempt_id, baseline)
     for index, receipt in enumerate(receipts, start=1):
         _publish_part(root, attempt_id, baseline, index, receipt, requirements, _marker([f"src/part{index - 1}.py — x"]))

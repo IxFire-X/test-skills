@@ -8,6 +8,8 @@ import pytest
 
 from tests.test_review_requested import _generated_run
 from tests.test_stage_steps import _call, _events, _status
+from tests.helpers_mode_b import shared_autotest_run
+from tests.helpers_run import shared_generator_run, shared_paused_run
 from tools import api, pilot_state
 
 
@@ -52,9 +54,7 @@ def test_status_names_no_family_of_the_stages_as_the_stage(tmp_path: Path) -> No
 
 
 def test_an_unreadable_marker_answer_is_refused_with_its_cause(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from tests.test_scope_pause import _paused_run
-
-    root, attempt_id, *_ = _paused_run(tmp_path)
+    root, attempt_id, *_ = shared_paused_run(tmp_path)
     for artifact in (root / "model-stage-artifacts" / attempt_id).iterdir():
         artifact.write_bytes(b"{")  # the context drifted: the file of the answer is no longer what the journal names
     code, out = _call(capsys, "prepare", root, "scope")
@@ -113,19 +113,17 @@ def test_the_orphan_file_refusal_says_what_the_file_lacks_and_where_helpers_go()
 
 
 def test_the_control_word_note_says_what_to_do_when_the_session_writes_the_cases_itself(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from tests.test_stage_steps import _generator
-
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     note = _call(capsys, "prepare", run["root"], run["stages"][0])[1]["result"]["nonce_note"]
     assert "пишешь ты сам" in note and "вставлять некуда" in note
 
 
 def test_prepare_of_the_automation_prints_the_java_level_and_the_junit_params(tmp_path: Path) -> None:
     from tests.helpers import prepare_stage
-    from tests.test_autotest_cycle import GENERATOR, autotest_run
+    from tests.test_autotest_cycle import GENERATOR
     from tests.test_java_api_level import JSOUP_POM
 
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     (run["root"].parents[1] / "pom.xml").write_text(JSOUP_POM, encoding="utf-8")
     code, out = prepare_stage(run["root"], GENERATOR)
     assert code == 0, out
@@ -201,18 +199,17 @@ def test_prepare_names_the_files_of_the_role_of_the_stage(tmp_path: Path) -> Non
 
 def test_prepare_of_the_automation_has_no_prior_capabilities(tmp_path: Path) -> None:
     from tests.helpers import prepare_stage
-    from tests.test_autotest_cycle import GENERATOR, autotest_run
+    from tests.test_autotest_cycle import GENERATOR
 
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     code, out = prepare_stage(run["root"], GENERATOR)
     assert code == 0 and "prior_capabilities" not in out["result"], sorted(out["result"].get("prior_capabilities", {}))
 
 
 def test_the_report_of_a_run_with_an_unreadable_marker_answer_names_the_cause(tmp_path: Path) -> None:
-    from tests.test_scope_pause import _paused_run
     from tools.run_report import build_report
 
-    root, attempt_id, *_ = _paused_run(tmp_path)
+    root, attempt_id, *_ = shared_paused_run(tmp_path)
     for artifact in (root / "model-stage-artifacts" / attempt_id).iterdir():
         artifact.write_bytes(b"{")
     report, _warnings = build_report(root.parent.parent, root.name)

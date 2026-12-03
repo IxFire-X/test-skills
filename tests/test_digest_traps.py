@@ -12,7 +12,8 @@ from tests.test_review_requested import _api, _generated_run, _journal, _put
 from tests.helpers import prepare_stage, submit_stage
 from tests.journal_helpers import assert_refused_once
 from tests.test_automation_revision_budget import review
-from tests.test_autotest_cycle import INDEPENDENT, REVIEWER, autotest_run, boundary_of, run_generator
+from tests.test_autotest_cycle import INDEPENDENT, REVIEWER, boundary_of, run_generator
+from tests.helpers_mode_b import shared_autotest_run
 from tools import pilot_state
 from tools.automation_validation import automation_sha256
 from tools.batch_assembly import BatchAssemblyError, assemble_candidate, validate_fragment, with_digest
@@ -90,7 +91,7 @@ def test_assemble_and_validate_fragment_agree_on_coverage(tmp_path: Path) -> Non
 
 
 def test_petclinic_rest_523ec561_reviewed_relations_digest_before_the_write(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     assert run_generator(run)[0] == 0
     assert prepare_stage(run["root"], REVIEWER, *INDEPENDENT)[0] == 0
     record, artifact = boundary_of(run), run["answers"][1][0]

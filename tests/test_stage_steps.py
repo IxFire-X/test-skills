@@ -13,6 +13,8 @@ from tests.test_marker_parts import _marker, _requirements, _run
 from tests.helpers_project import junction as _junction
 from tests.helpers_run import stage_call as _call, write_slot as _put, step_events as _events, durable_status as _status, generator_run as _generator
 from tests.helpers_run import answer_batch as _answer
+from tests.helpers_run import shared_parts_run, shared_paused_run
+from tests.helpers_run import shared_generator_run
 from tools import api, pilot_state, run_scan, stage_steps, stand, step_size
 
 
@@ -30,7 +32,7 @@ def _requirements_step(capsys: pytest.CaptureFixture[str], root: Path) -> None:
 
 
 def test_prepare_publishes_the_request_and_names_the_slot(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, _attempt, _baseline, _receipts = _run(tmp_path, files=1)
+    root, _attempt, _baseline, _receipts = shared_parts_run(tmp_path, files=1)
     code, out = _call(capsys, "prepare", root, BASELINE)
     assert code == 0 and out["result"]["answer_slot"] == str(stage_steps.slot(root, BASELINE))
     assert out["result"]["read"]["count"] > 0 and out["result"]["budget"]["fits"]
@@ -38,7 +40,7 @@ def test_prepare_publishes_the_request_and_names_the_slot(tmp_path: Path, capsys
 
 
 def test_a_repeated_prepare_changes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path, files=1)
+    root, *_ = shared_parts_run(tmp_path, files=1)
     _code, first = _call(capsys, "prepare", root, BASELINE)
     before = _events(root)
     code, again = _call(capsys, "prepare", root, BASELINE)
@@ -46,7 +48,7 @@ def test_a_repeated_prepare_changes_nothing(tmp_path: Path, capsys: pytest.Captu
 
 
 def test_submit_records_the_answer_of_the_slot_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path, files=1)
+    root, *_ = shared_parts_run(tmp_path, files=1)
     _call(capsys, "prepare", root, BASELINE)
     _put(root, BASELINE, _marker(["src/part0.py — x"]))
     code, out = _call(capsys, "submit", root, BASELINE)
@@ -57,7 +59,7 @@ def test_submit_records_the_answer_of_the_slot_once(tmp_path: Path, capsys: pyte
 
 
 def test_submit_before_prepare_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path, files=1)
+    root, *_ = shared_parts_run(tmp_path, files=1)
     code, out = _call(capsys, "submit", root, BASELINE)
     assert code == 2 and out["code"] == "STAGE_NOT_PREPARED" and "prepare" in out["fix"]
 
@@ -112,7 +114,7 @@ def test_prepare_does_not_take_a_junction_for_its_incoming_directory(tmp_path: P
 
 
 def test_a_dry_run_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path, files=1)
+    root, *_ = shared_parts_run(tmp_path, files=1)
     _call(capsys, "prepare", root, BASELINE)
     _put(root, BASELINE, _marker(["src/part0.py — x"]))
     tree = {path.relative_to(root): path.stat().st_mtime_ns for path in root.rglob("*") if path.is_file()}
@@ -124,8 +126,8 @@ def test_a_dry_run_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[
 def test_the_last_part_merges_the_marker_and_only_the_last(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.context_marker_merge import merge_marker_artifacts
 
+    root, attempt_id, _baseline, receipts = shared_parts_run(tmp_path)
     monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)  # no model window: a part a receipt, three parts
-    root, attempt_id, _baseline, receipts = _run(tmp_path)
     _requirements_step(capsys, root)
     parts = [_marker([f"src/part{index}.py — наблюдение {index}"]) for index in range(len(receipts))]
     for index, value in enumerate(parts, start=1):
@@ -143,7 +145,7 @@ def test_the_last_part_merges_the_marker_and_only_the_last(tmp_path: Path, capsy
 
 
 def test_status_names_each_step_with_its_stage_slot_and_size(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path)
+    root, *_ = shared_parts_run(tmp_path)
     first = _status(root)
     assert (first["state"], first["waiting_for"], first["next"]) == ("marker", "agent", {"verb": "prepare", "stage": REQUIREMENTS})
     assert first["answer_slot"] == str(stage_steps.slot(root, REQUIREMENTS)) and first["budget"]["fits"]
@@ -156,7 +158,7 @@ def test_status_names_each_step_with_its_stage_slot_and_size(tmp_path: Path, cap
 
 
 def test_status_next_command_for_prepare_and_submit_names_the_api_module(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path)
+    root, *_ = shared_parts_run(tmp_path)
     python = f'"{sys.executable}"'
     assert _status(root)["next_command"] == f'{python} -m tools.api prepare --run-root "{root}" --stage "{REQUIREMENTS}"'
     _call(capsys, "prepare", root, REQUIREMENTS)
@@ -170,7 +172,7 @@ def test_status_next_command_for_finish_and_report_names_run_pipeline_with_proje
 
 
 def test_status_has_no_next_command_when_the_step_could_not_be_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root, *_ = _run(tmp_path)
+    root, *_ = shared_parts_run(tmp_path)
 
     def refuse(*_args: object) -> dict:
         raise ValueError("no plan")
@@ -185,13 +187,13 @@ def test_status_has_no_next_command_while_the_next_step_is_the_humans() -> None:
 
 
 def test_a_stage_the_table_does_not_know_is_refused_with_the_way(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path, files=1)
+    root, *_ = shared_parts_run(tmp_path, files=1)
     code, out = _call(capsys, "prepare", root, "tc-reviewer:canonical")
     assert code == 2 and out["code"] == "STAGE_UNKNOWN" and "next.verb" in out["fix"]
 
 
 def test_a_batch_waits_for_the_requirements(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path)
+    root, *_ = shared_parts_run(tmp_path)
     code, out = _call(capsys, "prepare", root, PART)
     assert code == 2 and out["code"] == "STAGE_WAITS" and _events(root)[-1].startswith("CONTEXT_SELECTED")
 
@@ -333,24 +335,20 @@ def test_another_answer_after_the_recorded_one_is_a_conflict(tmp_path: Path, cap
 
 
 def test_the_stage_scope_waits_for_the_marker(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path, files=1)
+    root, *_ = shared_parts_run(tmp_path, files=1)
     for command in ("prepare", "submit"):
         assert _call(capsys, command, root, SCOPE)[1]["code"] == "STAGE_UNKNOWN"
 
 
 def test_prepare_scope_without_gaps_has_no_draft_and_names_the_slot(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from tests.test_scope_pause import _paused_run
-
-    root, *_ = _paused_run(tmp_path, warnings=[])
+    root, *_ = shared_paused_run(tmp_path, warnings=[])
     code, out = _call(capsys, "prepare", root, SCOPE)
     assert code == 0 and "questions_draft" not in out["result"] and out["result"]["answer_slot"] == str(stage_steps.slot(root, SCOPE))
     assert not (root / "questions-for-analyst.md").exists()
 
 
 def test_a_requirement_is_excluded_on_a_marker_without_gaps(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from tests.test_scope_pause import _paused_run
-
-    root, attempt_id, *_ = _paused_run(tmp_path, warnings=[])
+    root, attempt_id, *_ = shared_paused_run(tmp_path, warnings=[])
     _put(root, SCOPE, EXCLUDE)
     code, out = _call(capsys, "submit", root, SCOPE)
     assert code == 0 and _decision(root, attempt_id)["decision"] == "exclude"
@@ -367,10 +365,10 @@ def test_a_requirement_is_excluded_on_a_run_without_pause(tmp_path: Path, capsys
 
 
 def test_no_decision_is_taken_after_the_plan_is_published(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from tests.test_scope_pause import _marker_rows, _paused_run
+    from tests.test_scope_pause import _marker_rows
     from tools.batch_assembly import plan_batches
 
-    root, attempt_id, _baseline, receipts = _paused_run(tmp_path, warnings=[])
+    root, attempt_id, _baseline, receipts = shared_paused_run(tmp_path, warnings=[])
     header = pilot_state.publish_generator_input(root, attempt_id, "header", {"kind": "header", "title": "Заголовок"})["digest"]
     plan = dict(plan_batches(_marker_rows(), {"header_digest": header, "context_receipt_digest": receipts[0]["digest"]}))
     pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
@@ -439,14 +437,14 @@ def test_the_same_requirement_twice_does_not_exclude_them_all(tmp_path: Path, ca
 def test_a_decision_checked_without_a_marker_is_a_refusal_not_an_exception(tmp_path: Path) -> None:
     from tools import scope_pause
 
-    root, attempt_id, *_ = _run(tmp_path, files=1)
+    root, attempt_id, *_ = shared_parts_run(tmp_path, files=1)
     with pytest.raises(scope_pause.ScopeRefused, match="SCOPE_NO_MARKER"):
         scope_pause.prepare_decision(root, attempt_id, CONTINUE)
 # ---- the batches of the generator: ``prepare`` / ``submit`` over the plan the journal holds -------------------------------------------
 
 
 def test_prepare_of_a_batch_names_the_slot_the_files_and_the_control_word_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     code, first = _call(capsys, "prepare", run["root"], run["stages"][0])
     assert code == 0 and first["result"]["answer_slot"] == str(stage_steps.slot(run["root"], run["stages"][0])) and first["result"]["budget"]["bytes"] > 0
     assert first["result"]["nonce"] in first["result"]["nonce_note"] and first["result"]["read"]["count"] > 0
@@ -456,7 +454,7 @@ def test_prepare_of_a_batch_names_the_slot_the_files_and_the_control_word_once(t
 
 
 def test_prepare_of_a_batch_at_a_stand_names_the_variable(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     monkeypatch.setattr(stand, "module_stand", lambda *_: {"service_url_env": "PETCLINIC_URL", "tests_only": False})
     code, out = _call(capsys, "prepare", run["root"], run["stages"][0])
     assert code == 0 and out["result"]["read"]["stand"]["service_url_env"] == "PETCLINIC_URL"
@@ -464,14 +462,14 @@ def test_prepare_of_a_batch_at_a_stand_names_the_variable(tmp_path: Path, capsys
 
 
 def test_a_batch_waits_for_the_answer_of_the_batch_before_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     before = _events(run["root"])
     code, out = _call(capsys, "prepare", run["root"], run["stages"][1])
     assert code == 2 and out["code"] == "STAGE_WAITS" and run["stages"][0] in out["message"] and _events(run["root"]) == before
 
 
 def test_the_second_batch_gets_the_capabilities_of_the_first_from_the_code(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     assert _answer(capsys, run, 0)[0] == 0
     code, out = _call(capsys, "prepare", run["root"], run["stages"][1])
     assert code == 0 and (run["root"] / "prior-capabilities").is_dir() and _events(run["root"])[-1] == f"MODEL_REQUESTED:{run['stages'][1]}"
@@ -480,7 +478,7 @@ def test_the_second_batch_gets_the_capabilities_of_the_first_from_the_code(tmp_p
 
 
 def test_submit_of_a_batch_records_the_fragment_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     code, out = _answer(capsys, run, 0)
     assert code == 0 and f"MODEL_RESPONSE_RECEIVED:{run['stages'][0]}" in _events(run["root"]) and "candidate" not in out["result"]
     before = _events(run["root"])
@@ -489,14 +487,14 @@ def test_submit_of_a_batch_records_the_fragment_once(tmp_path: Path, capsys: pyt
 
 
 def test_submit_of_a_batch_before_its_prepare_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     code, out = _call(capsys, "submit", run["root"], run["stages"][0])
     assert code == 2 and out["code"] == "STAGE_NOT_PREPARED"
 
 
 @pytest.mark.parametrize("batch, other", [(1, 0), (0, 1)])
 def test_the_fragment_of_another_batch_in_the_slot_is_refused_with_its_fix(tmp_path: Path, capsys: pytest.CaptureFixture[str], batch: int, other: int) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     if batch == 1:  # batch 2 is prepared only after batch 1
         assert _answer(capsys, run, 0)[0] == 0
     stage = run["stages"][batch]
@@ -508,7 +506,7 @@ def test_the_fragment_of_another_batch_in_the_slot_is_refused_with_its_fix(tmp_p
 
 
 def test_a_fragment_with_the_digests_of_another_plan_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     _call(capsys, "prepare", run["root"], run["stages"][0])
     _put(run["root"], run["stages"][0], {**run["values"][0], "plan_digest": "sha256:" + "0" * 64})
     code, out = _call(capsys, "submit", run["root"], run["stages"][0])
@@ -530,7 +528,7 @@ def test_a_batch_slot_that_is_a_link_is_refused(tmp_path: Path, capsys: pytest.C
 
 
 def test_a_dry_run_of_a_batch_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     _call(capsys, "prepare", run["root"], run["stages"][0])
     _put(run["root"], run["stages"][0], run["values"][0])
     tree = {path.relative_to(run["root"]): path.stat().st_mtime_ns for path in run["root"].rglob("*") if path.is_file()}
@@ -541,7 +539,7 @@ def test_a_dry_run_of_a_batch_writes_nothing(tmp_path: Path, capsys: pytest.Capt
 def test_a_refused_fragment_has_the_code_of_the_check_and_the_one_retry(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from tools import batch_assembly
 
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     bad = {**{key: value for key, value in run["values"][0].items() if key != "digest"}, "namespace": "B9"}
     _call(capsys, "prepare", run["root"], run["stages"][0])
     _put(run["root"], run["stages"][0], bad)
@@ -558,7 +556,7 @@ def test_a_refused_fragment_has_the_code_of_the_check_and_the_one_retry(tmp_path
 def _spent_retry(tmp_path: Path, capsys: pytest.CaptureFixture[str], *extra: str) -> tuple[dict, int, dict]:
     """A generator run whose batch answer is refused, and refused again given as the one retry (``--transport-attempts 2``): ``(run, code, the refusal)``.
     The first answer is refused as any first one (a retry is spent by the refusal that follows a refusal of the stage)."""
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     bad = {**{key: value for key, value in run["values"][0].items() if key != "digest"}, "namespace": "B9"}
     _call(capsys, "prepare", run["root"], run["stages"][0])
     _put(run["root"], run["stages"][0], bad)
@@ -577,7 +575,7 @@ def test_a_refused_retry_has_the_human_of_a_spent_retry_and_one_command_to_close
 def test_a_refusal_of_the_first_answer_keeps_its_own_human_and_the_retry(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from tools.fixes import SPENT_HUMAN
 
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     _call(capsys, "prepare", run["root"], run["stages"][0])
     _put(run["root"], run["stages"][0], {**{key: value for key, value in run["values"][0].items() if key != "digest"}, "namespace": "B9"})
     code, out = _call(capsys, "submit", run["root"], run["stages"][0])
@@ -600,7 +598,7 @@ def test_the_last_batch_assembles_the_candidate_the_review_reads(tmp_path: Path,
     from tools.batch_assembly import assemble_candidate, canonical_bytes
     from tools.orchestrate_test_case_revision import journal_assembly
 
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     assert _answer(capsys, run, 0)[0] == 0
     code, out = _answer(capsys, run, 1)
     candidate, receipt, _fragments = journal_assembly(run["root"], run["attempt_id"])
@@ -616,7 +614,7 @@ def test_an_assembly_that_refuses_leaves_the_last_answer_unwritten_and_the_retry
                                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import batch_assembly
 
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     assert _answer(capsys, run, 0)[0] == 0
     real = batch_assembly.assemble_candidate
 
@@ -635,7 +633,7 @@ def test_an_assembly_that_refuses_leaves_the_last_answer_unwritten_and_the_retry
 
 
 def test_a_mostly_manual_candidate_of_a_project_with_code_is_warned(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     assert _answer(capsys, run, 0)[0] == 0
     code, out = _answer(capsys, run, 1)
     steps = [step for value in run["values"] for case in value["test_cases"] for step in case["steps"]]
@@ -644,7 +642,7 @@ def test_a_mostly_manual_candidate_of_a_project_with_code_is_warned(tmp_path: Pa
 
 
 def test_the_status_names_each_step_of_the_generator(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     first, second = run["stages"]
     seen = _status(run["root"])
     assert (seen["state"], seen["waiting_for"], seen["next"]) == ("generator", "agent", {"verb": "prepare", "stage": first}) and "budget" not in seen
@@ -660,14 +658,14 @@ def test_the_status_names_each_step_of_the_generator(tmp_path: Path, capsys: pyt
 def test_the_invocation_of_a_batch_is_a_label_the_reviewer_session_takes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     import re
 
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     _code, out = _call(capsys, "prepare", run["root"], run["stages"][0])
     request = pilot_state.read_model_request(run["root"], run["attempt_id"], run["stages"][0], out["result"]["request_digest"])
     assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", request["invocation_id"]), request["invocation_id"]  # reviewer-session.schema.json: label
 
 
 def test_the_invocation_label_of_the_host_goes_into_the_request(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _generator(tmp_path)
+    run = shared_generator_run(tmp_path)
     _code, out = _call(capsys, "prepare", run["root"], run["stages"][0], "--invocation-id", "host-session-7")
     request = pilot_state.read_model_request(run["root"], run["attempt_id"], run["stages"][0], out["result"]["request_digest"])
     assert request["invocation_id"] == "host-session-7"
@@ -747,7 +745,7 @@ def test_the_document_id_is_a_slug_that_is_never_empty(docs: list[str], module: 
 
 
 def test_submit_plan_before_the_marker_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _run(tmp_path, files=1)
+    root, *_ = shared_parts_run(tmp_path, files=1)
     code, out = _call(capsys, "submit", root, PLAN)
     assert code == 2 and out["code"] == "STAGE_UNKNOWN"
 

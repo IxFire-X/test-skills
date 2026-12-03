@@ -9,10 +9,12 @@ import pytest
 
 from tests.test_batch_assembly import _fragment, _header, _header_digest
 from tests.test_batch_size_split import _context_receipt, _requirement
-from tests.test_marker_parts import _marker, _run
+from tests.test_marker_parts import _marker
 from tests.helpers_run import GAP, payment_marker_rows as _marker_rows, paused_run as _paused_run, submit_plan as _submit_plan
 from tests.helpers_run import published_plan_of as _published_plan_of, record_scope as _record, submit_scope as _submit_scope
 from tests.helpers_run import scoped_plan as _published_plan
+from tests.helpers_run import shared_paused_run
+from tests.helpers_run import shared_parts_run
 from tools import pilot_state
 
 
@@ -84,7 +86,7 @@ def test_the_schema_of_the_plan_knows_out_of_scope_and_refuses_a_reasonless_row(
 def test_gaps_in_the_marker_make_the_scope_pending_and_name_the_requirement(tmp_path: Path) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     scope = scope_pause.scope_state(root, attempt_id)
     assert scope["pending"] is True and scope["decision"] is None
     assert [row["source_requirement_ids"] for row in scope["gaps"]] == [["SREQ-batch-a-001"]]
@@ -94,7 +96,7 @@ def test_gaps_in_the_marker_make_the_scope_pending_and_name_the_requirement(tmp_
 def test_a_marker_without_gap_warnings_does_not_pause(tmp_path: Path) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path, warnings=["док — общее замечание без четырёх полей"])
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path, warnings=["док — общее замечание без четырёх полей"])
     assert scope_pause.scope_state(root, attempt_id)["pending"] is False
 
 
@@ -125,7 +127,7 @@ def test_the_manifest_schema_takes_no_pause() -> None:
 
 
 def test_the_plan_without_an_answer_is_scope_pending_and_the_fix_names_the_stage(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _paused_run(tmp_path)
+    root, *_ = shared_paused_run(tmp_path)
     code, payload = _submit_plan(capsys, root)
     assert code == 2 and payload["code"] == "SCOPE_PENDING", payload
     assert "SREQ-batch-a-001" in payload["message"] and "prepare --stage scope" in payload["fix"] and "--continue" not in payload["fix"]
@@ -134,7 +136,7 @@ def test_the_plan_without_an_answer_is_scope_pending_and_the_fix_names_the_stage
 def test_the_plan_after_an_exclusion_names_the_requirement_and_a_conflict_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     code, payload = _submit_scope(capsys, root, {"decision": "exclude", "excluded": ["SREQ-batch-a-001"], "reason": "нет стенда с картами"})
     assert code == 0, payload
     code, payload = _submit_plan(capsys, root)
@@ -149,7 +151,7 @@ def test_the_plan_after_an_exclusion_names_the_requirement_and_a_conflict_is_ref
 
 
 def test_the_plan_after_continue_plans_every_requirement(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     assert _submit_scope(capsys, root, {"decision": "continue"})[0] == 0
     code, payload = _submit_plan(capsys, root)
     assert code == 0, payload
@@ -166,7 +168,7 @@ def test_the_plan_after_continue_plans_every_requirement(tmp_path: Path, capsys:
 def test_a_wrong_answer_is_refused_and_nothing_is_recorded(tmp_path: Path, capsys: pytest.CaptureFixture[str], answer: dict, code_name: str) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     code, payload = _submit_scope(capsys, root, answer)
     assert code == 2 and payload["code"] == code_name, payload
     assert scope_pause.read_decision(root, attempt_id) is None
@@ -177,7 +179,7 @@ def test_the_published_plan_must_carry_the_answer(tmp_path: Path) -> None:
     from tools import scope_pause
     from tools.batch_assembly import plan_batches
 
-    root, attempt_id, _baseline, receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, receipts = shared_paused_run(tmp_path)
     header = pilot_state.publish_generator_input(root, attempt_id, "header", {"kind": "header", "title": "Заголовок"})["digest"]
     evidence = {"header_digest": header, "context_receipt_digest": receipts[0]["digest"]}
     plain = dict(plan_batches(_marker_rows(), evidence))
@@ -194,7 +196,7 @@ def test_the_published_plan_after_continue_has_no_out_of_scope(tmp_path: Path) -
     from tools import scope_pause
     from tools.batch_assembly import plan_batches
 
-    root, attempt_id, _baseline, receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, receipts = shared_paused_run(tmp_path)
     header = pilot_state.publish_generator_input(root, attempt_id, "header", {"kind": "header", "title": "Заголовок"})["digest"]
     plain = dict(plan_batches(_marker_rows(), {"header_digest": header, "context_receipt_digest": receipts[0]["digest"]}))
     _record(root, attempt_id, excluded=[], reason=None, proceed=True)
@@ -224,7 +226,7 @@ def test_the_merge_of_the_parts_leaves_the_draft_questions(tmp_path: Path) -> No
     from tests.test_marker_parts import _publish_part, _publish_requirements
     from tools.context_marker_parts import merge_parts
 
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     requirements = _publish_requirements(root, attempt_id, baseline)
     for index, receipt in enumerate(receipts, start=1):
         _publish_part(root, attempt_id, baseline, index, receipt, requirements, _marker([f"src/part{index - 1}.py — x"], [GAP]))
@@ -248,7 +250,7 @@ def test_the_reviewer_and_compatibility_checks_take_the_plan_of_the_run(tmp_path
     from tools import scope_pause
     from tools.batch_assembly import plan_batches
 
-    root, attempt_id, _baseline, receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, receipts = shared_paused_run(tmp_path)
     marker_rows = _marker_rows()
     assert scope_pause.marker_requirements_in_scope(marker_rows, root, attempt_id) == marker_rows  # no plan yet
     header = pilot_state.publish_generator_input(root, attempt_id, "header", {"kind": "header", "title": "Заголовок"})["digest"]
@@ -263,7 +265,7 @@ def test_the_report_names_the_excluded_requirements_with_the_reason(tmp_path: Pa
     from tools import scope_pause
     from tools.run_report import build_report, render_markdown
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     report, _warnings = build_report(root.parent.parent, root.name)
     assert report["scope"] == {"gaps": 1, "answer": "пауза не снималась: ответа человека нет", "out_of_scope": []}
     _record(root, attempt_id, excluded=["SREQ-batch-a-001"], reason="нет стенда с картами", proceed=False)
@@ -277,7 +279,7 @@ def test_the_report_names_the_excluded_requirements_with_the_reason(tmp_path: Pa
 def test_a_run_without_gaps_has_no_scope_section(tmp_path: Path) -> None:
     from tools.run_report import build_report, render_markdown
 
-    root, _attempt_id, _baseline, _receipts = _paused_run(tmp_path, warnings=["док — общее замечание"])
+    root, _attempt_id, _baseline, _receipts = shared_paused_run(tmp_path, warnings=["док — общее замечание"])
     report, _warnings = build_report(root.parent.parent, root.name)
     assert report["scope"] is None and "Охват после разметки" not in render_markdown(report)
 
@@ -288,7 +290,7 @@ def test_a_requirement_lost_without_an_out_of_scope_entry_is_refused(tmp_path: P
     from tools import scope_pause
     from tools.batch_assembly import in_scope_requirements, plan_batches
 
-    root, attempt_id, _baseline, receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, receipts = shared_paused_run(tmp_path)
     header = pilot_state.publish_generator_input(root, attempt_id, "header", {"kind": "header", "title": "Заголовок"})["digest"]
     _record(root, attempt_id, excluded=[], reason=None, proceed=True)
     evidence = {"header_digest": header, "context_receipt_digest": receipts[0]["digest"]}
@@ -311,7 +313,7 @@ def test_a_requirement_lost_without_an_out_of_scope_entry_is_refused(tmp_path: P
 def test_a_forged_or_broken_decision_file_fails_closed(tmp_path: Path, content: bytes) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     pilot_state.publish_run_artifact_bytes(root, attempt_id, scope_pause.DECISION_NAME, content)
     with pytest.raises(scope_pause.ScopeRefused) as stopped:
         scope_pause.read_decision(root, attempt_id)
@@ -340,7 +342,7 @@ def test_the_report_names_a_forged_decision_and_what_to_do(tmp_path: Path) -> No
     from tools import scope_pause
     from tools.run_report import build_report, render_markdown
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     pilot_state.publish_run_artifact_bytes(root, attempt_id, scope_pause.DECISION_NAME, b"{}")
     with pytest.raises(scope_pause.ScopeRefused) as stopped:
         scope_pause.read_decision(root, attempt_id)
@@ -355,7 +357,7 @@ def test_the_report_names_an_unreadable_decision_with_its_own_fix(tmp_path: Path
     from tools import confined_output, scope_pause
     from tools.run_report import build_report, render_markdown
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
 
     real = confined_output.read_confined_bytes
 
@@ -389,7 +391,7 @@ def test_the_fix_table_holds_the_scope_decision_code() -> None:
 def test_an_exclusion_on_a_marker_without_gaps_is_named_in_the_report(tmp_path: Path, capsys) -> None:
     from tools.run_report import build_report, render_markdown
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path, warnings=["док — общее замечание без четырёх полей"])
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path, warnings=["док — общее замечание без четырёх полей"])
     code, payload = _submit_scope(capsys, root, {"decision": "exclude", "excluded": ["SREQ-batch-a-001"], "reason": "не в этом релизе"})
     assert code == 0, payload
     report, _warnings = build_report(root.parent.parent, root.name)
@@ -403,7 +405,7 @@ def test_a_continue_decision_on_a_marker_without_gaps_adds_no_section(tmp_path: 
     from tools import scope_pause
     from tools.run_report import build_report, render_markdown
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path, warnings=["док — общее замечание"])
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path, warnings=["док — общее замечание"])
     _record(root, attempt_id, excluded=[], reason=None, proceed=True)
     report, _warnings = build_report(root.parent.parent, root.name)
     assert report["scope"] is None and "Охват после разметки" not in render_markdown(report)
@@ -473,7 +475,7 @@ def test_status_names_a_decision_file_that_differs_from_the_plan(tmp_path: Path)
 def test_before_the_plan_the_decision_file_still_serves_the_pause(tmp_path: Path) -> None:
     from tools import scope_pause
 
-    root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     assert scope_pause.published_scope(root, attempt_id) is None  # no plan: nothing to compare with
     assert scope_pause.scope_state(root, attempt_id)["pending"] is True
     _record(root, attempt_id, excluded=[], reason=None, proceed=True)

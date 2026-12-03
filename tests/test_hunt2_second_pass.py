@@ -16,10 +16,11 @@ from types import SimpleNamespace
 import pytest
 
 from tests.p4_flow import flow_args
-from tests.test_autotest_cycle import autotest_run, run_generator, run_reviewer
+from tests.test_autotest_cycle import run_generator, run_reviewer
 from tests.test_exec_prepares import _project
 from tests.test_first_run import _fake_mvn, _python_project, _write
 from tests.test_scan_guard import _rework, _run_command, _scan, _status
+from tests.helpers_mode_b import shared_autotest_run
 from tools import pilot_state, run_pipeline
 from tools.discover_project import discover_project
 from tools.exec_commands import _not_prepared_fix, _revalidate_execution_baseline, cmd_materialize
@@ -182,7 +183,7 @@ def test_materialize_after_a_rework_verdict_of_the_review_names_the_second_revis
 
 def test_materialize_after_the_review_of_the_last_revision_refused_points_to_finish_not_to_another_review(tmp_path: Path) -> None:
     """The hunt-2 guard, moved from the first review to the last one: after the rejection of r2 no revision is named."""
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "ТРЕБУЕТ ДОРАБОТКИ")
     run_generator(run, 2)

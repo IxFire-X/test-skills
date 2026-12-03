@@ -21,7 +21,6 @@ from tests.test_review_two_commands import _cycle, _open, _select_verdict
 from tests.helpers_cli import run_cli
 from tools import orchestrate_test_case_revision as revision
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")

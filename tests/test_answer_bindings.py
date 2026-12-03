@@ -9,8 +9,8 @@ import pytest
 
 from tests.helpers import prepare_stage
 from tests.test_cases_import import _to_generator
-from tests.test_marker_parts import _run
 from tests.test_step_inputs import _generator_run
+from tests.helpers_run import shared_parts_run
 from tools import pilot_state
 from tools.batch_assembly import BatchAssemblyError, validate_fragment
 from tools.json_cli import error_fields, record_refusal
@@ -40,7 +40,7 @@ def test_without_input_digest_an_unpublished_plan_is_the_refusal_of_before(tmp_p
 
 
 def test_a_stage_whose_inputs_the_journal_does_not_fix_still_needs_input_digest(tmp_path: Path) -> None:
-    root, attempt_id, _baseline, _receipts = _run(tmp_path, files=1)
+    root, attempt_id, _baseline, _receipts = shared_parts_run(tmp_path, files=1)
     with pytest.raises(pilot_state.ModelRequestInvalid, match="no --input-digest given; fix: --input-digest") as refused:
         pilot_state.publish_model_request(root, attempt_id, "context-marker:baseline", model_id="m", invocation_id="marker", input_digests=[])
     assert "MODEL_INPUTS_REQUIRED" in str(refused.value) and refused.value.code == "MODEL_REQUEST_INVALID"

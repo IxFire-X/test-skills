@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_autotest_cycle import GENERATOR, REVIEWER, autotest_run, boundary_of, run_generator
+from tests.test_autotest_cycle import GENERATOR, REVIEWER, boundary_of, run_generator
 from tests.helpers import prepare_stage
 from tests.test_profile_flows import mode_b_pack  # noqa: F401  (the fixture: a copy of the delivery of mode B)
 from tests.test_review_stage import STAGE, _answer, _prepare, _run, _submit
@@ -15,6 +15,7 @@ from tests.test_stage_steps import _call, _events, _status
 from tools import orchestrate_test_case_revision as orchestrate, pilot_state
 from tests.test_review_canaries import _boundary_and_removed, _finding, _ids
 from tests.test_rework_review import REVIEW, _answered, _open
+from tests.helpers_mode_b import shared_autotest_run
 
 FLAG = "--accept-self-review"
 SAME_SESSION = ("--fresh-context", "no")
@@ -125,7 +126,7 @@ def test_the_second_round_goes_in_the_same_session_without_the_flag_after_the_co
 # ---- the review of the automation ----
 
 def test_the_automation_review_needs_the_consent_too_and_a_refusal_writes_nothing(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     run_generator(run)
     before = _journal(run["root"])
     code, out = prepare_stage(run["root"], REVIEWER, *SAME_SESSION)
@@ -135,7 +136,7 @@ def test_the_automation_review_needs_the_consent_too_and_a_refusal_writes_nothin
 
 
 def test_the_flag_before_the_generator_has_answered_is_refused_before_the_consent_is_written(tmp_path: Path) -> None:
-    run = autotest_run(tmp_path)
+    run = shared_autotest_run(tmp_path)
     code, out = prepare_stage(run["root"], REVIEWER, *SAME_SESSION, FLAG)
     assert code == 2 and out["code"] in ("STAGE_WAITS", "STAGE_UNKNOWN") and not (run["root"] / MARK).exists() and _mark_events(run["root"]) == []
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_marker_parts import _publish_requirements, _run
+from tests.helpers_run import shared_parts_run
 from tools import pilot_state, step_size
 from tools.code_skeleton import view_bytes
 from tools.context_marker_parts import plan
@@ -17,7 +18,7 @@ PART = "context-marker:batch-001"
 
 
 def _asked(tmp_path: Path, stage: str = PART, files: int = 3) -> tuple[Path, dict, list[dict]]:
-    root, attempt_id, baseline, receipts = _run(tmp_path, files=files)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path, files=files)
     if stage == PART:
         answer = _publish_requirements(root, attempt_id, baseline)
         inputs = [baseline["inventory_digest"], receipts[0]["digest"], answer["content_digest"]]
@@ -78,7 +79,7 @@ def test_a_part_asked_before_the_map_read_its_files_whole(tmp_path: Path) -> Non
 
 
 def test_the_plan_counts_the_map_of_a_part(tmp_path: Path) -> None:
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     _publish_requirements(root, attempt_id, baseline)
     part = next(row for row in plan(root)["parts"] if row["stage"] == PART)
     assert part["bytes"]["batch"] == sum(len(code_map_bytes(root.parent.parent, root, attempt_id, digest)) for digest in part["input_digests"][1:-1])
@@ -115,7 +116,7 @@ def test_a_batch_of_generated_files_is_a_map_of_their_paths_and_the_plan_counts_
 
 def test_an_empty_map_counts_the_files_of_its_receipt_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # review 0f424788 item 3
     """No file of the receipt reads back (the map is b""): ``stage_inputs`` gives the files whole, so the plan counts their bytes, not 0."""
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     _publish_requirements(root, attempt_id, baseline)
     monkeypatch.setattr(step_size, "code_map_bytes", lambda *_args: b"")
     part = next(row for row in plan(root)["parts"] if row["stage"] == PART)

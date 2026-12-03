@@ -38,6 +38,7 @@ def reset_process_state() -> None:
 def run_cli(module: str, *argv: str | Path, cwd: Path | str = ROOT, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """``main`` of *module* as ``python -m module argv`` runs it from *cwd* with *env* (the whole environment, as ``subprocess.run`` takes
     it): the exit code and what it printed (UTF-8, newlines as ``text=True`` reads them); an error it lets out is a traceback on stderr.
+    No call is traced and the run lock is off, as in the test process (tests/conftest.py).
     The code that runs is always this repository's: a copy of the package needs a process of its own."""
     cwd = Path(cwd).resolve()
     assert cwd == ROOT or not (cwd / "tools" / "api.py").exists(), f"{cwd} is a copy of the package: only a process imports from it"

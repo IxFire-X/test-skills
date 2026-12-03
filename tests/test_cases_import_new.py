@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import prepare_stage, submit_stage
-from tests.test_cases_import_docs import LINKS, _changed, _fragment, _to_plan
+from tests.test_cases_import_docs import LINKS, _changed, _fragment
 from tests.test_requirement_traceability import canonical_fixture
+from tests.helpers_run import shared_docs_to_plan
 from tools.batch_assembly import _size_split
 from tools.pilot_state import derive_state
 from tools.review_view import _import_gaps, render
@@ -34,18 +35,18 @@ def _submit(run: dict, value: dict) -> tuple[int, dict]:
 
 
 def test_the_skeleton_of_the_batch_names_the_requirements_to_write_cases_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
     assert _receipt(run)["write"] == ["SREQ-0002"] and len(_receipt(run)["cases"]) == 2
 
 
 def test_new_cases_beside_the_imported_ones_are_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
     code, answered = _submit(run, _fragment(run))
     assert code == 0, answered.get("message")
 
 
 def test_a_requirement_without_a_case_left_without_a_new_case_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
 
     def drop(value: dict) -> None:
         del value["test_cases"][NEW]
@@ -55,7 +56,7 @@ def test_a_requirement_without_a_case_left_without_a_new_case_is_refused(tmp_pat
 
 
 def test_a_new_case_with_a_zephyr_key_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
 
     def key(value: dict) -> None:
         value["test_cases"][NEW]["management"]["external_keys"] = {"zephyr_scale": "TC-1"}
@@ -65,7 +66,7 @@ def test_a_new_case_with_a_zephyr_key_is_refused(tmp_path: Path, monkeypatch: py
 
 
 def test_a_case_traced_to_a_new_and_to_an_imported_requirement_counts_as_imported_and_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
 
     def mixed(value: dict) -> None:
         first = value["test_cases"][0]["requirement_ids"][0]
@@ -76,7 +77,7 @@ def test_a_case_traced_to_a_new_and_to_an_imported_requirement_counts_as_importe
 
 
 def test_a_new_case_traced_only_to_an_imported_requirement_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
 
     def stolen(value: dict) -> None:
         value["test_cases"][NEW]["requirement_ids"] = [value["test_cases"][0]["requirement_ids"][0]]
@@ -86,7 +87,7 @@ def test_a_new_case_traced_only_to_an_imported_requirement_is_refused(tmp_path: 
 
 
 def test_a_refusal_points_at_the_array_of_the_fragment_when_a_new_case_stands_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
 
     def first(value: dict) -> None:
         cases = value["test_cases"]
@@ -100,7 +101,7 @@ def test_a_refusal_points_at_the_array_of_the_fragment_when_a_new_case_stands_fi
 
 
 def test_a_requirement_the_human_left_out_on_the_pause_gets_no_new_cases_in_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch, exclude=("SREQ-0002",))
+    run = shared_docs_to_plan(tmp_path, monkeypatch, exclude=("SREQ-0002",))
     write_report(run["project"], run["root"].name)
     report = json.loads((run["root"] / "report.json").read_text(encoding="utf-8"))
     assert report["import"]["gaps"] == [{"source_requirement_id": "SREQ-0002"}] and report["import"]["new"] == []
@@ -109,7 +110,7 @@ def test_a_requirement_the_human_left_out_on_the_pause_gets_no_new_cases_in_the_
 
 
 def test_the_review_view_names_no_new_cases_for_a_requirement_left_out_on_the_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch, exclude=("SREQ-0002",))
+    run = shared_docs_to_plan(tmp_path, monkeypatch, exclude=("SREQ-0002",))
     assert _import_gaps(run["root"], derive_state(run["root"]))[0] == []
 
 
@@ -122,10 +123,10 @@ def _rework(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Capt
     from tests.test_stage_steps import _call, _put
     from tools import orchestrate_test_case_revision as orchestrate
 
+    run = shared_docs_to_plan(tmp_path, monkeypatch, links=links)
+    run["run_root"] = run["root"]
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 1)
-    run = _to_plan(tmp_path, monkeypatch, links=links)
-    run["run_root"] = run["root"]
     assert _submit(run, _fragment(run))[0] == 0
     _open(run, monkeypatch)
     target = _candidate(run)["test_cases"][number - 1]
@@ -170,7 +171,7 @@ def every_requirement_has_a_case():
 
 
 def test_a_run_without_a_requirement_lacking_a_case_keeps_its_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, every_requirement_has_a_case) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
     assert run["marker"] == BASE_MARKER and run["imported"]["digest"] == BASE_IMPORTED
     assert "write" not in _receipt(run) and run["imported"]["gaps"] == []
 
@@ -207,18 +208,18 @@ def _autofix(run: dict, number: int, before_submit=None) -> tuple[int, dict]:
 
 
 def test_a_review_fix_of_the_text_of_a_new_case_is_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    code, answered = _autofix(_to_plan(tmp_path, monkeypatch), NEW + 1)
+    code, answered = _autofix(shared_docs_to_plan(tmp_path, monkeypatch), NEW + 1)
     assert code == 0, answered
 
 
 def test_a_review_fix_of_an_import_is_refused_when_the_receipt_of_the_import_is_lost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _to_plan(tmp_path, monkeypatch)
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
     code, refused = _autofix(run, 1, lambda: (run["root"] / "imported-cases" / f"{run['attempt_id']}.json").unlink())
     assert code == 2 and "MODEL_INPUTS_MISMATCH" in str(refused), refused  # was: the check of the human fields went off and the fix of an imported case was accepted
 
 
 def test_a_review_fix_of_the_text_of_an_imported_case_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    code, refused = _autofix(_to_plan(tmp_path, monkeypatch), 1)
+    code, refused = _autofix(shared_docs_to_plan(tmp_path, monkeypatch), 1)
     assert code == 2 and "IMPORT_HUMAN_FIELD_CHANGED" in refused["message"], refused
 
 

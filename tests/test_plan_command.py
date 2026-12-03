@@ -10,6 +10,7 @@ import pytest
 
 from tests.journal_helpers import assert_no_refusal_event, journal_minus_refusals
 from tests.test_scope_pause import GAP, _marker_rows, _paused_run, _submit_plan, _submit_scope
+from tests.helpers_run import shared_paused_run
 from tools import pilot_state, step_size
 from tools.batch_assembly import plan_batches_for_project
 
@@ -47,7 +48,7 @@ def test_submit_plan_gives_the_events_and_the_plan_of_the_three_steps_of_before(
 
 
 def test_the_pause_after_the_marker_stops_the_plan_before_it_publishes_anything(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, *_ = _paused_run(tmp_path, warnings=[GAP])
+    root, *_ = shared_paused_run(tmp_path, warnings=[GAP])
     before = journal_minus_refusals(root)
     code, refused = _submit_plan(capsys, root)
     assert code == 2 and refused["code"] == "SCOPE_PENDING", refused
