@@ -348,7 +348,7 @@ closed adapters:
 ```text
 materialization -> execution -> execution trace -> retain/cleanup decision
 -> disposition receipts -> pre-finalization trace -> finalization verification
--> finalization receipt readback -> terminal result -> derived terminal trace
+-> terminal file (finalization, terminal result, derived terminal trace; one write)
 -> terminal event
 ```
 

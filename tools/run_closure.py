@@ -29,7 +29,6 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     read_closure_artifact,
     read_resume_validation_if_present,
     run_root_of as _run_root,
-    sealed as _sealed,
     terminal_reviewer_evidence,
     validate_execution_event_branch as _validate_execution_event_branch,
     validate_result_record as _validate_result_record,
@@ -60,9 +59,7 @@ def _check_review_canaries(project: Path, root: Path, attempt: Mapping[str, Any]
 
 def _check_own(attempt: Mapping[str, Any], value: Mapping[str, Any]) -> None:
     """The seal and the identity a closure file and each section of the terminal file carry."""
-    digest = value.get("digest")
-    if not isinstance(digest, str) or not _DIGEST.fullmatch(digest) or _sealed({key: item for key, item in value.items() if key != "digest"}) != value:
-        raise ValueError("invalid closure artifact digest")
+    _check_sealed(value, "closure artifact")
     if any(value.get(key) != attempt.get(key) for key in ("run_id", "attempt_id", "policy_profile")):
         raise ValueError("closure artifact identity is invalid")
 

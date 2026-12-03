@@ -821,10 +821,10 @@ def finalize_attempt(
     if receipt.get("valid") is not True and terminal_facts.get("reason_code") not in {None, "FINALIZATION_INVALID"}:
         terminal_facts["reason_code"] = None
     result = publish_terminal_result(receipt, terminal_facts)
-    terminal_trace = derive_terminal_trace(pre_trace, receipt, result)
+    closure = terminal_file(pre_trace, receipt, result)
+    terminal_trace = closure["trace"]
     if run_root is not None:
-        closure = pilot_state.publish_closure_artifact(run_root, str(branch["attempt_id"]), "terminal", terminal_file(pre_trace, receipt, result))["record"]
-        receipt, result, terminal_trace = closure["finalization"], closure["result"], closure["trace"]
+        pilot_state.publish_closure_artifact(run_root, str(branch["attempt_id"]), "terminal", closure)  # published as these bytes or not at all
         pilot_state.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=str(branch["attempt_id"]), artifact_digest=closure["digest"])
     elif publish is not None:
         result = publish("terminal_result", result)
