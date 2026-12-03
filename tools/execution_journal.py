@@ -953,7 +953,7 @@ def execution_trace_of(run_root: Path, attempt_id: str, supplied: tuple[Mapping[
         execution_record, inputs = (_read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]
                                     for kind in ("execution-receipt", "execution-inputs"))
         automation, review = inputs["automation_artifact"], inputs["autotest_review"]
-        for source, reviewed in ((automation, review), *([supplied] if supplied is not None else [])):
+        for source, reviewed in filter(None, ((automation, review), supplied)):
             if automation_sha256(source) != delta.get("automation_digest") or autotest_review_sha256(reviewed) != delta.get("review_digest"):
                 raise ValueError("trace sources do not bind the generated delta")
         boundary = _read_attempt_receipt_with_state(
