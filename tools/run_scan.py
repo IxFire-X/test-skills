@@ -21,6 +21,7 @@ from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.run_facts import durable_status_facts as _durable_status_facts
+from tools.run_store import earlier_run_note
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
@@ -815,7 +816,8 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
                     if why is None:
                         return root, abandoned
                     abandoned.append(f"{root.name} ({why})")
-        except (OSError, KeyError, TypeError, ValueError):
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            abandoned += earlier_run_note(root, error)
             continue
     return None, abandoned
 

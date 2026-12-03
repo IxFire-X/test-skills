@@ -130,7 +130,7 @@ def test_a_null_project_state_is_valid_and_is_not_a_scenario_observation(monkeyp
     """The readers of ``project_state``: the observation of a ``cases-only-v1`` run (``None`` is "not taken": no observation is
     published, the answer is ``None``) and its validation.  A ``None`` state of a ``local-pilot-v1`` run is the precondition of
     ``tree-preservation`` (V4a), which a cases-only attempt never takes."""
-    manifest = {"schema_version": "1.0.0", "run_id": "a" * 32, "project": str(tmp_path), "policy_profile": "cases-only-v1",
+    manifest = {"schema_version": "1.0.0", "run_format": 2, "run_id": "a" * 32, "project": str(tmp_path), "policy_profile": "cases-only-v1",
                 "authorization_digest": "sha256:" + "0" * 64, "project_state": None}
     manifest["digest"] = pilot_state._sealed({key: value for key, value in manifest.items()})["digest"]
     assert not schema_diagnostics(manifest, ROOT / "schemas" / "run-manifest.schema.json", ROOT)

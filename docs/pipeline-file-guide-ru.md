@@ -1739,7 +1739,7 @@ Markdown сверяется при публикации, но не входит 
 <details>
 <summary>Технические подробности</summary>
 
-**Обязательные поля верхнего уровня:** `schema_version`, `run_id`, `project`, `policy_profile`, `authorization_digest`, `project_state`, `digest`. Ограничения вложенных объектов и веток заданы в самой схеме.
+**Обязательные поля верхнего уровня:** `schema_version`, `run_format`, `run_id`, `project`, `policy_profile`, `authorization_digest`, `project_state`, `digest`. Ограничения вложенных объектов и веток заданы в самой схеме.
 
 </details>
 

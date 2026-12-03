@@ -22,6 +22,7 @@ from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
     DIGEST as _DIGEST,
     canonical_bytes as _canonical_bytes,
     check_sealed_value as _check_sealed,
+    parse_json_bytes as _parse_json_bytes,
     publish_artifact_value as _publish,
     read_artifact as _read_artifact,
     run_root_of as _run_root,
@@ -256,7 +257,8 @@ def lost_attempt_receipts(root: Path, state: Mapping[str, Any], attempt_id: str)
 def written_files(run_root: Path) -> dict[str, set[str]]:
     """``{project path: {digests}}`` of the files the package wrote in this run: ``content_digest`` of the ownership receipt, ``quarantined_digest``
     of a quarantined row of the final dispositions.  A light read for the model input and the map, not a proof: each receipt is read through
-    ``read_confined_bytes``, sealed, and counted only when the journal of the attempt read its digest back.  Anything unclear raises
+    ``read_confined_bytes``, sealed, and counted only when the journal of the attempt read its digest back — a run another version made
+    too (``_read_back_of_another_format``).  Anything unclear raises
     ``ValueError`` — the caller then treats no file of the run as written by the package.  Needs no module of mode B; only reads, and holds
     the lock of the run for this read only (``run_lock.for_one_read``: a short command of another process is waited for)."""
     from tools import run_lock
@@ -266,13 +268,59 @@ def written_files(run_root: Path) -> dict[str, set[str]]:
         return _written_files(run_root)
 
 
+def _read_back(project: Path, root: Path) -> dict[str, set[str]]:
+    """``{attempt id: digests its journal read back as receipts}``, in the order the attempts were made: of a run of this format by its checked
+    state, of another one by ``_read_back_of_another_format``."""
+    from tools import run_lock
+
+    try:
+        state = derive_state(root)
+    except run_lock.JournalRefusal as refusal:
+        if refusal.code != "RUN_FORMAT_OLD":
+            raise
+        return _read_back_of_another_format(project, root)
+    return {str(attempt["attempt_id"]): {event["artifact_digest"] for event in state["events"] if event["event_type"] == "ARTIFACT_READ_BACK"
+                                         and event.get("attempt_id") == attempt["attempt_id"] and event.get("batch_id") is None}
+            for attempt in state["attempts"]}
+
+
+def _read_back_of_another_format(project: Path, root: Path) -> dict[str, set[str]]:
+    """What the ownership of files needs of the journal of a run another version made, by no schema of this one: every line canonical and
+    sealed, its copy in ``events/``, ``seq`` and chain unbroken, of this run and begun by this manifest; a receipt counts only after its
+    attempt was made and before it was closed.  A journal a writer left unfinished, or any other break, raises ``ValueError``."""
+    def sealed(path: Path, label: str) -> tuple[bytes, dict[str, Any]]:
+        data = read_confined_bytes(project, root, path) or b""
+        return data, _check_sealed(_parse_json_bytes(data, label), label)
+
+    manifest = sealed(root / "run-manifest.json", "run manifest")[1]
+    lines = (read_confined_bytes(project, root, root / "events.jsonl") or b"").splitlines(keepends=True)
+    if (manifest.get("run_id"), manifest.get("project")) != (root.name, str(project)):
+        raise ValueError("invalid run boundary")
+    if not lines or any((root / "pending-events").glob("*.json")) or len(list((root / "events").glob("*.json"))) != len(lines):
+        raise ValueError("invalid event journal")
+    bound: dict[str, set[str]] = {}
+    closed: set[str] = set()
+    previous = None
+    for seq, line in enumerate(lines, 1):
+        copy, event = sealed(root / "events" / f"{seq:010d}.json", "event")
+        if copy != line or (event.get("seq"), event.get("run_id"), event.get("prev_digest")) != (seq, root.name, previous):
+            raise ValueError("invalid event journal")
+        kind, attempt, previous = event.get("event_type"), str(event.get("attempt_id")), event["digest"]
+        if seq == 1 and (kind, event.get("artifact_digest")) != ("RUN_CREATED", manifest["digest"]):
+            raise ValueError("invalid event journal")
+        if kind == "ATTEMPT_CREATED":
+            bound.setdefault(attempt, set())
+        elif kind == "ATTEMPT_TERMINAL":
+            closed.add(attempt)
+        elif kind == "ARTIFACT_READ_BACK" and event.get("batch_id") is None and attempt in bound and attempt not in closed:
+            bound[attempt].add(str(event.get("artifact_digest")))
+    return bound
+
+
 def _written_files(run_root: Path) -> dict[str, set[str]]:
     project, root = _run_root(run_root)
-    state, found = derive_state(root), {}
-    for attempt in state["attempts"]:
-        attempt_id = str(attempt["attempt_id"])
-        bound = {event["artifact_digest"] for event in state["events"] if event["event_type"] == "ARTIFACT_READ_BACK"
-                 and event.get("attempt_id") == attempt_id and event.get("batch_id") is None}
+    found: dict[str, set[str]] = {}
+    for attempt_id, bound in _read_back(project, root).items():
         payloads = {}
         for kind in ("materialization-ownership", "disposition-receipt"):
             target = _receipt_target(root, attempt_id, kind)

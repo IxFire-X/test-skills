@@ -3,9 +3,10 @@
   "$id": "schemas/run-manifest.schema.json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "run_id", "project", "policy_profile", "authorization_digest", "project_state", "digest"],
+  "required": ["schema_version", "run_format", "run_id", "project", "policy_profile", "authorization_digest", "project_state", "digest"],
   "properties": {
     "schema_version": {"const": "1.0.0"},
+    "run_format": {"const": 2, "description": "the format of the run folder; a run of another one (or without the field: v0.8 and before) is refused, RUN_FORMAT_OLD"},
     "run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
     "project": {"type": "string", "minLength": 1},
     "policy_profile": {"enum": ["cases-only-v1", "local-pilot-v1"]},

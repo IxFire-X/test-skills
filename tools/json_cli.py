@@ -197,7 +197,7 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
 
     from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes
 
-    if run_root is None or code in ("CONCURRENT_WRITER", "JOURNAL_CORRUPT"):  # a busy run is written by no one else's command; a journal that fails its checks takes nothing
+    if run_root is None or code in ("CONCURRENT_WRITER", "JOURNAL_CORRUPT", "RUN_FORMAT_OLD"):  # a busy run is written by no one else's command; a journal that fails its checks, or of another format, takes nothing
         return
     try:
         from tools.output_guard import local_path_text

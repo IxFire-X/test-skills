@@ -23,7 +23,7 @@ from tools.confined_output import OutputConfinementError, atomic_write_confined_
 from tools.project_inventory import read_inventory_receipt
 from tools.run_store import (  # the files of a run, right below (П1 of the cut of v0.8)
     CLOSURE_CACHE as _CLOSURE_CACHE,
-    DIGEST as _DIGEST,
+    DIGEST as _DIGEST, RUN_FORMAT,
     InputRefusal as _InputRefusal,
     PACK_ROOT as _PACK_ROOT,
     UNSAFE_RUN_ROOT as _UNSAFE_RUN_ROOT,
@@ -525,12 +525,12 @@ def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, 
             # decided once at scan; absent means quarantine and the receipt keeps its prior bytes.
             receipt_data["disposition_policy"] = "cleanup"
         receipt = _publish(root_project, root, root / "run-authorization-receipt.json", receipt_data, "authorization receipt")
-        manifest_data = {"schema_version": "1.0.0", "run_id": run_id, "project": str(root_project), "policy_profile": policy_profile, "authorization_digest": receipt["digest"], "project_state": project_state}
+        manifest_data = {"schema_version": "1.0.0", "run_format": RUN_FORMAT, "run_id": run_id, "project": str(root_project), "policy_profile": policy_profile, "authorization_digest": receipt["digest"], "project_state": project_state}
         if downgrade is not None:
             manifest_data["requested_policy_profile"] = str(downgrade["requested_policy_profile"])
             manifest_data["execution_skipped"] = {"reason": str(downgrade["reason"]), "fix": str(downgrade["fix"])}
         if scan_request is not None:
-            # the scan's own flags as given — to compare a repeated scan and to print the next scan; absent in a run of an earlier version.
+            # the scan's own flags as given — to compare a repeated scan and to print the next scan; absent in a run no scan made.
             manifest_data["scan_request"] = dict(scan_request)
         manifest = _publish(root_project, root, root / "run-manifest.json", manifest_data, "run manifest")
         _append_event(root_project, root, "RUN_CREATED", actor="controller", attempt_id=None, batch_id=None, artifact_digest=manifest["digest"])

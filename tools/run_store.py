@@ -25,6 +25,7 @@ from tools.project_inventory import token_signature_rule
 from tools.schema_validation import _json_validation_key
 
 
+RUN_FORMAT = 2  # of a run folder, in its manifest: raised once a release when a schema of a run changes (tests/test_run_format.py holds them)
 _PROFILES = {"cases-only-v1", "local-pilot-v1"}
 _AUTH_KEYS = {"request_id", "execution_requested", "host_id", "accept_self_review", "disposition_policy"}
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -211,6 +212,8 @@ def _read_artifact(project: Path, root: Path, target: Path, label: str) -> dict[
         raise ValueError(f"missing {label}")
     value = _parse_json_bytes(data, label)
     _check_sealed(value, label)
+    if label == "run manifest" and value.get("run_format") != RUN_FORMAT:  # before the schema: a run of another format is no damaged one
+        raise _format_refusal(project, value)
     schema_names = {
         "run manifest": "run-manifest.schema.json",
         "authorization receipt": "run-authorization-receipt.schema.json",
@@ -221,6 +224,30 @@ def _read_artifact(project: Path, root: Path, target: Path, label: str) -> dict[
     if label in schema_names:
         _validate_schema(schema_names[label], value)
     return value
+
+
+def _format_refusal(project: Path, manifest: Mapping[str, Any]) -> run_lock.JournalRefusal:
+    """``RUN_FORMAT_OLD`` of a run another version of the package made: this one reads nothing of it but the files it wrote
+    (``run_receipts.written_files``); the way out is a new run of the same request."""
+    refusal = run_lock.JournalRefusal("RUN_FORMAT_OLD", "RUN_FORMAT_OLD: прогон сделан другой версией пакета, эта его не открывает")
+    request = manifest.get("scan_request")
+    if isinstance(request, Mapping):
+        from tools.run_scan import HostStop, scan_command  # the command is the scan's, asked for on this refusal alone
+
+        try:
+            refusal.fix = "новый прогон того же запроса: " + scan_command(project, request, extra=("--new-run",))
+        except (HostStop, TypeError, ValueError):  # a value no shell takes, or a request this version does not read: the fix of the table
+            pass
+    return refusal
+
+
+def earlier_run_note(root: Path, error: BaseException) -> list[str]:
+    """The line ``scan`` adds for an unfinished run of the same request that another version made (``error``: ``RUN_FORMAT_OLD``): it is not
+    gone on and not offered for reuse; [] for any other refusal.  Finished is told by the files alone: every attempt has its result."""
+    root = Path(root)
+    if getattr(error, "code", None) != "RUN_FORMAT_OLD" or all((root / "terminal-results" / path.name).is_file() for path in (root / "attempts").glob("*.json")):
+        return []
+    return [f"{root.name} (сделан другой версией пакета: не продолжается и для повтора не предлагается)"]
 
 
 def _safe_label(value: Any) -> bool:
