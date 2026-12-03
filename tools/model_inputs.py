@@ -747,7 +747,7 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
             if reuse_family(stage) in ("marker", "batch") and mine.get(stage) != response:
                 return f"ответ {stage} нового прогона не тот, что у источника"
         for kind in ("plan", "header"):
-            theirs = _strict(run_id, "generator-header / batch-plan",lambda: _generator_input(project, sroot, source["state"], satt, kind))["digest"]
+            theirs = _strict(run_id, "generator-header / batch-plan", lambda: _generator_input(project, sroot, source["state"], satt, kind))["digest"]
             try:
                 same = _generator_input(project, root, state, attempt_id, kind)["digest"] == theirs
             except ModelInputsMismatch:

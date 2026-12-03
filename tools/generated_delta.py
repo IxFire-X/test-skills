@@ -795,7 +795,7 @@ def apply_dispositions(
             key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")
         } | {"operation": operation, "requested_disposition": expected})
     from tools.execution_journal import publish_phase5_receipt
-    from tools.pilot_state import bind_installed_receipt, read_attempt_receipt, receipt_target, sealed as _seal_receipt
+    from tools.pilot_state import read_attempt_receipt, read_or_bind_installed, receipt_target, sealed as _seal_receipt
 
     execution_payload: Mapping[str, Any] = {}
     if verification in {"FAIL", "NOT_RUNNABLE"}:
@@ -837,13 +837,10 @@ def apply_dispositions(
 
     def durable(kind: str, broken: str) -> Mapping[str, Any] | None:
         """The payload of a disposition receipt; None where no file lies; a file a cut command left unbound is bound first."""
+        if not receipt_target(run_root, attempt_id, kind).exists():
+            return None
         try:
-            return read_attempt_receipt(run_root, attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]["payload"]
-        except ValueError:
-            if not receipt_target(run_root, attempt_id, kind).exists():
-                return None
-        try:
-            return bind_installed_receipt(run_root, attempt_id, kind)["record"]["payload"]
+            return read_or_bind_installed(run_root, attempt_id, kind)["record"]["payload"]
         except (KeyError, TypeError, ValueError) as error:
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", broken) from error
 

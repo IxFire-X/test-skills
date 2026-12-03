@@ -432,11 +432,11 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
 
 # the receipts whose refused read status and report would pass in silence: the accepted set (a run of cases only has no other), the
 # execution and the dispositions
-RECEIPT_KINDS = ("effective-canonical", "execution-receipt", "disposition-receipt")
+_WARNED_KINDS = ("effective-canonical", "execution-receipt", "disposition-receipt")
 
 
 def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str | None:
-    """``RUN_OF_OTHER_VERSION`` or ``RECEIPTS_UNREADABLE``: a receipt of the attempt (``RECEIPT_KINDS``) is on the disk and its strict
+    """``RUN_OF_OTHER_VERSION`` or ``RECEIPTS_UNREADABLE``: a receipt of the attempt (``_WARNED_KINDS``) is on the disk and its strict
     read refuses it, so status and report leave out what it holds — the outcome of the review, the findings, the numbers of the run
     (handoff/v08/golden-mode-b-gap.md: 13 of 17 runs of cases only of the campaign do not read their accepted set).
     «Another version» only when the run recorded the fingerprint of its package (``skill_pack_digest`` of the marker's request) and it is
@@ -447,7 +447,7 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str |
     if not attempt_id:
         return None
     unread = False
-    for kind in RECEIPT_KINDS:
+    for kind in _WARNED_KINDS:
         if pilot.receipt_target(root, attempt_id, kind).is_file():
             try:
                 pilot.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")

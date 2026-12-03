@@ -317,8 +317,8 @@ def _validate_published_artifacts(contract: Mapping[str, Any], root: Path, error
     if state is None:
         errors.append("published_artifacts: tools/run_receipts.py unavailable")
         return
-    receipt_kinds = set(_module_assignment(state[1], "RECEIPT_KINDS") or ())
-    families = {f"{_module_assignment(state[1], name)}<batch>" for name in ("_PRIOR_KIND", "_SKELETON_KIND")}
+    receipt_kinds = {*(_module_assignment(state[1], "RECEIPT_KINDS") or ()),
+                     *(f"{_module_assignment(state[1], name)}<batch>" for name in ("_PRIOR_KIND", "_SKELETON_KIND"))}  # a row a family
     registry_ids = {row.get("id") for row in contract.get("artifact_registry", []) if isinstance(row, Mapping)}
     stages = {row.get("stage") for row in contract.get("stage_registry", []) if isinstance(row, Mapping)}
     kinds, seen_ids = set(), []
@@ -341,7 +341,7 @@ def _validate_published_artifacts(contract: Mapping[str, Any], root: Path, error
         kind = row.get("kind")
         if kind is not None:
             kinds.add(kind)
-            if kind not in receipt_kinds | families:
+            if kind not in receipt_kinds:
                 errors.append(f"{label}: the kind {kind} is not of RECEIPT_KINDS or a family of run_receipts")
             elif path != f"receipts/<attempt>.{kind}.json":
                 errors.append(f"{label}: the kind {kind} is written to receipts/<attempt>.{kind}.json")
@@ -367,7 +367,7 @@ def _validate_published_artifacts(contract: Mapping[str, Any], root: Path, error
             literal = max(re.split(r"<[^>]*>", path.rsplit("/", 1)[-1] if "<" not in path.split("/")[0] else path), key=len).strip("/")
             if literal not in text:
                 errors.append(f"{label}: {module} has no literal {literal!r}")
-    missing = sorted((receipt_kinds | families) - kinds)
+    missing = sorted(receipt_kinds - kinds)
     if missing:
         errors.append(f"published_artifacts: kinds of run_receipts without a row: {missing}")
 

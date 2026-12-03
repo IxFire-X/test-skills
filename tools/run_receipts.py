@@ -4,7 +4,7 @@ journal, the lost receipts and the written files, the execution inputs and the b
 journal of events (``run_journal``) and below every other module of the journal: it imports none of them at its top (the dispatcher
 asks the owners of the kinds above it when it runs).
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/r6.tsv``);
+Either delivery carries this module.  The bodies began as the ones of ``pilot_state`` before the cut (``handoff/v08/moves/r6.tsv``);
 ``pilot_state`` takes from here what its code reads and still serves every name to its callers (the facade of the cut).
 """
 from __future__ import annotations
@@ -482,14 +482,9 @@ def read_execution_inputs(
     attempt_id: str,
 ) -> Mapping[str, Any]:
     """Read, or safely finish binding, the durable reviewed carriers."""
-    try:
-        return read_attempt_receipt(
-            run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED",
-        )["record"]
-    except (KeyError, TypeError, ValueError) as error:
-        if not receipt_installed(run_root, attempt_id, "execution-inputs", "unsafe execution-inputs receipt path"):
-            raise error
-        return bind_installed_receipt(run_root, attempt_id, "execution-inputs")["record"]
+    if receipt_installed(run_root, attempt_id, "execution-inputs", "unsafe execution-inputs receipt path"):
+        return read_or_bind_installed(run_root, attempt_id, "execution-inputs")["record"]
+    return read_attempt_receipt(run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED")["record"]  # no file: the reader says why
 
 
 def read_resume_validation_if_present(

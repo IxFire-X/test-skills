@@ -43,7 +43,7 @@ from tools.pilot_state import (  # noqa: F401  (a name per line of the journal t
     read_attempt_receipt,
     read_resume_validation_if_present,
     read_run,
-    bind_installed_receipt,
+    read_or_bind_installed,
     receipt_installed,
     require_fresh_context_statement,
     canonical_digest as _digest,
@@ -1108,21 +1108,11 @@ def publish_execution_inputs(
         "automation_artifact": dict(automation_artifact),
         "autotest_review": dict(autotest_review),
     }
-    try:
-        existing = read_attempt_receipt(
-            run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED",
-        )
-    except (KeyError, TypeError, ValueError):
-        existing = None
-    if existing is not None:
+    if receipt_installed(run_root, attempt_id, "execution-inputs", "unsafe execution-inputs receipt path"):
+        existing = read_or_bind_installed(run_root, attempt_id, "execution-inputs")
         if any(existing["record"].get(key) != value for key, value in expected.items()):
             raise ValueError("conflicting execution inputs receipt")
         return {**existing, "created": False, "installed_identity": None}
-    if receipt_installed(run_root, attempt_id, "execution-inputs", "unsafe execution-inputs receipt path"):
-        recovered = bind_installed_receipt(run_root, attempt_id, "execution-inputs")
-        if any(recovered["record"].get(key) != value for key, value in expected.items()):
-            raise ValueError("conflicting execution inputs receipt")
-        return {**recovered, "created": False, "installed_identity": None}
     if _execution_inputs_frontier_closed(run_root, attempt_id):
         raise ValueError("execution-inputs frontier is closed")
     return publish_bound(
