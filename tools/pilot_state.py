@@ -98,7 +98,7 @@ _MODEL_STAGE_REGISTRY = {
 }
 
 
-# Public names for execution_core / finalize_attempt: the same objects under names without an underscore; a rename of the private name is then
+# Public names for the execution files / finalize_attempt: the same objects under names without an underscore; a rename of the private name is then
 # a rename here, in one place.
 append_journal_event = _append_event
 check_sealed_value = _check_sealed
@@ -107,7 +107,6 @@ publications = _publications
 publish_artifact_value = _publish
 run_root_of = _run_root
 validate_execution_event_branch = _validate_execution_event_branch
-publish_fixed_receipt_resuming = publish_bound  # the public name (execution_core, exec_commands) is the one contract; drop it when they call publish_bound
 canonical_digest = _digest
 
 

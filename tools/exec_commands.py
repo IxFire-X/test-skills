@@ -18,23 +18,22 @@ from typing import Any, Mapping, Sequence
 
 from tools.json_cli import one_closure as _one_closure
 from tools.run_scan import HostStop, command_token
-from tools.execution_core import (
-    automation_split_fields as _automation_split,
-    baseline_check as _baseline_check,
-    drift_report as _drift_report,
-    print_payload as _print,
-    quarantine_summary as _quarantine_summary,
-    read_run_coordinate as _read_run_coordinate,
-    report_mismatch as _report_mismatch,
-    style_notes as _style_notes,
-    canonical_digest as _canonical_digest,
-    publish_fixed_receipt_resuming as _publish_fixed_receipt_resuming,
+from tools.run_tests import (
+    ProcessOutcome,
+    process_evidence_row as _core_process_row,
     report_digest_evidence as _report_digest_evidence,
     report_snapshots as _report_snapshots,
     runner_report as _core_report,
-    process_evidence_row as _core_process_row,
 )
-from tools.run_tests import ProcessOutcome
+from tools.pilot_state import canonical_digest as _canonical_digest, publish_bound as _publish_bound
+from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, style_notes as _style_notes
+from tools.run_pipeline import (
+    automation_split_fields as _automation_split,
+    drift_report as _drift_report,
+    print_payload as _print,
+    read_run_coordinate as _read_run_coordinate,
+)
+from tools.run_scan import baseline_check as _baseline_check
 from tools.schema_validation import diagnostic
 
 
@@ -154,7 +153,7 @@ def _reject_prestart_execution(
     from tools.execution_adapters import GRADLE, MAVEN, SYSTEM_MAVEN, PYTEST
     from tools.pilot_state import read_attempt_receipt, read_effective_canonical
     from tools.project_inventory import read_execution_baseline
-    from tools.execution_core import (
+    from tools.run_tests import (
         runner_report as _report,
         request_is_attempt_local as _request_is_attempt_local,
         request_report_path as _request_report_path,
@@ -304,7 +303,7 @@ _PREPARE_FINAL_FIX = ("подготовка принятой автоматиз�
 
 def _prepare_failure_fix(root: Path, attempt_id: str, error: BaseException) -> str:
     from tools.finalize_attempt import automation_next
-    from tools.execution_core import accepted_unprepared as _accepted_unprepared
+    from tools.finalize_attempt import accepted_unprepared as _accepted_unprepared
     from tools.pilot_state import read_run
 
     if getattr(error, "code", None) == "EXECUTION_RUNTIME_UNAVAILABLE":
@@ -837,7 +836,7 @@ def cmd_materialize(args: Any) -> int:
         "files": [{"path": row["path"], "content_digest": row["content_digest"]} for row in delta["files"] if row.get("materialization") == "MATERIALIZED"],
     }
     try:
-        published = _publish_fixed_receipt_resuming(root, attempt_id, "materialization-command", facts)
+        published = _publish_bound(root, attempt_id, "materialization-command", facts)
     except (KeyError, TypeError, ValueError, OSError) as error:
         _print({"status": "error", "stage": "materialize", "reason": getattr(error, "code", "MATERIALIZATION_COMMAND_UNBOUND"), "message": str(error), "attempt_id": attempt_id})
         return 2
@@ -907,7 +906,7 @@ def _publish_result_receipt(coordinates: Mapping[str, Any], report: Mapping[str,
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     try:
-        published = _publish_fixed_receipt_resuming(root, attempt_id, "execution-receipt", {"payload": dict(report)})
+        published = _publish_bound(root, attempt_id, "execution-receipt", {"payload": dict(report)})
     except (KeyError, TypeError, ValueError, OSError) as error:
         raise HostStop(getattr(error, "code", "EXECUTION_RECEIPT"), f"the result receipt could not be installed: {error}") from error
     record = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]

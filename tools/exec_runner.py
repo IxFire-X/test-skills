@@ -12,8 +12,6 @@ from tools.run_tests import (
     ProcessOutcome,
     classify_evidence,
     validate_artifact_runner_compatibility,
-)
-from tools.execution_core import (
     attempt_execution_scope as _attempt_execution_scope,
     authorization_allows_execution as _authorization_allows_execution,
     changed_file_ids as _changed_file_ids,

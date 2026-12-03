@@ -1,8 +1,8 @@
 """V1 (A3-4): no module of the package reaches into the private names of another module of the package.
 
 ``from tools.x import _y`` and ``x._y`` (and ``tools.x._y``) for another module ``x`` of ``tools/`` — lazy imports inside functions
-included — are what makes a rename of a private name break its users without a warning.  The execution files (``exec_*``) and the
-facade of the core for them (``execution_core``) have none: they take the former private names from ``tools.execution_core``.
+included — are what makes a rename of a private name break its users without a warning.  The execution files (``exec_*``) have
+none: they take public names from the modules that own them.
 The rest are listed below with their counts and the list may only shrink: the test wants the found uses to be exactly the listed
 ones, so a new use is refused and a removed one has to be taken off the list in the same change.  A public alias
 (``public_name = _private_name`` in the module that owns it) is not a use; importing the private name through it would be.
@@ -19,7 +19,6 @@ pytestmark = pytest.mark.contract
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
-EXECUTION_FILES = ("execution_core",)
 
 
 def _is_private(name: str) -> bool:
@@ -58,7 +57,7 @@ def private_uses(tools: Path = TOOLS) -> collections.Counter[tuple[str, str, str
 
 
 def _is_exec_file(name: str) -> bool:
-    return name.startswith("exec_") or name in EXECUTION_FILES
+    return name.startswith("exec_")
 
 
 # The uses outside the execution files that are left; every package that takes one away takes it off this list.
@@ -87,7 +86,7 @@ EXCEPTIONS: dict[tuple[str, str, str], int] = {
 }
 
 
-def test_the_execution_files_and_the_facade_take_no_private_name_of_another_module() -> None:
+def test_the_execution_files_take_no_private_name_of_another_module() -> None:
     offenders = sorted(key for key in private_uses() if _is_exec_file(key[0]))
     assert offenders == []
 

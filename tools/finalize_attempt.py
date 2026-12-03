@@ -1297,6 +1297,6 @@ def _durable_branch_facts(run_root: Path, attempt_id: str, abandon: str | None =
     return attempt, branch, facts
 
 
-# Public names for execution_core: the same objects under names without an underscore; a rename of the private name is then
+# Public names for the execution files: the same objects under names without an underscore; a rename of the private name is then
 # a rename here, in one place.
 accepted_unprepared = _accepted_unprepared

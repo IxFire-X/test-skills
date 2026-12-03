@@ -1589,7 +1589,7 @@ def _request_report_path(request: Any) -> Path | None:
     return report if request.argv == expected and request.report_paths == reports and request.selectors else None
 
 
-# Public names for execution_core: the same objects under names without an underscore; a rename of the private name is then
+# Public names for the execution files: the same objects under names without an underscore; a rename of the private name is then
 # a rename here, in one place.
 runner_report = _report
 runner_diag = _diag

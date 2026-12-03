@@ -769,7 +769,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
 
-# Public names for execution_core: the same objects under names without an underscore; a rename of the private name is then
+# Public names for the execution files: the same objects under names without an underscore; a rename of the private name is then
 # a rename here, in one place.
 print_payload = _print
 read_run_coordinate = _read_run_coordinate

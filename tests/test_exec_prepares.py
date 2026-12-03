@@ -8,7 +8,7 @@ import pytest
 
 from tests.test_finish import _module_python
 from tests.helpers_mode_b import prepared_project as _project, has_receipt as _has
-from tools import exec_commands, execution_core, pilot_state, project_inventory
+from tools import exec_commands, pilot_state, project_inventory, run_tests
 from tools.exec_commands import cmd_materialize
 from tools.execution_adapters import PYTEST
 from tools.pilot_state import derive_state, publish_execution_inputs, read_model_stage_artifact, read_terminal_result
@@ -89,9 +89,9 @@ def test_a_prestart_rejection_keeps_the_request_only_when_it_is_local_and_has_a_
         raise ValueError("stop here")  # the rejection is persisted by the caller of this report: not the matter of this test
 
     delta = {"baseline_digest": "sha256:b", "automation_digest": "sha256:a", "review_digest": "sha256:r"}
-    monkeypatch.setattr(execution_core, "runner_report", report)
-    monkeypatch.setattr(execution_core, "request_is_attempt_local", lambda *_: local)
-    monkeypatch.setattr(execution_core, "request_report_path", lambda _request: Path("r.xml") if has_report else None)
+    monkeypatch.setattr(run_tests, "runner_report", report)
+    monkeypatch.setattr(run_tests, "request_is_attempt_local", lambda *_: local)
+    monkeypatch.setattr(run_tests, "request_report_path", lambda _request: Path("r.xml") if has_report else None)
     monkeypatch.setattr(project_inventory, "read_execution_baseline", lambda *_: {"adapter_id": PYTEST})
     monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_: {"record": {"delta": delta}})
     monkeypatch.setattr(pilot_state, "read_effective_canonical", lambda *_: {

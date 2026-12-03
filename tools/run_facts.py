@@ -472,7 +472,7 @@ def _run_pack(root: Path, attempt_id: str) -> str | None:
         return None
     return value if isinstance(value, str) else None
 
-# Public names for run_pipeline, run_report and execution_core: the same objects under names without an underscore (П1).
+# Public names for run_pipeline, run_report and the execution files: the same objects under names without an underscore (П1).
 durable_status_facts = _durable_status_facts
 quarantine_summary = _quarantine_summary
 review_notes_summary = _review_notes_summary
