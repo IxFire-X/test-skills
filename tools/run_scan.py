@@ -898,7 +898,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
 
     baseline = frozen_baseline(root, attempt)
     try:
-        durable_delta = read_attempt_receipt(root, str(attempt["attempt_id"]), "generated-delta", "ARTIFACT_READ_BACK")["record"]["delta"]
+        durable_delta = read_attempt_receipt(root, str(attempt["attempt_id"]), "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]
     except (KeyError, OSError, TypeError, ValueError):
         if request is not None:
             raise

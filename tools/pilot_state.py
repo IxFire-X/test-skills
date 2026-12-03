@@ -42,7 +42,8 @@ from tools.run_store import (  # the files of a run, below the journal (П1 of t
 from tools.run_journal import (  # the journal of events, right above the files of a run (П1 of the cut of v0.8): what the code here reads and serves
     CLOSURE_KINDS as _CLOSURE_KINDS,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
-    REWORK_BATCH,
+    LEDGER_KIND,
+    REWORK_KIND,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
     REWORK_STAGE as _REWORK_STAGE,
     append_event,
@@ -56,6 +57,7 @@ from tools.run_journal import (  # the journal of events, right above the files 
     frozen_inventory as _frozen_inventory,
     head_behind,
     model_lifecycle_projection_with_state as _model_lifecycle_projection_with_state,
+    publications as _publications,
     read_closure_artifact,
     validate_execution_event_branch as _validate_execution_event_branch,
 )
@@ -99,6 +101,7 @@ _MODEL_STAGE_REGISTRY = {
 append_journal_event = _append_event
 check_sealed_value = _check_sealed
 frozen_inventory = _frozen_inventory
+publications = _publications
 publish_artifact_value = _publish
 run_root_of = _run_root
 validate_execution_event_branch = _validate_execution_event_branch

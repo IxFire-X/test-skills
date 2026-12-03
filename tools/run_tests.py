@@ -1306,7 +1306,7 @@ def _execution_receipt(request: Any, report_evidence: Sequence[Mapping[str, str]
 
             run = read_run(run_root)
             attempt = next(row for row in derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)
-            delta = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")["record"]["delta"]
+            delta = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]
             binding = {"run_id": run["manifest"]["run_id"], "attempt_id": attempt_id, "baseline_digest": attempt["baseline_digest"], "generated_delta_digest": delta["digest"]}
         except (KeyError, OSError, StopIteration, TypeError, ValueError):
             pass
@@ -1391,7 +1391,7 @@ def _durable_delta_allows_execution(
         from tools.generated_delta import inspect_delta
         from tools.pilot_state import read_attempt_receipt
 
-        durable = read_attempt_receipt(Path(run_root), str(attempt_id), "generated-delta", "ARTIFACT_READ_BACK")["record"]
+        durable = read_attempt_receipt(Path(run_root), str(attempt_id), "generated-delta", "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, TypeError, ValueError, OSError):
         return False
     if not isinstance(receipt, Mapping) or dict(receipt) != dict(durable):

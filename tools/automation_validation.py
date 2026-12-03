@@ -478,7 +478,7 @@ def _review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], h
             state = derive_state(root)
             kind = f"automation-review-boundary-r{reviewed['automation_revision']}"
             boundary = _read_attempt_receipt_with_state(
-                project, root, state, attempt_id, kind, "ARTIFACT_READ_BACK",
+                project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED",
             )["record"]
         except (ValueError, KeyError, TypeError):
             boundary = None

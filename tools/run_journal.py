@@ -51,13 +51,16 @@ _MODEL_EVENT_TYPES = {"MODEL_REQUESTED", "MODEL_RESPONSE_RECEIVED", "CANDIDATE_P
 _MODEL_STAGE_INSTANCE = re.compile(
     r"^(?:context-marker:(?:baseline|requirements|batch-[0-9]{3})|tc-generator:(?:BATCH-[a-z0-9-]+|rework-1)|assembly|tc-reviewer:(?:canonical|rework-1)|tc-to-autotest:r[12]|autotest-reviewer:r[12])$"
 )
-REWORK_BATCH = "rework-round-v1"  # the mark of the events of the receipt ``rework-round``: the first review sent cases back and the code waits for the rework
+REWORK_KIND = "rework-round"  # its publication says that the first review sent cases back and the code waits for the rework
+LEDGER_KIND = "reviewer-ledger"  # the one kind an attempt publishes again and again, a file a revision
+# the publications that are no receipt of the attempt: the lists of the receipts of an attempt pass them by
+MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", "self-review-accepted", "left-before-review", "scope-decision"})
 _REWORK_STAGE = "tc-generator:rework-1"
 
 
-_EVENT_TYPES = {"MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
+_EVENT_TYPES = {"MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
 _ACTORS = {"controller"}
-_ATTEMPT_EVENTS = {"ATTEMPT_CREATED", "CONTEXT_SELECTED", *_MODEL_EVENT_TYPES, "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL"}
+_ATTEMPT_EVENTS = {"ATTEMPT_CREATED", "CONTEXT_SELECTED", "ARTIFACT_PUBLISHED", *_MODEL_EVENT_TYPES, "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL"}
 _CLOSURE_KINDS = {"pre_finalization_trace", "finalization_receipt", "terminal_trace"}
 
 
@@ -101,6 +104,7 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
     review_requests: set[tuple[str, str]] = set()
     context_selected: set[str] = set()
     rework_marked: set[str] = set()  # the attempts whose first review sent cases back (the receipt ``rework-round``)
+    published: set[tuple[str, str]] = set()  # (attempt, kind): one fact of a kind, the revisions of the ledger aside
     for event in events:
         event_type = event["event_type"]
         attempt_id = event.get("attempt_id")
@@ -201,8 +205,14 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
                     review_requests.add(key)
             elif event_type == "CONTEXT_SELECTED":
                 context_selected.add(attempt_id)
-            elif event_type == "ARTIFACT_READ_BACK" and event.get("batch_id") == REWORK_BATCH:
-                rework_marked.add(attempt_id)
+            elif event_type == "ARTIFACT_PUBLISHED":
+                kind = event.get("kind")
+                if kind != LEDGER_KIND:
+                    if (attempt_id, kind) in published:
+                        raise ValueError("a second publication of one kind in an attempt")
+                    published.add((attempt_id, kind))
+                if kind == REWORK_KIND:
+                    rework_marked.add(attempt_id)
 
 
 _HEAD = "journal-head.json"  # the witness of the journal's length: the number and the digest of its last event
@@ -566,15 +576,15 @@ def model_transport_attempts_allowed(stage_instance_id: str, transport_attempts:
     return type(transport_attempts) is int and transport_attempts in {1, 2} and _MODEL_STAGE_INSTANCE.fullmatch(str(stage_instance_id)) is not None
 
 
-def _append_event(project: Path, root: Path, event_type: str, *, actor: str, attempt_id: str | None, batch_id: str | None, artifact_digest: str | None, stage_instance_id: str | None = None, transport_attempts: int | None = None) -> dict[str, Any]:
+def _append_event(project: Path, root: Path, event_type: str, *, actor: str, attempt_id: str | None, batch_id: str | None, artifact_digest: str | None, stage_instance_id: str | None = None, transport_attempts: int | None = None, kind: str | None = None) -> dict[str, Any]:
     events = _events(project, root) if (root / "events.jsonl").exists() else []
     manifest, _receipt = _run_boundary(project, root)
     if events:
         _finish_head(project, root, events)
     if event_type == "MODEL_RESPONSE_RECEIVED" and transport_attempts is None:
         transport_attempts = 1
-    identity = (event_type, actor, attempt_id, batch_id, stage_instance_id, transport_attempts, artifact_digest)
-    existing = next((event for event in events if (event["event_type"], event["actor"], event.get("attempt_id"), event.get("batch_id"), event.get("stage_instance_id"), event.get("transport_attempts"), event.get("artifact_digest")) == identity), None)
+    identity = (event_type, actor, attempt_id, batch_id, stage_instance_id, transport_attempts, artifact_digest, kind)
+    existing = next((event for event in events if (event["event_type"], event["actor"], event.get("attempt_id"), event.get("batch_id"), event.get("stage_instance_id"), event.get("transport_attempts"), event.get("artifact_digest"), event.get("kind")) == identity), None)
     if event_type != "RUN_CREATED" and event_type not in _EVENT_TYPES or actor not in _ACTORS or (artifact_digest is not None and not _DIGEST.fullmatch(artifact_digest)):
         raise ValueError("invalid event")
     if event_type == "COMMAND_REFUSED" and (artifact_digest is None or batch_id is not None):
@@ -633,6 +643,8 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
         value["attempt_id"] = attempt_id
     if batch_id is not None:
         value["batch_id"] = batch_id
+    if kind is not None:
+        value["kind"] = kind
     if stage_instance_id is not None:
         value["stage_instance_id"] = stage_instance_id
     if transport_attempts is not None:
@@ -666,7 +678,7 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
 
 
 @closure_cached
-def append_event(run_root: Path, event_type: str, *, actor: str, attempt_id: str | None = None, batch_id: str | None = None, artifact_digest: str | None = None, stage_instance_id: str | None = None, transport_attempts: int | None = None) -> Mapping[str, Any]:
+def append_event(run_root: Path, event_type: str, *, actor: str, attempt_id: str | None = None, batch_id: str | None = None, artifact_digest: str | None = None, stage_instance_id: str | None = None, transport_attempts: int | None = None, kind: str | None = None) -> Mapping[str, Any]:
     if event_type == "MODEL_REQUESTED":
         raise ValueError("MODEL_REQUESTED requires publish_model_request")
     if event_type == "EXECUTION_STARTED":
@@ -674,7 +686,7 @@ def append_event(run_root: Path, event_type: str, *, actor: str, attempt_id: str
     if event_type == "EXECUTION_UNKNOWN":
         raise ValueError("EXECUTION_UNKNOWN requires record_execution_unknown")
     project, root = _run_root(run_root)
-    return _append_event(project, root, event_type, actor=actor, attempt_id=attempt_id, batch_id=batch_id, artifact_digest=artifact_digest, stage_instance_id=stage_instance_id, transport_attempts=transport_attempts)
+    return _append_event(project, root, event_type, actor=actor, attempt_id=attempt_id, batch_id=batch_id, artifact_digest=artifact_digest, stage_instance_id=stage_instance_id, transport_attempts=transport_attempts, kind=kind)
 
 
 _REVIEW_STAGE = re.compile(r"^(?:tc-reviewer:(?:canonical|rework-1)|autotest-reviewer:r[12])$")
@@ -1016,6 +1028,12 @@ def _closure_target(root: Path, attempt_id: str, kind: str, digest: str) -> Path
     return root / "closure" / attempt_id / f"{kind}.json"
 
 
+def _publications(events: Sequence[Mapping[str, Any]], attempt_id: str, digest: Any, kind: str) -> list[Mapping[str, Any]]:
+    """The events that bind the file ``digest`` of the attempt as an artifact of ``kind``: none, or the one."""
+    return [event for event in events if event.get("event_type") == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id
+            and event.get("artifact_digest") == digest and event.get("kind") == kind]
+
+
 def _validate_execution_event_branch(
     events: Sequence[Mapping[str, Any]], attempt_id: str, verification: str, execution_receipt_digest: str | None,
 ) -> None:
@@ -1038,13 +1056,8 @@ def _validate_execution_event_branch(
         or unknowns[0].get("artifact_digest") != execution_receipt_digest
     ):
         raise ValueError("UNKNOWN branch lacks exact execution-unknown evidence")
-    readbacks = [
-        index for index, event in enumerate(events)
-        if event.get("attempt_id") == attempt_id
-        and event.get("event_type") == "ARTIFACT_READ_BACK"
-        and event.get("artifact_digest") == execution_receipt_digest
-    ]
-    if len(readbacks) != 1 or readbacks[0] >= events.index(unknowns[0]):
+    bound = _publications(events, attempt_id, execution_receipt_digest, "execution-receipt")
+    if len(bound) != 1 or events.index(bound[0]) >= events.index(unknowns[0]):
         raise ValueError("execution-unknown event order is invalid")
 
 
@@ -1058,8 +1071,7 @@ def read_closure_artifact(
     target = _closure_target(root, attempt_id, kind, digest)
     value = _read_artifact(project, root, target, kind.replace("_", " "))
     state = derive_state(root)
-    events = [item for item in state["events"] if item.get("attempt_id") == attempt_id and item.get("artifact_digest") == digest]
-    if value.get("digest") != digest or not any(item["event_type"] == "ARTIFACT_PUBLISHED" for item in events) or not any(item["event_type"] == "ARTIFACT_READ_BACK" for item in events):
+    if value.get("digest") != digest or not _publications(state["events"], attempt_id, digest, kind):
         raise ValueError("closure artifact binding is invalid")
     return value
 
@@ -1071,29 +1083,17 @@ def _validate_terminal_transition(
     result_digest: str,
     events: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Require the completed/read-back closure chain before terminal state."""
+    """Require the published closure chain before terminal state."""
     result = _read_artifact(
         project, root, root / "terminal-results" / f"{attempt_id}.json", "terminal result"
     )
-    result_events = [
-        event["event_type"] for event in events
-        if event.get("attempt_id") == attempt_id
-        and event.get("artifact_digest") == result_digest
-        and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-    ]
-    if result.get("digest") != result_digest or result_events != ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]:
+    if result.get("digest") != result_digest or len(_publications(events, attempt_id, result_digest, "terminal-result")) != 1:
         raise ValueError("terminal result has not completed durable read-back")
     terminal_trace = _read_artifact(
         project, root, root / "closure" / attempt_id / "terminal_trace.json", "terminal trace"
     )
-    trace_digest = terminal_trace.get("digest")
-    trace_events = [
-        event["event_type"] for event in events
-        if event.get("attempt_id") == attempt_id
-        and event.get("artifact_digest") == trace_digest
-        and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-    ]
-    if terminal_trace.get("terminal_result_digest") != result_digest or trace_events != ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]:
+    if (terminal_trace.get("terminal_result_digest") != result_digest
+            or len(_publications(events, attempt_id, terminal_trace.get("digest"), "terminal_trace")) != 1):
         raise ValueError("terminal trace has not completed durable read-back")
     finalization_digest = terminal_trace.get("finalization_receipt_digest")
     pre_digest = terminal_trace.get("pre_finalization_trace_digest")
@@ -1129,4 +1129,5 @@ check_phase1_artifact = _check_phase1_artifact
 closure_target = _closure_target
 frozen_inventory = _frozen_inventory
 model_lifecycle_projection_with_state = _model_lifecycle_projection_with_state
+publications = _publications
 validate_execution_event_branch = _validate_execution_event_branch

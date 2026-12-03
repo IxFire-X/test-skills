@@ -30,7 +30,7 @@ from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
     sealed as _sealed,
     terminal_result,
 )
-from tools.run_journal import append_event, check_phase1_artifact as _check_phase1_artifact, derive_state
+from tools.run_journal import MARK_KINDS, append_event, check_phase1_artifact as _check_phase1_artifact, derive_state
 
 
 _DEDICATED_RECEIPT_TOKEN = object()
@@ -73,7 +73,7 @@ def _phase5_generated_delta(
 ) -> Mapping[str, Any]:
     record = _read_attempt_receipt_with_state(
         project, root, state, str(attempt["attempt_id"]),
-        "generated-delta", "ARTIFACT_READ_BACK",
+        "generated-delta", "ARTIFACT_PUBLISHED",
     )["record"]
     delta = record.get("delta")
     if not isinstance(delta, Mapping):
@@ -209,7 +209,8 @@ def _read_attempt_receipt_with_state(
         _validate_factual_receipt(project, root, attempt, kind, receipt, state)
         if key is not None:
             cache[key] = True
-    event = next((item for item in state["events"] if item["event_type"] == event_type and item.get("attempt_id") == attempt_id and item.get("artifact_digest") == receipt["digest"]), None)
+    event = next((item for item in state["events"] if item["event_type"] == event_type and item.get("attempt_id") == attempt_id
+                  and item.get("artifact_digest") == receipt["digest"] and item.get("kind") in (None, kind)), None)  # a publication names its kind
     if event is None:
         raise ValueError("unbound factual receipt")
     data = _canonical_bytes(receipt)
@@ -234,20 +235,20 @@ def read_attempt_receipt(
 _RECEIPT_FOLDERS = (*dict.fromkeys(RECEIPT_DIRECTORIES.values()), "imported-cases", "prior-capabilities")  # the two of the families last
 
 
-def _reads_back_a_receipt(event: Mapping[str, Any]) -> bool:
-    return event.get("event_type") == "ARTIFACT_READ_BACK" and event.get("batch_id") is None
+def _binds_a_receipt(event: Mapping[str, Any]) -> bool:
+    return event.get("event_type") == "ARTIFACT_PUBLISHED" and event.get("kind") not in MARK_KINDS
 
 
 def lost_attempt_receipts(root: Path, state: Mapping[str, Any], attempt_id: str) -> list[str]:
-    """The digests the journal read back as receipts of the attempt (``ARTIFACT_READ_BACK`` without a batch) that no receipt file of the
+    """The digests the journal bound as receipts of the attempt (``ARTIFACT_PUBLISHED`` of no mark kind) that no receipt file of the
     run carries any more — deleted or replaced.  Reads files, writes nothing."""
     wanted = [str(event["artifact_digest"]) for event in state["events"]
-              if _reads_back_a_receipt(event) and event.get("attempt_id") == attempt_id and isinstance(event.get("artifact_digest"), str)]
+              if _binds_a_receipt(event) and event.get("attempt_id") == attempt_id and isinstance(event.get("artifact_digest"), str)]
     if not wanted:
         return []
     present: set[str] = set()
     project, run = _run_root(root)
-    for pattern in (*(f"{folder}/{attempt_id}*.json" for folder in _RECEIPT_FOLDERS), f"closure/{attempt_id}/*.json", f"terminal-results/{attempt_id}.json"):  # the closure and the result are read back without a batch too
+    for pattern in (*(f"{folder}/{attempt_id}*.json" for folder in _RECEIPT_FOLDERS), f"closure/{attempt_id}/*.json", f"terminal-results/{attempt_id}.json"):  # the closure and the result are bound as receipts too
         for path in run.glob(pattern):  # the paths of the run as the core pins it (root may be written relative or in another case)
             try:
                 value = _check_sealed(json.loads(read_confined_bytes(project, run, path)), "receipt")  # through the core: a link in the place of a file is no receipt; the digest field must be the digest of the body
@@ -260,7 +261,7 @@ def lost_attempt_receipts(root: Path, state: Mapping[str, Any], attempt_id: str)
 def written_files(run_root: Path) -> dict[str, set[str]]:
     """``{project path: {digests}}`` of the files the package wrote in this run: ``content_digest`` of the ownership receipt, ``quarantined_digest``
     of a quarantined row of the final dispositions.  A light read for the model input and the map, not a proof: each receipt is read through
-    ``read_confined_bytes``, sealed, and counted only when the journal of the attempt read its digest back — a run another version made
+    ``read_confined_bytes``, sealed, and counted only when the journal of the attempt bound its digest — a run another version made
     too (``_read_back_of_another_format``).  Anything unclear raises
     ``ValueError`` — the caller then treats no file of the run as written by the package.  Needs no module of mode B; only reads, and holds
     the lock of the run for this read only (``run_lock.for_one_read``: a short command of another process is waited for)."""
@@ -272,7 +273,7 @@ def written_files(run_root: Path) -> dict[str, set[str]]:
 
 
 def _read_back(project: Path, root: Path) -> dict[str, set[str]]:
-    """``{attempt id: digests its journal read back as receipts}``, in the order the attempts were made: of a run of this format by its checked
+    """``{attempt id: digests its journal bound as receipts}``, in the order the attempts were made: of a run of this format by its checked
     state, of another one by ``_read_back_of_another_format``."""
     from tools import run_lock
 
@@ -283,7 +284,7 @@ def _read_back(project: Path, root: Path) -> dict[str, set[str]]:
             raise
         return _read_back_of_another_format(project, root)
     return {str(attempt["attempt_id"]): {event["artifact_digest"] for event in state["events"]
-                                         if _reads_back_a_receipt(event) and event.get("attempt_id") == attempt["attempt_id"]}
+                                         if _binds_a_receipt(event) and event.get("attempt_id") == attempt["attempt_id"]}
             for attempt in state["attempts"]}
 
 
@@ -316,7 +317,7 @@ def _read_back_of_another_format(project: Path, root: Path) -> dict[str, set[str
             bound.setdefault(attempt, set())
         elif kind == "ATTEMPT_TERMINAL":
             closed.add(attempt)
-        elif _reads_back_a_receipt(event) and attempt in bound and attempt not in closed:
+        elif kind == "ARTIFACT_READ_BACK" and event.get("batch_id") is None and attempt in bound and attempt not in closed:  # a receipt of v0.8
             bound[attempt].add(str(event.get("artifact_digest")))
     return bound
 
@@ -360,50 +361,33 @@ _UNBOUND_FIX = ("fix: повтори команду с теми же входа�
                 "(scan --new-run)")
 
 
-def _bind_events(root: Path, attempt_id: str, digest: str, *, batch_id: str | None = None) -> None:
-    """The one place the pair ARTIFACT_PUBLISHED / ARTIFACT_READ_BACK of a published file is written: only the events the journal
-    does not have yet, in order (READ_BACK without PUBLISHED is refused).  ``batch_id`` names the family (``reviewer-ledger-v1``,
-    ``left-v1`` …); none for a fixed receipt of the attempt."""
-    relevant = [
-        event["event_type"]
-        for event in derive_state(root)["events"]
-        if event.get("attempt_id") == attempt_id
-        and event.get("artifact_digest") == digest
-        and event.get("batch_id") == batch_id
-        and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-    ]
-    extra = {} if batch_id is None else {"batch_id": batch_id}
-    if relevant == []:
-        append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=digest, **extra)
-        append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=digest, **extra)
-    elif relevant == ["ARTIFACT_PUBLISHED"]:
-        append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=digest, **extra)
-    elif relevant != ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]:
-        raise ValueError("invalid fixed receipt event order")
+def _bind_events(root: Path, attempt_id: str, digest: str, *, kind: str) -> None:
+    """The one place a published file is bound, once its bytes are read back: ARTIFACT_PUBLISHED with its ``kind``.  The same
+    publication again writes nothing; a second one of a kind is refused by the journal (the revisions of the ledger aside)."""
+    append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=digest, kind=kind)
 
 
 def _file_is_bound(root: Path, attempt_id: str, target: Path) -> bool:
-    """Whether the journal has a ARTIFACT_READ_BACK for the digest the file at ``target`` names (its own ``digest`` field) — a bound file is
+    """Whether the journal has a publication for the digest the file at ``target`` names (its own ``digest`` field) — a bound file is
     a fact of the run; a file without it is what a cut command left."""
     try:
         digest = json.loads(target.read_bytes().decode("utf-8")).get("digest")
     except (OSError, ValueError, AttributeError):
         return False
-    return any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == attempt_id and event.get("artifact_digest") == digest
+    return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("artifact_digest") == digest
                for event in derive_state(root)["events"])
 
 
-def publish_bound(run_root: Path, attempt_id: str, kind: str, facts: Mapping[str, Any], *, batch_id: str | None = None) -> Mapping[str, Any]:
+def publish_bound(run_root: Path, attempt_id: str, kind: str, facts: Mapping[str, Any]) -> Mapping[str, Any]:
     """Publish one fixed receipt of the attempt and bind it to the journal — the single way, for every family, that a command may
     leave half done and run again.
 
     Contract: the bytes are the ones this call computes from ``facts`` (validated as ``publish_attempt_receipt`` does); the file at the
     receipt's slot is only compared with them, never read as their source.
-      * no file                → written, then ARTIFACT_PUBLISHED and ARTIFACT_READ_BACK;
-      * the file, the same bytes → the events the journal lacks are written (none twice, in order);
+      * no file                → written and read back, then ARTIFACT_PUBLISHED;
+      * the file, the same bytes → the event is written if the journal lacks it;
       * the file, other bytes   → ReceiptFileUnbound (RECEIPT_FILE_UNBOUND with its fix), nothing is written.
-    ``batch_id`` marks the events of a family (canaries, ledger …).  Returns the read-back receipt (``record``, ``digest``, ``path``,
-    ``bytes``) with ``created`` and ``installed_identity``."""
+    Returns the read-back receipt (``record``, ``digest``, ``path``, ``bytes``) with ``created`` and ``installed_identity``."""
     try:
         published = publish_attempt_receipt(
             run_root, attempt_id, kind, facts,
@@ -418,18 +402,17 @@ def publish_bound(run_root: Path, attempt_id: str, kind: str, facts: Mapping[str
                 f"а его байты не те, что публикуются сейчас ({error}); ничего не записано; {_UNBOUND_FIX}") from error
         raise
     _project, root = _run_root(run_root)
-    _bind_events(root, attempt_id, published["digest"], batch_id=batch_id)
-    readback = read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_READ_BACK")
+    _bind_events(root, attempt_id, published["digest"], kind=kind)
+    readback = read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
     return {**readback, "created": published["created"], "installed_identity": published["installed_identity"]}
 
 
-def bind_bytes(run_root: Path, attempt_id: str, target: Path, data: bytes, *, digest: str, batch_id: str | None = None,
-               label: str) -> Mapping[str, Any]:
+def bind_bytes(run_root: Path, attempt_id: str, target: Path, data: bytes, *, digest: str, kind: str, label: str) -> Mapping[str, Any]:
     """The same contract for a content-addressed file that is no fixed receipt (a ledger revision, a run artifact of the attempt).
 
     ``data`` is what the caller computed; ``digest`` the identity the events carry (the record's own digest).  The file at ``target`` is compared with ``data`` and is never the
-    source of the bytes (what is found on a disk is not a fact of the run).  No file → written; the same bytes → only the missing events
-    are written; other bytes → ReceiptFileUnbound.  Returns ``{created, installed_identity, path, digest}``."""
+    source of the bytes (what is found on a disk is not a fact of the run).  No file → written; the same bytes → only a missing event
+    is written; other bytes → ReceiptFileUnbound.  Returns ``{created, installed_identity, path, digest}``."""
     project, root = _run_root(run_root)
     if not isinstance(data, (bytes, bytearray)) or not _DIGEST.fullmatch(str(digest)):
         raise ValueError(f"invalid {label}: bytes and a sha256 digest are required")
@@ -449,7 +432,7 @@ def bind_bytes(run_root: Path, attempt_id: str, target: Path, data: bytes, *, di
             except OutputConfinementError:
                 pass
         raise ValueError(f"{label} read-back mismatch")
-    _bind_events(root, attempt_id, digest, batch_id=batch_id)
+    _bind_events(root, attempt_id, digest, kind=kind)
     return {"created": created, "installed_identity": identity, "path": str(target.relative_to(root)).replace("\\", "/"), "digest": digest}
 
 
@@ -487,7 +470,7 @@ def read_execution_inputs(
     """Read, or safely finish binding, the durable reviewed carriers."""
     try:
         return read_attempt_receipt(
-            run_root, attempt_id, "execution-inputs", "ARTIFACT_READ_BACK",
+            run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED",
         )["record"]
     except (KeyError, TypeError, ValueError) as error:
         project, root = _run_root(run_root)
@@ -517,7 +500,7 @@ def read_resume_validation_if_present(
         return None
     try:
         return read_attempt_receipt(
-            root, attempt_id, "resume-validation", "ARTIFACT_READ_BACK",
+            root, attempt_id, "resume-validation", "ARTIFACT_PUBLISHED",
         )["record"]
     except (KeyError, TypeError, ValueError):
         pass
@@ -525,7 +508,7 @@ def read_resume_validation_if_present(
 
 
 def _recover_attempt_receipt_events(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any]:
-    """Repair only missing journal bindings for one exact fixed receipt."""
+    """Write the missing journal binding of one exact fixed receipt."""
     project, root = _run_root(run_root)
     state = derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
@@ -534,17 +517,8 @@ def _recover_attempt_receipt_events(run_root: Path, attempt_id: str, kind: str) 
     target = _receipt_target(root, attempt_id, kind)
     receipt = _read_artifact(project, root, target, kind)
     _validate_factual_receipt(project, root, attempt, kind, receipt, state)
-    digest = receipt["digest"]
-    events = [item for item in state["events"] if item.get("attempt_id") == attempt_id and item.get("artifact_digest") == digest]
-    published = any(item["event_type"] == "ARTIFACT_PUBLISHED" for item in events)
-    read_back = any(item["event_type"] == "ARTIFACT_READ_BACK" for item in events)
-    if read_back and not published:
-        raise ValueError("invalid phase5 receipt recovery event order")
-    if not published:
-        append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=digest)
-    if not read_back:
-        append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=digest)
-    return read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_READ_BACK")
+    _bind_events(root, attempt_id, receipt["digest"], kind=kind)
+    return read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
 
 
 def recover_phase5_receipt_events(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any]:
@@ -571,12 +545,9 @@ _MODE_B_KINDS = frozenset({
 
 
 def publish_review_canaries(run_root: Path, attempt_id: str, facts: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Bind the digests of the canary map and of the reviewer's view to the attempt: the receipt and its event pair, marked with
-    ``batch_id`` ``review-canaries-v1`` — whether canaries were seeded is read from these events, not from a file.  The same facts
-    again change nothing."""
-    from tools.review_canaries import BATCH_ID
-
-    return publish_bound(run_root, attempt_id, "review-canaries", dict(facts), batch_id=BATCH_ID)
+    """Bind the digests of the canary map and of the reviewer's view to the attempt: the receipt and its publication — whether
+    canaries were seeded is read from this event, not from a file.  The same facts again change nothing."""
+    return publish_bound(run_root, attempt_id, "review-canaries", dict(facts))
 
 
 # public names of the same objects: what ``pilot_state`` and the modules above read (П1 of the cut of v0.8)

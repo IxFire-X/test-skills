@@ -21,6 +21,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     canonical_bytes as _canonical_bytes,
     closure_target as _closure_target,
     derive_state,
+    publications as _publications,
     publish_artifact_value as _publish,
     read_artifact as _read_artifact,
     read_attempt_receipt,
@@ -63,7 +64,7 @@ def publish_closure_artifact(
     kind: str,
     artifact: Mapping[str, Any],
 ) -> Mapping[str, Any]:
-    """Publish/read back one immutable pre-terminal closure artifact."""
+    """Publish, read back and bind one immutable pre-terminal closure artifact."""
     project, root = _run_root(run_root)
     state = derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
@@ -116,7 +117,7 @@ def publish_closure_artifact(
         if disposition_digest is not None:
             try:
                 disposition_record = read_attempt_receipt(
-                    root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK",
+                    root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED",
                 )["record"]
                 disposition = disposition_record["payload"]
                 disposition_event_digest = disposition_record["digest"]
@@ -139,7 +140,7 @@ def publish_closure_artifact(
         if execution_digest is not None:
             try:
                 execution_record = read_attempt_receipt(
-                    root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK",
+                    root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
                 )["record"]
             except (KeyError, TypeError, ValueError) as error:
                 raise ValueError("pre-finalization execution binding is invalid") from error
@@ -166,27 +167,9 @@ def publish_closure_artifact(
         elif isinstance(resume_validation, Mapping):
             if resume_validation.get("pre_finalization_trace_digest") != value.get("digest"):
                 raise ValueError("pre-finalization late validation binding is invalid")
-            ordered = [
-                (index, event.get("event_type"), event.get("artifact_digest"))
-                for index, event in enumerate(state["events"])
-                if event.get("attempt_id") == attempt_id
-                and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-                and event.get("artifact_digest") in {value.get("digest"), resume_validation.get("digest")}
-            ]
-            pretrace_readbacks = [
-                index for index, event_type, digest in ordered
-                if event_type == "ARTIFACT_READ_BACK" and digest == value.get("digest")
-            ]
-            late_events = [
-                (index, event_type) for index, event_type, digest in ordered
-                if digest == resume_validation.get("digest")
-            ]
-            if (
-                len(pretrace_readbacks) != 1
-                or [event_type for _index, event_type in late_events]
-                != ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
-                or pretrace_readbacks[0] >= late_events[0][0]
-            ):
+            pre = _publications(state["events"], attempt_id, value.get("digest"), "pre_finalization_trace")
+            late = _publications(state["events"], attempt_id, resume_validation.get("digest"), "resume-validation")
+            if len(pre) != 1 or len(late) != 1 or pre[0]["seq"] >= late[0]["seq"]:
                 raise ValueError("pre-finalization late validation order is invalid")
         trace_binding = value.get("execution_trace")
         if not isinstance(trace_binding, Mapping):
@@ -196,10 +179,10 @@ def publish_closure_artifact(
             audit_digest = trace_binding.get("audit_receipt_digest")
             try:
                 trace_record = read_attempt_receipt(
-                    root, attempt_id, "execution-trace", "ARTIFACT_READ_BACK",
+                    root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED",
                 )["record"]
                 audit_record = read_attempt_receipt(
-                    root, attempt_id, "trace-audit", "ARTIFACT_READ_BACK",
+                    root, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED",
                 )["record"]
             except (KeyError, TypeError, ValueError) as error:
                 raise ValueError("pre-finalization execution trace binding is invalid") from error
@@ -221,7 +204,7 @@ def publish_closure_artifact(
                 event_digest: index
                 for index, event in enumerate(state["events"])
                 if event.get("attempt_id") == attempt_id
-                and event.get("event_type") == "ARTIFACT_READ_BACK"
+                and event.get("event_type") == "ARTIFACT_PUBLISHED"
                 and (event_digest := event.get("artifact_digest")) in {trace_digest, audit_digest, disposition_event_digest}
             }
             if (
@@ -286,33 +269,17 @@ def publish_closure_artifact(
             result = _read_artifact(project, root, root / "terminal-results" / f"{attempt_id}.json", "terminal result")
         except (OSError, ValueError) as error:
             raise ValueError("terminal trace result binding is invalid") from error
-        result_events = [
-            item["event_type"] for item in state["events"]
-            if item.get("attempt_id") == attempt_id and item.get("artifact_digest") == result_digest
-            and item.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-        ]
-        if result.get("digest") != result_digest or result_events != ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]:
+        if result.get("digest") != result_digest or len(_publications(state["events"], attempt_id, result_digest, "terminal-result")) != 1:
             raise ValueError("terminal trace result binding is invalid")
     target = _closure_target(root, attempt_id, kind, digest)
     record, created, identity = _publish(project, root, target, {key: item for key, item in value.items() if key != "digest"}, kind.replace("_", " "), return_created=True)
     if record != value:
         raise ValueError("closure artifact read-back mismatch")
-    relevant = [
-        event["event_type"] for event in derive_state(root)["events"]
-        if event.get("attempt_id") == attempt_id
-        and event.get("artifact_digest") == digest
-        and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-    ]
-    if relevant == []:
-        append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=digest)
-    elif relevant not in (["ARTIFACT_PUBLISHED"], ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]):
-        raise ValueError("invalid closure artifact event order")
+    if read_confined_bytes(project, root, target) != _canonical_bytes(record):  # read back before its one event
+        raise ValueError("closure artifact lost before publication binding")
+    append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=digest, kind=kind)  # the same one again: nothing
     if read_confined_bytes(project, root, target) != _canonical_bytes(record):
         raise ValueError("closure artifact lost after publication binding")
-    if relevant != ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]:
-        append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=digest)
-    if read_confined_bytes(project, root, target) != _canonical_bytes(record):
-        raise ValueError("closure artifact lost after read-back binding")
     return {"path": str(target.relative_to(root)).replace("\\", "/"), "bytes": _canonical_bytes(record), "record": record, "created": created, "installed_identity": identity}
 
 
@@ -342,10 +309,9 @@ def read_closure_artifact_if_present(
         )
     except ValueError:
         # Installation precedes journal binding.  A controller interruption may
-        # therefore leave the exact fixed-slot bytes with no READ_BACK event.
-        # Republishing the same sealed value is non-mutating and lets the normal
-        # publisher recover only the missing ordered binding events; conflicting
-        # bytes or event orders still fail closed there.
+        # therefore leave the exact fixed-slot bytes with no event.  Republishing
+        # the same sealed value is non-mutating and lets the normal publisher
+        # write only the missing event; conflicting bytes still fail closed there.
         return publish_closure_artifact(root, attempt_id, kind, value)["record"]
 
 
@@ -431,10 +397,10 @@ def _validate_accepted_terminal_closure(
         raise ValueError("accepted terminal result has unknown policy profile")
     try:
         trace_record = read_attempt_receipt(
-            root, attempt_id, "execution-trace", "ARTIFACT_READ_BACK",
+            root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED",
         )["record"]
         audit_record = read_attempt_receipt(
-            root, attempt_id, "trace-audit", "ARTIFACT_READ_BACK",
+            root, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED",
         )["record"]
         trace_document = trace_record["payload"]
         audit_document = audit_record["payload"]
@@ -534,7 +500,7 @@ def publish_terminal_result(run_root: Path, facts: Mapping[str, Any], policy_pro
     target = root / "terminal-results" / f"{result['attempt_id']}.json"
     record, created, identity = _publish(project, root, target, {key: value for key, value in result.items() if key != "digest"}, "terminal result", return_created=True)
     if finalization_receipt is not None:
-        _bind_events(root, result["attempt_id"], record["digest"])
+        _bind_events(root, result["attempt_id"], record["digest"], kind="terminal-result")
     return {"path": str(target.relative_to(root)).replace("\\", "/"), "bytes": _canonical_bytes(record), "record": record, "created": created, "installed_identity": identity}
 
 

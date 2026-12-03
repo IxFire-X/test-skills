@@ -459,7 +459,7 @@ def phases(events: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     ordered = sorted(events, key=lambda event: event["seq"])
     marker_response = _find(ordered, "MODEL_RESPONSE_RECEIVED", "context-marker:baseline", last=True)
     first_generator = _find(ordered, "MODEL_REQUESTED", "tc-generator:")
-    plan_read = next((event for event in reversed(ordered) if event["event_type"] == "ARTIFACT_READ_BACK"
+    plan_read = next((event for event in reversed(ordered) if event["event_type"] == "ARTIFACT_PUBLISHED"
                       and first_generator is not None and event["seq"] < first_generator["seq"]), None)
     review_request = _find(ordered, "REVIEW_REQUESTED", "tc-reviewer:")
     review_response = _find(ordered, "MODEL_RESPONSE_RECEIVED", "tc-reviewer:", last=True)
@@ -875,7 +875,7 @@ def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str
     if path is None or not attempts:
         return None
     try:
-        imported = pilot_state.read_attempt_receipt(root, str(attempts[-1]), "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
+        imported = pilot_state.read_attempt_receipt(root, str(attempts[-1]), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (KeyError, OSError, ValueError):
         return {"csv": path, "cases": None, "normalized": None}
     from tools.cases_import import planned_gaps, verdict_groups
@@ -989,7 +989,7 @@ def _unconfirmed(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -
 def _boundary_fresh(pilot: Any, root: Path, attempt_id: str, revision: int) -> bool | None:
     """``fresh_context`` of the boundary of the review of the automation r<revision>; ``None`` where the review has none."""
     try:
-        return pilot.read_attempt_receipt(root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK")["record"]["host_isolation"]["fresh_context"]
+        return pilot.read_attempt_receipt(root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"]["host_isolation"]["fresh_context"]
     except (KeyError, OSError, TypeError, ValueError):
         return None
 
@@ -1042,7 +1042,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
     execution: Mapping[str, Any] = {}
     if attempt_id:
         try:
-            execution = pilot.read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+            execution = pilot.read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
         except (KeyError, OSError, TypeError, ValueError):
             execution = {}
 
@@ -1136,7 +1136,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "finished_at": events[-1].get("observed_at") if events else None,
         "duration_sec": _seconds(events[0].get("observed_at"), events[-1].get("observed_at")) if events else None,
         "steps": [{"seq": event["seq"], "event": event["event_type"], "stage": event.get("stage_instance_id"),
-                   "batch": event.get("batch_id"), "at": event.get("observed_at")} for event in events],
+                   "batch": event.get("batch_id") or event.get("kind"), "at": event.get("observed_at")} for event in events],  # a publication: what it published
         "model_calls": calls, "model_totals": model_totals(calls), "step_sizes": measured,
         "phases": phases(events), "input_composition": composition, "refusals": refused, "canon": canon_numbers(document),
         "tmp": tmp_usage(root, project),
@@ -1208,7 +1208,7 @@ def _header_date_note(root: Path, attempt_id: str | None, events: Sequence[Mappi
     from tools import pilot_state as pilot
 
     try:
-        date = str(pilot.read_attempt_receipt(root, str(attempt_id), "generator-header", "ARTIFACT_READ_BACK")["record"]["header"]["metadata"]["date"])
+        date = str(pilot.read_attempt_receipt(root, str(attempt_id), "generator-header", "ARTIFACT_PUBLISHED")["record"]["header"]["metadata"]["date"])
     except (KeyError, OSError, TypeError, ValueError):
         return None
     if not events or date == str(events[0].get("observed_at"))[:10]:
@@ -1685,7 +1685,7 @@ def _gap_texts(root: Path) -> list[Any]:
 
     try:
         attempt_id = pilot_state.derive_state(root)["attempts"][-1]["attempt_id"]
-        return list(pilot_state.read_attempt_receipt(root, str(attempt_id), "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]["gaps"])
+        return list(pilot_state.read_attempt_receipt(root, str(attempt_id), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]["gaps"])
     except (IndexError, KeyError, OSError, TypeError, ValueError):
         return []
 
@@ -1698,7 +1698,7 @@ def _verdict_texts(root: Path, kept: Mapping[int, Any]) -> list[dict[str, Any]]:
 
     try:
         attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
-        imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
+        imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (IndexError, KeyError, OSError, TypeError, ValueError):
         return []
     now = {((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"): case["title"]

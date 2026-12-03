@@ -226,7 +226,7 @@ def _durable_boundary(run_root: Path, attempt_id: str, revision: int) -> Mapping
     try:
         from tools.pilot_state import read_attempt_receipt
 
-        return read_attempt_receipt(run_root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK")["record"]
+        return read_attempt_receipt(run_root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, TypeError, ValueError) as error:
         raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "static review boundary is not durable/read-back") from error
 
@@ -267,7 +267,7 @@ def _read_durable_delta(run_root: Path, attempt_id: str, delta: Mapping[str, Any
     try:
         from tools.pilot_state import read_attempt_receipt
 
-        record = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")["record"]
+        record = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, TypeError, ValueError) as error:
         raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated delta is not durable/read-back") from error
     durable = record.get("delta")
@@ -298,7 +298,7 @@ def _plan_files(
     try:
         from tools.pilot_state import read_attempt_receipt
 
-        ownership = read_attempt_receipt(run_root, attempt_id, "materialization-ownership", "ARTIFACT_READ_BACK")["record"]["payload"]
+        ownership = read_attempt_receipt(run_root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")["record"]["payload"]
     except (KeyError, ValueError):
         ownership = None
     try:
@@ -800,7 +800,7 @@ def apply_dispositions(
     if verification in {"FAIL", "NOT_RUNNABLE"}:
         try:
             execution_record = read_attempt_receipt(
-                run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK",
+                run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
             )["record"]
             execution_payload = execution_record["payload"]
         except (KeyError, OSError, TypeError, ValueError) as error:
@@ -839,7 +839,7 @@ def apply_dispositions(
         return (run_root / directory / f"{attempt_id}.json").exists()
 
     try:
-        existing_plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")["record"]["payload"]
+        existing_plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
     except ValueError:
         if fixed_exists("disposition-plan"):
             try:
@@ -891,7 +891,7 @@ def apply_dispositions(
         raise GeneratedDeltaError("MATERIALIZATION_INTERRUPTED", "injected interruption after disposition plan readback")
 
     try:
-        final = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+        final = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     except ValueError:
         if fixed_exists("disposition-receipt"):
             try:
@@ -904,7 +904,7 @@ def apply_dispositions(
             final = None
     if final is not None:
         try:
-            prior_plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")["record"]["payload"]
+            prior_plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
         except ValueError as error:
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "final disposition receipt lacks its durable plan") from error
         if prior_plan != plan or final.get("disposition_plan_digest") != plan["digest"] or final.get("generated_delta_digest") != generated_delta_digest or final.get("verification") != verification:
@@ -990,7 +990,7 @@ def apply_dispositions(
     final = _seal_receipt(final_body)
     try:
         published = publish_phase5_receipt(run_root, attempt_id, "disposition-receipt", final)
-        if published["record"]["payload"] != final or read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"] != final:
+        if published["record"]["payload"] != final or read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"] != final:
             raise ValueError("disposition receipt read-back mismatch")
     except (ValueError, OSError) as error:
         raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "disposition receipt publication is uncertain") from error

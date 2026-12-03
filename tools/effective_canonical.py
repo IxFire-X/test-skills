@@ -15,6 +15,8 @@ from typing import Any, Mapping
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import json_digest
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+    LEDGER_KIND,
+    publications as _publications,
     DIGEST as _DIGEST,
     PACK_ROOT as _PACK_ROOT,
     ReceiptFileUnbound,
@@ -115,20 +117,15 @@ def _check_effective_canonical(project: Path, root: Path, attempt: Mapping[str, 
         )
         reviewer_boundary = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]), "reviewer-session-boundary",
-            "ARTIFACT_READ_BACK",
+            "ARTIFACT_PUBLISHED",
         )["record"]
         package_binding = ledger.get("package_binding") if isinstance(ledger, Mapping) else None
         review_bound = _review_is_bound(project, root, state, attempt, document, ledger, package_binding)
-        ledger_events = [event for event in state["events"] if event.get("attempt_id") == attempt["attempt_id"] and event.get("batch_id") == "reviewer-ledger-v1" and event.get("artifact_digest") == reviewer_digest]
+        ledger_events = _publications(state["events"], str(attempt["attempt_id"]), reviewer_digest, LEDGER_KIND)
         ledger_body = {key: value for key, value in ledger.items() if key != "digest"} if isinstance(ledger, Mapping) else {}
         canonical_ledger_bytes = json.dumps(ledger, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8") if isinstance(ledger, Mapping) else None
         canonical_ledger_digest = json_digest(ledger_body)
-        boundary_events = [
-            event for event in state["events"]
-            if event.get("attempt_id") == attempt["attempt_id"]
-            and event.get("artifact_digest") == reviewer_boundary.get("digest")
-            and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-        ]
+        boundary_events = _publications(state["events"], str(attempt["attempt_id"]), reviewer_boundary.get("digest"), "reviewer-session-boundary")
         ledger_bound = (
             isinstance(ledger, Mapping)
             and isinstance(reviewer_boundary, Mapping)
@@ -137,8 +134,8 @@ def _check_effective_canonical(project: Path, root: Path, attempt: Mapping[str, 
             and ledger.get("digest") == canonical_ledger_digest
             and ledger_bytes == canonical_ledger_bytes
             and not schema_diagnostics(dict(ledger), _SCHEMA_ROOT / "reviewer-session.schema.json", _PACK_ROOT)
-            and [event["event_type"] for event in ledger_events] == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
-            and [event["event_type"] for event in boundary_events] == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+            and len(ledger_events) == 1
+            and len(boundary_events) == 1
             and ledger.get("boundary_digest") == reviewer_boundary.get("digest")
             and ledger.get("session_id") == reviewer_boundary.get("session_id")
             and ledger.get("generator_role") == reviewer_boundary.get("generator_role")
@@ -226,15 +223,9 @@ def _read_effective_canonical_with_state(
 ) -> Mapping[str, Any]:
     readback = _read_attempt_receipt_with_state(
         project, root, state, attempt_id,
-        "effective-canonical", "ARTIFACT_READ_BACK",
+        "effective-canonical", "ARTIFACT_PUBLISHED",
     )
-    events = [
-        event for event in state["events"]
-        if event.get("attempt_id") == attempt_id
-        and event.get("artifact_digest") == readback["digest"]
-        and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-    ]
-    if [event["event_type"] for event in events] != ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]:
+    if len(_publications(state["events"], attempt_id, readback["digest"], "effective-canonical")) != 1:
         raise ValueError("invalid effective canonical event binding")
     return readback["record"]
 
@@ -285,23 +276,18 @@ def effective_canonical_or_reason(run_root: Path, attempt_id: str) -> Mapping[st
         return {"effective": None, "reason": "ещё нет: вердикт ревью не записан (`submit --stage tc-reviewer:canonical`)"}
     not_yet = {"effective": None, "reason": "ещё нет: ответ ревьюера записан, ревизия не выбрана — повтори `submit --stage tc-reviewer:canonical`"}
     # the order of the writes of the selection (``submit`` of the review) decides what «not yet» is: the ledger revision COMPLETED is published BEFORE the effective
-    # canonical (orchestrate_revision: validate_reviewer_session, then publish_effective_canonical).  So a latest revision still waiting for its
-    # READ_BACK, a ledger still WAITING (no verdict), and a closed accepting ledger with no attempt-level receipt read back after it all mean the
-    # effective canonical was not published yet — a repeat of ``submit`` does it.  Only a published selection whose file is gone is a refusal.
-    try:
-        ledger = _read_reviewer_session_ledger_with_state(project, root, state, attempt_id, None)
-        confirmed = True
-    except ValueError:
-        ledger, confirmed = _read_reviewer_session_ledger_with_state(project, root, state, attempt_id, None, unconfirmed_ok=True), False  # unreadable too: the refusal
+    # canonical (orchestrate_revision: validate_reviewer_session, then publish_effective_canonical).  So a ledger still WAITING (no verdict) and a closed
+    # accepting ledger with no effective canonical published after it mean it was not published yet — a repeat of ``submit`` does it.  Only a published
+    # selection whose file is gone is a refusal.
+    ledger = _read_reviewer_session_ledger_with_state(project, root, state, attempt_id, None)  # unreadable: the refusal
     verdict = next((event.get("verdict") for event in ledger["events"] if isinstance(event, Mapping) and event.get("event_type") == "AUTHORITATIVE_VERDICT"), None)
     if verdict == "REJECTED":
         return {"effective": None, "reason": "effective нет: вердикт ТРЕБУЕТ ДОРАБОТКИ (REJECTED) не принимает кандидата"}
-    if verdict is None or not confirmed:
+    if verdict is None:
         return not_yet
-    closed = next((event["seq"] for event in state["events"] if event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == attempt_id
-                   and event.get("batch_id") == "reviewer-ledger-v1" and event.get("artifact_digest") == ledger["digest"]), None)
-    selected = any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == attempt_id and event.get("batch_id") is None
-                   and closed is not None and event["seq"] > closed for event in state["events"])
+    closed = _publications(state["events"], attempt_id, ledger["digest"], LEDGER_KIND)[0]["seq"]
+    selected = any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == "effective-canonical"
+                   and event["seq"] > closed for event in state["events"])
     if not selected:
         return not_yet
     return _read_effective_canonical_with_state(project, root, state, attempt_id)  # a published selection whose file is gone: the refusal

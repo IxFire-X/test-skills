@@ -21,7 +21,7 @@ from tools.fixes import fix_for
 from tools.run_store import project_of
 
 DECISION_NAME = "scope-decision.json"
-DECISION_BATCH = "scope-decision-v1"  # the events of the decision carry it
+DECISION_KIND = "scope-decision"  # the kind of the publication of the decision
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
 LISTED = 20  # the gaps `status` lists inline; the whole list is the draft questions-for-analyst.md
 _SEPARATOR = " — "
@@ -207,17 +207,17 @@ def draft_questions(marker: Mapping[str, Any]) -> str:
 
 
 def _bound(root: Path, attempt_id: str, raw: bytes, state: Mapping[str, Any] | None) -> bool:
-    """The decision is a fact of the run only with its ARTIFACT_READ_BACK in the journal (``bind_bytes``, batch ``scope-decision-v1``)."""
+    """The decision is a fact of the run only with its publication in the journal (``bind_bytes``, kind ``scope-decision``)."""
     from tools import pilot_state
 
     digest = "sha256:" + hashlib.sha256(raw).hexdigest()
     events = (state if state is not None else pilot_state.derive_state(root))["events"]
-    return any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == attempt_id and event.get("batch_id") == DECISION_BATCH
+    return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == DECISION_KIND
                and event.get("artifact_digest") == digest for event in events)
 
 
 def decision_file_unbound(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
-    """A file of a decision lies in the run without the events of the journal — an agent's file or the leftover of a cut command; it decides nothing."""
+    """A file of a decision lies in the run without its publication in the journal — an agent's file or the leftover of a cut command; it decides nothing."""
     from tools.confined_output import OutputConfinementError, read_confined_bytes
 
     root = Path(root).resolve()
@@ -396,13 +396,13 @@ def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, 
 
 
 def commit_decision(run_root: Path, attempt_id: str, value: Mapping[str, Any]) -> dict[str, Any]:
-    """Publish a prepared decision as the run artifact ``scope-decision.json`` (file and pair of events); the same value again changes nothing."""
+    """Publish a prepared decision as the run artifact ``scope-decision.json`` (file and its publication); the same value again changes nothing."""
     from tools import pilot_state
 
     root = Path(run_root).resolve()
     data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     published = pilot_state.bind_bytes(root, attempt_id, root / "artifacts" / attempt_id / DECISION_NAME, data,
-                                       digest="sha256:" + hashlib.sha256(data).hexdigest(), batch_id=DECISION_BATCH, label="scope decision")
+                                       digest="sha256:" + hashlib.sha256(data).hexdigest(), kind=DECISION_KIND, label="scope decision")
     return {**value, "path": published["path"], "digest": published["digest"]}
 
 

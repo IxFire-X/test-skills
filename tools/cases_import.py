@@ -179,7 +179,7 @@ def planned_gaps(root: Path, attempt_id: str, imported: Mapping[str, Any]) -> li
 
     found = [row["source_requirement_id"] for row in imported.get("gaps") or []]
     try:
-        plan = read_attempt_receipt(Path(root), attempt_id, "batch-plan", "ARTIFACT_READ_BACK")["record"]["plan"]
+        plan = read_attempt_receipt(Path(root), attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]
     except (KeyError, OSError, ValueError):
         return found
     owned = {item for batch in plan["batches"] for item in batch["owned_source_requirement_ids"]}

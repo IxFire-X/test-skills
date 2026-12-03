@@ -23,7 +23,7 @@ from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     DIGEST as _DIGEST,
     PRIOR_KIND as _PRIOR_KIND,
-    REWORK_BATCH,
+    REWORK_KIND,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
     REWORK_STAGE as _REWORK_STAGE,
     SKELETON_KIND as _SKELETON_KIND,
@@ -268,7 +268,7 @@ def publish_style_samples(run_root: Path, attempt_id: str, path: str, data: byte
 def read_style_samples(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The style samples of the attempt, None when its project names none."""
     try:
-        return read_attempt_receipt(run_root, attempt_id, "style-samples", "ARTIFACT_READ_BACK")["record"]["style_samples"]
+        return read_attempt_receipt(run_root, attempt_id, "style-samples", "ARTIFACT_PUBLISHED")["record"]["style_samples"]
     except (ValueError, OSError, KeyError):
         return None
 
@@ -291,7 +291,7 @@ def _check_style_samples(project: Path, root: Path, attempt: Mapping[str, Any], 
 def read_reference_cases(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The reference of the attempt, None when the scan had no ``--reference``."""
     try:
-        return read_attempt_receipt(run_root, attempt_id, "reference-cases", "ARTIFACT_READ_BACK")["record"]["reference"]
+        return read_attempt_receipt(run_root, attempt_id, "reference-cases", "ARTIFACT_PUBLISHED")["record"]["reference"]
     except (ValueError, OSError, KeyError):
         return None
 
@@ -299,12 +299,12 @@ def read_reference_cases(run_root: Path, attempt_id: str) -> Mapping[str, Any] |
 def publish_rework_round(run_root: Path, attempt_id: str, candidate_digest: str, report_digest: str) -> Mapping[str, Any]:
     """The first review sent cases back and ``limits.rework_rounds`` is 1: the one fact that the set waits for the rework (and so is not published yet).
     Written once, after the ledger is complete; the live ``.skillsrc`` is not read again."""
-    return publish_bound(run_root, attempt_id, "rework-round", {"rounds": 1, "candidate_digest": candidate_digest, "report_digest": report_digest}, batch_id=REWORK_BATCH)
+    return publish_bound(run_root, attempt_id, REWORK_KIND, {"rounds": 1, "candidate_digest": candidate_digest, "report_digest": report_digest})
 
 
 def rework_round_bound(state: Mapping[str, Any], attempt_id: str) -> bool:
     """Whether the journal binds a receipt ``rework-round`` of the attempt: a file of the run that it does not bind is no receipt and no damage."""
-    return any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == attempt_id and event.get("batch_id") == REWORK_BATCH for event in state["events"])
+    return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == REWORK_KIND for event in state["events"])
 
 
 def rework_round_if_present(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
@@ -317,7 +317,7 @@ def rework_round_if_present(run_root: Path, attempt_id: str) -> Mapping[str, Any
         raw = read_confined_bytes(project, root, target)
     except OutputConfinementError as error:
         raise ValueError("unsafe rework-round path") from error
-    return None if raw is None else read_attempt_receipt(root, attempt_id, "rework-round", "ARTIFACT_READ_BACK")["record"]
+    return None if raw is None else read_attempt_receipt(root, attempt_id, "rework-round", "ARTIFACT_PUBLISHED")["record"]
 
 
 _RECEIPT_FAMILIES = ((_SKELETON_KIND, _check_batch_skeleton), (_PRIOR_KIND, _check_prior_capabilities))  # imported-cases-<batch>, prior-capabilities-<batch>
@@ -375,7 +375,7 @@ def _imported_cases(project: Path, root: Path, state: Mapping[str, Any], attempt
     if cases_path(root) is None:
         return None
     try:
-        return _read_attempt_receipt_with_state(project, root, state, attempt_id, "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
+        return _read_attempt_receipt_with_state(project, root, state, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (ValueError, OSError, KeyError) as error:
         raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: the cases of the import are not published; fix: prepare --stage "
                                   "context-marker:requirements") from error
@@ -408,7 +408,7 @@ def _publish_batch_skeletons(run_root: Path, attempt_id: str) -> dict[str, str]:
         prior = None
         if _receipt_target(root, attempt_id, kind).exists():
             try:  # a file without its events is finished below, not a dead end
-                prior = _read_attempt_receipt_with_state(project, root, derive_state(root), attempt_id, kind, "ARTIFACT_READ_BACK")["record"]["imported"]
+                prior = _read_attempt_receipt_with_state(project, root, derive_state(root), attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]["imported"]
             except (ValueError, OSError, KeyError):
                 prior = None
             if prior is not None and prior != value:
@@ -426,7 +426,7 @@ def _imported_for_answer(project: Path, root: Path, state: Mapping[str, Any], at
     whole = _imported_cases(project, root, state, attempt_id)
     if whole is None or (request.get("input_digests") or [None])[-1] == whole["digest"]:
         return whole
-    return _read_attempt_receipt_with_state(project, root, state, attempt_id, _SKELETON_KIND + batch_id, "ARTIFACT_READ_BACK")["record"]["imported"]
+    return _read_attempt_receipt_with_state(project, root, state, attempt_id, _SKELETON_KIND + batch_id, "ARTIFACT_PUBLISHED")["record"]["imported"]
 
 
 @closure_cached
@@ -455,7 +455,7 @@ def publish_prior_capabilities(run_root: Path, attempt_id: str, batch_id: str) -
     target = _receipt_target(root, attempt_id, kind)
     if target.exists():
         try:
-            prior = _read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_READ_BACK")["record"]["prior_capabilities"]
+            prior = _read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"]
         except (ValueError, OSError, KeyError):
             prior = None  # the file is there, its events are not — below it is finished (same bytes) or refused (other bytes)
         if prior is not None and prior != value:
@@ -729,7 +729,7 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
     from tools.review_canaries import codeword_state
 
     ledger = _strict(run_id, "reviewer-session-ledgers", lambda: read_reviewer_session_ledger(sroot, satt))
-    boundary = _strict(run_id, "reviewer-session-boundaries", lambda: dict(read_attempt_receipt(sroot, satt, "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]))
+    boundary = _strict(run_id, "reviewer-session-boundaries", lambda: dict(read_attempt_receipt(sroot, satt, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]))
     effective = _strict(run_id, "effective-canonicals", lambda: read_effective_canonical_if_present(sroot, satt))
     if ledger.get("status") != "COMPLETED" or effective is None:
         return "ревью источника не закрыто принятым набором"
@@ -1102,7 +1102,7 @@ def publish_generator_input(run_root: Path, attempt_id: str, kind: str, value: M
         check_plan(root, attempt_id, item, state)  # the pause after the marker — the plan carries the human's answer
         _check_plan_against(root, attempt_id, item, state)
     try:
-        prior = _read_attempt_receipt_with_state(project, root, derive_state(root), attempt_id, receipt_kind, "ARTIFACT_READ_BACK")["record"][kind]
+        prior = _read_attempt_receipt_with_state(project, root, derive_state(root), attempt_id, receipt_kind, "ARTIFACT_PUBLISHED")["record"][kind]
     except (ValueError, OSError, KeyError):
         prior = None
     if prior is not None and prior != item:
@@ -1267,7 +1267,7 @@ def _published_generator_inputs(project: Path, root: Path, state: Mapping[str, A
 
 def _generator_input(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, kind: str) -> Mapping[str, Any]:
     try:
-        return _read_attempt_receipt_with_state(project, root, state, attempt_id, _GENERATOR_INPUT_KINDS[kind], "ARTIFACT_READ_BACK")["record"][kind]
+        return _read_attempt_receipt_with_state(project, root, state, attempt_id, _GENERATOR_INPUT_KINDS[kind], "ARTIFACT_PUBLISHED")["record"][kind]
     except (ValueError, OSError, KeyError) as error:
         raise ModelInputsMismatch(
             f"MODEL_INPUTS_MISMATCH: the {kind} of this attempt is not published; fix: submit --stage plan "
@@ -1327,7 +1327,7 @@ def _expected_model_inputs(
         if _batch_ordinal(batch) > 1:  # from batch 2 the capabilities of the accepted earlier batches
             prior = _prior_capabilities_value(project, root, state, attempt_id, instance)
             try:
-                _read_attempt_receipt_with_state(project, root, state, attempt_id, _PRIOR_KIND + instance, "ARTIFACT_READ_BACK")
+                _read_attempt_receipt_with_state(project, root, state, attempt_id, _PRIOR_KIND + instance, "ARTIFACT_PUBLISHED")
             except (ValueError, OSError, KeyError) as error:
                 raise ModelInputsMismatch(
                     f"MODEL_INPUTS_MISMATCH: capabilities прошлых пачек для {instance} не опубликованы; fix: их публикует prepare --stage tc-generator:{instance}"
@@ -1338,7 +1338,7 @@ def _expected_model_inputs(
             expected.append((str(samples["digest"]), "digest образцов стиля (scan, .skillsrc style.samples)"))
         if _imported_cases(project, root, state, attempt_id) is not None:  # the skeleton of this batch is its last input
             try:
-                skeleton = _read_attempt_receipt_with_state(project, root, state, attempt_id, _SKELETON_KIND + instance, "ARTIFACT_READ_BACK")["record"]["imported"]
+                skeleton = _read_attempt_receipt_with_state(project, root, state, attempt_id, _SKELETON_KIND + instance, "ARTIFACT_PUBLISHED")["record"]["imported"]
             except (ValueError, OSError, KeyError) as error:
                 raise ModelInputsMismatch(
                     f"MODEL_INPUTS_MISMATCH: скелет пачки {instance} не опубликован; fix: повтори submit --stage plan — он опубликует скелеты пачек"
@@ -1347,7 +1347,7 @@ def _expected_model_inputs(
         return expected
     try:
         if stage == "tc-reviewer":
-            boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]
+            boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]
             return [(str(boundary["canonical_branch_digest"]), "boundary.canonical_branch_digest (квитанция reviewer-session-boundary)"),
                     (str(boundary["package_digest"]), "boundary.package_digest (квитанция reviewer-session-boundary)")]
         if stage in {"tc-to-autotest", "autotest-reviewer"}:
@@ -1364,7 +1364,7 @@ def _automation_inputs(project: Path, root: Path, state: Mapping[str, Any], atte
         effective = _read_effective_canonical_with_state(project, root, state, attempt_id)
         return [(str(effective["document_digest"]), "effective.document_digest (эффективный канон)"),
                 (str(effective["effective_bundle_receipt_digest"]), "effective.effective_bundle_receipt_digest (эффективный канон)")]
-    boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, f"automation-review-boundary-{instance}", "ARTIFACT_READ_BACK")["record"]
+    boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, f"automation-review-boundary-{instance}", "ARTIFACT_PUBLISHED")["record"]
     return [(str(boundary["automation_digest"]), f"boundary.automation_digest (квитанция automation-review-boundary-{instance})"),
             (str(boundary["digest"]), f"boundary.digest (квитанция automation-review-boundary-{instance})")]
 
@@ -1459,7 +1459,7 @@ def _response_bindings(
                 add(pointer, str(inputs[index]), f"вход {index + 1} запроса ({name})")
             add("/digest", None, _SELF_DIGEST)
         elif stage == "tc-reviewer":
-            boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]
+            boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]
             report = value["artifacts"]["validation_report"]
             candidate = str(boundary["canonical_branch_digest"])
             add("/artifacts/validation_report/candidate/document_sha256", candidate, "boundary.canonical_branch_digest")
@@ -1485,7 +1485,7 @@ def _response_bindings(
                 "automation_validation", "automation_sha256", "implementation_relations_sha256")
             review = value["artifacts"]["autotest_review"]
             automation = answer(f"tc-to-autotest:{instance}", "CANDIDATE_PUBLISHED")
-            boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, f"automation-review-boundary-{instance}", "ARTIFACT_READ_BACK")["record"]
+            boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, f"automation-review-boundary-{instance}", "ARTIFACT_PUBLISHED")["record"]
             add("/artifacts/autotest_review/automation_sha256", automation_sha256(automation), f"digest ответа tc-to-autotest:{instance}")
             add("/artifacts/autotest_review/reviewed_relations_sha256", implementation_relations_sha256(automation["artifacts"]["implementation_relations"]),
                 f"digest массива implementation_relations ответа tc-to-autotest:{instance} (не digest артефакта)")

@@ -318,7 +318,7 @@ def _plan_context(root: Path, attempt_id: str) -> tuple[Mapping[str, Any] | None
     from tools.pilot_state import derive_state, read_attempt_receipt, read_context_selection
 
     try:
-        plan = read_attempt_receipt(root, attempt_id, "batch-plan", "ARTIFACT_READ_BACK")["record"]["plan"]
+        plan = read_attempt_receipt(root, attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]
     except (KeyError, OSError, ValueError):
         plan = None
     if plan is not None:
@@ -666,7 +666,7 @@ def _import_gaps(root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[
 
     try:
         attempt_id = str(state["attempts"][-1]["attempt_id"])
-        imported = read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
+        imported = read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (KeyError, IndexError, OSError, ValueError):
         return None
     if "gaps" not in imported:
@@ -679,7 +679,7 @@ def _normalized(root: Path, state: Mapping[str, Any]) -> int:
     from tools.pilot_state import read_attempt_receipt
 
     try:
-        imported = read_attempt_receipt(root, str(state["attempts"][-1]["attempt_id"]), "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
+        imported = read_attempt_receipt(root, str(state["attempts"][-1]["attempt_id"]), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (KeyError, IndexError, OSError, ValueError):
         return 0
     return len(imported.get("normalized") or [])

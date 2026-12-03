@@ -72,7 +72,7 @@ EXPECTED_EVENT_ORDER = [
     "RUN_CREATED", "MODULE_SELECTED",
     "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "CONTEXT_SELECTED",
     "MODEL_REQUESTED", "MODEL_RESPONSE_RECEIVED", "CANDIDATE_PUBLISHED",
-    "REVIEW_REQUESTED", "ARTIFACT_READ_BACK", "WAITING_FOR_MODEL",
+    "REVIEW_REQUESTED", "ARTIFACT_PUBLISHED", "WAITING_FOR_MODEL",
 ]
 EXPECTED_AXES = {
     "attempt_state": (["ACTIVE", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "TERMINAL"], False),
@@ -82,7 +82,7 @@ EXPECTED_AXES = {
 }
 EXPECTED_SIGNATURES = {
     "create_run": "(project: 'Path', policy_profile: 'str', authorization: 'Mapping[str, Any]') -> 'Mapping[str, Any]'",
-    "append_event": "(run_root: 'Path', event_type: 'str', *, actor: 'str', attempt_id: 'str | None' = None, batch_id: 'str | None' = None, artifact_digest: 'str | None' = None, stage_instance_id: 'str | None' = None, transport_attempts: 'int | None' = None) -> 'Mapping[str, Any]'",
+    "append_event": "(run_root: 'Path', event_type: 'str', *, actor: 'str', attempt_id: 'str | None' = None, batch_id: 'str | None' = None, artifact_digest: 'str | None' = None, stage_instance_id: 'str | None' = None, transport_attempts: 'int | None' = None, kind: 'str | None' = None) -> 'Mapping[str, Any]'",
     "create_attempt": "(run_root: 'Path', identity: 'Mapping[str, Any]', baseline: 'Mapping[str, Any]') -> 'Mapping[str, Any]'",
     "derive_state": "(run_root: 'Path') -> 'Mapping[str, Any]'",
     "terminal_result": "(facts: 'Mapping[str, Any]', policy_profile: 'str') -> 'Mapping[str, Any]'",

@@ -409,7 +409,7 @@ class _Journal:
             if isinstance(receipt.get("json_path"), str) and receipt.get("document_sha256") == value["document_digest"]:
                 self.bundled[str(value["document_digest"])] = Path(receipt["json_path"])  # the bundle file the receipt names
             self.carried[str(value["effective_bundle_receipt_digest"])] = (effective, "effective_bundle_receipt", len(_compact(value["effective_bundle_receipt"])))
-        ledgers = [event for event in events if event.get("batch_id") == "reviewer-ledger-v1" and event["event_type"] == "ARTIFACT_READ_BACK"]
+        ledgers = [event for event in events if event.get("kind") == "reviewer-ledger" and event["event_type"] == "ARTIFACT_PUBLISHED"]
         if ledgers:  # the last revision of the ledger, by the strict reader of the journal: an older revision is a file nobody reads again
             from tools.pilot_state import read_reviewer_session_ledger
 
@@ -612,7 +612,7 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
             unresolved.append({"digest": None, "source": "effective-canonical", "reason": "not-in-journal"})
         elif not any(row.get("basis") == "вид кейсов" for row in files):  # no files of the answer: the generator's view, or the document
             view = autotest_view(root, effective["document_digest"])  # the generator's prepare makes it; without it the whole file is read
-            target = view if view.is_file() else root / read_attempt_receipt(root, attempt_id, "effective-canonical", "ARTIFACT_READ_BACK")["path"]
+            target = view if view.is_file() else root / read_attempt_receipt(root, attempt_id, "effective-canonical", "ARTIFACT_PUBLISHED")["path"]
             files.append({"digest": effective["document_digest"], "path": str(target), "bytes": target.stat().st_size, "basis": "вид документа" if view.is_file() else "эффективный документ"})
     if contexts:
         # the map of existing project tests for the context — built (again, when its bytes differ) from the

@@ -168,7 +168,7 @@ def _reject_prestart_execution(
         module_root = (project / module_name).resolve(strict=True)
         module_root.relative_to(project)
         baseline = read_execution_baseline(project, root, root / "baselines" / (str(attempt["baseline_digest"]).removeprefix("sha256:") + ".json"))
-        delta = read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")["record"]["delta"]
+        delta = read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]
         effective = read_effective_canonical(root, attempt_id)
         document = effective["document"]
         adapter_id = baseline["adapter_id"]
@@ -272,7 +272,7 @@ def _prepare_execution(coordinates: Mapping[str, Any]) -> list[str]:
     attempt = coordinates["attempt"]
     attempt_id = str(attempt["attempt_id"])
     try:
-        read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")
+        read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")
         return []
     except (KeyError, OSError, TypeError, ValueError):
         pass
@@ -372,9 +372,9 @@ def _durable_carriers(coordinates: Mapping[str, Any]) -> dict[str, Any]:
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     effective = read_effective_canonical(root, attempt_id)
     inputs = read_execution_inputs(root, attempt_id)
-    delta = read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")["record"]
+    delta = read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]
     revision = inputs["autotest_review"]["artifacts"]["autotest_review"]["automation_revision"]
-    isolation = read_attempt_receipt(root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK")["record"]
+    isolation = read_attempt_receipt(root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"]
     return {"document": effective["document"], "automation": inputs["automation_artifact"], "review": inputs["autotest_review"],
             "authorization": coordinates["authorization"], "isolation": isolation, "delta": delta}
 
@@ -655,7 +655,7 @@ def _read_printed(root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     from tools.pilot_state import read_attempt_receipt
 
     try:
-        return read_attempt_receipt(root, attempt_id, "materialization-command", "ARTIFACT_READ_BACK")["record"]
+        return read_attempt_receipt(root, attempt_id, "materialization-command", "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, ValueError, OSError):
         return None
 
@@ -684,7 +684,7 @@ def _restore_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     module_root, project = Path(coordinates["module_root"]).resolve(), Path(coordinates["manifest"]["project"])
-    anchor = module_root / read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")["record"]["delta"]["test_root"]  # as materialize
+    anchor = module_root / read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]["test_root"]  # as materialize
     inputs = journal_automation(root, attempt_id)
     answered = {row["path"]: row for row in inputs["automation"]["artifacts"]["generated_files"]} if inputs else {}
     wanted = {path: digest for path, digest in _changed_files(coordinates, printed)}
@@ -910,7 +910,7 @@ def _publish_result_receipt(coordinates: Mapping[str, Any], report: Mapping[str,
         published = _publish_fixed_receipt_resuming(root, attempt_id, "execution-receipt", {"payload": dict(report)})
     except (KeyError, TypeError, ValueError, OSError) as error:
         raise HostStop(getattr(error, "code", "EXECUTION_RECEIPT"), f"the result receipt could not be installed: {error}") from error
-    record = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]
+    record = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
     if record.get("payload") != dict(report):
         raise HostStop("EXECUTION_RECEIPT", "execution receipt read-back does not equal the report")
     if report.get("verdict") == "UNKNOWN" and not any(
@@ -1064,7 +1064,7 @@ def cmd_ingest(args: Any) -> int:
             _pipeline_line("materialize", project, root.name))
     existing = None
     try:
-        existing = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]
+        existing = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, ValueError, OSError):
         pass
     try:

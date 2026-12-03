@@ -24,7 +24,8 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     DIGEST as _DIGEST,
     MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
     PACK_ROOT as _PACK_ROOT,
-    REWORK_BATCH,
+    LEDGER_KIND,
+    REWORK_KIND,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
     REWORK_STAGE as _REWORK_STAGE,
     SCHEMA_ROOT as _SCHEMA_ROOT,
@@ -263,7 +264,7 @@ def _validate_model_request_predecessors(
     events = [event for event in state["events"] if event.get("attempt_id") == attempt_id]
     cutoff = request_seq if request_seq is not None else state["events"][-1]["seq"] + 1
     if stage_instance_id == _REWORK_STAGE:  # the rework is asked for after the first review sent cases back (its receipt is in the journal before the request)
-        if not any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("batch_id") == REWORK_BATCH and event["seq"] < cutoff for event in events):
+        if not any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind") == REWORK_KIND and event["seq"] < cutoff for event in events):
             raise ValueError("tc-generator:rework-1 is requested only after the first review sent cases back")
     elif stage_instance_id == _REWORK_REVIEW_STAGE:  # the review of the rework: asked for on the answer of the generator of the rework
         if not any(event["event_type"] == "REVIEW_REQUESTED" and event.get("stage_instance_id") == stage_instance_id and event["seq"] < cutoff
@@ -284,13 +285,12 @@ def _validate_model_request_predecessors(
         if baseline["digest"] != attempt["baseline_digest"] or context["inventory_digest"] != baseline["inventory_digest"] or not selected:
             raise ValueError("tc-generator context must bind its prior attempt inventory selection")
     else:
-        boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]
-        # only the package binding is wanted (the same in every revision), so a latest revision still waiting for its READ_BACK will do
-        ledger = _read_reviewer_session_ledger_with_state(project, root, state, attempt_id, unconfirmed_ok=True)
+        boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]
+        ledger = _read_reviewer_session_ledger_with_state(project, root, state, attempt_id)  # only the package binding is wanted, the same in every revision
         package = ledger["package_binding"]
         reviews = [event for event in events if event["event_type"] == "REVIEW_REQUESTED" and event.get("stage_instance_id") == stage_instance_id]
-        prior_boundary = any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("artifact_digest") == boundary["digest"] and event["seq"] < cutoff for event in events)
-        prior_ledger = any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("batch_id") == "reviewer-ledger-v1" and event["seq"] < cutoff for event in events)
+        prior_boundary = any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("artifact_digest") == boundary["digest"] and event["seq"] < cutoff for event in events)
+        prior_ledger = any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind") == LEDGER_KIND and event["seq"] < cutoff for event in events)
         if (
             list(inputs) != [boundary["canonical_branch_digest"], boundary["package_digest"]]
             or invocation_id != boundary["reviewer_invocation_id"]

@@ -394,7 +394,7 @@ def open_reviewer_session(run_root: Path, attempt_id: str, package_binding: Mapp
 def _read_reviewer_boundary(run_root: Path, attempt_id: str, package: Mapping[str, Any], session: Mapping[str, Any]) -> dict[str, Any]:
     from tools.pilot_state import read_attempt_receipt
 
-    record = dict(read_attempt_receipt(Path(run_root), attempt_id, "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"])
+    record = dict(read_attempt_receipt(Path(run_root), attempt_id, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"])
     expected = {
         "session_id": session.get("session_id"),
         "canonical_branch_digest": package.get("candidate_digest"),
@@ -834,7 +834,7 @@ def complete_reviewer_session(run_root: Path, attempt_id: str, *, review: Mappin
         raise ValueError("REVIEWER_VERDICT_INVALID: the recorded review has no ПРИНЯТО / AUTO_FIX_APPLIED / ТРЕБУЕТ ДОРАБОТКИ verdict")
     if verdict == "REJECTED" and answer_outcome(run_root, attempt_id, report)["kind"] != "REWORK":
         verdict = "ACCEPTED"  # sent back, and the code took the rejected cases out (or only canaries blocked): the review accepts a set
-    session = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id, unconfirmed_ok=True)))
+    session = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id)))
     lifecycle = reviewer_lifecycle_projection(session)
     events = list(session["events"])
     bound = {
@@ -861,7 +861,7 @@ def complete_reviewer_session(run_root: Path, attempt_id: str, *, review: Mappin
 def _waiting_reviewer_session(run_root: Path, attempt_id: str) -> dict[str, Any]:
     from tools.pilot_state import read_reviewer_session_ledger, reviewer_lifecycle_projection
 
-    session = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id, unconfirmed_ok=True)))
+    session = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id)))
     if not reviewer_lifecycle_projection(session)["waiting"]:
         raise ValueError("REVIEWER_SESSION_CLOSED: the published reviewer session is already closed")
     return session
@@ -877,20 +877,13 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     with the cumulative package digest, and the WAITING ledger is published again.
     ``dry_run`` checks and writes nothing; the same files given before are no duplicate (a repeated ``submit``).
     """
-    from tools.pilot_state import derive_state, publish_context_selection, read_reviewer_session_ledger
+    from tools.pilot_state import derive_state, publish_context_selection
     from tools.project_inventory import ContextSelectionError, read_inventory_receipt, select_context_batches
 
     session = _waiting_reviewer_session(run_root, attempt_id)
     package = session["package_binding"]
     events = list(session["events"])
     provided = [event for event in events if event.get("event_type") == "EVIDENCE_PROVIDED"]
-    try:  # the latest revision published but not read back — the evidence of a call cut short, finished by the same call
-        read_reviewer_session_ledger(Path(run_root), attempt_id)
-        pending = None
-    except ValueError:
-        pending = provided[-1] if provided and events[-1].get("event_type") == "EVIDENCE_PROVIDED" else None
-    if pending is not None:
-        provided = provided[:-1]
     remaining = session["context_budget_bytes"] - package["base_package_byte_count"] - sum(event["byte_count"] for event in provided)
     if remaining <= 0:
         raise ValueError("REVIEW_CONTEXT_LIMIT: no context budget is left for evidence; abort the session with REVIEW_CONTEXT_LIMIT")
@@ -910,16 +903,6 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
         raise ValueError(f"REVIEW_CONTEXT_LIMIT: the evidence does not fit the remaining {remaining} bytes in one receipt")
     selected = batches[0]["receipt"]
     digests = [event["provided_digest"] for event in provided]
-    if pending is not None:
-        if dry_run:
-            return {}
-        if selected["digest"] != pending["provided_digest"]:
-            from tools.pilot_state import ReviewLedgerUnbound
-
-            raise ReviewLedgerUnbound("REVIEW_LEDGER_UNBOUND: прошлый вызов `submit` с ключом evidence оборвался до записи события ревизии леджера; ничего не записано; "
-                                      "fix: повтори `submit --stage tc-reviewer:canonical` с теми же путями в evidence, что в прошлый раз (он допишет события); иные файлы — после этого")
-        receipt = publish_context_selection(Path(run_root), attempt_id, selected)  # the same receipt again: nothing new
-        return {"evidence_receipt": receipt, "reviewer_session_digest": _publish_reviewer_ledger(Path(run_root), attempt_id, session)}
     if selected["digest"] in digests:
         return {}
     if selected["digest"] in package["context_receipt_digests"]:
@@ -952,7 +935,7 @@ def abort_reviewer_session(run_root: Path, attempt_id: str, reason_code: str) ->
 
     if reason_code not in _ABORT_REASONS:
         raise ValueError(f"REVIEWER_ABORT_REASON_INVALID: one of {list(_ABORT_REASONS)}")
-    last = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id, unconfirmed_ok=True)))
+    last = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id)))
     if last.get("status") == "ABORTED" and last["events"][-1].get("reason_code") == reason_code:
         return last  # the same abort again: `select` finishes what a cut left, nothing is written twice; another reason is refused below
     session = _waiting_reviewer_session(run_root, attempt_id)
@@ -1504,7 +1487,7 @@ def review_open_step(run_root: Path, attempt_id: str, *, output_dir: Path, model
 
         view = ensure_reviewer_view(*_pilot_run_root(Path(run_root)), journal_assembly(run_root, attempt_id)[0])  # the reviewer's view with canaries
         try:
-            boundary = dict(read_attempt_receipt(Path(run_root), attempt_id, "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"])
+            boundary = dict(read_attempt_receipt(Path(run_root), attempt_id, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"])
         except (KeyError, TypeError, ValueError, OSError):
             boundary = None
         if boundary is not None:
@@ -1514,7 +1497,7 @@ def review_open_step(run_root: Path, attempt_id: str, *, output_dir: Path, model
                                     f"(fresh_context={isolation.get('fresh_context')}); второй сессии нет; "
                                     "fix: повтори prepare с теми же --invocation-id и --fresh-context или иди дальше: ответ в слот и submit")
             try:  # an opening cut short between the boundary and the ledger: the boundary is there, the ledger is not — open it again
-                package = _plain(read_reviewer_session_ledger(Path(run_root), attempt_id)["package_binding"])  # strict: a ledger still waiting for its READ_BACK is finished by the opening below
+                package = _plain(read_reviewer_session_ledger(Path(run_root), attempt_id)["package_binding"])  # a ledger the journal does not stand behind is finished by the opening below
             except (KeyError, TypeError, ValueError, OSError):
                 boundary = None
         if boundary is None:
@@ -1626,7 +1609,7 @@ def _last_reviewer_session(run_root: Path, attempt_id: str, review: Mapping[str,
     from tools.pilot_state import read_reviewer_session_ledger
 
     try:
-        ledger = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id, unconfirmed_ok=True)))
+        ledger = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id)))
     except (KeyError, TypeError, ValueError, OSError) as error:
         raise ReviewRefused("REVIEW_NOT_OPEN", "у попытки нет журнала сессии ревьюера; fix: сначала tools.api prepare --stage tc-reviewer:canonical "
                             "--fresh-context yes|no") from error
@@ -1640,7 +1623,7 @@ def _ledger_status(run_root: Path, attempt_id: str) -> str | None:
     from tools.pilot_state import read_reviewer_session_ledger
 
     try:
-        return _plain(read_reviewer_session_ledger(Path(run_root), attempt_id, unconfirmed_ok=True)).get("status")
+        return _plain(read_reviewer_session_ledger(Path(run_root), attempt_id)).get("status")
     except (KeyError, TypeError, ValueError, OSError):
         return None
 
@@ -1697,7 +1680,7 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
     baseline = frozen_baseline(resolved, attempt)
     journal["inventory_receipt"] = read_inventory_receipt(project, resolved, resolved / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
     try:
-        digests = list(read_reviewer_session_ledger(root, attempt_id, unconfirmed_ok=True)["package_binding"]["context_receipt_digests"])
+        digests = list(read_reviewer_session_ledger(root, attempt_id)["package_binding"]["context_receipt_digests"])
     except (KeyError, TypeError, ValueError):
         digests = list(dict.fromkeys(str(event["artifact_digest"]) for event in state["events"]
                                      if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"))

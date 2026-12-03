@@ -38,6 +38,7 @@ from tools.pilot_state import (  # noqa: F401  (a name per line of the journal t
     run_boundary as _run_boundary,
     closure_cached,
     derive_state,
+    publications as _publications,
     publish_bound,
     read_attempt_receipt,
     read_resume_validation_if_present,
@@ -104,14 +105,9 @@ def _validate_automation_model_lifecycle(
             )["artifact"]
             revision_boundary = boundary if revision == final_revision else _read_attempt_receipt_with_state(
                 project, root, state, attempt_id,
-                f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK",
+                f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED",
             )["record"]
-            boundary_events = [
-                event for event in state["events"]
-                if event.get("attempt_id") == attempt_id
-                and event.get("artifact_digest") == revision_boundary.get("digest")
-                and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-            ]
+            boundary_events = _publications(state["events"], attempt_id, revision_boundary.get("digest"), f"automation-review-boundary-r{revision}")
             ordered = [
                 generator_events["MODEL_REQUESTED"],
                 generator_events["MODEL_RESPONSE_RECEIVED"],
@@ -125,8 +121,7 @@ def _validate_automation_model_lifecycle(
             reviewed_digest = autotest_review_sha256(reviewed)
             source = generated["artifacts"]["source"]
             if (
-                [event["event_type"] for event in boundary_events]
-                != ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+                len(boundary_events) != 1
                 or ordered[0]["seq"] <= prior_seq
                 or [event["seq"] for event in ordered] != sorted(event["seq"] for event in ordered)
                 or revision_boundary.get("automation_digest") != generated_digest
@@ -186,7 +181,7 @@ def _validate_generated_delta_ownership(
     try:
         ownership = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]), "materialization-ownership",
-            "ARTIFACT_READ_BACK",
+            "ARTIFACT_PUBLISHED",
         )["record"]["payload"]
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("invalid generated delta receipt") from error
@@ -500,7 +495,7 @@ def _check_execution_inputs(project: Path, root: Path, attempt: Mapping[str, Any
         revision = review["artifacts"]["autotest_review"]["automation_revision"]
         boundary = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]),
-            f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK",
+            f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED",
         )["record"]
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("invalid execution inputs receipt") from error
@@ -540,7 +535,7 @@ def _check_generated_delta(project: Path, root: Path, attempt: Mapping[str, Any]
         )
         execution_inputs = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]),
-            "execution-inputs", "ARTIFACT_READ_BACK",
+            "execution-inputs", "ARTIFACT_PUBLISHED",
         )["record"]
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("invalid generated delta receipt") from error
@@ -594,7 +589,7 @@ def _check_execution_receipt(project: Path, root: Path, attempt: Mapping[str, An
     request = _execution_request_from_payload(payload)
     if isinstance(payload.get("execution_source"), Mapping):  # the command the human was given is the one the receipt names
         try:
-            printed = _read_attempt_receipt_with_state(project, root, state, str(attempt["attempt_id"]), "materialization-command", "ARTIFACT_READ_BACK")["record"]
+            printed = _read_attempt_receipt_with_state(project, root, state, str(attempt["attempt_id"]), "materialization-command", "ARTIFACT_PUBLISHED")["record"]
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("invalid execution receipt") from error
         if (
@@ -647,7 +642,7 @@ def _check_resume_validation(project: Path, root: Path, attempt: Mapping[str, An
     try:
         execution_record = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]),
-            "execution-receipt", "ARTIFACT_READ_BACK",
+            "execution-receipt", "ARTIFACT_PUBLISHED",
         )["record"]
         starts = [
             event for event in state["events"]
@@ -667,17 +662,11 @@ def _check_resume_validation(project: Path, root: Path, attempt: Mapping[str, An
                 root / "closure" / str(attempt["attempt_id"]) / "pre_finalization_trace.json",
                 "pre finalization trace",
             )
-            pretrace_events = [
-                event["event_type"]
-                for event in state["events"]
-                if event.get("attempt_id") == attempt["attempt_id"]
-                and event.get("artifact_digest") == pretrace_digest
-                and event.get("event_type") in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
-            ]
+            pretrace_events = _publications(state["events"], str(attempt["attempt_id"]), pretrace_digest, "pre_finalization_trace")
             pretrace_valid = (
                 pretrace.get("digest") == pretrace_digest
                 and pretrace.get("resume_validation_digest") is None
-                and pretrace_events == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+                and len(pretrace_events) == 1
             )
         except (KeyError, TypeError, ValueError, OSError):
             pretrace_valid = False
@@ -717,14 +706,14 @@ def _check_execution_trace(project: Path, root: Path, attempt: Mapping[str, Any]
         delta = _phase5_generated_delta(project, root, state, attempt)
         execution_record = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]),
-            "execution-receipt", "ARTIFACT_READ_BACK",
+            "execution-receipt", "ARTIFACT_PUBLISHED",
         )["record"]
         report = execution_record["payload"]
         review_revision = review["artifacts"]["autotest_review"]["automation_revision"]
         review_boundary = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]),
             f"automation-review-boundary-r{review_revision}",
-            "ARTIFACT_READ_BACK",
+            "ARTIFACT_PUBLISHED",
         )["record"]
         expected_trace = build_trace(
             effective["document"], automation, review, report,
@@ -759,11 +748,11 @@ def _check_trace_audit(project: Path, root: Path, attempt: Mapping[str, Any], ki
     try:
         trace_record = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]),
-            "execution-trace", "ARTIFACT_READ_BACK",
+            "execution-trace", "ARTIFACT_PUBLISHED",
         )["record"]
         execution_record = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]),
-            "execution-receipt", "ARTIFACT_READ_BACK",
+            "execution-receipt", "ARTIFACT_PUBLISHED",
         )["record"]
         effective = _read_effective_canonical_with_state(
             project, root, state, str(attempt["attempt_id"]),
@@ -821,7 +810,7 @@ def _check_ownership(project: Path, root: Path, attempt: Mapping[str, Any], kind
         )
         execution_inputs = _read_attempt_receipt_with_state(
             project, root, state, str(attempt["attempt_id"]),
-            "execution-inputs", "ARTIFACT_READ_BACK",
+            "execution-inputs", "ARTIFACT_PUBLISHED",
         )["record"]
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("invalid materialization ownership receipt") from error
@@ -895,7 +884,7 @@ def _check_dispositions(project: Path, root: Path, attempt: Mapping[str, Any], k
         try:
             plan = _read_attempt_receipt_with_state(
                 project, root, state, str(attempt["attempt_id"]), "disposition-plan",
-                "ARTIFACT_READ_BACK",
+                "ARTIFACT_PUBLISHED",
             )["record"]["payload"]
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("invalid disposition-receipt receipt") from error
@@ -1006,7 +995,7 @@ def record_execution_unknown(run_root: Path, attempt_id: str, execution_receipt_
     if attempt is None or attempt["state"] == "TERMINAL" or not _DIGEST.fullmatch(str(execution_receipt_digest)):
         raise ValueError("invalid execution-unknown attempt")
     try:
-        receipt = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]
+        receipt = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("execution-unknown receipt is unavailable") from error
     starts = [
@@ -1050,10 +1039,10 @@ def publish_execution_trace_pair(
         raise ValueError("invalid execution trace attempt")
     try:
         existing_trace = _read_attempt_receipt_with_state(
-            project, root, state, attempt_id, "execution-trace", "ARTIFACT_READ_BACK",
+            project, root, state, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED",
         )
         existing_audit = _read_attempt_receipt_with_state(
-            project, root, state, attempt_id, "trace-audit", "ARTIFACT_READ_BACK",
+            project, root, state, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED",
         )
     except (KeyError, TypeError, ValueError):
         existing_trace = existing_audit = None
@@ -1070,7 +1059,7 @@ def publish_execution_trace_pair(
         effective = _read_effective_canonical_with_state(project, root, state, attempt_id)
         delta = _phase5_generated_delta(project, root, state, attempt)
         execution_record = _read_attempt_receipt_with_state(
-            project, root, state, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK",
+            project, root, state, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
         )["record"]
         report = execution_record["payload"]
         if (
@@ -1081,7 +1070,7 @@ def publish_execution_trace_pair(
         review_revision = autotest_review["artifacts"]["autotest_review"]["automation_revision"]
         review_boundary = _read_attempt_receipt_with_state(
             project, root, state, attempt_id, f"automation-review-boundary-r{review_revision}",
-            "ARTIFACT_READ_BACK",
+            "ARTIFACT_PUBLISHED",
         )["record"]
         trace = build_trace(
             effective["document"], automation_artifact, autotest_review, report,
@@ -1120,7 +1109,7 @@ def publish_execution_inputs(
     }
     try:
         existing = read_attempt_receipt(
-            run_root, attempt_id, "execution-inputs", "ARTIFACT_READ_BACK",
+            run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED",
         )
     except (KeyError, TypeError, ValueError):
         existing = None
@@ -1174,7 +1163,7 @@ def publish_resume_validation(
         root, attempt_id, "pre_finalization_trace",
     )
     execution = read_attempt_receipt(
-        root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK",
+        root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
     )["record"]
     return publish_bound(
         root,
@@ -1250,7 +1239,7 @@ def automation_boundary_facts(run_root: Path, attempt_id: str, revision: int, *,
 def publish_generated_delta(run_root: Path, attempt_id: str, delta: Mapping[str, Any]) -> Mapping[str, Any]:
     """Bind one complete materialization receipt to the active attempt and read it back."""
     publish_bound(run_root, attempt_id, "generated-delta", {"delta": dict(delta)})
-    return read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")
+    return read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")
 
 
 def publish_phase5_receipt(run_root: Path, attempt_id: str, kind: str, payload: Mapping[str, Any]) -> Mapping[str, Any]:

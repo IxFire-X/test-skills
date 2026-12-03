@@ -434,13 +434,13 @@ _INTERRUPTED_FIX = ("приём отчётов начался, но квитан
 
 def _leave(root: Path, attempt_id: str) -> dict[str, Any]:
     """The mark «оставлен» of a run stopped before the canonical review — the attempt is not closed;
-    only the same-request check of scan skips the run. A decision of the run, so a file and its pair of events
-    (``bind_bytes``, batch ``left-v1``): written once, a repeat only finishes the events; a file of other bytes is RECEIPT_FILE_UNBOUND."""
-    from tools.pilot_state import LEFT_BATCH, LEFT_MARK, bind_bytes
+    only the same-request check of scan skips the run. A decision of the run, so a file and its publication
+    (``bind_bytes``, kind ``left-before-review``): written once, a repeat only writes a missing event; a file of other bytes is RECEIPT_FILE_UNBOUND."""
+    from tools.pilot_state import LEFT_KIND, LEFT_MARK, bind_bytes
 
     value = {"attempt_id": attempt_id, "reason": "LEFT_BEFORE_REVIEW"}
     data = json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    bind_bytes(root, attempt_id, root / LEFT_MARK, data, digest="sha256:" + hashlib.sha256(data).hexdigest(), batch_id=LEFT_BATCH, label="left mark")
+    bind_bytes(root, attempt_id, root / LEFT_MARK, data, digest="sha256:" + hashlib.sha256(data).hexdigest(), kind=LEFT_KIND, label="left mark")
     return value
 
 
@@ -449,7 +449,7 @@ def _before_canonical_review(root: Path, attempt_id: str) -> bool:
     ledger says so: a ledger published and then unreadable (damaged, unbound) is a review that began, and its refusal is the finish's own."""
     from tools.pilot_state import derive_state
 
-    return not any(event.get("attempt_id") == attempt_id and event.get("batch_id") == "reviewer-ledger-v1" and event.get("event_type") == "ARTIFACT_PUBLISHED"
+    return not any(event.get("attempt_id") == attempt_id and event.get("kind") == "reviewer-ledger" and event.get("event_type") == "ARTIFACT_PUBLISHED"
                    for event in derive_state(root)["events"])
 
 
@@ -480,7 +480,7 @@ def _execution_receipt_bound(root: Path, attempt_id: str) -> bool:
     from tools.pilot_state import read_attempt_receipt
 
     try:
-        read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")
+        read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")
     except (KeyError, OSError, TypeError, ValueError):
         return False
     return True

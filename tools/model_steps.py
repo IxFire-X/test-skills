@@ -200,13 +200,13 @@ def _reconcile_requirements_openspec(
                          "повтором стадии (--transport-attempts 2), ничего не записано")
 
 
-LEFT_BATCH = "left-v1"  # the events of the mark carry it
+LEFT_KIND = "left-before-review"  # the kind of the publication of the mark
 
 
 def left_attempt(run_root: Path) -> str | None:
     """The attempt the run was left at before the canonical review — only while it is still the run's last
     attempt (a later attempt is never hidden by an old mark); the mark is read confined. The mark is a decision of the
-    run, so it counts only with its ARTIFACT_READ_BACK in the journal (``bind_bytes``, batch ``left-v1``) — a file an agent put there
+    run, so it counts only with its publication in the journal (``bind_bytes``, kind ``left-before-review``) — a file an agent put there
     leaves the run as it was."""
     project, root = _run_root(run_root)
     try:
@@ -222,7 +222,7 @@ def left_attempt(run_root: Path) -> str | None:
     ):
         return None
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
-    if not any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == value["attempt_id"] and event.get("batch_id") == LEFT_BATCH
+    if not any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == value["attempt_id"] and event.get("kind") == LEFT_KIND
                and event.get("artifact_digest") == digest for event in state["events"]):
         return None
     return str(value["attempt_id"])

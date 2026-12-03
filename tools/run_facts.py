@@ -37,7 +37,7 @@ def _batches_all_answered(root: Path, attempt_id: str, responses: Sequence[Mappi
     from tools import pilot_state as pilot
 
     try:
-        batches = pilot.read_attempt_receipt(root, attempt_id, "batch-plan", "ARTIFACT_READ_BACK")["record"]["plan"]["batches"]
+        batches = pilot.read_attempt_receipt(root, attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]["batches"]
         return bool(batches) and {f"tc-generator:{row['batch_id']}" for row in batches} <= {row.get("stage_instance_id") for row in responses}
     except (OSError, KeyError, TypeError, ValueError):
         return False
@@ -48,7 +48,7 @@ def _quarantine_summary(run_root: Path, attempt_id: str) -> dict[str, Any]:
     from tools import pilot_state as pilot
 
     try:
-        rows = pilot.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]["files"]
+        rows = pilot.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["files"]
     except (KeyError, OSError, TypeError, ValueError):
         return {}
     quarantine = [
@@ -101,7 +101,7 @@ def _style_notes(project: Path, run_root: Path, attempt_id: str) -> dict[str, st
         runtime = str(baseline[{adapters.PYTEST: "interpreter_path", adapters.SYSTEM_MAVEN: "executable_path"}.get(adapter_id, "wrapper_path")])
         executable = runtime if adapter_id == adapters.SYSTEM_MAVEN else str(module_root / runtime)
         try:
-            rows = pilot.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]["files"]
+            rows = pilot.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["files"]
         except (KeyError, OSError, TypeError, ValueError):
             rows = []
         kept = tuple(str(row["path"]) for row in rows if row.get("disposition") in _KEPT_DISPOSITIONS)
@@ -122,7 +122,7 @@ def _report_mismatch(run_root: Path, attempt_id: str) -> dict[str, str]:
     parse_junit_bytes, selected_classes_renamed = execution_gate.from_mode_b("run_tests", "parse_junit_bytes", "selected_classes_renamed")
 
     try:
-        payload = pilot.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+        payload = pilot.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
         if payload.get("verdict") != "UNKNOWN" or not any(row.get("kind") == "JUNIT_INVALID" for row in payload.get("process_evidence", [])):
             return {}
         execution = payload["execution"]
@@ -336,7 +336,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             "next_step": REVIEW,
             "evidence_path": str(root / "events.jsonl"),
         }))
-    ledger_events = [row for row in events if row["event_type"] == "ARTIFACT_READ_BACK" and row.get("batch_id") == "reviewer-ledger-v1"]
+    ledger_events = [row for row in events if row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("kind") == "reviewer-ledger"]
     aborted = False  # a review closed without a verdict leaves its request without an answer for good: nothing waits for it
     if ledger_events:
         digest = ledger_events[-1]["artifact_digest"]
@@ -371,7 +371,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                     named_receipts += 1
             continue
         try:
-            receipt = pilot.read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_READ_BACK")
+            receipt = pilot.read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")
             value, facts = receipt["record"], {}
             if kind == "generated-delta" and value["delta"]["facts"]["completion"] != "COMPLETE":
                 next_artifact, facts["stop_reason"] = CLOSURE, "MATERIALIZATION_INCOMPLETE"
@@ -453,7 +453,7 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str |
                 if kind == "effective-canonical":  # its own reader: its events are the publication and the read-back
                     pilot.read_effective_canonical(root, attempt_id)
                 else:
-                    pilot.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_READ_BACK")
+                    pilot.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
             except (KeyError, OSError, TypeError, ValueError):
                 unread = True
     if not unread or pilot.run_project_move(project, root) is not None:

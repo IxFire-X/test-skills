@@ -569,7 +569,7 @@ def _durable_branch(
             raise FinalizationError("execution requires an accepted effective canonical")
         try:
             execution_record = pilot_state.read_attempt_receipt(
-                run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK",
+                run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
             )["record"]
             report = execution_record["payload"]
             resume_validation = pilot_state.read_resume_validation_if_present(
@@ -752,7 +752,7 @@ def finalize_attempt(
         if disposition_path.exists():
             try:
                 durable_dispositions = pilot_state.read_attempt_receipt(
-                    run_root, str(branch["attempt_id"]), "disposition-receipt", "ARTIFACT_READ_BACK"
+                    run_root, str(branch["attempt_id"]), "disposition-receipt", "ARTIFACT_PUBLISHED"
                 )["record"]["payload"]
             except (KeyError, TypeError, ValueError) as error:
                 raise FinalizationError("authoritative disposition receipt is unavailable") from error
@@ -771,7 +771,7 @@ def finalize_attempt(
         if durable_dispositions is None:
             try:
                 durable_dispositions = pilot_state.read_attempt_receipt(
-                    run_root, str(branch["attempt_id"]), "disposition-receipt", "ARTIFACT_READ_BACK"
+                    run_root, str(branch["attempt_id"]), "disposition-receipt", "ARTIFACT_PUBLISHED"
                 )["record"]["payload"]
             except (KeyError, TypeError, ValueError) as error:
                 raise FinalizationError("authoritative disposition receipt is unavailable") from error
@@ -842,7 +842,7 @@ def finalize_durable_execution_attempt(
 def partial_delta(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The generated-delta of an attempt whose tests were written only in part (``materialize`` cleaned the files it wrote), else None."""
     try:
-        delta = pilot_state.read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")["record"]["delta"]
+        delta = pilot_state.read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]
     except (KeyError, OSError, TypeError, ValueError):
         return None
     return delta if (delta.get("facts") or {}).get("reason_code") == "MATERIALIZATION_INCOMPLETE" else None
@@ -872,10 +872,10 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str) -> Mapp
             run_root, attempt_id,
         )
         delta = pilot_state.read_attempt_receipt(
-            run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK",
+            run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED",
         )["record"]["delta"]
         execution_record = pilot_state.read_attempt_receipt(
-            run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK",
+            run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
         )["record"]
         execution_inputs = pilot_state.read_execution_inputs(
             run_root, attempt_id,
@@ -909,7 +909,7 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str) -> Mapp
         if plan_path.exists():
             try:
                 existing_plan = pilot_state.read_attempt_receipt(
-                    run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK",
+                    run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED",
                 )["record"]["payload"]
             except ValueError:
                 existing_plan = pilot_state.recover_phase5_receipt_events(

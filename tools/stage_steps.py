@@ -252,7 +252,7 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
 def _materialization_began(root: Path, attempt_id: str) -> bool:
     """Whether the journal read back the ownership of the materialization — the way ``open_automation_review_boundary`` knows r2 is forbidden."""
     try:
-        pilot_state.read_attempt_receipt(root, attempt_id, "materialization-ownership", "ARTIFACT_READ_BACK")
+        pilot_state.read_attempt_receipt(root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")
     except ValueError:
         return False
     return True
@@ -292,7 +292,7 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
 def boundary_of_revision(root: Path, attempt_id: str, revision: int) -> dict[str, Any]:
     """The boundary of the review of the automation r<revision> read back from the journal; ``{}`` where it is not there."""
     try:
-        return dict(pilot_state.read_attempt_receipt(root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK")["record"])
+        return dict(pilot_state.read_attempt_receipt(root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"])
     except (KeyError, TypeError, ValueError, OSError):
         return {}
 

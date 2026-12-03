@@ -4,7 +4,7 @@ A canary is a control error that code puts into the *reviewer's view* of a candi
 the journal): a removed assertion, a shifted boundary, a changed status, a dropped state check.  The reviewer who reads the
 cases against their requirements should name it.  ``seed`` is a pure function of the candidate: the same candidate gives the
 same canaries.  The map ``(case_id, field, original, mutated, …)`` lies in ``<run>/review-views/<sha>.canaries.json``; its
-digest, the view's and the candidate's are bound by the attempt receipt ``review-canaries`` (a journal event pair), and
+digest, the view's and the candidate's are bound by the attempt receipt ``review-canaries`` (its publication in the journal), and
 ``verify`` reads the map only through that chain — a map, a view or a receipt that does not match is ``REVIEW_CANARY_MISMATCH``,
 never «0 hits».
 
@@ -412,14 +412,13 @@ def _mismatch(reason: str) -> CanaryMismatch:
     return CanaryMismatch(f"REVIEW_CANARY_MISMATCH: {reason}")
 
 
-BATCH_ID = "review-canaries-v1"  # the mark of the events of the receipt: «seeded or not» is decided by the journal, not by a file
 
 
 def _bound_events(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
     from tools import pilot_state as pilot
 
     return [event for event in pilot.derive_state(pilot._run_root(Path(run_root))[1])["events"]
-            if event.get("attempt_id") == attempt_id and event.get("batch_id") == BATCH_ID]
+            if event.get("attempt_id") == attempt_id and event.get("kind") == RECEIPT_KIND]  # «seeded or not» is the journal's, not a file's
 
 
 def verify(run_root: Path, attempt_id: str) -> list[dict[str, Any]] | None:
@@ -445,10 +444,10 @@ def _read_canaries(run_root: Path, attempt_id: str, events: list[dict[str, Any]]
 
     project, root = pilot._run_root(Path(run_root))
     try:
-        record = dict(pilot.read_attempt_receipt(root, attempt_id, RECEIPT_KIND, "ARTIFACT_READ_BACK")["record"])
+        record = dict(pilot.read_attempt_receipt(root, attempt_id, RECEIPT_KIND, "ARTIFACT_PUBLISHED")["record"])
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise _mismatch("квитанция review-canaries есть в журнале, а файл удалён или не проходит проверку") from error
-    if {event["event_type"] for event in events if event.get("artifact_digest") == record["digest"]} != {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}:
+    if {event["event_type"] for event in events if event.get("artifact_digest") == record["digest"]} != {"ARTIFACT_PUBLISHED"}:
         raise _mismatch("события журнала не связывают эту квитанцию")
     candidate = str(record["candidate_digest"])
     data = read_confined_bytes(project, root, map_target(root, candidate))
@@ -473,7 +472,7 @@ def _read_canaries(run_root: Path, attempt_id: str, events: list[dict[str, Any]]
 
 
 def resume_binding(run_root: Path, attempt_id: str, expected: Any) -> bool:
-    """Finish the binding of a seeding that was cut short.  The receipt file is there (the journal may lack one or both of its events).
+    """Finish the binding of a seeding that was cut short.  The receipt file is there (the journal may lack its publication).
     Files that agree with each other are no proof — an agent can write a receipt, a map and a view of its own before ``prepare`` of the review —
     so the bytes are compared with what the seeding gives now: *expected* is a function returning ``(facts, view, map)``, the seeding of
     the candidate of the journal (it is deterministic).  Equal byte for byte → the missing events are appended, ``True``.  No receipt

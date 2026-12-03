@@ -23,12 +23,12 @@ from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
     run_boundary as _run_boundary,
     run_root_of as _run_root,
 )
-from tools.run_journal import derive_state
+from tools.run_journal import LEDGER_KIND, derive_state, publications as _publications
 from tools.run_receipts import ReceiptFileUnbound, bind_bytes, read_attempt_receipt_with_state as _read_attempt_receipt_with_state
 
 
 SELF_MARK = "self-review-accepted.json"  # the human's consent to a review in the same session, given at the step of the review
-SELF_BATCH = "self-review-v1"  # the events of the mark carry it
+SELF_KIND = "self-review-accepted"  # the kind of the publication of the mark
 
 
 def _self_mark_bytes(attempt_id: str) -> bytes:
@@ -36,7 +36,7 @@ def _self_mark_bytes(attempt_id: str) -> bytes:
 
 
 def _self_consent_given(project: Path, root: Path, state: Mapping[str, Any] | None = None) -> bool:
-    """The consent counts only with its ARTIFACT_READ_BACK in the journal (``bind_bytes``, batch ``self-review-v1``) and the bytes the code writes —
+    """The consent counts only with its publication in the journal (``bind_bytes``, kind ``self-review-accepted``) and the bytes the code writes —
     a file an agent put there is no consent."""
     try:
         data = read_confined_bytes(project, root, root / SELF_MARK)
@@ -46,8 +46,7 @@ def _self_consent_given(project: Path, root: Path, state: Mapping[str, Any] | No
     if not isinstance(value, Mapping) or not isinstance(value.get("attempt_id"), str) or data != _self_mark_bytes(value["attempt_id"]):
         return False
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
-    return any(event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == value["attempt_id"] and event.get("batch_id") == SELF_BATCH
-               and event.get("artifact_digest") == digest for event in (state if state is not None else derive_state(root))["events"])
+    return bool(_publications((state if state is not None else derive_state(root))["events"], value["attempt_id"], digest, SELF_KIND))
 
 
 def _self_review_accepted_at(project: Path, root: Path, state: Mapping[str, Any] | None = None) -> bool:
@@ -61,7 +60,7 @@ def grant_self_review(run_root: Path, attempt_id: str) -> bool:
     if _self_review_accepted_at(project, root):
         return False
     data = _self_mark_bytes(attempt_id)
-    bind_bytes(root, attempt_id, root / SELF_MARK, data, digest="sha256:" + hashlib.sha256(data).hexdigest(), batch_id=SELF_BATCH, label="self-review mark")
+    bind_bytes(root, attempt_id, root / SELF_MARK, data, digest="sha256:" + hashlib.sha256(data).hexdigest(), kind=SELF_KIND, label="self-review mark")
     return True
 
 
@@ -91,7 +90,7 @@ class ReviewLedgerUnbound(ValueError):
 
 
 def publish_reviewer_session_ledger(run_root: Path, attempt_id: str, session: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Publish/read back one append-only reviewer-ledger revision under its attempt."""
+    """Publish, read back and bind one append-only reviewer-ledger revision under its attempt."""
     project, root = _run_root(run_root)
     state = derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
@@ -108,13 +107,10 @@ def publish_reviewer_session_ledger(run_root: Path, attempt_id: str, session: Ma
     ledger_root = root / "reviewer-session-ledgers" / attempt_id
     target = ledger_root / (digest.removeprefix("sha256:") + ".json")
     history: list[tuple[int, dict[str, Any]]] = []
-    events = state["events"]
-    recorded_published = [event for event in events if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("batch_id") == "reviewer-ledger-v1"]
-    recorded_read_back = [event for event in events if event["event_type"] == "ARTIFACT_READ_BACK" and event.get("attempt_id") == attempt_id and event.get("batch_id") == "reviewer-ledger-v1"]
-    recorded_publish_digests = [event.get("artifact_digest") for event in recorded_published]
-    recorded_readback_digests = [event.get("artifact_digest") for event in recorded_read_back]
-    pending: set[str] = set()  # the revision this call publishes, found on disk with its events cut short — finished below
-    if len(recorded_publish_digests) != len(set(recorded_publish_digests)) or len(recorded_readback_digests) != len(set(recorded_readback_digests)):
+    recorded = [event for event in state["events"]
+                if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == LEDGER_KIND]
+    recorded_digests = [event.get("artifact_digest") for event in recorded]
+    if len(recorded_digests) != len(set(recorded_digests)):
         raise ValueError("invalid reviewer session ledger history")
     if ledger_root.exists():
         if not ledger_root.is_dir() or _is_reparse(ledger_root):
@@ -136,25 +132,19 @@ def publish_reviewer_session_ledger(run_root: Path, attempt_id: str, session: Ma
             prior_body = {key: item for key, item in prior.items() if key != "digest"}
             if prior.get("digest") != json_digest(prior_body):
                 raise ValueError("invalid reviewer session ledger history")
-            published = [event for event in recorded_published if event.get("artifact_digest") == prior["digest"]]
-            read_back = [event for event in recorded_read_back if event.get("artifact_digest") == prior["digest"]]
-            if len(published) <= 1 and not read_back and prior["digest"] != digest:
-                raise ReviewLedgerUnbound(  # a file of another revision without its events — not ours to finish
-                    f"REVIEW_LEDGER_UNBOUND: файл леджера {path.name} лежит без событий журнала и это не та ревизия, что публикуется сейчас; "
-                    "ничего не записано; fix: повтори ту же команду с теми же входами (ответом ревьюера, --path) — она допишет события файла; "
-                    "иные входы — новое ревью: новый прогон (scan --new-run)")
-            if prior["digest"] == digest and not read_back and len(published) <= 1:
-                pending.add(digest)  # file there, events not (or only the first): same bytes — this call writes what is missing
-                continue
-            if len(published) != 1 or len(read_back) != 1 or read_back[0]["seq"] <= published[0]["seq"]:
-                raise ValueError("invalid reviewer session ledger history")
+            published = [event for event in recorded if event.get("artifact_digest") == prior["digest"]]
+            if not published:
+                if prior["digest"] != digest:
+                    raise ReviewLedgerUnbound(  # a file of another revision without its event — not ours to finish
+                        f"REVIEW_LEDGER_UNBOUND: файл леджера {path.name} лежит без событий журнала и это не та ревизия, что публикуется сейчас; "
+                        "ничего не записано; fix: повтори ту же команду с теми же входами (ответом ревьюера, --path) — она допишет события файла; "
+                        "иные входы — новое ревью: новый прогон (scan --new-run)")
+                continue  # the file there, its event not: the same bytes — this call writes what is missing
             history.append((published[0]["seq"], prior))
         history.sort(key=lambda item: item[0])
-        history_digests = [item[1]["digest"] for item in history]
-        if (len({item[0] for item in history}) != len(history) or set(history_digests) != set(recorded_publish_digests) - pending
-                or set(history_digests) != set(recorded_readback_digests)):
+        if len({item[0] for item in history}) != len(history) or {item[1]["digest"] for item in history} != set(recorded_digests):
             raise ValueError("invalid reviewer session ledger history")
-    elif recorded_published or recorded_read_back:
+    elif recorded:
         raise ValueError("invalid reviewer session ledger history")
     if history:
         previous = history[-1][1]
@@ -173,8 +163,8 @@ def publish_reviewer_session_ledger(run_root: Path, attempt_id: str, session: Ma
         ):
             raise ValueError("reviewer session ledger must prefix-extend its latest revision")
     data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    try:  # the file and its pair of events — the one contract of bind_bytes (the file is only compared with the bytes computed here)
-        bound = bind_bytes(run_root, attempt_id, target, data, digest=digest, batch_id="reviewer-ledger-v1", label="reviewer session ledger")
+    try:  # the file and its publication — the one contract of bind_bytes (the file is only compared with the bytes computed here)
+        bound = bind_bytes(run_root, attempt_id, target, data, digest=digest, kind=LEDGER_KIND, label="reviewer session ledger")
     except ReceiptFileUnbound as error:
         raise ReviewLedgerUnbound(
             f"REVIEW_LEDGER_UNBOUND: файл леджера {target.name} лежит без событий журнала и это не та ревизия, что публикуется сейчас; "
@@ -193,31 +183,16 @@ def _read_reviewer_session_ledger_with_state(
     state: Mapping[str, Any],
     attempt_id: str,
     digest: str | None = None,
-    *,
-    unconfirmed_ok: bool = False,
 ) -> Mapping[str, Any]:
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
-    published = [
-        event for event in state["events"]
-        if event.get("attempt_id") == attempt_id
-        and event.get("batch_id") == "reviewer-ledger-v1"
-        and event.get("event_type") == "ARTIFACT_PUBLISHED"
-    ]
-    readbacks = [
-        event for event in state["events"]
-        if event.get("attempt_id") == attempt_id
-        and event.get("batch_id") == "reviewer-ledger-v1"
-        and event.get("event_type") == "ARTIFACT_READ_BACK"
-    ]
+    published = [event for event in state["events"]
+                 if event.get("attempt_id") == attempt_id and event.get("kind") == LEDGER_KIND and event.get("event_type") == "ARTIFACT_PUBLISHED"]
+    # the latest revision is the last one published, content-addressed and checked against that digest below: an older one is never
+    # read in its place
     selected = digest if digest is not None else (published[-1].get("artifact_digest") if published else None)
     if attempt is None or not isinstance(selected, str) or not _DIGEST.fullmatch(selected):
         raise ValueError("reviewer session ledger is unavailable")
-    confirmed = len([event for event in readbacks if event.get("artifact_digest") == selected])
-    # the latest revision is the last one PUBLISHED; the commands that finish a cut publication (``unconfirmed_ok``) read it
-    # while its READ_BACK is still to come — the file is content-addressed and checked against that digest below, and an older
-    # revision is never read in its place.  Evidence consumers keep the strict reading (both events).
-    if (len([event for event in published if event.get("artifact_digest") == selected]) != 1
-            or confirmed > 1 or (confirmed == 0 and not (unconfirmed_ok and digest is None))):
+    if len([event for event in published if event.get("artifact_digest") == selected]) != 1:
         raise ValueError("reviewer session ledger is unbound")
     target = root / "reviewer-session-ledgers" / attempt_id / f"{selected.removeprefix('sha256:')}.json"
     try:
@@ -231,7 +206,7 @@ def _read_reviewer_session_ledger_with_state(
         raise ValueError("reviewer session ledger is invalid")
     boundary = _read_attempt_receipt_with_state(
         project, root, state, attempt_id,
-        "reviewer-session-boundary", "ARTIFACT_READ_BACK",
+        "reviewer-session-boundary", "ARTIFACT_PUBLISHED",
     )["record"]
     if (
         value.get("boundary_digest") != boundary.get("digest")
@@ -248,15 +223,10 @@ def read_reviewer_session_ledger(
     run_root: Path,
     attempt_id: str,
     digest: str | None = None,
-    *,
-    unconfirmed_ok: bool = False,
 ) -> Mapping[str, Any]:
-    """Read the exact latest or named reviewer ledger only after paired events (``unconfirmed_ok``: the latest one may still wait
-    for its READ_BACK — for the commands of the review, which finish what a cut left; see the reader below)."""
+    """Read the exact latest or named reviewer ledger the journal published."""
     project, root = _run_root(run_root)
-    return _read_reviewer_session_ledger_with_state(
-        project, root, derive_state(root), attempt_id, digest, unconfirmed_ok=unconfirmed_ok,
-    )
+    return _read_reviewer_session_ledger_with_state(project, root, derive_state(root), attempt_id, digest)
 
 
 def reviewer_lifecycle_projection(session: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -342,7 +312,7 @@ def _terminal_reviewer_evidence_with_state(
     )
     boundary = _read_attempt_receipt_with_state(
         project, root, state, attempt_id,
-        "reviewer-session-boundary", "ARTIFACT_READ_BACK",
+        "reviewer-session-boundary", "ARTIFACT_PUBLISHED",
     )["record"]
     lifecycle = reviewer_lifecycle_projection(ledger)
     if lifecycle["waiting"]:
