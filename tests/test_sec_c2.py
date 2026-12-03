@@ -101,7 +101,7 @@ PATH_FIELDS = {
     # reuse_evidence: the path is the key of the comparison with the inventory of the new run and a word in ``reason``; no file is opened by it
     "reuse_evidence.py": {"project_path"},
     "run_pipeline.py": {"project_path"},
-    "run_report.py": {"template_path"}, "run_scan.py": {"project_path"}, "run_store.py": {"project_path"}, "scan_rules.py": {"project_path"}, "scenario_observations.py": {"project_path"},
+    "run_report.py": {"template_path"}, "run_scan.py": {"project_path"}, "run_store.py": {"project_path"}, "scan_rules.py": {"project_path"},
     "step_size.py": {"project_path"}, "style_samples.py": {"project_path"},
 }
 _FIELD_NAMES = {"template_path", "project_path"}
