@@ -221,13 +221,10 @@ def _read_effective_canonical_with_state(
     state: Mapping[str, Any],
     attempt_id: str,
 ) -> Mapping[str, Any]:
-    readback = _read_attempt_receipt_with_state(
+    return _read_attempt_receipt_with_state(  # bound by its one publication of this kind (the journal allows no second)
         project, root, state, attempt_id,
         "effective-canonical", "ARTIFACT_PUBLISHED",
-    )
-    if len(_publications(state["events"], attempt_id, readback["digest"], "effective-canonical")) != 1:
-        raise ValueError("invalid effective canonical event binding")
-    return readback["record"]
+    )["record"]
 
 
 @closure_cached

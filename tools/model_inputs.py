@@ -407,7 +407,7 @@ def _publish_batch_skeletons(run_root: Path, attempt_id: str) -> dict[str, str]:
         value = _batch_skeleton_value(project, root, state, attempt_id, row["batch_id"])
         prior = None
         if _receipt_target(root, attempt_id, kind).exists():
-            try:  # a file without its events is finished below, not a dead end
+            try:  # a file without its publication is finished below, not a dead end
                 prior = _read_attempt_receipt_with_state(project, root, derive_state(root), attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]["imported"]
             except (ValueError, OSError, KeyError):
                 prior = None
@@ -457,7 +457,7 @@ def publish_prior_capabilities(run_root: Path, attempt_id: str, batch_id: str) -
         try:
             prior = _read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"]
         except (ValueError, OSError, KeyError):
-            prior = None  # the file is there, its events are not — below it is finished (same bytes) or refused (other bytes)
+            prior = None  # the file is there, its publication is not — below it is finished (same bytes) or refused (other bytes)
         if prior is not None and prior != value:
             raise ValueError(f"GENERATOR_INPUT_CONFLICT: the batch {batch_id} already has other prior capabilities; another one needs "
                              "a new run (scan --new-run)")

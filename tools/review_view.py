@@ -725,7 +725,7 @@ def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any])
 
     The view is rendered from a copy of the candidate with up to 15 control errors (``tools.review_canaries.seed``); the candidate, its
     bundles and its journal events stay as they are.  The map and the view are written next to each other in
-    ``<run>/review-views/``, the receipt ``review-canaries`` (and its event pair) carries their digests and the candidate's.  A run
+    ``<run>/review-views/``, the receipt ``review-canaries`` (and its publication) carries their digests and the candidate's.  A run
     that already has the receipt and files that match it is left as it is — the same call again changes nothing."""
     from tools import review_canaries
     from tools.canonical_document import document_sha256
@@ -755,12 +755,12 @@ def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any])
     try:
         existing = review_canaries.verify(root, attempt_id)
     except review_canaries.CanaryMismatch:
-        # a seeding cut short between the receipt and its events: finish it — only if the files are what the seeding gives
+        # the files and the receipt disagree: they are bound again only if they are what the seeding gives
         if not review_canaries.resume_binding(root, attempt_id, seeding):
             raise
         existing = review_canaries.verify(root, attempt_id)
     else:
-        if existing is None and review_canaries.resume_binding(root, attempt_id, seeding):  # the receipt file is there, its events are not
+        if existing is None and review_canaries.resume_binding(root, attempt_id, seeding):  # the receipt file is there, its publication is not
             existing = review_canaries.verify(root, attempt_id)
     if existing is not None:
         return {"path": target, "created": False, "canaries": review_canaries.counted(existing), "candidate_sha256": digest, "bytes": len(target.read_bytes())}

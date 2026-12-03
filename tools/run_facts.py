@@ -450,7 +450,7 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str |
     for kind in RECEIPT_KINDS:
         if pilot.receipt_target(root, attempt_id, kind).is_file():
             try:
-                if kind == "effective-canonical":  # its own reader: its events are the publication and the read-back
+                if kind == "effective-canonical":  # its own reader, the one of the effective canonical
                     pilot.read_effective_canonical(root, attempt_id)
                 else:
                     pilot.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
