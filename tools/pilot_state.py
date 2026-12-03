@@ -125,7 +125,7 @@ self_review_accepted_at = _self_review_accepted_at
 validate_schema = _validate_schema
 
 # what the modules of the journal above this one (the records and the inputs of a step of the model, the step, the effective canonical
-# set, the closure, the observations) take from here — public names of the same objects (П1 of the cut of v0.8)
+# set, the closure) take from here — public names of the same objects (П1 of the cut of v0.8)
 CLOSURE_CACHE = _CLOSURE_CACHE
 CLOSURE_KINDS = _CLOSURE_KINDS
 MODEL_STAGE_INSTANCE = _MODEL_STAGE_INSTANCE

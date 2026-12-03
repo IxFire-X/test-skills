@@ -41,6 +41,7 @@ def test_cases_only_explicitly_marks_execution_artifacts_not_applicable():
     assert pre["evidence"]["execution"] == "NOT_APPLICABLE"
 
 
+@pilot_state.closure_cached  # W4.1: built in one closure_cache, as a command builds it
 def _closed(tmp_path):
     """A run of mode B closed with PASS: ``(root, attempt, branch, delta, facts, result of the closing)``."""
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)

@@ -70,7 +70,7 @@ def test_the_project_state_of_a_run_starts_nothing_and_names_only_the_absence_of
     calls = _no_process(monkeypatch)
     assert pilot_state._project_state_for("cases-only-v1", plain) is None and pilot_state._project_state_for("cases-only-v1", with_git) is None
     assert pilot_state._project_state_for("local-pilot-v1", plain)["kind"] == "GIT_DIRECTORY"
-    assert pilot_state._project_state_for("local-pilot-v1", with_git) is None  # "not taken": the tree is compared by the inventory at the end
+    assert pilot_state._project_state_for("local-pilot-v1", with_git) is None  # "not taken": the tree is compared by the inventory
     assert calls == []
 
 

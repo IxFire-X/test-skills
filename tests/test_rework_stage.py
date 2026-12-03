@@ -286,7 +286,7 @@ def test_a_repeated_finish_publishes_nothing_again(tmp_path: Path, monkeypatch: 
     files, effective = {path.name: path.read_bytes() for path in (run["run_root"] / "published").iterdir()}, pilot_state.read_effective_canonical(run["run_root"], run["attempt_id"])
     before = _events(run["run_root"])
     assert close_pending_rework(run["run_root"], run["attempt_id"]) == [] and _events(run["run_root"]) == before  # the close itself has nothing left to write
-    assert _finish(run, capsys)[1]["idempotent"] is True  # the retry of a closed attempt writes its own observation, as for every finish
+    assert _finish(run, capsys)[1]["idempotent"] is True  # the retry of a closed attempt writes nothing, as every finish repeated
     assert {path.name: path.read_bytes() for path in (run["run_root"] / "published").iterdir()} == files
     assert pilot_state.read_effective_canonical(run["run_root"], run["attempt_id"]) == effective
 

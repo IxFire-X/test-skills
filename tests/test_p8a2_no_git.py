@@ -124,7 +124,7 @@ def test_the_project_state_of_a_run_starts_no_git(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setattr(subprocess, "run", refuse)
     assert pilot_state._project_state_for("cases-only-v1", project) is None
-    assert pilot_state._project_state_for("local-pilot-v1", project) is None  # V4a: the tree is compared by the inventory at the end
+    assert pilot_state._project_state_for("local-pilot-v1", project) is None  # V4a: the tree is compared by the inventory
 
 
 def test_a_null_project_state_is_a_valid_manifest(tmp_path: Path) -> None:
