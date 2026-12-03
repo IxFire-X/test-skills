@@ -78,7 +78,7 @@ def test_finish_does_not_close_an_attempt_whose_bound_receipts_of_the_written_te
     before = (_events(root), [])
     code, out = _finish(root, capsys)
     assert code == 2 and out["code"] == "EVIDENCE_UNVERIFIED", out
-    assert _events(root) == before[0] and not (root / "terminal-results" / f"{attempt_id}.json").exists()
+    assert _events(root) == before[0] and not (root / "closure" / attempt_id / "terminal.json").exists()
     assert pilot_state.derive_state(root)["attempts"][-1]["state"] != "TERMINAL" and all(path.is_file() for path in written)
 
 

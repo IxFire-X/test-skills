@@ -98,7 +98,8 @@ def _known_boundaries_are_closed(value: object) -> bool:
 
 @pytest.mark.parametrize("name", ["pilot-common.schema.json", "run-manifest.schema.json", "event.schema.json", "attempt.schema.json",
                                   "run-authorization-receipt.schema.json", "terminal-result.schema.json", "finalization-receipt.schema.json",
-                                  "pre-finalization-trace.schema.json", "derived-terminal-trace.schema.json", "release-manifest.schema.json"])
+                                  "pre-finalization-trace.schema.json", "derived-terminal-trace.schema.json", "closure-terminal.schema.json",
+                                  "release-manifest.schema.json"])
 def test_the_versioned_schemas_of_the_run_and_its_closure_are_draft_and_closed(pack_root: Path, name: str) -> None:
     schema = json.loads((pack_root / "schemas" / name).read_text(encoding="utf-8"))
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"

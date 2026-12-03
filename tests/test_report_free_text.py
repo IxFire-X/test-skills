@@ -117,7 +117,7 @@ def test_the_report_is_written_for_a_closed_run_with_a_spoiled_terminal_result(t
     run_root, _attempt_id = _cases_only_effective(tmp_path)
     project = run_root.parents[1]
     assert _finish(project, run_root, capsys)[1]["status"] == "ok"
-    [terminal] = (run_root / "terminal-results").glob("*.json")
+    [terminal] = (run_root / "closure").glob("*/terminal.json")
     terminal.write_bytes(terminal.read_bytes() + b" ")
     assert main(["report", "--project", str(project), "--run", run_root.name]) == 0, capsys.readouterr()
     report = json.loads((run_root / "report.json").read_text(encoding="utf-8"))

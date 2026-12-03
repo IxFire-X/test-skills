@@ -609,7 +609,7 @@ def test_zero_hits_make_the_review_unreliable_and_finish_the_result_the_status_a
     status = _status_result(run["project"], run["run_root"].name)
     assert status["review_unreliable"] is True and status["review_canaries"]["caught"] == 0 and "REVIEW_UNRELIABLE" in status["warnings"]
     _code, finished = _finish(run["project"], run["run_root"], capsys)
-    sealed = json.loads((run["run_root"] / "terminal-results" / f"{run['attempt_id']}.json").read_text(encoding="utf-8"))["accepted"]
+    sealed = json.loads((run["run_root"] / "closure" / run["attempt_id"] / "terminal.json").read_text(encoding="utf-8"))["result"]["accepted"]
     after = (_status_result(run["project"], run["run_root"].name)["accepted"], build_report(run["project"], run["run_root"].name)[0]["counts"]["accepted"])
     assert (finished["accepted"], *after) == (sealed, sealed, sealed)  # one truth: the warning never rewrites accepted
 

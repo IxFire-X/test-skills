@@ -144,10 +144,8 @@ def test_invalid_finalization_closure(tmp_path: Path) -> None:
         facts=_facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True),
     )
 
-    receipt = pilot_state.read_closure_artifact(
-        root, attempt_id, "finalization_receipt", result["finalization_receipt"]["digest"],
-    )
-    assert receipt["valid"] is False
+    receipt = pilot_state.read_closure_artifact_if_present(root, attempt_id, "terminal")["finalization"]
+    assert receipt == result["finalization_receipt"] and receipt["valid"] is False
     assert result["result"]["reason_code"] == "FINALIZATION_INVALID"
     assert (result["result"]["verification"], result["result"]["coverage"], result["result"]["accepted"]) == ("PASS", "FULL", False)
     assert result["terminal_trace"]["terminal_result_digest"] == result["result"]["digest"]
@@ -182,23 +180,14 @@ def test_late_resume_validation_closes_without_rewriting_pretrace(
         root, attempt_id, "BASELINE_DRIFT",
     )
     monkeypatch.setattr(finalize_attempt, "verify_finalization", original_verify)
-    checked = finalize_attempt._required_trace_artifacts(pretrace)
-    checked["post_pretrace_validation_digest"] = late_validation["digest"]
-    receipt = finalize_attempt.verify_finalization({
-        "run_id": pretrace["run_id"],
-        "attempt_id": attempt_id,
-        "policy_profile": pretrace["policy_profile"],
-        "pre_finalization_trace_digest": pretrace["digest"],
-        "post_pretrace_validation_digest": late_validation["digest"],
-        "required_artifacts": checked,
-    }, pretrace)
-    receipt = pilot_state.publish_closure_artifact(
-        root, attempt_id, "finalization_receipt", receipt,
-    )["record"]
+    receipt = finalize_phase_one_spine(
+        root, _branch(root, attempt_id, durable), durable["delta"], verification="PASS",
+        facts=_facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True, reason_code="BASELINE_DRIFT",
+                     prior_stage_cause="BASELINE_DRIFT") | {"operational_reliable": False},  # the drift said after the pre-trace was frozen
+    )["finalization_receipt"]
 
-    assert pilot_state.read_closure_artifact_if_present(
-        root, attempt_id, "pre_finalization_trace",
-    )["digest"] == pretrace["digest"]
+    assert pilot_state.derive_state(root)["attempts"][-1]["state"] == "TERMINAL"
+    assert json.loads((root / "closure" / attempt_id / "pre_finalization_trace.json").read_bytes())["digest"] == pretrace["digest"]
     assert receipt["valid"] is True
     assert receipt["errors"] == []
     assert (
@@ -218,7 +207,7 @@ def test_late_resume_validation_closes_without_rewriting_pretrace(
         })
 
 
-def test_resume_reuses_first_durable_invalid_finalization_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resume_keeps_the_finalization_of_a_terminal_file_cut_before_the_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)
     _publish_execution(root, attempt_id, report, request=request)
     invalid_branch = _branch(
@@ -226,84 +215,65 @@ def test_resume_reuses_first_durable_invalid_finalization_receipt(tmp_path: Path
         finalization_inputs={"required_artifacts": {"canonical_digest": "sha256:" + "0" * 64}},
     )
     facts = _facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True)
-    original_publish_terminal = pilot_state.publish_terminal_result
-    monkeypatch.setattr(
-        pilot_state,
-        "publish_terminal_result",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("interrupt after finalization receipt")),
-    )
+    original_append = pilot_state.append_event
 
-    with pytest.raises(RuntimeError, match="interrupt after finalization receipt"):
+    def interrupt_the_end(run_root, event_type, **kwargs):
+        if event_type == "ATTEMPT_TERMINAL":
+            raise RuntimeError("interrupt before the end of the attempt")
+        return original_append(run_root, event_type, **kwargs)
+
+    monkeypatch.setattr(pilot_state, "append_event", interrupt_the_end)
+    with pytest.raises(RuntimeError, match="interrupt before the end of the attempt"):
         finalize_phase_one_spine(
             root, invalid_branch, durable["delta"], verification="PASS", facts=facts,
         )
-
-    receipts = [
-        json.loads(path.read_text(encoding="utf-8"))
-        for path in (root / "closure" / attempt_id).rglob("*.json")
-        if json.loads(path.read_text(encoding="utf-8")).get("stage") == "finalization"
-    ]
-    assert len(receipts) == 1 and receipts[0]["valid"] is False
-    first_digest = receipts[0]["digest"]
-    monkeypatch.setattr(pilot_state, "publish_terminal_result", original_publish_terminal)
+    installed = json.loads((root / "closure" / attempt_id / "terminal.json").read_bytes())
+    assert installed["finalization"]["valid"] is False
+    monkeypatch.setattr(pilot_state, "append_event", original_append)
 
     resumed = finalize_phase_one_spine(
         root, _branch(root, attempt_id, durable), durable["delta"], verification="PASS", facts=facts,
     )
 
-    assert resumed["finalization_receipt"]["digest"] == first_digest
-    assert resumed["finalization_receipt"]["valid"] is False
+    assert resumed["finalization_receipt"] == installed["finalization"]
     assert resumed["result"]["reason_code"] == "FINALIZATION_INVALID"
     assert resumed["result"]["accepted"] is False
-    assert len([
-        path for path in (root / "closure" / attempt_id).rglob("*.json")
-        if json.loads(path.read_text(encoding="utf-8")).get("stage") == "finalization"
-    ]) == 1
+    assert json.loads((root / "closure" / attempt_id / "terminal.json").read_bytes()) == installed
 
 
-def test_resume_recovers_installed_finalization_receipt_before_its_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resume_binds_an_installed_terminal_file_before_its_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)
     _publish_execution(root, attempt_id, report, request=request)
     branch = _branch(root, attempt_id, durable)
     facts = _facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True)
     original_append = pilot_state.append_event
 
-    def interrupt_finalization_publication(run_root, event_type, **kwargs):
-        slot = Path(run_root) / "closure" / attempt_id / "finalization_receipt.json"
-        if event_type == "ARTIFACT_PUBLISHED" and slot.exists():
-            value = json.loads(slot.read_text(encoding="utf-8"))
-            if value.get("stage") == "finalization" and kwargs.get("artifact_digest") == value.get("digest"):
-                raise RuntimeError("interrupt before finalization publication")
+    def interrupt_the_publication(run_root, event_type, **kwargs):
+        if event_type == "ARTIFACT_PUBLISHED" and kwargs.get("kind") == "terminal":
+            raise RuntimeError("interrupt before the terminal publication")
         return original_append(run_root, event_type, **kwargs)
 
-    monkeypatch.setattr(pilot_state, "append_event", interrupt_finalization_publication)
-    with pytest.raises(RuntimeError, match="interrupt before finalization publication"):
+    monkeypatch.setattr(pilot_state, "append_event", interrupt_the_publication)
+    with pytest.raises(RuntimeError, match="interrupt before the terminal publication"):
         finalize_phase_one_spine(
             root, branch, durable["delta"], verification="PASS", facts=facts,
         )
 
-    installed = json.loads(
-        (root / "closure" / attempt_id / "finalization_receipt.json").read_text(encoding="utf-8")
-    )
-    finalization_events = [
-        event["event_type"]
-        for event in pilot_state.derive_state(root)["events"]
-        if event.get("artifact_digest") == installed["digest"]
-    ]
-    assert finalization_events == []
+    installed = json.loads((root / "closure" / attempt_id / "terminal.json").read_bytes())
+    assert [event for event in pilot_state.derive_state(root)["events"] if event.get("artifact_digest") == installed["digest"]] == []
 
     monkeypatch.setattr(pilot_state, "append_event", original_append)
     resumed = finalize_phase_one_spine(
         root, branch, durable["delta"], verification="PASS", facts=facts,
     )
 
-    assert resumed["finalization_receipt"] == installed
+    assert resumed["finalization_receipt"] == installed["finalization"]
     assert resumed["result"]["accepted"] is True
     assert [
         event["event_type"]
         for event in pilot_state.derive_state(root)["events"]
         if event.get("artifact_digest") == installed["digest"]
-    ] == ["ARTIFACT_PUBLISHED"]
+    ] == ["ARTIFACT_PUBLISHED", "ATTEMPT_TERMINAL"]
 
 
 def test_preexecution_closure_is_rejected_before_disposition_after_execution_started(tmp_path: Path) -> None:
@@ -323,7 +293,7 @@ def test_preexecution_closure_is_rejected_before_disposition_after_execution_sta
         )
 
     assert generated.exists()
-    for slot in ("receipts/{}.disposition-plan.json", "receipts/{}.disposition-receipt.json", "terminal-results/{}.json"):
+    for slot in ("receipts/{}.disposition-plan.json", "receipts/{}.disposition-receipt.json"):
         assert not (root / slot.format(attempt_id)).exists()
     assert not (root / "closure" / attempt_id).exists()
     assert not any(event["event_type"] == "ATTEMPT_TERMINAL" for event in pilot_state.derive_state(root)["events"])

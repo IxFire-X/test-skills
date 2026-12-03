@@ -119,7 +119,7 @@ def _report(run: dict) -> tuple[dict, str]:
 def test_a_report_of_a_run_without_a_terminal_result_does_not_call_an_independent_review_self(tmp_path: Path) -> None:
     run = _generated_run(tmp_path)
     assert _open(run)[0] == 0 and _select_verdict(run, _verdict(run, "ПРИНЯТО"))[0] == 0
-    assert not (run["run_root"] / "terminal-results").exists()  # an ingest that refused leaves no finish
+    assert not list(run["run_root"].glob("closure/*/terminal.json"))  # an ingest that refused leaves no finish
     report, markdown = _report(run)
     assert report["reviewer_isolation_state"] == "verified" and "SELF" not in markdown
 

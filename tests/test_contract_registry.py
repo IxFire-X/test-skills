@@ -30,7 +30,7 @@ SCHEMA_ROWS = [
     ("disposition-receipt.schema.json", 5, "IMPLEMENTED", "1.0.0"),
     ("run-tests-output.schema.json", 6, "IMPLEMENTED", "5.0.0"), ("resume-validation-receipt.schema.json", 7, "IMPLEMENTED", "1.0.0"), ("trace-document.schema.json", 7, "IMPLEMENTED", "5.0.0"),
     ("trace-audit-output.schema.json", 7, "IMPLEMENTED", "5.0.0"), ("pre-finalization-trace.schema.json", 7, "IMPLEMENTED", "1.0.0"),
-    ("derived-terminal-trace.schema.json", 7, "IMPLEMENTED", "1.0.0"),
+    ("derived-terminal-trace.schema.json", 7, "IMPLEMENTED", "1.0.0"), ("closure-terminal.schema.json", 7, "IMPLEMENTED", "1.0.0"),
     ("release-manifest.schema.json", 8, "IMPLEMENTED", "1.0.0"),
 ]
 

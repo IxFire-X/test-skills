@@ -7,7 +7,7 @@ from jsonschema import Draft202012Validator
 
 from tests.helpers_mode_b import RUN, ATTEMPT, result_facts as _facts, local_facts as _local
 from tools import pilot_state
-from tools.pilot_state import exit_code, publish_terminal_result, terminal_result
+from tools.pilot_state import exit_code, terminal_result
 from helpers import phase_two_baseline
 
 
@@ -232,15 +232,9 @@ def test_terminal_result_cannot_be_persisted_before_finalization_closure(tmp_pat
     root = Path(run["run_root"])
     pilot_state.append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=pilot_state.module_selection_digest(tmp_path, "."))
     attempt = pilot_state.create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "local-pilot-v1"}, phase_two_baseline(root, tmp_path, {"module": "."}))
-    facts = _local(
-        run_id=run["manifest"]["run_id"], attempt_id=attempt["attempt_id"], verification="FAIL",
-        coverage="MIXED", finalization_valid=False, prior_stage_cause="EXECUTION_FAIL",
-    )
-    with pytest.raises(ValueError, match="terminal result"):
+    with pytest.raises(ValueError, match="missing terminal"):
         pilot_state.append_event(root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest="sha256:" + "a" * 64)
-    with pytest.raises(ValueError, match="terminal result binding"):
-        publish_terminal_result(root, facts, "local-pilot-v1")
-    assert not (root / "terminal-results").exists()
+    assert not (root / "closure").exists()
 
 
 def test_exit_code_rejects_untrustworthy_results_before_priority() -> None:
