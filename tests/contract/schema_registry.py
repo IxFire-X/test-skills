@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Schemas that are no artifact of the pipeline and stay out of ``contracts/pipeline.json``; a third one is a decision, not an accident.
-OUTSIDE_THE_CONTRACT = frozenset({"project-discovery-output.schema.json", "review-canaries.schema.json"})
+# Schemas that are no artifact of the pipeline and stay out of ``contracts/pipeline.json``; one more is a decision, not an accident.
+# The journal head is the witness of the length of the journal, no artifact: no step produces it and none reads it.
+OUTSIDE_THE_CONTRACT = frozenset({"journal-head.schema.json", "project-discovery-output.schema.json", "review-canaries.schema.json"})
 
 
 def schema_files() -> set[str]:
