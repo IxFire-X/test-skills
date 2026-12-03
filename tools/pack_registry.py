@@ -56,7 +56,7 @@ CASES_ONLY_EXCLUDED_PATTERNS = ("tools/exec_*.py",)  # launch of builds and test
 CASES_ONLY_EXCLUDED_PREFIXES = ("skills/tc-to-autotest/", "skills/autotest-reviewer/")
 
 # What the delivery of mode B leaves out: the tools of development.  ``ci_gate`` and ``release_manifest`` run ``git`` and write the
-# manifest; the others check the contract and render its documents.  ``scenario-observation-receipt`` stays, in the delivery of cases too: a second ``finish`` writes it in either.
+# manifest; the others check the contract and render its documents.
 MODE_B_EXCLUDED_FILES = (
     "tools/ci_gate.py", "tools/release_manifest.py", "tools/contract_check.py", "tools/render_contract_docs.py", "requirements-dev.txt",
 )

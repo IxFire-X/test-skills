@@ -1,9 +1,8 @@
 """V4a (P8b, first part): mode B without git — the project is compared by its inventory, no process is started to look at it.
 
-``git status`` can run a clean filter or a hook of the project's own configuration, so a delivery of mode B must not run it.  What the
-old scenario ``dirty-git-preservation`` proved — the user's own changes are not touched by a run — is proved by the inventory the run
-froze at its start: the same inventory, rebuilt at the end and without the files the pipeline owns (the generated delta), has the same
-digest.  Files outside the inventory (secrets, binaries, ``.git`` itself) are not seen by this proof."""
+``git status`` can run a clean filter or a hook of the project's own configuration, so a delivery of mode B must not run it.  What a
+run does not touch is the user's own: what the run changed would show against the inventory it froze at its start (``status``,
+``materialize`` and ``ingest`` compare it).  Files outside the inventory (secrets, binaries, ``.git`` itself) are not seen by it."""
 from __future__ import annotations
 
 import ast
@@ -75,14 +74,10 @@ def test_the_project_state_of_a_run_starts_nothing_and_names_only_the_absence_of
     assert calls == []
 
 
-def test_the_manifest_schema_knows_no_git_tree_and_the_receipt_schema_knows_the_project_tree() -> None:
+def test_the_manifest_schema_knows_no_git_tree() -> None:
     manifest = json.loads((ROOT / "schemas" / "run-manifest.schema.json").read_text(encoding="utf-8"))
     kinds = [row.get("properties", {}).get("kind", {}).get("const") for row in manifest["properties"]["project_state"]["oneOf"]]
     assert "GIT_TREE" not in kinds and "GIT_DIRECTORY" in kinds
-    receipt = json.loads((ROOT / "schemas" / "scenario-observation-receipt.schema.json").read_text(encoding="utf-8"))
-    text = json.dumps(receipt)
-    assert "dirty-git-preservation" not in text and "DIRTY_GIT_TREE" not in text and "RUN_PRESERVING_DIRTY_TREE" not in text and "GIT_TREE" not in text
-    assert "tree-preservation" in text and "PROJECT_TREE" in text and "RUN_PRESERVING_TREE" in text
 
 
 def test_a_manifest_with_the_old_git_tree_state_is_not_a_manifest(tmp_path: Path) -> None:
@@ -95,7 +90,7 @@ def test_a_manifest_with_the_old_git_tree_state_is_not_a_manifest(tmp_path: Path
     assert schema_diagnostics(pilot_state._sealed(manifest), ROOT / "schemas" / "run-manifest.schema.json", ROOT)
 
 
-# ---- the scenario: foreign changes laid before the run stay as they were after it ------------------------------------------------
+# ---- foreign changes laid before the run stay as they were after it ------------------------------------------------------------
 
 
 def _git(project: Path, *args: str) -> None:
@@ -130,36 +125,11 @@ def _finalize(run_root: Path, attempt_id: str) -> dict:
 
 
 @pytest.mark.slow
-def test_foreign_changes_laid_before_the_run_are_there_after_it_and_the_observation_proves_it(tmp_path: Path) -> None:
-    from tools.pilot_state import read_scenario_observation
-
+def test_foreign_changes_laid_before_the_run_are_there_after_it(tmp_path: Path) -> None:
     project, run_root, attempt_id = _run_with_foreign_changes(tmp_path)
     expected = {name: (project / name).read_bytes() for name in ("changed.txt", "added.txt", "kept.txt")}
-    finalized = _finalize(run_root, attempt_id)
-    published = finalized["scenario_observation_receipts"]["tree-preservation"]
-    loaded = read_scenario_observation(run_root, attempt_id, "tree-preservation", published["digest"])
-    assert loaded["verified"] is True
-    record = loaded["record"]
+    assert _finalize(run_root, attempt_id)["result"]["accepted"] is True
     assert {name: (project / name).read_bytes() for name in expected} == expected and not (project / "deleted.txt").exists()
-    assert record["precondition"]["kind"] == "PROJECT_TREE" and record["action"]["kind"] == "RUN_PRESERVING_TREE"
-    assert record["before"] == record["after"] and record["before"]["kind"] == "PROJECT_TREE" and record["before"]["files"] >= 3
-    assert "dirty-git-preservation" not in finalized["scenario_observation_receipts"]
-
-    # the same run, the same function: a foreign file that changed, went or came after the start is no evidence (nothing is published)
-    from tools import pilot_state
-
-    kept = project / "kept.txt"
-    for name, damage, repair in (
-        ("edit", lambda: kept.write_text("touched in the middle of the run" + chr(10), encoding="utf-8"), lambda: kept.write_bytes(expected["kept.txt"])),
-        ("delete", lambda: kept.unlink(), lambda: kept.write_bytes(expected["kept.txt"])),
-        ("add", lambda: (project / "intruder.txt").write_text("a new foreign file" + chr(10), encoding="utf-8"), lambda: (project / "intruder.txt").unlink()),
-    ):
-        damage()
-        assert pilot_state.publish_project_state_observation(run_root, attempt_id) is None, name
-        repair()
-    assert pilot_state.publish_project_state_observation(run_root, attempt_id) is not None  # repaired: the evidence is there again
-
-
 
 
 FINALIZE_IN_A_COPY = """
@@ -169,13 +139,13 @@ for name in ("tools.ci_gate", "tools.release_manifest", "tools.contract_check", 
     sys.modules[name] = None  # the tools of development: not in a delivery of mode B
 from tools.finalize_attempt import finalize_durable_execution_attempt
 finalized = finalize_durable_execution_attempt(Path(sys.argv[1]), sys.argv[2])
-print(json.dumps(sorted(finalized["scenario_observation_receipts"])))
+print(json.dumps([finalized["result"]["accepted"], finalized["result"]["verification"]]))
 """
 
 
 @pytest.mark.slow
-def test_a_copy_of_the_mode_b_delivery_finalizes_and_publishes_the_observation_without_the_maintainer_files(tmp_path: Path) -> None:
-    """V4b: the way of a run that writes a scenario observation (``pilot_state``, ``finalize_attempt``) needs nothing the delivery of mode B leaves out."""
+def test_a_copy_of_the_mode_b_delivery_finalizes_without_the_maintainer_files(tmp_path: Path) -> None:
+    """V4b: the way of a run to its result needs nothing the delivery of mode B leaves out."""
     from tests.test_pack_profile import copy_profile
 
     _project, run_root, attempt_id = _run_with_foreign_changes(tmp_path)
@@ -183,4 +153,4 @@ def test_a_copy_of_the_mode_b_delivery_finalizes_and_publishes_the_observation_w
     done = subprocess.run([sys.executable, "-c", FINALIZE_IN_A_COPY, str(run_root), attempt_id], cwd=pack, capture_output=True, text=True, encoding="utf-8",
                           env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     assert done.returncode == 0, (done.stdout, done.stderr)
-    assert "tree-preservation" in json.loads(done.stdout.strip().splitlines()[-1])
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == [True, "PASS"]

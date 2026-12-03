@@ -19,7 +19,7 @@ import pytest
 from tests.test_first_run import _python_project
 from tools import execution_gate, pack_registry, pilot_state
 from tools.run_store import RUN_FORMAT
-from tools.schema_validation import load_json_strict, schema_diagnostics
+from tools.schema_validation import schema_diagnostics
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = "services/api/docs/feature.md"
@@ -127,22 +127,12 @@ def test_the_project_state_of_a_run_starts_no_git(tmp_path: Path, monkeypatch: p
     assert pilot_state._project_state_for("local-pilot-v1", project) is None  # V4a: the tree is compared by the inventory at the end
 
 
-def test_a_null_project_state_is_valid_and_is_not_a_scenario_observation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The readers of ``project_state``: the observation of a ``cases-only-v1`` run (``None`` is "not taken": no observation is
-    published, the answer is ``None``) and its validation.  A ``None`` state of a ``local-pilot-v1`` run is the precondition of
-    ``tree-preservation`` (V4a), which a cases-only attempt never takes."""
+def test_a_null_project_state_is_a_valid_manifest(tmp_path: Path) -> None:
+    """``None`` of ``project_state`` is "not taken": a ``cases-only-v1`` run."""
     manifest = {"schema_version": "1.0.0", "run_format": RUN_FORMAT, "run_id": "a" * 32, "project": str(tmp_path), "policy_profile": "cases-only-v1",
                 "authorization_digest": "sha256:" + "0" * 64, "project_state": None}
     manifest["digest"] = pilot_state._sealed({key: value for key, value in manifest.items()})["digest"]
     assert not schema_diagnostics(manifest, ROOT / "schemas" / "run-manifest.schema.json", ROOT)
-
-    attempt = {"attempt_id": "b" * 32, "state": "TERMINAL"}
-    monkeypatch.setattr(pilot_state, "_run_root", lambda run_root: (tmp_path, tmp_path))
-    monkeypatch.setattr(pilot_state, "derive_state", lambda root: {"attempts": [attempt], "events": []})
-    monkeypatch.setattr(pilot_state, "read_terminal_result", lambda root, attempt_id: {"accepted": True, "verification": "PASS", "digest": "sha256:" + "1" * 64})
-    monkeypatch.setattr(pilot_state, "read_run", lambda root: {"manifest": manifest})
-    assert pilot_state.publish_project_state_observation(tmp_path, "b" * 32) is None
-    assert load_json_strict  # the strict reader is the one the run boundary uses for the manifest
 
 
 # ---- the gate lists two files -------------------------------------------------------------------------------------

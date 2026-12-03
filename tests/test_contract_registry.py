@@ -31,7 +31,7 @@ SCHEMA_ROWS = [
     ("run-tests-output.schema.json", 6, "IMPLEMENTED", "5.0.0"), ("resume-validation-receipt.schema.json", 7, "IMPLEMENTED", "1.0.0"), ("trace-document.schema.json", 7, "IMPLEMENTED", "5.0.0"),
     ("trace-audit-output.schema.json", 7, "IMPLEMENTED", "5.0.0"), ("pre-finalization-trace.schema.json", 7, "IMPLEMENTED", "1.0.0"),
     ("derived-terminal-trace.schema.json", 7, "IMPLEMENTED", "1.0.0"),
-    ("retained-native-rerun-receipt.schema.json", 8, "IMPLEMENTED", "1.0.0"), ("scenario-observation-receipt.schema.json", 8, "IMPLEMENTED", "1.0.0"), ("release-manifest.schema.json", 8, "IMPLEMENTED", "1.0.0"),
+    ("retained-native-rerun-receipt.schema.json", 8, "IMPLEMENTED", "1.0.0"), ("release-manifest.schema.json", 8, "IMPLEMENTED", "1.0.0"),
 ]
 
 ARTIFACT_IDS = [
@@ -40,7 +40,7 @@ ARTIFACT_IDS = [
     "normalized_requirements", "canonical_candidate", "batch_plan", "candidate_fragment", "canonical_header", "assembly_receipt", "pre_review_audit",
     "authoritative_verdict", "candidate_bundle_receipt", "successor_bundle_receipt", "effective_canonical", "effective_bundle_receipt", "projection_bundle", "reviewer_session", "reviewer_evidence_transfer",
     "automation", "automation_static_review", "execution_inputs", "generated_delta", "generated_file", "materialization_receipt", "disposition_receipt",
-    "execution_receipt", "framework_evidence", "environment_receipt", "resume_validation_receipt", "execution_trace", "trace_audit", "orchestrator_output", "pre_finalization_trace", "terminal_result", "derived_terminal_trace", "retained_native_rerun_receipt", "scenario_observation_receipt", "release_manifest",
+    "execution_receipt", "framework_evidence", "environment_receipt", "resume_validation_receipt", "execution_trace", "trace_audit", "orchestrator_output", "pre_finalization_trace", "terminal_result", "derived_terminal_trace", "retained_native_rerun_receipt", "release_manifest",
 ]
 
 STAGE_ROWS = [

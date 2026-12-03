@@ -56,9 +56,9 @@ REWORK_BATCH = "rework-round-v1"  # the mark of the events of the receipt ``rewo
 _REWORK_STAGE = "tc-generator:rework-1"
 
 
-_EVENT_TYPES = {"MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "PROCESS_STOPPED", "TERMINAL_RETRY_OBSERVED", "RETAINED_NATIVE_RERUN", "COMMAND_REFUSED"}
+_EVENT_TYPES = {"MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "PROCESS_STOPPED", "RETAINED_NATIVE_RERUN", "COMMAND_REFUSED"}
 _ACTORS = {"controller"}
-_ATTEMPT_EVENTS = {"ATTEMPT_CREATED", "CONTEXT_SELECTED", *_MODEL_EVENT_TYPES, "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "PROCESS_STOPPED", "TERMINAL_RETRY_OBSERVED", "RETAINED_NATIVE_RERUN"}
+_ATTEMPT_EVENTS = {"ATTEMPT_CREATED", "CONTEXT_SELECTED", *_MODEL_EVENT_TYPES, "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "PROCESS_STOPPED", "RETAINED_NATIVE_RERUN"}
 _CLOSURE_KINDS = {"pre_finalization_trace", "finalization_receipt", "terminal_trace"}
 
 
@@ -97,7 +97,6 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
     unknown: set[str] = set()
     stopped: set[str] = set()
     execution_started: set[str] = set()
-    terminal_retries: set[str] = set()
     retained_reruns: set[str] = set()
     model_requests: set[tuple[str, str]] = set()
     model_responses: set[tuple[str, str]] = set()
@@ -138,11 +137,6 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
         if attempt_id is not None:
             if attempt_id not in created:
                 raise ValueError("invalid event journal")
-            if event_type == "TERMINAL_RETRY_OBSERVED":
-                if states.get(attempt_id) != "TERMINAL" or attempt_id in terminal_retries:
-                    raise ValueError("invalid terminal retry event")
-                terminal_retries.add(attempt_id)
-                continue
             if event_type == "RETAINED_NATIVE_RERUN":
                 if states.get(attempt_id) != "TERMINAL" or attempt_id in retained_reruns:
                     raise ValueError("invalid retained native rerun event")
@@ -745,8 +739,6 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
     existing = next((event for event in events if (event["event_type"], event["actor"], event.get("attempt_id"), event.get("batch_id"), event.get("stage_instance_id"), event.get("transport_attempts"), event.get("artifact_digest")) == identity), None)
     if event_type != "RUN_CREATED" and event_type not in _EVENT_TYPES or actor not in _ACTORS or (artifact_digest is not None and not _DIGEST.fullmatch(artifact_digest)):
         raise ValueError("invalid event")
-    if event_type == "TERMINAL_RETRY_OBSERVED" and artifact_digest is None:
-        raise ValueError("terminal retry event requires an observation digest")
     if event_type == "RETAINED_NATIVE_RERUN" and artifact_digest is None:
         raise ValueError("retained native rerun event requires a receipt digest")
     if event_type == "COMMAND_REFUSED" and (artifact_digest is None or batch_id is not None):
@@ -801,9 +793,7 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
         if event_type == "PROCESS_STOPPED":
             if "EXECUTION_UNKNOWN" not in types or "PROCESS_STOPPED" in types:
                 raise ValueError("process-stopped recovery is invalid")
-        elif state == "TERMINAL" and event_type not in {
-            "TERMINAL_RETRY_OBSERVED", "RETAINED_NATIVE_RERUN",
-        }:
+        elif state == "TERMINAL" and event_type != "RETAINED_NATIVE_RERUN":
             raise ValueError("terminal attempt is immutable")
     elif existing is not None:
         return existing
@@ -904,8 +894,6 @@ def append_event(run_root: Path, event_type: str, *, actor: str, attempt_id: str
         raise ValueError("EXECUTION_UNKNOWN requires record_execution_unknown")
     if event_type == "PROCESS_STOPPED":
         raise ValueError("PROCESS_STOPPED requires verified process-scope recovery")
-    if event_type == "TERMINAL_RETRY_OBSERVED":
-        raise ValueError("TERMINAL_RETRY_OBSERVED requires terminal finalize retry")
     if event_type == "RETAINED_NATIVE_RERUN":
         raise ValueError("RETAINED_NATIVE_RERUN requires the retained-rerun controller")
     project, root = _run_root(run_root)

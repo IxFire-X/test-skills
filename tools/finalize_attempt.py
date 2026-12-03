@@ -706,8 +706,8 @@ def finalize_attempt(
 ) -> Mapping[str, Any]:
     """Close an attempt through injected durable callbacks, without executing tests.
 
-    `publish` and `read` are controller seams.  A durable terminal retry returns
-    the same result and records only its controller-owned idempotence proof.
+    `publish` and `read` are controller seams.  A durable terminal retry returns the same result and writes nothing; it reads the
+    closure whole, and a damaged one refuses.
     """
     if run_root is not None:
         try:
@@ -715,107 +715,11 @@ def finalize_attempt(
         except KeyError:
             existing = None
         if existing is not None:
-            attempt_id = str(branch.get("attempt_id"))
-            state = pilot_state.derive_state(run_root)
-            retry_events = [
-                row for row in state["events"]
-                if row.get("attempt_id") == attempt_id
-                and row.get("event_type") == "TERMINAL_RETRY_OBSERVED"
-            ]
-            if retry_events:
-                if len(retry_events) != 1:
-                    raise FinalizationError("terminal retry observation is ambiguous")
-                observation = pilot_state.read_scenario_observation(
-                    run_root,
-                    attempt_id,
-                    "terminal-idempotent-retry",
-                    str(retry_events[0]["artifact_digest"]),
-                )
-                return {
-                    "result": existing,
-                    "idempotent": True,
-                    "scenario_observation_receipts": {
-                        "terminal-idempotent-retry": observation,
-                    },
-                }
-            before_snapshot = pilot_state.terminal_retry_snapshot(run_root, attempt_id)
-            attempt = next(
-                (row for row in state["attempts"] if row["attempt_id"] == attempt_id),
-                None,
-            )
-            after_terminal = pilot_state.read_terminal_result(run_root, attempt_id)
-            after_snapshot = pilot_state.terminal_retry_snapshot(run_root, attempt_id)
-            terminal_events = [
-                row for row in state["events"]
-                if row.get("attempt_id") == attempt_id
-                and row.get("event_type") == "ATTEMPT_TERMINAL"
-            ]
-            later_execution = any(
-                row.get("attempt_id") == attempt_id
-                and row.get("event_type") == "EXECUTION_STARTED"
-                and row.get("seq", 0) > terminal_events[0]["seq"]
-                for row in state["events"]
-            ) if terminal_events else True
-            if (
-                attempt is None
-                or attempt.get("state") != "TERMINAL"
-                or dict(existing) != dict(after_terminal)
-                or dict(before_snapshot) != after_snapshot
-                or len(terminal_events) != 1
-                or later_execution
-            ):
-                raise FinalizationError("terminal retry observation precondition is invalid")
-            value = {
-                "schema_version": "1.0.0", "kind": "scenario-observation",
-                "run_id": attempt["run_id"], "attempt_id": attempt_id,
-                "policy_profile": attempt["policy_profile"],
-                "scenario_id": "terminal-idempotent-retry",
-                "precondition": {
-                    "kind": "TERMINAL_ATTEMPT",
-                    "snapshot_digest": before_snapshot["digest"],
-                },
-                "action": {
-                    "kind": "RETRY_TERMINAL_ATTEMPT",
-                    "before_digest": before_snapshot["digest"],
-                    "after_digest": after_snapshot["digest"],
-                },
-                "before": dict(before_snapshot), "after": after_snapshot,
-                "event_digests": [terminal_events[0]["digest"]],
-                "receipt_digests": after_snapshot["terminal_artifact_digests"],
-                "result": {"kind": "TERMINAL_RESULT", "digest": after_terminal["digest"]},
-            }
-            target = pilot_state.scenario_observation_target(
-                Path(run_root), attempt_id, "terminal-idempotent-retry",
-            )
-            project_root, root = pilot_state.run_root_of(run_root)
-            record, created, identity = pilot_state.publish_artifact_value(
-                project_root, root, target, value, "scenario observation",
-                return_created=True,
-            )
-            pilot_state.append_event(
-                root, "ARTIFACT_PUBLISHED", actor="controller",
-                artifact_digest=str(record["digest"]),
-            )
-            pilot_state.append_event(
-                root, "ARTIFACT_READ_BACK", actor="controller",
-                artifact_digest=str(record["digest"]),
-            )
-            pilot_state.append_journal_event(
-                project_root, root, "TERMINAL_RETRY_OBSERVED", actor="controller",
-                attempt_id=attempt_id, batch_id=None,
-                artifact_digest=str(record["digest"]),
-            )
-            observation = dict(pilot_state.read_scenario_observation(
-                root, attempt_id, "terminal-idempotent-retry", str(record["digest"]),
-            ))
-            observation.update({"created": created, "installed_identity": identity})
-            return {
-                "result": existing,
-                "idempotent": True,
-                "scenario_observation_receipts": {
-                    "terminal-idempotent-retry": observation,
-                },
-            }
+            closure = [pilot_state.read_closure_artifact_if_present(run_root, str(branch.get("attempt_id")), kind)
+                       for kind in ("pre_finalization_trace", "finalization_receipt", "terminal_trace")]
+            if any(not isinstance(row, Mapping) for row in closure):
+                raise FinalizationError("terminal retry closure is incomplete")
+            return {"result": existing, "idempotent": True}
     elif read is not None:
         try:
             existing = read("terminal_result", str(branch.get("attempt_id")))
@@ -923,20 +827,7 @@ def finalize_attempt(
         result = publish("terminal_result", result)
         terminal_trace = publish("terminal_trace", terminal_trace)
         publish("terminal_event", _seal({"schema_version": "1.0.0", "attempt_id": result.get("attempt_id"), "terminal_result_digest": result["digest"]}))
-    outcome = {"dispositions": dispositions, "pre_finalization_trace": pre_trace, "finalization_receipt": receipt, "result": result, "terminal_trace": terminal_trace, "idempotent": False}
-    if run_root is not None:
-        observations: dict[str, Mapping[str, Any]] = {}
-        observation = pilot_state.publish_project_state_observation(
-            run_root, str(branch["attempt_id"]),
-        )
-        if observation is not None:
-            observations[str(observation["record"]["scenario_id"])] = observation
-        observations.update(pilot_state.publish_resume_observations(
-            run_root, str(branch["attempt_id"]),
-        ))
-        if observations:
-            outcome["scenario_observation_receipts"] = observations
-    return outcome
+    return {"dispositions": dispositions, "pre_finalization_trace": pre_trace, "finalization_receipt": receipt, "result": result, "terminal_trace": terminal_trace, "idempotent": False}
 
 
 def finalize_durable_execution_attempt(

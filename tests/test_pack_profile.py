@@ -54,7 +54,6 @@ def test_the_registry_carries_the_generated_documents_and_the_cases_only_profile
     kept = set(pack_registry.profile_paths(paths, "cases-only"))
     left = paths - kept
     assert {"tools/ci_gate.py", "tools/contract_check.py", "tools/render_contract_docs.py", "tools/release_manifest.py"} <= left
-    assert "schemas/scenario-observation-receipt.schema.json" in kept  # V0a: a second ``finish`` writes it in a delivery of cases too
     assert {"CONTRACTS.md", "PIPELINE.md", "tools/doctor.py", "tools/pack_registry.py"} <= kept
     assert {row["id"]: row for row in manifest["delivery_profiles"]}["cases-only"]["skill_pack_digest"] == pack_registry.digest_bytes(
         pack_registry.canonical([row for row in manifest["registry"] if row["path"] in kept]))
@@ -439,7 +438,7 @@ def test_the_mode_b_profile_has_the_files_of_mode_b_and_no_tool_of_development()
     kept = set(pack_registry.profile_paths(paths, "mode-b"))
     assert {"tools/exec_commands.py", "tools/exec_runner.py", "tools/execution_gate.py", "tools/run_tests.py", "tools/execution_adapters.py",
             "tools/pilot_state.py", "tools/doctor.py", "tools/pack_registry.py", "skills/orchestrate/references/mode-b.md", "skills/tc-to-autotest/SKILL.md",
-            "skills/autotest-reviewer/SKILL.md", "schemas/scenario-observation-receipt.schema.json", "CONTRACTS.md", "PIPELINE.md"} <= kept
+            "skills/autotest-reviewer/SKILL.md", "CONTRACTS.md", "PIPELINE.md"} <= kept
     assert not kept & {"tools/ci_gate.py", "tools/release_manifest.py", "tools/contract_check.py", "tools/render_contract_docs.py", "requirements-dev.txt"}
     assert kept < paths and set(pack_registry.profile_paths(paths, "cases-only")) < kept  # cases-only is a part of mode B, which is a part of the repository
     profiles = {row["id"]: row for row in manifest["delivery_profiles"]}

@@ -165,7 +165,6 @@ def _publish(project: Path, root: Path, target: Path, value: Mapping[str, Any], 
         "authorization receipt": "run-authorization-receipt.schema.json",
         "attempt": "attempt.schema.json",
         "terminal result": "terminal-result.schema.json",
-        "scenario observation": "scenario-observation-receipt.schema.json",
         "retained native rerun": "retained-native-rerun-receipt.schema.json",
         "disposition receipt": "disposition-receipt.schema.json",
         "finalization receipt": "finalization-receipt.schema.json",
@@ -218,7 +217,6 @@ def _read_artifact(project: Path, root: Path, target: Path, label: str) -> dict[
         "run manifest": "run-manifest.schema.json",
         "authorization receipt": "run-authorization-receipt.schema.json",
         "attempt": "attempt.schema.json",
-        "scenario observation": "scenario-observation-receipt.schema.json",
         "retained native rerun": "retained-native-rerun-receipt.schema.json",
     }
     if label in schema_names:
@@ -622,10 +620,10 @@ def _validate_result_record(result: Mapping[str, Any]) -> bool:
 def _project_state_for(policy_profile: str, project: Path) -> dict[str, Any] | None:
     """What a run says about git in the project at its start — by looking at the file system, never by starting ``git``.
 
-    A project without ``.git`` is sealed as ``GIT_DIRECTORY`` (the precondition of the scenario ``fresh-non-git``); a project with it, and
-    every ``cases-only-v1`` run, has ``project_state: null`` — "not taken", which no reader takes for "clean".  That the run did not touch
-    the user's files is proved at its end by the inventory (``_project_tree_state``), not by ``git status`` (a clean filter or a hook
-    of the project's own configuration runs there)."""
+    A project without ``.git`` is sealed as ``GIT_DIRECTORY``; a project with it, and every ``cases-only-v1`` run, has
+    ``project_state: null`` — "not taken", which no reader takes for "clean".  What changed in the user's files is told by the inventory
+    (``status``, ``materialize`` and ``ingest`` compare it), never by ``git status`` (a clean filter or a hook of the project's own
+    configuration runs there)."""
     if policy_profile == "cases-only-v1" or (Path(project) / ".git").exists():
         return None
     return _sealed({"kind": "GIT_DIRECTORY", "path": ".git", "entries": []})

@@ -7,6 +7,9 @@ from tools.execution_adapters import request_digest
 from tools.finalize_attempt import build_pre_finalization_trace, disposition_receipt, publish_terminal_result, verify_finalization
 from tools.finalize_attempt import FinalizationError, _required_trace_artifacts, finalize_attempt
 from pathlib import Path
+import json
+
+import pytest
 
 from helpers import phase_two_baseline
 
@@ -38,7 +41,8 @@ def test_cases_only_explicitly_marks_execution_artifacts_not_applicable():
     assert pre["evidence"]["execution"] == "NOT_APPLICABLE"
 
 
-def test_durable_closure_binds_readbacks_then_terminal_event_and_derives_acceptance(tmp_path):
+def _closed(tmp_path):
+    """A run of mode B closed with PASS: ``(root, attempt, branch, delta, facts, result of the closing)``."""
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)
     pilot_state.claim_execution_start(root, attempt_id, request_digest(request))
     published = pilot_state.publish_attempt_receipt(root, attempt_id, "execution-receipt", {"payload": report})
@@ -54,6 +58,11 @@ def test_durable_closure_binds_readbacks_then_terminal_event_and_derives_accepta
     }
     facts = _local(run_id=run["manifest"]["run_id"], attempt_id=attempt_id, generated_required_count=1, generated_materialized_count=1, generated_retained_count=1) | {"policy_profile": "local-pilot-v1"}
     result = finalize_phase_one_spine(root, branch, delta, verification="PASS", facts=facts)
+    return root, attempt_id, branch, delta, facts, result
+
+
+def test_durable_closure_binds_readbacks_then_terminal_event_and_derives_acceptance(tmp_path):
+    root, _attempt_id, branch, delta, facts, result = _closed(tmp_path)
     assert result["result"]["accepted"] is True
     events = pilot_state.derive_state(root)["events"]
     event_types = [item["event_type"] for item in events]
@@ -69,12 +78,27 @@ def test_durable_closure_binds_readbacks_then_terminal_event_and_derives_accepta
         "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # terminal trace
         "ATTEMPT_TERMINAL",
     ]
-    assert [(row["event_type"], row["artifact_digest"]) for row in events[terminal_index + 1:]] == [
-        (event_type, observation["record"]["digest"])
-        for observation in result["scenario_observation_receipts"].values()
-        for event_type in ("ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK")
-    ]
-    assert finalize_phase_one_spine(root, branch, delta, verification="PASS", facts=facts)["idempotent"] is True
+    assert events[terminal_index + 1:] == []
+    again = finalize_phase_one_spine(root, branch, delta, verification="PASS", facts=facts)
+    assert again["idempotent"] is True and again["result"] == result["result"]
+    assert pilot_state.derive_state(root)["events"] == events  # a repeated finish writes nothing
+
+
+@pytest.mark.parametrize("damage", ["lost", "rewritten"])
+@pytest.mark.parametrize("kind", ["pre_finalization_trace", "finalization_receipt", "terminal_trace"])
+def test_a_repeated_finish_refuses_a_damaged_closure(tmp_path, kind, damage):
+    root, attempt_id, branch, delta, facts, _result = _closed(tmp_path)
+    path = Path(root) / "closure" / attempt_id / f"{kind}.json"
+    if damage == "lost":
+        path.unlink()
+    else:  # other bytes sealed again: no event of the journal binds them
+        body = json.loads(path.read_bytes())
+        body.pop("digest")
+        path.write_bytes(pilot_state._canonical_bytes(pilot_state._sealed({**body, "note": "rewritten"})))
+    events = pilot_state.derive_state(root)["events"]
+    with pytest.raises(ValueError):
+        finalize_phase_one_spine(root, branch, delta, verification="PASS", facts=facts)
+    assert pilot_state.derive_state(root)["events"] == events
 
 
 def test_false_green_minimal_trace_and_caller_accepted_are_rejected():

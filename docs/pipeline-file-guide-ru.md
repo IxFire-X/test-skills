@@ -951,7 +951,7 @@ flowchart TD
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `create_run`, `derive_state`, `model_lifecycle_projection`, `append_event`, `claim_execution_start`, `record_execution_unknown`, `module_selection_digest`, `create_attempt`, `freeze_phase_two_inputs`, `publish_model_request`, `read_model_request`, `publish_model_stage_artifact`, `read_model_stage_artifact`, `publish_context_selection`, `read_context_selection`, `publish_reviewer_session_ledger`, `read_reviewer_session_ledger`, `reviewer_lifecycle_projection`, `terminal_reviewer_evidence`, `read_run`, `publish_attempt_receipt`, `read_attempt_receipt`, `publish_execution_trace_pair`, `publish_effective_canonical`, `publish_execution_inputs`, `recover_execution_inputs_events`, `read_execution_inputs`, `publish_resume_validation`, `read_resume_validation_if_present`, `read_effective_canonical`, `read_effective_canonical_if_present`, `recover_phase5_receipt_events`, `recover_execution_receipt_events`, `open_automation_review_boundary`, `publish_generated_delta`, `publish_phase5_receipt`, `terminal_result`, `publish_closure_artifact`, `read_closure_artifact`, `read_closure_artifact_if_present`, `publish_terminal_result`, `read_terminal_result`, `publish_run_artifact_bytes`, `read_retained_native_rerun`, `read_scenario_observation`, `publish_project_state_observation`, `publish_resume_observations`, `publish_retained_rerun_observation`, `exit_code`.
+**Основные определения в коде:** `create_run`, `derive_state`, `model_lifecycle_projection`, `append_event`, `claim_execution_start`, `record_execution_unknown`, `module_selection_digest`, `create_attempt`, `freeze_phase_two_inputs`, `publish_model_request`, `read_model_request`, `publish_model_stage_artifact`, `read_model_stage_artifact`, `publish_context_selection`, `read_context_selection`, `publish_reviewer_session_ledger`, `read_reviewer_session_ledger`, `reviewer_lifecycle_projection`, `terminal_reviewer_evidence`, `read_run`, `publish_attempt_receipt`, `read_attempt_receipt`, `publish_execution_trace_pair`, `publish_effective_canonical`, `publish_execution_inputs`, `recover_execution_inputs_events`, `read_execution_inputs`, `publish_resume_validation`, `read_resume_validation_if_present`, `read_effective_canonical`, `read_effective_canonical_if_present`, `recover_phase5_receipt_events`, `recover_execution_receipt_events`, `open_automation_review_boundary`, `publish_generated_delta`, `publish_phase5_receipt`, `terminal_result`, `publish_closure_artifact`, `read_closure_artifact`, `read_closure_artifact_if_present`, `publish_terminal_result`, `read_terminal_result`, `publish_run_artifact_bytes`, `read_retained_native_rerun`, `publish_retained_rerun_observation`, `exit_code`.
 
 </details>
 
@@ -1756,22 +1756,6 @@ Markdown сверяется при публикации, но не входит 
 <summary>Технические подробности</summary>
 
 **Обязательные поля верхнего уровня:** `schema_version`, `stage`, `source`, `automation_sha256`, `autotest_review_sha256`, `verdict`, `target`, `environment`, `execution`, `stats`, `failed_methods`, `root_cause`, `raw_output_excerpt`, `ran_at`, `exit_code`, `run_id`, `execution_evidence`, `process_evidence`, `evidence_authoritative`, `diagnostics`. Ограничения вложенных объектов и веток заданы в самой схеме.
-
-</details>
-
-
-### `schemas/scenario-observation-receipt.schema.json`
-
-**Запись о том, что произошло в проверочном сценарии.**
-
-Задаёт исходные условия, выполненное действие, состояние до и после, а также ссылки на журнал и результаты. По ней проверка выпуска узнаёт, что сценарий действительно выполнен.
-
-[Открыть файл](../schemas/scenario-observation-receipt.schema.json)
-
-<details>
-<summary>Технические подробности</summary>
-
-**Обязательные поля верхнего уровня:** `schema_version`, `kind`, `run_id`, `attempt_id`, `policy_profile`, `scenario_id`, `precondition`, `action`, `before`, `after`, `event_digests`, `receipt_digests`, `result`, `digest`. Ограничения вложенных объектов и веток заданы в самой схеме.
 
 </details>
 
