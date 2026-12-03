@@ -122,6 +122,7 @@ Generated from `contracts/pipeline.json`. Do not edit manually.
 | `trace-audit-output.schema.json` | `7` | `IMPLEMENTED` | `5.0.0` | `True` | `-` |
 | `pre-finalization-trace.schema.json` | `7` | `IMPLEMENTED` | `1.0.0` | `True` | `-` |
 | `derived-terminal-trace.schema.json` | `7` | `IMPLEMENTED` | `1.0.0` | `True` | `-` |
+| `closure-terminal.schema.json` | `7` | `IMPLEMENTED` | `1.0.0` | `True` | `-` |
 | `release-manifest.schema.json` | `8` | `IMPLEMENTED` | `1.0.0` | `True` | `-` |
 
 

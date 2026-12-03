@@ -243,7 +243,7 @@ def lost_attempt_receipts(root: Path, state: Mapping[str, Any], attempt_id: str)
         return []
     present: set[str] = set()
     project, run = _run_root(root)
-    for pattern in (f"receipts/{attempt_id}.*.json", f"closure/{attempt_id}/*.json", f"terminal-results/{attempt_id}.json"):  # the closure and the result are bound as receipts too
+    for pattern in (f"receipts/{attempt_id}.*.json", f"closure/{attempt_id}/*.json"):  # the files of the closure are bound as receipts too
         for path in run.glob(pattern):  # the paths of the run as the core pins it (root may be written relative or in another case)
             try:
                 value = _check_sealed(json.loads(read_confined_bytes(project, run, path)), "receipt")  # through the core: a link in the place of a file is no receipt; the digest field must be the digest of the body

@@ -279,7 +279,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
     if attempt["state"] == "TERMINAL":
         terminal = pilot.read_terminal_result(root, attempt_id)
         result.update(last_confirmed_stage="terminal", next_step=None,
-                      evidence_path=str(root / "terminal-results" / f"{attempt_id}.json"),
+                      evidence_path=str(root / "closure" / attempt_id / "terminal.json"),
                       stop_reason=terminal.get("reason_code"))
         result.update({key: terminal[key] for key in ("completion", "verification", "coverage", "accepted")})
         return result
@@ -397,15 +397,15 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                 named_receipts += 1
         for digest in lost[named_receipts:]:
             result["evidence_errors"].append({"code": "EVIDENCE_UNVERIFIED", "path": f"{root}: квитанция {digest} из журнала без файла"})
-    for kind, next_artifact in (("pre_finalization_trace", CLOSURE), ("finalization_receipt", CLOSURE), ("terminal_trace", CLOSURE)):
+    for kind in ("pre_finalization_trace", "terminal"):
         path = root / "closure" / attempt_id / f"{kind}.json"
         if not path.exists():
             continue
         try:
             value = pilot._read_artifact(project, root, path, kind.replace("_", " "))
             value = pilot.read_closure_artifact(root, attempt_id, kind, value["digest"])
-            facts = {"stop_reason": "FINALIZATION_INVALID"} if kind == "finalization_receipt" and not value["valid"] else {}
-            record(value["digest"], kind, next_artifact, str(path.relative_to(root)), **facts)
+            facts = {"stop_reason": "FINALIZATION_INVALID"} if kind == "terminal" and not value["finalization"]["valid"] else {}
+            record(value["digest"], kind, CLOSURE, str(path.relative_to(root)), **facts)
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(str(path.relative_to(root)))
     if confirmed:

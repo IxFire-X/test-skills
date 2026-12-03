@@ -62,7 +62,7 @@ _REWORK_STAGE = "tc-generator:rework-1"
 _EVENT_TYPES = {"MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
 _ACTORS = {"controller"}
 _ATTEMPT_EVENTS = {"ATTEMPT_CREATED", "CONTEXT_SELECTED", "ARTIFACT_PUBLISHED", *_MODEL_EVENT_TYPES, "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL"}
-_CLOSURE_KINDS = {"pre_finalization_trace", "finalization_receipt", "terminal_trace"}
+_CLOSURE_KINDS = {"pre_finalization_trace", "terminal"}  # the files of the closure: closure/<attempt>/<kind>.json
 
 
 class _PublicationUnknown(run_lock.JournalRefusal):
@@ -1080,27 +1080,21 @@ def _validate_terminal_transition(
     project: Path,
     root: Path,
     attempt_id: str,
-    result_digest: str,
+    closure_digest: str,
     events: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Require the published closure chain before terminal state."""
-    result = _read_artifact(
-        project, root, root / "terminal-results" / f"{attempt_id}.json", "terminal result"
-    )
-    if result.get("digest") != result_digest or len(_publications(events, attempt_id, result_digest, "terminal-result")) != 1:
-        raise ValueError("terminal result has not completed durable read-back")
-    terminal_trace = _read_artifact(
-        project, root, root / "closure" / attempt_id / "terminal_trace.json", "terminal trace"
-    )
-    if (terminal_trace.get("terminal_result_digest") != result_digest
-            or len(_publications(events, attempt_id, terminal_trace.get("digest"), "terminal_trace")) != 1):
-        raise ValueError("terminal trace has not completed durable read-back")
-    finalization_digest = terminal_trace.get("finalization_receipt_digest")
+    """Require the published closure chain before terminal state: the terminal file with its one publication, its sections bound to each
+    other and to the published pre-finalization trace."""
+    closure = _read_artifact(project, root, root / "closure" / attempt_id / "terminal.json", "terminal")
+    if closure.get("digest") != closure_digest or len(_publications(events, attempt_id, closure_digest, "terminal")) != 1:
+        raise ValueError("terminal closure has not completed durable read-back")
+    finalization, result, terminal_trace = (_check_sealed(closure.get(name) or {}, name) for name in ("finalization", "result", "trace"))
     pre_digest = terminal_trace.get("pre_finalization_trace_digest")
-    finalization = read_closure_artifact(root, attempt_id, "finalization_receipt", str(finalization_digest))
     pre_trace = read_closure_artifact(root, attempt_id, "pre_finalization_trace", str(pre_digest))
     if (
         finalization.get("pre_finalization_trace_digest") != pre_digest
+        or terminal_trace.get("finalization_receipt_digest") != finalization["digest"]
+        or terminal_trace.get("terminal_result_digest") != result["digest"]
         or result.get("finalization_valid") is not bool(finalization.get("valid"))
         or any(
             item.get(key) != result.get(key)

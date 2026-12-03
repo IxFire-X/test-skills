@@ -839,7 +839,7 @@ flowchart TD
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `FinalizationError`, `decide_dispositions`, `disposition_receipt`, `build_pre_finalization_trace`, `verify_finalization`, `publish_terminal_result`, `derive_terminal_trace`, `finalize_attempt`, `finalize_durable_execution_attempt`.
+**Основные определения в коде:** `FinalizationError`, `decide_dispositions`, `disposition_receipt`, `build_pre_finalization_trace`, `verify_finalization`, `publish_terminal_result`, `derive_terminal_trace`, `terminal_file`, `finalize_attempt`, `finalize_durable_execution_attempt`.
 
 </details>
 
@@ -951,7 +951,7 @@ flowchart TD
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `create_run`, `derive_state`, `model_lifecycle_projection`, `append_event`, `claim_execution_start`, `record_execution_unknown`, `module_selection_digest`, `create_attempt`, `freeze_phase_two_inputs`, `publish_model_request`, `read_model_request`, `publish_model_stage_artifact`, `read_model_stage_artifact`, `publish_context_selection`, `read_context_selection`, `publish_reviewer_session_ledger`, `read_reviewer_session_ledger`, `reviewer_lifecycle_projection`, `terminal_reviewer_evidence`, `read_run`, `publish_attempt_receipt`, `read_attempt_receipt`, `publish_execution_trace_pair`, `publish_effective_canonical`, `publish_execution_inputs`, `bind_installed_receipt`, `read_execution_inputs`, `publish_resume_validation`, `read_resume_validation_if_present`, `read_effective_canonical`, `read_effective_canonical_if_present`, `open_automation_review_boundary`, `publish_generated_delta`, `publish_phase5_receipt`, `terminal_result`, `publish_closure_artifact`, `read_closure_artifact`, `read_closure_artifact_if_present`, `publish_terminal_result`, `read_terminal_result`, `publish_run_artifact_bytes`, `exit_code`.
+**Основные определения в коде:** `create_run`, `derive_state`, `model_lifecycle_projection`, `append_event`, `claim_execution_start`, `record_execution_unknown`, `module_selection_digest`, `create_attempt`, `freeze_phase_two_inputs`, `publish_model_request`, `read_model_request`, `publish_model_stage_artifact`, `read_model_stage_artifact`, `publish_context_selection`, `read_context_selection`, `publish_reviewer_session_ledger`, `read_reviewer_session_ledger`, `reviewer_lifecycle_projection`, `terminal_reviewer_evidence`, `read_run`, `publish_attempt_receipt`, `read_attempt_receipt`, `publish_execution_trace_pair`, `publish_effective_canonical`, `publish_execution_inputs`, `bind_installed_receipt`, `read_execution_inputs`, `publish_resume_validation`, `read_resume_validation_if_present`, `read_effective_canonical`, `read_effective_canonical_if_present`, `open_automation_review_boundary`, `publish_generated_delta`, `publish_phase5_receipt`, `terminal_result`, `publish_closure_artifact`, `read_closure_artifact`, `read_closure_artifact_if_present`, `read_terminal_result`, `publish_run_artifact_bytes`, `exit_code`.
 
 </details>
 
@@ -1404,6 +1404,22 @@ Markdown сверяется при публикации, но не входит 
 <summary>Технические подробности</summary>
 
 **Обязательные поля верхнего уровня:** `schema_version`, `stage`, `policy_profile`, `pre_finalization_trace_digest`, `finalization_receipt_digest`, `terminal_result_digest`, `run_id`, `attempt_id`, `digest`. Ограничения вложенных объектов и веток заданы в самой схеме.
+
+</details>
+
+
+### `schemas/closure-terminal.schema.json`
+
+**Файл окончания попытки.**
+
+Один файл, которым закрывается попытка: проверка завершения, итоговый результат и ссылки на них. Каждый из трёх разделов проверяется своей схемой.
+
+[Открыть файл](../schemas/closure-terminal.schema.json)
+
+<details>
+<summary>Технические подробности</summary>
+
+**Обязательные поля верхнего уровня:** `schema_version`, `run_id`, `attempt_id`, `policy_profile`, `finalization`, `result`, `trace`, `digest`. Ограничения вложенных объектов и веток заданы в самой схеме.
 
 </details>
 

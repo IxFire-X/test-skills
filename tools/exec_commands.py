@@ -930,7 +930,7 @@ def _record_late_drift(coordinates: Mapping[str, Any], request: Any, report: Map
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     if report.get("verdict") == "NOT_RUNNABLE":
         return
-    if read_closure_artifact_if_present(root, attempt_id, "finalization_receipt") is not None or read_resume_validation_if_present(root, attempt_id) is not None:
+    if read_closure_artifact_if_present(root, attempt_id, "terminal") is not None or read_resume_validation_if_present(root, attempt_id) is not None:
         return
     try:
         _revalidate_execution_baseline(coordinates, request)

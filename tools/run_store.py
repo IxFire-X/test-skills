@@ -166,9 +166,8 @@ def _publish(project: Path, root: Path, target: Path, value: Mapping[str, Any], 
         "attempt": "attempt.schema.json",
         "terminal result": "terminal-result.schema.json",
         "disposition receipt": "disposition-receipt.schema.json",
-        "finalization receipt": "finalization-receipt.schema.json",
         "pre finalization trace": "pre-finalization-trace.schema.json",
-        "terminal trace": "derived-terminal-trace.schema.json",
+        "terminal": "closure-terminal.schema.json",  # its sections are checked each by its own schema in run_closure
     }
     if label in schema_names:
         _validate_schema(schema_names[label], sealed)

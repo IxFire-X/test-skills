@@ -1,8 +1,9 @@
-"""The closure of an attempt (v0.8, the cut of the core): the artifacts of the closure and their check, the terminal result, the check
-of the kind ``review-canaries`` (``RECEIPT_CHECKS``: ``pilot_state._validate_factual_receipt`` takes it from here).  The check of a
-terminal transition and the reading of a closure artifact stay with the journal: ``append_event`` checks a transition with them.
+"""The closure of an attempt (v0.8, the cut of the core): its two files â€” the frozen pre-finalization trace and the terminal file
+(``closure/<attempt>/terminal.json``: the finalization, the result and the derived trace) â€” their checks, the terminal result, the
+check of the kind ``review-canaries`` (``RECEIPT_CHECKS``: ``pilot_state._validate_factual_receipt`` takes it from here).  The check
+of a terminal transition and the reading of a closure file stay with the journal: ``append_event`` checks a transition with them.
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/v2a.tsv``);
+Either delivery carries this module.  The bodies began as the ones of ``pilot_state`` before the cut (``handoff/v08/moves/v2a.tsv``);
 what they read of the journal and of ``effective_canonical`` they take by public names, and ``pilot_state`` still serves their names to
 its callers (the facade of the cut).
 """
@@ -18,6 +19,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     DIGEST as _DIGEST,
     bind_events as _bind_events,
     canonical_bytes as _canonical_bytes,
+    check_sealed_value as _check_sealed,
     closure_target as _closure_target,
     derive_state,
     publications as _publications,
@@ -28,7 +30,6 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     read_resume_validation_if_present,
     run_root_of as _run_root,
     sealed as _sealed,
-    terminal_result,
     terminal_reviewer_evidence,
     validate_execution_event_branch as _validate_execution_event_branch,
     validate_result_record as _validate_result_record,
@@ -57,219 +58,247 @@ def _check_review_canaries(project: Path, root: Path, attempt: Mapping[str, Any]
         raise ValueError("invalid review-canaries receipt")
 
 
+def _check_own(attempt: Mapping[str, Any], value: Mapping[str, Any]) -> None:
+    """The seal and the identity a closure file and each section of the terminal file carry."""
+    digest = value.get("digest")
+    if not isinstance(digest, str) or not _DIGEST.fullmatch(digest) or _sealed({key: item for key, item in value.items() if key != "digest"}) != value:
+        raise ValueError("invalid closure artifact digest")
+    if any(value.get(key) != attempt.get(key) for key in ("run_id", "attempt_id", "policy_profile")):
+        raise ValueError("closure artifact identity is invalid")
+
+
+def _check_pre_finalization(root: Path, state: Mapping[str, Any], attempt_id: str, value: Mapping[str, Any]) -> None:
+    """The pre-finalization trace against the review, the execution, the resume validation, the trace and the order of their events."""
+    try:
+        terminal_reviewer = terminal_reviewer_evidence(
+            root, attempt_id,
+        )
+        effective = read_effective_canonical_if_present(
+            root, attempt_id,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("pre-finalization canonical lineage is invalid") from error
+    reviewer = value.get("reviewer")
+    expected_reviewer = {
+        key: terminal_reviewer[key]
+        for key in (
+            "digest", "session_complete", "authoritative_verdict",
+            "authoritative_verdict_count", "pre_verdict_abort", "isolation", "self_accepted",
+        )
+        if key in terminal_reviewer
+    }
+    expected_effective = effective.get("document_digest") if effective is not None else None
+    admitted = terminal_reviewer["isolation"] == "verified" or terminal_reviewer.get("self_accepted") is True
+    if terminal_reviewer["authoritative_verdict"] == "ACCEPTED" and admitted and effective is None:
+        raise ValueError("pre-finalization effective canonical is unavailable")
+    if (
+        value.get("effective_canonical_digest") != expected_effective
+        or value.get("canonical_digest") != terminal_reviewer.get("canonical_digest")
+        or not isinstance(reviewer, Mapping)
+        or dict(reviewer) != expected_reviewer
+    ):
+        raise ValueError("pre-finalization canonical lineage is invalid")
+    disposition_digest = value.get("disposition_receipt_digest")
+    disposition_event_digest = None
+    if disposition_digest is not None:
+        try:
+            disposition_record = read_attempt_receipt(
+                root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED",
+            )["record"]
+            disposition = disposition_record["payload"]
+            disposition_event_digest = disposition_record["digest"]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("pre-finalization disposition binding is invalid") from error
+        if (
+            disposition.get("digest") != disposition_digest
+            or value.get("generated_delta_digest") != disposition.get("generated_delta_digest")
+            or value.get("disposition_verification") != disposition.get("verification")
+            or value.get("dispositions") != disposition.get("files")
+        ):
+            raise ValueError("pre-finalization disposition binding is invalid")
+    execution = value.get("execution")
+    execution_digest = execution.get("execution_receipt_digest") if isinstance(execution, Mapping) else None
+    _validate_execution_event_branch(
+        state["events"], attempt_id,
+        str(execution.get("verification")) if isinstance(execution, Mapping) else "",
+        execution_digest if isinstance(execution_digest, str) else None,
+    )
+    if execution_digest is not None:
+        try:
+            execution_record = read_attempt_receipt(
+                root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
+            )["record"]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("pre-finalization execution binding is invalid") from error
+        if execution_record.get("digest") != execution_digest or execution_record.get("payload", {}).get("verdict") != execution.get("verification"):
+            raise ValueError("pre-finalization execution binding is invalid")
+    try:
+        resume_validation = read_resume_validation_if_present(
+            root, attempt_id,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("pre-finalization resume validation binding is invalid") from error
+    resume_digest = value.get("resume_validation_digest")
+    if isinstance(resume_validation, Mapping) and (
+        resume_validation.get("execution_receipt_digest") != execution_digest
+    ):
+        raise ValueError("pre-finalization resume validation binding is invalid")
+    if resume_digest is not None:
+        if (
+            not isinstance(resume_validation, Mapping)
+            or resume_validation.get("digest") != resume_digest
+            or resume_validation.get("pre_finalization_trace_digest") is not None
+        ):
+            raise ValueError("pre-finalization resume validation binding is invalid")
+    elif isinstance(resume_validation, Mapping):
+        if resume_validation.get("pre_finalization_trace_digest") != value.get("digest"):
+            raise ValueError("pre-finalization late validation binding is invalid")
+        pre = _publications(state["events"], attempt_id, value.get("digest"), "pre_finalization_trace")
+        late = _publications(state["events"], attempt_id, resume_validation.get("digest"), "resume-validation")
+        if len(pre) != 1 or len(late) != 1 or pre[0]["seq"] >= late[0]["seq"]:
+            raise ValueError("pre-finalization late validation order is invalid")
+    trace_binding = value.get("execution_trace")
+    if not isinstance(trace_binding, Mapping):
+        raise ValueError("pre-finalization execution trace binding is invalid")
+    if trace_binding.get("applicability") == "PRESENT":
+        trace_digest = trace_binding.get("trace_receipt_digest")
+        audit_digest = trace_binding.get("audit_receipt_digest")
+        try:
+            trace_record = read_attempt_receipt(
+                root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED",
+            )["record"]
+            audit_record = read_attempt_receipt(
+                root, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED",
+            )["record"]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("pre-finalization execution trace binding is invalid") from error
+        audit_payload = audit_record.get("payload")
+        audit_lifecycle = audit_payload.get("trace_audit", {}).get("lifecycle") if isinstance(audit_payload, Mapping) else None
+        if (
+            trace_record.get("digest") != trace_digest
+            or trace_record.get("trace_sha256") != trace_binding.get("trace_sha256")
+            or audit_record.get("digest") != audit_digest
+            or audit_record.get("execution_trace_receipt_digest") != trace_digest
+            or audit_record.get("trace_sha256") != trace_binding.get("trace_sha256")
+            or not isinstance(audit_payload, Mapping)
+            or trace_binding.get("audit_valid") is not audit_payload.get("valid")
+            or not isinstance(audit_lifecycle, Mapping)
+            or audit_lifecycle.get("verification") != execution.get("verification")
+        ):
+            raise ValueError("pre-finalization execution trace binding is invalid")
+        bound_positions = {
+            event_digest: index
+            for index, event in enumerate(state["events"])
+            if event.get("attempt_id") == attempt_id
+            and event.get("event_type") == "ARTIFACT_PUBLISHED"
+            and (event_digest := event.get("artifact_digest")) in {trace_digest, audit_digest, disposition_event_digest}
+        }
+        if (
+            set(bound_positions) != {trace_digest, audit_digest, disposition_event_digest}
+            or not (bound_positions[trace_digest] < bound_positions[audit_digest] < bound_positions[disposition_event_digest])
+        ):
+            raise ValueError("pre-finalization lifecycle order is invalid")
+    elif trace_binding != {
+        "applicability": "NOT_APPLICABLE", "trace_receipt_digest": None,
+        "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None,
+    }:
+        raise ValueError("pre-finalization execution trace binding is invalid")
+
+
+def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -> None:
+    """The section ``finalization``: the verification of the published pre-finalization trace, computed again."""
+    pre_digest = value.get("pre_finalization_trace_digest")
+    if not isinstance(pre_digest, str):
+        raise ValueError("finalization receipt pre-trace binding is invalid")
+    pre_trace = read_closure_artifact(
+        root, attempt_id, "pre_finalization_trace", pre_digest,
+    )
+    try:
+        from tools.finalize_attempt import verify_finalization
+
+        resume_validation = read_resume_validation_if_present(
+            root, attempt_id,
+        )
+        post_pretrace_digest = (
+            resume_validation.get("digest")
+            if isinstance(resume_validation, Mapping)
+            and resume_validation.get("pre_finalization_trace_digest") == pre_digest
+            else None
+        )
+        verifier_inputs = {
+            "run_id": pre_trace["run_id"],
+            "attempt_id": pre_trace["attempt_id"],
+            "policy_profile": pre_trace["policy_profile"],
+            "pre_finalization_trace_digest": pre_digest,
+            "required_artifacts": value.get("checked_artifacts"),
+        }
+        if post_pretrace_digest is not None:
+            verifier_inputs["post_pretrace_validation_digest"] = post_pretrace_digest
+        expected = verify_finalization(verifier_inputs, pre_trace)
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("finalization receipt verification is invalid") from error
+    if expected != value:
+        raise ValueError("finalization receipt verification is invalid")
+
+
+def _check_result(root: Path, state: Mapping[str, Any], finalization: Mapping[str, Any], result: Mapping[str, Any]) -> None:
+    """The section ``result``: a terminal result of its policy that follows the finalization and claims nothing beyond the trace."""
+    if result.get("attempt_state") != "TERMINAL" or not _validate_result_record(result):
+        raise ValueError("terminal result is invalid")
+    if (
+        finalization.get("stage") != "finalization"
+        or result["finalization_valid"] is not bool(finalization.get("valid"))
+        or any(finalization.get(key) != result.get(key) for key in ("run_id", "attempt_id", "policy_profile"))
+    ):
+        raise ValueError("terminal finalization receipt binding is invalid")
+    _validate_accepted_terminal_closure(root, result, finalization, state)
+
+
+def _check_derived_trace(root: Path, attempt_id: str, value: Mapping[str, Any]) -> None:
+    """The section ``trace``: it names the published pre-finalization trace and the two sections beside it."""
+    trace = value["trace"]
+    pre_digest = trace.get("pre_finalization_trace_digest")
+    if (
+        not isinstance(pre_digest, str)
+        or read_closure_artifact(root, attempt_id, "pre_finalization_trace", pre_digest).get("digest") != pre_digest
+        or trace.get("finalization_receipt_digest") != value["finalization"]["digest"]
+    ):
+        raise ValueError("terminal trace closure binding is invalid")
+    if trace.get("terminal_result_digest") != value["result"]["digest"]:
+        raise ValueError("terminal trace result binding is invalid")
+
+
+# a section of the terminal file -> its schema
+_SECTIONS = {"finalization": "finalization-receipt.schema.json", "result": "terminal-result.schema.json", "trace": "derived-terminal-trace.schema.json"}
+
+
 def publish_closure_artifact(
     run_root: Path,
     attempt_id: str,
     kind: str,
     artifact: Mapping[str, Any],
 ) -> Mapping[str, Any]:
-    """Publish, read back and bind one immutable pre-terminal closure artifact."""
+    """Publish, read back and bind one immutable pre-terminal closure file: the frozen pre-finalization trace, or the terminal file â€”
+    the finalization, the result and the derived trace, each section sealed and checked by its own function, written in one."""
     project, root = _run_root(run_root)
     state = derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
     if attempt is None or attempt["state"] == "TERMINAL" or kind not in _CLOSURE_KINDS:
         raise ValueError("invalid closure artifact attempt")
     value = dict(artifact)
-    digest = value.get("digest")
-    if not isinstance(digest, str) or not _DIGEST.fullmatch(digest) or _sealed({key: item for key, item in value.items() if key != "digest"}) != value:
-        raise ValueError("invalid closure artifact digest")
-    if any(value.get(key) != attempt.get(key) for key in ("run_id", "attempt_id", "policy_profile")):
-        raise ValueError("closure artifact identity is invalid")
-    schema_name = {
-        "pre_finalization_trace": "pre-finalization-trace.schema.json",
-        "finalization_receipt": "finalization-receipt.schema.json",
-        "terminal_trace": "derived-terminal-trace.schema.json",
-    }[kind]
-    _validate_schema(schema_name, value)
+    _check_own(attempt, value)
+    digest = value["digest"]
     if kind == "pre_finalization_trace":
-        try:
-            terminal_reviewer = terminal_reviewer_evidence(
-                root, attempt_id,
-            )
-            effective = read_effective_canonical_if_present(
-                root, attempt_id,
-            )
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError("pre-finalization canonical lineage is invalid") from error
-        reviewer = value.get("reviewer")
-        expected_reviewer = {
-            key: terminal_reviewer[key]
-            for key in (
-                "digest", "session_complete", "authoritative_verdict",
-                "authoritative_verdict_count", "pre_verdict_abort", "isolation", "self_accepted",
-            )
-            if key in terminal_reviewer
-        }
-        expected_effective = effective.get("document_digest") if effective is not None else None
-        admitted = terminal_reviewer["isolation"] == "verified" or terminal_reviewer.get("self_accepted") is True
-        if terminal_reviewer["authoritative_verdict"] == "ACCEPTED" and admitted and effective is None:
-            raise ValueError("pre-finalization effective canonical is unavailable")
-        if (
-            value.get("effective_canonical_digest") != expected_effective
-            or value.get("canonical_digest") != terminal_reviewer.get("canonical_digest")
-            or not isinstance(reviewer, Mapping)
-            or dict(reviewer) != expected_reviewer
-        ):
-            raise ValueError("pre-finalization canonical lineage is invalid")
-        disposition_digest = value.get("disposition_receipt_digest")
-        disposition_event_digest = None
-        if disposition_digest is not None:
-            try:
-                disposition_record = read_attempt_receipt(
-                    root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED",
-                )["record"]
-                disposition = disposition_record["payload"]
-                disposition_event_digest = disposition_record["digest"]
-            except (KeyError, TypeError, ValueError) as error:
-                raise ValueError("pre-finalization disposition binding is invalid") from error
-            if (
-                disposition.get("digest") != disposition_digest
-                or value.get("generated_delta_digest") != disposition.get("generated_delta_digest")
-                or value.get("disposition_verification") != disposition.get("verification")
-                or value.get("dispositions") != disposition.get("files")
-            ):
-                raise ValueError("pre-finalization disposition binding is invalid")
-        execution = value.get("execution")
-        execution_digest = execution.get("execution_receipt_digest") if isinstance(execution, Mapping) else None
-        _validate_execution_event_branch(
-            state["events"], attempt_id,
-            str(execution.get("verification")) if isinstance(execution, Mapping) else "",
-            execution_digest if isinstance(execution_digest, str) else None,
-        )
-        if execution_digest is not None:
-            try:
-                execution_record = read_attempt_receipt(
-                    root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
-                )["record"]
-            except (KeyError, TypeError, ValueError) as error:
-                raise ValueError("pre-finalization execution binding is invalid") from error
-            if execution_record.get("digest") != execution_digest or execution_record.get("payload", {}).get("verdict") != execution.get("verification"):
-                raise ValueError("pre-finalization execution binding is invalid")
-        try:
-            resume_validation = read_resume_validation_if_present(
-                root, attempt_id,
-            )
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError("pre-finalization resume validation binding is invalid") from error
-        resume_digest = value.get("resume_validation_digest")
-        if isinstance(resume_validation, Mapping) and (
-            resume_validation.get("execution_receipt_digest") != execution_digest
-        ):
-            raise ValueError("pre-finalization resume validation binding is invalid")
-        if resume_digest is not None:
-            if (
-                not isinstance(resume_validation, Mapping)
-                or resume_validation.get("digest") != resume_digest
-                or resume_validation.get("pre_finalization_trace_digest") is not None
-            ):
-                raise ValueError("pre-finalization resume validation binding is invalid")
-        elif isinstance(resume_validation, Mapping):
-            if resume_validation.get("pre_finalization_trace_digest") != value.get("digest"):
-                raise ValueError("pre-finalization late validation binding is invalid")
-            pre = _publications(state["events"], attempt_id, value.get("digest"), "pre_finalization_trace")
-            late = _publications(state["events"], attempt_id, resume_validation.get("digest"), "resume-validation")
-            if len(pre) != 1 or len(late) != 1 or pre[0]["seq"] >= late[0]["seq"]:
-                raise ValueError("pre-finalization late validation order is invalid")
-        trace_binding = value.get("execution_trace")
-        if not isinstance(trace_binding, Mapping):
-            raise ValueError("pre-finalization execution trace binding is invalid")
-        if trace_binding.get("applicability") == "PRESENT":
-            trace_digest = trace_binding.get("trace_receipt_digest")
-            audit_digest = trace_binding.get("audit_receipt_digest")
-            try:
-                trace_record = read_attempt_receipt(
-                    root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED",
-                )["record"]
-                audit_record = read_attempt_receipt(
-                    root, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED",
-                )["record"]
-            except (KeyError, TypeError, ValueError) as error:
-                raise ValueError("pre-finalization execution trace binding is invalid") from error
-            audit_payload = audit_record.get("payload")
-            audit_lifecycle = audit_payload.get("trace_audit", {}).get("lifecycle") if isinstance(audit_payload, Mapping) else None
-            if (
-                trace_record.get("digest") != trace_digest
-                or trace_record.get("trace_sha256") != trace_binding.get("trace_sha256")
-                or audit_record.get("digest") != audit_digest
-                or audit_record.get("execution_trace_receipt_digest") != trace_digest
-                or audit_record.get("trace_sha256") != trace_binding.get("trace_sha256")
-                or not isinstance(audit_payload, Mapping)
-                or trace_binding.get("audit_valid") is not audit_payload.get("valid")
-                or not isinstance(audit_lifecycle, Mapping)
-                or audit_lifecycle.get("verification") != execution.get("verification")
-            ):
-                raise ValueError("pre-finalization execution trace binding is invalid")
-            bound_positions = {
-                event_digest: index
-                for index, event in enumerate(state["events"])
-                if event.get("attempt_id") == attempt_id
-                and event.get("event_type") == "ARTIFACT_PUBLISHED"
-                and (event_digest := event.get("artifact_digest")) in {trace_digest, audit_digest, disposition_event_digest}
-            }
-            if (
-                set(bound_positions) != {trace_digest, audit_digest, disposition_event_digest}
-                or not (bound_positions[trace_digest] < bound_positions[audit_digest] < bound_positions[disposition_event_digest])
-            ):
-                raise ValueError("pre-finalization lifecycle order is invalid")
-        elif trace_binding != {
-            "applicability": "NOT_APPLICABLE", "trace_receipt_digest": None,
-            "trace_sha256": None, "audit_receipt_digest": None, "audit_valid": None,
-        }:
-            raise ValueError("pre-finalization execution trace binding is invalid")
-    elif kind == "finalization_receipt":
-        pre_digest = value.get("pre_finalization_trace_digest")
-        if not isinstance(pre_digest, str):
-            raise ValueError("finalization receipt pre-trace binding is invalid")
-        pre_trace = read_closure_artifact(
-            root, attempt_id, "pre_finalization_trace", pre_digest,
-        )
-        try:
-            from tools.finalize_attempt import verify_finalization
-
-            resume_validation = read_resume_validation_if_present(
-                root, attempt_id,
-            )
-            post_pretrace_digest = (
-                resume_validation.get("digest")
-                if isinstance(resume_validation, Mapping)
-                and resume_validation.get("pre_finalization_trace_digest") == pre_digest
-                else None
-            )
-            verifier_inputs = {
-                "run_id": pre_trace["run_id"],
-                "attempt_id": pre_trace["attempt_id"],
-                "policy_profile": pre_trace["policy_profile"],
-                "pre_finalization_trace_digest": pre_digest,
-                "required_artifacts": value.get("checked_artifacts"),
-            }
-            if post_pretrace_digest is not None:
-                verifier_inputs["post_pretrace_validation_digest"] = post_pretrace_digest
-            expected = verify_finalization(verifier_inputs, pre_trace)
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError("finalization receipt verification is invalid") from error
-        if expected != value:
-            raise ValueError("finalization receipt verification is invalid")
-    elif kind == "terminal_trace":
-        pre_digest = value.get("pre_finalization_trace_digest")
-        finalization_digest = value.get("finalization_receipt_digest")
-        if (
-            not isinstance(pre_digest, str)
-            or not isinstance(finalization_digest, str)
-            or read_closure_artifact(
-                root, attempt_id, "pre_finalization_trace", pre_digest,
-            ).get("digest") != pre_digest
-            or read_closure_artifact(
-                root, attempt_id, "finalization_receipt", finalization_digest,
-            ).get("digest") != finalization_digest
-        ):
-            raise ValueError("terminal trace closure binding is invalid")
-        result_digest = value.get("terminal_result_digest")
-        try:
-            result = _read_artifact(project, root, root / "terminal-results" / f"{attempt_id}.json", "terminal result")
-        except (OSError, ValueError) as error:
-            raise ValueError("terminal trace result binding is invalid") from error
-        if result.get("digest") != result_digest or len(_publications(state["events"], attempt_id, result_digest, "terminal-result")) != 1:
-            raise ValueError("terminal trace result binding is invalid")
+        _validate_schema("pre-finalization-trace.schema.json", value)
+        _check_pre_finalization(root, state, attempt_id, value)
+    else:
+        _validate_schema("closure-terminal.schema.json", value)
+        for name, schema in _SECTIONS.items():
+            _check_own(attempt, value[name])
+            _validate_schema(schema, value[name])
+        _check_finalization(root, attempt_id, value["finalization"])
+        _check_result(root, state, value["finalization"], value["result"])
+        _check_derived_trace(root, attempt_id, value)
     target = _closure_target(root, attempt_id, kind, digest)
     record, created, identity = _publish(project, root, target, {key: item for key, item in value.items() if key != "digest"}, kind.replace("_", " "), return_created=True)
     if record != value:
@@ -469,52 +498,18 @@ def _validate_accepted_terminal_closure(
         raise ValueError("accepted local result has incomplete trace relations")
 
 
-def publish_terminal_result(run_root: Path, facts: Mapping[str, Any], policy_profile: str, *, finalization_receipt: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
-    result = terminal_result(facts, policy_profile)
-    if result["attempt_state"] != "TERMINAL" or not _validate_result_record(result):
-        raise ValueError("terminal result is invalid")
-    project, root = _run_root(run_root)
-    state = derive_state(root)
-    attempt = next((item for item in state["attempts"] if item["attempt_id"] == result["attempt_id"]), None)
-    if attempt is None or attempt["run_id"] != result["run_id"] or attempt["policy_profile"] != policy_profile:
-        raise ValueError("terminal result binding is invalid")
-    if finalization_receipt is None:
-        if attempt["state"] != "TERMINAL":
-            raise ValueError("terminal result binding is invalid")
-    else:
-        if attempt["state"] == "TERMINAL":
-            raise ValueError("terminal attempt is immutable")
-        digest = finalization_receipt.get("digest")
-        if not isinstance(digest, str) or read_closure_artifact(
-            root, result["attempt_id"], "finalization_receipt", digest,
-        ) != finalization_receipt:
-            raise ValueError("terminal finalization receipt binding is invalid")
-        if (
-            finalization_receipt.get("stage") != "finalization"
-            or result["finalization_valid"] is not bool(finalization_receipt.get("valid"))
-            or any(finalization_receipt.get(key) != result.get(key) for key in ("run_id", "attempt_id", "policy_profile"))
-        ):
-            raise ValueError("terminal finalization receipt binding is invalid")
-        _validate_accepted_terminal_closure(root, result, finalization_receipt, state)
-    target = root / "terminal-results" / f"{result['attempt_id']}.json"
-    record, created, identity = _publish(project, root, target, {key: value for key, value in result.items() if key != "digest"}, "terminal result", return_created=True)
-    if finalization_receipt is not None:
-        _bind_events(root, result["attempt_id"], record["digest"], kind="terminal-result")
-    return {"path": str(target.relative_to(root)).replace("\\", "/"), "bytes": _canonical_bytes(record), "record": record, "created": created, "installed_identity": identity}
-
-
 def read_terminal_result(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
-    """Return only a result already bound by the immutable terminal event."""
+    """Return only a result already bound by the immutable terminal event: the section ``result`` of the terminal file that event names."""
     project, root = _run_root(run_root)
     state = derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
     if attempt is None or attempt["state"] != "TERMINAL":
         raise KeyError(attempt_id)
-    result = _read_artifact(project, root, root / "terminal-results" / f"{attempt_id}.json", "terminal result")
+    closure = _read_artifact(project, root, root / "closure" / attempt_id / "terminal.json", "terminal")
     terminal = next((item for item in state["events"] if item.get("attempt_id") == attempt_id and item["event_type"] == "ATTEMPT_TERMINAL"), None)
-    if terminal is None or terminal.get("artifact_digest") != result.get("digest"):
+    if terminal is None or terminal.get("artifact_digest") != closure.get("digest"):
         raise ValueError("terminal result binding is invalid")
-    return result
+    return _check_sealed(closure.get("result") or {}, "terminal result")
 
 # a kind -> its check (``pilot_state._validate_factual_receipt`` takes it from here)
 RECEIPT_CHECKS = {"review-canaries": _check_review_canaries}

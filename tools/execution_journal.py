@@ -1140,8 +1140,8 @@ def publish_resume_validation(
             raise ValueError("conflicting resume validation reason")
         return existing
     if read_closure_artifact_if_present(
-        root, attempt_id, "finalization_receipt",
-    ) is not None:
+        root, attempt_id, "terminal",
+    ) is not None:  # the finalization is written with the terminal file
         raise ValueError("finalization receipt already froze resume validation")
     pretrace = read_closure_artifact_if_present(
         root, attempt_id, "pre_finalization_trace",

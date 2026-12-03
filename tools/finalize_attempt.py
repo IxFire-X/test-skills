@@ -500,6 +500,15 @@ def derive_terminal_trace(pre_trace: Mapping[str, Any], finalization_receipt: Ma
     })
 
 
+def terminal_file(pre_trace: Mapping[str, Any], finalization_receipt: Mapping[str, Any], result: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The one file of the closure after the pre-finalization trace: the finalization, the result and the trace derived of them."""
+    return _seal({
+        "schema_version": "1.0.0", "run_id": result.get("run_id"), "attempt_id": result.get("attempt_id"),
+        "policy_profile": result.get("policy_profile"), "finalization": dict(finalization_receipt), "result": dict(result),
+        "trace": dict(derive_terminal_trace(pre_trace, finalization_receipt, result)),
+    })
+
+
 def _durable_branch(
     run_root: Path,
     attempt_id: str,
@@ -716,7 +725,7 @@ def finalize_attempt(
             existing = None
         if existing is not None:
             closure = [pilot_state.read_closure_artifact_if_present(run_root, str(branch.get("attempt_id")), kind)
-                       for kind in ("pre_finalization_trace", "finalization_receipt", "terminal_trace")]
+                       for kind in ("pre_finalization_trace", "terminal")]
             if any(not isinstance(row, Mapping) for row in closure):
                 raise FinalizationError("terminal retry closure is incomplete")
             return {"result": existing, "idempotent": True}
@@ -795,13 +804,9 @@ def finalize_attempt(
         verifier_inputs.update(dict(branch["finalization_inputs"]))
     receipt = verify_finalization(verifier_inputs, pre_trace)
     if run_root is not None:
-        existing_receipt = pilot_state.read_closure_artifact_if_present(
-            run_root, str(branch["attempt_id"]), "finalization_receipt",
-        )
-        if existing_receipt is None:
-            receipt = pilot_state.publish_closure_artifact(run_root, str(branch["attempt_id"]), "finalization_receipt", receipt)["record"]
-        else:
-            receipt = existing_receipt
+        installed = pilot_state.read_closure_artifact_if_present(run_root, str(branch["attempt_id"]), "terminal")
+        if installed is not None:  # a close cut before ATTEMPT_TERMINAL: its finalization stands, the rest is written again or refused
+            receipt = installed["finalization"]
     elif publish is not None:
         receipt = publish("finalization_receipt", receipt)
         if read is not None:
@@ -818,10 +823,9 @@ def finalize_attempt(
     result = publish_terminal_result(receipt, terminal_facts)
     terminal_trace = derive_terminal_trace(pre_trace, receipt, result)
     if run_root is not None:
-        result = pilot_state.publish_terminal_result(run_root, {key: value for key, value in terminal_facts.items() if key != "policy_profile"} | {"attempt_state": "TERMINAL", "finalization_completed": True, "finalization_read_back": True, "finalization_valid": bool(receipt["valid"])}, str(terminal_facts["policy_profile"]), finalization_receipt=receipt)["record"]
-        terminal_trace = derive_terminal_trace(pre_trace, receipt, result)
-        terminal_trace = pilot_state.publish_closure_artifact(run_root, str(branch["attempt_id"]), "terminal_trace", terminal_trace)["record"]
-        pilot_state.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=str(branch["attempt_id"]), artifact_digest=result["digest"])
+        closure = pilot_state.publish_closure_artifact(run_root, str(branch["attempt_id"]), "terminal", terminal_file(pre_trace, receipt, result))["record"]
+        receipt, result, terminal_trace = closure["finalization"], closure["result"], closure["trace"]
+        pilot_state.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=str(branch["attempt_id"]), artifact_digest=closure["digest"])
     elif publish is not None:
         result = publish("terminal_result", result)
         terminal_trace = publish("terminal_trace", terminal_trace)
