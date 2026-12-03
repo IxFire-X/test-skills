@@ -505,7 +505,7 @@ def read_terminal_result(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
     if attempt is None or attempt["state"] != "TERMINAL":
         raise KeyError(attempt_id)
-    closure = _read_artifact(project, root, root / "closure" / attempt_id / "terminal.json", "terminal")
+    closure = _read_artifact(project, root, root / "closure" / attempt_id / "terminal.json", "terminal result")
     terminal = next((item for item in state["events"] if item.get("attempt_id") == attempt_id and item["event_type"] == "ATTEMPT_TERMINAL"), None)
     if terminal is None or terminal.get("artifact_digest") != closure.get("digest"):
         raise ValueError("terminal result binding is invalid")

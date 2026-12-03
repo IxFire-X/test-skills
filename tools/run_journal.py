@@ -1085,7 +1085,7 @@ def _validate_terminal_transition(
 ) -> None:
     """Require the published closure chain before terminal state: the terminal file with its one publication, its sections bound to each
     other and to the published pre-finalization trace."""
-    closure = _read_artifact(project, root, root / "closure" / attempt_id / "terminal.json", "terminal")
+    closure = _read_artifact(project, root, root / "closure" / attempt_id / "terminal.json", "terminal result")  # the file of the result
     if closure.get("digest") != closure_digest or len(_publications(events, attempt_id, closure_digest, "terminal")) != 1:
         raise ValueError("terminal closure has not completed durable read-back")
     finalization, result, terminal_trace = (_check_sealed(closure.get(name) or {}, name) for name in ("finalization", "result", "trace"))

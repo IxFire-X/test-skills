@@ -232,7 +232,7 @@ def test_terminal_result_cannot_be_persisted_before_finalization_closure(tmp_pat
     root = Path(run["run_root"])
     pilot_state.append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=pilot_state.module_selection_digest(tmp_path, "."))
     attempt = pilot_state.create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "local-pilot-v1"}, phase_two_baseline(root, tmp_path, {"module": "."}))
-    with pytest.raises(ValueError, match="missing terminal"):
+    with pytest.raises(ValueError, match="terminal result"):
         pilot_state.append_event(root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest="sha256:" + "a" * 64)
     assert not (root / "closure").exists()
 
