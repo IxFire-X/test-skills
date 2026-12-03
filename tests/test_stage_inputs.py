@@ -166,13 +166,15 @@ def test_a_measure_checks_the_journal_whole_at_most_twice(tmp_path: Path, monkey
 def test_a_journal_changed_during_a_measure_is_refused_and_nothing_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """The closing check of the journal stands before the answer and before the line of ``step-sizes.jsonl``."""
     root, *_rest = _published_generator(tmp_path)
-    real = step_size.measure
+    real = step_size.compact_inputs
 
-    def measure_while_the_journal_changes(*args, **kwargs):
-        (root / "events" / "0000000001.json").write_bytes(b"{}\n")
-        return real(*args, **kwargs)
+    def the_head_changes_after_the_last_read(*args, **kwargs):
+        summary = real(*args, **kwargs)
+        head = root / "journal-head.json"
+        head.write_bytes(head.read_bytes() + b" ")  # only a whole check of the journal sees it: the lines are as they were
+        return summary
 
-    monkeypatch.setattr(step_size, "measure", measure_while_the_journal_changes)
+    monkeypatch.setattr(step_size, "compact_inputs", the_head_changes_after_the_last_read)
     recorded = (root / step_size.RECORD).read_bytes()  # the lines the preparing of the fixture wrote
     assert _measure_generator(root) == 2
     assert json.loads(capsys.readouterr().out)["code"] == "JOURNAL_CORRUPT"
