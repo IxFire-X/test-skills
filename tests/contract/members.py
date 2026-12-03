@@ -24,13 +24,13 @@ MEMBERS = tuple(name for group in GROUPS.values() for name in group)
 SLOW = (
     "test_partial_automation::test_three_cases_one_blocked_run_two_autotests_and_close_partial",  # 170
     "test_schema_engine_differential::test_the_named_allowance_ecma_end_of_string_is_exercised_and_is_nothing_more",  # 113
-    "test_p8b_git::test_foreign_changes_laid_before_the_run_are_there_after_it_and_the_observation_proves_it",  # 100
+    "test_p8b_git::test_foreign_changes_laid_before_the_run_are_there_after_it",  # 100
     "test_quality_hints::test_the_report_counts_weak_assertions_of_the_run_automation",  # 99
     "test_cases_import::test_ready_cases_of_a_csv_become_an_executed_autotest",  # 91
     "test_abandon_closure::test_abandon_is_refused_where_finish_or_ingest_closes",  # 71
     "test_schema_engine_differential::test_artifacts_of_earlier_runs_and_their_mutations",  # 71
     "test_exec_prepares::test_materialize_after_the_static_review_prepares_its_inputs_and_the_ingest_of_the_run_closes",  # 66
-    "test_p8b_git::test_a_copy_of_the_mode_b_delivery_finalizes_and_publishes_the_observation_without_the_maintainer_files",  # 63
+    "test_p8b_git::test_a_copy_of_the_mode_b_delivery_finalizes_without_the_maintainer_files",  # 63
     "test_exec_prepares::test_materialize_finishes_a_half_done_preparation",  # 62
     "test_cases_import::test_an_empty_test_data_and_objective_are_normalized_in_the_skeleton_and_the_fragment_passes",  # 49
     "test_review_view::test_the_autotest_view_of_the_effective_document_is_written_by_the_code_and_the_cli_has_no_flag_for_it",  # 38
