@@ -3,18 +3,20 @@ run asks for the number."""
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
 import pytest
 
+from tests.helpers_project import junction
 from tools import run_store
 from tools.digests import json_digest
 from tools.existing_tests import own_files
 from tools.fixes import FIXES, human_for
 from tools.run_journal import create_scan_run
 from tools.run_lock import JournalRefusal
-from tools.run_receipts import written_files
+from tools.run_receipts import may_have_written, written_files
 from tools.run_scan import _open_run_of
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
@@ -105,6 +107,41 @@ def test_scan_names_an_unfinished_earlier_run_of_the_same_request(tmp_path: Path
         _put(root / "terminal-results" / f"{ATTEMPT}.json", {"attempt_id": ATTEMPT})
     blocking, left = _open_run_of(tmp_path.resolve(), REQUEST)
     assert blocking is None and [line.split()[0] for line in left] == ([] if closed else [RUN])
+
+
+def _link_out(folder: Path, outside: Path) -> None:
+    """*folder* moved to *outside* (made empty when there is none), a link left in its place."""
+    if folder.exists():
+        folder.rename(outside)
+    else:
+        outside.mkdir()
+    try:
+        junction(folder, outside)
+    except (OSError, subprocess.CalledProcessError) as error:
+        pytest.skip(f"no link to a folder can be made here: {error}")
+
+
+@pytest.mark.parametrize("folder", ["events", "pending-events", "materialization-ownership"])
+def test_an_earlier_run_with_a_linked_folder_is_unread(tmp_path: Path, folder: str) -> None:
+    root = _earlier_run(tmp_path, ("ATTEMPT_CREATED", "ARTIFACT_READ_BACK"))
+    _link_out(root / folder, tmp_path / "outside")
+    inventory = {"files": [{"project_path": "tests/test_x.py", "content_digest": WRITTEN, "kind": "test"}]}
+    assert own_files(tmp_path.resolve(), inventory) == ({}, [RUN[:8]])
+
+
+@pytest.mark.parametrize("folder", ["receipts", "materialization-ownership"])
+def test_a_linked_receipt_folder_goes_to_the_strict_read_unlisted(tmp_path: Path, folder: str) -> None:
+    _link_out(tmp_path / folder, tmp_path / "outside")
+    assert may_have_written(tmp_path)
+
+
+@pytest.mark.parametrize("folder", ["attempts", "terminal-results"])
+def test_scan_names_an_earlier_run_with_a_linked_folder(tmp_path: Path, folder: str) -> None:
+    root = _earlier_run(tmp_path, ("ATTEMPT_CREATED",))
+    for name in ("attempts", "terminal-results"):
+        _put(root / name / f"{ATTEMPT}.json", {"attempt_id": ATTEMPT})
+    _link_out(root / folder, tmp_path / "outside")
+    assert [line.split()[0] for line in _open_run_of(tmp_path.resolve(), REQUEST)[1]] == [RUN]
 
 
 # the schemas that are of no file of a run (the pack, the project's settings); the digest of all the others under the number of the format

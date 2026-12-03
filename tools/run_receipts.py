@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping
 
 from tools import execution_gate
-from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
+from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, is_reparse, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import json_digest
 from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
     CLOSURE_CACHE as _CLOSURE_CACHE,
@@ -305,7 +305,10 @@ def _read_back_of_another_format(project: Path, root: Path) -> dict[str, set[str
     lines = (read_confined_bytes(project, root, root / "events.jsonl") or b"").splitlines(keepends=True)
     if (manifest.get("run_id"), manifest.get("project")) != (root.name, str(project)):
         raise ValueError("invalid run boundary")
-    if not lines or any((root / "pending-events").glob("*.json")) or len(list((root / "events").glob("*.json"))) != len(lines):
+    events, pending = root / "events", root / "pending-events"
+    if not lines or is_reparse(events) or is_reparse(pending):  # a linked folder is not listed through
+        raise ValueError("invalid event journal")
+    if any(pending.glob("*.json")) or len(list(events.glob("*.json"))) != len(lines):
         raise ValueError("invalid event journal")
     bound: dict[str, set[str]] = {}
     closed: set[str] = set()
@@ -328,9 +331,11 @@ def _read_back_of_another_format(project: Path, root: Path) -> dict[str, set[str
 
 def may_have_written(run_root: Path) -> bool:
     """Whether a run of ``.pilot-runs`` may hold files the package wrote, by names alone (``written_files`` then reads it strictly):
-    the folder of the ownership receipt in a run of v0.8; here that receipt, or the delta of a materialize that was begun."""
-    return (run_root / "materialization-ownership").is_dir() or any(
-        path for kind in ("materialization-ownership", "generated-delta") for path in run_root.glob(f"receipts/*.{kind}.json"))
+    the folder of the ownership receipt in a run of v0.8; here that receipt, or the delta of a materialize that was begun.  A folder of
+    either that is a link is not looked into: the run goes to the strict read, which refuses a link."""
+    old, here = run_root / "materialization-ownership", run_root / "receipts"
+    return is_reparse(old) or is_reparse(here) or old.is_dir() or any(
+        path for kind in ("materialization-ownership", "generated-delta") for path in here.glob(f"*.{kind}.json"))
 
 
 def _written_files(run_root: Path) -> dict[str, set[str]]:

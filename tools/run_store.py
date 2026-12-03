@@ -239,8 +239,12 @@ def _format_refusal(project: Path, manifest: Mapping[str, Any]) -> run_lock.Jour
 def earlier_run_note(root: Path, error: BaseException) -> list[str]:
     """The line ``scan`` adds for an unfinished run of the same request that another version made (``error``: ``RUN_FORMAT_OLD``): it is not
     gone on and not offered for reuse; [] for any other refusal.  Finished is told by the files alone: every attempt has its result, by
-    the layout of v0.8 (the next raise of the format adds the layout it leaves)."""
-    if getattr(error, "code", None) != "RUN_FORMAT_OLD" or all((root / "terminal-results" / path.name).is_file() for path in (root / "attempts").glob("*.json")):
+    the layout of v0.8 (the next raise of the format adds the layout it leaves).  A linked folder of those two is not looked into and
+    tells nothing: the run is named."""
+    if getattr(error, "code", None) != "RUN_FORMAT_OLD":
+        return []
+    attempts, results = root / "attempts", root / "terminal-results"
+    if not (_is_reparse(attempts) or _is_reparse(results)) and all((results / path.name).is_file() for path in attempts.glob("*.json")):
         return []
     return [f"{root.name} (сделан другой версией пакета: не продолжается и для повтора не предлагается)"]
 
