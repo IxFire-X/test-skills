@@ -45,8 +45,8 @@ from tools.effective_canonical import (  # the names of the effective canonical 
 NO_EXECUTION_TRACE = {"applicability": "NOT_APPLICABLE", "trace_sha256": None, "audit_valid": None}
 
 
-def _execution_trace(root: Path, attempt_id: str) -> Mapping[str, Any]:  # MODE_B_NOT_IN_PACKAGE in a delivery of cases
-    return execution_gate.from_mode_b("execution_journal", "execution_trace_of")[0](root, attempt_id)
+def _execution_trace(root: Path, attempt_id: str, state: Mapping[str, Any]) -> Mapping[str, Any]:  # MODE_B_NOT_IN_PACKAGE in a delivery of cases
+    return execution_gate.from_mode_b("execution_journal", "execution_trace_of")[0](root, attempt_id, state=state)
 
 
 def _check_review_canaries(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:  # the digests of the canary map and of the reviewer's view, bound to the assembled candidate
@@ -165,7 +165,7 @@ def _check_pre_finalization(root: Path, state: Mapping[str, Any], attempt_id: st
         raise ValueError("pre-finalization execution trace binding is invalid")
     if trace_binding.get("applicability") == "PRESENT":
         try:
-            projected = _execution_trace(root, attempt_id)
+            projected = _execution_trace(root, attempt_id, state)
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("pre-finalization execution trace binding is invalid") from error
         lifecycle = projected["audit"].get("trace_audit", {}).get("lifecycle")
@@ -178,6 +178,7 @@ def _check_pre_finalization(root: Path, state: Mapping[str, Any], attempt_id: st
             raise ValueError("pre-finalization execution trace binding is invalid")
     elif trace_binding != NO_EXECUTION_TRACE:
         raise ValueError("pre-finalization execution trace binding is invalid")
+
 
 def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -> None:
     """The section ``finalization``: the verification of the published pre-finalization trace, computed again."""
@@ -395,7 +396,7 @@ def _validate_accepted_terminal_closure(
     if profile != "local-pilot-v1":
         raise ValueError("accepted terminal result has unknown policy profile")
     try:
-        projected = _execution_trace(root, attempt_id)
+        projected = _execution_trace(root, attempt_id, state)
         audit_document = projected["audit"]
         relations = projected["trace"]["implementation_relations"]
         trace_files = projected["trace"]["files"]

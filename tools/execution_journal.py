@@ -934,7 +934,8 @@ def record_execution_unknown(run_root: Path, attempt_id: str, execution_receipt_
     )
 
 
-def execution_trace_of(run_root: Path, attempt_id: str, supplied: tuple[Mapping[str, Any], Mapping[str, Any]] | None = None) -> Mapping[str, Any]:
+def execution_trace_of(run_root: Path, attempt_id: str, supplied: tuple[Mapping[str, Any], Mapping[str, Any]] | None = None,
+                       state: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
     """The execution trace of an attempt and its audit, projected from the facts of its journal and never stored: the effective
     canonical set, the durable execution inputs (bound to the generated delta, as are the sources ``supplied``), the execution receipt
     and the boundary of the automation review; the trace and the audit are held to their schemas."""
@@ -943,7 +944,7 @@ def execution_trace_of(run_root: Path, attempt_id: str, supplied: tuple[Mapping[
     (check,) = execution_gate.from_mode_b("trace_check", "check")
 
     project, root = _run_root(run_root)
-    state = derive_state(root)
+    state = derive_state(root) if state is None else state  # the closure checks hand over the state they derived
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
     if attempt is None or attempt.get("policy_profile") != "local-pilot-v1":
         raise ValueError("invalid execution trace attempt")
