@@ -1,5 +1,5 @@
 """The texts of a delivery the user approved, word for word: two of v0.8 (02.12, items 18 and 19), of v0.9 (03.12) the recovery
-after a cut and the file of a closed attempt in the two guides."""
+after a cut, the file of a closed attempt in the two guides and what a terminal transition asks for in USAGE."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -23,6 +23,10 @@ RECOVERY = (
 
 CLOSED_ROW = "| `closure/<attempt_id>/terminal.json` | итоговый статус закрытой попытки — раздел `result` |"
 CLOSED_MODE_B = "итог попытки в `closure/<attempt_id>/terminal.json` (раздел `result`)"
+TRANSITION = (
+    "Terminal transition требует опубликованный `closure/<attempt_id>/terminal.json` с разделом `finalization` (запись и чтение "
+    "обратно — одна публикация), но этот раздел может иметь `valid=false`; тогда terminal reason — `FINALIZATION_INVALID`."
+)
 
 
 def _section(name: str, title: str) -> str:
@@ -42,6 +46,10 @@ def test_the_readme_says_how_a_cut_command_is_recovered() -> None:
 def test_the_guides_name_the_file_of_a_closed_attempt() -> None:
     assert f"\n{CLOSED_ROW}\n" in (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
     assert CLOSED_MODE_B in (ROOT / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+
+
+def test_the_usage_says_what_a_terminal_transition_asks_for() -> None:
+    assert TRANSITION in " ".join((ROOT / "USAGE.md").read_text(encoding="utf-8").split())
 
 
 def test_the_mode_b_text_says_a_failed_test_is_a_finding_where_the_result_is_read() -> None:

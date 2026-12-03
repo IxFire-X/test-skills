@@ -378,8 +378,10 @@ Valid process-bound report с `tests=0` даёт `NO_TESTS_COLLECTED`, `FAIL`, e
 missing/corrupt/unbound report дают `UNKNOWN`, exit `2`.
 
 Если безопасный cleanup невозможен, файл сохраняется с точной причиной и
-`accepted=false`. Terminal transition требует completed/read-back finalization receipt,
-но receipt может иметь `valid=false`; тогда terminal reason — `FINALIZATION_INVALID`.
+`accepted=false`. Terminal transition требует опубликованный
+`closure/<attempt_id>/terminal.json` с разделом `finalization` (запись и чтение обратно —
+одна публикация), но этот раздел может иметь `valid=false`; тогда terminal reason —
+`FINALIZATION_INVALID`.
 
 ## 9. Как читать результат
 
