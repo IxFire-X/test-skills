@@ -55,9 +55,9 @@ REWORK_BATCH = "rework-round-v1"  # the mark of the events of the receipt ``rewo
 _REWORK_STAGE = "tc-generator:rework-1"
 
 
-_EVENT_TYPES = {"MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "PROCESS_STOPPED", "RETAINED_NATIVE_RERUN", "COMMAND_REFUSED"}
+_EVENT_TYPES = {"MODULE_SELECTED", "INVENTORY_READY", "SNAPSHOT_BOUND", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
 _ACTORS = {"controller"}
-_ATTEMPT_EVENTS = {"ATTEMPT_CREATED", "CONTEXT_SELECTED", *_MODEL_EVENT_TYPES, "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "PROCESS_STOPPED", "RETAINED_NATIVE_RERUN"}
+_ATTEMPT_EVENTS = {"ATTEMPT_CREATED", "CONTEXT_SELECTED", *_MODEL_EVENT_TYPES, "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL"}
 _CLOSURE_KINDS = {"pre_finalization_trace", "finalization_receipt", "terminal_trace"}
 
 
@@ -93,10 +93,7 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
     phase_two_ready = False
     created: set[str] = set()
     states: dict[str, str] = {}
-    unknown: set[str] = set()
-    stopped: set[str] = set()
     execution_started: set[str] = set()
-    retained_reruns: set[str] = set()
     model_requests: set[tuple[str, str]] = set()
     model_responses: set[tuple[str, str]] = set()
     model_response_digests: dict[tuple[str, str], str] = {}
@@ -134,19 +131,7 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
             states[attempt_id] = "ACTIVE"
             continue
         if attempt_id is not None:
-            if attempt_id not in created:
-                raise ValueError("invalid event journal")
-            if event_type == "RETAINED_NATIVE_RERUN":
-                if states.get(attempt_id) != "TERMINAL" or attempt_id in retained_reruns:
-                    raise ValueError("invalid retained native rerun event")
-                retained_reruns.add(attempt_id)
-                continue
-            if event_type == "PROCESS_STOPPED":
-                if attempt_id not in unknown or attempt_id in stopped:
-                    raise ValueError("unproved process-stop event")
-                stopped.add(attempt_id)
-                continue
-            elif states.get(attempt_id) == "TERMINAL":
+            if attempt_id not in created or states.get(attempt_id) == "TERMINAL":
                 raise ValueError("invalid event journal")
             if event_type == "EXECUTION_STARTED":
                 if attempt_id in execution_started or any(
@@ -161,8 +146,6 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
                 states[attempt_id] = "WAITING_FOR_INPUT"
             elif event_type == "WAITING_FOR_MODEL":
                 states[attempt_id] = "WAITING_FOR_MODEL"
-            elif event_type == "EXECUTION_UNKNOWN":
-                unknown.add(attempt_id)
             elif event_type == "ATTEMPT_TERMINAL":
                 states[attempt_id] = "TERMINAL"
             elif event_type in _MODEL_EVENT_TYPES:
@@ -266,62 +249,6 @@ def _finish_head(project: Path, root: Path, events: Sequence[Mapping[str, Any]])
         raise run_lock.JournalRefusal("PUBLICATION_UNKNOWN", "journal head is not written") from error
 
 
-def _process_scope_stop_is_proved(payload: Mapping[str, Any]) -> bool:
-    rows = payload.get("process_evidence")
-    proved = [
-        row for row in rows
-        if isinstance(row, Mapping)
-        and row.get("kind") == "TIMEOUT"
-        and row.get("process_scope_stopped") is True
-        and row.get("stop_proof") in {
-            "WINDOWS_JOB_OBJECT", "WINDOWS_TASKKILL_TREE", "POSIX_PROCESS_GROUP",
-        }
-    ] if isinstance(rows, list) else []
-    return payload.get("verdict") == "UNKNOWN" and len(proved) == 1
-
-
-def _validate_process_stopped_bindings(
-    project: Path,
-    root: Path,
-    events: list[dict[str, Any]],
-) -> None:
-    for stopped in (event for event in events if event.get("event_type") == "PROCESS_STOPPED"):
-        attempt_id = stopped.get("attempt_id")
-        digest = stopped.get("artifact_digest")
-        if not isinstance(attempt_id, str) or not isinstance(digest, str):
-            raise ValueError("unproved process-stop event")
-        try:
-            receipt = _read_artifact(
-                project, root, root / "execution-receipts" / f"{attempt_id}.json",
-                "execution receipt",
-            )
-            payload = receipt["payload"]
-            _validate_schema("run-tests-output.schema.json", payload)
-        except (KeyError, TypeError, ValueError, OSError) as error:
-            raise ValueError("unproved process-stop event") from error
-        relevant = [
-            (index, event.get("event_type"))
-            for index, event in enumerate(events)
-            if event.get("attempt_id") == attempt_id
-            and event.get("artifact_digest") == digest
-            and event.get("event_type") in {
-                "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",
-                "EXECUTION_UNKNOWN", "PROCESS_STOPPED",
-            }
-        ]
-        if (
-            receipt.get("kind") != "execution-receipt"
-            or receipt.get("attempt_id") != attempt_id
-            or receipt.get("digest") != digest
-            or not _process_scope_stop_is_proved(payload)
-            or [event_type for _index, event_type in relevant] != [
-                "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",
-                "EXECUTION_UNKNOWN", "PROCESS_STOPPED",
-            ]
-        ):
-            raise ValueError("unproved process-stop event")
-
-
 @_typed_corruption
 def _events(project: Path, root: Path) -> list[dict[str, Any]]:
     """The checked event journal; inside closure_cache() only the lines after the checked prefix are checked (the head every time)."""
@@ -351,7 +278,6 @@ def _events(project: Path, root: Path) -> list[dict[str, Any]]:
     if not result or result[0].get("event_type") != "RUN_CREATED" or sum(event["event_type"] == "RUN_CREATED" for event in result) != 1:
         raise ValueError("invalid event journal")
     _validate_event_transitions(result)
-    _validate_process_stopped_bindings(project, root, result)
     _check_head(project, root, result)
     cache[key] = (journal_bytes, copy.deepcopy(result))
     return result
@@ -394,7 +320,6 @@ def _events_full(project: Path, root: Path) -> list[dict[str, Any]]:
     if not result or result[0].get("event_type") != "RUN_CREATED" or result[0].get("seq") != 1 or result[0].get("artifact_digest") != manifest["digest"] or "attempt_id" in result[0] or "batch_id" in result[0] or sum(event["event_type"] == "RUN_CREATED" for event in result) != 1:
         raise ValueError("invalid event journal")
     _validate_event_transitions(result)
-    _validate_process_stopped_bindings(project, root, result)
     _check_head(project, root, result)
     return result
 
@@ -544,7 +469,7 @@ def _recover_single_uncommitted_attempt(project: Path, root: Path, events: list[
     else:
         previous = committed[-1]
         parent_events = [event["event_type"] for event in events if event.get("attempt_id") == previous["attempt_id"]]
-        if expected.get("parent_attempt_id") != previous["attempt_id"] or expected.get("retry_reason") is None or previous["module"] != expected["module"] or ("EXECUTION_UNKNOWN" in parent_events and "PROCESS_STOPPED" not in parent_events):
+        if expected.get("parent_attempt_id") != previous["attempt_id"] or expected.get("retry_reason") is None or previous["module"] != expected["module"] or "EXECUTION_UNKNOWN" in parent_events:
             raise ValueError("uncommitted attempt is invalid")
     try:
         removed = remove_confined_bytes_if_equal(project, root, candidate, _canonical_bytes(attempt))
@@ -664,8 +589,6 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
     existing = next((event for event in events if (event["event_type"], event["actor"], event.get("attempt_id"), event.get("batch_id"), event.get("stage_instance_id"), event.get("transport_attempts"), event.get("artifact_digest")) == identity), None)
     if event_type != "RUN_CREATED" and event_type not in _EVENT_TYPES or actor not in _ACTORS or (artifact_digest is not None and not _DIGEST.fullmatch(artifact_digest)):
         raise ValueError("invalid event")
-    if event_type == "RETAINED_NATIVE_RERUN" and artifact_digest is None:
-        raise ValueError("retained native rerun event requires a receipt digest")
     if event_type == "COMMAND_REFUSED" and (artifact_digest is None or batch_id is not None):
         raise ValueError("refusal event requires the digest of its line and names no batch")
     if event_type == "RUN_CREATED" and events:
@@ -713,12 +636,7 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
             _validate_terminal_transition(project, root, attempt_id, artifact_digest, events)
         if existing is not None:
             return existing
-        state = _state_for(attempt_id, events)
-        types = [event["event_type"] for event in events if event.get("attempt_id") == attempt_id]
-        if event_type == "PROCESS_STOPPED":
-            if "EXECUTION_UNKNOWN" not in types or "PROCESS_STOPPED" in types:
-                raise ValueError("process-stopped recovery is invalid")
-        elif state == "TERMINAL" and event_type != "RETAINED_NATIVE_RERUN":
+        if _state_for(attempt_id, events) == "TERMINAL":
             raise ValueError("terminal attempt is immutable")
     elif existing is not None:
         return existing
@@ -767,10 +685,6 @@ def append_event(run_root: Path, event_type: str, *, actor: str, attempt_id: str
         raise ValueError("EXECUTION_STARTED requires claim_execution_start")
     if event_type == "EXECUTION_UNKNOWN":
         raise ValueError("EXECUTION_UNKNOWN requires record_execution_unknown")
-    if event_type == "PROCESS_STOPPED":
-        raise ValueError("PROCESS_STOPPED requires verified process-scope recovery")
-    if event_type == "RETAINED_NATIVE_RERUN":
-        raise ValueError("RETAINED_NATIVE_RERUN requires the retained-rerun controller")
     project, root = _run_root(run_root)
     return _append_event(project, root, event_type, actor=actor, attempt_id=attempt_id, batch_id=batch_id, artifact_digest=artifact_digest, stage_instance_id=stage_instance_id, transport_attempts=transport_attempts)
 
@@ -895,7 +809,7 @@ def _validate_attempt_record(
     if parent != previous["attempt_id"] or not _safe_label(retry) or previous["module"] != module:
         raise ValueError("invalid attempt")
     prior_events = [event["event_type"] for event in events if event.get("attempt_id") == parent]
-    if _state_for(parent, events) != "TERMINAL" or ("EXECUTION_UNKNOWN" in prior_events and "PROCESS_STOPPED" not in prior_events):
+    if _state_for(parent, events) != "TERMINAL" or "EXECUTION_UNKNOWN" in prior_events:
         raise ValueError("invalid attempt")
 
 
@@ -949,7 +863,7 @@ def create_attempt(run_root: Path, identity: Mapping[str, Any], baseline: Mappin
         if previous["project"] != manifest["project"] or previous["module"] != module or previous["policy_profile"] != manifest["policy_profile"]:
             raise ValueError("child attempt identity mismatch")
         old_types = [event["event_type"] for event in events if event.get("attempt_id") == parent]
-        if "EXECUTION_UNKNOWN" in old_types and "PROCESS_STOPPED" not in old_types:
+        if "EXECUTION_UNKNOWN" in old_types:
             raise ValueError("process-stop evidence required")
     from tools.project_inventory import InventoryError, project_identity, read_execution_baseline, read_inventory_receipt, validate_execution_baseline_binding
 

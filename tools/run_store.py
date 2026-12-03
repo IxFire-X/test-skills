@@ -165,7 +165,6 @@ def _publish(project: Path, root: Path, target: Path, value: Mapping[str, Any], 
         "authorization receipt": "run-authorization-receipt.schema.json",
         "attempt": "attempt.schema.json",
         "terminal result": "terminal-result.schema.json",
-        "retained native rerun": "retained-native-rerun-receipt.schema.json",
         "disposition receipt": "disposition-receipt.schema.json",
         "finalization receipt": "finalization-receipt.schema.json",
         "pre finalization trace": "pre-finalization-trace.schema.json",
@@ -217,7 +216,6 @@ def _read_artifact(project: Path, root: Path, target: Path, label: str) -> dict[
         "run manifest": "run-manifest.schema.json",
         "authorization receipt": "run-authorization-receipt.schema.json",
         "attempt": "attempt.schema.json",
-        "retained native rerun": "retained-native-rerun-receipt.schema.json",
     }
     if label in schema_names:
         _validate_schema(schema_names[label], value)

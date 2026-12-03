@@ -1,5 +1,4 @@
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,10 +11,6 @@ from tools import pilot_state
 from tools.pilot_state import append_event, create_attempt, create_run, derive_state, module_selection_digest
 from tests.journal_helpers import journal_events, rewrite_journal
 from tests.test_pilot_state import _append_synthetic_terminal, _append_synthetic_unknown
-from tests.test_durable_execution_trace import _publish_execution, _unknown_report
-from tests.test_execution_receipt import _execution_facts
-from tools.pilot_state import read_attempt_receipt, record_execution_unknown
-from tools.run_pipeline import main
 
 
 DIGEST = "sha256:" + "a" * 64
@@ -77,7 +72,7 @@ def test_resume_validation_rejects_an_installed_finalization_frontier(
         )
 
 
-def test_terminal_unknown_stays_child_blocked_without_verified_process_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_attempt_whose_execution_is_unknown_takes_no_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _selected_run(tmp_path)
     first = create_attempt(root, _identity(tmp_path), phase_two_baseline(root, tmp_path, _identity(tmp_path)))
     _append_synthetic_unknown(root, first["attempt_id"], DIGEST)
@@ -86,46 +81,6 @@ def test_terminal_unknown_stays_child_blocked_without_verified_process_scope(tmp
         append_event(root, "WAITING_FOR_MODEL", actor="controller", attempt_id=first["attempt_id"], artifact_digest=DIGEST)
     with pytest.raises(ValueError, match="process-stop"):
         create_attempt(root, _identity(tmp_path, parent_attempt_id=first["attempt_id"], retry_reason="retry-1"), phase_two_baseline(root, tmp_path, _identity(tmp_path, parent_attempt_id=first["attempt_id"], retry_reason="retry-1")))
-    with pytest.raises(ValueError, match="verified process-scope"):
-        append_event(root, "PROCESS_STOPPED", actor="controller", attempt_id=first["attempt_id"], artifact_digest=DIGEST)
-    with pytest.raises(ValueError, match="process-stop"):
-        create_attempt(root, _identity(tmp_path, parent_attempt_id=first["attempt_id"], retry_reason="retry-1"), phase_two_baseline(root, tmp_path, _identity(tmp_path, parent_attempt_id=first["attempt_id"], retry_reason="retry-1")))
-
-
-def test_a_run_that_holds_the_old_process_stop_is_read_and_its_explicit_child_is_allowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """P4b (Q3): nothing in the package writes PROCESS_STOPPED now (no process is started), but a run of an earlier version holds it.  Such a journal
-    is read as before: the stop is checked against its receipt, the explicit child after the UNKNOWN is allowed, ``derive_state`` and the
-    status of the run do not fail."""
-    root, attempt_id, _report, request, durable = _execution_facts(tmp_path)
-    timeout = _unknown_report(root, attempt_id, durable, request)
-    timeout["process_evidence"][0].update({"process_scope_stopped": True,
-                                           "stop_proof": "WINDOWS_JOB_OBJECT" if os.name == "nt" else "POSIX_PROCESS_GROUP"})
-    published = _publish_execution(root, attempt_id, timeout, request=request)
-    record_execution_unknown(root, attempt_id, published["digest"])
-    project, resolved = pilot_state._run_root(root)
-    pilot_state._append_event(project, resolved, "PROCESS_STOPPED", actor="controller", attempt_id=attempt_id, batch_id=None,
-                              artifact_digest=published["digest"])  # what the writer of an earlier version appended
-    events = [event["event_type"] for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id]
-    assert events[-2:] == ["EXECUTION_UNKNOWN", "PROCESS_STOPPED"]
-    assert read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]["process_evidence"][0]["process_scope_stopped"] is True
-    _append_synthetic_terminal(root, attempt_id, DIGEST, monkeypatch)
-    attempt_project = Path(next(attempt["project"] for attempt in derive_state(root)["attempts"] if attempt["attempt_id"] == attempt_id))
-    identity = {"project": str(attempt_project.resolve()), "module": ".", "policy_profile": "local-pilot-v1",
-                "parent_attempt_id": attempt_id, "retry_reason": "explicit-timeout-retry"}
-    child = create_attempt(root, identity, phase_two_baseline(root, attempt_project, identity))
-    assert child["parent_attempt_id"] == attempt_id
-    code = main(["status", "--project", str(attempt_project), "--run", root.name])
-    assert code in (0, 2, 3)  # an answer, not a traceback: the exit code is the state of the run
-
-
-def test_process_stopped_rejects_active_non_unknown_and_other_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root = _selected_run(tmp_path)
-    first = create_attempt(root, _identity(tmp_path), phase_two_baseline(root, tmp_path, _identity(tmp_path)))
-    with pytest.raises(ValueError, match="verified process-scope"):
-        append_event(root, "PROCESS_STOPPED", actor="controller", attempt_id=first["attempt_id"], artifact_digest=DIGEST)
-    _append_synthetic_terminal(root, first["attempt_id"], DIGEST, monkeypatch)
-    with pytest.raises(ValueError, match="verified process-scope"):
-        append_event(root, "PROCESS_STOPPED", actor="controller", attempt_id=first["attempt_id"], artifact_digest=DIGEST)
 
 
 def test_attempt_rejects_unsafe_module_and_cross_project_policy_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -194,7 +149,7 @@ def test_attempt_identity_and_lineage_shape_is_closed(tmp_path: Path, monkeypatc
             create_attempt(root, _identity(tmp_path, parent_attempt_id=parent, retry_reason=retry), phase_two_baseline(root, tmp_path, _identity(tmp_path)))
 
 
-def test_late_process_stopped_cannot_retroactively_validate_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_forged_child_of_an_unknown_execution_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _selected_run(tmp_path)
     parent_baseline = phase_two_baseline(root, tmp_path, _identity(tmp_path))
     parent = create_attempt(root, _identity(tmp_path), parent_baseline)
@@ -203,10 +158,9 @@ def test_late_process_stopped_cannot_retroactively_validate_child(tmp_path: Path
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
     child = state._publish(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": parent_baseline["digest"], "parent_attempt_id": parent["attempt_id"], "retry_reason": "retry-1"}, "attempt")
     events = journal_events(root)
-    for event_type, attempt_id, digest in (("ATTEMPT_CREATED", child["attempt_id"], child["digest"]), ("PROCESS_STOPPED", parent["attempt_id"], DIGEST)):
-        events.append({"schema_version": "1.0.0", "event_type": event_type, "run_id": manifest["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "attempt_id": attempt_id, "artifact_digest": digest})
+    events.append({"schema_version": "1.0.0", "event_type": "ATTEMPT_CREATED", "run_id": manifest["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "attempt_id": child["attempt_id"], "artifact_digest": child["digest"]})
     rewrite_journal(root, events)
-    with pytest.raises(ValueError, match="unproved process-stop"):
+    with pytest.raises(ValueError, match="invalid attempt"):
         derive_state(root)
 
 

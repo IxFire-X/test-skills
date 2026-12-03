@@ -69,7 +69,7 @@ def _receipt_schema() -> dict:
 def _append_synthetic_terminal(
     root: Path, attempt_id: str, digest: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Test-only seam for PROCESS_STOPPED behaviour, independent of Phase 7 closure."""
+    """Test-only seam: a closed attempt, independent of Phase 7 closure."""
     with monkeypatch.context() as gate:
         gate.setattr(pilot_state, "_validate_terminal_transition", lambda *_args: None)
         append_event(root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=attempt_id, artifact_digest=digest)
@@ -396,18 +396,6 @@ def test_direct_terminal_event_requires_completed_phase_seven_closure(tmp_path: 
     )
     with pytest.raises(ValueError, match="terminal result"):
         append_event(root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest=DIGEST_A)
-
-
-def test_process_stopped_requires_verified_recovery_without_mutation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    attempt = create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, _baseline(root))
-    _append_synthetic_unknown(root, attempt["attempt_id"], DIGEST_A)
-    _append_synthetic_terminal(root, attempt["attempt_id"], DIGEST_A, monkeypatch)
-    before = _snapshot(root)
-    with pytest.raises(ValueError, match="verified process-scope"):
-        append_event(root, "PROCESS_STOPPED", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest=DIGEST_A)
-    assert _snapshot(root) == before
 
 
 def test_ordered_state_reducer_uses_latest_valid_transition(tmp_path: Path) -> None:

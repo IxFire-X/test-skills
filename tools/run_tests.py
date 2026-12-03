@@ -711,22 +711,6 @@ def validate_process_evidence(process_evidence: Sequence[Mapping[str, Any]], run
         if kind != "SOURCE_CHANGED":
             ordinary_rows += 1
         if _PROCESS_ERROR_CLASSES.get(kind) != row.get("error_class"): rows.append(_diag("/process_evidence", f"{prefix}_PROCESS_CLASS", "Process kind and error class must match."))
-        scope_stopped = row.get("process_scope_stopped")
-        stop_proof = row.get("stop_proof")
-        if (
-            (scope_stopped is not None or stop_proof is not None)
-            and not (
-                kind == "TIMEOUT"
-                and scope_stopped is True
-                and stop_proof in {
-                    "WINDOWS_JOB_OBJECT", "WINDOWS_TASKKILL_TREE", "POSIX_PROCESS_GROUP",
-                }
-            )
-        ):
-            rows.append(_diag(
-                "/process_evidence", f"{prefix}_PROCESS_STOP_PROOF",
-                "Process-stop proof must be a controller-confirmed timeout scope.",
-            ))
         cause = row.get("exit_cause")
         if cause == "NOT_OBSERVED":  # a human ran the build; its exit code is not known to the package
             exit_valid = exit_code is None and kind in {"NO_TESTS_COLLECTED", "JUNIT_MISSING", "JUNIT_INVALID", "SOURCE_CHANGED", "BASELINE_DRIFT"}

@@ -486,7 +486,7 @@ def test_hand_made_broken_instances_of_every_schema() -> None:
 def test_standalone_validators_of_the_consumers_without_a_registry() -> None:
     """pilot_state, skillsrc_manifest and contract_check build a validator from one schema, without the others."""
     names = ["run-manifest", "run-authorization-receipt", "attempt", "terminal-result",
-             "retained-native-rerun-receipt", "disposition-receipt", "finalization-receipt", "pre-finalization-trace",
+             "disposition-receipt", "finalization-receipt", "pre-finalization-trace",
              "derived-terminal-trace", "run-tests-output", "event", "model-request", "execution-inputs-receipt", "skillsrc", "pipeline"]
     instances = _fixture_instances() + [("empty", {}), ("list", [])]
     problems: list[str] = []

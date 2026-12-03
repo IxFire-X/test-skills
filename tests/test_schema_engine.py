@@ -454,7 +454,6 @@ _PATH_FIELDS = [  # (schema, path of the field inside it): the path fields that 
     ("release-manifest.schema.json", "$defs/path"),  # V4a: run-manifest $defs/file went with the GIT_TREE state
     ("inventory-receipt.schema.json", "properties/files/items/properties/project_path"),
     ("exclusion-receipt.schema.json", "$defs/exclusion/properties/project_path"), ("execution-baseline.schema.json", "properties/test_root"),
-    ("retained-native-rerun-receipt.schema.json", "$defs/relative_path"),
     ("run-tests-output.schema.json", "$defs/artifact_evidence/oneOf/0/properties/source_path"),
     ("run-tests-output.schema.json", "$defs/artifact_evidence/oneOf/1/properties/source_path"),
     ("skillsrc-init-output.schema.json", "properties/questions/items/properties/options/items/properties/id/anyOf/1"),  # an option of paths.context

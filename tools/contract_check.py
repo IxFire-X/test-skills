@@ -30,7 +30,7 @@ SCHEMA_ROWS = [
     ("tc-reviewer-output.schema.json",4,"IMPLEMENTED","5.0.0"),("orchestrator-output.schema.json",4,"IMPLEMENTED","5.0.0"),("reviewer-session.schema.json",4,"IMPLEMENTED","1.0.0"),
     ("tc-to-autotest-output.schema.json",5,"IMPLEMENTED","5.0.0"),("autotest-reviewer-output.schema.json",5,"IMPLEMENTED","5.0.0"),("execution-inputs-receipt.schema.json",5,"IMPLEMENTED","1.0.0"),("generated-delta.schema.json",5,"IMPLEMENTED","1.0.0"),("materialization-receipt.schema.json",5,"IMPLEMENTED","1.0.0"),("materialization-command-receipt.schema.json",5,"IMPLEMENTED","1.0.0"),("disposition-receipt.schema.json",5,"IMPLEMENTED","1.0.0"),
     ("run-tests-output.schema.json",6,"IMPLEMENTED","5.0.0"),("resume-validation-receipt.schema.json",7,"IMPLEMENTED","1.0.0"),("trace-document.schema.json",7,"IMPLEMENTED","5.0.0"),("trace-audit-output.schema.json",7,"IMPLEMENTED","5.0.0"),("pre-finalization-trace.schema.json",7,"IMPLEMENTED","1.0.0"),("derived-terminal-trace.schema.json",7,"IMPLEMENTED","1.0.0"),
-    ("retained-native-rerun-receipt.schema.json",8,"IMPLEMENTED","1.0.0"),("release-manifest.schema.json",8,"IMPLEMENTED","1.0.0"),
+    ("release-manifest.schema.json",8,"IMPLEMENTED","1.0.0"),
 ]
 ARTIFACT_ROWS = [
     ("run_manifest",1,"IMPLEMENTED"),("run_authorization_receipt",1,"IMPLEMENTED"),("attempt",1,"IMPLEMENTED"),("event_journal",1,"IMPLEMENTED"),("event",1,"IMPLEMENTED"),("model_request",1,"IMPLEMENTED"),("structured_result",1,"IMPLEMENTED"),("finalization_receipt",1,"IMPLEMENTED"),
@@ -39,7 +39,7 @@ ARTIFACT_ROWS = [
     ("authoritative_verdict",4,"IMPLEMENTED"),("candidate_bundle_receipt",4,"IMPLEMENTED"),("successor_bundle_receipt",4,"IMPLEMENTED"),("effective_canonical",4,"IMPLEMENTED"),("effective_bundle_receipt",4,"IMPLEMENTED"),("projection_bundle",4,"IMPLEMENTED"),("reviewer_session",4,"IMPLEMENTED"),("reviewer_evidence_transfer",4,"IMPLEMENTED"),
     ("automation",5,"IMPLEMENTED"),("automation_static_review",5,"IMPLEMENTED"),("execution_inputs",5,"IMPLEMENTED"),("generated_delta",5,"IMPLEMENTED"),("generated_file",5,"IMPLEMENTED"),("materialization_receipt",5,"IMPLEMENTED"),("disposition_receipt",5,"IMPLEMENTED"),
     ("execution_receipt",6,"IMPLEMENTED"),("framework_evidence",6,"IMPLEMENTED"),("environment_receipt",6,"IMPLEMENTED"),("resume_validation_receipt",7,"IMPLEMENTED"),("execution_trace",7,"IMPLEMENTED"),("trace_audit",7,"IMPLEMENTED"),("orchestrator_output",7,"IMPLEMENTED"),("pre_finalization_trace",7,"IMPLEMENTED"),("terminal_result",7,"IMPLEMENTED"),("derived_terminal_trace",7,"IMPLEMENTED"),
-    ("retained_native_rerun_receipt",8,"IMPLEMENTED"),("release_manifest",8,"IMPLEMENTED"),
+    ("release_manifest",8,"IMPLEMENTED"),
 ]
 ADAPTERS = ["pytest:selected-symbols-v1", "maven-wrapper:selected-symbols-v1", "maven:selected-symbols-v1", "gradle-wrapper:selected-symbols-v1"]
 POLICIES = ["cases-only-v1", "local-pilot-v1"]
@@ -100,9 +100,6 @@ EXPECTED_GLOBAL_CONSTRAINTS = [
     {"before": "MODEL_RESPONSE_RECEIVED", "after": "CANDIDATE_PUBLISHED"},
     {"before": "CANDIDATE_PUBLISHED", "after": "REVIEW_REQUESTED"},
     {"before": "FINALIZATION_RECEIPT_READ_BACK", "after": "TERMINAL_EVENT"},
-    {"before": "TERMINAL_EVENT", "after": "RETAINED_NATIVE_RERUN", "narrow_exception": True},
-    {"before": "RETAINED_NATIVE_RERUN_RECEIPT_READ_BACK", "after": "RETAINED_NATIVE_RERUN", "narrow_exception": True},
-    {"before": "EXECUTION_UNKNOWN", "after": "PROCESS_STOPPED", "narrow_exception": True},
 ]
 EXPECTED_REVIEWER_SESSION = {"session_count": "one", "evidence_pairs": {"minimum": 0, "maximum": "bounded"}, "successful_verdicts": 1, "pre_verdict_abort": {"terminal": True, "verdicts": 0}, "forbidden": ["per_batch_reviewers", "hierarchical_reviewers", "multiple_authoritative_reviewers"]}
 EXPECTED_PHYSICAL_LIFECYCLE = ["MATERIALIZATION", "EXECUTION", "EXECUTION_TRACE", "RETAIN_OR_CLEANUP_DECISION", "DISPOSITION_RECEIPTS", "PRE_FINALIZATION_TRACE", "FINALIZATION_VERIFICATION", "FINALIZATION_RECEIPT_READ_BACK", "TERMINAL_RESULT", "DERIVED_TERMINAL_TRACE", "TERMINAL_EVENT"]
