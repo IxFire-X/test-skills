@@ -11,6 +11,7 @@ import pytest
 from tests.helpers_mode_b import cases_only_effective
 from tools import pilot_state
 from tools.finalize_attempt import finalize_durable_branch_attempt
+from tools.run_facts import _durable_status_facts
 
 
 class _Cut(RuntimeError):
@@ -96,6 +97,13 @@ def test_a_terminal_file_of_other_bytes_installed_before_its_event_stops_the_fin
     with pytest.raises(ValueError):
         finalize_durable_branch_attempt(root, attempt_id)
     assert not any(event["event_type"] == "ATTEMPT_TERMINAL" or event.get("kind") == "terminal" for event in pilot_state.derive_state(root)["events"][len(events):])
+
+
+def test_status_names_a_published_terminal_file_of_an_attempt_that_has_not_ended(cut: tuple) -> None:
+    root, attempt_id, record = cut
+    pilot_state.publish_closure_artifact(root, attempt_id, "terminal", record)
+    status = _durable_status_facts(root.parents[1], root, stage="status")
+    assert status["last_confirmed_stage"] == "terminal_file" and status["next_step"] and status["evidence_errors"] == []
 
 
 def test_the_terminal_result_is_read_only_from_the_file_the_end_of_the_attempt_names(cut: tuple) -> None:

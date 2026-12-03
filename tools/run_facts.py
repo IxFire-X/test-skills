@@ -405,7 +405,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             value = pilot._read_artifact(project, root, path, kind.replace("_", " "))
             value = pilot.read_closure_artifact(root, attempt_id, kind, value["digest"])
             facts = {"stop_reason": "FINALIZATION_INVALID"} if kind == "terminal" and not value["finalization"]["valid"] else {}
-            record(value["digest"], kind, CLOSURE, str(path.relative_to(root)), **facts)
+            record(value["digest"], "terminal_file" if kind == "terminal" else kind, CLOSURE, str(path.relative_to(root)), **facts)  # «terminal» says the attempt ended
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(str(path.relative_to(root)))
     if confirmed:
