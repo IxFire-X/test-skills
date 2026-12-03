@@ -1196,7 +1196,7 @@ def open_automation_review_boundary(run_root: Path, attempt_id: str, facts: Mapp
     if revision == 2:
         # Revision two is a single pre-execution correction.  Durable ownership
         # is the first materialization boundary, before a final delta can exist.
-        if _receipt_target(_run_root(run_root)[1], attempt_id, "materialization-ownership").exists():  # the file decides, not its events: a cut materialize leaves it without them
+        if _receipt_target(_run_root(run_root)[1], attempt_id, "materialization-ownership").exists():  # the file decides, not its publication: a cut materialize leaves it without one
             raise ValueError("automation revision two is forbidden after materialization")
         if attempt["policy_profile"] != "local-pilot-v1" or run["authorization"].get("execution_requested") is not True:
             raise ValueError("automation review boundary lacks local execution authorization")

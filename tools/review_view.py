@@ -755,7 +755,7 @@ def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any])
     try:
         existing = review_canaries.verify(root, attempt_id)
     except review_canaries.CanaryMismatch:
-        # the files and the receipt disagree: they are bound again only if they are what the seeding gives
+        # the files and the receipt disagree: resume_binding says what is planted (a publication is there, it writes nothing new)
         if not review_canaries.resume_binding(root, attempt_id, seeding):
             raise
         existing = review_canaries.verify(root, attempt_id)

@@ -409,9 +409,10 @@ class _Journal:
             if isinstance(receipt.get("json_path"), str) and receipt.get("document_sha256") == value["document_digest"]:
                 self.bundled[str(value["document_digest"])] = Path(receipt["json_path"])  # the bundle file the receipt names
             self.carried[str(value["effective_bundle_receipt_digest"])] = (effective, "effective_bundle_receipt", len(_compact(value["effective_bundle_receipt"])))
-        ledgers = [event for event in events if event.get("kind") == "reviewer-ledger" and event["event_type"] == "ARTIFACT_PUBLISHED"]
+        from tools.pilot_state import LEDGER_KIND, read_reviewer_session_ledger
+
+        ledgers = [event for event in events if event.get("kind") == LEDGER_KIND and event["event_type"] == "ARTIFACT_PUBLISHED"]
         if ledgers:  # the last revision of the ledger, by the strict reader of the journal: an older revision is a file nobody reads again
-            from tools.pilot_state import read_reviewer_session_ledger
 
             ledger = root / "reviewer-session-ledgers" / attempt_id / (str(ledgers[-1]["artifact_digest"]).removeprefix("sha256:") + ".json")
             try:

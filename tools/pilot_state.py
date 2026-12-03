@@ -42,8 +42,11 @@ from tools.run_store import (  # the files of a run, below the journal (П1 of t
 from tools.run_journal import (  # the journal of events, right above the files of a run (П1 of the cut of v0.8): what the code here reads and serves
     CLOSURE_KINDS as _CLOSURE_KINDS,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
+    DECISION_KIND,
     LEDGER_KIND,
+    LEFT_KIND,
     REWORK_KIND,
+    SELF_KIND,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
     REWORK_STAGE as _REWORK_STAGE,
     append_event,

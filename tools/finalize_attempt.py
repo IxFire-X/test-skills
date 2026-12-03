@@ -1184,7 +1184,7 @@ def _rework_waits(run_root: Path, attempt_id: str) -> bool:
 def finish_refusal(run_root: Path, attempt_id: str, abandon: str | None = None) -> None:
     """Raises where ``finish`` cannot close this open attempt, decided by the journal and before anything is written (only reads).
 
-    A receipt the journal read back that no file carries is not a basis for a closing result (``EVIDENCE_UNVERIFIED``).  A rework that waits for its
+    A receipt the journal bound that no file carries is not a basis for a closing result (``EVIDENCE_UNVERIFIED``).  A rework that waits for its
     steps is published and closed by finish, so what the attempt closes with is judged first: a cases-only run closes (``--abandon`` is not needed), a run
     with an automation still to come does not."""
     state = pilot_state.derive_state(run_root)

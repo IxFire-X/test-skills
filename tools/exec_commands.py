@@ -900,7 +900,7 @@ def _ingest_refusal(attempt_id: str, code: str, message: str, fix: str, **extra:
 
 
 def _publish_result_receipt(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The result of the attempt as a receipt: a pure function of the report, installed with the events it lacks (the same bytes) or refused
+    """The result of the attempt as a receipt: a pure function of the report, installed, a missing publication written (the same bytes), or refused
     (other bytes) — never bound from what lies on the disk."""
     from tools.execution_journal import record_execution_unknown
     from tools.pilot_state import derive_state, read_attempt_receipt

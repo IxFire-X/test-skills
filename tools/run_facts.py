@@ -336,7 +336,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             "next_step": REVIEW,
             "evidence_path": str(root / "events.jsonl"),
         }))
-    ledger_events = [row for row in events if row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("kind") == "reviewer-ledger"]
+    ledger_events = [row for row in events if row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("kind") == pilot.LEDGER_KIND]
     aborted = False  # a review closed without a verdict leaves its request without an answer for good: nothing waits for it
     if ledger_events:
         digest = ledger_events[-1]["artifact_digest"]
@@ -387,8 +387,8 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             unreadable(str(path.relative_to(root)))
     lost = pilot.lost_attempt_receipts(root, state, attempt_id)
     if lost:
-        # the journal read back a receipt of the attempt (its digest) and no file of the run carries that digest any more; the plan and the header
-        # are named by their own path, a receipt of another kind (the journal does not say which) by its digest
+        # the journal bound a receipt of the attempt (its digest) and no file of the run carries that digest any more; the plan and the header
+        # are named by their own path, a receipt of another kind (the list carries digests alone) by its digest
         for generator_input, receipt_kind in (("plan", "batch-plan"), ("header", "generator-header")):
             try:
                 pilot.generator_input(project, root, state, attempt_id, generator_input)
@@ -450,10 +450,7 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str |
     for kind in RECEIPT_KINDS:
         if pilot.receipt_target(root, attempt_id, kind).is_file():
             try:
-                if kind == "effective-canonical":  # its own reader, the one of the effective canonical
-                    pilot.read_effective_canonical(root, attempt_id)
-                else:
-                    pilot.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
+                pilot.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
             except (KeyError, OSError, TypeError, ValueError):
                 unread = True
     if not unread or pilot.run_project_move(project, root) is not None:

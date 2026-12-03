@@ -18,10 +18,10 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools.fixes import fix_for
+from tools.run_journal import DECISION_KIND
 from tools.run_store import project_of
 
 DECISION_NAME = "scope-decision.json"
-DECISION_KIND = "scope-decision"  # the kind of the publication of the decision
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
 LISTED = 20  # the gaps `status` lists inline; the whole list is the draft questions-for-analyst.md
 _SEPARATOR = " — "
@@ -231,7 +231,7 @@ def decision_file_unbound(root: Path, attempt_id: str, state: Mapping[str, Any] 
 def read_decision(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, *, bound_only: bool = True) -> dict[str, Any] | None:
     """The recorded answer of the human, read the way it was written (confined, strict JSON) and checked for its shape: a file
     that is not what ``record_decision`` writes is ``SCOPE_DECISION_INVALID`` — never a decision, never silently «none». And
-    a decision only from the journal — a file of the right shape without its events (planted, or left by a cut command) is none
+    a decision only from the journal — a file of the right shape without its publication (planted, or left by a cut command) is none
     (``bound_only=False`` reads what such a file says, for the report to name it)."""
     from tools.confined_output import OutputConfinementError, read_confined_bytes
     from tools.schema_validation import StrictJsonError, loads_json_strict
@@ -471,7 +471,7 @@ def published_scope(run_root: Path, attempt_id: str, state: Mapping[str, Any] | 
         decision, invalid = read_decision(root, attempt_id, state, bound_only=False), False
     except ScopeRefused:
         decision, invalid = None, True
-    unbound = decision_file_unbound(root, attempt_id, state)  # the file is no decision of the run without its events — named, never believed
+    unbound = decision_file_unbound(root, attempt_id, state)  # the file is no decision of the run without its publication — named, never believed
     mismatch = invalid or unbound or _rows(out_of_scope(decision)) != _rows(in_plan)
     note = None
     if mismatch:

@@ -53,8 +53,9 @@ _MODEL_STAGE_INSTANCE = re.compile(
 )
 REWORK_KIND = "rework-round"  # its publication says that the first review sent cases back and the code waits for the rework
 LEDGER_KIND = "reviewer-ledger"  # the one kind an attempt publishes again and again, a file a revision
+SELF_KIND, LEFT_KIND, DECISION_KIND = "self-review-accepted", "left-before-review", "scope-decision"  # the marks of a run
 # the publications that are no receipt of the attempt: the lists of the receipts of an attempt pass them by
-MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", "self-review-accepted", "left-before-review", "scope-decision"})
+MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", SELF_KIND, LEFT_KIND, DECISION_KIND})
 _REWORK_STAGE = "tc-generator:rework-1"
 
 
@@ -103,7 +104,6 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
     assembled: set[str] = set()
     review_requests: set[tuple[str, str]] = set()
     context_selected: set[str] = set()
-    rework_marked: set[str] = set()  # the attempts whose first review sent cases back (the receipt ``rework-round``)
     published: set[tuple[str, str]] = set()  # (attempt, kind): one fact of a kind, the revisions of the ledger aside
     for event in events:
         event_type = event["event_type"]
@@ -163,8 +163,8 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
                         raise ValueError("model request requires selected context")
                     if stage.startswith("tc-generator:") and (
                         (attempt_id, "context-marker:baseline") not in model_responses
-                        or attempt_id in assembled and not (stage == _REWORK_STAGE and attempt_id in rework_marked)
-                        or stage == _REWORK_STAGE and attempt_id not in rework_marked
+                        or attempt_id in assembled and not (stage == _REWORK_STAGE and (attempt_id, REWORK_KIND) in published)
+                        or stage == _REWORK_STAGE and (attempt_id, REWORK_KIND) not in published
                     ):
                         raise ValueError("generator request is outside canonical assembly lifecycle")
                     if stage.startswith(("tc-reviewer:", "autotest-reviewer:")) and key not in review_requests:
@@ -211,8 +211,6 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
                     if (attempt_id, kind) in published:
                         raise ValueError("a second publication of one kind in an attempt")
                     published.add((attempt_id, kind))
-                if kind == REWORK_KIND:
-                    rework_marked.add(attempt_id)
 
 
 _HEAD = "journal-head.json"  # the witness of the journal's length: the number and the digest of its last event
@@ -968,12 +966,14 @@ def _frozen_inventory(project: Path, root: Path, inventory_digest: str) -> dict[
     if not _DIGEST.fullmatch(inventory_digest):
         raise ValueError("invalid frozen inventory digest")
     receipt = read_inventory_receipt(project, root, root / "inventories" / (inventory_digest.removeprefix("sha256:") + ".json"))
+    if receipt.get("digest") != inventory_digest:
+        raise ValueError("unbound frozen inventory")
     for event in reversed(_events(project, root)):
         if event["event_type"] != "EXECUTION_BASELINE_FROZEN":
             continue
         digest = str(event["artifact_digest"])
         baseline = read_execution_baseline(project, root, root / "baselines" / (digest.removeprefix("sha256:") + ".json"))
-        if baseline.get("digest") == digest and receipt.get("digest") == inventory_digest == baseline.get("inventory_digest"):
+        if baseline.get("digest") == digest and baseline.get("inventory_digest") == inventory_digest:
             return receipt
     raise ValueError("unbound frozen inventory")
 

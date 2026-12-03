@@ -21,6 +21,7 @@ from tools.project_inventory import ContextSelectionError, freeze_context_receip
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     DIGEST as _DIGEST,
+    LEFT_KIND,
     LEFT_MARK,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
     MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
@@ -200,7 +201,6 @@ def _reconcile_requirements_openspec(
                          "повтором стадии (--transport-attempts 2), ничего не записано")
 
 
-LEFT_KIND = "left-before-review"  # the kind of the publication of the mark
 
 
 def left_attempt(run_root: Path) -> str | None:

@@ -250,7 +250,7 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
 
 
 def _materialization_began(root: Path, attempt_id: str) -> bool:
-    """Whether the journal read back the ownership of the materialization — the way ``open_automation_review_boundary`` knows r2 is forbidden."""
+    """Whether the journal bound the ownership of the materialization — the way ``open_automation_review_boundary`` knows r2 is forbidden."""
     try:
         pilot_state.read_attempt_receipt(root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")
     except ValueError:

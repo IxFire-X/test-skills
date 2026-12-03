@@ -447,9 +447,9 @@ def _leave(root: Path, attempt_id: str) -> dict[str, Any]:
 def _before_canonical_review(root: Path, attempt_id: str) -> bool:
     """The attempt has no reviewer session yet — no closing command exists before the canonical review.  Only the absence of the
     ledger says so: a ledger published and then unreadable (damaged, unbound) is a review that began, and its refusal is the finish's own."""
-    from tools.pilot_state import derive_state
+    from tools.pilot_state import LEDGER_KIND, derive_state
 
-    return not any(event.get("attempt_id") == attempt_id and event.get("kind") == "reviewer-ledger" and event.get("event_type") == "ARTIFACT_PUBLISHED"
+    return not any(event.get("attempt_id") == attempt_id and event.get("kind") == LEDGER_KIND and event.get("event_type") == "ARTIFACT_PUBLISHED"
                    for event in derive_state(root)["events"])
 
 
@@ -476,7 +476,7 @@ def _exact_fix(fix: str, project: Path, root: Path, attempt_id: str) -> str:
 
 
 def _execution_receipt_bound(root: Path, attempt_id: str) -> bool:
-    """Whether the attempt has an execution receipt with its published and read-back events (only reads)."""
+    """Whether the attempt has an execution receipt with its publication in the journal (only reads)."""
     from tools.pilot_state import read_attempt_receipt
 
     try:

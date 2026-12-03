@@ -23,12 +23,11 @@ from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
     run_boundary as _run_boundary,
     run_root_of as _run_root,
 )
-from tools.run_journal import LEDGER_KIND, derive_state, publications as _publications
+from tools.run_journal import LEDGER_KIND, SELF_KIND, derive_state, publications as _publications
 from tools.run_receipts import ReceiptFileUnbound, bind_bytes, read_attempt_receipt_with_state as _read_attempt_receipt_with_state
 
 
 SELF_MARK = "self-review-accepted.json"  # the human's consent to a review in the same session, given at the step of the review
-SELF_KIND = "self-review-accepted"  # the kind of the publication of the mark
 
 
 def _self_mark_bytes(attempt_id: str) -> bytes:
@@ -84,7 +83,7 @@ LEFT_MARK = "left-before-review.json"  # finish --abandon LEFT_BEFORE_REVIEW
 
 
 class ReviewLedgerUnbound(ValueError):
-    """A reviewer ledger file lies without its events and is not the revision being published."""
+    """A reviewer ledger file lies without its publication and is not the revision being published."""
 
     code = "REVIEW_LEDGER_UNBOUND"
 

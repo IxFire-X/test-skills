@@ -352,7 +352,7 @@ def _written_files(run_root: Path) -> dict[str, set[str]]:
 
 
 class ReceiptFileUnbound(ValueError):
-    """The file of a receipt lies without its events and its bytes are not the ones being published (one code for every family)."""
+    """The file of a receipt lies without its publication and its bytes are not the ones being published (one code for every family)."""
 
     code = "RECEIPT_FILE_UNBOUND"
 
@@ -410,7 +410,7 @@ def publish_bound(run_root: Path, attempt_id: str, kind: str, facts: Mapping[str
 def bind_bytes(run_root: Path, attempt_id: str, target: Path, data: bytes, *, digest: str, kind: str, label: str) -> Mapping[str, Any]:
     """The same contract for a content-addressed file that is no fixed receipt (a ledger revision, a run artifact of the attempt).
 
-    ``data`` is what the caller computed; ``digest`` the identity the events carry (the record's own digest).  The file at ``target`` is compared with ``data`` and is never the
+    ``data`` is what the caller computed; ``digest`` the identity its publication carries (the record's own digest).  The file at ``target`` is compared with ``data`` and is never the
     source of the bytes (what is found on a disk is not a fact of the run).  No file → written; the same bytes → only a missing event
     is written; other bytes → ReceiptFileUnbound.  Returns ``{created, installed_identity, path, digest}``."""
     project, root = _run_root(run_root)

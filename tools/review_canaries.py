@@ -412,8 +412,6 @@ def _mismatch(reason: str) -> CanaryMismatch:
     return CanaryMismatch(f"REVIEW_CANARY_MISMATCH: {reason}")
 
 
-
-
 def _bound_events(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
     from tools import pilot_state as pilot
 
@@ -423,21 +421,20 @@ def _bound_events(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
 
 def verify(run_root: Path, attempt_id: str) -> list[dict[str, Any]] | None:
     """The canaries of the attempt, read through the journal, or ``None`` when the journal has no event of a ``review-canaries``
-    receipt for the attempt (a run opened by an earlier version: not measured).  Events that are there bind a receipt, and the receipt three
+    receipt for the attempt (a run opened by an earlier version: not measured).  A publication that is there binds a receipt, and the receipt three
     digests; the receipt, the map and the view must all be there and give them — a file removed or changed is
     ``REVIEW_CANARY_MISMATCH``, whatever the reason it cannot be read."""
-    events = _bound_events(run_root, attempt_id)
-    if not events:
+    if not _bound_events(run_root, attempt_id):
         return None
     try:
-        return _read_canaries(run_root, attempt_id, events)
+        return _read_canaries(run_root, attempt_id)
     except CanaryMismatch:
         raise
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise _mismatch(f"канарейки не читаются ({str(error)[:120]})") from error
 
 
-def _read_canaries(run_root: Path, attempt_id: str, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _read_canaries(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
     from tools import pilot_state as pilot
     from tools.confined_output import read_confined_bytes
     from tools.schema_validation import schema_diagnostics
@@ -447,8 +444,6 @@ def _read_canaries(run_root: Path, attempt_id: str, events: list[dict[str, Any]]
         record = dict(pilot.read_attempt_receipt(root, attempt_id, RECEIPT_KIND, "ARTIFACT_PUBLISHED")["record"])
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise _mismatch("квитанция review-canaries есть в журнале, а файл удалён или не проходит проверку") from error
-    if {event["event_type"] for event in events if event.get("artifact_digest") == record["digest"]} != {"ARTIFACT_PUBLISHED"}:
-        raise _mismatch("события журнала не связывают эту квитанцию")
     candidate = str(record["candidate_digest"])
     data = read_confined_bytes(project, root, map_target(root, candidate))
     view = read_confined_bytes(project, root, view_target(root, candidate))
@@ -497,7 +492,7 @@ def resume_binding(run_root: Path, attempt_id: str, expected: Any) -> bool:
         raise _mismatch("квитанция review-canaries не читается") from error
     if not same or data != mapped or shown != view:
         raise _mismatch("квитанция, карта и вид не равны тому, что даёт посев кандидата журнала: файлы подложены или испорчены")
-    pilot.publish_review_canaries(run_root, attempt_id, facts)  # the same facts: the receipt is the one that is there, the events are added
+    pilot.publish_review_canaries(run_root, attempt_id, facts)  # the same facts: the receipt is the one that is there, its publication is written
     return True
 
 

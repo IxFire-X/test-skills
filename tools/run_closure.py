@@ -16,7 +16,6 @@ from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CLOSURE_KINDS as _CLOSURE_KINDS,
     DIGEST as _DIGEST,
-    append_event,
     bind_events as _bind_events,
     canonical_bytes as _canonical_bytes,
     closure_target as _closure_target,
@@ -200,7 +199,7 @@ def publish_closure_artifact(
                 or audit_lifecycle.get("verification") != execution.get("verification")
             ):
                 raise ValueError("pre-finalization execution trace binding is invalid")
-            readback_positions = {
+            bound_positions = {
                 event_digest: index
                 for index, event in enumerate(state["events"])
                 if event.get("attempt_id") == attempt_id
@@ -208,8 +207,8 @@ def publish_closure_artifact(
                 and (event_digest := event.get("artifact_digest")) in {trace_digest, audit_digest, disposition_event_digest}
             }
             if (
-                set(readback_positions) != {trace_digest, audit_digest, disposition_event_digest}
-                or not (readback_positions[trace_digest] < readback_positions[audit_digest] < readback_positions[disposition_event_digest])
+                set(bound_positions) != {trace_digest, audit_digest, disposition_event_digest}
+                or not (bound_positions[trace_digest] < bound_positions[audit_digest] < bound_positions[disposition_event_digest])
             ):
                 raise ValueError("pre-finalization lifecycle order is invalid")
         elif trace_binding != {
@@ -277,7 +276,7 @@ def publish_closure_artifact(
         raise ValueError("closure artifact read-back mismatch")
     if read_confined_bytes(project, root, target) != _canonical_bytes(record):  # read back before its one event
         raise ValueError("closure artifact lost before publication binding")
-    append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=digest, kind=kind)  # the same one again: nothing
+    _bind_events(root, attempt_id, digest, kind=kind)
     if read_confined_bytes(project, root, target) != _canonical_bytes(record):
         raise ValueError("closure artifact lost after publication binding")
     return {"path": str(target.relative_to(root)).replace("\\", "/"), "bytes": _canonical_bytes(record), "record": record, "created": created, "installed_identity": identity}

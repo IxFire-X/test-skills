@@ -920,8 +920,8 @@ def _split(root: Path, attempt_id: str | None) -> dict[str, Any] | None:
 
 
 def _plan_lost_with_receipts(root: Path, state: Mapping[str, Any], attempt_id: str) -> bool:
-    """The plan file is not there while the journal read back a receipt of the attempt that no file carries (the plan is one of them: the
-    journal binds a receipt by digest, not by kind, so this is the closest it can say)."""
+    """The plan file is not there while the journal bound a receipt of the attempt that no file carries (the plan is one of them: the
+    lost digests are listed without their kinds, so this is the closest it says)."""
     from tools import pilot_state as pilot
 
     return not pilot._receipt_target(root, attempt_id, "batch-plan").is_file() and bool(pilot.lost_attempt_receipts(root, state, attempt_id))
