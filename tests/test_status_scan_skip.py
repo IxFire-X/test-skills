@@ -2,6 +2,7 @@
 the scanner of this package sees every new and every changed byte; ``scan``, ``materialize`` and ``ingest`` judge every byte, as before."""
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +16,7 @@ from tools.digests import digest_bytes
 from tools.project_inventory import build_inventory, inventory_cache
 
 APP = "services/api/src/app.py"
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
 SECRET = ('KEY = "' + "AKIA" + "ABCDEFGH12345678" + '"\n').encode("ascii")  # put together here: no key lies in the repository
 
 
@@ -115,3 +117,49 @@ def test_status_builds_the_inventory_once(tmp_path: Path, monkeypatch: pytest.Mo
     built = _counted(monkeypatch)
     _status(project, root.name, monkeypatch)
     assert built["built"] == 1, built
+
+
+def _tools_imports(nodes) -> dict[str, set[str]]:
+    """``{local name: files of tools/}`` of the imports among ``nodes`` that bring in a module of the package."""
+    found: dict[str, set[str]] = {}
+    for node in nodes:
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[0] == "tools":
+            for alias in node.names:
+                module = node.module.split(".")[1] if "." in node.module else alias.name
+                found.setdefault(alias.asname or alias.name, set()).add(module + ".py")
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith("tools."):
+                    found.setdefault(alias.asname or "tools", set()).add(alias.name.split(".")[1] + ".py")
+    return found
+
+
+def _modules_the_content_rules_read() -> set[str]:
+    """The files of ``tools/`` the rules of the content read: from ``_secret_rule`` through every definition of the inventory it names, and
+    every import of the other modules of the digest."""
+    tree = ast.parse((TOOLS / "project_inventory.py").read_text(encoding="utf-8"))
+    own = {node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            own.update({name.id: node for name in ast.walk(node) if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)})
+    imported, reached, waiting, seen = _tools_imports(tree.body), set(), ["_secret_rule"], set()
+    while waiting:
+        name = waiting.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        reached |= imported.get(name, set())
+        inside = list(ast.walk(own[name])) if name in own else []
+        reached.update(*_tools_imports(inside).values())  # an import inside a rule counts too
+        waiting += [node.id for node in inside if isinstance(node, ast.Name)]
+    for module in set(drift_scan._SCANNER_MODULES) - {"project_inventory.py"}:
+        reached.update(*_tools_imports(ast.walk(ast.parse((TOOLS / module).read_text(encoding="utf-8")))).values())
+    return reached
+
+
+def test_the_rules_of_the_content_stay_inside_the_digest_of_the_scanner() -> None:
+    """A rule that reads a module outside the digest would change without changing it, and ``status`` would pass bytes the new rule refuses."""
+    reached = _modules_the_content_rules_read()
+    assert "scan_rules.py" in reached, reached  # the walk does find what the rules read
+    outside = reached - set(drift_scan._SCANNER_MODULES)
+    assert not outside, f"add {sorted(outside)} to tools/drift_scan._SCANNER_MODULES (scanner_digest): the rules of the content read it"
