@@ -600,7 +600,7 @@ def _run_source(project: Path, run_id: str, whole: bool = True, wait: float | No
     with run_lock.for_one_read(project, root.resolve(), wait):
         _project, root = _strict(run_id, "run-manifest.json", lambda: _run_root(root))
         state = _strict(run_id, "events.jsonl", lambda: derive_state(root))
-        if head_behind(root, state["events"]):
+        if head_behind(project, root, state["events"]):
             raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: журнал прогона {run_id} не закрыт")
         for attempt in reversed(state["attempts"]):
             attempt_id = str(attempt["attempt_id"])

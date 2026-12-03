@@ -288,7 +288,8 @@ def _read_back(project: Path, root: Path) -> dict[str, set[str]]:
 
 
 def _read_back_of_another_format(project: Path, root: Path) -> dict[str, set[str]]:
-    """What the ownership of files needs of the journal of a run another version made, by no schema of this one: every line canonical and
+    """What the ownership of files needs of the journal of a run another version made — of the layout of v0.8 (no ``run_format``); the next
+    raise of the format adds the layout it leaves — by no schema of this one: every line canonical and
     sealed, its copy in ``events/``, ``seq`` and chain unbroken, of this run and begun by this manifest; a receipt counts only after its
     attempt was made and before it was closed.  A journal a writer left unfinished, or any other break, raises ``ValueError``."""
     def sealed(path: Path, label: str) -> tuple[bytes, dict[str, Any]]:

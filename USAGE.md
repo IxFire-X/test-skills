@@ -254,7 +254,8 @@ AUTO_FIX_APPLIED, или ТРЕБУЕТ ДОРАБОТКИ, если исход 
 <project>/.pilot-runs/<run_id>/
   run-authorization-receipt.json
   run-manifest.json
-  events/
+  events.jsonl
+  journal-head.json
   attempts/
 ```
 

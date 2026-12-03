@@ -242,37 +242,27 @@ def _head_data(event: Mapping[str, Any]) -> bytes:
     return _canonical_bytes(_sealed({"schema_version": "1.0.0", "run_id": event["run_id"], "seq": event["seq"], "event_digest": event["digest"]}))
 
 
-def _check_head(project: Path, root: Path, manifest: Mapping[str, Any], events: Sequence[Mapping[str, Any]]) -> None:
-    """The head names the last event of the journal, or the one before it (a writer cut between the journal and the head: the next writer
-    finishes it).  A head ahead of the journal, further behind, of another run, not the event of its number, or none beside two lines or
-    more is a damaged journal."""
+def _check_head(project: Path, root: Path, events: Sequence[Mapping[str, Any]]) -> None:
+    """The head is, byte for byte, the one of the last event of the journal or of the one before it (a writer cut between the journal and
+    the head: the next writer finishes it); none is accepted beside one line only.  Any other is a damaged journal."""
     try:
         data = read_confined_bytes(project, root, root / _HEAD)
     except OutputConfinementError as error:
         raise ValueError("invalid event journal") from error
-    if data is None:
-        if len(events) > 1:
-            raise ValueError("invalid event journal")
-        return
-    head = _check_sealed(_parse_json_bytes(data, "journal head"), "journal head")
-    _validate_schema("journal-head.schema.json", head)
-    seq = head["seq"]  # the schema takes 2.0 for an integer: the type is checked here
-    if head["run_id"] != manifest["run_id"] or type(seq) is not int or seq not in (len(events), len(events) - 1) or events[seq - 1]["digest"] != head["event_digest"]:
+    if data not in [_head_data(event) for event in events[-2:]] and (data is not None or len(events) > 1):
         raise ValueError("invalid event journal")
 
 
-def head_behind(run_root: Path, events: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether a writer was cut between the checked journal ``events`` and its head: a run another one reads from is not taken then."""
-    root = Path(run_root)
-    return read_confined_bytes(root.parent.parent, root, root / _HEAD) != _head_data(events[-1])
+def head_behind(project: Path, root: Path, events: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether the head is not the one of the last line of the checked journal ``events``: a writer was cut there."""
+    return read_confined_bytes(project, root, root / _HEAD) != _head_data(events[-1])
 
 
-def _finish_head(project: Path, root: Path, last: Mapping[str, Any]) -> None:
+def _finish_head(project: Path, root: Path, events: Sequence[Mapping[str, Any]]) -> None:
     """Under the lock, before anything is written: the head a cut writer left behind is brought to the last line, so it is never two behind."""
-    data = _head_data(last)
     try:
-        if read_confined_bytes(project, root, root / _HEAD) != data:
-            atomic_write_confined_bytes_at_root(project, root, root / _HEAD, data)
+        if head_behind(project, root, events):
+            atomic_write_confined_bytes_at_root(project, root, root / _HEAD, _head_data(events[-1]))
     except (OSError, OutputConfinementError, ValueError) as error:
         raise run_lock.JournalRefusal("PUBLICATION_UNKNOWN", "journal head is not written") from error
 
@@ -363,7 +353,7 @@ def _events(project: Path, root: Path) -> list[dict[str, Any]]:
         raise ValueError("invalid event journal")
     _validate_event_transitions(result)
     _validate_process_stopped_bindings(project, root, result)
-    _check_head(project, root, manifest, result)
+    _check_head(project, root, result)
     cache[key] = (journal_bytes, copy.deepcopy(result))
     return result
 
@@ -406,7 +396,7 @@ def _events_full(project: Path, root: Path) -> list[dict[str, Any]]:
         raise ValueError("invalid event journal")
     _validate_event_transitions(result)
     _validate_process_stopped_bindings(project, root, result)
-    _check_head(project, root, manifest, result)
+    _check_head(project, root, result)
     return result
 
 
@@ -669,7 +659,7 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
     events = _events(project, root) if (root / "events.jsonl").exists() else []
     manifest, _receipt = _run_boundary(project, root)
     if events:
-        _finish_head(project, root, events[-1])
+        _finish_head(project, root, events)
     if event_type == "MODEL_RESPONSE_RECEIVED" and transport_attempts is None:
         transport_attempts = 1
     identity = (event_type, actor, attempt_id, batch_id, stage_instance_id, transport_attempts, artifact_digest)
