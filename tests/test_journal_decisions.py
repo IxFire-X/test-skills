@@ -1,8 +1,8 @@
 """J1 (A1-5, A1-9): the decisions of the run are read from the journal, not from a file.
 
 The mark «оставлен до ревью» (``left-before-review.json``) and the human's answer about the scope (``scope-decision.json``) are
-written through ``bind_bytes`` — the file and the pair ARTIFACT_PUBLISHED / ARTIFACT_READ_BACK with a batch_id of the family
-(``left-v1``, ``scope-decision-v1``).  A file without its events decides nothing; a cut command is finished by the same call; a file
+written through ``bind_bytes`` — the file and its ARTIFACT_PUBLISHED of the kind of the mark
+(``left-before-review``, ``scope-decision``).  A file without its event decides nothing; a cut command is finished by the same call; a file
 of other bytes is RECEIPT_FILE_UNBOUND and nothing is written."""
 
 from __future__ import annotations
@@ -10,16 +10,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from tests.test_cut_review import _crash_event
 from tests.test_release_ways_out import _main
 from tests.test_scope_pause import _paused_run, _submit_scope
 
 
-def _events(root: Path, batch: str) -> list[tuple]:
+def _events(root: Path, kind: str) -> list[tuple]:
     rows = [json.loads(line) for line in (root / "events.jsonl").read_bytes().decode("utf-8").splitlines()]
-    return [(row["event_type"], row.get("attempt_id")) for row in rows if row.get("batch_id") == batch]
+    return [(row["event_type"], row.get("attempt_id")) for row in rows if row.get("kind") == kind]
 
 
 def _left_run(tmp_path: Path, monkeypatch):
@@ -38,14 +36,14 @@ def _left_bytes(attempt_id: str) -> bytes:
 
 # --- A1-5: left-before-review is an event -----------------------------------------------------------------------------------------
 
-def test_the_mark_is_written_with_its_pair_of_events(tmp_path: Path, capsys, monkeypatch) -> None:
+def test_the_mark_is_written_with_its_publication(tmp_path: Path, capsys, monkeypatch) -> None:
     from tools.pilot_state import LEFT_MARK, left_attempt
 
     project, first, root = _left_run(tmp_path, monkeypatch)
     code, left = _main(capsys, ["finish", "--project", str(project), "--run", first["run_id"], "--abandon", "LEFT_BEFORE_REVIEW"])
     assert code == 0, left
     assert (root / LEFT_MARK).read_bytes() == _left_bytes(first["attempt_id"])
-    assert _events(root, "left-v1") == [("ARTIFACT_PUBLISHED", first["attempt_id"]), ("ARTIFACT_READ_BACK", first["attempt_id"])]
+    assert _events(root, "left-before-review") == [("ARTIFACT_PUBLISHED", first["attempt_id"])]
     assert left_attempt(root) == first["attempt_id"]
     before = (root / "events.jsonl").read_bytes()
     code, again = _main(capsys, ["finish", "--project", str(project), "--run", first["run_id"], "--abandon", "LEFT_BEFORE_REVIEW"])
@@ -72,7 +70,7 @@ def test_a_planted_mark_without_events_leaves_nothing_and_the_same_command_binds
     code, left = _main(capsys, ["finish", "--project", str(project), "--run", first["run_id"], "--abandon", "LEFT_BEFORE_REVIEW"])
     assert code == 0, left
     assert left_attempt(root) == first["attempt_id"]
-    assert _events(root, "left-v1") == [("ARTIFACT_PUBLISHED", first["attempt_id"]), ("ARTIFACT_READ_BACK", first["attempt_id"])]
+    assert _events(root, "left-before-review") == [("ARTIFACT_PUBLISHED", first["attempt_id"])]
 
 
 def test_a_mark_of_other_bytes_is_refused_with_its_code_and_nothing_is_written(tmp_path: Path, capsys, monkeypatch) -> None:
@@ -83,23 +81,22 @@ def test_a_mark_of_other_bytes_is_refused_with_its_code_and_nothing_is_written(t
     before = (root / "events.jsonl").read_bytes()
     code, refused = _main(capsys, ["finish", "--project", str(project), "--run", first["run_id"], "--abandon", "LEFT_BEFORE_REVIEW"])
     assert code != 0 and refused.get("code") == "RECEIPT_FILE_UNBOUND" and "--new-run" in json.dumps(refused, ensure_ascii=False), refused
-    assert (root / "events.jsonl").read_bytes().startswith(before) and not _events(root, "left-v1")
+    assert (root / "events.jsonl").read_bytes().startswith(before) and not _events(root, "left-before-review")
 
 
-@pytest.mark.parametrize("cut", ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"])
-def test_a_cut_between_the_mark_and_its_events_is_not_a_decision_and_the_repeat_finishes_it(tmp_path: Path, capsys, monkeypatch, cut: str) -> None:
+def test_a_cut_between_the_mark_and_its_event_is_not_a_decision_and_the_repeat_finishes_it(tmp_path: Path, capsys, monkeypatch) -> None:
     from tools.pilot_state import LEFT_MARK, left_attempt
 
     project, first, root = _left_run(tmp_path, monkeypatch)
     with monkeypatch.context() as broken:
-        _crash_event(broken, cut, "left-v1")
+        _crash_event(broken, "ARTIFACT_PUBLISHED", "left-before-review")
         code, cut_answer = _main(capsys, ["finish", "--project", str(project), "--run", first["run_id"], "--abandon", "LEFT_BEFORE_REVIEW"])
         assert code != 0, cut_answer
     assert (root / LEFT_MARK).is_file() and left_attempt(root) is None  # the file alone leaves nothing
     code, left = _main(capsys, ["finish", "--project", str(project), "--run", first["run_id"], "--abandon", "LEFT_BEFORE_REVIEW"])
     assert code == 0, left
     assert left_attempt(root) == first["attempt_id"]
-    assert _events(root, "left-v1") == [("ARTIFACT_PUBLISHED", first["attempt_id"]), ("ARTIFACT_READ_BACK", first["attempt_id"])]
+    assert _events(root, "left-before-review") == [("ARTIFACT_PUBLISHED", first["attempt_id"])]
 
 
 # --- A1-9: the scope decision is an event -----------------------------------------------------------------------------------------
@@ -111,13 +108,13 @@ def _decision_bytes(excluded: list[str] | None = None, reason: str = "r") -> byt
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def test_the_decision_is_written_with_its_pair_of_events_and_read_from_the_journal(tmp_path: Path, capsys) -> None:
+def test_the_decision_is_written_with_its_publication_and_read_from_the_journal(tmp_path: Path, capsys) -> None:
     from tools import scope_pause
 
     root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
     code, answered = _submit_scope(capsys, root, {"decision": "continue"})
     assert code == 0, answered
-    assert _events(root, "scope-decision-v1") == [("ARTIFACT_PUBLISHED", attempt_id), ("ARTIFACT_READ_BACK", attempt_id)]
+    assert _events(root, "scope-decision") == [("ARTIFACT_PUBLISHED", attempt_id)]
     assert scope_pause.read_decision(root, attempt_id)["decision"] == "continue"
 
 
@@ -144,26 +141,25 @@ def test_the_same_answer_after_a_planted_file_binds_it_and_another_is_refused(tm
     before = (root / "events.jsonl").read_bytes()
     code, refused = _submit_scope(capsys, root, {"decision": "continue"})
     assert code == 2 and refused["code"] == "RECEIPT_FILE_UNBOUND", refused  # other bytes than the file: nothing written
-    assert not _events(root, "scope-decision-v1") and (root / "events.jsonl").read_bytes().startswith(before)
+    assert not _events(root, "scope-decision") and (root / "events.jsonl").read_bytes().startswith(before)
     code, answered = _submit_scope(capsys, root, {"decision": "exclude", "excluded": ["SREQ-batch-a-001"], "reason": "planted"})
-    assert code == 0, answered  # the same bytes: the events are written
-    assert _events(root, "scope-decision-v1") == [("ARTIFACT_PUBLISHED", attempt_id), ("ARTIFACT_READ_BACK", attempt_id)]
+    assert code == 0, answered  # the same bytes: the event is written
+    assert _events(root, "scope-decision") == [("ARTIFACT_PUBLISHED", attempt_id)]
     assert scope_pause.read_decision(root, attempt_id)["decision"] == "exclude"
 
 
-@pytest.mark.parametrize("cut", ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"])
-def test_a_cut_between_the_decision_and_its_events_is_finished_by_the_repeat(tmp_path: Path, capsys, monkeypatch, cut: str) -> None:
+def test_a_cut_between_the_decision_and_its_event_is_finished_by_the_repeat(tmp_path: Path, capsys, monkeypatch) -> None:
     from tools import scope_pause
 
     root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
     with monkeypatch.context() as broken:
-        _crash_event(broken, cut, "scope-decision-v1")
+        _crash_event(broken, "ARTIFACT_PUBLISHED", "scope-decision")
         code, cut_answer = _submit_scope(capsys, root, {"decision": "continue"})
         assert code != 0, cut_answer
     assert scope_pause.read_decision(root, attempt_id) is None and scope_pause.scope_state(root, attempt_id)["pending"] is True
     code, answered = _submit_scope(capsys, root, {"decision": "continue"})
     assert code == 0, answered
-    assert _events(root, "scope-decision-v1") == [("ARTIFACT_PUBLISHED", attempt_id), ("ARTIFACT_READ_BACK", attempt_id)]
+    assert _events(root, "scope-decision") == [("ARTIFACT_PUBLISHED", attempt_id)]
     assert scope_pause.read_decision(root, attempt_id)["decision"] == "continue"
 
 

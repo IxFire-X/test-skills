@@ -185,7 +185,7 @@ def test_ingest_claims_the_execution_once_from_the_admission_checks_the_baseline
     assert claims[0][2] == request_digest(baseline_checks[0][1])
     assert closures == [(run_root, attempt_id)]
     assert len(published) == 1 and published[0]["verdict"] == "PASS" and published[0]["execution_source"]["run_by"] == "human"
-    assert read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"] == published[0]
+    assert read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"] == published[0]
     assert len(_events(run_root, attempt_id, "EXECUTION_STARTED")) == 1
 
 
@@ -206,7 +206,7 @@ def test_a_file_changed_between_the_checks_and_the_claim_is_never_taken_as_the_r
     monkeypatch.setattr(pilot_state, "claim_execution_start", mutate_at_the_gate)
     code, output = ingest(project, run_root, capsys)
 
-    receipt = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    receipt = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert code == 2 and output["accepted"] is False, output
     assert receipt["verdict"] == "UNKNOWN" and "SOURCE_CHANGED" in {row["kind"] for row in receipt["process_evidence"]}
     assert read_terminal_result(run_root, attempt_id)["accepted"] is False
@@ -225,14 +225,14 @@ def test_a_request_that_cannot_be_built_is_a_durable_not_runnable_receipt_and_a_
 
     result = exec_commands.cmd_materialize(flow_args(project, run_root))
 
-    receipt = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    receipt = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert result == 2
     assert receipt["verdict"] == "NOT_RUNNABLE"
     assert any(row["code"] == "RUNNER_REQUEST" for row in receipt["diagnostics"])
     assert not _events(run_root, attempt_id, "EXECUTION_STARTED")
     terminal = read_terminal_result(run_root, attempt_id)
     assert terminal["verification"] == "NOT_RUNNABLE" and terminal["accepted"] is False
-    dispositions = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    dispositions = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert [row["disposition"] for row in dispositions["files"]] == ["CLEANED"]
 
 
@@ -251,7 +251,7 @@ def test_baseline_drift_before_materialize_keeps_the_exact_closed_request_in_the
     result = exec_commands.cmd_materialize(flow_args(project, coordinates["run_root"]))
 
     receipt = read_attempt_receipt(
-        coordinates["run_root"], coordinates["attempt"]["attempt_id"], "execution-receipt", "ARTIFACT_READ_BACK",
+        coordinates["run_root"], coordinates["attempt"]["attempt_id"], "execution-receipt", "ARTIFACT_PUBLISHED",
     )["record"]["payload"]
     assert result == 2
     assert receipt["verdict"] == "NOT_RUNNABLE"
@@ -269,7 +269,7 @@ def test_ingest_without_materialize_is_a_controller_error_and_leaves_the_attempt
 
     assert code == 2 and error["status"] == "error" and error["reason"] == "INGEST_WITHOUT_MATERIALIZE", error
     with pytest.raises(ValueError, match="missing execution-receipt"):
-        read_attempt_receipt(coordinates["run_root"], coordinates["attempt"]["attempt_id"], "execution-receipt", "ARTIFACT_READ_BACK")
+        read_attempt_receipt(coordinates["run_root"], coordinates["attempt"]["attempt_id"], "execution-receipt", "ARTIFACT_PUBLISHED")
     attempt = next(row for row in derive_state(coordinates["run_root"])["attempts"] if row["attempt_id"] == coordinates["attempt"]["attempt_id"])
     assert attempt["state"] != "TERMINAL"
 
@@ -298,23 +298,23 @@ def test_an_ingest_cut_after_the_receipt_is_finished_by_the_next_one_without_a_s
     assert pilot_state.derive_state(run_root) == before
 
 
-def test_an_ingest_cut_between_the_receipt_and_its_readback_event_is_recovered_with_the_same_bytes(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_an_ingest_cut_between_the_receipt_and_its_event_is_recovered_with_the_same_bytes(tmp_path: Path, monkeypatch, capsys) -> None:
     from tests.p4_flow import flow_args, ingest
     from tools import pilot_state
 
     project, run_root, attempt_id, _printed = _the_flow_up_to_the_report(tmp_path, capsys)
     original_append = pilot_state.append_event
 
-    def interrupt_execution_readback(root, event_type, **kwargs):
+    def interrupt_execution_publication(root, event_type, **kwargs):
         slot = Path(root) / "execution-receipts" / f"{attempt_id}.json"
-        if event_type == "ARTIFACT_READ_BACK" and slot.exists():
+        if event_type == "ARTIFACT_PUBLISHED" and slot.exists():
             receipt = json.loads(slot.read_text(encoding="utf-8"))
             if kwargs.get("artifact_digest") == receipt.get("digest"):
-                raise RuntimeError("interrupt before execution readback")
+                raise RuntimeError("interrupt before execution publication")
         return original_append(root, event_type, **kwargs)
 
-    monkeypatch.setattr(pilot_state, "append_event", interrupt_execution_readback)
-    with pytest.raises(RuntimeError, match="interrupt before execution readback"):
+    monkeypatch.setattr(pilot_state, "append_event", interrupt_execution_publication)
+    with pytest.raises(RuntimeError, match="interrupt before execution publication"):
         exec_commands.cmd_ingest(flow_args(project, run_root))
     capsys.readouterr()
     monkeypatch.setattr(pilot_state, "append_event", original_append)
@@ -345,8 +345,8 @@ def test_a_started_ingest_without_a_receipt_is_closed_unknown_by_the_statement_w
     code, output = ingest(project, run_root, capsys, no_reports=True, reason="RESULT_UNAVAILABLE")
 
     terminal = pilot_state.read_terminal_result(run_root, attempt_id)
-    execution = pilot_state.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]
-    dispositions = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    execution = pilot_state.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
+    dispositions = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert code == 2 and output["verdict"] == "UNKNOWN"
     assert (terminal["completion"], terminal["verification"], terminal["reason_code"]) == ("PARTIAL", "UNKNOWN", "EXECUTION_UNKNOWN")
     assert execution["payload"]["verdict"] == "UNKNOWN"
@@ -434,7 +434,7 @@ def test_a_pass_read_back_before_the_close_is_unaccepted_when_the_baseline_drift
         terminal = pilot_state.read_terminal_result(run_root, attempt_id)
     except KeyError:
         pytest.fail(f"drifted receipt did not terminalize: {output}")
-    dispositions = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    dispositions = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert code == 2 and output["accepted"] is False
     assert terminal["verification"] == "PASS" and terminal["operational_reliable"] is False
     assert terminal["reason_code"] in {"BASELINE_DRIFT", "SKILLSRC_DRIFT"}
@@ -477,7 +477,7 @@ def test_late_resume_drift_preserves_an_already_frozen_retained_disposition(tmp_
     monkeypatch.setattr(pilot_state, "publish_closure_artifact", interrupt_before_pretrace)
     code, output = ingest(project, run_root, capsys)
     assert code == 2 and output["reason"] == "FINALIZATION", output
-    first_disposition = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]
+    first_disposition = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]
     assert [row["disposition"] for row in first_disposition["payload"]["files"]] == ["RETAINED"]
     generated = project / "tests" / "test_generated.py"
     assert generated.is_file()
@@ -487,7 +487,7 @@ def test_late_resume_drift_preserves_an_already_frozen_retained_disposition(tmp_
     code, output = ingest(project, run_root, capsys)
 
     terminal = pilot_state.read_terminal_result(run_root, attempt_id)
-    final_disposition = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]
+    final_disposition = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]
     assert code == 2 and output["accepted"] is False
     assert terminal["verification"] == "PASS" and terminal["operational_reliable"] is False
     assert terminal["reason_code"] in {"BASELINE_DRIFT", "SKILLSRC_DRIFT"}

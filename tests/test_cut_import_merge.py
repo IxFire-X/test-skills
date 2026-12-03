@@ -27,7 +27,7 @@ def _stage_events(root: Path, stage: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------------------
-# the import by code (no --docs): imported-cases receipt + pair, model request file + MODEL_REQUESTED, answer file + MODEL_RESPONSE_RECEIVED
+# the import by code (no --docs): imported-cases receipt + event, model request file + MODEL_REQUESTED, answer file + MODEL_RESPONSE_RECEIVED
 # --------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("point", ["skeleton-file-written", "skeleton-published", "request-written", "answer-file-written"])
@@ -37,13 +37,13 @@ def test_cases_import_cut_between_its_writes(tmp_path: Path, monkeypatch, capsys
     root, attempt_id = Path(scan["run_root"]), scan["attempt_id"]
     with monkeypatch.context() as broken:
         if point == "skeleton-file-written":
-            _crash_event(broken, "ARTIFACT_PUBLISHED", None)
-        elif point == "skeleton-published":
-            _crash_event(broken, "ARTIFACT_READ_BACK", None)
+            _crash_event(broken, "ARTIFACT_PUBLISHED", "imported-cases")
+        elif point == "skeleton-published":  # the receipt is bound, the request is not written
+            _crash_once(broken, pilot_state, "publish_code_step_request")
         elif point == "request-written":
             _crash_once(broken, pilot_state, "publish_model_stage_artifact")
         else:
-            _crash_event(broken, "MODEL_RESPONSE_RECEIVED", None)
+            _crash_event(broken, "MODEL_RESPONSE_RECEIVED")
         code, first = _main(capsys, _import_argv(root, attempt_id))
         assert code == 2, first
     code, again = _main(capsys, _import_argv(root, attempt_id))
@@ -72,7 +72,7 @@ def test_merge_cut_between_the_request_and_the_answer(tmp_path: Path, monkeypatc
         if point == "request-written":
             _crash_once(broken, pilot_state, "publish_model_stage_artifact")
         else:
-            _crash_event(broken, "MODEL_RESPONSE_RECEIVED", None)
+            _crash_event(broken, "MODEL_RESPONSE_RECEIVED")
         with pytest.raises(OSError):
             merge_parts(root)
     assert _stage_events(root, "context-marker:baseline") == ["MODEL_REQUESTED"]
@@ -82,11 +82,10 @@ def test_merge_cut_between_the_request_and_the_answer(tmp_path: Path, monkeypatc
 
 
 # --------------------------------------------------------------------------------------
-# the publication of the plan (``submit --stage plan``: the function ``publish_generator_input``) of a --cases run: the plan receipt + pair, then one skeleton receipt + pair per batch
+# the publication of the plan (``submit --stage plan``: the function ``publish_generator_input``) of a --cases run: the plan receipt + event, then one skeleton receipt + event per batch
 # --------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("point", ["skeleton-file-written", "skeleton-published"])
-def test_plan_of_an_import_cut_between_a_skeleton_file_and_its_events(tmp_path: Path, monkeypatch, capsys, point: str) -> None:
+def test_plan_of_an_import_cut_between_a_skeleton_file_and_its_event(tmp_path: Path, monkeypatch, capsys) -> None:
     project = _project(tmp_path)
     _code, scan = _scan(project, monkeypatch)
     root, attempt_id = Path(scan["run_root"]), scan["attempt_id"]
@@ -106,14 +105,14 @@ def test_plan_of_an_import_cut_between_a_skeleton_file_and_its_events(tmp_path: 
     header = pilot_state.publish_generator_input(root, attempt_id, "header", _header())
     plan = plan_batches(answer["artifacts"]["analytics_documentation"]["requirements"],
                         {"header_digest": header["digest"], "context_receipt_digest": context["digest"]})
-    # in this call: the plan's own pair first (#1), then the skeleton of the first batch (#2)
+    # in this call: the plan is published first, then the skeleton of the first batch
     with monkeypatch.context() as broken:
-        _crash_event(broken, "ARTIFACT_PUBLISHED" if point == "skeleton-file-written" else "ARTIFACT_READ_BACK", None, 2)
+        _crash_event(broken, "ARTIFACT_PUBLISHED", f"imported-cases-{plan['batches'][0]['batch_id']}")
         with pytest.raises(Exception):
             pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
     assert any((root / "imported-cases").glob(f"{attempt_id}.BATCH-*.json")), "the cut left the skeleton file"
     again = pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
-    assert again["kind"] == "plan" and again.get("batch_skeletons"), f"{point}: {again}"
+    assert again["kind"] == "plan" and again.get("batch_skeletons"), again
 
 
 

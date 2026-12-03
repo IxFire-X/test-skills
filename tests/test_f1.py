@@ -110,7 +110,7 @@ def _refusal_of_the_receipt(run: dict, kind: str) -> dict:
     from tools.pilot_state import read_attempt_receipt
 
     with pytest.raises(ValueError) as refused:
-        read_attempt_receipt(run["run_root"], run["attempt_id"], kind, "ARTIFACT_READ_BACK")
+        read_attempt_receipt(run["run_root"], run["attempt_id"], kind, "ARTIFACT_PUBLISHED")
     return error_envelope(refused.value)
 
 

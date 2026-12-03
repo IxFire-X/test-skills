@@ -91,7 +91,7 @@ def test_finish_closes_an_executed_attempt_like_the_manual_sequence(tmp_path: Pa
             code, output = _finish(tmp_path / name / "project", root, capsys)
             assert output["branch"] == "execution" and output["verification"] == verdict, output
             result = {key: output[key] for key in AXES}
-        dispositions = read_attempt_receipt(root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+        dispositions = read_attempt_receipt(root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
         outcomes.append((_axes(result), [row["disposition"] for row in dispositions["files"]]))
     assert outcomes[0] == outcomes[1]
 

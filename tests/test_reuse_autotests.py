@@ -56,7 +56,7 @@ def _review(pack: Path, run: dict, verdict: str = "ПРИНЯТО", revision: in
     stage = f"autotest-reviewer:r{revision}"
     flags = ("--fresh-context", "no") if same_session else ("--fresh-context", "yes", "--invocation-id", f"automation-reviewer-subagent-{revision}")
     slot = _ok(pack, "prepare", run, stage, *flags)["answer_slot"]
-    record = dict(pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK")["record"])
+    record = dict(pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"])
     answer = review(_effective(run)["document"], _answer(run, f"tc-to-autotest:r{revision}"), record, verdict, session_id=record["reviewer_session_id"])
     for key in ("automation_sha256", "reviewed_relations_sha256", "host_isolation_sha256"):  # the code puts them
         del answer["artifacts"]["autotest_review"][key]

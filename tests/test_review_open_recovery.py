@@ -1,6 +1,6 @@
 """P2-fix (hunt 7): the review on the cycle of the agent after an interruption and in the corners.
 
-- 7.1: ``prepare`` cut short at each step of opening the session (boundary receipt, its two events, the ledger) and after REVIEW_REQUESTED —
+- 7.1: ``prepare`` cut short at each step of opening the session (canaries, boundary receipt, its event, the ledger) and after REVIEW_REQUESTED —
   the same call again finishes the opening, nothing written twice;
 - 7.3: ``submit`` with an answer when the session is already closed by ``--abort`` — refused before anything is written;
 - 7.4: the plan (``submit --stage plan``) publishes the header, then the plan, when the checks pass."""
@@ -27,27 +27,23 @@ def _crash_points(monkeypatch, point: str) -> None:
 
     if point == "ledger":
         _crash_once(monkeypatch, otcr, "_publish_reviewer_ledger")
-    elif point == "boundary-read-back":
+    elif point == "boundary-receipt-written":
         _crash_once(monkeypatch, pilot_state, "append_event",
-                    lambda run_root, event_type, *a, **k: event_type == "ARTIFACT_READ_BACK" and k.get("batch_id") != "review-canaries-v1")
-    elif point == "boundary-published":
-        _crash_once(monkeypatch, pilot_state, "append_event",
-                    lambda run_root, event_type, *a, **k: event_type == "ARTIFACT_PUBLISHED" and k.get("batch_id") != "review-canaries-v1")
+                    lambda run_root, event_type, *a, **k: event_type == "ARTIFACT_PUBLISHED" and k.get("kind") == "reviewer-session-boundary")
     elif point == "canary-files-written":  # P7: the view and the map are written, the receipt is not
         _crash_once(monkeypatch, pilot_state, "publish_review_canaries")
-    elif point == "canary-receipt-written":  # P7: the receipt file is there, none of its events
+    elif point == "canary-receipt-written":  # P7: the receipt file is there, its event is not
         _crash_once(monkeypatch, pilot_state, "append_event",
-                    lambda run_root, event_type, *a, **k: event_type == "ARTIFACT_PUBLISHED" and k.get("batch_id") == "review-canaries-v1")
-    elif point == "canary-published":  # P7: the receipt and its first event, not the read-back
-        _crash_once(monkeypatch, pilot_state, "append_event",
-                    lambda run_root, event_type, *a, **k: event_type == "ARTIFACT_READ_BACK" and k.get("batch_id") == "review-canaries-v1")
+                    lambda run_root, event_type, *a, **k: event_type == "ARTIFACT_PUBLISHED" and k.get("kind") == "review-canaries")
+    elif point == "canary-published":  # P7: the canaries are bound, nothing of the session is
+        _crash_once(monkeypatch, otcr, "open_reviewer_session")
     elif point == "model-request":
         _crash_once(monkeypatch, pilot_state, "publish_model_request")
     else:
         raise AssertionError(point)
 
 
-@pytest.mark.parametrize("point", ["canary-files-written", "canary-receipt-written", "canary-published", "boundary-published", "boundary-read-back",
+@pytest.mark.parametrize("point", ["canary-files-written", "canary-receipt-written", "canary-published", "boundary-receipt-written",
                                    "ledger", "model-request"])
 def test_prepare_cut_short_is_finished_by_the_same_call(tmp_path: Path, monkeypatch, point: str) -> None:
     run = build_generated_run(tmp_path)
@@ -112,13 +108,13 @@ def test_a_canary_binding_cut_short_is_finished_and_a_real_divergence_is_not(tmp
     """P7: the same call again finishes the binding of the canaries; a map that does not match the receipt is still REVIEW_CANARY_MISMATCH."""
     run = _generated_run(tmp_path)
     with monkeypatch.context() as broken:
-        _crash_points(broken, "canary-published")
+        _crash_points(broken, "canary-receipt-written")
         assert _open(run)[0] == 2
     mapped = next((run["run_root"] / "review-views").glob("*.canaries.json"))
     mapped.write_bytes(mapped.read_bytes() + b" ")  # a real divergence of bytes, not a cut
     code, refused = _open(run)
     assert code == 2 and "REVIEW_CANARY_MISMATCH" in json.dumps(refused, ensure_ascii=False), refused
-    assert review_canaries.BATCH_ID == "review-canaries-v1"
+    assert review_canaries.RECEIPT_KIND == "review-canaries"
 
 
 # a closed attempt takes no review command ----------------------------------------------------------------------------------

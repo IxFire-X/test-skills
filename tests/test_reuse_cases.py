@@ -329,7 +329,7 @@ def test_a_damaged_file_of_the_source_is_refused_with_its_name_and_nothing_is_wr
 def test_an_independent_source_stays_independent_and_the_boundary_says_so(accepted: dict) -> None:
     run = _follow(accepted)
     _all(run)
-    boundary = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]
+    boundary = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]
     assert boundary["host_isolation"]["fresh_context"] is True and boundary["host_isolation"]["distinct_invocations"] is True
     assert boundary["reviewer_invocation_id"] == "reviewer-subagent-1"  # the label of the source's reviewer
 
@@ -337,7 +337,7 @@ def test_an_independent_source_stays_independent_and_the_boundary_says_so(accept
 def test_an_independent_source_stays_independent_in_a_run_that_admitted_self(accepted: dict) -> None:
     run = _follow(accepted, consent=True)
     _all(run)
-    boundary = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]
+    boundary = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]
     assert boundary["host_isolation"]["fresh_context"] is True
 
 
@@ -357,7 +357,7 @@ def test_a_self_source_with_the_consent_stays_self(self_accepted: dict, how: str
     for stage in run["stages"]:
         _reuse(run, stage)
     done = _reuse(run, REVIEW, **({"accept_self_review": True} if how == "step" else {}))
-    boundary = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]
+    boundary = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]
     assert done["independence"] == "independence_unverified" and boundary["host_isolation"]["fresh_context"] is False
 
 

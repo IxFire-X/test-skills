@@ -27,7 +27,7 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 def _receipt(run: dict, batch_id: str) -> dict:
     from tools.pilot_state import read_attempt_receipt
 
-    return read_attempt_receipt(run["root"], run["attempt_id"], "imported-cases-" + batch_id, "ARTIFACT_READ_BACK")["record"]["imported"]
+    return read_attempt_receipt(run["root"], run["attempt_id"], "imported-cases-" + batch_id, "ARTIFACT_PUBLISHED")["record"]["imported"]
 
 
 def test_the_plan_publishes_one_skeleton_per_batch_with_its_own_cases(run: dict) -> None:
@@ -68,7 +68,7 @@ def test_a_forged_batch_skeleton_is_refused_on_read(run: dict) -> None:
     forged["imported"]["cases"][0]["title"] = "Подделка"
     target.write_text(json.dumps(forged, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(ValueError):
-        read_attempt_receipt(run["root"], run["attempt_id"], "imported-cases-" + batch_id, "ARTIFACT_READ_BACK")
+        read_attempt_receipt(run["root"], run["attempt_id"], "imported-cases-" + batch_id, "ARTIFACT_PUBLISHED")
 
 
 def test_a_case_of_another_batch_in_the_answer_is_refused_by_the_skeleton_of_the_batch(run: dict) -> None:

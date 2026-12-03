@@ -87,7 +87,7 @@ def test_effective_selection_rejects_noncanonical_reviewer_ledger_bytes(tmp_path
         publish_effective_canonical(run_root, attempt_id, document, _effective_bundle(document), ledger_digest)
 
 
-def test_effective_selection_read_requires_publish_then_readback_events(tmp_path: Path):
+def test_effective_selection_read_requires_a_publication_of_its_kind(tmp_path: Path):
     _baseline, _automation, _review, document, run_root, attempt_id = _inputs(tmp_path, effective=False)
     ledger_digest = _published_reviewer_ledger(run_root, attempt_id, document)
     bundle = _effective_bundle(document)
@@ -96,9 +96,9 @@ def test_effective_selection_read_requires_publish_then_readback_events(tmp_path
         "effective_bundle_receipt": bundle, "effective_bundle_receipt_digest": _effective_bundle_digest(document),
         "reviewer_session_digest": ledger_digest,
     })
-    append_event(run_root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=receipt["digest"])
+    append_event(run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=receipt["digest"], kind="structured-result")
 
-    with pytest.raises(ValueError, match="effective canonical event binding"):
+    with pytest.raises(ValueError, match="unbound factual receipt"):
         read_effective_canonical(run_root, attempt_id)
 
 
@@ -208,18 +208,17 @@ def test_execution_inputs_are_fixed_and_read_back_before_materialization(tmp_pat
         index for index, event in enumerate(events)
         if event.get("attempt_id") == attempt_id
         and event.get("artifact_digest") == durable["digest"]
-        and event["event_type"] in {"ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"}
     ]
     ownership = read_attempt_receipt(
-        run_root, attempt_id, "materialization-ownership", "ARTIFACT_READ_BACK",
+        run_root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED",
     )["record"]
     ownership_publish = next(
         index for index, event in enumerate(events)
         if event.get("artifact_digest") == ownership["digest"]
         and event["event_type"] == "ARTIFACT_PUBLISHED"
     )
-    assert [events[index]["event_type"] for index in input_positions] == [
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",
+    assert [(events[index]["event_type"], events[index].get("kind")) for index in input_positions] == [
+        ("ARTIFACT_PUBLISHED", "execution-inputs"),
     ]
     assert input_positions[-1] < ownership_publish
 
@@ -253,23 +252,23 @@ def test_materialization_rejects_missing_automation_model_lifecycle_before_side_
     }
 
 
-def test_execution_inputs_readback_interruption_recovers_before_any_project_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_execution_inputs_publication_interruption_recovers_before_any_project_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from tools import pilot_state
 
     inputs = _inputs(tmp_path)
     _baseline, _automation, _review, _document, run_root, attempt_id = inputs
     original_append = pilot_state.append_event
 
-    def interrupt_readback(root: Path, event_type: str, **kwargs):
+    def interrupt_publication(root: Path, event_type: str, **kwargs):
         slot = Path(root) / "execution-inputs" / f"{attempt_id}.json"
-        if event_type == "ARTIFACT_READ_BACK" and slot.exists():
+        if event_type == "ARTIFACT_PUBLISHED" and slot.exists():
             receipt = json.loads(slot.read_text(encoding="utf-8"))
             if kwargs.get("artifact_digest") == receipt.get("digest"):
-                raise RuntimeError("interrupt execution-input readback")
+                raise RuntimeError("interrupt execution-input publication")
         return original_append(root, event_type, **kwargs)
 
-    monkeypatch.setattr(pilot_state, "append_event", interrupt_readback)
-    with pytest.raises(RuntimeError, match="execution-input readback"):
+    monkeypatch.setattr(pilot_state, "append_event", interrupt_publication)
+    with pytest.raises(RuntimeError, match="execution-input publication"):
         _materialize(tmp_path, inputs)
     assert not (tmp_path / "tests" / "test_products.py").exists()
     assert not (run_root / "materialization-ownership" / f"{attempt_id}.json").exists()
@@ -301,16 +300,16 @@ def test_execution_inputs_recovery_is_forbidden_after_execution_start(tmp_path: 
     _baseline, _automation, _review, _document, run_root, attempt_id = inputs
     original_append = pilot_state.append_event
 
-    def interrupt_readback(root: Path, event_type: str, **kwargs):
+    def interrupt_publication(root: Path, event_type: str, **kwargs):
         slot = Path(root) / "execution-inputs" / f"{attempt_id}.json"
-        if event_type == "ARTIFACT_READ_BACK" and slot.exists():
+        if event_type == "ARTIFACT_PUBLISHED" and slot.exists():
             receipt = json.loads(slot.read_text(encoding="utf-8"))
             if kwargs.get("artifact_digest") == receipt.get("digest"):
-                raise RuntimeError("interrupt execution-input readback")
+                raise RuntimeError("interrupt execution-input publication")
         return original_append(root, event_type, **kwargs)
 
-    monkeypatch.setattr(pilot_state, "append_event", interrupt_readback)
-    with pytest.raises(RuntimeError, match="execution-input readback"):
+    monkeypatch.setattr(pilot_state, "append_event", interrupt_publication)
+    with pytest.raises(RuntimeError, match="execution-input publication"):
         _materialize(tmp_path, inputs)
     monkeypatch.setattr(pilot_state, "append_event", original_append)
     pilot_state.claim_execution_start(run_root, attempt_id, "sha256:" + "9" * 64)
@@ -338,13 +337,13 @@ def test_ownership_receipt_precedes_writes_and_exact_retry_recovers_orphans(tmp_
     with pytest.raises(GeneratedDeltaError) as interrupted:
         _materialize(tmp_path, inputs, interrupt_after=1)
     assert interrupted.value.code == "MATERIALIZATION_INTERRUPTED"
-    ownership = read_attempt_receipt(run_root, attempt_id, "materialization-ownership", "ARTIFACT_READ_BACK")["record"]["payload"]
+    ownership = read_attempt_receipt(run_root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert set(ownership) == {"schema_version", "stage", "module", "test_root", "baseline_digest", "automation_digest", "review_digest", "effective_canonical_digest", "effective_bundle_receipt_digest", "files"}
     assert ownership["stage"] == "materialization-ownership"
     assert all(set(row) == {"file_id", "path", "content_digest", "baseline_absent", "ownership_digest"} for row in ownership["files"])
     assert schema_diagnostics(ownership, (PACK_ROOT / "schemas/materialization-receipt.schema.json"), PACK_ROOT) == []
     with pytest.raises(ValueError, match="missing generated-delta"):
-        read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")
+        read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")
     first = tmp_path / "tests" / "test_products.py"
     second = tmp_path / "tests" / "test_second.py"
     first_bytes, first_mtime = first.read_bytes(), first.stat().st_mtime_ns
@@ -388,7 +387,7 @@ def test_new_ownership_never_adopts_a_post_preflight_exact_race(tmp_path: Path, 
         _materialize(tmp_path, inputs)
     assert conflict.value.code == "MATERIALIZATION_CONFLICT"
     assert (tmp_path / "tests" / "test_products.py").read_bytes() == inputs[1]["artifacts"]["generated_files"][0]["content"].encode()
-    assert read_attempt_receipt(inputs[4], inputs[5], "materialization-ownership", "ARTIFACT_READ_BACK")["record"]["payload"]["stage"] == "materialization-ownership"
+    assert read_attempt_receipt(inputs[4], inputs[5], "materialization-ownership", "ARTIFACT_PUBLISHED")["record"]["payload"]["stage"] == "materialization-ownership"
 
 
 def test_ownership_publication_failure_performs_zero_project_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -440,7 +439,7 @@ def test_delta_is_closed_schema_valid_and_unknown_never_cleans(tmp_path: Path):
     assert result["files"][0]["disposition"] == "PRESERVED_EXECUTION_UNKNOWN"
     assert (tmp_path / "tests" / "test_products.py").exists()
     assert inspect_delta(tmp_path, result) == {"valid": True}
-    receipt = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    receipt = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert receipt["generated_delta_digest"] == delta["digest"]
     assert receipt["verification"] == "UNKNOWN"
     assert receipt["execution_unknown_evidence_digest"] == evidence
@@ -534,19 +533,19 @@ def test_disposition_recovery_publishes_plan_before_cleanup_and_recovers_deleted
             verification="FAIL", interrupt_after_effects=1,
         )
     assert not path.exists()
-    plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")["record"]["payload"]
+    plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert plan["stage"] == "disposition-plan"
     assert schema_diagnostics(plan, (PACK_ROOT / "schemas/disposition-receipt.schema.json"), PACK_ROOT) == []
 
     recovered = apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")
     assert recovered["files"][0]["disposition"] == "CLEANED"
-    final = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    final = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert final["stage"] == "dispositions"
     assert final["disposition_plan_digest"] == plan["digest"]
 
 
 @pytest.mark.usefixtures("cleanup_policy")
-def test_disposition_plan_recovers_when_persisted_before_its_events(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_disposition_plan_recovers_when_persisted_before_its_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import tools.pilot_state as pilot_state
 
     delta, run_root, attempt_id = _published_execution_delta(tmp_path, failed=True)
@@ -566,12 +565,12 @@ def test_disposition_plan_recovers_when_persisted_before_its_events(tmp_path: Pa
 
     monkeypatch.setattr(pilot_state, "append_event", original_append)
     result = apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")
-    plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")
+    plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")
     events = [
         event["event_type"] for event in derive_state(run_root)["events"]
         if event.get("attempt_id") == attempt_id and event.get("artifact_digest") == plan["digest"]
     ]
-    assert events == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+    assert events == ["ARTIFACT_PUBLISHED"]
     assert result["files"][0]["disposition"] == "CLEANED"
     with pytest.raises(GeneratedDeltaError, match="disposition replay facts conflict"):
         apply_dispositions(tmp_path, delta, {relative_path: "RETAINED"}, run_root=run_root, attempt_id=attempt_id, verification="PASS")
@@ -605,7 +604,7 @@ def test_cleanup_missing_before_plan_is_not_recovered_as_cleaned(tmp_path: Path)
     relative_path = delta["files"][0]["path"]
     (tmp_path / relative_path).unlink()
     result = apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")
-    plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")["record"]["payload"]
+    plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert plan["files"][0]["pre_effect_state"] == "MISSING"
     assert result["files"][0]["disposition"] == "PRESERVED_CONTENT_CONFLICT"
 
@@ -616,7 +615,7 @@ def test_cleanup_exact_plan_crash_then_missing_is_recovered_cleaned(tmp_path: Pa
     relative_path = delta["files"][0]["path"]
     with pytest.raises(GeneratedDeltaError, match="MATERIALIZATION_INTERRUPTED"):
         apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL", interrupt_after_plan=True)
-    assert read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")["record"]["payload"]["files"][0]["pre_effect_state"] == "EXACT"
+    assert read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]["files"][0]["pre_effect_state"] == "EXACT"
     (tmp_path / relative_path).unlink()
     result = apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")
     assert result["files"][0]["disposition"] == "CLEANED"
@@ -663,7 +662,7 @@ def test_preplan_conflict_never_becomes_accepted_pass_or_unknown_disposition(
             tmp_path, delta, {"tests/test_products.py": requested_disposition}, run_root=run_root, attempt_id=attempt_id,
             verification=verification, interrupt_after_plan=True, **kwargs,
         )
-    plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")["record"]["payload"]
+    plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert plan["files"][0]["pre_effect_state"] == {"missing": "MISSING", "drift": "DRIFT"}[pre_plan_state]
     path.write_bytes(exact_bytes)
     assert _digest(path.read_bytes()) == delta["files"][0]["content_digest"]
@@ -695,7 +694,7 @@ def test_unknown_disposition_binds_evidence_and_never_removes_files(tmp_path: Pa
     )
     assert result["files"][0]["disposition"] == "PRESERVED_EXECUTION_UNKNOWN"
     assert remove_calls == 0
-    final = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    final = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert final["execution_unknown_evidence_digest"] == evidence
 
 
@@ -889,7 +888,7 @@ def test_component_prefix_generated_paths_fail_before_ownership_or_project_write
         _materialize(tmp_path, inputs)
     assert not (tmp_path / "tests" / "test_products.py").exists()
     with pytest.raises(ValueError):
-        read_attempt_receipt(run_root, attempt_id, "materialization-ownership", "ARTIFACT_READ_BACK")
+        read_attempt_receipt(run_root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")
 
 
 def test_materialization_requires_preexisting_authoritative_test_root(tmp_path: Path):

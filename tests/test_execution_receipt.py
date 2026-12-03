@@ -27,9 +27,8 @@ def test_execution_receipt_is_attempt_owned_digest_bound_and_read_back(tmp_path:
     started = claim_execution_start(run_root, attempt_id, request_digest(request))
 
     published = publish_attempt_receipt(run_root, attempt_id, "execution-receipt", {"payload": report})
-    append_event(run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
-    append_event(run_root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
-    readback = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")
+    append_event(run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"], kind="execution-receipt")
+    readback = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")
 
     assert started["artifact_digest"] == report["execution"]["request_digest"]
     assert readback["record"]["payload"] == report
@@ -43,7 +42,7 @@ def test_execution_receipt_is_attempt_owned_digest_bound_and_read_back(tmp_path:
     )
     (run_root / generated["path"]).write_bytes(b"tampered")
     with pytest.raises(ValueError, match="execution receipt"):
-        read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")
+        read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")
 
 
 def test_execution_receipt_rejects_tampered_request_and_conflicting_republication(tmp_path: Path) -> None:
@@ -264,13 +263,9 @@ def test_execution_receipt_loader_rejects_noncanonical_runner_output(
     )
     append_event(
         run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id,
-        artifact_digest=published["digest"],
-    )
-    append_event(
-        run_root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id,
-        artifact_digest=published["digest"],
+        artifact_digest=published["digest"], kind="execution-receipt",
     )
     monkeypatch.setattr(pilot_state, "_validate_durable_execution_artifacts", validator)
 
     with pytest.raises(ValueError, match="execution receipt"):
-        read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")
+        read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")

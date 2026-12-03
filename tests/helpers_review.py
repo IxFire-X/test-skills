@@ -83,17 +83,21 @@ def review_events(run_root: Path) -> list[dict]:
 
 
 def event_shape(run_root: Path, without: str | None = None) -> list[tuple]:
-    """Event type, stage and batch of every event; the batch ids of two runs differ, so they are numbered in order of appearance.
-    ``without`` — the digest of a receipt whose event pair is left out (P7: ``prepare`` binds the canary receipt)."""
+    """Event type, stage and batch (of a publication: its kind) of every event; the batch ids of two runs differ, so they are numbered in
+    order of appearance.  ``without`` — the digest of a receipt whose event is left out (P7: ``prepare`` binds the canary receipt)."""
     batches: dict[str, int] = {}
 
     def name(value):
-        if value is None or value == "reviewer-ledger-v1":
+        if value is None:
             return value
         return f"batch-{batches.setdefault(str(value).removeprefix('tc-generator:'), len(batches) + 1)}"
 
+    def kind(value):  # a kind of a family names its batch: numbered as the batch is
+        head, found, batch = value.partition("BATCH-")
+        return head + name(found + batch) if found else value
+
     return [(row["event_type"], name(row.get("stage_instance_id")) if str(row.get("stage_instance_id")).startswith("tc-generator:") else row.get("stage_instance_id"),
-             name(row.get("batch_id"))) for row in review_events(run_root)
+             kind(row["kind"]) if "kind" in row else name(row.get("batch_id"))) for row in review_events(run_root)
             if row["event_type"] != "COMMAND_REFUSED" and (without is None or row.get("artifact_digest") != without)]  # J1: a refusal is a run-level event of its own, stated by the tests that cause one
 
 

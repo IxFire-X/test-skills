@@ -1,4 +1,4 @@
-"""F2 (A2-4, arch review 3): the capabilities of the earlier batches cut between their receipt file and the pair of events — the same prepare again finishes it."""
+"""F2 (A2-4, arch review 3): the capabilities of the earlier batches cut between their receipt file, its event and the request — the same prepare again finishes it."""
 
 from __future__ import annotations
 
@@ -24,11 +24,11 @@ def _generator_inputs(run: dict, plan_digest: str, header_digest: str) -> list[s
 
 
 # --------------------------------------------------------------------------------------
-# the capabilities of the earlier batches: receipt file, ARTIFACT_PUBLISHED, ARTIFACT_READ_BACK
+# the capabilities of the earlier batches: receipt file, ARTIFACT_PUBLISHED, then the request
 # --------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("point", ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"])
-def test_prior_capabilities_cut_between_the_receipt_and_its_events(tmp_path: Path, monkeypatch, capsys, point: str) -> None:
+@pytest.mark.parametrize("point", ["receipt-file-written", "receipt-published"])
+def test_prior_capabilities_cut_before_the_request_is_finished_by_the_same_prepare(tmp_path: Path, monkeypatch, capsys, point: str) -> None:
     run = _generated_run(tmp_path, generated=False)
     plan_digest, header_digest = _publish_inputs(run)
     fragments = [json.loads(Path(path).read_bytes()) for path in run["fragments"]]
@@ -38,15 +38,18 @@ def test_prior_capabilities_cut_between_the_receipt_and_its_events(tmp_path: Pat
     pilot_state.publish_model_stage_artifact(run["run_root"], run["attempt_id"], first_stage, fragments[0])
     argv = ["prepare", "--run-root", str(run["run_root"]), "--stage", f"tc-generator:{fragments[1]['batch_id']}"]  # prepare publishes them before the request
     with monkeypatch.context() as broken:
-        _crash_event(broken, point, None)
+        if point == "receipt-file-written":
+            _crash_event(broken, "ARTIFACT_PUBLISHED", f"prior-capabilities-{fragments[1]['batch_id']}")
+        else:  # the receipt is bound, the event of the request is not written
+            _crash_raw_event(broken, "MODEL_REQUESTED")
         code, first = _main(capsys, argv)
         assert code == 2, first
     assert (run["run_root"] / "prior-capabilities" / f"{run['attempt_id']}.{fragments[1]['batch_id']}.json").exists()  # the cut left the file
     code, again = _main(capsys, argv)
     assert code == 0 and again["result"]["request_digest"], f"{point}: {again}"
-    bound = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], f"prior-capabilities-{fragments[1]['batch_id']}", "ARTIFACT_READ_BACK")  # the scene: bound now, both events
-    pair = [row["event_type"] for row in _events(run["run_root"]) if row.get("artifact_digest") == bound["digest"]]
-    assert pair == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"], pair
+    bound = pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], f"prior-capabilities-{fragments[1]['batch_id']}", "ARTIFACT_PUBLISHED")  # the scene: bound now, once
+    events = [row["event_type"] for row in _events(run["run_root"]) if row.get("artifact_digest") == bound["digest"]]
+    assert events == ["ARTIFACT_PUBLISHED"], events
 
 
 def test_a_prior_capabilities_file_with_other_bytes_and_no_events_is_refused_with_its_code(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -59,7 +62,7 @@ def test_a_prior_capabilities_file_with_other_bytes_and_no_events_is_refused_wit
     pilot_state.publish_model_stage_artifact(run["run_root"], run["attempt_id"], first_stage, fragments[0])
     argv = ["prepare", "--run-root", str(run["run_root"]), "--stage", f"tc-generator:{fragments[1]['batch_id']}"]  # prepare publishes them before the request
     with monkeypatch.context() as broken:
-        _crash_event(broken, "ARTIFACT_PUBLISHED", None)
+        _crash_event(broken, "ARTIFACT_PUBLISHED", f"prior-capabilities-{fragments[1]['batch_id']}")
         assert _main(capsys, argv)[0] == 2
     path = run["run_root"] / "prior-capabilities" / f"{run['attempt_id']}.{fragments[1]['batch_id']}.json"
     value = json.loads(path.read_bytes())

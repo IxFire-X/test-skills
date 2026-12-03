@@ -76,8 +76,8 @@ def test_context_marker_is_one_call_or_one_plus_n_not_once(contract: dict) -> No
     assert "1+N" in row["note"]
 
 
-def test_what_the_code_binds_with_a_pair_of_events_is_bound_in_the_table(contract: dict) -> None:
-    """J1: ``bind_bytes`` / ``publish_bound`` write the file and its ARTIFACT_PUBLISHED / ARTIFACT_READ_BACK pair."""
+def test_what_the_code_binds_with_a_publication_is_bound_in_the_table(contract: dict) -> None:
+    """J1: ``bind_bytes`` / ``publish_bound`` write the file and its ARTIFACT_PUBLISHED."""
     rows = {row["path"]: row for row in contract["published_artifacts"] if row["path"]}
     for path in ("left-before-review.json", "artifacts/<attempt>/scope-decision.json", "reviewer-session-ledgers/<attempt>/<digest>.json",
                  "reference-cases/<attempt>.json", "review-canaries/<attempt>.json", "imported-cases/<attempt>.json",

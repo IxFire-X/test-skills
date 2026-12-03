@@ -22,7 +22,7 @@ def _receipt(run: dict) -> dict:
     from tools.pilot_state import read_attempt_receipt
 
     [batch] = run["plan"]["batches"]
-    return read_attempt_receipt(run["root"], run["attempt_id"], "imported-cases-" + batch["batch_id"], "ARTIFACT_READ_BACK")["record"]["imported"]
+    return read_attempt_receipt(run["root"], run["attempt_id"], "imported-cases-" + batch["batch_id"], "ARTIFACT_PUBLISHED")["record"]["imported"]
 
 
 def _submit(run: dict, value: dict) -> tuple[int, dict]:

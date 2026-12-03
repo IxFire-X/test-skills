@@ -122,4 +122,4 @@ def test_materialize_refuses_a_command_that_cannot_be_listed_shorter(tmp_path: P
     refused = json.loads(capsys.readouterr().out)
     assert code == 2 and refused["status"] == "error" and refused["reason"] == "COMMAND_NOT_PRINTABLE", refused
     with pytest.raises((KeyError, ValueError, OSError)):  # nothing was printed: no command receipt
-        read_attempt_receipt(run_root, attempt_id, "materialization-command", "ARTIFACT_READ_BACK")
+        read_attempt_receipt(run_root, attempt_id, "materialization-command", "ARTIFACT_PUBLISHED")

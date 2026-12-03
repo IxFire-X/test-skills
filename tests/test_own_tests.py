@@ -71,12 +71,12 @@ def test_a_receipt_path_outside_the_test_root_refuses_the_run(past: tuple[Path, 
         pilot_state.written_files(past[0])
 
 
-def test_a_receipt_the_journal_did_not_read_back_refuses_the_run(past: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_receipt_the_journal_did_not_bind_refuses_the_run(past: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch) -> None:
     real = pilot_state.derive_state
 
     def unbound(root):
         state = real(root)
-        return {**state, "events": [event for event in state["events"] if event["event_type"] != "ARTIFACT_READ_BACK"]}
+        return {**state, "events": [event for event in state["events"] if event["event_type"] != "ARTIFACT_PUBLISHED"]}
 
     monkeypatch.setattr(pilot_state, "derive_state", unbound)
     with pytest.raises(ValueError):

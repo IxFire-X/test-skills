@@ -200,7 +200,7 @@ def test_selected(value):
     printed = materialize(project, root, capsys)
     assert human_run(project, printed).returncode == 0
     code, output = ingest(project, root, capsys)
-    report = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    report = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert report["verdict"] == "UNKNOWN"
     assert report["process_evidence"][0]["kind"] == "JUNIT_INVALID"
     assert code == 2 and output["verdict"] == "UNKNOWN" and output["accepted"] is False, output
@@ -232,7 +232,7 @@ def test_zero_collection_is_fail_and_cleanup_uses_bound_durable_execution_artifa
     human_run(project, printed)  # pytest exits 5: nothing was collected, the report is there
     code, output = ingest(project, run_root, capsys)
 
-    report = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    report = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     retained_report = next(row for row in report["execution"]["artifact_evidence"] if row["kind"] == "native_report")
     assert report["verdict"] == "FAIL", (run_root / retained_report["path"]).read_text(encoding="utf-8")
     assert report["evidence_authoritative"] is True
@@ -293,8 +293,8 @@ def test_the_printed_command_keeps_nested_module_runtime_cwd_and_selector_withou
     completed = human_run(project, printed)
     assert completed.returncode == 0, completed.stdout + completed.stderr
     code, output = ingest(project, run_root, capsys)
-    receipt = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
-    dispositions = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    receipt = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+    dispositions = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     terminal = read_terminal_result(run_root, attempt_id)
     assert code == 0
     assert output["verdict"] == "PASS"

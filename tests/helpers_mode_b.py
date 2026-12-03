@@ -223,7 +223,7 @@ def test_selected(plugin_value: str, conftest_value: str) -> None:
             stage_instance_id=reviewer_stage, artifact_digest=automation_sha256(artifact),
         )
         boundary_receipt = read_attempt_receipt(
-            run_root, attempt_id, "automation-review-boundary-r1", "ARTIFACT_READ_BACK",
+            run_root, attempt_id, "automation-review-boundary-r1", "ARTIFACT_PUBLISHED",
         )
         publish_model_request(
             run_root, attempt_id, reviewer_stage,
@@ -241,7 +241,7 @@ def test_selected(plugin_value: str, conftest_value: str) -> None:
         project, module_root, baseline, artifact, static_review,
         canonical_document=document, run_root=run_root, attempt_id=attempt_id,
     )
-    durable_delta = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")
+    durable_delta = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")
     return document, artifact, static_review, boundary, run_root, attempt_id, authorization, dict(durable_delta["record"])
 
 
@@ -344,7 +344,7 @@ def publish_automation_review_lifecycle(
     )
     boundary_receipt = read_attempt_receipt(
         run_root, attempt_id, f"automation-review-boundary-r{revision}",
-        "ARTIFACT_READ_BACK",
+        "ARTIFACT_PUBLISHED",
     )
     publish_model_request(
         run_root, attempt_id, reviewer_stage,
@@ -412,7 +412,7 @@ def run_generator(run: dict, revision: int = 1) -> tuple[int, dict]:
 
 
 def boundary_of(run: dict, revision: int = 1) -> dict:
-    return dict(pilot_state.read_attempt_receipt(run["root"], run["attempt"], f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK")["record"])
+    return dict(pilot_state.read_attempt_receipt(run["root"], run["attempt"], f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"])
 
 
 def run_reviewer(run: dict, verdict: str = "ПРИНЯТО", revision: int = 1, *flags: str) -> tuple[int, dict]:
@@ -443,8 +443,7 @@ def publish_execution(root: Path, attempt_id: str, report: dict, *, request=None
     if request is not None:
         pilot_state.claim_execution_start(root, attempt_id, request_digest(request))
     published = pilot_state.publish_attempt_receipt(root, attempt_id, "execution-receipt", {"payload": report})
-    pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
-    pilot_state.append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
+    pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"], kind="execution-receipt")
     return published
 
 
@@ -791,7 +790,7 @@ def automation_chain(tmp_path: Path, verdicts: list[str], *, blocked: bool = Fal
         stage = f"autotest-reviewer:r{index}"
         append_event(run_root, "REVIEW_REQUESTED", actor="controller", attempt_id=attempt_id, stage_instance_id=stage,
                      artifact_digest=automation_sha256(artifact))
-        receipt = read_attempt_receipt(run_root, attempt_id, f"automation-review-boundary-r{index}", "ARTIFACT_READ_BACK")
+        receipt = read_attempt_receipt(run_root, attempt_id, f"automation-review-boundary-r{index}", "ARTIFACT_PUBLISHED")
         publish_model_request(run_root, attempt_id, stage, model_id="model-automation-reviewer",
                               invocation_id=evidence["reviewer_invocation_id"], input_digests=[automation_sha256(artifact), receipt["digest"]])
         publish_model_stage_artifact(run_root, attempt_id, stage, reviewed)
@@ -826,7 +825,7 @@ def has_receipt(run_root: Path, attempt_id: str, kind: str) -> bool:
     from tools.pilot_state import read_attempt_receipt
 
     try:
-        read_attempt_receipt(run_root, attempt_id, kind, "ARTIFACT_READ_BACK")
+        read_attempt_receipt(run_root, attempt_id, kind, "ARTIFACT_PUBLISHED")
     except (KeyError, ValueError, OSError):
         return False
     return True

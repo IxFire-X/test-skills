@@ -133,7 +133,7 @@ def _tomorrow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 def _header_date(root: str, attempt: str) -> str:
     from tools.pilot_state import read_attempt_receipt
 
-    return read_attempt_receipt(Path(root), attempt, "generator-header", "ARTIFACT_READ_BACK")["record"]["header"]["metadata"]["date"]
+    return read_attempt_receipt(Path(root), attempt, "generator-header", "ARTIFACT_PUBLISHED")["record"]["header"]["metadata"]["date"]
 
 
 def test_after_midnight_the_header_keeps_the_date_of_the_source_and_the_reuse_still_works(pack: Path, source: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -142,7 +142,7 @@ def test_after_midnight_the_header_keeps_the_date_of_the_source_and_the_reuse_st
     day = _tomorrow(tmp_path, monkeypatch)
     scanned = _scan(pack, source["project"])
     _reuse_all(pack, scanned, source["run_root"].name)
-    wanted = read_attempt_receipt(source["run_root"], source["attempt_id"], "generator-header", "ARTIFACT_READ_BACK")["record"]["header"]
+    wanted = read_attempt_receipt(source["run_root"], source["attempt_id"], "generator-header", "ARTIFACT_PUBLISHED")["record"]["header"]
     new = _header_date(scanned["run_root"], scanned["attempt_id"])
     assert new == wanted["metadata"]["date"] != day
     report = _report(pack, scanned, source["project"])

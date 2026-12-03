@@ -86,7 +86,7 @@ def test_durable_fail_branches_clean_every_owned_file_and_terminalize_unaccepted
 
     assert [row["disposition"] for row in result["files"]] == ["CLEANED"]
     assert not (tmp_path / delta["files"][0]["path"]).exists()
-    receipt = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    receipt = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert receipt["verification"] == verification
     assert receipt["files"] == [{
         key: row[key]
@@ -117,7 +117,7 @@ def test_unknown_branch_preserves_unchanged_and_drifted_files_with_exact_executi
     assert unchanged_file["disposition"] == "PRESERVED_EXECUTION_UNKNOWN"
     assert unchanged_file["reason_code"] == "EXECUTION_UNKNOWN"
     assert generated_path.read_bytes() == before
-    unchanged_receipt = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    unchanged_receipt = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert unchanged_receipt["execution_unknown_evidence_digest"] == evidence
 
     drift_root = tmp_path / "drift"
@@ -133,7 +133,7 @@ def test_unknown_branch_preserves_unchanged_and_drifted_files_with_exact_executi
     assert drift_file["disposition"] == "PRESERVED_CONTENT_CONFLICT"
     assert drift_file["reason_code"] == "CONTENT_CONFLICT"
     assert drift_path.read_text(encoding="utf-8") == "user-owned change\n"
-    drift_receipt = pilot_state.read_attempt_receipt(drift_run_root, drift_attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    drift_receipt = pilot_state.read_attempt_receipt(drift_run_root, drift_attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert drift_receipt["execution_unknown_evidence_digest"] == evidence
 
 

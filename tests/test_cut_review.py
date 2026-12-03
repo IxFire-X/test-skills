@@ -1,4 +1,4 @@
-"""F2 (A2-1, arch review 3): ``prepare`` and ``submit`` of the review cut between two writes — the file of the ledger (or of the effective canonical) is on disk, its pair of events is not.
+"""F2 (A2-1, arch review 3): ``prepare`` and ``submit`` of the review cut between two writes — the file of the ledger (or of the effective canonical) is on disk, its event is not, or the next write is not.
 
 Every test asserts the CORRECT behaviour of house rule 3 — the same command again finishes what the cut left — so a
 same command again gives the result of the uncut one.  The cut is a monkeypatch: the k-th write passes, the (k+1)-th raises OSError.
@@ -20,7 +20,7 @@ from tools import orchestrate_test_case_revision as otcr, pilot_state
 from tools.run_pipeline import main
 from tools.run_report import build_report
 
-LEDGER = "reviewer-ledger-v1"
+LEDGER = "reviewer-ledger"
 
 
 def _effective(run: dict) -> dict:
@@ -53,11 +53,11 @@ def _crash_nth(monkeypatch, owner, name: str, when=lambda *a, **k: True, nth: in
     monkeypatch.setattr(owner, name, crash)
 
 
-def _crash_event(monkeypatch, event_type: str, batch_id, nth: int = 1) -> None:
-    """The nth ``append_event`` of this type and batch fails (the file before it is already written)."""
+def _crash_event(monkeypatch, event_type: str, kind: str | None = None) -> None:
+    """The ``append_event`` of this type and kind (a publication names one, the other events none) fails: the file before it is already written."""
     from tools import pilot_state
 
-    _crash_nth(monkeypatch, pilot_state, "append_event", lambda run_root, et, *a, **k: et == event_type and k.get("batch_id") == batch_id, nth)
+    _crash_nth(monkeypatch, pilot_state, "append_event", lambda run_root, et, *a, **k: et == event_type and k.get("kind") == kind)
 
 
 def _events(run_root: Path) -> list[dict]:
@@ -77,14 +77,17 @@ def _ledger_events(run: dict) -> list[str]:
 
 
 # --------------------------------------------------------------------------------------
-# prepare: the ledger file is written, its event pair is not (one or both)
+# prepare: the ledger file is written and its event is not, or it is published and the review is not requested
 # --------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("point", ["ledger-file-written", "ledger-published"])
 def test_prepare_cut_between_the_ledger_file_and_its_events(tmp_path: Path, monkeypatch, point: str) -> None:
     run = build_generated_run(tmp_path)
     with monkeypatch.context() as broken:
-        _crash_event(broken, "ARTIFACT_PUBLISHED" if point == "ledger-file-written" else "ARTIFACT_READ_BACK", LEDGER)
+        if point == "ledger-file-written":
+            _crash_event(broken, "ARTIFACT_PUBLISHED", LEDGER)
+        else:
+            _crash_once(broken, pilot_state, "request_review")
         code, first = _open(run)
         assert code == 2, first
     ledgers = run["run_root"] / "reviewer-session-ledgers" / run["attempt_id"]
@@ -100,7 +103,7 @@ def test_prepare_cut_between_the_ledger_file_and_its_events(tmp_path: Path, monk
 
 
 # --------------------------------------------------------------------------------------
-# submit: answer + events, the COMPLETED ledger file + events, the effective canonical + events
+# submit: answer + events, the COMPLETED ledger file + event, the effective canonical + event
 # --------------------------------------------------------------------------------------
 
 def test_submit_cut_after_the_answer_before_the_completed_ledger(tmp_path: Path, monkeypatch) -> None:
@@ -115,18 +118,17 @@ def test_submit_cut_after_the_answer_before_the_completed_ledger(tmp_path: Path,
     assert code == 0 and again["result"]["status"] == "EFFECTIVE_SELECTED", again
 
 
-@pytest.mark.parametrize("point", ["ledger-file-written", "ledger-published"])
-def test_submit_cut_between_the_completed_ledger_file_and_its_events(tmp_path: Path, monkeypatch, point: str) -> None:
+def test_submit_cut_between_the_completed_ledger_file_and_its_event(tmp_path: Path, monkeypatch) -> None:
     run = _opened(tmp_path)
     verdict = _verdict(run)
     with monkeypatch.context() as broken:
-        _crash_event(broken, "ARTIFACT_PUBLISHED" if point == "ledger-file-written" else "ARTIFACT_READ_BACK", LEDGER)
+        _crash_event(broken, "ARTIFACT_PUBLISHED", LEDGER)
         code, first = _select_verdict(run, verdict)
         assert code == 2, first
     ledgers = run["run_root"] / "reviewer-session-ledgers" / run["attempt_id"]
     assert len(list(ledgers.glob("*.json"))) == 2  # WAITING and COMPLETED are both on disk
     code, again = _select_verdict(run, verdict)
-    assert code == 0 and again["result"]["status"] == "EFFECTIVE_SELECTED", f"{point}: {again}"
+    assert code == 0 and again["result"]["status"] == "EFFECTIVE_SELECTED", again
     code, third = _cycle("submit", run)  # the same selection from the recorded answer: the slot is not read
     assert code == 0 and third["result"]["status"] == "EFFECTIVE_SELECTED", third
 
@@ -144,24 +146,22 @@ def test_submit_cut_before_the_effective_canonical(tmp_path: Path, monkeypatch, 
     assert effective["document_digest"].startswith("sha256:"), effective
 
 
-@pytest.mark.parametrize("point", ["effective-file-written", "effective-published"])
-def test_submit_cut_between_the_effective_canonical_file_and_its_events(tmp_path: Path, monkeypatch, capsys, point: str) -> None:
+def test_submit_cut_between_the_effective_canonical_file_and_its_event(tmp_path: Path, monkeypatch, capsys) -> None:
     run = _opened(tmp_path)
     verdict = _verdict(run)
     with monkeypatch.context() as broken:
-        # the ledger events carry batch_id reviewer-ledger-v1; the effective canonical's pair carries none
-        _crash_event(broken, "ARTIFACT_PUBLISHED" if point == "effective-file-written" else "ARTIFACT_READ_BACK", None)
+        _crash_event(broken, "ARTIFACT_PUBLISHED", "effective-canonical")
         code, first = _select_verdict(run, verdict)
         assert code == 2, first
     assert (run["run_root"] / "effective-canonicals" / f"{run['attempt_id']}.json").exists(), "the probe expects the effective canonical file on disk"
     code, again = _select_verdict(run, verdict)
-    assert code == 0 and again["result"]["status"] == "EFFECTIVE_SELECTED", f"{point}: {again}"
+    assert code == 0 and again["result"]["status"] == "EFFECTIVE_SELECTED", again
     effective = _effective(run)
     assert effective["document_digest"].startswith("sha256:"), effective
 
 
 # --------------------------------------------------------------------------------------
-# the evidence of the slot: the context receipt (+ CONTEXT_SELECTED), then a new ledger revision (+ its pair), then the answer
+# the evidence of the slot: the context receipt (+ CONTEXT_SELECTED), then a new ledger revision (+ its event), then the answer
 # --------------------------------------------------------------------------------------
 
 EVIDENCE_LEDGER = ["REVIEW_SESSION_STARTED", "EVIDENCE_REQUESTED", "EVIDENCE_PROVIDED", "AUTHORITATIVE_VERDICT", "REVIEW_SESSION_COMPLETED"]
@@ -181,11 +181,14 @@ def test_submit_with_evidence_cut_after_the_receipt_before_the_ledger(tmp_path: 
 
 
 @pytest.mark.parametrize("point", ["ledger-file-written", "ledger-published"])
-def test_submit_with_evidence_cut_between_the_ledger_file_and_its_events(tmp_path: Path, monkeypatch, point: str) -> None:
+def test_submit_with_evidence_cut_after_the_ledger_file_or_its_event(tmp_path: Path, monkeypatch, point: str) -> None:
     run = _opened(tmp_path)
     answer = _evidence_verdict(run, "src/extra.py")
     with monkeypatch.context() as broken:
-        _crash_event(broken, "ARTIFACT_PUBLISHED" if point == "ledger-file-written" else "ARTIFACT_READ_BACK", LEDGER)
+        if point == "ledger-file-written":
+            _crash_event(broken, "ARTIFACT_PUBLISHED", LEDGER)
+        else:  # the revision is published, the answer is not written
+            _crash_once(broken, pilot_state, "publish_model_stage_artifact")
         code, first = _select_verdict(run, answer)
         assert code == 2, first
     code, again = _select_verdict(run, answer)
@@ -194,18 +197,17 @@ def test_submit_with_evidence_cut_between_the_ledger_file_and_its_events(tmp_pat
 
 
 # --------------------------------------------------------------------------------------
-# submit --abort writes the ABORTED ledger (file + pair)
+# submit --abort writes the ABORTED ledger (file + event)
 # --------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("point", ["ledger-file-written", "ledger-published"])
-def test_abort_cut_between_the_ledger_file_and_its_events(tmp_path: Path, monkeypatch, point: str) -> None:
+def test_abort_cut_between_the_ledger_file_and_its_event(tmp_path: Path, monkeypatch) -> None:
     run = _opened(tmp_path)
     with monkeypatch.context() as broken:
-        _crash_event(broken, "ARTIFACT_PUBLISHED" if point == "ledger-file-written" else "ARTIFACT_READ_BACK", LEDGER)
+        _crash_event(broken, "ARTIFACT_PUBLISHED", LEDGER)
         code, first = _cycle("submit", run, "--abort", "REVIEW_UNUSABLE")
         assert code == 2, first
     code, again = _cycle("submit", run, "--abort", "REVIEW_UNUSABLE")
-    assert code == 0 and again["result"]["outcome"] == "ABORTED" and again["result"]["status"] == "REVIEW_UNUSABLE", f"{point}: {again}"
+    assert code == 0 and again["result"]["outcome"] == "ABORTED" and again["result"]["status"] == "REVIEW_UNUSABLE", again
 
 
 # --------------------------------------------------------------------------------------
@@ -234,37 +236,37 @@ def test_a_ledger_file_without_events_and_with_other_bytes_is_refused_with_its_c
     assert_refused_once(run["run_root"], before, refused["code"], refused.get("command"))  # J1: the one event the refusal itself added
 
 
-def test_after_a_cut_between_published_and_read_back_the_repeat_finishes_and_the_strict_reader_refuses(tmp_path: Path, monkeypatch) -> None:
-    """The COMPLETED revision is published, its READ_BACK is not: the strict reader (evidence consumers) refuses, not rolls back to the WAITING
-    one; the second submit finishes it."""
+def _cut_before_the_ledger_event(monkeypatch, tmp_path: Path) -> tuple[dict, str]:
     run = _opened(tmp_path)
     verdict = _verdict(run)
     with monkeypatch.context() as broken:
-        _crash_event(broken, "ARTIFACT_READ_BACK", LEDGER)
+        _crash_event(broken, "ARTIFACT_PUBLISHED", LEDGER)
         assert _select_verdict(run, verdict)[0] == 2
+    return run, verdict
+
+
+def test_a_completed_ledger_file_without_its_event_is_no_revision_until_the_repeat(tmp_path: Path, monkeypatch) -> None:
+    """The COMPLETED revision is on disk, its event is not: the reader gives the WAITING one the journal published and refuses the other by
+    its digest; the second submit binds it."""
+    run, verdict = _cut_before_the_ledger_event(monkeypatch, tmp_path)
+    ledgers = run["run_root"] / "reviewer-session-ledgers" / run["attempt_id"]
+    [unbound] = [path for path in ledgers.glob("*.json") if json.loads(path.read_bytes())["status"] == "COMPLETED"]
+    assert pilot_state.read_reviewer_session_ledger(run["run_root"], run["attempt_id"])["status"] == "WAITING"
     with pytest.raises(ValueError, match="unbound"):
-        pilot_state.read_reviewer_session_ledger(run["run_root"], run["attempt_id"])  # the strict reading: no older revision in its place
+        pilot_state.read_reviewer_session_ledger(run["run_root"], run["attempt_id"], "sha256:" + unbound.stem)
     code, again = _select_verdict(run, verdict)
     assert code == 0 and again["result"]["status"] == "EFFECTIVE_SELECTED", again
-    assert pilot_state.read_reviewer_session_ledger(run["run_root"], run["attempt_id"])["status"] == "COMPLETED"  # both events now
+    assert pilot_state.read_reviewer_session_ledger(run["run_root"], run["attempt_id"])["status"] == "COMPLETED"
 
 
 # --------------------------------------------------------------------------------------
 # the protection of the write: a stale reading leads to a repeat or a refusal, never to a second decision
 # --------------------------------------------------------------------------------------
 
-def _cut_after_published(monkeypatch, tmp_path: Path) -> tuple[dict, str]:
-    run = _opened(tmp_path)
-    verdict = _verdict(run)
-    with monkeypatch.context() as broken:
-        _crash_event(broken, "ARTIFACT_READ_BACK", LEDGER)
-        assert _select_verdict(run, verdict)[0] == 2
-    return run, verdict
-
 
 def test_another_verdict_after_the_cut_does_not_become_a_second_decision(tmp_path: Path, monkeypatch) -> None:
     """The recorded answer stands: the repeat finishes it and does not read the slot (before V4b the other verdict was MODEL_STAGE_ANSWERED)."""
-    run, _verdict_given = _cut_after_published(monkeypatch, tmp_path)
+    run, _verdict_given = _cut_before_the_ledger_event(monkeypatch, tmp_path)
     other = _verdict(run, "ТРЕБУЕТ ДОРАБОТКИ")
     code, again = _select_verdict(run, other)
     assert code == 0 and again["result"]["answered"] is True and again["result"]["status"] == "EFFECTIVE_SELECTED", again
@@ -274,7 +276,7 @@ def test_another_verdict_after_the_cut_does_not_become_a_second_decision(tmp_pat
 
 
 def test_status_after_the_cut_leads_to_the_submit_and_the_repeat_closes_the_review(tmp_path: Path, monkeypatch, capsys) -> None:
-    run, verdict = _cut_after_published(monkeypatch, tmp_path)
+    run, verdict = _cut_before_the_ledger_event(monkeypatch, tmp_path)
     capsys.readouterr()
     code = main(["status", "--project", str(run["project"]), "--run", run["run_root"].name])
     out = capsys.readouterr().out
@@ -303,7 +305,7 @@ def _status(capsys, run: dict) -> dict:
 
 
 def test_a_closed_ledger_cut_before_the_effective_canonical_says_not_yet(tmp_path: Path, monkeypatch, capsys) -> None:
-    """Ledger COMPLETED and read back, the effective canonical not published (the cut is between the two writes of the selection)."""
+    """Ledger COMPLETED and published, the effective canonical not published (the cut is between the two writes of the selection)."""
     run = _opened(tmp_path)
     verdict = _verdict(run)
     with monkeypatch.context() as broken:
@@ -338,12 +340,12 @@ def test_an_auto_fix_cut_between_the_r2_bundle_and_the_effective_canonical_says_
     assert sorted(str(path.relative_to(published)) for path in published.rglob("*") if path.is_file()) == written  # no second bundle
     effective = _effective(run)
     assert effective["document_digest"].startswith("sha256:"), effective
-    assert sum(row["event_type"] == "ARTIFACT_READ_BACK" and row.get("batch_id") is None and row.get("artifact_digest") == effective["digest"]
+    assert sum(row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("kind") == "effective-canonical" and row.get("artifact_digest") == effective["digest"]
                for row in _events(run["run_root"])) == 1  # the effective canonical is bound once
 
 
 def test_a_fully_closed_review_whose_effective_file_is_gone_is_still_a_refusal(tmp_path: Path, capsys) -> None:
-    """The guard of PT2/F1: ACCEPTED, the ledger paired, the effective canonical published — and the file deleted."""
+    """The guard of PT2/F1: ACCEPTED, the ledger published, the effective canonical published — and the file deleted."""
     run = _opened(tmp_path)
     assert _select_verdict(run, _verdict(run))[0] == 0
     (run["run_root"] / "effective-canonicals" / f"{run['attempt_id']}.json").unlink()

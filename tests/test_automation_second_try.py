@@ -143,7 +143,7 @@ def test_a_run_that_is_all_one_session_goes_from_the_rework_verdict_through_the_
 
     def verdict_of(artifact: dict, verdict: str) -> dict:
         revision = artifact["artifacts"]["automation_revision"]
-        record = dict(pilot_state.read_attempt_receipt(root, attempt, f"automation-review-boundary-r{revision}", "ARTIFACT_READ_BACK")["record"])
+        record = dict(pilot_state.read_attempt_receipt(root, attempt, f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"])
         answer = review(effective["document"], artifact, record, verdict, session_id=record["reviewer_session_id"])
         if verdict == REWORK:
             answer["artifacts"]["autotest_review"].update(corrections=[], findings=[{

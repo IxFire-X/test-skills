@@ -212,7 +212,7 @@ def test_prepare_of_the_reviewer_opens_the_boundary_and_the_request_in_one_call(
     result = out["result"]
     assert code == 0 and result["answer_slot"] == str(stage_steps.slot(run["root"], REVIEWER)) and isinstance(result["for_human"], str)
     assert result["read"]["count"] >= 2 and result["generator_checks"]
-    assert _events(run["root"])[-4:] == ["ARTIFACT_PUBLISHED:None", "ARTIFACT_READ_BACK:None", f"REVIEW_REQUESTED:{REVIEWER}", f"MODEL_REQUESTED:{REVIEWER}"]
+    assert _events(run["root"])[-3:] == ["ARTIFACT_PUBLISHED:None", f"REVIEW_REQUESTED:{REVIEWER}", f"MODEL_REQUESTED:{REVIEWER}"]
     boundary = boundary_of(run)["host_isolation"]
     assert (boundary["fresh_context"], boundary["distinct_invocations"]) == (True, True) and next_of(run) == ("automation_review", "submit", REVIEWER)
 
@@ -365,7 +365,7 @@ def test_a_run_with_self_goes_from_the_cases_to_materialize_on_no_label_of_the_h
     slot = step("prepare", REVIEWER, "--fresh-context", "no")["answer_slot"]
     from tests.test_automation_revision_budget import review
 
-    record = dict(pilot_state.read_attempt_receipt(root, attempt, "automation-review-boundary-r1", "ARTIFACT_READ_BACK")["record"])
+    record = dict(pilot_state.read_attempt_receipt(root, attempt, "automation-review-boundary-r1", "ARTIFACT_PUBLISHED")["record"])
     Path(slot).write_text(json.dumps(review(effective["document"], artifact, record, "ПРИНЯТО", session_id=record["reviewer_session_id"]), ensure_ascii=False), encoding="utf-8")
     step("submit", REVIEWER)
     assert _durable_status(project, root, stage="status")["next"]["verb"] == "materialize"

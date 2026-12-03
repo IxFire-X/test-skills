@@ -2,7 +2,7 @@
 
 - ``seed`` is a pure function of the candidate: ⌈√n⌉ control errors (3..15), none in a parameter group, "assertion removed" first; the
   candidate, its bundles and its journal events stay as they are, only the reviewer's view shows them;
-- the map ``<sha>.canaries.json`` is read through the receipt ``review-canaries`` (a journal event pair): a map, a view or a
+- the map ``<sha>.canaries.json`` is read through the receipt ``review-canaries`` (its publication in the journal): a map, a view or a
   receipt that does not match is ``REVIEW_CANARY_MISMATCH``, never «0 hits»; a run without the receipt is NOT_SEEDED;
 - a finding (any severity) or an edit of a canary text is a hit; an edit whose ``old`` is the mutated text never reaches the canon;
 - fixes that stand on canaries alone accept the set as is (no refusal, no retry);
@@ -172,13 +172,13 @@ def test_review_open_seeds_the_view_binds_it_and_leaves_the_canon_and_the_bundle
     assert opened["canaries"]["seeded"] == 2 and "CAN-" not in json.dumps(opened, ensure_ascii=False)  # classes and cases are not printed
     candidate = _candidate(run)
     digest = document_sha256(candidate)
-    receipt = read_attempt_receipt(*_flags(run), "review-canaries", "ARTIFACT_READ_BACK")["record"]
+    receipt = read_attempt_receipt(*_flags(run), "review-canaries", "ARTIFACT_PUBLISHED")["record"]
     view, mapped = review_canaries.view_target(run["run_root"], digest), review_canaries.map_target(run["run_root"], digest)
     assert str(view) == opened["reviewer_view"]
     assert receipt["candidate_digest"] == digest and receipt["canary_count"] == 2
     assert receipt["view_digest"] == review_canaries._digest_of(view.read_bytes()) and receipt["canary_map_digest"] == review_canaries._digest_of(mapped.read_bytes())
-    pair = [row["event_type"] for row in _events(run["run_root"]) if row.get("artifact_digest") == receipt["digest"]]
-    assert pair == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+    bound = [row["event_type"] for row in _events(run["run_root"]) if row.get("artifact_digest") == receipt["digest"]]
+    assert bound == ["ARTIFACT_PUBLISHED"]
     # the view shows the mutated text, the canon and the published bundle keep the original
     mutated_text = candidate["test_cases"][0]["steps"][0]["expectations"][0]["text"] + " 6"
     assert mutated_text in view.read_text(encoding="utf-8")
@@ -638,12 +638,12 @@ def test_a_weak_review_is_a_warning_not_a_failure(tmp_path: Path, monkeypatch: p
 # the journal decides «seeded or not»; a refusal stands on a strict hit only
 # --------------------------------------------------------------------------------------
 
-def test_the_receipt_events_are_marked_and_a_run_without_them_is_not_seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_receipt_publication_is_marked_and_a_run_without_it_is_not_seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _generated_run(tmp_path)
     assert review_canaries.verify(*_flags(run)) is None  # no event of the receipt: not seeded, nothing to read
     _open(run, monkeypatch)
-    marked = [row for row in _events(run["run_root"]) if row.get("batch_id") == review_canaries.BATCH_ID]
-    assert [row["event_type"] for row in marked] == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+    marked = [row for row in _events(run["run_root"]) if row.get("kind") == review_canaries.RECEIPT_KIND]
+    assert [row["event_type"] for row in marked] == ["ARTIFACT_PUBLISHED"]
 
 
 def test_a_deleted_receipt_file_is_a_mismatch_in_report_and_status_even_before_the_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -714,11 +714,11 @@ def test_a_receipt_map_and_view_planted_before_review_open_do_not_switch_the_can
     (run["run_root"] / "review-views").mkdir(parents=True, exist_ok=True)
     review_canaries.view_target(run["run_root"], digest).write_bytes(plain_view)
     review_canaries.map_target(run["run_root"], digest).write_bytes(empty_map)
-    publish_attempt_receipt(*_flags(run), "review-canaries", review_canaries.receipt_facts(digest, plain_view, empty_map, 0))  # a file, no events
+    publish_attempt_receipt(*_flags(run), "review-canaries", review_canaries.receipt_facts(digest, plain_view, empty_map, 0))  # a file, no event
     assert review_canaries.verify(*_flags(run)) is None  # the journal knows nothing of it
     with pytest.raises(ValueError, match="REVIEW_CANARY_MISMATCH"):
         _open(run, monkeypatch)  # the seeding gives two canaries here, the planted files give none
-    assert [row for row in _events(run["run_root"]) if row.get("batch_id") == review_canaries.BATCH_ID] == []  # no event was added for them
+    assert [row for row in _events(run["run_root"]) if row.get("kind") == review_canaries.RECEIPT_KIND] == []  # no event was added for them
 
 
 # --------------------------------------------------------------------------------------

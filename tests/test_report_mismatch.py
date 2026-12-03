@@ -37,7 +37,7 @@ def _run(tmp_path: Path, monkeypatch, classname: str, *, verdict: str = "UNKNOWN
     }
 
     def receipt(run_root, attempt_id, kind, event):
-        assert (attempt_id, kind, event) == (ATTEMPT, "execution-receipt", "ARTIFACT_READ_BACK")
+        assert (attempt_id, kind, event) == (ATTEMPT, "execution-receipt", "ARTIFACT_PUBLISHED")
         return {"record": {"payload": payload}}
 
     monkeypatch.setattr(pilot_state, "read_attempt_receipt", receipt)

@@ -600,7 +600,7 @@ def csv_to_generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, csv_text: 
     context = next(pilot_state.read_context_selection(root, attempt_id, event["artifact_digest"]) for event in pilot_state.derive_state(root)["events"]
                    if event["event_type"] == "CONTEXT_SELECTED")
     header = pilot_state.publish_generator_input(root, attempt_id, "header", batch_header())
-    imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
+    imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     plan = plan_batches(answer["artifacts"]["analytics_documentation"]["requirements"],
                         {"header_digest": header["digest"], "context_receipt_digest": context["digest"]},
                         **({"imported": imported} if plan_options else {}), **plan_options)
@@ -688,7 +688,7 @@ def docs_to_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude: tuple
     context = next(pilot_state.read_context_selection(root, attempt_id, event["artifact_digest"]) for event in pilot_state.derive_state(root)["events"]
                    if event["event_type"] == "CONTEXT_SELECTED")
     header = pilot_state.publish_generator_input(root, attempt_id, "header", batch_header())
-    imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_READ_BACK")["record"]["imported"]
+    imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     requirements = marker["artifact"]["artifacts"]["analytics_documentation"]["requirements"]
     out_of_scope = ()
     if exclude:  # the human leaves a requirement out on the pause

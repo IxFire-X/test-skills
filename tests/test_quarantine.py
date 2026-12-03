@@ -226,7 +226,7 @@ def test_a_failure_that_cannot_be_tied_to_a_method_is_unresolved(payload: dict) 
 def _receipt(run_root: Path, attempt_id: str) -> dict:
     from tools import pilot_state
 
-    return pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    return pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
 
 
 def test_fail_quarantines_the_failed_method_and_keeps_the_others(tmp_path: Path) -> None:

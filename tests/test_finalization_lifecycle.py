@@ -47,8 +47,7 @@ def _closed(tmp_path):
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)
     pilot_state.claim_execution_start(root, attempt_id, request_digest(request))
     published = pilot_state.publish_attempt_receipt(root, attempt_id, "execution-receipt", {"payload": report})
-    pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
-    pilot_state.append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
+    pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"], kind="execution-receipt")
     run = pilot_state.read_run(root)
     delta = durable["delta"]
     branch = {
@@ -62,22 +61,16 @@ def _closed(tmp_path):
     return root, attempt_id, branch, delta, facts, result
 
 
-def test_durable_closure_binds_readbacks_then_terminal_event_and_derives_acceptance(tmp_path):
+def test_durable_closure_binds_publications_then_terminal_event_and_derives_acceptance(tmp_path):
     root, _attempt_id, branch, delta, facts, result = _closed(tmp_path)
     assert result["result"]["accepted"] is True
     events = pilot_state.derive_state(root)["events"]
     event_types = [item["event_type"] for item in events]
     terminal_index = event_types.index("ATTEMPT_TERMINAL")
-    assert event_types[terminal_index - 16:terminal_index + 1] == [
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # execution trace
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # trace audit
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # disposition plan
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # disposition receipt
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # pre-finalization trace
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # finalization receipt
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # terminal result
-        "ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK",  # terminal trace
-        "ATTEMPT_TERMINAL",
+    assert [(item["event_type"], item.get("kind")) for item in events[terminal_index - 8:terminal_index + 1]] == [
+        *(("ARTIFACT_PUBLISHED", kind) for kind in ("execution-trace", "trace-audit", "disposition-plan", "disposition-receipt",
+                                                    "pre_finalization_trace", "finalization_receipt", "terminal-result", "terminal_trace")),
+        ("ATTEMPT_TERMINAL", None),
     ]
     assert events[terminal_index + 1:] == []
     again = finalize_phase_one_spine(root, branch, delta, verification="PASS", facts=facts)

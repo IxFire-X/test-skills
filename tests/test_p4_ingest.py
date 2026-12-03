@@ -2,7 +2,7 @@
 
 The table of the threat model, a test per row: a report of another module, an old report that lay there before ``materialize``, a report
 with extra or missing tests, a test file changed after ``materialize``, ``ingest`` without ``materialize``, ``ingest`` twice, a cut between the
-receipt and its events, a link or a path outside the module, a word of the command missing or of another run — and the honest part: what a
+receipt and its event, a link or a path outside the module, a word of the command missing or of another run — and the honest part: what a
 report written by hand can pass for.  The run of the command is real (pytest of the fixture project), the reports of the refusals are written.
 """
 from __future__ import annotations
@@ -218,7 +218,7 @@ def test_story_materialize_refusals_then_a_real_run_cut_planted_and_repeated(tmp
     assert output["execution_source"]["challenge"] == "ok" and "пакет его не воспроизводил" in output["execution_source"]["note"]
     from tools.pilot_state import read_attempt_receipt
 
-    payload = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    payload = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     command_digest = json.loads(next((run_root / "materialization-commands").glob("*.json")).read_text(encoding="utf-8"))["command_digest"]
     assert payload["execution_source"]["human_command_digest"] == command_digest and payload["exit_code"] is None
     # row: ingest again on the closed attempt — the same answer

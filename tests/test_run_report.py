@@ -318,7 +318,7 @@ def test_step_time_runs_from_the_previous_event_to_the_response() -> None:
 
     events = [
         _event(1, "CANDIDATE_PUBLISHED", "2026-10-27T10:00:00.000000Z", "assembly"),
-        _event(2, "ARTIFACT_READ_BACK", "2026-10-27T10:00:10.000000Z"),
+        _event(2, "ARTIFACT_PUBLISHED", "2026-10-27T10:00:10.000000Z"),
         _event(3, "MODEL_REQUESTED", "2026-10-27T10:09:20.000000Z", "tc-to-autotest:r1", artifact_digest="sha256:" + "1" * 64),
         _event(4, "MODEL_RESPONSE_RECEIVED", "2026-10-27T10:09:26.500000Z", "tc-to-autotest:r1", transport_attempts=1),
     ]

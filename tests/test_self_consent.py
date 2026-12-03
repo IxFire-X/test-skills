@@ -1,5 +1,5 @@
 """S1: the human's consent to a review in the same session (SELF) is given at the step of the review — ``prepare … --fresh-context no --accept-self-review`` —
-not by a repeated ``scan``.  The consent is one mark of the run (``self-review-accepted.json`` and its pair of events), written before the review it belongs to."""
+not by a repeated ``scan``.  The consent is one mark of the run (``self-review-accepted.json`` and its publication), written before the review it belongs to."""
 from __future__ import annotations
 
 import json
@@ -22,11 +22,11 @@ MARK = "self-review-accepted.json"
 
 
 def _mark_events(root: Path) -> list[str]:
-    return [row["event_type"] for row in pilot_state.derive_state(root)["events"] if row.get("batch_id") == "self-review-v1"]
+    return [row["event_type"] for row in pilot_state.derive_state(root)["events"] if row.get("kind") == "self-review-accepted"]
 
 
 def _journal(root: Path) -> list[str]:
-    return [f"{row['event_type']}:{row.get('stage_instance_id')}:{row.get('batch_id')}" for row in pilot_state.derive_state(root)["events"] if row["event_type"] != "COMMAND_REFUSED"]
+    return [f"{row['event_type']}:{row.get('stage_instance_id')}:{row.get('batch_id') or row.get('kind')}" for row in pilot_state.derive_state(root)["events"] if row["event_type"] != "COMMAND_REFUSED"]
 
 
 # ---- the review of the cases ----
@@ -46,7 +46,7 @@ def test_with_the_flag_the_review_opens_in_the_same_session_and_the_consent_is_o
     assert code == 0 and out["result"]["answer_slot"], out
     ledger = pilot_state.read_reviewer_session_ledger(root, run["attempt_id"])
     assert ledger["host_isolation"]["fresh_context"] is False and ledger["host_isolation"]["distinct_invocations"] is False
-    assert (root / MARK).is_file() and _mark_events(root) == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+    assert (root / MARK).is_file() and _mark_events(root) == ["ARTIFACT_PUBLISHED"]
     assert pilot_state.self_review_accepted(root) is True and _status(root)["self_review_accepted"] is True
 
 
@@ -54,7 +54,7 @@ def test_the_consent_comes_before_the_review_it_belongs_to(tmp_path: Path, monke
     run = _run(tmp_path, monkeypatch)
     _prepare(capsys, run, *SAME_SESSION, FLAG)
     events = pilot_state.derive_state(run["run_root"])["events"]
-    first = next(row["seq"] for row in events if row.get("batch_id") == "self-review-v1")
+    first = next(row["seq"] for row in events if row.get("kind") == "self-review-accepted")
     assert first < next(row["seq"] for row in events if row["event_type"] == "REVIEW_REQUESTED" and row["stage_instance_id"] == STAGE)
 
 
@@ -170,7 +170,7 @@ def test_a_run_gives_the_consent_at_the_cases_review_and_goes_to_the_report_with
     Path(step("prepare", GENERATOR, "--model-id", "model-automation")["answer_slot"]).write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
     step("submit", GENERATOR)
     slot = step("prepare", REVIEWER, *SAME_SESSION)["answer_slot"]  # the consent is given: no flag again
-    record = dict(pilot_state.read_attempt_receipt(root, attempt, "automation-review-boundary-r1", "ARTIFACT_READ_BACK")["record"])
+    record = dict(pilot_state.read_attempt_receipt(root, attempt, "automation-review-boundary-r1", "ARTIFACT_PUBLISHED")["record"])
     Path(slot).write_text(json.dumps(review(effective["document"], artifact, record, "ПРИНЯТО", session_id=record["reviewer_session_id"]), ensure_ascii=False), encoding="utf-8")
     step("submit", REVIEWER)
     assert _durable_status(project, root, stage="status")["next"]["verb"] == "materialize"

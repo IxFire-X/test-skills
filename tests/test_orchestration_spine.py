@@ -37,7 +37,7 @@ def _run(project: Path) -> dict:
 def test_spine_persists_truthful_waiting_result_and_exact_event_order(tmp_path: Path) -> None:
     result = _run(tmp_path)
     events = result["state"]["events"]
-    assert [event["event_type"] for event in events] == ["RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "ARTIFACT_READ_BACK", "WAITING_FOR_MODEL"]
+    assert [event["event_type"] for event in events] == ["RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "ARTIFACT_PUBLISHED", "WAITING_FOR_MODEL"]
     waiting = result["result"]["record"]
     assert waiting["attempt_state"] == "WAITING_FOR_MODEL"
     assert waiting["completion"] is waiting["verification"] is waiting["coverage"] is None
@@ -226,7 +226,7 @@ def test_resume_rejects_resealed_phase1_artifact_semantic_mismatches_without_mut
         artifact_data = pilot_state._canonical_bytes(artifact)
         artifact_path.write_bytes(artifact_data)
         events = journal_events(root)
-        next(event for event in events if event["event_type"] == "ARTIFACT_READ_BACK")["artifact_digest"] = artifact["digest"]
+        next(event for event in events if event["event_type"] == "ARTIFACT_PUBLISHED")["artifact_digest"] = artifact["digest"]
         rewrite_journal(root, events)
         before = _tree(root)
         with pytest.raises(ValueError, match="phase1 artifact"):

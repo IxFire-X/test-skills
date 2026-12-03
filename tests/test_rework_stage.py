@@ -338,7 +338,7 @@ def test_a_planted_receipt_file_and_a_forged_event_open_no_rework(tmp_path: Path
     assert _call(capsys, "prepare", root, STAGE)[0] == 2 and _events(root) == before
     (root / "rework-rounds" / f"{run['attempt_id']}.json").unlink()
     try:  # the event alone, written by code that is not this one, opens only the request: the inputs still come from a valid receipt
-        pilot_state.append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=run["attempt_id"], batch_id=pilot_state.REWORK_BATCH, artifact_digest="sha256:" + "1" * 64)
+        pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=run["attempt_id"], kind=pilot_state.REWORK_KIND, artifact_digest="sha256:" + "1" * 64)
     except ValueError:
         return  # refused outright
     with pytest.raises(ValueError):

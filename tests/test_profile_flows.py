@@ -181,8 +181,8 @@ def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, g
     assert code == 0 and len(planned["result"]["plan"]["batches"]) == requirements, planned
     from tools.pilot_state import read_attempt_receipt
 
-    plan = read_attempt_receipt(run_root, attempt, "batch-plan", "ARTIFACT_READ_BACK")["record"]["plan"]  # the scene: the library reads what the host does not
-    header = read_attempt_receipt(run_root, attempt, "generator-header", "ARTIFACT_READ_BACK")["record"]["header"]
+    plan = read_attempt_receipt(run_root, attempt, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]  # the scene: the library reads what the host does not
+    header = read_attempt_receipt(run_root, attempt, "generator-header", "ARTIFACT_PUBLISHED")["record"]["header"]
     assert header["metadata"]["subject"]["name"] == "Фикстура" and header["metadata"]["documentation"] == ["docs/requirements.md"], header
     assert len(plan["batches"]) == requirements, planned["result"]["notes"]
     make = _automated if profile == "local-pilot-v1" else (lambda fragment: fragment)
@@ -333,7 +333,7 @@ def test_mode_b_delivery_walks_from_ready_to_the_report(tmp_path: Path, mode_b_p
     _status(pack, project, run_root.name, "automation_review", "submit", "model")
     from tools.pilot_state import read_attempt_receipt
 
-    record = dict(read_attempt_receipt(run_root, front["attempt_id"], "automation-review-boundary-r1", "ARTIFACT_READ_BACK")["record"])
+    record = dict(read_attempt_receipt(run_root, front["attempt_id"], "automation-review-boundary-r1", "ARTIFACT_PUBLISHED")["record"])
     assert record["host_isolation"]["fresh_context"] is (not same_session) and record["host_isolation"]["distinct_invocations"] is (not same_session), record
     verdict = review(document, artifact, record, "ПРИНЯТО", session_id=record["reviewer_session_id"])
     left_to_the_code = ("automation_sha256", "reviewed_relations_sha256", "host_isolation_sha256")  # the SKILL tells the reviewer to leave them empty

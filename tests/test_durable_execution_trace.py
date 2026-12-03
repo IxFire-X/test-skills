@@ -28,17 +28,17 @@ def test_pass_trace_order(tmp_path: Path) -> None:
         facts=_facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True),
     )
 
-    execution_trace = pilot_state.read_attempt_receipt(root, attempt_id, "execution-trace", "ARTIFACT_READ_BACK")
-    trace_audit = pilot_state.read_attempt_receipt(root, attempt_id, "trace-audit", "ARTIFACT_READ_BACK")
-    plan = pilot_state.read_attempt_receipt(root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")
+    execution_trace = pilot_state.read_attempt_receipt(root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED")
+    trace_audit = pilot_state.read_attempt_receipt(root, attempt_id, "trace-audit", "ARTIFACT_PUBLISHED")
+    plan = pilot_state.read_attempt_receipt(root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")
     assert result["result"]["accepted"] is True
     assert execution_trace["record"]["payload"]["stage"] == "trace"
     assert execution_trace["record"]["payload"]["lifecycle"] == {"projection": "PRE_FINALIZATION", "verification": "PASS"}
     assert trace_audit["record"]["payload"]["stage"] == "trace-check"
     assert trace_audit["record"]["payload"]["valid"] is True
     events = pilot_state.derive_state(root)["events"]
-    assert _event_index(events, "ARTIFACT_READ_BACK", execution_trace["digest"]) < _event_index(events, "ARTIFACT_PUBLISHED", plan["digest"])
-    assert _event_index(events, "ARTIFACT_READ_BACK", trace_audit["digest"]) < _event_index(events, "ARTIFACT_PUBLISHED", plan["digest"])
+    assert _event_index(events, "ARTIFACT_PUBLISHED", execution_trace["digest"]) < _event_index(events, "ARTIFACT_PUBLISHED", plan["digest"])
+    assert _event_index(events, "ARTIFACT_PUBLISHED", trace_audit["digest"]) < _event_index(events, "ARTIFACT_PUBLISHED", plan["digest"])
 
 
 def test_not_runnable_closure(tmp_path: Path) -> None:
@@ -50,7 +50,7 @@ def test_not_runnable_closure(tmp_path: Path) -> None:
         facts=_facts(root, attempt_id, verification="NOT_RUNNABLE"),
     )
 
-    dispositions = pilot_state.read_attempt_receipt(root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    dispositions = pilot_state.read_attempt_receipt(root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert [row["disposition"] for row in dispositions["files"]] == ["CLEANED"]
     assert not (tmp_path / "project" / "tests" / "test_generated.py").exists()
     assert not any(event["event_type"] == "EXECUTION_STARTED" for event in pilot_state.derive_state(root)["events"])
@@ -69,7 +69,7 @@ def test_sparse_unknown_closure(tmp_path: Path) -> None:
         ),
     )
 
-    dispositions = pilot_state.read_attempt_receipt(root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    dispositions = pilot_state.read_attempt_receipt(root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert [row["disposition"] for row in dispositions["files"]] == ["PRESERVED_EXECUTION_UNKNOWN"]
     assert dispositions["execution_unknown_evidence_digest"] == execution["digest"]
     assert (tmp_path / "project" / "tests" / "test_generated.py").exists()
@@ -77,8 +77,8 @@ def test_sparse_unknown_closure(tmp_path: Path) -> None:
     events = pilot_state.derive_state(root)["events"]
     unknown = [event for event in events if event["event_type"] == "EXECUTION_UNKNOWN"]
     assert [event["artifact_digest"] for event in unknown] == [execution["digest"]]
-    assert _event_index(events, "EXECUTION_STARTED", request_digest(request)) < _event_index(events, "ARTIFACT_READ_BACK", execution["digest"])
-    assert _event_index(events, "ARTIFACT_READ_BACK", execution["digest"]) < events.index(unknown[0])
+    assert _event_index(events, "EXECUTION_STARTED", request_digest(request)) < _event_index(events, "ARTIFACT_PUBLISHED", execution["digest"])
+    assert _event_index(events, "ARTIFACT_PUBLISHED", execution["digest"]) < events.index(unknown[0])
 
     attempt = next(row for row in pilot_state.derive_state(root)["attempts"] if row["attempt_id"] == attempt_id)
 
@@ -104,7 +104,7 @@ def test_generic_event_api_cannot_fabricate_execution_unknown(tmp_path: Path) ->
         )
 
 
-def test_public_execution_receipt_records_unknown_immediately_after_readback(tmp_path: Path) -> None:
+def test_public_execution_receipt_records_unknown_immediately_after_its_publication(tmp_path: Path) -> None:
     root, attempt_id, _passed, request, durable = _execution_facts(tmp_path)
     state = pilot_state.derive_state(root)
     attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
@@ -126,7 +126,7 @@ def test_public_execution_receipt_records_unknown_immediately_after_readback(tmp
     events = pilot_state.derive_state(root)["events"]
     assert events[-1]["event_type"] == "EXECUTION_UNKNOWN"
     assert events[-1]["artifact_digest"] == receipt["digest"]
-    assert _event_index(events, "ARTIFACT_READ_BACK", receipt["digest"]) < len(events) - 1
+    assert _event_index(events, "ARTIFACT_PUBLISHED", receipt["digest"]) < len(events) - 1
     assert not (root / "disposition-receipts" / f"{attempt_id}.json").exists()
     assert not (root / "closure" / attempt_id).exists()
 
@@ -206,7 +206,7 @@ def test_late_resume_validation_closes_without_rewriting_pretrace(
         == late_validation["digest"]
     )
     execution = pilot_state.read_attempt_receipt(
-        root, attempt_id, "execution-receipt", "ARTIFACT_READ_BACK",
+        root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
     )["record"]
     with pytest.raises(ValueError, match="dedicated publisher"):
         pilot_state.publish_attempt_receipt(root, attempt_id, "resume-validation", {
@@ -261,23 +261,23 @@ def test_resume_reuses_first_durable_invalid_finalization_receipt(tmp_path: Path
     ]) == 1
 
 
-def test_resume_recovers_installed_finalization_receipt_before_readback_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resume_recovers_installed_finalization_receipt_before_its_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)
     _publish_execution(root, attempt_id, report, request=request)
     branch = _branch(root, attempt_id, durable)
     facts = _facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True)
     original_append = pilot_state.append_event
 
-    def interrupt_finalization_readback(run_root, event_type, **kwargs):
+    def interrupt_finalization_publication(run_root, event_type, **kwargs):
         slot = Path(run_root) / "closure" / attempt_id / "finalization_receipt.json"
-        if event_type == "ARTIFACT_READ_BACK" and slot.exists():
+        if event_type == "ARTIFACT_PUBLISHED" and slot.exists():
             value = json.loads(slot.read_text(encoding="utf-8"))
             if value.get("stage") == "finalization" and kwargs.get("artifact_digest") == value.get("digest"):
-                raise RuntimeError("interrupt before finalization readback")
+                raise RuntimeError("interrupt before finalization publication")
         return original_append(run_root, event_type, **kwargs)
 
-    monkeypatch.setattr(pilot_state, "append_event", interrupt_finalization_readback)
-    with pytest.raises(RuntimeError, match="interrupt before finalization readback"):
+    monkeypatch.setattr(pilot_state, "append_event", interrupt_finalization_publication)
+    with pytest.raises(RuntimeError, match="interrupt before finalization publication"):
         finalize_phase_one_spine(
             root, branch, durable["delta"], verification="PASS", facts=facts,
         )
@@ -290,7 +290,7 @@ def test_resume_recovers_installed_finalization_receipt_before_readback_event(tm
         for event in pilot_state.derive_state(root)["events"]
         if event.get("artifact_digest") == installed["digest"]
     ]
-    assert finalization_events == ["ARTIFACT_PUBLISHED"]
+    assert finalization_events == []
 
     monkeypatch.setattr(pilot_state, "append_event", original_append)
     resumed = finalize_phase_one_spine(
@@ -303,7 +303,7 @@ def test_resume_recovers_installed_finalization_receipt_before_readback_event(tm
         event["event_type"]
         for event in pilot_state.derive_state(root)["events"]
         if event.get("artifact_digest") == installed["digest"]
-    ] == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+    ] == ["ARTIFACT_PUBLISHED"]
 
 
 def test_preexecution_closure_is_rejected_before_disposition_after_execution_started(tmp_path: Path) -> None:

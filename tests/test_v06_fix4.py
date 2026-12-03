@@ -45,7 +45,7 @@ def test_a_first_revision_of_the_ledger_that_is_gone_bad_does_not_stop_the_measu
     assert _open(run)[0] == 0
     assert _select_verdict(run, _evidence_verdict(run, "src/extra.py"))[0] == 0  # an evidence round: the ledger is published again, each revision under its digest
     root, attempt = run["run_root"], run["attempt_id"]
-    revisions = [event for event in pilot_state.derive_state(root)["events"] if event.get("batch_id") == "reviewer-ledger-v1" and event["event_type"] == "ARTIFACT_READ_BACK"]
+    revisions = [event for event in pilot_state.derive_state(root)["events"] if event.get("kind") == "reviewer-ledger" and event["event_type"] == "ARTIFACT_PUBLISHED"]
     assert len(revisions) > 1
     (root / "reviewer-session-ledgers" / attempt / (str(revisions[0]["artifact_digest"]).removeprefix("sha256:") + ".json")).write_text("garbage", encoding="utf-8")
     capsys.readouterr()

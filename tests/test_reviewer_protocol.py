@@ -192,7 +192,7 @@ def test_unreviewed_r1_is_read_back_and_bound_before_session_reservation(tmp_pat
 
     assert not Path(receipt.json_path).exists()  # the candidate is bound by its receipt; no file is written before the verdict
     assert session["boundary_digest"]
-    boundary = read_attempt_receipt(run_root, attempt_id, "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]
+    boundary = read_attempt_receipt(run_root, attempt_id, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]
     assert boundary["package_digest"] == binding["package_digest"]
 
     forged = dataclasses.replace(receipt, preview_sha256="sha256:" + "0" * 64)  # a receipt that is not the candidate's (a changed file is refused when the set is published)

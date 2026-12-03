@@ -272,7 +272,7 @@ def test_ready_cases_of_a_csv_become_an_executed_autotest(tmp_path: Path, monkey
     static_review = review(document, artifact, static_boundary, "ПРИНЯТО", session_id="static-session")
     append_event(root, "REVIEW_REQUESTED", actor="controller", attempt_id=attempt_id, stage_instance_id="autotest-reviewer:r1",
                  artifact_digest=automation_sha256(artifact))
-    boundary_receipt = read_attempt_receipt(root, attempt_id, "automation-review-boundary-r1", "ARTIFACT_READ_BACK")
+    boundary_receipt = read_attempt_receipt(root, attempt_id, "automation-review-boundary-r1", "ARTIFACT_PUBLISHED")
     publish_model_request(root, attempt_id, "autotest-reviewer:r1", model_id="model-automation-reviewer", invocation_id=evidence["reviewer_invocation_id"],
                           input_digests=[automation_sha256(artifact), boundary_receipt["digest"]])
     publish_model_stage_artifact(root, attempt_id, "autotest-reviewer:r1", static_review)

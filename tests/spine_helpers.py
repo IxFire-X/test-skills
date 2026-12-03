@@ -50,7 +50,7 @@ def run_phase_one_spine(project: Path, policy_profile: str, authorization: Mappi
         "module_selection_digest": selection_digest,
         "baseline_digest": attempt["baseline_digest"],
     })
-    append_event(root, "ARTIFACT_READ_BACK", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest=artifact["digest"])
+    append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest=artifact["digest"], kind="phase1-artifact")
     result = publish_attempt_receipt(root, attempt["attempt_id"], "structured-result", {
         "attempt_state": "WAITING_FOR_MODEL", "completion": None, "verification": None, "coverage": None,
     })
@@ -98,7 +98,7 @@ def resume_phase_one_spine(run_root: Path) -> Mapping[str, Any]:
         raise ValueError("not a resumable F4 waiting spine")
     attempt = state["attempts"][0]
     if [event["event_type"] for event in state["events"]] != [
-        "RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "ARTIFACT_READ_BACK",
+        "RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED", "ARTIFACT_PUBLISHED",
         "WAITING_FOR_MODEL",
     ]:
         raise ValueError("invalid F4 event order")
@@ -139,7 +139,7 @@ def resume_phase_one_spine(run_root: Path) -> Mapping[str, Any]:
     if validation["status"] != "UNCHANGED":
         reason = validation.get("reason_code", validation["status"])
         raise ValueError(f"execution baseline revalidation failed: {reason}")
-    artifact = read_attempt_receipt(root, attempt["attempt_id"], "phase1-artifact", "ARTIFACT_READ_BACK")
+    artifact = read_attempt_receipt(root, attempt["attempt_id"], "phase1-artifact", "ARTIFACT_PUBLISHED")
     result = read_attempt_receipt(root, attempt["attempt_id"], "structured-result", "WAITING_FOR_MODEL")
     record = result["record"]
     if record.get("attempt_state") != "WAITING_FOR_MODEL" or any(record.get(axis) is not None for axis in ("completion", "verification", "coverage")):

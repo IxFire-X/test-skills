@@ -219,7 +219,7 @@ def test_three_cases_one_blocked_run_two_autotests_and_close_partial(tmp_path: P
     from tools.pilot_state import read_attempt_receipt, read_effective_canonical
     from tools.trace_check import check
 
-    trace = dict(read_attempt_receipt(run_root, attempt_id, "execution-trace", "ARTIFACT_READ_BACK")["record"]["payload"])
+    trace = dict(read_attempt_receipt(run_root, attempt_id, "execution-trace", "ARTIFACT_PUBLISHED")["record"]["payload"])
     canon = read_effective_canonical(run_root, attempt_id)["document"]
     assert check(trace, require_execution=True, canonical=canon)["valid"] is True
     assert "TRACE_EXCLUSION_UNVERIFIED" in check(trace, require_execution=True)["trace_audit"]["errors"]

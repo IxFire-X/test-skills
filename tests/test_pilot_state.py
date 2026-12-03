@@ -132,7 +132,7 @@ def test_event_journal_detects_truncation_or_rewrite(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     event = append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     assert append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root)) == event
-    assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
+    assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
     journal = root / "events.jsonl"
     whole = journal.read_bytes()
     journal.write_bytes(whole.rsplit(b"\n", 2)[0] + b"\n")
@@ -155,8 +155,8 @@ def test_event_file_rewrite_and_duplicate_key_fail_closed(tmp_path: Path) -> Non
 def test_a_rejected_event_allocates_nothing_and_a_lost_head_is_refused(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_A)["seq"] == 3
-    assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 4
+    assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_A)["seq"] == 3
+    assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 4
     before = _snapshot(root)
     with pytest.raises(ValueError, match="invalid event"):
         append_event(root, "INVENTED", actor="controller", artifact_digest=DIGEST_A)
@@ -619,14 +619,14 @@ def test_recovery_distinguishes_a_head_behind_from_committed_truncation(tmp_path
     with pytest.raises(ValueError, match="event journal"):
         derive_state(root)
     with pytest.raises(ValueError, match="event journal"):
-        append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)
+        append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)
     assert _snapshot(root) == before
     journal.write_bytes(whole)
     name_head(root, 1)  # the writer was cut between the journal and the head
     before = _snapshot(root)
     assert [event["seq"] for event in derive_state(root)["events"]] == [1, 2]
     assert _snapshot(root) == before
-    assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
+    assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
     assert json.loads((root / "journal-head.json").read_bytes())["seq"] == 3
 
 
@@ -642,10 +642,10 @@ def test_recovery_distinguishes_a_head_behind_from_committed_truncation(tmp_path
 def test_a_head_that_does_not_fit_is_refused_and_nothing_is_written(tmp_path: Path, damage: object) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_A)
+    append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_A)
     damage(root)
     before = _snapshot(root)
-    for call in (lambda: derive_state(root), lambda: append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)):
+    for call in (lambda: derive_state(root), lambda: append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)):
         with pytest.raises(run_lock.JournalRefusal) as refused:
             call()
         assert refused.value.code == "JOURNAL_CORRUPT"
@@ -673,7 +673,7 @@ def test_idempotent_event_revalidates_bound_artifact(tmp_path: Path) -> None:
             target.rename(root / "attempts" / f"{'c' * 32}.json")
         before = _snapshot(root)
         if case == "intact":
-            assert append_event(root, "ATTEMPT_CREATED", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest=attempt["digest"])["seq"] == 6
+            assert append_event(root, "ATTEMPT_CREATED", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest=attempt["digest"])["seq"] == 4
             assert _snapshot(root) == before
         else:
             with pytest.raises(ValueError):
@@ -719,11 +719,11 @@ def test_a_head_that_cannot_be_finished_keeps_the_writer_from_the_journal(
     monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", no_head)
     before = _snapshot(root)
     with pytest.raises(run_lock.JournalRefusal) as refused:
-        append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)
+        append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)
     assert refused.value.code == "PUBLICATION_UNKNOWN" and not isinstance(refused.value, pilot_state._PublicationUnknown)
     assert _snapshot(root) == before
     monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", original)
-    assert append_event(root, "ARTIFACT_PUBLISHED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
+    assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
     assert json.loads((root / "journal-head.json").read_bytes())["seq"] == 3
 
 

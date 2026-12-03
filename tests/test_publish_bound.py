@@ -1,6 +1,6 @@
-"""J1: one contract for «a file and its pair of events» — ``publish_bound`` (a fixed receipt) and ``bind_bytes`` (any content-addressed file).
+"""J1: one contract for «a file and its publication» — ``publish_bound`` (a fixed receipt) and ``bind_bytes`` (any content-addressed file).
 
-No file → written, then ARTIFACT_PUBLISHED and ARTIFACT_READ_BACK; the same bytes already there → only the missing events; other
+No file → written and read back, then ARTIFACT_PUBLISHED; the same bytes already there → only a missing event; other
 bytes there → RECEIPT_FILE_UNBOUND and nothing written.  The bytes are the caller's: the file on the disk is only compared with them.
 The families the review of the architecture found (fixed receipts, the ledger, canaries, the «naive» four) all go through it."""
 
@@ -14,7 +14,7 @@ import pytest
 
 from tests.test_cut_review import _crash_event
 from tests.test_review_requested import _generated_run, _journal
-from tools import pilot_state
+from tools import pilot_state, run_journal
 
 
 def _target(run: dict, name: str = "x.bin") -> Path:
@@ -27,13 +27,13 @@ def _digest(data: bytes) -> str:
 
 def _events(run: dict, digest: str) -> list[tuple]:
     rows = [json.loads(line) for line in _journal(run["run_root"]).decode("utf-8").splitlines()]
-    return [(row["event_type"], row.get("batch_id")) for row in rows if row.get("artifact_digest") == digest]
+    return [(row["event_type"], row.get("kind")) for row in rows if row.get("artifact_digest") == digest]
 
 
-def _bind(run: dict, data: bytes, **kwargs):
+def _bind(run: dict, data: bytes, kind: str = "test-family-v1"):
     from tools import pilot_state
 
-    return pilot_state.bind_bytes(run["run_root"], run["attempt_id"], _target(run), data, digest=_digest(data), label="test artifact", **kwargs)
+    return pilot_state.bind_bytes(run["run_root"], run["attempt_id"], _target(run), data, digest=_digest(data), kind=kind, label="test artifact")
 
 
 def test_the_contract_is_in_the_docstrings() -> None:
@@ -45,9 +45,9 @@ def test_the_contract_is_in_the_docstrings() -> None:
 def test_no_file_is_written_and_bound_in_order(tmp_path: Path) -> None:
     run = _generated_run(tmp_path)
     data = b"first bytes\n"
-    bound = _bind(run, data, batch_id="test-family-v1")
+    bound = _bind(run, data)
     assert bound["created"] is True and _target(run).read_bytes() == data
-    assert _events(run, _digest(data)) == [("ARTIFACT_PUBLISHED", "test-family-v1"), ("ARTIFACT_READ_BACK", "test-family-v1")]
+    assert _events(run, _digest(data)) == [("ARTIFACT_PUBLISHED", "test-family-v1")]
 
 
 def test_the_same_bytes_again_change_nothing(tmp_path: Path) -> None:
@@ -59,18 +59,17 @@ def test_the_same_bytes_again_change_nothing(tmp_path: Path) -> None:
     assert again["created"] is False and _journal(run["run_root"]) == before
 
 
-@pytest.mark.parametrize("cut", ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"])
-def test_a_cut_between_the_file_and_its_events_is_finished_by_the_same_call(tmp_path: Path, monkeypatch, cut: str) -> None:
+def test_a_cut_between_the_file_and_its_event_is_finished_by_the_same_call(tmp_path: Path, monkeypatch) -> None:
     run = _generated_run(tmp_path)
-    data = f"cut at {cut}\n".encode()
+    data = b"cut before the event\n"
     with monkeypatch.context() as broken:
-        _crash_event(broken, cut, "test-family-v1")
+        _crash_event(broken, "ARTIFACT_PUBLISHED", "test-family-v1")
         with pytest.raises(OSError):
-            _bind(run, data, batch_id="test-family-v1")
-    assert _target(run).read_bytes() == data
-    again = _bind(run, data, batch_id="test-family-v1")
+            _bind(run, data)
+    assert _target(run).read_bytes() == data and _events(run, _digest(data)) == []
+    again = _bind(run, data)
     assert again["created"] is False
-    assert _events(run, _digest(data)) == [("ARTIFACT_PUBLISHED", "test-family-v1"), ("ARTIFACT_READ_BACK", "test-family-v1")]
+    assert _events(run, _digest(data)) == [("ARTIFACT_PUBLISHED", "test-family-v1")]
 
 
 def test_other_bytes_on_the_disk_are_refused_with_the_code_and_nothing_is_written(tmp_path: Path) -> None:
@@ -88,18 +87,17 @@ def test_bytes_and_a_digest_are_required(tmp_path: Path) -> None:
     run = _generated_run(tmp_path)
     for data, digest in (("text", _digest(b"x")), (b"x", "not-a-digest")):
         with pytest.raises(ValueError, match="required"):
-            pilot_state.bind_bytes(run["run_root"], run["attempt_id"], _target(run), data, digest=digest, label="test artifact")
+            pilot_state.bind_bytes(run["run_root"], run["attempt_id"], _target(run), data, digest=digest, kind="test-family-v1", label="test artifact")
     assert not _target(run).exists()
 
 
 def test_the_other_events_of_the_digest_in_another_family_are_not_taken_for_this_one(tmp_path: Path) -> None:
-    """The events of a family carry its batch_id: the pair of the same bytes under another batch_id is a pair of its own."""
+    """A publication names its kind: the same bytes under another kind are a publication of their own."""
     run = _generated_run(tmp_path)
     data = b"two families\n"
-    _bind(run, data, batch_id="family-a-v1")
-    _bind(run, data, batch_id="family-b-v1")
-    assert _events(run, _digest(data)) == [("ARTIFACT_PUBLISHED", "family-a-v1"), ("ARTIFACT_READ_BACK", "family-a-v1"),
-                                           ("ARTIFACT_PUBLISHED", "family-b-v1"), ("ARTIFACT_READ_BACK", "family-b-v1")]
+    _bind(run, data, "family-a-v1")
+    _bind(run, data, "family-b-v1")
+    assert _events(run, _digest(data)) == [("ARTIFACT_PUBLISHED", "family-a-v1"), ("ARTIFACT_PUBLISHED", "family-b-v1")]
 
 
 # --------------------------------------------------------------------------------------
@@ -112,10 +110,10 @@ class _Reached(Exception):
 
 def test_the_naive_four_the_effective_canonical_and_the_canaries_publish_through_publish_bound(tmp_path: Path, monkeypatch) -> None:
     run = _generated_run(tmp_path)
-    seen: list[tuple] = []
+    seen: list[str] = []
 
-    def spy(run_root, attempt_id, kind, facts, **kwargs):
-        seen.append((kind, kwargs.get("batch_id")))
+    def spy(run_root, attempt_id, kind, facts):
+        seen.append(kind)
         raise _Reached(kind)
 
     monkeypatch.setattr(pilot_state, "publish_bound", spy)
@@ -130,6 +128,5 @@ def test_the_naive_four_the_effective_canonical_and_the_canaries_publish_through
     for call in calls:
         with pytest.raises(_Reached):
             call()
-    kinds = [kind for kind, _batch in seen]
-    assert kinds == ["generated-delta", "disposition-plan", "automation-review-boundary-r1", "review-canaries", "effective-canonical"], seen
-    assert seen[3][1] is not None  # the canaries keep their batch_id
+    assert seen == ["generated-delta", "disposition-plan", "automation-review-boundary-r1", "review-canaries", "effective-canonical"], seen
+    assert "review-canaries" in run_journal.MARK_KINDS  # the canaries stay a mark of the run, no receipt of the attempt

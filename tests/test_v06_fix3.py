@@ -69,7 +69,7 @@ def test_a_skillsrc_edited_after_the_scan_opens_no_review_session(tmp_path: Path
     code, refused = _open_review(cases_only_pack, run)
     assert code == 2, refused
     with pytest.raises(ValueError):
-        pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_READ_BACK")
+        pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_PUBLISHED")
     assert (_status(cases_only_pack, run)["state"], _status(cases_only_pack, run)["next"]["verb"]) == ("drift", "scan")
 
 
@@ -90,12 +90,12 @@ def test_finish_after_an_ingest_cut_at_its_receipt_tells_to_repeat_the_ingest(tm
     project, run_root, attempt_id, _printed = _the_flow_up_to_the_report(tmp_path, capsys)
     original = pilot_state.append_event
 
-    def cut_before_the_readback(root, event_type, **kwargs):  # the receipt file is on the disk, the journal does not bind it
-        if event_type == "ARTIFACT_READ_BACK" and (Path(root) / "execution-receipts" / f"{attempt_id}.json").exists():
+    def cut_before_the_publication(root, event_type, **kwargs):  # the receipt file is on the disk, the journal does not bind it
+        if event_type == "ARTIFACT_PUBLISHED" and (Path(root) / "execution-receipts" / f"{attempt_id}.json").exists():
             raise RuntimeError("cut")
         return original(root, event_type, **kwargs)
 
-    monkeypatch.setattr(pilot_state, "append_event", cut_before_the_readback)
+    monkeypatch.setattr(pilot_state, "append_event", cut_before_the_publication)
     with pytest.raises(RuntimeError, match="cut"):
         exec_commands.cmd_ingest(flow_args(project, run_root))
     monkeypatch.setattr(pilot_state, "append_event", original)

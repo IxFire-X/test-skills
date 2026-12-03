@@ -26,8 +26,8 @@ def test_partial_materialization_publishes_readback_delta_and_plan_before_cleanu
 
     def remove_after_durable_evidence(*args, **kwargs):
         nonlocal ordering_checked
-        durable = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")["record"]["delta"]
-        plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_READ_BACK")["record"]["payload"]
+        durable = read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]
+        plan = read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
         assert durable["facts"] == {"completion": "PARTIAL", "verification": "NOT_APPLICABLE", "reason_code": "MATERIALIZATION_INCOMPLETE", "accepted": False}
         assert all("disposition" not in row for row in durable["files"])
         assert plan["stage"] == "disposition-plan"
@@ -41,8 +41,8 @@ def test_partial_materialization_publishes_readback_delta_and_plan_before_cleanu
     assert [item["materialization"] for item in delta["files"]] == ["MATERIALIZED", "NOT_MATERIALIZED"]
     assert all("disposition" not in item for item in delta["files"])
     assert not (tmp_path / "tests" / "test_products.py").exists()
-    assert read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_READ_BACK")["record"]["delta"] == delta
-    dispositions = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_READ_BACK")["record"]["payload"]
+    assert read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"] == delta
+    dispositions = read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
     assert [item["disposition"] for item in dispositions["files"]] == ["CLEANED", "NOT_MATERIALIZED"]
     assert materialize_delta(tmp_path, tmp_path, baseline, automation, review, canonical_document=document, run_root=run_root, attempt_id=attempt_id, fail_after=1) == delta
     assert schema_diagnostics(delta, (PACK_ROOT / "schemas/generated-delta.schema.json"), PACK_ROOT) == []
@@ -135,13 +135,13 @@ def test_materialization_recovers_exact_raw_delta_events_without_rewriting(tmp_p
     delta = _delta(project=tmp_path, module=tmp_path, test_root=baseline["test_root"], baseline=baseline, automation_digest=automation_digest, review_digest=review_digest, effective_canonical_digest=effective["document_digest"], effective_bundle_receipt_digest=effective["effective_bundle_receipt_digest"], files=[row], facts={"completion": "COMPLETE", "verification": None, "accepted": None})
     raw = publish_attempt_receipt(run_root, attempt_id, "generated-delta", {"delta": delta})
     if published:
-        append_event(run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=raw["digest"])
+        append_event(run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=raw["digest"], kind="generated-delta")
     path = tmp_path / "tests" / "test_products.py"
     before = path.read_bytes()
     assert materialize_delta(tmp_path, tmp_path, baseline, automation, review, canonical_document=document, run_root=run_root, attempt_id=attempt_id) == delta
     assert path.read_bytes() == before
     events = [item for item in derive_state(run_root)["events"] if item.get("artifact_digest") == raw["digest"]]
-    assert [item["event_type"] for item in events] == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+    assert [item["event_type"] for item in events] == ["ARTIFACT_PUBLISHED"]
 
 
 @pytest.mark.parametrize("published", [False, True])
@@ -156,7 +156,7 @@ def test_disposition_recovers_exact_raw_final_events_without_effects(tmp_path: P
     final = _sealed({"schema_version": "1.0.0", "stage": "dispositions", "disposition_plan_digest": plan["digest"], "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [final_row]})
     raw = publish_attempt_receipt(run_root, attempt_id, "disposition-receipt", {"payload": final})
     if published:
-        append_event(run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=raw["digest"])
+        append_event(run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=raw["digest"], kind="disposition-receipt")
     remove_calls = 0
 
     def no_remove(*_args, **_kwargs):
@@ -169,4 +169,4 @@ def test_disposition_recovers_exact_raw_final_events_without_effects(tmp_path: P
     assert replay["files"][0]["disposition"] == "RETAINED"
     assert remove_calls == 0
     events = [item for item in derive_state(run_root)["events"] if item.get("artifact_digest") == raw["digest"]]
-    assert [item["event_type"] for item in events] == ["ARTIFACT_PUBLISHED", "ARTIFACT_READ_BACK"]
+    assert [item["event_type"] for item in events] == ["ARTIFACT_PUBLISHED"]

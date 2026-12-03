@@ -34,7 +34,7 @@ def _tree(root: Path) -> dict[str, bytes]:
 def _boundary(run: dict) -> dict:
     from tools import pilot_state
 
-    return pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_READ_BACK")["record"]
+    return pilot_state.read_attempt_receipt(run["run_root"], run["attempt_id"], "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]
 
 
 # --------------------------------------------------------------------------------------
