@@ -34,7 +34,6 @@ from tools.run_store import (  # the files of a run, right below (П1 of the cut
     moved_recorded as _moved_recorded,
     parse_json_bytes as _parse_json_bytes,
     project_root as _project_root,
-    project_state_for as _project_state_for,
     publish_artifact_value as _publish,
     read_artifact as _read_artifact,
     read_run,
@@ -420,7 +419,6 @@ def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, 
                 scan_request: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
     safe_auth = _validate_authorization(policy_profile, authorization)
     root_project = _project_root(project)
-    project_state = _project_state_for(policy_profile, root_project)
     runs = root_project / ".pilot-runs"
     if run_root_is_unsafe(root_project):
         raise ValueError(_UNSAFE_RUN_ROOT)
@@ -445,7 +443,7 @@ def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, 
             # decided once at scan; absent means quarantine and the receipt keeps its prior bytes.
             receipt_data["disposition_policy"] = "cleanup"
         receipt = _publish(root_project, root, root / "run-authorization-receipt.json", receipt_data, "authorization receipt")
-        manifest_data = {"schema_version": "1.0.0", "run_format": RUN_FORMAT, "run_id": run_id, "project": str(root_project), "policy_profile": policy_profile, "authorization_digest": receipt["digest"], "project_state": project_state}
+        manifest_data = {"schema_version": "1.0.0", "run_format": RUN_FORMAT, "run_id": run_id, "project": str(root_project), "policy_profile": policy_profile, "authorization_digest": receipt["digest"]}
         if downgrade is not None:
             manifest_data["requested_policy_profile"] = str(downgrade["requested_policy_profile"])
             manifest_data["execution_skipped"] = {"reason": str(downgrade["reason"]), "fix": str(downgrade["fix"])}

@@ -1,9 +1,9 @@
 """P8a-2 B: a run of ``cases-only-v1`` never starts ``git`` — in the repository build and in the delivery of cases alike.
 
 ``git status`` can run a clean filter or a hook of the project's own configuration, so the cases-only profile does not call it:
-the manifest of such a run says ``project_state: null`` ("not taken"), the drift of the project is the inventory's.  V4a: no profile
-starts ``git`` any more (``tools/exec_git.py`` is gone; see ``test_p8b_git``).  The profile of cases has no process, network or library-loading
-primitive, and one ``ctypes`` (the Windows calls of the confined writer)."""
+the drift of the project is the inventory's.  V4a: no profile starts ``git`` any more (``tools/exec_git.py`` is gone; see
+``test_p8b_git``).  The profile of cases has no process, network or library-loading primitive, and one ``ctypes`` (the Windows calls of
+the confined writer)."""
 from __future__ import annotations
 
 import ast
@@ -17,9 +17,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_first_run import _python_project
-from tools import execution_gate, pack_registry, pilot_state
-from tools.run_store import RUN_FORMAT
-from tools.schema_validation import schema_diagnostics
+from tools import execution_gate, pack_registry
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = "services/api/docs/feature.md"
@@ -84,7 +82,7 @@ def _run(pack: Path, log: Path, *argv: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.parametrize("build", ["universal", "cases-only"])
-def test_a_cases_only_run_in_a_git_project_starts_no_process_and_takes_no_project_state(tmp_path: Path, cases_only_pack: Path, build: str) -> None:
+def test_a_cases_only_run_in_a_git_project_starts_no_process(tmp_path: Path, cases_only_pack: Path, build: str) -> None:
     pack = ROOT if build == "universal" else cases_only_pack
     project, marker = _git_project(tmp_path)
     log = tmp_path / "popen.log"
@@ -99,8 +97,6 @@ def test_a_cases_only_run_in_a_git_project_starts_no_process_and_takes_no_projec
     assert status.returncode in {0, 3}, status.stdout + status.stderr
     assert log.read_text(encoding="utf-8") == "", "no process was started"
     assert not marker.exists(), "the hook of the project's configuration did not run"
-    manifest = json.loads((project / ".pilot-runs" / run_id / "run-manifest.json").read_text(encoding="utf-8"))
-    assert "project_state" in manifest and manifest["project_state"] is None
 
 
 def test_the_drift_of_a_cases_only_run_is_the_inventorys_and_names_the_path(tmp_path: Path, cases_only_pack: Path) -> None:
@@ -114,25 +110,6 @@ def test_the_drift_of_a_cases_only_run_is_the_inventorys_and_names_the_path(tmp_
     status = _run(cases_only_pack, log, "tools.run_pipeline", "status", "--project", str(project), "--run", run_id)
     assert DOCS in status.stdout and "changed" in status.stdout.lower(), status.stdout + status.stderr
     assert log.read_text(encoding="utf-8") == ""
-
-
-def test_the_project_state_of_a_run_starts_no_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    project, _marker = _git_project(tmp_path)
-
-    def refuse(*_args, **_kwargs):
-        raise AssertionError("git must not be started")
-
-    monkeypatch.setattr(subprocess, "run", refuse)
-    assert pilot_state._project_state_for("cases-only-v1", project) is None
-    assert pilot_state._project_state_for("local-pilot-v1", project) is None  # V4a: the tree is compared by the inventory
-
-
-def test_a_null_project_state_is_a_valid_manifest(tmp_path: Path) -> None:
-    """``None`` of ``project_state`` is "not taken": a ``cases-only-v1`` run."""
-    manifest = {"schema_version": "1.0.0", "run_format": RUN_FORMAT, "run_id": "a" * 32, "project": str(tmp_path), "policy_profile": "cases-only-v1",
-                "authorization_digest": "sha256:" + "0" * 64, "project_state": None}
-    manifest["digest"] = pilot_state._sealed({key: value for key, value in manifest.items()})["digest"]
-    assert not schema_diagnostics(manifest, ROOT / "schemas" / "run-manifest.schema.json", ROOT)
 
 
 # ---- the gate lists two files -------------------------------------------------------------------------------------

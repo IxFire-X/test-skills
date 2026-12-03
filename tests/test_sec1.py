@@ -46,10 +46,10 @@ def test_ready_does_not_run_the_fsmonitor_hook_of_the_project(tmp_path: Path) ->
     assert not marker.exists()
 
 
-def test_scan_state_does_not_run_the_fsmonitor_hook_of_the_project(tmp_path: Path) -> None:
-    """V4a: the project state of a run no longer asks git at all; the hook of the project's own configuration has nothing to run on."""
-    from tools.pilot_state import _project_state_for
+def test_the_start_of_a_run_does_not_run_the_fsmonitor_hook_of_the_project(tmp_path: Path) -> None:
+    """V4a: a run asks git nothing at its start; the hook of the project's own configuration has nothing to run on."""
+    from tools.pilot_state import create_run
 
     project, marker = _hooked_repo(tmp_path)
-    assert _project_state_for("local-pilot-v1", project) is None
+    create_run(project, "local-pilot-v1", {"request_id": "hook", "host_id": "host-1", "execution_requested": True})
     assert not marker.exists()

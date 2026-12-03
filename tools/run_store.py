@@ -617,18 +617,6 @@ def _validate_result_record(result: Mapping[str, Any]) -> bool:
         return False
 
 
-def _project_state_for(policy_profile: str, project: Path) -> dict[str, Any] | None:
-    """What a run says about git in the project at its start — by looking at the file system, never by starting ``git``.
-
-    A project without ``.git`` is sealed as ``GIT_DIRECTORY``; a project with it, and every ``cases-only-v1`` run, has
-    ``project_state: null`` — "not taken", which no reader takes for "clean".  What changed in the user's files is told by the inventory
-    (``status``, ``materialize`` and ``ingest`` compare it), never by ``git status`` (a clean filter or a hook of the project's own
-    configuration runs there)."""
-    if policy_profile == "cases-only-v1" or (Path(project) / ".git").exists():
-        return None
-    return _sealed({"kind": "GIT_DIRECTORY", "path": ".git", "entries": []})
-
-
 def exit_code(result: Mapping[str, Any] | None, controller_error: bool = False) -> int:
     if controller_error or result is None or not _validate_result_record(result):
         return 2
@@ -661,7 +649,6 @@ is_reparse = _is_reparse
 moved_recorded = _moved_recorded
 parse_json_bytes = _parse_json_bytes
 project_root = _project_root
-project_state_for = _project_state_for
 publish_artifact_value = _publish
 read_artifact = _read_artifact
 run_boundary = _run_boundary

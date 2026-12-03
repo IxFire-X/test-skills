@@ -61,33 +61,29 @@ def test_the_git_row_of_ready_starts_nothing(tmp_path: Path, monkeypatch: pytest
     assert row["id"] == "git" and row["level"] == "OK" and "git" in row["message"] and calls == []
 
 
-def test_the_project_state_of_a_run_starts_nothing_and_names_only_the_absence_of_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("profile", ["cases-only-v1", "local-pilot-v1"])
+@pytest.mark.parametrize("with_git_directory", [False, True])
+def test_the_start_of_a_run_starts_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str, with_git_directory: bool) -> None:
     from tools import pilot_state
 
-    plain, with_git = tmp_path / "plain", tmp_path / "with-git"
-    plain.mkdir()
-    (with_git / ".git").mkdir(parents=True)
+    project = tmp_path / "project"
+    (project / ".git").mkdir(parents=True) if with_git_directory else project.mkdir()
     calls = _no_process(monkeypatch)
-    assert pilot_state._project_state_for("cases-only-v1", plain) is None and pilot_state._project_state_for("cases-only-v1", with_git) is None
-    assert pilot_state._project_state_for("local-pilot-v1", plain)["kind"] == "GIT_DIRECTORY"
-    assert pilot_state._project_state_for("local-pilot-v1", with_git) is None  # "not taken": the tree is compared by the inventory
+    pilot_state.create_run(project, profile, {"request_id": "no-git", "host_id": "host-1", "execution_requested": profile == "local-pilot-v1"})
     assert calls == []
 
 
-def test_the_manifest_schema_knows_no_git_tree() -> None:
-    manifest = json.loads((ROOT / "schemas" / "run-manifest.schema.json").read_text(encoding="utf-8"))
-    kinds = [row.get("properties", {}).get("kind", {}).get("const") for row in manifest["properties"]["project_state"]["oneOf"]]
-    assert "GIT_TREE" not in kinds and "GIT_DIRECTORY" in kinds
-
-
-def test_a_manifest_with_the_old_git_tree_state_is_not_a_manifest(tmp_path: Path) -> None:
+def test_a_manifest_that_names_a_state_of_git_is_not_a_manifest(tmp_path: Path) -> None:
     from tools import pilot_state
     from tools.schema_validation import schema_diagnostics
 
-    state = pilot_state._sealed({"kind": "GIT_TREE", "status": ["?? a"], "files": [{"path": "a", "digest": "sha256:" + "a" * 64}]})
-    manifest = {"schema_version": "1.0.0", "run_format": RUN_FORMAT, "run_id": "r" * 32, "project": str(tmp_path), "policy_profile": "local-pilot-v1",
-                "authorization_digest": "sha256:" + "b" * 64, "project_state": state}
-    assert schema_diagnostics(pilot_state._sealed(manifest), ROOT / "schemas" / "run-manifest.schema.json", ROOT)
+    manifest = {"schema_version": "1.0.0", "run_format": RUN_FORMAT, "run_id": "a" * 32, "project": str(tmp_path), "policy_profile": "local-pilot-v1",
+                "authorization_digest": "sha256:" + "b" * 64}
+    schema = ROOT / "schemas" / "run-manifest.schema.json"
+    assert schema_diagnostics(pilot_state._sealed(manifest), schema, ROOT) == []
+    tree = pilot_state._sealed({"kind": "GIT_TREE", "status": ["?? a"], "files": [{"path": "a", "digest": "sha256:" + "a" * 64}]})
+    for state in (None, tree):
+        assert schema_diagnostics(pilot_state._sealed({**manifest, "project_state": state}), schema, ROOT)
 
 
 # ---- foreign changes laid before the run stay as they were after it ------------------------------------------------------------

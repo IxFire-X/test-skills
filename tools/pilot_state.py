@@ -24,7 +24,6 @@ from tools.run_store import (  # the files of a run, below the journal (П1 of t
     moved_recorded as _moved_recorded,
     parse_json_bytes as _parse_json_bytes,
     project_root as _project_root,
-    project_state_for as _project_state_for,
     publish_artifact_value as _publish,
     read_artifact as _read_artifact,
     read_run,
