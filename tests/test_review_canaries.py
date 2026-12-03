@@ -14,8 +14,6 @@ from __future__ import annotations
 
 import copy
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -24,6 +22,7 @@ from tests.test_review_requested import _generated_run
 from tests.helpers_review import fake_seed as _fake_seed, run_flags as _flags, open_with_canaries as _open, assembled_candidate as _candidate
 from tests.helpers_review import canary_answer as _answer, finding as _finding, submit_review as _select, first_two_cases as _ids
 from tests.helpers_review import boundary_and_removed as _boundary_and_removed, report_acceptance as _acceptance
+from tests.helpers_cli import run_cli
 from tools import canonical_document, finalize_attempt, orchestrate_test_case_revision as orchestrate, pilot_state
 from tools import review_canaries, stage_steps
 from tools.canonical_document import document_sha256
@@ -202,15 +201,14 @@ def test_the_same_open_again_changes_nothing(tmp_path: Path, monkeypatch: pytest
 
 def test_the_view_command_writes_the_view_with_canaries_for_the_assembled_candidate(tmp_path: Path) -> None:
 
-    root = Path(__file__).resolve().parents[1]
     run = _generated_run(tmp_path)
     candidate = Path(run["project"]) / "r1.json"
     candidate.write_text(json.dumps(_candidate(run), ensure_ascii=False), encoding="utf-8")
     publish_unreviewed_candidate(_candidate(run), run["run_root"] / "published", run_root=run["run_root"], attempt_id=run["attempt_id"])  # the setup: r1 is in the journal
-    command = [sys.executable, "-m", "tools.review_view", "--project", str(run["project"]), "--run", run["run_root"].name, "--candidate", str(candidate)]
-    out = json.loads(subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8").stdout)
+    command = ["tools.review_view", "--project", str(run["project"]), "--run", run["run_root"].name, "--candidate", str(candidate)]
+    out = json.loads(run_cli(*command).stdout)
     assert out["status"] == "ok" and out["canaries"] == 0 and out["canaries_created"] is True, out  # the fixture has no checks to mutate
-    again = json.loads(subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8").stdout)
+    again = json.loads(run_cli(*command).stdout)
     assert again["canaries_created"] is False and again["bytes"] == out["bytes"]
 
 

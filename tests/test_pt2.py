@@ -20,6 +20,7 @@ from tests.test_pack_profile import copy_profile
 from tests.test_review_requested import _generated_run, build_generated_run
 from tests.test_review_two_commands import _open, _select_verdict, _verdict
 from tests.test_self_review import _run
+from tests.helpers_cli import run_cli
 from tools import api, orchestrate_test_case_revision as orchestrate, pilot_state
 from tools.pilot_state import closure_cache, effective_canonical_or_reason
 from tools.ready import check
@@ -44,9 +45,7 @@ def test_the_run_has_its_tmp_directory_from_the_start(tmp_path: Path) -> None:
 
 def test_a_scan_creates_the_tmp_directory_of_its_run(tmp_path: Path) -> None:
     project = _python_project(tmp_path, runtime=False)
-    done = subprocess.run([sys.executable, "-m", "tools.run_pipeline", "scan", "--project", str(project), "--docs", "services/api/docs/feature.md", "--module", "nested",
-                           "--profile", "cases-only-v1"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
-                          env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    done = run_cli("tools.run_pipeline", "scan", "--project", project, "--docs", "services/api/docs/feature.md", "--module", "nested", "--profile", "cases-only-v1")
     assert done.returncode == 0, done.stdout + done.stderr
     run_id = _json(done.stdout)["run_id"]
     assert (project / ".pilot-runs" / run_id / "tmp").is_dir()

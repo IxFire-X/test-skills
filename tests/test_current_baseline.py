@@ -1,11 +1,11 @@
 import json
 from pathlib import Path
 
-from helpers import run_module
+from tests.helpers_cli import run_cli
 
 
 def test_current_contract_checker_catches_baseline_registry_regressions(pack_root: Path) -> None:
-    result = run_module(pack_root, "tools.contract_check", "--root", str(pack_root), "--full")
+    result = run_cli("tools.contract_check", "--root", pack_root, "--full")
 
     assert result.returncode == 0, result.stderr or result.stdout
     assert json.loads(result.stdout) == {"status": "passed", "errors": []}

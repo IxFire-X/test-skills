@@ -18,6 +18,7 @@ import pytest
 from tests.test_pack_profile import copy_profile
 from tests.test_review_requested import _generated_run
 from tests.test_review_two_commands import _cycle, _open, _select_verdict
+from tests.helpers_cli import run_cli
 from tools import orchestrate_test_case_revision as revision
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,7 +97,7 @@ def test_the_cli_refuse_with_a_code_and_a_fix(tmp_path: Path) -> None:
         ("tools.review_edits", ["--candidate", str(tmp_path / "c.json"), "--edits", str(tmp_path / "e.json")]),
     ]
     for module, argv in cases:
-        done = subprocess.run([sys.executable, "-m", module, *argv], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+        done = run_cli(module, *argv)
         printed = _last_json(done)
         assert done.returncode == 2 and printed["status"] == "error", (module, printed)
         assert printed.get("code") and printed.get("fix") and printed.get("message"), (module, printed)

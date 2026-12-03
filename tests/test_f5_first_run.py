@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -19,6 +18,7 @@ import pytest
 
 from tests.test_first_run import _write
 from tests.test_phase2_scan import _skillsrc
+from tests.helpers_cli import run_cli
 from tools import pilot_state, run_pipeline
 from tools.discover_project import discover_project
 from tools.init_skillsrc import _payload
@@ -179,8 +179,7 @@ def test_ready_and_init_skillsrc_say_the_same_for_a_foreign_skillsrc(tmp_path: P
     row = _row(_ready(project, [doc]), "skillsrc")
     assert row["level"] == "STOP" and row["fix"] and named in row["message"] + row["fix"], row
     assert "--write" not in row["fix"].split("python", 1)[-1].split("-m", 1)[0]
-    done = subprocess.run([sys.executable, "-m", "tools.init_skillsrc", "--project", str(project)], cwd=ROOT, capture_output=True, text=True,
-                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"})
+    done = run_cli("tools.init_skillsrc", "--project", project)
     out = json.loads(done.stdout)
     assert done.returncode == 2 and out["fix"] and named in out["message"] + out["fix"], out
     assert (project / ".skillsrc").read_bytes() == raw

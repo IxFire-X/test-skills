@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from tests.helpers_cli import run_cli
+
 PYPROJECT = '[project]\nname = "{}"\nversion = "1"\ndependencies = ["pytest"]\n'
 
 
@@ -96,9 +98,6 @@ def test_the_scan_does_not_call_an_answered_framework_a_default(tmp_path: Path) 
 
 
 def test_the_answers_file_in_the_suggested_place_is_accepted_and_is_no_drift_of_the_inventory(tmp_path: Path) -> None:
-    import subprocess
-    import sys
-
     from tools.init_skillsrc import answers_hint
     from tools.project_inventory import build_inventory
 
@@ -115,8 +114,7 @@ def test_the_answers_file_in_the_suggested_place_is_accepted_and_is_no_drift_of_
     answers.parent.mkdir(parents=True)
     answers.write_text(json.dumps({"module:scripts:paths.source": "run"}), encoding="utf-8")
     assert build_inventory(tmp_path, tmp_path / "app")["digest"] == before  # the answers file is no drift of the inventory
-    ran = subprocess.run([sys.executable, "-m", "tools.init_skillsrc", "--project", str(tmp_path), "--answers", str(answers), "--write"],
-                         cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, encoding="utf-8")
+    ran = run_cli("tools.init_skillsrc", "--project", tmp_path, "--answers", answers, "--write")
     assert ran.returncode == 0 and json.loads(ran.stdout)["status"] == "created", ran.stdout + ran.stderr
 
 
@@ -168,15 +166,12 @@ def test_a_backslash_answer_is_written_with_a_slash(tmp_path: Path) -> None:
 def test_the_needs_input_output_of_init_adds_only_the_fix_to_the_schema_of_the_receipt(tmp_path: Path) -> None:
     """``main()`` prints the receipt with a ``fix`` (it already prints ``message`` and ``fix`` of an error); no check runs the schema
     against that output, and everything but those two keys still fits it."""
-    import subprocess
-    import sys
-
     from jsonschema import Draft202012Validator
 
     _module(tmp_path, "app")
     _module(tmp_path, "scripts", sources=None)
     root = Path(__file__).resolve().parents[1]
-    ran = subprocess.run([sys.executable, "-m", "tools.init_skillsrc", "--project", str(tmp_path)], cwd=root, capture_output=True, text=True, encoding="utf-8")
+    ran = run_cli("tools.init_skillsrc", "--project", tmp_path)
     output = json.loads(ran.stdout)
     assert ran.returncode == 3 and "--answers" in output["fix"], ran.stdout
     schema = json.loads((root / "schemas" / "skillsrc-init-output.schema.json").read_text(encoding="utf-8"))

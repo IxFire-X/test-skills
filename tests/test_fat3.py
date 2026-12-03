@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+
+from tests.helpers_cli import run_cli
 
 pytestmark = pytest.mark.contract
 
@@ -75,7 +75,7 @@ def test_skillsrc_carries_requirements_and_limits(tmp_path: Path) -> None:
 
 
 def _step(*args: str, cwd: Path = ROOT) -> tuple[int, dict]:
-    completed = subprocess.run([sys.executable, "-m", "tools.step_size", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+    completed = run_cli("tools.step_size", *args, cwd=cwd)
     return completed.returncode, json.loads(completed.stdout)
 
 

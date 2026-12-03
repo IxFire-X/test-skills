@@ -8,8 +8,6 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +16,7 @@ import pytest
 from tests.test_context_filter import BIG, DOCS, MODULE, _project, _scan
 from tests.test_first_run import _python_project, _write
 from tests.test_secret_inputs import _two_test_roots
+from tests.helpers_cli import run_cli
 from tools.ready import _table, check, check_scan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,9 +77,7 @@ def test_ready_target_previews_the_narrowed_context(tmp_path: Path) -> None:
     assert not [row for row in narrow["checks"] if row["level"] == "STOP"], narrow["checks"]
     fix = next(row for row in narrow["checks"] if row["id"] == "review:isolation")["details"]["self_review_scan"]
     assert '--target "src/app.py"' in fix and fix.endswith("--accept-self-review")
-    completed = subprocess.run([sys.executable, "-m", "tools.ready", "--project", str(project), "--docs", DOCS, "--profile", "cases-only-v1",
-                                "--target", "src/app.py"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
-                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    completed = run_cli("tools.ready", "--project", project, "--docs", DOCS, "--profile", "cases-only-v1", "--target", "src/app.py")
     assert completed.returncode == 0 and json.loads(completed.stdout)["status"] == "READY", completed.stderr[-2000:]
 
 

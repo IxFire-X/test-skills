@@ -3,9 +3,6 @@ and the cycle of the review (``prepare`` / ``submit`` of ``tc-reviewer:canonical
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -13,13 +10,11 @@ import pytest
 from tests.journal_helpers import assert_refused_once
 from tests.helpers_run import put_json as _put, journal_bytes as _journal, generated_run as _generated_run, build_is_patched as _build_is_patched
 from tests.helpers_run import build_generated_run, document_digest_of as _digest_of, write_review_answer as _review_answer
-
-ROOT = Path(__file__).resolve().parents[1]
+from tests.helpers_cli import run_cli
 
 
 def _cmd(*args: str) -> tuple[int, dict]:
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
-    done = subprocess.run([sys.executable, "-m", *args], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
+    done = run_cli(*args)
     return done.returncode, json.loads(done.stdout.strip().splitlines()[-1])
 
 

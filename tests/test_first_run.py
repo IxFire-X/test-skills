@@ -16,6 +16,7 @@ import pytest
 
 from tests.test_phase2_scan import _args, _skillsrc
 from tests.helpers_project import write as _write, python_project as _python_project, java_project as _java_project, fake_mvn as _fake_mvn
+from tests.helpers_cli import run_cli
 from tools import run_pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,12 +66,10 @@ def test_ready_lets_cases_start_without_a_build(tmp_path: Path) -> None:
 
 def test_ready_cli_exit_code_and_table(tmp_path: Path) -> None:
     project = _python_project(tmp_path, runtime=False)
-    ok = subprocess.run([sys.executable, "-m", "tools.ready", "--project", str(project), "--docs", "services/api/docs/feature.md", "--module", "nested"],
-                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    ok = run_cli("tools.ready", "--project", project, "--docs", "services/api/docs/feature.md", "--module", "nested")
     assert ok.returncode == 0, ok.stdout + ok.stderr
     assert json.loads(ok.stdout)["status"] == "READY" and "ВНИМАНИЕ" in ok.stderr
-    bad = subprocess.run([sys.executable, "-m", "tools.ready", "--project", str(project), "--docs", "docs/missing.md", "--module", "nested"],
-                         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    bad = run_cli("tools.ready", "--project", project, "--docs", "docs/missing.md", "--module", "nested")
     assert bad.returncode == 2 and "СТОП" in bad.stderr
 
 
@@ -235,8 +234,8 @@ def test_a_lowered_run_cannot_start_execution(tmp_path: Path, monkeypatch: pytes
     authorization = json.loads((Path(scan["run_root"]) / "run-authorization-receipt.json").read_text(encoding="utf-8"))
     assert authorization["execution_requested"] is False
     before = sorted(path.relative_to(project).as_posix() for path in project.rglob("*") if ".pilot-runs" not in path.parts)
-    completed = subprocess.run([sys.executable, "-m", "tools.run_pipeline", "materialize", "--project", str(project), "--run", scan["run_id"]],
-                               cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    monkeypatch.undo()  # the command prints its own answer
+    completed = run_cli("tools.run_pipeline", "materialize", "--project", project, "--run", scan["run_id"])
     payload = json.loads(completed.stdout)
     assert completed.returncode == 2 and payload["status"] == "error" and payload["reason"] == "EXECUTION_COORDINATES", payload
     after = sorted(path.relative_to(project).as_posix() for path in project.rglob("*") if ".pilot-runs" not in path.parts)

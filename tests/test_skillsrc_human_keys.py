@@ -6,14 +6,12 @@ are no drift.  A derived key that really went stale still gives a proposal — a
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from tests.test_first_run import _write
+from tests.helpers_cli import run_cli
 from tools.init_skillsrc import ensure_skillsrc
 from tools.ready import check_skillsrc
 
@@ -51,8 +49,7 @@ def _stale(project: Path) -> None:
 
 
 def _init_cli(project: Path, *args: str) -> tuple[int, dict]:
-    done = subprocess.run([sys.executable, "-m", "tools.init_skillsrc", "--project", str(project), *args], cwd=ROOT,
-                          capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    done = run_cli("tools.init_skillsrc", "--project", project, *args)
     return done.returncode, json.loads(done.stdout)
 
 

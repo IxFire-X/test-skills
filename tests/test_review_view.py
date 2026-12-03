@@ -6,8 +6,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +14,7 @@ from tests.helpers import run_tmp
 from tests.test_finish import _blocked_document, _project
 from tests.test_generated_delta import _reviewer_protocol_inputs
 from tests.test_self_review import _run
+from tests.helpers_cli import run_cli
 from tools.canonical_document import document_sha256, require_valid_canonical_document
 from tools.orchestrate_test_case_revision import OrchestrationError, _plain, _review_rows, orchestrate_revision
 from tools.pilot_state import derive_state, read_effective_canonical
@@ -119,12 +118,12 @@ def test_the_view_command_writes_the_view_of_the_assembled_candidate_only(tmp_pa
     other = copy.deepcopy(document)
     other["test_cases"][0]["title"] = "Другой кандидат"
     candidate.write_text(json.dumps(other, ensure_ascii=False), encoding="utf-8")
-    command = [sys.executable, "-m", "tools.review_view", "--project", str(tmp_path), "--run", run_root.name, "--candidate", str(candidate)]
+    command = ["tools.review_view", "--project", str(tmp_path), "--run", run_root.name, "--candidate", str(candidate)]
     _reviewer_protocol_inputs(document, run_root, attempt_id, bundle_root=run_root / "bundle")  # publishes the assembled r1
-    refused = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    refused = run_cli(*command)
     assert refused.returncode == 2 and "not the assembled candidate" in json.loads(refused.stdout)["message"]
     candidate.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
-    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    done = run_cli(*command)
     out = json.loads(done.stdout)
     assert done.returncode == 0 and out["candidate_sha256"] == document_sha256(document) and out["data_mismatch"] == 0
 
@@ -234,14 +233,12 @@ def test_the_edits_command_prints_the_effective_reference_for_the_report(tmp_pat
     candidate.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
     edits = [_edit(document)]
     edits_path.write_text(json.dumps(edits, ensure_ascii=False), encoding="utf-8")
-    done = subprocess.run([sys.executable, "-m", "tools.review_edits", "--candidate", str(candidate), "--edits", str(edits_path)],
-                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    done = run_cli("tools.review_edits", "--candidate", candidate, "--edits", edits_path)
     successor, _rows = apply_edits(document, edits)
     assert done.returncode == 0 and json.loads(done.stdout)["effective"] == {
         "document_id": document["document_id"], "revision": 2, "document_sha256": document_sha256(successor)}
     edits_path.write_text(json.dumps([_edit(document, old="не тот")], ensure_ascii=False), encoding="utf-8")
-    bad = subprocess.run([sys.executable, "-m", "tools.review_edits", "--candidate", str(candidate), "--edits", str(edits_path)],
-                         cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    bad = run_cli("tools.review_edits", "--candidate", candidate, "--edits", edits_path)
     assert bad.returncode == 1 and json.loads(bad.stdout)["diagnostics"][0]["code"] == "EDIT_OLD_MISMATCH"
 
 
@@ -489,8 +486,7 @@ def test_the_autotest_view_of_the_effective_document_is_written_by_the_code_and_
     data = render(effective["document"], profile="autotest")
     assert made["digest"] == effective["document_digest"] and made["path"] == run_root / "review-views" / (effective["document_digest"].removeprefix("sha256:") + ".autotest.md")
     assert Path(made["path"]).read_bytes() == data == made["data"]
-    refused = subprocess.run([sys.executable, "-m", "tools.review_view", "--project", str(project), "--run", run_root.name, "--effective"],
-                             cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    refused = run_cli("tools.review_view", "--project", project, "--run", run_root.name, "--effective")
     assert refused.returncode == 2  # V5-B3: ``--effective`` is gone; the CLI takes ``--candidate`` only
 
 
