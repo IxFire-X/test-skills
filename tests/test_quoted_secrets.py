@@ -51,6 +51,14 @@ def test_a_quoted_password_in_a_text_column_of_cases_is_refused_by_row_and_colum
     assert refused.value.code == "IMPORT_CSV_SECRET" and f"строка 2, колонка {column}:" in said and VALUE not in said, said
 
 
+@pytest.mark.parametrize("own", ["labels", "custom_fields"])  # no CSV of today names a custom field so: its columns are six fixed names
+def test_a_custom_field_named_like_another_column_hides_no_cell(own: str) -> None:
+    managed, mine = (SEEN, "обычный") if own == "labels" else ("обычный", SEEN)
+    case = {"row": 2, "key": "", "title": "Вход", "objective": "", "preconditions": "", "steps": [],
+            "management": {"labels": [managed], "custom_fields": {own: mine}}}
+    assert cases_import.secret_cell([case], "token-assignment-v1") == f"строка 2, колонка {'Labels' if own == 'labels' else own}"
+
+
 def test_the_second_pass_leaves_out_no_document_of_the_package(monkeypatch: pytest.MonkeyPatch) -> None:
     documents = []
     for folder, below, names in os.walk(Path(__file__).resolve().parents[1]):
