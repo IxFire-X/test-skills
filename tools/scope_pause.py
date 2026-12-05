@@ -250,9 +250,11 @@ def read_decision(root: Path, attempt_id: str, state: Mapping[str, Any] | None =
     except (UnicodeDecodeError, StrictJsonError, ValueError):
         value = None
     excluded = value.get("excluded") if isinstance(value, dict) else None
+    schema = loads_json_strict((Path(__file__).resolve().parents[1] / "schemas" / "batch-plan.schema.json").read_text(encoding="utf-8"))
+    number = schema["$defs"]["out_of_scope_item"]["properties"]["source_requirement_id"]["pattern"]  # the whole number: a phrase there would reach the report
     rows_ok = isinstance(excluded, list) and all(
         isinstance(row, dict) and set(row) == {"source_requirement_id", "reason"} and all(isinstance(item, str) and item.strip() for item in row.values())
-        and row["source_requirement_id"].startswith("SREQ-") for row in excluded)
+        and re.fullmatch(number, row["source_requirement_id"]) for row in excluded)
     ids = [row["source_requirement_id"] for row in excluded] if rows_ok else []
     valid = (isinstance(value, dict) and set(value) == {"schema_version", "kind", "decision", "excluded"} and value["schema_version"] == "1.0.0"
              and value["kind"] == "scope-decision" and rows_ok and len(set(ids)) == len(ids)

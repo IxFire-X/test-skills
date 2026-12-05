@@ -276,6 +276,15 @@ def test_the_report_names_the_excluded_requirements_with_the_reason(tmp_path: Pa
     assert "## Охват после разметки" in markdown and "вне охвата SREQ-batch-a-001: нет стенда с картами" in markdown
 
 
+def test_the_reason_of_an_exclusion_is_text_in_the_report_not_markup(tmp_path: Path) -> None:
+    from tools.run_report import build_report, render_markdown
+
+    root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
+    _record(root, attempt_id, excluded=["SREQ-batch-a-001"], reason="**проверено** [тут](x)", proceed=False)
+    markdown = render_markdown(build_report(root.parent.parent, root.name)[0])
+    assert "вне охвата SREQ-batch-a-001: " in markdown and "**проверено**" not in markdown and "[тут](x)" not in markdown
+
+
 def test_a_run_without_gaps_has_no_scope_section(tmp_path: Path) -> None:
     from tools.run_report import build_report, render_markdown
 
@@ -309,6 +318,8 @@ def test_a_requirement_lost_without_an_out_of_scope_entry_is_refused(tmp_path: P
                 "excluded": [{"source_requirement_id": "SREQ-batch-a-001", "reason": "x"}]}).encode(),
     json.dumps({"schema_version": "1.0.0", "kind": "scope-decision", "decision": "exclude",
                 "excluded": [{"source_requirement_id": "SREQ-batch-a-001", "reason": ""}]}).encode(),
+    json.dumps({"schema_version": "1.0.0", "kind": "scope-decision", "decision": "exclude",
+                "excluded": [{"source_requirement_id": "SREQ-batch-a-001 **checked**", "reason": "x"}]}).encode(),  # a phrase in the place of a number
 ])
 def test_a_forged_or_broken_decision_file_fails_closed(tmp_path: Path, content: bytes) -> None:
     from tools import scope_pause
