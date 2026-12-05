@@ -21,7 +21,7 @@ NOT_DRIVEN: dict[str, str] = {}
 # What a successful answer may carry besides {status, command, result}; nothing else is an answer of tools.api.
 OPTIONAL_OK_KEYS = {"dry_run"}
 OUT_KEYS = {"out", "bytes", "sha256"}
-REFUSAL_KEYS = {"status", "command", "code", "message", "fix", "next"}  # error_envelope + the command; diagnostics when the refusal has a list, human when the code has a phrase for the tester
+REFUSAL_KEYS = {"status", "command", "code", "message", "fix", "next", "family"}  # error_envelope + the command; diagnostics when the refusal has a list, human when the code has a phrase for the tester
 
 
 def test_the_commands_of_the_api_are_driven_answer_in_one_form_and_keep_the_keys_of_the_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

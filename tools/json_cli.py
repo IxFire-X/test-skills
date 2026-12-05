@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from tools.clock import utc_now_z
-from tools.fixes import CODE_ANSWER_FIX, CODE_ANSWER_HUMAN, RETRY_SPENT, SPENT_HUMAN, fix_for, human_for
+from tools.fixes import CODE_ANSWER_FIX, CODE_ANSWER_HUMAN, RETRY_SPENT, SPENT_HUMAN, family_of, fix_for, human_for
 
 
 _CODE_PREFIX = re.compile(r"^([A-Z][A-Z0-9_]+)(?::|$)")
@@ -61,22 +61,25 @@ def error_fields(error: BaseException, table: bool = True) -> dict[str, str]:
 
 
 def error_envelope(error: BaseException, next_step: str | None = None) -> dict[str, object]:
-    """The one refusal envelope of every CLI — ``{status, code, message, fix, next}`` (fix/next may be null); ``human`` — the tester's phrase, when the code has one."""
+    """The one refusal envelope of every CLI — ``{status, code, message, fix, next, family}`` (fix/next may be null); ``family`` — what the agent does next
+    (``tools.fixes.FAMILIES``); ``human`` — the tester's phrase, when the code has one."""
     fields = error_fields(error)
     fix = str(fields.get("fix") or "")
     human = (SPENT_HUMAN if fix.startswith(RETRY_SPENT)  # a spent retry says the same whatever the code
              else CODE_ANSWER_HUMAN if fix == CODE_ANSWER_FIX  # an answer the code built: no repeat of a model mends it
              else human_for(fields["code"], fields["message"]))
-    return {"status": "error", "code": fields["code"], "message": fields["message"], "fix": fields.get("fix"), "next": next_step, **({"human": human} if human else {})}
+    return {"status": "error", "code": fields["code"], "message": fields["message"], "fix": fields.get("fix"), "next": next_step,
+            "family": family_of(fields["code"], fix), **({"human": human} if human else {})}
 
 
 def cli_error(error: BaseException, *, fix: str, code: str = "INVALID_INPUT") -> dict[str, object]:
-    """The envelope ``{status, code, message, fix, next}`` of a CLI that had printed ``{status, message}`` — the refusal's own
+    """The envelope ``{status, code, message, fix, next, family}`` of a CLI that had printed ``{status, message}`` — the refusal's own
     code and fix when it has them (``CODE: …; fix: …``), else *code* (``FILE_UNREADABLE`` for a file that cannot be read) and the *fix* of
     the CLI.  ``status`` and ``message`` stay as they were."""
     envelope = error_envelope(error)
     if envelope["code"] == type(error).__name__:  # no code of its own: the class of the exception is no code
         envelope["code"] = "FILE_UNREADABLE" if isinstance(error, OSError) else code
+        envelope["family"] = family_of(envelope["code"])
     envelope["fix"] = envelope["fix"] or fix
     if isinstance(error, OSError):
         envelope["message"] = str(error)
@@ -275,7 +278,7 @@ def emit_error(message: str, prog: str | None = None) -> None:
         flags = [flag for flag in _MODEL_REQUEST_FLAGS if flag in message]
         fix = ("флаги " + ", ".join(flags) + " — у prepare; submit получает только --run-root, --stage, --dry-run, --transport-attempts, --abort; "
                "--attempt у prepare и submit нет") if flags else f"проверь флаги команды: {_module_name(prog)} <команда> --help"
-        payload.update(code="INVALID_ARGUMENT", message=message, fix=fix)
+        payload.update(code="INVALID_ARGUMENT", message=message, fix=fix, family=family_of("INVALID_ARGUMENT"))
     emit_json(payload, separators=None)
 
 
