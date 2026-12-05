@@ -1,9 +1,15 @@
-"""v0.9, B5/П1: the print of a requirement, the groups the cases tie, which of them are carried — pure functions, no run."""
+"""v0.9, B5: the print of a requirement, the groups the cases tie, which of them are carried (П1); what keeps two runs from having one code (П2)."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from tools.carry import carry_plan, requirement_print, tied_groups
+import pytest
+
+from tests.helpers_project import python_project, write
+from tests.helpers_run import DOCS, scan_nested
+from tools.carry import carry_plan, code_differences, requirement_print, tied_groups
+from tools.pilot_state import derive_state
 
 
 def _requirement(number: int, text: str, mark: str = "docs/spec.md:7 — строка") -> dict[str, Any]:
@@ -69,3 +75,25 @@ def test_a_requirement_no_case_checks_is_written_again() -> None:
 def test_with_over_half_affected_nothing_is_carried() -> None:
     plan = carry_plan(_document(["а", "б", "в"], [(1,), (2,), (3,)]), [_requirement(1, "а"), _requirement(2, "x"), _requirement(3, "y")])
     assert plan["carried"] == [] and plan["affected"] == ["SREQ-0001", "SREQ-0002", "SREQ-0003"] and plan["share"] == 0.667
+
+
+def _differences_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, text: str) -> list[str]:
+    """Two scans of one project with the same request, ``changed`` written between them: what the second run says keeps it from the code of the first."""
+    project = python_project(tmp_path, runtime=False)
+    code, first = scan_nested(project, monkeypatch)
+    assert code == 0, first
+    write(project, changed, text)
+    code, second = scan_nested(project, monkeypatch, new_run=True)
+    assert code == 0, second
+    source_root, run_root = Path(first["run_root"]), Path(second["run_root"])
+    source_state, state = derive_state(source_root), derive_state(run_root)
+    source = {"run_id": source_root.name, "root": source_root, "state": source_state, "attempt": source_state["attempts"][-1]}
+    return code_differences(project, run_root, state, state["attempts"][-1], source)
+
+
+def test_a_changed_document_of_the_task_leaves_the_code_the_same(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _differences_after(tmp_path, monkeypatch, DOCS, "Пользователь видит список и пустое состояние.\n") == []
+
+
+def test_a_changed_file_of_the_code_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _differences_after(tmp_path, monkeypatch, "services/api/src/app.py", "X = 2\n") == ["services/api/src/app.py"]

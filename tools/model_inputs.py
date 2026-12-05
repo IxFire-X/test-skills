@@ -1597,9 +1597,9 @@ def _fill_response_bindings(
 generator_input = _generator_input  # the published plan or header of the attempt (step_size, for the projection of the plan)
 
 
-# what ``tools.stage_steps`` reads of the generator's journal (a public alias is no private use of another module)
-published_generator_inputs, batch_ordinal, accepted_earlier_fragments, codeword_lost_note = (
-    _published_generator_inputs, _batch_ordinal, _accepted_earlier_fragments, _codeword_lost_note)
+# what ``tools.stage_steps`` reads of the generator's journal, and ``tools.carry`` of an earlier run (a public alias is no private use of another module)
+published_generator_inputs, batch_ordinal, accepted_earlier_fragments, codeword_lost_note, comparable_inventory, input_differences = (
+    _published_generator_inputs, _batch_ordinal, _accepted_earlier_fragments, _codeword_lost_note, _comparable, _input_differences)
 
 # a kind of cases -> its check (``pilot_state._validate_factual_receipt`` takes it from here); a kind not here is looked up by
 # the prefix of its family, ``RECEIPT_FAMILIES``

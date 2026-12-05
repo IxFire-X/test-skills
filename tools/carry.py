@@ -1,8 +1,8 @@
 """v0.9, B5: the cases of an accepted run carried into a run whose requirements changed while the code of its context did not; the review still
 sees the whole set (the user: «Весь набор»).
 
-Here the pure part — the print of a requirement, the groups the cases tie, which of the groups are carried.  Nothing reads a run or writes.
-Doubt is never a carry: a group goes whole or not at all, and only when every requirement of it is found again, exactly once on both sides.
+Here what is carried — the print of a requirement, the groups the cases tie, which of the groups go (pure) — and what keeps two runs from having
+the same code (reads only; nothing here writes).  Doubt is never a carry: a group goes whole or not at all, and only when every requirement of it is found again, exactly once on both sides.
 The number of a requirement and the lines of its document are no part of its print: a requirement put in before it changes nothing of it.
 """
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from tools.digests import json_digest
@@ -84,3 +85,56 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     if share > MOST_AFFECTED:
         carried, affected = [], list(new)
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3)}
+
+
+def task_documents(project: Path, root: Path) -> set[str]:
+    """The documents of the task of a run, as project paths: the whole files its scan took by ``--docs``.  A file named by a section is not one of
+    them — the model reads only the section, so an edit anywhere in the file keeps a repeat from carrying."""
+    from tools.doc_sections import resolve_spec
+    from tools.pilot_state import read_run
+
+    base, found = Path(project).resolve(), set()
+    for raw in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []:
+        path, heading = resolve_spec(base, raw)
+        whole = (base / path).resolve()  # an absolute path stays as it is
+        if heading is None and whole.is_relative_to(base):
+            found.add(whole.relative_to(base).as_posix())
+    return found
+
+
+def _frozen_files(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], *, live: bool) -> dict[str, list[Any]]:
+    """What an attempt froze of each project file: its row of the inventory, as «the same project» of a reuse reads it, and what every context
+    receipt says of it — read with these bytes, or skipped and why."""
+    from tools.model_inputs import comparable_inventory
+    from tools.model_records import read_context_selection
+    from tools.pilot_state import frozen_baseline, frozen_inventory
+
+    inventory = comparable_inventory(project, frozen_inventory(project, root, str(frozen_baseline(root, attempt)["inventory_digest"])))
+    found: dict[str, list[Any]] = {}
+    for row in (*inventory["files"], *inventory["exclusions"]):
+        found.setdefault(str(row["project_path"]), []).append({key: value for key, value in row.items() if key != "opaque_id"})
+    selected = (str(event["artifact_digest"]) for event in state["events"]
+                if event.get("attempt_id") == attempt["attempt_id"] and event["event_type"] == "CONTEXT_SELECTED")
+    for digest in dict.fromkeys(selected):
+        receipt = read_context_selection(root, str(attempt["attempt_id"]), digest, live=live)
+        for row in receipt["files"]:
+            found.setdefault(str(row["project_path"]), []).append(("read", row["content_digest"]))
+        for row in receipt.get("skipped", []):
+            if row["reason"] != "CONTEXT_OWN_TEST":  # a test the package wrote itself is no part of the project, as a reuse reads it
+                found.setdefault(str(row["project_path"]), []).append(("skipped", row["reason"]))
+    return found
+
+
+def code_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any]) -> list[str]:
+    """What keeps the cases of *source* — an earlier run as a reuse reads it: ``run_id``, ``root``, ``state``, ``attempt`` — out of this run besides
+    the documents of the task: the inputs of the baseline other than the requirements and the inventory (``.skillsrc``, the profile, the module),
+    then every project file the two runs froze otherwise, in the inventory or in the context, the documents of either task aside.  Empty — the
+    code of the context is the same."""
+    from tools.model_inputs import input_differences
+
+    other = [row["input"] for row in input_differences(source, root, attempt)
+             if row["input"] != "requirements" and not row["input"].startswith("inventory")]
+    aside = task_documents(project, root) | task_documents(project, source["root"])
+    mine = _frozen_files(project, root, state, attempt, live=True)
+    theirs = _frozen_files(project, source["root"], source["state"], source["attempt"], live=False)
+    return other + sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))
