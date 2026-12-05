@@ -57,13 +57,13 @@ def _by_init(folder: Path) -> set[str]:
         (project / hinted).write_text(json.dumps({"module:root:test.framework": "pytest"}), encoding="utf-8")
 
     written = _written(project, answer)
-    written |= _written(project, lambda: _init(project, "--answers", hinted, "--write", "--output", "docs/to_do/init.json"))
+    written |= _written(project, lambda: _init(project, "--answers", str(project / hinted), "--write", "--output", "docs/to_do/init.json"))
     _stale(project)
     proposal = ensure_skillsrc(project, {}, write=False)["proposal"]
     approval = project / hinted.rsplit("/", 1)[0] / "approval.json"
     approval.write_text(json.dumps({"approval_id": "rights", **{key: proposal[key] for key in ("original_digest", "proposed_digest")}}), encoding="utf-8")
     (project / "evidence").mkdir()
-    return written | _written(project, lambda: _init(project, "--write", "--replacement-approval", approval.relative_to(project).as_posix(),
+    return written | _written(project, lambda: _init(project, "--write", "--replacement-approval", str(approval),
                                                      "--immutable-evidence-dir", str(project / "evidence")))
 
 

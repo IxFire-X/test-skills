@@ -275,7 +275,7 @@ def test_a_submit_after_a_cut_prepare_of_a_code_step_takes_the_answer_of_the_cod
     capsys.readouterr()
     code = api.main(["submit", "--run-root", str(root), "--stage", stage, *(["--dry-run"] if dry_run else [])])
     out = json.loads(capsys.readouterr().out)
-    assert (code, out["model_call"]) == (0, False), out
+    assert (code, out["result"]["model_call"]) == (0, False), out
     if dry_run:
         assert (root / "events.jsonl").read_bytes() == journal
     else:

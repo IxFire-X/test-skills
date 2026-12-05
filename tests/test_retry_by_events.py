@@ -92,12 +92,13 @@ def test_a_refused_check_spends_nothing_without_the_flag(tmp_path: Path, capsys:
     assert stage not in spent_stages(root, run["attempt_id"])
 
 
-def test_an_answer_that_is_no_json_counts_as_a_refused_answer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("text, refused", [("{", "MODEL_OUTPUT_TRUNCATED"), ("no answer", "ANSWER_JSON_INVALID")], ids=["cut", "malformed"])
+def test_an_answer_that_is_no_json_counts_as_a_refused_answer(tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, refused: str) -> None:
     run = shared_generator_run(tmp_path)
     root, stage = run["root"], run["stages"][0]
     assert stage_call(capsys, "prepare", root, stage)[0] == 0
     write_slot(root, stage, BAD)
-    stage_steps.slot(root, stage).write_text("{", encoding="utf-8")
+    stage_steps.slot(root, stage).write_text(text, encoding="utf-8")
     for _ in range(2):
-        assert stage_call(capsys, "submit", root, stage)[1]["code"] == "ANSWER_JSON_INVALID"
+        assert stage_call(capsys, "submit", root, stage)[1]["code"] == refused
     assert stage in spent_stages(root, run["attempt_id"])
