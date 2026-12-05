@@ -8,6 +8,7 @@ from typing import Callable
 
 import pytest
 
+from tests.helpers_forge import resealed, write_sealed
 from tests.helpers_mode_b import cases_only_effective, prepared_project
 from tests.p4_flow import flow_args, ingest, junit, materialize, word, write_report
 from tools import exec_commands, finalize_attempt, pilot_state, run_closure, run_receipts
@@ -93,11 +94,9 @@ def test_planted_cleanup_receipts_do_not_stand_for_the_cleanup(tmp_path: Path, c
 def test_a_planted_cleanup_plan_of_other_bytes_is_refused_before_any_effect(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, attempt_id, written, honest = _cleanup_of_a_failed_run(tmp_path, capsys)
     record = json.loads(honest["disposition-plan"])
-    payload = {key: value for key, value in record.pop("payload").items() if key != "digest"}
+    payload = record["payload"]
     payload["files"][0]["pre_effect_state"] = "DRIFT"  # "the file changed, leave it": sealed again, as a forger would
-    record.pop("digest")
-    _receipt(run_root, attempt_id, "disposition-plan").write_bytes(
-        pilot_state.canonical_bytes(pilot_state.sealed(record | {"payload": pilot_state.sealed(payload)})))
+    write_sealed(_receipt(run_root, attempt_id, "disposition-plan"), record, payload=resealed(payload))
     _code, out = ingest(project, run_root, capsys)
     assert out["reason"] == "RECEIPT_FILE_UNBOUND", out
     assert (project / TEST_FILE).read_bytes() == written
@@ -163,8 +162,8 @@ def test_a_planted_terminal_file_is_not_the_close_of_the_run(tmp_path: Path, cap
     run_root, attempt_id = cases_only_effective(tmp_path)
     terminal = run_root / "closure" / attempt_id / "terminal.json"
     saved = _files(run_root)
-    real = finalize_attempt._finalization_verifier_inputs
-    monkeypatch.setattr(finalize_attempt, "_finalization_verifier_inputs", lambda *args: {**real(*args), "required_artifacts": {}})
+    real = finalize_attempt.finalization_verifier_inputs
+    monkeypatch.setattr(finalize_attempt, "finalization_verifier_inputs", lambda *args: {**real(*args), "required_artifacts": {}})
     _finish(run_root, capsys)  # what a forger can build: a terminal file whose finalization is invalid
     monkeypatch.undo()
     planted = terminal.read_bytes()

@@ -9,7 +9,7 @@ from tests.test_exit_policy import _local
 from tests.test_generated_delta import _inputs
 from tests.helpers_forge import disposition_policy
 from tools import pilot_state
-from tools.finalize_attempt import _finalization_verifier_inputs, build_pre_finalization_trace, decide_dispositions
+from tools.finalize_attempt import build_pre_finalization_trace, decide_dispositions, finalization_verifier_inputs
 from tools.finalize_attempt import disposition_receipt, publish_terminal_result, verify_finalization
 
 
@@ -239,7 +239,7 @@ def test_post_pretrace_validation_is_bound_as_a_required_verifier_artifact() -> 
         "resume_validation_digest": None,
     }
 
-    inputs = _finalization_verifier_inputs(pretrace, late)
+    inputs = finalization_verifier_inputs(pretrace, late)
 
     assert inputs["post_pretrace_validation_digest"] == late
     assert inputs["required_artifacts"]["post_pretrace_validation_digest"] == late

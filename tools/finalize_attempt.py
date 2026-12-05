@@ -318,7 +318,7 @@ def _required_trace_artifacts(pre_trace: Mapping[str, Any]) -> dict[str, str]:
     return bindings
 
 
-def _finalization_verifier_inputs(
+def finalization_verifier_inputs(
     pre_trace: Mapping[str, Any],
     current_resume_validation: object,
 ) -> dict[str, Any]:
@@ -766,7 +766,7 @@ def finalize_attempt(
         pre_trace = proposed_pre_trace
     if until_pre_trace:
         return {"pre_finalization_trace": pre_trace}
-    verifier_inputs = _finalization_verifier_inputs(
+    verifier_inputs = finalization_verifier_inputs(
         pre_trace, branch.get("resume_validation_digest"),
     )
     if isinstance(branch.get("finalization_inputs"), Mapping):

@@ -132,8 +132,8 @@ def test_public_execution_receipt_records_unknown_immediately_after_its_publicat
 
 def _required_of_another_trace(monkeypatch: pytest.MonkeyPatch) -> None:
     """The verification of the finalization asks for artifacts the pre-trace does not name — in the computation and in its check alike."""
-    real = finalize_attempt._finalization_verifier_inputs
-    monkeypatch.setattr(finalize_attempt, "_finalization_verifier_inputs",
+    real = finalize_attempt.finalization_verifier_inputs
+    monkeypatch.setattr(finalize_attempt, "finalization_verifier_inputs",
                         lambda *args: {**real(*args), "required_artifacts": {"canonical_digest": "sha256:" + "0" * 64}})
 
 

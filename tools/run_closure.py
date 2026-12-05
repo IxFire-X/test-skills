@@ -191,7 +191,7 @@ def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -
         root, attempt_id, "pre_finalization_trace", pre_digest,
     )
     try:
-        from tools.finalize_attempt import _finalization_verifier_inputs, verify_finalization
+        from tools.finalize_attempt import finalization_verifier_inputs, verify_finalization
 
         resume_validation = read_resume_validation_if_present(
             root, attempt_id,
@@ -203,7 +203,7 @@ def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -
             else None
         )
         # what is checked comes from the published pre-trace, never from the value being checked
-        expected = verify_finalization(_finalization_verifier_inputs(pre_trace, post_pretrace_digest), pre_trace)
+        expected = verify_finalization(finalization_verifier_inputs(pre_trace, post_pretrace_digest), pre_trace)
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("finalization receipt verification is invalid") from error
     if expected != value:
