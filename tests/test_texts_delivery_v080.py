@@ -1,5 +1,5 @@
 """The texts of a delivery the user approved, word for word: two of v0.8 (02.12, items 18 and 19), of v0.9 (03.12) the recovery
-after a cut, the file of a closed attempt in the two guides and what a terminal transition asks for in USAGE."""
+after a cut and what the pack does not catch, the file of a closed attempt in the two guides and what a terminal transition asks for in USAGE."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -18,6 +18,12 @@ FAILED_TEST = (
 RECOVERY = (
     "Прогон восстанавливается после обрыва процесса: журнал заменяется целиком — остаётся прежний или новый, а отставшую на одну "
     "запись голову журнала допишет следующая пишущая команда."
+)
+
+BOUNDARY = (
+    "Чего пакет не ловит. Папка прогона защищена согласованностью: отпечатки без ключа и без внешней точки. Тот, кто может "
+    "писать в эту папку, может переписать прогон целиком или убрать конец журнала вместе с его головой — пакет этого не увидит. "
+    "Что ревью независимое, говорит программа-агент; отчёт о тестах приносит человек."
 )
 
 
@@ -41,6 +47,11 @@ def test_the_readme_asks_for_a_strong_review_model_right_after_the_program_with_
 
 def test_the_readme_says_how_a_cut_command_is_recovered() -> None:
     assert " ".join(_section("README.md", "Если команду оборвали").split()).startswith(RECOVERY + " Крах операционной системы")
+
+
+def test_the_readme_names_what_the_pack_does_not_catch_after_the_recovery() -> None:
+    paragraphs = [" ".join(item.split()) for item in _section("README.md", "Если команду оборвали").strip().split("\n\n")]
+    assert paragraphs[1] == BOUNDARY
 
 
 def test_the_guides_name_the_file_of_a_closed_attempt() -> None:
