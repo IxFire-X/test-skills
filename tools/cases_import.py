@@ -69,9 +69,9 @@ def split_expected(text: str) -> list[str]:
 # a password as plain text in a cell of an import — key, «:» or «=», a value; only for the CSV of --cases
 _CELL_PASSWORD = re.compile(r"(?i)(?<![\w-])(?P<key>пароль|password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*(?P<value>[^\s,;]+)")
 _NOT_A_VALUE = re.compile(r"^(?:—|-|\*+|<[^<>]*>?)$")
-# outside the Precondition and the steps a value in no quotes that holds a Cyrillic letter and no digit is a word of a title
-# («Вход без password: отказ»); in quotes of any kind, or with a digit, it is a value
-_TITLE_WORD = re.compile(r"(?![\"'«“„”])(?=[^А-Яа-яЁё]*[А-Яа-яЁё])\D*\Z")
+# outside the Precondition and the steps a value in no quotes made of Cyrillic letters alone is a word of a title («Вход без password: отказ»);
+# in quotes of any kind, or with a digit, a sign or a Latin letter, it is a value
+_TITLE_WORD = re.compile(r"[А-Яа-яЁё]+\Z")
 
 
 def password_cells(cases: list[dict[str, Any]]) -> list[str]:

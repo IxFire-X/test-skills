@@ -71,6 +71,7 @@ CELLS = {
     "short": ("password: Ab1!x", "Ab1!x"),
     "quoted russian word": ("password = «Тайна»", "Тайна"),
     "russian letters and digits": ("password: Тайна77", "Тайна77"),
+    "russian letters and a sign": ("password: Тайна!Дом", "Тайна!Дом"),
 }
 
 
