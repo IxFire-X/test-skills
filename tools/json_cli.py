@@ -141,7 +141,7 @@ _ROW_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")  # a code of a diagnostic row:
 _FIX_LIMIT = 6000  # the characters of the fix a line of a dry run keeps
 _POINTER_ROOTS = frozenset(  # the first segment of a pointer into an answer (the keys of the answer schemas): «/test_cases/0/steps/1» is no path, «/home/alice/x» is
     ("test_cases requirements source_requirements source_to_canonical_mappings operation_capabilities metadata revision document_id schema_version content_locale "
-     "parent_sha256 artifacts warnings stage codeword_seen header_digest plan_digest namespace digest batch_id batches context_receipt context_receipt_digest "
+     "parent_sha256 artifacts warnings stage codeword_seen header_digest plan_digest namespace digest batch_id batches order context_receipt context_receipt_digest "
      "context_receipt_digests context_files context_skeleton out_of_scope analyst_questions owned_source_requirements owned_source_requirement_ids "
      "diagnostics failure status").split())
 _PATH_CHUNK = r"[^\s\"'`;,)»]*"  # a word of a path: up to a blank, a quote or a mark of the text
