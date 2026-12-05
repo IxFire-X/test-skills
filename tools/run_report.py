@@ -1511,7 +1511,7 @@ def _warning_line(code: str, report: Mapping[str, Any]) -> str:
     if code in {"REVIEW_UNRELIABLE", "REVIEW_WEAK"} and type(canaries.get("seeded")) is int and type(canaries.get("caught")) is int:
         counted = f"поймано {canaries['caught']} из {canaries['seeded']}" if code == "REVIEW_UNRELIABLE" else f"пропущено {canaries['seeded'] - canaries['caught']} из {canaries['seeded']}"
         return f"- {code}: {counted} контрольных ошибок (канареек) в виде ревьюера — {_WARNING_TEXT[code]}"
-    return f"- {code}: {_WARNING_TEXT.get(code, code)}"
+    return f"- {code}: {_WARNING_TEXT[code]}" if code in _WARNING_TEXT else f"- {code}"  # a code that carries its words is the line as it is
 
 
 def _carried_line(row: Mapping[str, Any]) -> str:  # the text the user approved

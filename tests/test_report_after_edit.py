@@ -12,7 +12,7 @@ from tests import test_profile_flows as flows
 from tests.test_openspec_selection import _scan
 from tests.test_pack_profile import copy_profile
 from tests.test_requirement_labels import DOC, NUMBERED, _marker, _project
-from tools import pilot_state, requirement_lines, step_size
+from tools import pilot_state, requirement_lines, run_report, step_size
 
 APPROVED = "Документ {path} изменён после начала прогона или не читается: номера требований и пометки о неясном в его строках не сверены."  # the user, 05.12
 
@@ -95,3 +95,8 @@ def test_the_files_of_a_step_read_as_recorded_keep_their_sizes_after_an_edit(tmp
 def test_the_line_of_a_changed_document_is_the_approved_one_with_its_path_escaped() -> None:
     assert requirement_lines.CHANGED_LINE == APPROVED
     assert requirement_lines.changed_document_lines(["docs/a*b|c.md"]) == ["- " + APPROVED.format(path="docs/a\\*b|c.md")]
+
+
+@pytest.mark.parametrize("warning", ["SKILLSRC_CHANGED: " + step_size.LIMITS_DRIFT_NOTE, run_report.EFFECTIVE_UNREADABLE], ids=["skillsrc", "canon"])
+def test_a_warning_that_carries_its_words_is_printed_once(warning: str) -> None:
+    assert run_report._warning_line(warning, {}) == f"- {warning}"
