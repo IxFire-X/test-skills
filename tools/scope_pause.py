@@ -55,6 +55,9 @@ def _marker(root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[st
                            "fix: покажи это человеку — контекст дрейфовал; прогон не продолжается, новый прогон тем же scan с --new-run") from error
 
 
+marker_of = _marker  # public: ``tools.requirements_file``
+
+
 def requirements_of(marker: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return list(marker["artifacts"]["analytics_documentation"]["requirements"])
 

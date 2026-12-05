@@ -28,6 +28,7 @@
 ```
 команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  ready  doctor
 шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
+               requirements_file
 предметные     canonical_document  answer_normalizer  batch_assembly  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
                test_case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  project_inventory
                existing_tests …
@@ -73,6 +74,7 @@
 | `stage_steps` | обе | цикл агента: `status` → `prepare` → модель → `incoming/<стадия>.json` → `submit` |
 | `next_step` | обе | следующий шаг в ответе `prepare`/`submit` и в их отказе, той же функцией, что `status` |
 | `scope_pause` | обе | пауза после маркера контекста: решение человека до плана пакетов |
+| `requirements_file` | обе | requirements.md после разметки: требования строками из документов человека и что с каждым дальше; прогон файл не читает |
 | `step_size` | обе | размер входа шага модели до вызова против бюджета шага; лимиты `.skillsrc` |
 | `call_trace` | обе | счёт вызовов прогона для кампании: с `TRASSA_TRACE=1` — строка на команду в `.pilot-runs/.trace/`, сводка `calls` в `report.json`; без флага ничего |
 | `stand` | обе | стенд модуля и общая среда: правила кейсов и тестов на стенде, модуль попытки по замороженному `.skillsrc`, строка `ingest` о тестах, пропущенных без адреса |

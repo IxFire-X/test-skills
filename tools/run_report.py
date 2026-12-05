@@ -22,6 +22,7 @@ from tools import call_trace, execution_gate, fixes, output_guard
 from tools.clock import parse_z
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
+from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE
 from tools.run_store import project_of
 
 GUARANTEE = ("без кода, текста спеки и ответов модели; из кейсов — только строка предусловия, если её подготовка не удалась; "
@@ -1514,7 +1515,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"# Отчёт прогона {report['run_id']}", "", *_acceptance_lines(report), f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", "",
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
-        f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}",
+        f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
         *([f"- Результат запуска тестов: {report['execution_source']['note']} (слово команды: {report['execution_source']['challenge']})"]
           if report.get("execution_source") else []), "",
@@ -1627,7 +1628,7 @@ def _write_report(project: Path, run_id: str) -> list[str]:
     last = str(state["attempts"][-1]["attempt_id"]) if state["attempts"] else None
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
-        "report.md": render_markdown(report).encode("utf-8"),
+        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file()}).encode("utf-8"),
         "questions-for-analyst.md": analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, last), code=pilot_state.openspec_code_lines(root, last, state)).encode("utf-8"),
     }
     written = []

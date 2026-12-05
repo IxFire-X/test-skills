@@ -17,6 +17,7 @@ from tools.context_marker_merge import with_requirements
 from tools.fixes import human_for, spent_abandon
 from tools.json_cli import spent_stages
 from tools.project_inventory import read_inventory_receipt
+from tools.requirements_file import write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
 from tools.run_store import project_of
 from tools.test_design_hints import quality_pass
@@ -30,11 +31,17 @@ def slot(root: Path, stage: str) -> Path:
 
 
 def _marker_accepted(root: Path, _stage: str) -> Mapping[str, Any]:
-    """The last part answered: the merge by code is the one more step of that call."""
-    if context_marker_parts.plan(root)["next"] != "merge":
-        return {}
-    merged = context_marker_parts.merge_parts(root)
-    return {"merged": {key: merged[key] for key in ("content_digest", "questions_draft") if key in merged}}
+    """The last part answered: the merge by code is the one more step of that call.  Once the markup stands, the file of the requirements it took."""
+    said: dict[str, Any] = {}
+    if context_marker_parts.plan(root)["next"] == "merge":
+        merged = context_marker_parts.merge_parts(root)
+        said["merged"] = {key: merged[key] for key in ("content_digest", "questions_draft") if key in merged}
+    return {**said, **write_requirements_file(root)}
+
+
+def _with_requirements_file(root: Path, said: Mapping[str, Any], dry_run: bool = False) -> Mapping[str, Any]:
+    """A plan that is published: the file of the requirements says its scope."""
+    return said if dry_run else {**said, **write_requirements_file(root)}
 
 
 def _scope_steps(root: Path) -> list[dict[str, Any]]:
@@ -57,7 +64,7 @@ def _plan_steps(root: Path) -> list[dict[str, Any]]:
                  for event in state["events"])  # the answer is there, readable or not: a changed context file is the plan's refusal, not an unknown stage
     return [{"stage": "plan", "waiting_for": "agent", "done": done,
              "direct": (lambda root, step: pilot_state.plan_ask(root, attempt_id, step["done"]),
-                        lambda root, value, dry_run: pilot_state.publish_plan(root, attempt_id, value, dry_run))}
+                        lambda root, value, dry_run: _with_requirements_file(root, pilot_state.publish_plan(root, attempt_id, value, dry_run), dry_run))}
             ] if marked else []
 
 
@@ -534,7 +541,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     if "direct" in step:  # no request of a model: the step says what the answer needs and takes it itself
         if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source: its subject and date, compared with the source before anything is written
             _refuse_terminal(state, attempt_id)  # as the submit of the plan does
-            return {"stage": stage, **pilot_state.reuse_plan(root, attempt_id, reuse_from)}
+            return {"stage": stage, **_with_requirements_file(root, pilot_state.reuse_plan(root, attempt_id, reuse_from))}
         if not step["done"]:
             pilot_state.refuse_left(state["events"], attempt_id)  # the draft of the questions of the scope is a write too
             _refuse_linked_inbox(root)

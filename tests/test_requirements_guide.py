@@ -1,4 +1,4 @@
-"""v0.9: the page «Какие требования дают хорошие кейсы» — in both deliveries, word for word as the user approved it on 05.12."""
+"""v0.9: the page «Какие требования дают хорошие кейсы» — in both deliveries, word for word as the user approved it on 05.12, with the paragraph about requirements.md as shown to the user the same day."""
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +10,7 @@ from tools import pack_registry
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "REQUIREMENTS-GUIDE.md"
-APPROVED = "170348b9c1154e489cf7c82114b09f1b0fba9f5c78042675e4f853458e4a8711"  # SHA-256 of the approved text, line ends LF
+APPROVED = "8074c1a7a89aa847e965043b51ca7b4a1b61e7ef25195552926f98332e3a6f01"  # SHA-256 of the approved text, line ends LF
 
 
 def test_the_page_is_the_approved_text() -> None:

@@ -12,6 +12,7 @@
    "answered",
    "next",
    "next_command",
+   "requirements_file",
    "stage",
    "state",
    "waiting_for"
