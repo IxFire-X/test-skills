@@ -808,10 +808,9 @@ def finalize_durable_execution_attempt(
 
 
 def freeze_drift(run_root: Path, attempt_id: str, reason_code: str) -> None:
-    """Record the drift an ``ingest`` found after the result was recorded.  A pre-finalization trace a cut close left without its event,
-    after a published disposition receipt, is completed first: it was computed without the drift, and a late drift follows it."""
-    if (pilot_state.is_published(run_root, attempt_id, "disposition-receipt") and not pilot_state.is_published(run_root, attempt_id, "pre_finalization_trace")
-            and pilot_state.closure_file_lies(run_root, attempt_id, "pre_finalization_trace")):
+    """Record the drift an ``ingest`` found after the result was recorded.  A close cut after it wrote the disposition plan is completed
+    first, up to the pre-finalization trace: the plan was computed without the drift, and a late drift follows it."""
+    if pilot_state.receipt_target(run_root, attempt_id, "disposition-plan").exists() and not pilot_state.is_published(run_root, attempt_id, "pre_finalization_trace"):
         with pilot_state.closure_cache():
             _finalize_durable_execution_attempt(run_root, attempt_id, until_pre_trace=True)
     execution_gate.from_mode_b("execution_journal", "publish_resume_validation")[0](run_root, attempt_id, reason_code)

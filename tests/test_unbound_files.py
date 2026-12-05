@@ -122,6 +122,11 @@ def _cut_before_the_close(tmp_path: Path, capsys: pytest.CaptureFixture[str], mo
     return project, run_root, attempt_id
 
 
+def _move_source(project: Path) -> None:
+    source = next(iter(sorted((project / "src").rglob("*.py"))))
+    source.write_bytes(source.read_bytes() + b"\n# moved after the run\n")
+
+
 def _plant_drift(run_root: Path, attempt_id: str) -> None:
     saved = _files(run_root)
     publish_resume_validation(run_root, attempt_id, "BASELINE_DRIFT")
@@ -155,8 +160,7 @@ def test_ingest_checks_the_project_itself_and_closes_a_healthy_run(tmp_path: Pat
 def test_a_drift_found_after_a_cut_pre_trace_closes_as_drift(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     project, run_root, attempt_id = _ran(tmp_path, capsys)
     _cut_at(monkeypatch, "pre_finalization_trace", lambda: ingest(project, run_root, capsys))
-    source = next(iter(sorted((project / "src").rglob("*.py"))))
-    source.write_bytes(source.read_bytes() + b"\n# moved after the run\n")
+    _move_source(project)
     capsys.readouterr()
     _code, out = ingest(project, run_root, capsys)
     result = pilot_state.read_terminal_result(run_root, attempt_id)
@@ -171,8 +175,7 @@ def test_a_planted_pre_trace_is_refused_with_the_way_out_of_the_file(tmp_path: P
     planted = run_root / "closure" / attempt_id / "pre_finalization_trace.json"
     planted.write_bytes(planted.read_bytes() + b" ")
     if moved:
-        source = next(iter(sorted((project / "src").rglob("*.py"))))
-        source.write_bytes(source.read_bytes() + b"\n# moved after the run\n")
+        _move_source(project)
     capsys.readouterr()
     before = journal_minus_refusals(run_root)
     code, out = ingest(project, run_root, capsys)
@@ -264,3 +267,75 @@ def test_ingest_repeats_after_a_cut(tmp_path: Path, capsys: pytest.CaptureFixtur
     _code, out = ingest(project, run_root, capsys)
     result = pilot_state.read_terminal_result(run_root, attempt_id)
     assert out["status"] == "ok" and result["verification"] == ("FAIL" if failed else "PASS") and result["finalization_valid"] is True, (out, result)
+
+
+# ---- a cut close, then a drift: the plan of the dispositions was computed without it -------------------------------------------------
+
+
+@pytest.mark.parametrize("failed", [False, True], ids=["pass", "fail"])
+def test_a_drift_after_a_cut_cleanup_plan_closes_as_drift(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, failed: bool) -> None:
+    project, run_root, attempt_id = _ran(tmp_path, capsys, failed=failed)
+    _cut_at(monkeypatch, "disposition-plan", lambda: ingest(project, run_root, capsys))
+    _move_source(project)
+    capsys.readouterr()
+    _code, out = ingest(project, run_root, capsys)
+    assert out["status"] == "ok" and out["accepted"] is False, out
+    result = pilot_state.read_terminal_result(run_root, attempt_id)
+    assert result["reason_code"] == "BASELINE_DRIFT" and result["finalization_valid"] is True, result
+
+
+def test_a_planted_plan_of_other_bytes_with_a_drift_is_refused_before_the_drift(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    project, run_root, attempt_id = _ran(tmp_path, capsys)
+    _cut_at(monkeypatch, "disposition-plan", lambda: ingest(project, run_root, capsys))
+    plan = pilot_state.receipt_target(run_root, attempt_id, "disposition-plan")
+    record = json.loads(plan.read_bytes())
+    record["payload"]["files"][0]["pre_effect_state"] = "DRIFT"  # "the file changed, leave it": sealed again, as a forger would
+    write_sealed(plan, record, payload=resealed(record["payload"]))
+    written = (project / TEST_FILE).read_bytes()
+    _move_source(project)
+    capsys.readouterr()
+    _code, out = ingest(project, run_root, capsys)
+    assert out["reason"] == "RECEIPT_FILE_UNBOUND", out
+    assert (project / TEST_FILE).read_bytes() == written and not pilot_state.receipt_target(run_root, attempt_id, "resume-validation").exists()
+
+
+def test_a_planted_plan_of_the_same_bytes_with_a_drift_keeps_the_files_and_is_not_accepted(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    project, run_root, attempt_id = _cut_before_the_close(tmp_path, capsys, monkeypatch)
+    saved, written = _files(run_root), (project / TEST_FILE).read_bytes()
+    ingest(project, run_root, capsys)
+    plan = pilot_state.receipt_target(run_root, attempt_id, "disposition-plan")
+    honest = plan.read_bytes()  # what an honest close without a drift writes
+    _restore(run_root, saved)
+    plan.write_bytes(honest)
+    _move_source(project)
+    capsys.readouterr()
+    _code, out = ingest(project, run_root, capsys)
+    assert out["accepted"] is False and pilot_state.read_terminal_result(run_root, attempt_id)["reason_code"] == "BASELINE_DRIFT", out
+    final = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]
+    assert [row["disposition"] for row in final["payload"]["files"]] == ["RETAINED"] and (project / TEST_FILE).read_bytes() == written
+
+
+def test_a_drift_after_published_dispositions_without_a_pre_trace_closes_as_drift(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    project, run_root, attempt_id = _ran(tmp_path, capsys)
+    _cut_at(monkeypatch, "pre_finalization_trace", lambda: ingest(project, run_root, capsys))
+    (run_root / "closure" / attempt_id / "pre_finalization_trace.json").unlink()
+    _move_source(project)
+    capsys.readouterr()
+    _code, out = ingest(project, run_root, capsys)
+    result = pilot_state.read_terminal_result(run_root, attempt_id)
+    assert result["reason_code"] == "BASELINE_DRIFT" and result["finalization_valid"] is True, (out, result)
+
+
+def test_a_drift_in_a_generated_test_after_a_cut_plan_is_still_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, run_root, attempt_id = _ran(tmp_path, capsys)
+    _cut_at(monkeypatch, "disposition-plan", lambda: ingest(project, run_root, capsys))
+    edited = (project / TEST_FILE).read_bytes() + b"\n# edited after the run\n"
+    (project / TEST_FILE).write_bytes(edited)
+    _move_source(project)  # the edit of a generated test alone is no drift of the baseline
+    capsys.readouterr()
+    _code, out = ingest(project, run_root, capsys)
+    assert out["reason"] == "RECEIPT_FILE_UNBOUND", out
+    assert (project / TEST_FILE).read_bytes() == edited and not pilot_state.receipt_target(run_root, attempt_id, "resume-validation").exists()
