@@ -3,11 +3,11 @@ name: orchestrate
 description: Use when the user asks for test cases of an application from agreed requirements, a whole OpenSpec specification or a selected change with its related regression.
 permissions:
   read: "project files by inventory with exclusions; --docs, --reference and --cases only inside the project"
-  write: "<project>/.pilot-runs/<run_id>/; <project>/.skillsrc when created; publication directory: <run>/published"
+  write: "<project>/.pilot-runs/<run_id>/ (the run directory); <project>/.pilot-runs/.trace/ (the call trace, only with TRASSA_TRACE=1); <project>/.pilot-runs/init/ (the answers file of init, when saved there); <project>/.skillsrc when created or replaced (the replaced bytes are copied into --immutable-evidence-dir inside the project); the --output report of tools.init_skillsrc below <project>/docs/to_do/ (a file of that name is replaced); publication directory: <run>/published; with autotests (mode B) only: the generated test files in the test root of the module, with their finding marks after FAIL"
   network: "none"
   external_delivery: "none"
   dependencies: "the package installs nothing; the agent does not run pip"
-  rollback: "delete <project>/.pilot-runs/<run_id>/ and the created <project>/.skillsrc"
+  rollback: "with autotests (mode B), first delete the test files that <run>/receipts/<attempt_id>.generated-delta.json lists as MATERIALIZED (record.delta.files[].path, from the module directory; materialize only creates new files; a file changed since carries your edits, keep them first; after a cut materialize without this receipt repeat materialize first); then delete <project>/.pilot-runs/<run_id>/, <project>/.pilot-runs/.trace/<run_id>.jsonl, <project>/.pilot-runs/init/ and the --output report; delete the created <project>/.skillsrc, or put a replaced one back from the copy made at its first replacement (<sha256 of the replaced bytes>.skillsrc in --immutable-evidence-dir) and then delete the copies"
 ---
 
 # Kamerton orchestration — test cases
