@@ -535,8 +535,10 @@ def source_for_plan(run_root: Path) -> str | None:
 
 def reuse_flag(run_root: Path, verb: str, stage: str) -> str:
     """What ``next`` adds to its command: after the marking, the run the plan carries cases from (:func:`source_for_plan`)."""
+    from tools.run_scan import command_token
+
     found = source_for_plan(run_root) if (verb, stage) == ("prepare", "plan") else None
-    return f" --reuse-from {found}" if found else ""
+    return f" --reuse-from {command_token(found)}" if found else ""
 
 
 def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> Mapping[str, Any] | None:
