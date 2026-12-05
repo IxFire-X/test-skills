@@ -72,8 +72,10 @@ _CELL_PASSWORD = re.compile(r"(?i)(?<![\w-])(?P<key>пароль|password|passwd
 _NOT_A_VALUE = re.compile(r"^(?:—|-|\*+|<[\w./:|-]*>?)$")  # a name in angles holds no other sign: «<P@ss…>» is a value
 _CELL_KEY = r"(?:пароль|password|passwd|pwd|secret|token|api[_-]?key)"
 _CELL_VALUE = r"""["'“”«»„`*]{0,3}(?P<value>[^\s,;"'“”«»„`|]+)"""
-# a key with a prefix or a tail (userPassword, db_password) and a key in quotes: a value of any length
-_CELL_WIDE = re.compile(r"(?i)(?P<head>[\w-]*?)(?P<key>" + _CELL_KEY + r""")(?P<tail>[\w-]*)(?P<quote>["'”»`]?)\s*[:=]\s*""" + _CELL_VALUE)
+# a key with a prefix or a tail (userPassword, db_password) and a key in quotes: a value of any length.  The word is read once, whole and from
+# its start, after a look ahead for a key in it: a lazy prefix tried from every letter of a long word was n squared
+_CELL_WIDE = re.compile(r"(?i)(?<![\w-])(?=[\w-]*?" + _CELL_KEY + r""")(?P<word>[\w-]++)(?P<quote>["'”»`]?)\s*[:=]\s*""" + _CELL_VALUE)
+_CELL_KEY_INSIDE = re.compile("(?i)" + _CELL_KEY)
 # what stands for «:» in prose (a dash, an arrow, a pipe of a table, «is», words between) and the keys «pass», «passphrase», «passwort»
 _CELL_PROSE = re.compile(r"(?i)(?<![\w-])(?:(?P<key>" + _CELL_KEY + r")(?:[*_`]{0,3}[ \t]*(?:—|–|=>|->|→|\|)\s*|\s+-\s+|\s+(?:is|равен)\s+)"
                          r"|(?P<phrase>пароль|password)(?:[ \t]+[\w-]+){1,3}[ \t]*:(?!//)\s*|(?P<other>pass|passphrase|passwort)\s*[:=]\s*)"
@@ -87,13 +89,15 @@ def _other_forms(text: str, titled: bool) -> list[tuple[str, str]]:
 
     found = []
     for match in _CELL_WIDE.finditer(text):
-        value, head, tail = match.group("value"), match.group("head"), match.group("tail")
+        value, word = match.group("value"), match.group("word")
+        key = _CELL_KEY_INSIDE.search(word)  # the first key of the word: what stands before it is the prefix, after it the tail
+        head, tail = word[:key.start()], word[key.end():]
         if head or tail:
             passed = text_word(value) or bool(tail) and value.strip(".)").isdigit()
         else:  # the key itself, read only in quotes: judged as the key with no quotes
             passed = not match.group("quote") or titled and bool(TITLE_WORD.match(value))
         if not passed:
-            found.append((match.group("key"), value))
+            found.append((key.group(), value))
     for match in _CELL_PROSE.finditer(text):
         value = match.group("value")
         if not (text_word(value) or value.strip("().%").isdigit() or "://" in value):  # the last: an address, not a value

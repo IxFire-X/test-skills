@@ -51,3 +51,18 @@ text = "from a import (\n" * 12_000
 def run():
     _PY_IMPORT.findall(text)
 """, 0.25)
+
+
+_CELL = """
+from tools.cases_import import password_cells
+case = {"row": 2, "key": "", "title": "t", "objective": %s, "preconditions": "", "steps": [], "management": {"custom_fields": {}}}
+def run(): password_cells([case])
+"""
+
+
+def test_a_cell_of_a_long_word_with_no_key() -> None:  # the widest cell a CSV holds: a prefix of a key was tried from every letter of it
+    _time(_CELL % '"a" * 131_072', 1.0)
+
+
+def test_a_cell_of_one_word_full_of_keys() -> None:
+    _time(_CELL % '"pwd" * 43_690', 1.0)
