@@ -109,7 +109,7 @@ def test_a_refusal_of_a_check_then_a_refused_answer_with_the_flag_spends_the_ret
 
 def test_a_refusal_of_a_submit_then_a_refused_answer_with_the_flag_spends_the_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _generator(tmp_path, monkeypatch)
-    record_refusal(run["root"], "submit", "MODEL_RESPONSE_DIGEST_MISMATCH", _stage(run))
+    record_refusal(run["root"], "submit", "MODEL_RESPONSE_DIGEST_MISMATCH", _stage(run), answer=True)  # what tools.api writes for a refused answer
     assert _refused(run, transport_attempts=2)["fix"].startswith("повтор стадии исчерпан")
 
 
