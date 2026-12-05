@@ -503,7 +503,7 @@ def publish_model_stage_artifact(
     it leaves the stage as it was (the last batch of the generator is assembled there).
 
     Audit 2: a refused answer given as the one retry (--transport-attempts 2) never advises that retry again — its
-    fix is the way out of the stage.  The code does not count refused answers yet (AB2, after the release).
+    fix is the way out of the stage (``say_retry_spent``).
 
     ``dry_run`` runs every check that precedes the write and returns ``{"dry_run": True, "artifact": <the answer as it would
     be stored>, "content_digest", "filled", "normalized"}`` — nothing is written, no event is appended."""
@@ -511,15 +511,30 @@ def publish_model_stage_artifact(
         return _publish_model_stage_artifact(run_root, attempt_id, stage_instance_id, artifact, transport_attempts=transport_attempts,
                                              raw_bytes=raw_bytes, dry_run=dry_run, before_write=before_write)
     except Exception as error:
-        from tools.json_cli import stage_refused
-
-        # the retry is spent by the refusal of an answer that follows a refusal of the stage; the first answer given with the flag (R4 of the campaign) is a first one
-        if transport_attempts == 2 and "--transport-attempts 2" in str(error) and stage_refused(run_root, stage_instance_id, attempt_id):
-            spent = _spent_fix(run_root, stage_instance_id)
-            error.args = tuple(_retry_spent(arg, spent) if isinstance(arg, str) and "--transport-attempts 2" in arg else arg for arg in error.args)
-            if isinstance(getattr(error, "fix", None), str):
-                error.fix = spent
+        if transport_attempts == 2:
+            say_retry_spent(run_root, attempt_id, stage_instance_id, error)
         raise
+
+
+def say_retry_spent(run_root: Path, attempt_id: str, stage_instance_id: str, error: BaseException) -> None:
+    """The refusal of an answer that follows a refusal of the stage spends its one retry: the fix that advised the retry becomes the way
+    out.  The first answer given with the flag (R4 of the campaign) is a first one."""
+    from tools.json_cli import error_fields, stage_refused
+
+    if "--transport-attempts 2" not in " ".join(error_fields(error).values()) or not stage_refused(run_root, stage_instance_id, attempt_id):
+        return  # a refusal that advises no retry, or the first of the stage
+    spent = _spent_fix(run_root, stage_instance_id)
+    error.args = tuple(_retry_spent(arg, spent) if isinstance(arg, str) and "--transport-attempts 2" in arg else arg for arg in error.args)
+    error.fix = spent
+
+
+def refuse_third_answer(run_root: Path, attempt_id: str, stage_instance_id: str) -> None:
+    """A stage whose retry is spent takes no further answer: refused before it is read."""
+    from tools.json_cli import spent_stages
+
+    if stage_instance_id in spent_stages(run_root, attempt_id):
+        raise ValueError(f"MODEL_STAGE_RETRY_EXHAUSTED: {stage_instance_id}: повтор стадии уже отклонён, третий ответ не принимается; "
+                         f"ничего не записано; fix: {_spent_fix(run_root, stage_instance_id)}")
 
 
 def _retry_spent(text: str, spent: str) -> str:
@@ -552,7 +567,7 @@ def _publish_model_stage_artifact(
     if attempt is None or attempt["state"] == "TERMINAL":
         raise ValueError("unknown model stage artifact attempt")
     # one answer per stage, at most the one retry — --transport-attempts above 2 is refused before anything is
-    # written (and so is replacing a recorded answer); refused answers are not counted yet, the agent keeps the limit
+    # written (and so is replacing a recorded answer); the refused answers are counted by the journal (``refuse_third_answer``)
     if type(transport_attempts) is int and transport_attempts > 2:
         raise ValueError(f"MODEL_STAGE_RETRY_EXHAUSTED: {stage_instance_id}: у стадии один ответ и единственный повтор "
                          f"(--transport-attempts 1 или 2): --transport-attempts больше 2 отказан; ничего не записано; " + _RETRY_EXHAUSTED_FIX)

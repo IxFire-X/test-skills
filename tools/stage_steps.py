@@ -609,19 +609,26 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
     if recorded := _recorded_reuse(root, state, attempt_id, stage):  # the answer of this stage is the source's, not the slot's
         raise _stuck(stage, recorded)
     _refuse_terminal(state, attempt_id)  # a closed attempt takes no answer: refused before the slot is read, nothing written
+    if not dry_run:  # nor a stage whose retry is spent; a check without a write stays open
+        pilot_state.refuse_third_answer(root, attempt_id, stage)
     if stage == "tc-reviewer:canonical":  # a session that was closed takes none either
         from tools.orchestrate_test_case_revision import refuse_closed_review
 
         refuse_closed_review(root, attempt_id)
     _refuse_linked_inbox(root)  # as prepare: a link in the place of incoming leads out of the run, and the way out the refusal names is a new run
-    answer = load(str(slot(root, stage)), project)
-    check, told = STEPS[stage.split(":", 1)[0]][2], {}
-    key = step.get("extra")  # a key of the slot that is not part of the answer (the evidence of the review): taken out before the answer is checked
-    value, extra = ({k: v for k, v in answer.value.items() if k != key}, answer.value.get(key)) if key and isinstance(answer.value, Mapping) else (answer.value, None)
-    if stage.startswith("context-marker:batch-"):  # the requirements of a part are the step's: code puts them in, the model writes its observations only
-        value = with_requirements(value, cases_import.requirements_answer(root, attempt_id))
-    published = pilot_state.publish_model_stage_artifact(root, attempt_id, stage, value, transport_attempts=transport_attempts, raw_bytes=answer.raw_bytes,
-                                                         dry_run=dry_run, before_write=(lambda value: told.update(check(root, stage, value, dry_run, extra) or {})) if check else None)
+    try:
+        answer = load(str(slot(root, stage)), project)
+        check, told = STEPS[stage.split(":", 1)[0]][2], {}
+        key = step.get("extra")  # a key of the slot that is not part of the answer (the evidence of the review): taken out before the answer is checked
+        value, extra = ({k: v for k, v in answer.value.items() if k != key}, answer.value.get(key)) if key and isinstance(answer.value, Mapping) else (answer.value, None)
+        if stage.startswith("context-marker:batch-"):  # the requirements of a part are the step's: code puts them in, the model writes its observations only
+            value = with_requirements(value, cases_import.requirements_answer(root, attempt_id))
+        published = pilot_state.publish_model_stage_artifact(root, attempt_id, stage, value, transport_attempts=transport_attempts, raw_bytes=answer.raw_bytes,
+                                                             dry_run=dry_run, before_write=(lambda value: told.update(check(root, stage, value, dry_run, extra) or {})) if check else None)
+    except Exception as error:
+        if not dry_run:  # a second refused answer spends the retry whatever flag it came with
+            pilot_state.say_retry_spent(root, attempt_id, stage, error)
+        raise
     return {**{key: value for key, value in published.items() if key != "artifact"}, **(told or ({} if dry_run else _accepted(root, stage)))}
 
 

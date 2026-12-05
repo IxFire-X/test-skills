@@ -210,17 +210,13 @@ def test_a_refusal_of_an_earlier_attempt_does_not_make_the_first_answer_of_the_n
     assert not _refused(run, transport_attempts=2)["fix"].startswith("повтор стадии исчерпан")
 
 
-def test_a_refusal_of_this_attempt_and_a_line_without_an_attempt_still_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_check_line_without_an_attempt_counts_as_an_earlier_refusal_and_spends_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.json_cli import spent_stages, stage_refused
 
     run = _generator(tmp_path, monkeypatch)
     stage = _stage(run)
-    _line(run["root"], "refusals.jsonl", stage=stage, attempt=run["attempt_id"], spent=True)
-    assert stage_refused(run["root"], stage, run["attempt_id"]) and stage in spent_stages(run["root"], run["attempt_id"])
-    other = tmp_path / "other"
-    other.mkdir()
-    _line(other, "dry-run-refusals.jsonl", stage=stage)  # an old line: no attempt written, the attempt is not known
-    assert stage_refused(other, stage, run["attempt_id"])
+    _line(run["root"], "dry-run-refusals.jsonl", stage=stage)  # a line without an attempt: the attempt is not known
+    assert stage_refused(run["root"], stage, run["attempt_id"]) and stage not in spent_stages(run["root"], run["attempt_id"])
 
 
 def test_a_refusal_line_names_the_attempt_it_was_met_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

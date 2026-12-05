@@ -609,8 +609,10 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
     existing = next((event for event in events if (event["event_type"], event["actor"], event.get("attempt_id"), event.get("batch_id"), event.get("stage_instance_id"), event.get("transport_attempts"), event.get("artifact_digest"), event.get("kind")) == identity), None)
     if event_type != "RUN_CREATED" and event_type not in _EVENT_TYPES or actor not in _ACTORS or (artifact_digest is not None and not _DIGEST.fullmatch(artifact_digest)):
         raise ValueError("invalid event")
-    if event_type == "COMMAND_REFUSED" and (artifact_digest is None or batch_id is not None):
-        raise ValueError("refusal event requires the digest of its line and names no batch")
+    refused = event_type == "COMMAND_REFUSED"  # of an answer of a model, it names the stage and which call of it was refused
+    if refused and (artifact_digest is None or batch_id is not None
+                    or (stage_instance_id, transport_attempts) != (None, None) and not model_transport_attempts_allowed(stage_instance_id, transport_attempts)):
+        raise ValueError("refusal event requires the digest of its line, names no batch, and a refused answer names its model stage with its call")
     if event_type == "RUN_CREATED" and events:
         raise ValueError("invalid event")
     if event_type != "RUN_CREATED" and not events:
@@ -631,9 +633,9 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
                 raise ValueError("invalid model transport attempt count")
         elif transport_attempts is not None:
             raise ValueError("transport attempt count belongs only to model response")
-    elif stage_instance_id is not None:
+    elif stage_instance_id is not None and not refused:
         raise ValueError("non-model event must not name model stage")
-    elif transport_attempts is not None:
+    elif transport_attempts is not None and not refused:
         raise ValueError("non-model event must not name transport attempts")
     if batch_id is not None and not _safe_label(batch_id):
         raise ValueError("invalid event")

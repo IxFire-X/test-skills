@@ -183,7 +183,7 @@ def _attempt_of(root: Path) -> str | None:
 
 
 def record_refusal(run_root: object, command: str, code: object, stage: object = None, batch: object = None, spent: bool = False,
-                   codes: Iterable[object] = (), dry_run: bool = False, fix: object = None, rows: int = 0) -> None:
+                   codes: Iterable[object] = (), dry_run: bool = False, fix: object = None, rows: int = 0, answer: bool = False) -> None:
     """One line ``{at, command, code, stage, batch}`` in ``<run>/refusals.jsonl`` for a refusal envelope (status error or
     invalid) of a command that names its run; the run report counts the file.  No content, no paths, no messages — the code
     of the refusal, the codes of its rows (``codes``, and ``rows``: how many diagnostics) and where in the run it was met; the line of a dry run also
@@ -192,6 +192,8 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
     never changes the refusal the agent gets. The line goes with a ``COMMAND_REFUSED`` event of the journal whose digest is the sha256 of
     the line's bytes — the report counts the events, the line only carries the detail.  Both under the lock of the run (2 s at most: a run
     another command keeps longer gets neither), the event first: a journal that takes no event gets no line, so no line is ever alone.
+    ``answer``: the refusal of an answer of a model stage — its event names the stage and the call (2 where ``spent``): the retry is counted by
+    these events, the line is detail.
     ``dry_run`` (``submit --dry-run``, campaign v0.8 C1): the same line, without ``spent``, into ``DRY_RUN_REFUSALS`` and with no event — a check
     writes neither the answer nor the journal; the report counts these lines apart (``refusals.dry_run``)."""
     from pathlib import Path
@@ -223,7 +225,8 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
 
         with run_lock.for_one_read(project, root, wait=2.0):  # the fact is the event, bound to its line by the digest: written first (a check has none)
             if not dry_run:
-                pilot_state.append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest="sha256:" + hashlib.sha256(line).hexdigest())
+                of_answer = {"stage_instance_id": stage, "transport_attempts": 2 if spent else 1} if answer and stage and pilot_state.model_transport_attempts_allowed(stage, 1) else {}
+                pilot_state.append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest="sha256:" + hashlib.sha256(line).hexdigest(), **of_answer)
             atomic_write_confined_bytes_at_root(project, root, path, (read_confined_bytes(project, root, path) or b"") + line + b"\n")
     except Exception:  # the line of a refusal never changes the refusal the agent gets: whatever builds or writes it, the command goes on
         return
@@ -246,18 +249,34 @@ def _of_attempt(row: object, attempt: str | None) -> bool:
     return isinstance(row, dict) and (attempt is None or row.get("attempt") in (None, attempt))
 
 
+def _refused_answers(run_root: object, attempt: str | None) -> list[tuple[str, int]]:
+    """``(stage, call)`` of the refused answers the journal holds; with ``attempt``, of the events from its ``ATTEMPT_CREATED`` to the next one."""
+    from tools import pilot_state
+
+    current, found = None, []
+    for event in pilot_state.derive_state(Path(str(run_root)))["events"]:
+        if event["event_type"] == "ATTEMPT_CREATED":
+            current = event["attempt_id"]
+        elif event["event_type"] == "COMMAND_REFUSED" and "stage_instance_id" in event and attempt in (None, current):
+            found.append((str(event["stage_instance_id"]), int(event["transport_attempts"])))
+    return found
+
+
 def stage_refused(run_root: object, stage: str, attempt: str | None = None) -> bool:
-    """Whether the stage has a refusal of ``submit`` already — a line of ``refusals.jsonl`` or of ``DRY_RUN_REFUSALS`` (a check refused it, the model answered
-    again), in ``attempt`` when it is given: a refusal of an earlier attempt of the run is no refusal of this one.  The one retry of a stage is spent by the
-    refusal of the answer that follows such a refusal; a first answer given with the flag is a first answer."""
-    return any(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage
-               for name in (_REFUSALS, DRY_RUN_REFUSALS) for row in jsonl_rows(Path(str(run_root)) / name))
+    """Whether an answer of the stage was refused already, in ``attempt`` when it is given — by the journal, or by a check (a line of
+    ``DRY_RUN_REFUSALS``, which has no event: it can only make the next refusal spend the retry): a refusal of an earlier attempt of the run is no
+    refusal of this one.  The one retry of a stage is spent by the refusal of the answer that follows such a refusal; a first answer given with the
+    flag is a first answer."""
+    return (any(found == stage for found, _call in _refused_answers(run_root, attempt))
+            or any(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS)))
 
 
 def spent_stages(run_root: object, attempt: str | None = None) -> set[str]:
-    """The stages whose one retry was refused, by the lines of ``refusals.jsonl`` (a dry run writes none), in ``attempt`` when it is given."""
-    rows = jsonl_rows(Path(str(run_root)) / _REFUSALS)  # a damaged line is skipped: it never gives a spent retry back
-    return {str(row["stage"]) for row in rows if _of_attempt(row, attempt) and row.get("spent") is True and row.get("stage")}
+    """The stages whose one retry was refused, by the journal, in ``attempt`` when it is given: a refusal that said so, or a second refused answer
+    whatever flag it came with."""
+    refused = _refused_answers(run_root, attempt)
+    stages = [stage for stage, _call in refused]
+    return {stage for stage, call in refused if call == 2 or stages.count(stage) > 1}
 
 
 def _module_name(prog: str | None) -> str:

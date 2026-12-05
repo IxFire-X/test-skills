@@ -1,6 +1,6 @@
 """J1 (A1-1 / 8.4): a refusal is an event of the journal.
 
-``COMMAND_REFUSED`` — a run-level event (no attempt, no batch, no stage) whose ``artifact_digest`` is the sha256 of the canonical bytes
+``COMMAND_REFUSED`` — a run-level event (no attempt, no batch; a stage and a call only for a refused answer of a model stage) whose ``artifact_digest`` is the sha256 of the canonical bytes
 of the line the refusal wrote to ``<run>/refusals.jsonl``; the line keeps the detail ({at, command, code, stage, batch}), the event is the
 fact.  The report counts the events; a line without its event is not counted and is named in ``refusals.mismatch``; an event without its
 line is counted, its detail lost.  The event is written through the ordinary ``_append_event`` only — a journal that does not pass its

@@ -212,8 +212,9 @@ def _record_refusal(args: argparse.Namespace, envelope: Mapping[str, Any], row_c
         return
     code = envelope.get("code") or (rows[0].get("code") if isinstance(rows, list) and rows and isinstance(rows[0], Mapping) else None)
     codes = [*(row.get("code") for row in rows if isinstance(row, Mapping)), *row_codes] if isinstance(rows, list) else list(row_codes)
+    answer = args.command == "submit" and code != "MODEL_STAGE_RETRY_EXHAUSTED" and "--transport-attempts 2" in f"{envelope.get('message')} {envelope.get('fix')}"  # it advises the retry
     record_refusal(getattr(args, "run_root", None), args.command, code, getattr(args, "stage", None), spent=str(envelope.get("fix") or "").startswith(RETRY_SPENT),
-                   codes=codes, dry_run=dry_run, fix=envelope.get("fix"), rows=sum(isinstance(item, str) for item in (row_codes or codes)))  # row_codes: a code of every row, the shown ones too
+                   codes=codes, dry_run=dry_run, fix=envelope.get("fix"), rows=sum(isinstance(item, str) for item in (row_codes or codes)), answer=answer)  # row_codes: a code of every row, the shown ones too
 
 
 def main(argv: list[str] | None = None) -> int:
