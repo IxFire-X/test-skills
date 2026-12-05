@@ -12,7 +12,7 @@ import pytest
 from tests.test_openspec_marker import _answer_of, _prepare
 from tests.test_openspec_selection import BASE, _project, _scan
 from tests.test_task_docs_context import _write
-from tools import api, pilot_state, ready
+from tools import api, pilot_state, ready, stage_steps
 from tools.build_context import RequirementConflict, build_context, openspec_applied, openspec_change_diff
 from tools.model_records import openspec_snapshots
 from tools.openspec_scope import SAME_AREA, THRESHOLD, Weights, impact_areas, lines, neighbours, question, summary_tail
@@ -248,6 +248,34 @@ def test_a_requirements_answer_appended_after_acceptance_gives_no_pack_line(tmp_
     value.get("artifact", value)["warnings"].append("Объём неполный: нет — выдумано")
     answer.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
     assert "выдумано" not in json.dumps(build_report(root.parent.parent, root.name)[0], ensure_ascii=False)
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["submit", "dry-run"])
+def test_a_submit_after_a_cut_prepare_of_a_code_step_takes_the_answer_of_the_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                 capsys: pytest.CaptureFixture[str], dry_run: bool) -> None:
+    scan = _scan(_project(tmp_path), monkeypatch, CHANGE)
+    root, stage, composed = Path(scan["run_root"]), "context-marker:requirements", {}
+
+    def cut(_root, _attempt_id, _stage, artifact, **_kwargs):
+        composed.update(artifact)
+        raise KeyboardInterrupt("cut between the request of the code and its answer")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(pilot_state, "publish_model_stage_artifact", cut)
+        with pytest.raises(KeyboardInterrupt):
+            api.main(["prepare", "--run-root", str(root), "--stage", stage])
+    slot = stage_steps.slot(root, stage)
+    slot.parent.mkdir(exist_ok=True)
+    slot.write_text(json.dumps(dict(composed, warnings=["REQ-1 — строка из слота"]), ensure_ascii=False), encoding="utf-8")
+    journal = (root / "events.jsonl").read_bytes()
+    capsys.readouterr()
+    code = api.main(["submit", "--run-root", str(root), "--stage", stage, *(["--dry-run"] if dry_run else [])])
+    out = json.loads(capsys.readouterr().out)
+    assert (code, out["model_call"]) == (0, False), out
+    if dry_run:
+        assert (root / "events.jsonl").read_bytes() == journal
+    else:
+        assert _answer_of(root, scan["attempt_id"]) == composed
 
 
 def test_the_question_of_a_linked_line_with_its_place_is_text_7() -> None:

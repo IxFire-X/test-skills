@@ -500,6 +500,12 @@ def _stuck(stage: str, run_id: str, why: str = "") -> pilot_state.ReuseSourceInv
                                           "а если источник не проходит проверки — обычным путём её не ответить: оставь прогон (finish --abandon LEFT_BEFORE_REVIEW, если ревью ещё не открывалось) и начни новый: scan с --new-run")
 
 
+def _by_code(root: Path, attempt_id: str, stage: str, dry_run: bool = False) -> dict[str, Any]:
+    """The answer of a step the code answers (``step["by_code"]``), for ``prepare`` and ``submit`` alike: the code writes it, no slot is looked at."""
+    made = {} if dry_run else pilot_state.openspec_marker_requirements(root, attempt_id) if cases_import.cases_path(root) is None else cases_import.import_requirements(root, attempt_id)
+    return {"stage": stage, "model_call": False, "note": "ответа модели не нужно: требования собрал код", **{key: value for key, value in made.items() if key != "artifact"}}
+
+
 def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocation_id: str | None = None, reuse_from: str | None = None,
             fresh_context: bool | None = None, accept_self_review: bool = False) -> dict[str, Any]:
     """Publish the request of ``stage`` and say what the model reads and where the answer goes; a reuse answers it from the source run.
@@ -522,8 +528,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
                          f"{stage} --reuse-from <run_id>" + (" --accept-self-review (только если источник проверен в той же сессии и человек согласен)" if "open" in step else ""))
     pilot_state.context_receipts(root, attempt_id, state)  # a changed file of the context is CONTEXT_DRIFTED with its way out, before any request or consent is written (the readers below fail after them)
     if "by_code" in step:  # the requirements of an import without documents, or of OpenSpec files alone: the code answers (the request, the answer and the skeleton are one transition)
-        made = pilot_state.openspec_marker_requirements(root, attempt_id) if cases_import.cases_path(root) is None else cases_import.import_requirements(root, attempt_id)
-        return {"stage": stage, "model_call": False, "note": "ответа модели не нужно: требования собрал код", **{key: value for key, value in made.items() if key != "artifact"}}
+        return _by_code(root, attempt_id, stage)
     if "direct" in step:  # no request of a model: the step says what the answer needs and takes it itself
         if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source: its subject and date, compared with the source before anything is written
             _refuse_terminal(state, attempt_id)  # as the submit of the plan does
@@ -604,6 +609,10 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         _complete(root, state, attempt_id, stage, dry_run)
         return {"stage": stage, "answered": True, **({} if dry_run else _accepted(root, stage))}
     _refuse_unready(stage, step)
+    if "by_code" in step:  # also after a prepare cut between its request and its answer: what lies in the slot is never taken under the code's request
+        _refuse_terminal(state, attempt_id)
+        pilot_state.context_receipts(root, attempt_id, state)
+        return _by_code(root, attempt_id, stage, dry_run)
     if not _events(state, attempt_id, stage, "MODEL_REQUESTED"):
         raise ValueError(f"STAGE_NOT_PREPARED: {stage} has no request yet; fix: prepare --stage {stage}, затем модель, затем submit")
     if recorded := _recorded_reuse(root, state, attempt_id, stage):  # the answer of this stage is the source's, not the slot's
