@@ -10,6 +10,7 @@ import pytest
 
 from tests import test_profile_flows as flows
 from tests.test_pack_profile import copy_profile
+from tools.requirements_file import NEXT_PLANNED
 
 
 @pytest.fixture(scope="module")
@@ -79,6 +80,15 @@ def test_the_scan_offers_the_whole_set_and_the_new_run_takes_it_without_a_model_
     report = _report(pack, scanned, source["project"])
     assert report["counts"]["model_calls"] == 0 and report["counts"]["reused_calls"] == len(stages) - 1  # the plan is no call
     assert "ревью из прогона " + source["run_root"].name[:8] in report["review"] and "свежем контексте" in report["review"]
+
+
+def test_a_markup_and_a_plan_taken_again_write_the_requirements_file(pack: Path, source: dict) -> None:
+    scanned = _scan(pack, source["project"])
+    target = Path(scanned["run_root"]) / "requirements.md"
+    for stage, planned in (("context-marker:baseline", False), ("plan", True)):
+        code, out = _step(pack, scanned, stage, "--reuse-from", source["run_root"].name)
+        assert code == 0 and Path(out["result"]["requirements_file"]).samefile(target), out
+        assert (NEXT_PLANNED in target.read_text(encoding="utf-8")) is planned
 
 
 def test_the_document_of_the_new_run_is_the_one_of_the_source(pack: Path, source: dict) -> None:

@@ -100,6 +100,7 @@ def test_a_run_without_docs_quotes_the_document(tmp_path: Path, monkeypatch: pyt
     task, line = "docs/to_do/task.md", "FR-01. Телефон владельца — 10 цифр."
     (tmp_path / "docs" / "to_do").mkdir(parents=True)
     (tmp_path / task).write_text(f"# Задача\n\n{line}\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# Проект\n", encoding="utf-8")  # a project: the scan reads nothing of to_do to find its module
     root = Path(openspec_scan(tmp_path, monkeypatch, [])["run_root"])
     capsys.readouterr()
     digest = "sha256:" + hashlib.sha256((tmp_path / task).read_bytes()).hexdigest()
