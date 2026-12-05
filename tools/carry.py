@@ -22,6 +22,7 @@ from tools.schema_validation import schema_diagnostics
 
 MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run affected nothing is carried: the whole run is simpler and no dearer
 BLOCKS_KIND = "requirement-blocks"  # the receipt of every run whose plan stands: ``{blocks: {marker_digest, documents, requirements}}``
+BLOCKS_ERROR = "requirement_blocks_error"  # the key an answer about the plan carries where that receipt cannot be written
 _BLOCK_ENDS = 3  # a heading of levels 1–3 ends a block; a deeper one is a line of it
 _PACK_ROOT = Path(__file__).resolve().parents[1]
 _BLOCKS_SCHEMA = _PACK_ROOT / "schemas" / "requirement-blocks.schema.json"
@@ -251,7 +252,7 @@ def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[st
     to its neighbour — over the documents as the receipts of the run hold them; None where one of them is changed or gone: nothing is proved then."""
     from tools.model_inputs import read_model_stage_artifact
 
-    answer = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", _marker_answers(state, attempt_id)[-1])
+    answer = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", _marker_answers(state, attempt_id)[-1], state)
     documents = run_documents(root, attempt_id, state)
     return None if None in documents.values() else requirement_blocks(answer["artifact"]["artifacts"]["analytics_documentation"]["requirements"], documents)
 
@@ -261,26 +262,28 @@ def _marker_answers(state: Mapping[str, Any], attempt_id: str) -> list[str]:
             and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"]
 
 
-def publish_blocks(root: Path) -> None:
-    """Write the receipt ``requirement-blocks`` of a run whose plan stands, once; the repeat of a call cut after the plan writes it.  A run that cannot
-    have it — closed, left, a document changed, no plan — goes on without: it is no source of a carry, and no command of it fails for that."""
+def publish_blocks(root: Path, state: Mapping[str, Any] | None = None) -> dict[str, str]:
+    """Write the receipt ``requirement-blocks`` of a run whose plan stands, once; the repeat of a call cut after the plan writes it.  *state*: the journal
+    the caller has derived, with nothing written since.  ``{}`` — written, there already or none is due (the attempt is closed or left);
+    ``{BLOCKS_ERROR: why}`` — the run goes on without it: it is no source of a carry then.  Never raises: the plan it describes already stands."""
     from tools import pilot_state
     from tools.run_store import project_of
 
     try:
         root = Path(root).resolve()
-        state = pilot_state.derive_state(root)
+        state = state if state is not None else pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
         attempt_id = str(attempt["attempt_id"])
-        if attempt["state"] == "TERMINAL" or pilot_state.publication_in(state, attempt_id, BLOCKS_KIND) is not None:
-            return
-        pilot_state.refuse_left(state["events"], attempt_id)
+        if attempt["state"] == "TERMINAL" or pilot_state.is_left(state["events"], attempt_id) or pilot_state.publication_in(state, attempt_id, BLOCKS_KIND) is not None:
+            return {}
         pilot_state.generator_input(project_of(root), root, state, attempt_id, "plan")  # no plan, no receipt
         blocks = run_blocks(root, attempt_id, state)
-        if blocks is not None:
-            pilot_state.publish_bound(root, attempt_id, BLOCKS_KIND, {"blocks": {"marker_digest": _marker_answers(state, attempt_id)[-1], **blocks}})
-    except (IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError):
-        return
+        if blocks is None:
+            return {BLOCKS_ERROR: "документ прогона изменён или пропал после начала прогона"}
+        pilot_state.publish_bound(root, attempt_id, BLOCKS_KIND, {"blocks": {"marker_digest": _marker_answers(state, attempt_id)[-1], **blocks}})
+    except Exception as error:  # noqa: BLE001 — soft: whatever keeps the receipt from being written, a defect of ours too, is said in the answer and fails no command
+        return {BLOCKS_ERROR: f"{type(error).__name__}: {error}"[:300]}
+    return {}
 
 
 def _check_requirement_blocks(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any],

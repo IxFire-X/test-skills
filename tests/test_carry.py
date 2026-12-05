@@ -189,13 +189,26 @@ def test_a_run_whose_plan_stands_holds_the_prints_of_its_documents(tmp_path: Pat
 
 def test_the_repeat_of_a_plan_writes_the_receipt_a_cut_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     with monkeypatch.context() as cut:
-        cut.setattr(carry, "publish_blocks", lambda _root: None)
+        cut.setattr(carry, "publish_blocks", lambda _root: {})
         root = _planned(tmp_path, monkeypatch, capsys)
     with pytest.raises((OSError, ValueError)):
         _blocks_of(root)
     code, said = submit_plan(capsys, root)
     assert code == 0, said
     assert _blocks_of(root)["requirements"]
+
+
+def test_a_receipt_that_cannot_be_written_is_said_in_the_answer_and_stops_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _said = _marked(tmp_path, monkeypatch, capsys)
+
+    def broken(*_args: Any) -> None:
+        raise TypeError("поломка в нашем коде")
+
+    monkeypatch.setattr(carry, "requirement_blocks", broken)
+    code, said = submit_plan(capsys, root)
+    assert code == 0 and said["result"]["requirement_blocks_error"] == "TypeError: поломка в нашем коде", said
+    with pytest.raises((OSError, ValueError)):
+        _blocks_of(root)
 
 
 @pytest.mark.parametrize("cases", [[()], [(9,)]], ids=["a-case-of-no-requirement", "a-canonical-requirement-nothing-maps-to"])

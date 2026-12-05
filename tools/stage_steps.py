@@ -48,10 +48,10 @@ def _with_requirements_file(root: Path, said: Mapping[str, Any], dry_run: bool =
 
 
 def _with_plan_files(root: Path, said: Mapping[str, Any], dry_run: bool = False) -> Mapping[str, Any]:
-    """A plan that is published: the prints of its requirements in the documents (``carry``), then the file of the requirements."""
-    if not dry_run:
-        carry.publish_blocks(root)
-    return _with_requirements_file(root, said, dry_run)
+    """A plan that is published: the prints of its requirements in the documents (``carry``; where they cannot be written the answer says why), then the
+    file of the requirements."""
+    noted = {} if dry_run else carry.publish_blocks(root)
+    return _with_requirements_file(root, {**said, **noted}, dry_run)
 
 
 def _scope_steps(root: Path) -> list[dict[str, Any]]:
@@ -553,15 +553,16 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source: its subject and date, compared with the source before anything is written
             _refuse_terminal(state, attempt_id)  # as the submit of the plan does
             return {"stage": stage, **_with_plan_files(root, pilot_state.reuse_plan(root, attempt_id, reuse_from))}
+        noted: Mapping[str, str] = {}
         if not step["done"]:
             pilot_state.refuse_left(state["events"], attempt_id)  # the draft of the questions of the scope is a write too
             _refuse_linked_inbox(root)
         elif stage == "plan":
-            carry.publish_blocks(root)  # a call cut after the plan: its repeat writes the receipt it lacks
+            noted = carry.publish_blocks(root, state)  # a call cut after the plan: its repeat writes the receipt it lacks
         asked = step["direct"][0](root, step)
         if not step["done"] and not (root / SLOT_DIR).is_dir():
             confined_output.create_confined_directory_exclusive(project, root, root / SLOT_DIR)
-        return {"stage": stage, **asked, **({} if step["done"] else {"answer_slot": str(slot(root, stage)), "waiting_for": step["waiting_for"]})}
+        return {"stage": stage, **asked, **noted, **({} if step["done"] else {"answer_slot": str(slot(root, stage)), "waiting_for": step["waiting_for"]})}
     if _events(state, attempt_id, stage, "MODEL_RESPONSE_RECEIVED"):
         _complete(root, state, attempt_id, stage, False)
         if reuse_from is not None and _recorded_reuse(root, state, attempt_id, stage) == reuse_from:  # a reuse is one call: one cut after the answer was written (the selection of the review) is finished by the repeat
@@ -623,9 +624,8 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         return {"stage": stage, **step["abort"](abort, dry_run)}
     if "direct" in step:  # a recorded answer stands without a file; where the step rechecks, a file there is checked again
         if step["done"] and not (step.get("recheck") and slot(root, stage).is_file()):
-            if stage == "plan" and not dry_run:
-                carry.publish_blocks(root)  # as the repeat of prepare
-            return {"stage": stage, **step["direct"][0](root, step)}
+            noted = carry.publish_blocks(root, state) if stage == "plan" and not dry_run else {}  # as the repeat of prepare
+            return {"stage": stage, **step["direct"][0](root, step), **noted}
         _refuse_terminal(state, attempt_id)
         _refuse_linked_inbox(root)
         return {"stage": stage, **step["direct"][1](root, load(str(slot(root, stage)), project).value, dry_run)}
