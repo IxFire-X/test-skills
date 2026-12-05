@@ -37,6 +37,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     frozen_inventory as _frozen_inventory,
     parse_json_bytes as _parse_json_bytes,
     read_run,
+    refuse_left,
     run_root_of as _run_root,
     safe_model_label as _safe_model_label,
     sealed as _sealed,
@@ -229,13 +230,6 @@ def left_attempt(run_root: Path) -> str | None:
     return str(value["attempt_id"])
 
 
-def _refuse_left(root: Path, attempt_id: str) -> None:
-    """No model step on a left attempt — the plain scan of the request starts a new run."""
-    if left_attempt(root) == attempt_id:
-        raise ValueError("RUN_LEFT: прогон оставлен до ревью кейсов (finish --abandon LEFT_BEFORE_REVIEW); "
-                         "fix: простой scan того же запроса начнёт новый")
-
-
 @closure_cached
 def publish_model_request(
     run_root: Path,
@@ -253,8 +247,8 @@ def publish_model_request(
     project whose answer for the same stage and the very same inputs is reused — checked here, recorded as ``reuse``.
     """
     project, root = _run_root(run_root)
-    _refuse_left(root, attempt_id)
     state = derive_state(root)
+    refuse_left(state["events"], attempt_id)  # before the files of the step are written
     attempt = next(
         (item for item in state["attempts"] if item["attempt_id"] == attempt_id), None,
     )
@@ -567,8 +561,8 @@ def _publish_model_stage_artifact(
     compact JSON, so without it the measurement falls back to the stored bytes.
     """
     project, root = _run_root(run_root)
-    _refuse_left(root, attempt_id)
     state = derive_state(root)
+    refuse_left(state["events"], attempt_id)  # before the files of the step are written
     attempt = next(
         (item for item in state["attempts"] if item["attempt_id"] == attempt_id), None,
     )

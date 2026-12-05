@@ -63,6 +63,7 @@ from tools.run_journal import (  # the journal of events, right above the files 
     model_lifecycle_projection_with_state as _model_lifecycle_projection_with_state,
     publications as _publications,
     read_closure_artifact,
+    refuse_left,
     validate_execution_event_branch as _validate_execution_event_branch,
 )
 from tools.run_receipts import (  # the receipts of an attempt (П1 of the cut of v0.8): what the code here reads and serves

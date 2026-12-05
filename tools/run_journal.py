@@ -58,6 +58,7 @@ SELF_KIND, LEFT_KIND, DECISION_KIND = "self-review-accepted", "left-before-revie
 MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", SELF_KIND, LEFT_KIND, DECISION_KIND})
 _REWORK_STAGE = "tc-generator:rework-1"
 CANDIDATE_STAGES = ("tc-generator:", "tc-to-autotest:")  # a stage of these is answered by two events: the response and its candidate
+RUN_LEFT = "RUN_LEFT: прогон оставлен до ревью кейсов (finish --abandon LEFT_BEFORE_REVIEW); fix: простой scan того же запроса начнёт новый"
 
 
 _EVENT_TYPES = {"MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
@@ -572,6 +573,13 @@ def whole_answers(events: Sequence[Mapping[str, Any]], attempt_id: str) -> list[
             and (event.get("stage_instance_id") in candidates or not str(event.get("stage_instance_id")).startswith(CANDIDATE_STAGES))]
 
 
+def refuse_left(events: Sequence[Mapping[str, Any]], attempt_id: str) -> None:
+    """No write on an attempt the run was left at, by the publication of its mark — the plain scan of the request starts a new run."""
+    if any(event.get("kind") == LEFT_KIND and event.get("attempt_id") == attempt_id and event.get("event_type") == "ARTIFACT_PUBLISHED"
+           for event in events):
+        raise ValueError(RUN_LEFT)
+
+
 def model_lifecycle_projection(
     run_root: Path,
     attempt_id: str,
@@ -645,6 +653,7 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
             return existing
         if _state_for(attempt_id, events) == "TERMINAL":
             raise ValueError("terminal attempt is immutable")
+        refuse_left(events, attempt_id)  # the mark is the last event of its attempt; a refusal names no attempt and is taken
     elif existing is not None:
         return existing
     value: dict[str, Any] = {"schema_version": "1.0.0", "seq": len(events) + 1, "event_type": event_type, "run_id": manifest["run_id"], "actor": actor, "observed_at": utc_now_z(), "prev_digest": events[-1]["digest"] if events else None}

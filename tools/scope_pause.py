@@ -302,7 +302,10 @@ def recorded(decision: Mapping[str, Any], **flags: Any) -> dict[str, Any]:
 
 
 def _refuse_after_plan(root: Path, attempt_id: str) -> None:
-    """The decision is taken before the plan of the batches: the published plan carries the scope, another one is a new run."""
+    """The decision is taken on a run that is not left, before the plan of the batches: the published plan carries the scope, another one is a new run."""
+    from tools import pilot_state
+
+    pilot_state.refuse_left(pilot_state.derive_state(root)["events"], attempt_id)  # before the draft of the questions or the decision is written
     if read_decision(root, attempt_id) is None and plan_of(root, attempt_id) is not None:  # a recorded decision stands, its repeat is safe
         raise ScopeRefused("SCOPE_DECISION_CONFLICT", "план пачек уже опубликован без этого решения; fix: другое решение — новый прогон (scan --new-run)")
 
@@ -417,8 +420,11 @@ def scope_state_source(root: Path, state: Mapping[str, Any] | None) -> Mapping[s
 
 
 def check_plan(run_root: Path, attempt_id: str, plan: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> None:
-    """Publish time of the plan: it carries the answer of the human — no plan before it, no other ``out_of_scope`` than it."""
+    """Publish time of the plan: the run is not left, the plan carries the answer of the human — no plan before it, no other ``out_of_scope`` than it."""
     root = Path(run_root).resolve()
+    from tools import pilot_state
+
+    pilot_state.refuse_left(scope_state_source(root, state)["events"], attempt_id)  # before the header, the plan or the skeletons are written
     scope = scope_state(root, attempt_id, state)
     if scope["pending"]:
         raise ScopePending(pending_message(root, attempt_id, scope["gaps"]))
