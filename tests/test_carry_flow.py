@@ -12,7 +12,7 @@ from tests.helpers_canon import batch_fragment
 from tests.helpers_review import verdict_file
 from tests.helpers_run import published_plan_of
 from tests.test_pack_profile import copy_profile
-from tools import carry, stage_steps
+from tools import carry, run_report, stage_steps
 from tools.batch_assembly import with_digest
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import (derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
@@ -189,6 +189,7 @@ def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: 
         ("B1", ["SREQ-0001"]), ("B3", ["SREQ-0003"]), ("B4", ["SREQ-0002"])] and plan["order"] == "requirements"
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
     assert (carried["plan_digest"], carried["affected"], [row["namespace"] for row in carried["batches"]]) == (plan["digest"], ["SREQ-0002"], ["B1", "B3"])
+    assert planned["result"]["requirements_file"].endswith("requirements.md"), planned  # a plan published without a submit says its scope there too
 
 
 def test_a_repeat_that_carries_nothing_asks_for_the_ordinary_plan_and_says_why(pack: Path, source: dict) -> None:
@@ -203,3 +204,28 @@ def test_the_pause_of_the_scope_holds_a_repeat_too(pack: Path, source: dict) -> 
     root, attempt_id = _repeat(pack, source, _lines(2), warnings=(gap,))
     code, refused = _plan_from(pack, root, source)
     assert code == 2 and refused["code"] == "SCOPE_PENDING" and not _carries(root, attempt_id), refused
+    assert "--reuse-from" not in flows._status(pack, source["project"], root.name, "scope_pause", "prepare", "human")["next_command"]
+
+
+def _next_command(pack: Path, source: dict, root: Path) -> str:
+    return flows._status(pack, source["project"], root.name, "generator", "prepare")["next_command"]
+
+
+def test_after_the_marking_next_names_a_run_to_carry_from(pack: Path, source: dict) -> None:
+    root = _repeat(pack, source, _lines(2))[0]
+    command = _next_command(pack, source, root)
+    code, planned = _prepare(pack, root, "plan", "--reuse-from", command.rpartition(" --reuse-from ")[2])
+    assert code == 0 and planned["result"]["carry"] == {"carried": True}, (command, planned)
+
+
+def test_next_names_the_ordinary_plan_where_no_run_gives_a_carry(pack: Path, source: dict) -> None:
+    root = _repeat(pack, source, _lines(2), title="Требования, редакция 3")[0]
+    command = _next_command(pack, source, root)
+    assert "--reuse-from" not in command, command
+
+
+def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: dict) -> None:
+    report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
+    line = (f"- Перенесено без переписывания: 2 из 3 кейсов — их требования и относящиеся к ним строки документов не изменились (прогон {source['run_root'].name[:8]}, "
+            "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")
+    assert line in run_report.render_markdown(report).splitlines()
