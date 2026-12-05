@@ -362,23 +362,23 @@ def _document_form(marked: bytes, settings: bool) -> bool:
     return False
 
 
-def _signature_rule(suffix: str, contents: bytes, *, source: bool, settings: bool, spec: bool = False) -> str | None:
-    """The token signature of a file's content: as written; with the quotes its format hides shown; a key in such quotes (not in a spec);
-    of a document, ``_document_form`` too."""
-    rule_id = token_signature_rule(contents, source=source, settings=settings) or token_signature_rule(shown_quotes(suffix, contents))
+def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False) -> str | None:
+    """The content rules in their order: the token signature, as written and with the quotes the format hides shown; the password of a settings
+    file; a key in such quotes (not in a spec) and, of a document, ``_document_form``.  The last two come last: a file keeps the rule it had."""
+    rule_id = token_signature_rule(contents, source=source, settings=settings) or token_signature_rule(shown_quotes(path.suffix, contents))
+    if rule_id is None and _has_password(path, contents):
+        rule_id = "password-assignment-v1"
     if rule_id is None:
-        marked = shown_quotes(suffix, contents, b"\x01")
+        marked = shown_quotes(path.suffix, contents, b"\x01")
         if not spec and _HIDDEN_KEY.search(marked) or not source and _document_form(marked or contents, settings):
-            return "token-assignment-v1"
+            rule_id = "token-assignment-v1"
     return rule_id
 
 
 def quoted_line_rule(suffix: str, line: str) -> str | None:
-    """The full content rule of ``_secret_rule`` for a line quoted from a document of ``suffix``, a key in quotes read in any format:
-    the one check of a text a person is shown."""
-    data = line.encode("utf-8", errors="replace")
-    rule_id = _signature_rule(suffix, data, source=False, settings=True)
-    return rule_id or ("password-assignment-v1" if _has_password(Path("line" + suffix), data) else None)
+    """``_content_rule`` for a line quoted from a document of ``suffix``, a key in quotes read in any format: the one check of a text a
+    person is shown."""
+    return _content_rule(Path("line" + suffix), line.encode("utf-8", errors="replace"), source=False, settings=True)
 
 
 def _secret_rule(path: Path, contents: bytes, project_path: str | None = None) -> tuple[str, str] | None:
@@ -395,12 +395,8 @@ def _secret_rule(path: Path, contents: bytes, project_path: str | None = None) -
     if not is_source(path.name) and _SECRET_NAME.search(path.stem):
         return "secret-filename-v1", "credential-material"
     spec = path.suffix.casefold() in _SETTINGS_SUFFIXES and bool(_OPENAPI.search(contents[:4096]))  # a spec is a document: its examples stay
-    rule_id = _signature_rule(path.suffix, contents, source=is_source(path.name), settings=path.suffix.casefold() in _SETTINGS_SUFFIXES and not spec, spec=spec)
-    if rule_id is not None:
-        return rule_id, "token-signature"
-    if _has_password(path, contents):
-        return "password-assignment-v1", "token-signature"
-    return None
+    rule_id = _content_rule(path, contents, source=is_source(path.name), settings=path.suffix.casefold() in _SETTINGS_SUFFIXES and not spec, spec=spec)
+    return None if rule_id is None else (rule_id, "token-signature")
 
 
 def _secret_value(raw: bytes) -> bool:
