@@ -27,7 +27,7 @@
 ловит `tests/test_journal_facade.py` (свежий интерпретатор).
 ```
 команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  ready  doctor
-шаги агента    stage_steps → stages (следующий шаг по фактам), scope_pause, step_size (бюджет входа)
+шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
 предметные     canonical_document  batch_assembly  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
                test_case_projections  publish_test_case_bundle  cases_import  build_context  project_inventory  existing_tests …
 журнал прогона run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад) < model_records < effective_canonical
@@ -70,6 +70,7 @@
 | `run_facts` | обе | факты прогона только чтением — общие для `status`, `finish`, отчёта и команд исполнения |
 | `stages` | обе | стадии прогона и одно правило «следующий шаг по фактам» |
 | `stage_steps` | обе | цикл агента: `status` → `prepare` → модель → `incoming/<стадия>.json` → `submit` |
+| `next_step` | обе | следующий шаг в ответе `prepare`/`submit` и в их отказе, той же функцией, что `status`; команда `next_command` |
 | `scope_pause` | обе | пауза после маркера контекста: решение человека до плана пакетов |
 | `step_size` | обе | размер входа шага модели до вызова против бюджета шага; лимиты `.skillsrc` |
 | `call_trace` | обе | счёт вызовов прогона для кампании: с `TRASSA_TRACE=1` — строка на команду в `.pilot-runs/.trace/`, сводка `calls` в `report.json`; без флага ничего |

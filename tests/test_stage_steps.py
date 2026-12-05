@@ -423,7 +423,7 @@ def test_a_recorded_decision_stands_without_the_file_and_is_printed(tmp_path: Pa
     shown = {"stage": SCOPE, "answered": True, "decision": "exclude", "excluded": [{"source_requirement_id": "SREQ-batch-a-001", "reason": "нет стенда"}]}
     for command in ("submit", "prepare"):
         code, out = _call(capsys, command, root, SCOPE)
-        assert code == 0 and out["result"] == shown and _events(root) == before
+        assert code == 0 and shown.items() <= out["result"].items() and out["result"]["next"] == {"verb": "prepare", "stage": "plan"} and _events(root) == before
 
 
 def test_the_same_requirement_twice_does_not_exclude_them_all(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

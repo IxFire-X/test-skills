@@ -688,6 +688,9 @@ def _status_result(project: Path, run_id: str) -> dict[str, Any]:
     return _with_moved_note(result, project, root)
 
 
+status_result = _status_result  # the same facts for the next step of prepare and submit (tools.next_step)
+
+
 def build_parser() -> JsonArgumentParser:
     parser = JsonArgumentParser(description="Deterministic helpers for the CLI-driven test-skills pack.")
     shared = argparse_parent()

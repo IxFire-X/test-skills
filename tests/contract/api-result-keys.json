@@ -2,11 +2,19 @@
  "commands": {
   "prepare": [
    "answered",
-   "stage"
+   "next",
+   "next_command",
+   "stage",
+   "state",
+   "waiting_for"
   ],
   "submit": [
    "answered",
-   "stage"
+   "next",
+   "next_command",
+   "stage",
+   "state",
+   "waiting_for"
   ],
   "submit --dry-run": [
    "content_digest",

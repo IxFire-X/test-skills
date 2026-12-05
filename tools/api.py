@@ -1,8 +1,8 @@
 """FaT-10: thin JSON commands over the package functions the Skills tell the agent to call.
 
-One command calls exactly one function and prints what it returned. A refusal of the function is the
-command's refusal (code 2) with the same code and message; a validator's diagnostics are ``invalid``
-(code 1) with the list unchanged. No command decides a next step, loops or launches anything.
+One command calls exactly one function and prints what it returned; ``prepare`` and ``submit`` add what comes next (``tools.next_step``,
+the rule of ``status``). A refusal of the function is the command's refusal (code 2) with the same code and message; a validator's
+diagnostics are ``invalid`` (code 1) with the list unchanged. No command takes a step on its own, loops or launches anything.
 
 python -m tools.api prepare|submit --run-root <run> --stage <id> ...
 """
@@ -17,9 +17,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from tools import canonical_document, output_guard, stage_steps, step_size
+from tools import canonical_document, next_step, output_guard, stage_steps, step_size
 from tools.fixes import RETRY_SPENT
 from tools.json_cli import JsonArgumentParser, emit_json, error_envelope, record_refusal
+from tools.run_journal import closure_cache
 from tools.schema_validation import StrictJsonError, load_json_strict, loads_json_strict
 
 
@@ -132,6 +133,15 @@ def _cmd_validate_canonical(a):
     return candidate_rows(a.document) or canonical_document.validate_canonical_document(a.document)
 
 
+def _followed(args: argparse.Namespace, result: Any) -> Any:
+    """The answer of the command with what comes next: ``prepare``, and a ``submit`` that recorded (a check or an interruption says nothing of it)."""
+    if args.command == "prepare":
+        return next_step.after_prepare(args.run_root, args.stage, result, args.model_id)
+    if args.command == "submit" and not args.dry_run and args.abort is None:
+        return next_step.after_submit(args.run_root, result)
+    return result
+
+
 def _diagnostics(result: Any) -> bool:
     return bool(result)
 
@@ -211,14 +221,18 @@ def main(argv: list[str] | None = None) -> int:
     dry_run = bool(getattr(args, "dry_run", False))
     try:
         _read_inputs(args)
-        result = handler(args)
+        with closure_cache():  # the next step reads what the command read: the journal is checked once
+            result = _followed(args, handler(args))
     except Exception as error:
         # the refusal's own code and fix; the one envelope {status, code, message, fix, next}
         envelope = {**error_envelope(error), "command": args.command,
                     **({"diagnostics": [dict(row) for row in error.diagnostics]} if hasattr(error, "diagnostics") else {})}
-        _print(envelope)
-        # <run>/refusals.jsonl with its event, when the command names its run; a dry run: a line of dry-run-refusals.jsonl, no event, no answer written
+        # <run>/refusals.jsonl with its event, when the command names its run; a dry run: a line of dry-run-refusals.jsonl, no event, no answer written.
+        # Before the next step is read: a spent retry is in that line
         _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run)
+        if args.command in ("prepare", "submit") and not dry_run and getattr(args, "abort", None) is None:
+            envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage)
+        _print(envelope)
         return 2
     status = "invalid" if invalid is not None and invalid(result) else "ok"
     payload: dict[str, Any] = {"status": status, "command": args.command}
