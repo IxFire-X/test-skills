@@ -34,7 +34,7 @@
                existing_tests …
 журнал прогона run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад) < model_records < effective_canonical
   (ядро)       < run_closure < model_inputs < model_steps < execution_journal (только mode-b)
-основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes
+основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  secret_rules
 режим Б        exec_*, run_tests, generated_delta, … — ядро берёт их только через execution_gate (закрытые списки)
 ```
 
