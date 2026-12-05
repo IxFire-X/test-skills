@@ -181,7 +181,7 @@ def _trailing_json(value: str) -> tuple[str, str | None]:
     return joined.strip(), None
 
 
-# The code marks a field the example body of a response only needs to show (an ``exists`` check) with this text (batch_assembly._BODY_PLACEHOLDER); the
+# The code marks a field the example body of a response only needs to show (an ``exists`` check) with this text (answer_normalizer.BODY_PLACEHOLDER); the
 # canonical check needs the mark in the body, the tester does not: the files print the example body without it.
 BODY_PLACEHOLDER = "<значение присутствующего поля>"
 _GONE = object()

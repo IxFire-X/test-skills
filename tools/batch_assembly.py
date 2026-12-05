@@ -11,7 +11,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_blocks, json_type, line_opening_bracket, quote_templates, rfc6901_tokens, validate_canonical_document_all
+from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_templates
+from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, validate_canonical_document_all
 from tools.fixes import delete_field_fix, fix_for
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
@@ -770,78 +771,6 @@ def _missing(item: Mapping[str, Any], key: str) -> bool:
     return item.get(key) in (None, "") if key in ("setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "display_order", "output_id") else key not in item
 
 
-_BODY_PLACEHOLDER = "<значение присутствующего поля>"
-
-
-_BODY_EXAMPLE_LABEL = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело):[^\S\n]*\n[^\S\n]*\Z")  # the two labels the role allowed: «Пример тела», «Ожидаемое тело»
-
-
-def _body_rows(step: Mapping[str, Any], assertions: Any) -> list[tuple[Any, Any, Any]]:
-    """What the example body of an HTTP expectation shows — ``(pointer, operator, expected)`` of each ``http_body`` assertion but ``not_exists`` and of each
-    pointer the step takes into an output; a row its descendants imply (``exists``; ``length_equals k`` of the indexes 0..k-1 below it) is not shown."""
-    rows = [(item["actual"].get("pointer"), item.get("operator"), item.get("expected")) for item in assertions if isinstance(item, dict)
-            and isinstance(item.get("actual"), dict) and item["actual"].get("kind") == "http_body" and item.get("operator") != "not_exists"] if isinstance(assertions, list) else []
-    taken = {row[0] for row in rows}
-    rows += [(output["source"].get("pointer"), "exists", None) for output in step.get("outputs") or []
-             if isinstance(output, dict) and isinstance(output.get("source"), dict) and output["source"].get("kind") == "http_body" and not {output["source"].get("pointer")} & taken]
-
-    def implied(pointer: Any, operator: Any, expected: Any) -> bool:
-        below = {row[0][len(pointer) + 1:].split("/")[0] for row in rows if isinstance(pointer, str) and isinstance(row[0], str) and row[0].startswith(pointer + "/")}
-        count = (expected or {}).get("value") if isinstance(expected, dict) else None
-        return bool(below) and (operator == "exists" or (operator == "length_equals" and all(token.isdigit() for token in below)
-                                                         and {int(token) for token in below} == set(range(len(below))) and count == len(below)))
-
-    return [row for row in rows if not implied(*row)]
-
-
-def _http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
-    """The human JSON template of a response body, laid out from ``_body_rows``: ``equals`` a literal → the literal, any other operator → the
-    placeholder.  None where the shape is not the only one — a root pointer, a gap in an array, a pointer that is an ancestor of another, two values
-    for one pointer — and where no row needs a field: the text is then left as the model wrote it, and the check refuses it as it does."""
-    tree: dict[str, Any] = {}  # a branch is a dict, a leaf is a one-tuple (a literal may be null)
-    for pointer, operator, expected in rows:
-        if not isinstance(pointer, str) or not pointer.startswith("/"):
-            return None
-        literal = operator == "equals" and isinstance(expected, dict) and expected.get("kind") == "literal" and "value" in expected
-        leaf, node, tokens = (expected["value"] if literal else _BODY_PLACEHOLDER,), tree, rfc6901_tokens(pointer)
-        for token in tokens[:-1]:
-            node = node.setdefault(token, {})
-            if isinstance(node, tuple):
-                return None
-        if node.setdefault(tokens[-1], leaf) != leaf:
-            return None
-    if not tree:
-        return None
-
-    def built(node: Any) -> Any:
-        if isinstance(node, tuple):
-            return node[0]
-        if any(key.isdigit() for key in node):
-            if not all(key == str(position) for position, key in enumerate(sorted(node, key=lambda key: int(key) if key.isdigit() else -1))):
-                raise ValueError("array")
-            return [built(node[str(position)]) for position in range(len(node))]
-        return {key: built(value) for key, value in node.items()}
-
-    try:
-        return json.dumps(built(tree), ensure_ascii=False, indent=2)
-    except ValueError:
-        return None
-
-
-def _with_body_example(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> tuple[str, str]:
-    """``text`` with the example body of the checks as its last block, and the name of what was done.  The blocks the model wrote go with their label, the code's
-    block is put — and a text with no row to show has none (the decision about such a text is the one ``if not rows`` below).  Left as it is: a row the code
-    cannot lay out, a bracket line that is no JSON."""
-    cut = text
-    for start, end in reversed(list(json_blocks(text))):
-        label = _BODY_EXAMPLE_LABEL.search(cut, 0, start)
-        cut = cut[: label.start() if label else start] + cut[end:]
-    template = _http_body_template(rows)
-    if (not rows and cut == text) or line_opening_bracket.search(cut) or (rows and template is None):
-        return text, ""
-    return cut.rstrip() + (f"\n\nПример тела:\n{template}" if rows else ""), "http_body_template" if cut == text else "http_body_replaced" if rows else "http_body_removed"
-
-
 def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """What the model need not write — the mechanics of a fragment that the code lays out by rule.
 
@@ -850,9 +779,12 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
     ``target.sensitive`` (true only for a secret_handle), ``manual_only`` false with ``manual_reason`` null, ``automation_blockers`` [],
     ``diagnostics`` []; and the ``semantic_type`` the code can take without a guess: of a literal (its JSON type), of a step_output (the type of the
     output), of a capability argument or result, of http_status (integer) and http_header (string); and the example body of the response (``Пример тела:`` at the
-    end of the text of an HTTP expectation) — the code's, from the ``http_body`` checks and the outputs of the step, in place of any the model wrote (``_with_body_example``).  A value the model wrote is never changed —
-    a different one is the refusal the checks make (CANONICAL_DISPLAY_ORDER, SEMANTIC_DUPLICATE_ID, SEMANTIC_TYPE_MISMATCH).  Returns the copy and a
-    summary ``["display_order ×N", …]`` (names and counts, not paths)."""
+    end of the text of an HTTP expectation) — the code's, from the ``http_body`` checks and the outputs of the step, in place of any the model wrote.
+
+    A value the model wrote is not changed — a different id or type is the refusal the checks make (SEMANTIC_DUPLICATE_ID, SEMANTIC_TYPE_MISMATCH) — but for the
+    mechanics of its form: a wrong ``display_order`` of what a case holds becomes the position in the array (the one of a case stays: the assembly numbers the
+    cases, the rework keeps theirs), and the human texts of an HTTP step are mended as ``tools.answer_normalizer`` says.  Returns the copy and a summary
+    ``["display_order ×N", …]`` (names and counts, not paths)."""
     if not isinstance(fragment, dict) or fragment.get("status") != "COMPLETE":
         return fragment, []
     value = deepcopy(fragment)
@@ -862,6 +794,13 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
         if _missing(item, key):
             item[key] = new
             counts[name or key] = counts.get(name or key, 0) + 1
+
+    def place(item: dict[str, Any], position: int) -> None:
+        """``display_order`` of what a case holds: put where it is left out, set to the position where it says another."""
+        if not _missing(item, "display_order") and (type(item["display_order"]) is not int or item["display_order"] != position):
+            del item["display_order"]
+            put(item, "display_order", position, "display_order_fixed")
+        put(item, "display_order", position)
 
     if "diagnostics" not in value:
         value["diagnostics"] = []
@@ -874,7 +813,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
     for case_number, case in enumerate(value.get("test_cases") or [], start=1):
         if not isinstance(case, dict): continue  # noqa: E701
         put(case, "display_order", case_number)
-        quote_templates(case, counts)  # a bare «<…>» of a JSON template is put into quotes before the example body is laid out
+        quote_case_templates(case, counts)  # a bare «<…>» of a JSON template is put into quotes before the example body is laid out
         case_id = case.get("case_id")
         tail = case_id.removeprefix("TC-") if isinstance(case_id, str) else None
         outputs_by_step: dict[str, dict[str, Any]] = {}
@@ -891,7 +830,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                     continue
                 if numbered is not None:
                     put(item, "input_id", f"INPUT-{numbered}-{position}")
-                put(item, "display_order", position)
+                place(item, position)
                 source, target = item.get("source"), item.get("target")
                 if isinstance(target, dict):
                     put(target, "sensitive", isinstance(source, dict) and source.get("kind") == "secret_handle")
@@ -912,7 +851,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                 if not isinstance(item, dict):
                     continue
                 source = item.get("source")
-                put(item, "display_order", position)
+                place(item, position)
                 if isinstance(source, dict) and source.get("kind") in ("project_result", "http_header") and isinstance(source.get("name"), str):
                     put(item, "output_id", source["name"])
                 if "semantic_type" not in item and isinstance(source, dict):
@@ -933,7 +872,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                 continue
             if tail is not None:
                 put(item, "setup_id", f"SETUP-{tail}-{number:02d}")
-            put(item, "display_order", number)
+            place(item, number)
             setup_id = item.get("setup_id") if isinstance(item.get("setup_id"), str) else None
             fill_data(item, f"{tail}-S{number:02d}" if tail is not None else None, outputs_by_setup.setdefault(setup_id, {}) if setup_id is not None else {})
         for number, step in enumerate(case.get("steps") or [], start=1):
@@ -941,7 +880,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                 continue
             if tail is not None:
                 put(step, "step_id", f"STEP-{tail}-{number:02d}")
-            put(step, "display_order", number)
+            place(step, number)
             put(step, "manual_only", False)
             if step.get("manual_only") is False:
                 put(step, "manual_reason", None)
@@ -954,21 +893,17 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                     continue
                 if tail is not None:
                     put(expectation, "expectation_id", f"EXP-{tail}-{number:02d}-{e_position}")
-                put(expectation, "display_order", e_position)
-                text = expectation.get("text")
-                if (isinstance(operation, dict) and operation.get("kind") == "http" and step.get("manual_only") is False and isinstance(text, str) and text.strip()
-                        and not (((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"))):  # an imported case keeps its text
-                    new, done = _with_body_example(text, _body_rows(step, expectation.get("assertions")))
-                    if new != text:
-                        expectation["text"] = new
-                        counts[done] = counts.get(done, 0) + 1
+                place(expectation, e_position)
                 for a_position, assertion in enumerate(expectation.get("assertions") or [], start=1):
                     if isinstance(assertion, dict):
                         if tail is not None:
                             put(assertion, "assertion_id", f"ASSERT-{tail}-{number:02d}-{e_position}-{a_position}")
-                        put(assertion, "display_order", a_position)
-    order = ["diagnostics", "display_order", "setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "manual_only", "manual_reason",
-             "automation_blockers", "sensitive", "semantic_type", "http_body_quoted", "http_body_template", "http_body_replaced", "http_body_removed"]
+                        place(assertion, a_position)
+            if not is_imported(case):
+                lay_out_http_step(step, counts)  # the human texts of an HTTP step, once its inputs have their types
+    order = ["diagnostics", "display_order", "display_order_fixed", "setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "manual_only", "manual_reason",
+             "automation_blockers", "sensitive", "semantic_type", "http_body_quoted", "http_body_placeholder", "http_status_line",
+             "http_body_template", "http_body_replaced", "http_body_removed"]
     return value, [f"{name} ×{counts[name]}" for name in order if name in counts]
 
 

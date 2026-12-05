@@ -106,9 +106,9 @@ _BLANK_TO_THE_END = re.compile(r"\s*\Z")
 _CLOSER = {"{": "}", "[": "]"}
 
 
-def _trailing_json(text: str) -> Any:
-    """Return a trailing JSON object/array from a human field, if present.  Every bracket that opens a line is tried, with no copy of the rest of the text;
-    the value must end the text, so a bracket whose closer is not the last character of the text is not tried at all."""
+def _trailing_block(text: str) -> tuple[int, Any] | None:
+    """Where a trailing JSON object/array of a human field begins, and its value; None where the field has none.  Every bracket that opens a line is tried,
+    with no copy of the rest of the text; the value must end the text, so a bracket whose closer is not the last character of the text is not tried at all."""
     last = text.rstrip()[-1:]
     decoder = json.JSONDecoder()
     for match in _LINE_OPENING_BRACKET.finditer(text):
@@ -120,12 +120,14 @@ def _trailing_json(text: str) -> Any:
         except (json.JSONDecodeError, RecursionError):
             continue
         if isinstance(value, (dict, list)) and _BLANK_TO_THE_END.match(text, end):
-            return value
-    return _NO_JSON
+            return start, value
+    return None
 
 
-_BARE_PLACEHOLDER_MAX = 200  # a «<…>» longer than this is no placeholder
-_BARE_BLOCKS_TRIED = 3  # the blocks of a text that are tried (a hostile text has thousands of bracket lines)
+def _trailing_json(text: str) -> Any:
+    """The value of ``_trailing_block``, else ``_NO_JSON``."""
+    block = _trailing_block(text)
+    return _NO_JSON if block is None else block[1]
 
 
 _BROKEN_BLOCKS_TRIED = 20  # the candidates (from the end) a broken block is looked for among
@@ -152,70 +154,6 @@ def _broken_note(text: str) -> str:
     """«line L, column C: reason» of ``_broken_block`` for a message, else an empty string."""
     found = _broken_block(text)
     return "" if found is None else f"the trailing block is there but is not valid JSON (line {found[0]}, column {found[1]}: {found[2]}); "
-
-
-def quote_bare_placeholders(text: str) -> str | None:
-    """The text with the bare ``<…>`` of its trailing JSON block put into quotes — ``"id": <id of the owner>`` → ``"id": "<id of the owner>"`` — or None
-    where that does not make the block valid JSON ending the text (the text is then left as it is).  A placeholder is what ``<`` … ``>`` holds on one line
-    outside the strings of the block; the quotes are what the role asks for, so the text says what it said.  A block that parses is never touched."""
-    last = text.rstrip()[-1:]
-    if "<" not in text or last not in "}]":
-        return None
-    tried = 0
-    for match in _LINE_OPENING_BRACKET.finditer(text):
-        start = match.start(1)
-        if _CLOSER[text[start]] != last:
-            continue
-        tried += 1
-        if tried > _BARE_BLOCKS_TRIED:
-            return None
-        out, index, in_string, escaped = [], start, False, False
-        while index < len(text):
-            char = text[index]
-            if in_string:
-                out.append(char)
-                if escaped:
-                    escaped = False
-                elif char == "\\":
-                    escaped = True
-                elif char == '"':
-                    in_string = False
-            elif char == '"':
-                in_string = True
-                out.append(char)
-            elif char == "<":
-                end = text.find(">", index + 1)
-                inner = text[index:end + 1] if end != -1 else ""
-                if not inner or "\n" in inner or "<" in inner[1:] or len(inner) > _BARE_PLACEHOLDER_MAX:
-                    return None
-                out.append(json.dumps(inner, ensure_ascii=False))
-                index = end
-            else:
-                out.append(char)
-            index += 1
-        repaired = "".join(out)
-        try:
-            value, stop = json.JSONDecoder().raw_decode(repaired)
-        except (json.JSONDecodeError, RecursionError):
-            continue
-        if isinstance(value, (dict, list)) and not repaired[stop:].strip():
-            return None if repaired == text[start:] else text[:start] + repaired  # a block that parsed as it stood was no bare placeholder's
-    return None
-
-
-def quote_case_templates(case: dict[str, Any], counts: dict[str, int]) -> None:
-    """``quote_bare_placeholders`` on the ``test_data`` and on the text of every expectation of each HTTP step of *case* (an imported case keeps its text);
-    the fields changed are counted in ``counts["http_body_quoted"]``, the name of the mechanics of ``fill_fragment_mechanics``."""
-    if ((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"):
-        return
-    for step in case.get("steps") or []:
-        if not (isinstance(step, dict) and isinstance(step.get("operation"), dict) and step["operation"].get("kind") == "http"):
-            continue
-        holders = [(step, "test_data"), *((item, "text") for item in step.get("expectations") or [] if isinstance(item, dict))]
-        for holder, key in holders:
-            if isinstance(holder.get(key), str) and (quoted := quote_bare_placeholders(holder[key])) is not None:
-                holder[key] = quoted
-                counts["http_body_quoted"] = counts.get("http_body_quoted", 0) + 1
 
 
 def _json_blocks(text: str):
@@ -255,6 +193,16 @@ def _json_leaf_tokens(value: Any, tokens: tuple[str, ...] = ()) -> list[tuple[st
 
 def _rfc6901_from_tokens(tokens: tuple[str, ...]) -> str:
     return "".join("/" + token.replace("~", "~0").replace("/", "~1") for token in tokens)
+
+
+def _http_result_problem(text: str, statuses: list[Any]) -> str | None:
+    """Why the text of an expectation whose status is checked does not read «system result, a blank line, HTTP <code> <reason>»; None when it does."""
+    status = _HTTP_RESULT.match(text)
+    if status is None or not status[1].strip() or any(status[2] != str(value) for value in statuses):
+        return "describe the observable system result, then a blank line and the confirmed HTTP status/reason"
+    if int(status[2]) in HTTPStatus._value2member_map_ and status[3].strip() != HTTPStatus(int(status[2])).phrase:
+        return "HTTP reason must match the confirmed status"
+    return None
 
 
 def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], diagnostics: list[dict[str, str]]) -> None:
@@ -332,12 +280,8 @@ def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], d
             if assertion["actual"]["kind"] == "http_status" and assertion["operator"] == "equals"
             and assertion.get("expected", {}).get("kind") == "literal"
         ]
-        if known_statuses:
-            status = _HTTP_RESULT.match(expectation["text"])
-            if status is None or not status[1].strip() or any(status[2] != str(value) for value in known_statuses):
-                diagnostics.append(_diagnostic(_pointer(*step_path, "expectations", expectation_index, "text"), "SEMANTIC_HUMAN_HTTP_RESULT_FORMAT", "describe the observable system result, then a blank line and the confirmed HTTP status/reason"))
-            elif int(status[2]) in HTTPStatus._value2member_map_ and status[3].strip() != HTTPStatus(int(status[2])).phrase:
-                diagnostics.append(_diagnostic(_pointer(*step_path, "expectations", expectation_index, "text"), "SEMANTIC_HUMAN_HTTP_RESULT_FORMAT", "HTTP reason must match the confirmed status"))
+        if known_statuses and (problem := _http_result_problem(expectation["text"], known_statuses)):
+            diagnostics.append(_diagnostic(_pointer(*step_path, "expectations", expectation_index, "text"), "SEMANTIC_HUMAN_HTTP_RESULT_FORMAT", problem))
         body_assertions = [
             assertion for assertion in expectation["assertions"]
             if assertion["actual"]["kind"] == "http_body"
@@ -1175,9 +1119,12 @@ def document_sha256(document: dict[str, Any]) -> str:
     return digest_bytes(canonical_bytes(document))
 
 
-# Public name for batch_assembly: the same object under a name without an underscore; a rename of the private name is then a rename here.
+# Public name for batch_assembly and answer_normalizer: the same object under a name without an underscore; a rename of the private name is then a rename here.
 json_type = _json_type
 json_blocks = _json_blocks
-quote_templates = quote_case_templates
+json_closer = _CLOSER
 line_opening_bracket = _LINE_OPENING_BRACKET
+trailing_block = _trailing_block
+human_placeholder = _HUMAN_PLACEHOLDER
+http_result_problem = _http_result_problem
 rfc6901_tokens = _rfc6901_tokens

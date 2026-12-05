@@ -1,0 +1,312 @@
+"""The mechanics of the form of a model answer the code mends before every check: changes in memory only, and what it gives passes the same checks as an answer
+written so.  Of the human texts of an HTTP step: a bare ``<…>`` of a JSON template put into quotes, a concrete value shown for a non-literal body input, the
+status line, the example body of the response.  Of a context marker: the separator of a warning.  Each rule changes only what a check would refuse (the example
+body of a body with fields is the code's in any case); an imported case keeps its texts."""
+
+from __future__ import annotations
+
+import json
+import re
+from http import HTTPStatus
+from typing import Any, Mapping, Sequence
+
+from tools.canonical_document import http_result_problem, human_placeholder, json_blocks, json_closer, line_opening_bracket, rfc6901_tokens, trailing_block
+from tools.context_marker_merge import SEPARATOR
+
+BODY_PLACEHOLDER = "<значение присутствующего поля>"
+_BODY_EXAMPLE_LABEL = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело):[^\S\n]*\n[^\S\n]*\Z")  # the two labels the role allowed: «Пример тела», «Ожидаемое тело»
+_BARE_PLACEHOLDER_MAX = 200  # a «<…>» longer than this is no placeholder
+_BARE_BLOCKS_TRIED = 3  # the blocks of a text that are tried (a hostile text has thousands of bracket lines)
+_SPACE = re.compile(r"\s*")
+_STATUS_LINE = re.compile(r"(?m)^[^\S\n]*HTTP(?:/\d(?:\.\d)?)?[^\S\n]+([1-5]\d\d)\b([^\n]*)$")
+_STATUS_NUMBER = re.compile(r"(?<![\w.,])[1-5]\d\d(?!\w|[.,]\d)")  # a number of the prose that can be read as a status
+_REASON = re.compile(r"[A-Za-z' -]*")  # what a reason phrase is written with: a tail that says more is the model's text
+_DASH = re.compile(r" (?:--|-|–) ")
+
+
+def is_imported(case: Mapping[str, Any]) -> bool:
+    """A case taken from a file of Zephyr: its texts are the tester's, no rule here touches them."""
+    management = case.get("management")
+    keys = management.get("external_keys") if isinstance(management, Mapping) else None
+    return bool(isinstance(keys, Mapping) and keys.get("zephyr_scale"))
+
+
+def _count(counts: dict[str, int], name: str) -> None:
+    counts[name] = counts.get(name, 0) + 1
+
+
+def quote_bare_placeholders(text: str) -> str | None:
+    """The text with the bare ``<…>`` of its trailing JSON block put into quotes — ``"id": <id of the owner>`` → ``"id": "<id of the owner>"`` — or None
+    where that does not make the block valid JSON ending the text (the text is then left as it is).  A placeholder is what ``<`` … ``>`` holds on one line
+    outside the strings of the block; the quotes are what the role asks for, so the text says what it said.  A block that parses is never touched."""
+    last = text.rstrip()[-1:]
+    if "<" not in text or last not in "}]":
+        return None
+    tried = 0
+    for match in line_opening_bracket.finditer(text):
+        start = match.start(1)
+        if json_closer[text[start]] != last:
+            continue
+        tried += 1
+        if tried > _BARE_BLOCKS_TRIED:
+            return None
+        out, index, in_string, escaped = [], start, False, False
+        while index < len(text):
+            char = text[index]
+            if in_string:
+                out.append(char)
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+            elif char == '"':
+                in_string = True
+                out.append(char)
+            elif char == "<":
+                end = text.find(">", index + 1)
+                inner = text[index:end + 1] if end != -1 else ""
+                if not inner or "\n" in inner or "<" in inner[1:] or len(inner) > _BARE_PLACEHOLDER_MAX:
+                    return None
+                out.append(json.dumps(inner, ensure_ascii=False))
+                index = end
+            else:
+                out.append(char)
+            index += 1
+        repaired = "".join(out)
+        try:
+            value, stop = json.JSONDecoder().raw_decode(repaired)
+        except (json.JSONDecodeError, RecursionError):
+            continue
+        if isinstance(value, (dict, list)) and not repaired[stop:].strip():
+            return None if repaired == text[start:] else text[:start] + repaired  # a block that parsed as it stood was no bare placeholder's
+    return None
+
+
+def quote_case_templates(case: dict[str, Any], counts: dict[str, int]) -> None:
+    """``quote_bare_placeholders`` on the ``test_data`` and on the text of every expectation of each HTTP step of *case*; the fields changed are counted in
+    ``counts["http_body_quoted"]``."""
+    if is_imported(case):
+        return
+    for step in case.get("steps") or []:
+        if not (isinstance(step, dict) and isinstance(step.get("operation"), dict) and step["operation"].get("kind") == "http"):
+            continue
+        holders = [(step, "test_data"), *((item, "text") for item in step.get("expectations") or [] if isinstance(item, dict))]
+        for holder, key in holders:
+            if isinstance(holder.get(key), str) and (quoted := quote_bare_placeholders(holder[key])) is not None:
+                holder[key] = quoted
+                _count(counts, "http_body_quoted")
+
+
+def _value_span(text: str, start: int, tokens: Sequence[str]) -> tuple[int, int] | None:
+    """Begin and end, in ``text``, of the value at ``tokens`` of the JSON value that begins at ``start`` — a value the parser has read; of a repeated key
+    the last, as the parser takes it.  None where there is no such value."""
+    decoder = json.JSONDecoder()
+
+    def after(position: int) -> int:
+        return _SPACE.match(text, position).end()
+
+    begin = start
+    for token in tokens:
+        if text[begin] not in "{[":
+            return None
+        position, found, index = after(begin + 1), None, 0
+        while text[position] not in "}]":
+            key = str(index)
+            if text[begin] == "{":
+                key, position = decoder.raw_decode(text, position)
+                position = after(after(position) + 1)  # past «:»
+            if key == token:
+                found = position
+            position = after(decoder.raw_decode(text, position)[1])
+            if text[position] == ",":
+                position = after(position + 1)
+            index += 1
+        if found is None:
+            return None
+        begin = found
+    return begin, decoder.raw_decode(text, begin)[1]
+
+
+def _with_dynamic_placeholders(text: str, inputs: Sequence[Any]) -> str:
+    """``test_data`` with the concrete scalar its JSON shows for a non-literal body input replaced by ``"<name of the field>"``; every other byte stays.  A
+    container, and an input typed as an object or an array, is not the code's to replace: the check refuses it."""
+    block = trailing_block(text)
+    if block is None:
+        return text
+    start, _value = block
+    changes: dict[tuple[int, int], str] = {}
+    for item in inputs:
+        target, source = (item.get("target"), item.get("source")) if isinstance(item, Mapping) else (None, None)
+        if not (isinstance(target, Mapping) and target.get("location") == "body" and isinstance(source, Mapping) and source.get("kind") not in (None, "literal")):
+            continue
+        kind, pointer = item.get("semantic_type"), target.get("pointer")
+        if not (isinstance(pointer, str) and pointer.startswith("/")) or (isinstance(kind, Mapping) and kind.get("kind") == "json" and kind.get("type") in ("object", "array")):
+            continue
+        tokens = rfc6901_tokens(pointer)
+        span = _value_span(text, start, tokens)
+        if span is None:
+            continue
+        shown = json.loads(text[span[0]:span[1]])
+        if isinstance(shown, (dict, list)) or (isinstance(shown, str) and human_placeholder.fullmatch(shown)):
+            continue
+        name = next((re.sub(r"[<>\s]+", " ", token).strip() for token in reversed(tokens) if not token.isdigit()), "")
+        changes[span] = json.dumps(f"<{name or 'значение'}>", ensure_ascii=False)
+    for (begin, end), shown in sorted(changes.items(), reverse=True):
+        text = text[:begin] + shown + text[end:]
+    return text
+
+
+def _with_status_line(text: str, assertions: Sequence[Any]) -> str:
+    """The text of an expectation with the status line the check asks for: a blank line before ``HTTP <code> <reason>`` and the exact reason; a missing line
+    is appended after the prose only where the expectation checks the status exactly once.  Another code in the text, or words of the model on the status
+    line, leave the text for the refusal."""
+    codes = [item["expected"]["value"] for item in assertions
+             if isinstance(item, Mapping) and isinstance(item.get("actual"), Mapping) and item["actual"].get("kind") == "http_status" and item.get("operator") == "equals"
+             and isinstance(item.get("expected"), Mapping) and item["expected"].get("kind") == "literal" and type(item["expected"].get("value")) is int]
+    if not codes or len(set(codes)) != 1 or http_result_problem(text, codes) is None:
+        return text
+    code = codes[0]
+    reason = HTTPStatus(code).phrase if code in HTTPStatus._value2member_map_ else None
+    lines = list(_STATUS_LINE.finditer(text))
+    if len(lines) == 1:
+        line = lines[0]
+        tail = line[2].strip().rstrip(".")
+        others = {status.phrase.lower() for status in HTTPStatus if status.value != code}
+        if int(line[1]) != code or not _REASON.fullmatch(tail) or tail.lower() in others or not (reason or tail):
+            return text
+        prose, rest = text[:line.start()].rstrip(), text[line.end():]
+        mended = f"{prose}\n\nHTTP {code} {reason or tail}{rest}"
+    elif not lines and len(codes) == 1 and reason:
+        first = next(iter(json_blocks(text)), None)
+        cut = len(text)
+        if first is not None:
+            label = _BODY_EXAMPLE_LABEL.search(text, 0, first[0])
+            cut = label.start() if label else first[0]
+        prose, rest = text[:cut].rstrip(), text[cut:].strip("\n")
+        if any(int(number) != code for number in _STATUS_NUMBER.findall(prose)):
+            return text
+        mended = f"{prose}\n\nHTTP {code} {reason}" + (f"\n\n{rest}" if rest else "")
+    else:
+        return text
+    return mended if prose and http_result_problem(mended, codes) is None else text
+
+
+def body_rows(step: Mapping[str, Any], assertions: Any) -> list[tuple[Any, Any, Any]]:
+    """What the example body of an HTTP expectation shows — ``(pointer, operator, expected)`` of each ``http_body`` assertion but ``not_exists`` and of each
+    pointer the step takes into an output; a row its descendants imply (``exists``; ``length_equals k`` of the indexes 0..k-1 below it) is not shown."""
+    rows = [(item["actual"].get("pointer"), item.get("operator"), item.get("expected")) for item in assertions if isinstance(item, dict)
+            and isinstance(item.get("actual"), dict) and item["actual"].get("kind") == "http_body" and item.get("operator") != "not_exists"] if isinstance(assertions, list) else []
+    taken = {row[0] for row in rows}
+    rows += [(output["source"].get("pointer"), "exists", None) for output in step.get("outputs") or []
+             if isinstance(output, dict) and isinstance(output.get("source"), dict) and output["source"].get("kind") == "http_body" and not {output["source"].get("pointer")} & taken]
+
+    def implied(pointer: Any, operator: Any, expected: Any) -> bool:
+        below = {row[0][len(pointer) + 1:].split("/")[0] for row in rows if isinstance(pointer, str) and isinstance(row[0], str) and row[0].startswith(pointer + "/")}
+        count = (expected or {}).get("value") if isinstance(expected, dict) else None
+        return bool(below) and (operator == "exists" or (operator == "length_equals" and all(token.isdigit() for token in below)
+                                                         and {int(token) for token in below} == set(range(len(below))) and count == len(below)))
+
+    return [row for row in rows if not implied(*row)]
+
+
+def http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
+    """The human JSON template of a response body, laid out from ``body_rows``: ``equals`` a literal → the literal, any other operator → the
+    placeholder.  A body checked as a whole has two shapes: ``equals`` a literal object or array → that literal, ``length_equals 0`` → ``[]``.  None where
+    the shape is not the only one — another check of the root, a gap in an array, a pointer that is an ancestor of another, two values for one pointer —
+    and where no row needs a field: the text is then left as the model wrote it, and the check refuses it as it does."""
+    if len(rows) == 1 and rows[0][0] == "":
+        _pointer, operator, expected = rows[0]
+        literal = expected.get("value") if isinstance(expected, dict) and expected.get("kind") == "literal" else None
+        if operator == "length_equals" and type(literal) is int and literal == 0:
+            return "[]"
+        return json.dumps(literal, ensure_ascii=False, indent=2) if operator == "equals" and isinstance(literal, (dict, list)) else None
+    tree: dict[str, Any] = {}  # a branch is a dict, a leaf is a one-tuple (a literal may be null)
+    for pointer, operator, expected in rows:
+        if not isinstance(pointer, str) or not pointer.startswith("/"):
+            return None
+        literal = operator == "equals" and isinstance(expected, dict) and expected.get("kind") == "literal" and "value" in expected
+        leaf, node, tokens = (expected["value"] if literal else BODY_PLACEHOLDER,), tree, rfc6901_tokens(pointer)
+        for token in tokens[:-1]:
+            node = node.setdefault(token, {})
+            if isinstance(node, tuple):
+                return None
+        if node.setdefault(tokens[-1], leaf) != leaf:
+            return None
+    if not tree:
+        return None
+
+    def built(node: Any) -> Any:
+        if isinstance(node, tuple):
+            return node[0]
+        if any(key.isdigit() for key in node):
+            if not all(key == str(position) for position, key in enumerate(sorted(node, key=lambda key: int(key) if key.isdigit() else -1))):
+                raise ValueError("array")
+            return [built(node[str(position)]) for position in range(len(node))]
+        return {key: built(value) for key, value in node.items()}
+
+    try:
+        return json.dumps(built(tree), ensure_ascii=False, indent=2)
+    except ValueError:
+        return None
+
+
+def _root_holds(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> bool:
+    """The body is checked as a whole and the block the model wrote passes that check: it stays."""
+    if len(rows) != 1 or rows[0][0] != "" or (block := trailing_block(text)) is None:
+        return False
+    _pointer, operator, expected = rows[0]
+    return operator != "equals" or not isinstance(expected, dict) or block[1] == expected.get("value")
+
+
+def _with_body_example(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> tuple[str, str]:
+    """``text`` with the example body of the checks as its last block, and the name of what was done.  The blocks the model wrote go with their label, the code's
+    block is put — and a text with no row to show has none (the decision about such a text is the one ``if not rows`` below).  Left as it is: a row the code
+    cannot lay out, a bracket line that is no JSON."""
+    if _root_holds(text, rows):
+        return text, ""
+    cut = text
+    for start, end in reversed(list(json_blocks(text))):
+        label = _BODY_EXAMPLE_LABEL.search(cut, 0, start)
+        cut = cut[: label.start() if label else start] + cut[end:]
+    template = http_body_template(rows)
+    if (not rows and cut == text) or line_opening_bracket.search(cut) or (rows and template is None):
+        return text, ""
+    return cut.rstrip() + (f"\n\nПример тела:\n{template}" if rows else ""), "http_body_template" if cut == text else "http_body_replaced" if rows else "http_body_removed"
+
+
+def lay_out_http_step(step: dict[str, Any], counts: dict[str, int]) -> None:
+    """The human texts of an HTTP step the code lays out, once its mechanics are filled: ``test_data`` (a concrete value of a non-literal input), and of each
+    expectation the status line and the example body.  What was done is counted by name."""
+    operation = step.get("operation")
+    if not (isinstance(operation, dict) and operation.get("kind") == "http" and step.get("manual_only") is False):
+        return
+    blocked = any(isinstance(item, Mapping) and item.get("field_path") == "/inputs" for item in step.get("automation_blockers") or [])
+    if not blocked and isinstance(step.get("test_data"), str) and isinstance(step.get("inputs"), list):
+        shown = _with_dynamic_placeholders(step["test_data"], step["inputs"])
+        if shown != step["test_data"]:
+            step["test_data"] = shown
+            _count(counts, "http_body_placeholder")
+    for expectation in step.get("expectations") or []:
+        if not (isinstance(expectation, dict) and isinstance(expectation.get("text"), str) and expectation["text"].strip()):
+            continue
+        assertions = expectation.get("assertions")
+        lined = _with_status_line(expectation["text"], assertions if isinstance(assertions, list) else [])
+        if lined != expectation["text"]:
+            _count(counts, "http_status_line")
+        new, done = _with_body_example(lined, body_rows(step, assertions))
+        if new != lined:
+            _count(counts, done)
+        expectation["text"] = new
+
+
+def with_marker_separators(value: Any) -> tuple[Any, list[str]]:
+    """A context marker whose warning separates the source from the observation by ``-``, ``--`` or ``–`` in place of the « — » the schema asks for: the first
+    one becomes « — ».  A warning that already has it is not touched.  Returns the value and the summary of what was done."""
+    warnings = value.get("warnings") if isinstance(value, Mapping) else None
+    if not isinstance(warnings, list):
+        return value, []
+    mended = [_DASH.sub(SEPARATOR, item, count=1) if isinstance(item, str) and SEPARATOR not in item else item for item in warnings]
+    changed = sum(before != after for before, after in zip(warnings, mended))
+    return ({**value, "warnings": mended}, [f"warning_separator ×{changed}"]) if changed else (value, [])

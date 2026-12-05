@@ -100,7 +100,7 @@ def _load_answer(path: str, project: Path | None = None) -> _Answer:
         raise ValueError(f"ANSWER_FILE_UNREADABLE: {path}: {error.strerror or error}; fix: ответ модели — файл в слоте стадии (answer_slot из prepare или status) "
                          "или путь к файлу ответа на диске; запиши ответ в файл и повтори") from error
     try:
-        return _Answer(loads_json_strict(raw.decode("utf-8")), len(raw))
+        return _Answer(loads_json_strict(raw.decode("utf-8-sig")), len(raw))  # a byte order mark of the editor that wrote the file is no part of the JSON
     except (UnicodeDecodeError, StrictJsonError) as error:
         if step_size.looks_truncated(raw.decode("utf-8", "replace")):
             raise ValueError(step_size.truncated_message(len(raw)) + "; fix: " + step_size.TRUNCATED_FIX) from error

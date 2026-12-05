@@ -574,6 +574,10 @@ def _publish_model_stage_artifact(
         from tools.batch_assembly import fill_rework_mechanics
 
         value, mechanics = fill_rework_mechanics(value)
+    if stage_instance_id.startswith("context-marker:"):
+        from tools.answer_normalizer import with_marker_separators
+
+        value, mechanics = with_marker_separators(value)
     if stage_instance_id in ("tc-reviewer:canonical", _REWORK_REVIEW_STAGE):  # the control word the reviewer names is kept as its sha256 only
         from tools.review_canaries import hash_codeword
 
