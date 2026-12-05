@@ -197,7 +197,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:  # doubt is never a carry, and no command fails for it
         return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0,
                 "reason": f"канон прогона-источника не разбирается: {type(error).__name__}: {str(error)[:200]}"}
-    return plan if plan["carried"] else {**plan, "reason": reason or "затронуто больше половины требований"}
+    why = "затронуто больше половины требований" if plan["share"] < 1.0 else "ни у одной связанной группы требований не подтверждены те же строки документов"
+    return plan if plan["carried"] else {**plan, "reason": reason or why}  # a share of 1: no group passed
 
 
 def _called(cases: Sequence[Mapping[str, Any]]) -> set[str]:

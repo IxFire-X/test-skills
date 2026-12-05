@@ -205,6 +205,18 @@ def test_a_change_of_a_document_outside_its_requirements_carries_nothing(old: st
     assert (chosen["carried"], chosen.get("reason")) == ([], reason)
 
 
+def test_where_no_group_has_its_lines_confirmed_the_reason_says_so() -> None:
+    rows = [{**row, "text": "Иными словами: " + row["text"]} for row in _read(TEXT_OF_PAGE)[0]]  # no record stands word for word on its line
+    blocks = requirement_blocks(rows, {PAGE: TEXT_OF_PAGE.encode("utf-8")})
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
+    assert carry_choice(source, blocks, rows, blocks)["reason"] == "ни у одной связанной группы требований не подтверждены те же строки документов"
+
+
+def test_with_over_half_of_the_requirements_affected_the_reason_says_so() -> None:
+    changed = TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11").replace("по фамилии", "по имени")
+    assert _chosen(changed)["reason"] == "затронуто больше половины требований"
+
+
 def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
     root, _said = _marked(tmp_path, monkeypatch, capsys)
     code, said = submit_plan(capsys, root)
