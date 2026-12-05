@@ -99,7 +99,7 @@ def test_a_refused_retry_does_not_advise_the_retry_again(tmp_path: Path, monkeyp
     with pytest.raises(ValueError) as first:
         pilot_state.publish_model_stage_artifact(run["root"], run["attempt_id"], _stage(run), wrong)
     assert "единственным повтором стадии (--transport-attempts 2)" in error_fields(first.value)["fix"]
-    record_refusal(run["root"], "submit", "MODEL_RESPONSE_DIGEST_MISMATCH", _stage(run))  # what tools.api writes for the refusal: the retry follows a refusal
+    record_refusal(run["root"], "submit", "MODEL_RESPONSE_DIGEST_MISMATCH", _stage(run), answer=True)  # what tools.api writes for the refusal: the retry follows a refusal
     with pytest.raises(ValueError) as second:
         pilot_state.publish_model_stage_artifact(run["root"], run["attempt_id"], _stage(run), wrong, transport_attempts=2)
     fields = error_fields(second.value)
