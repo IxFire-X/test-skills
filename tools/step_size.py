@@ -402,15 +402,16 @@ class _Journal:
                 if isinstance(value, dict) and _sealed(value):  # the ``digest`` field of a file nobody sealed is a claim, not a receipt
                     for nested in (value, *(item for item in value.values() if isinstance(item, dict) and _sealed(item))):
                         self._file(nested["digest"], path)
-        from tools.pilot_state import receipt_target
+        from tools.pilot_state import read_effective_canonical_if_present, receipt_target
 
-        effective = receipt_target(root, attempt_id, "effective-canonical")
-        if effective.is_file():
-            value = json.loads(effective.read_text(encoding="utf-8"))
+        try:  # by the strict reader of the journal: an effective canonical its events do not stand behind names no input
+            value = read_effective_canonical_if_present(root, attempt_id)
+        except (KeyError, OSError, TypeError, ValueError):
+            value = None
+        if value is not None:
+            effective = receipt_target(root, attempt_id, "effective-canonical")
             self.documents[str(value["document_digest"])] = effective  # the effective canonical gives the document with its carrier
-            receipt = value["effective_bundle_receipt"]
-            if isinstance(receipt.get("json_path"), str) and receipt.get("document_sha256") == value["document_digest"]:
-                self.bundled[str(value["document_digest"])] = Path(receipt["json_path"])  # the bundle file the receipt names
+            self.bundled[str(value["document_digest"])] = Path(value["effective_bundle_receipt"]["json_path"])  # the bundle file the receipt names
             self.carried[str(value["effective_bundle_receipt_digest"])] = (effective, "effective_bundle_receipt", len(_compact(value["effective_bundle_receipt"])))
         from tools.pilot_state import LEDGER_KIND, read_reviewer_session_ledger
 

@@ -130,10 +130,13 @@ def summary(project: Path, run_id: str) -> dict[str, Any] | None:
         return None
     if not rows:
         return None
-    commands: dict[str, dict[str, int]] = {}
-    for row in rows:
-        seen = commands.setdefault(str(row.get("command")), {"count": 0, "ms": 0})
-        seen["count"] += 1
-        seen["ms"] += int(row.get("ms") or 0)
-    idle = sum(1 for before, row in pairwise(rows) if str(before.get("command")).endswith("api submit") and str(row.get("command")).endswith(" status"))
-    return {"commands": commands, **{name: sum(int(row.get(name) or 0) for row in rows) for name, _module, _attribute in COUNTED}, "idle_status": idle}
+    try:  # a line that is no row of the trace gives no summary either
+        commands: dict[str, dict[str, int]] = {}
+        for row in rows:
+            seen = commands.setdefault(str(row.get("command")), {"count": 0, "ms": 0})
+            seen["count"] += 1
+            seen["ms"] += int(row.get("ms") or 0)
+        idle = sum(1 for before, row in pairwise(rows) if str(before.get("command")).endswith("api submit") and str(row.get("command")).endswith(" status"))
+        return {"commands": commands, **{name: sum(int(row.get(name) or 0) for row in rows) for name, _module, _attribute in COUNTED}, "idle_status": idle}
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None

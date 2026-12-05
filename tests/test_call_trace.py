@@ -111,6 +111,15 @@ def test_the_summary_counts_commands_and_the_status_right_after_a_submit(tmp_pat
     assert calls["commands"]["run_pipeline status"]["count"] == 2 and calls["idle_status"] == 1 and calls["inventory"] == 0
 
 
+@pytest.mark.parametrize("line", ['[1]', '{"command": "x", "ms": "slow"}', '{"command": "x", "ms": 1e999}', '{"command": "x", "inventory": "many"}'],
+                         ids=["no-object", "ms", "endless-ms", "counter"])
+def test_a_line_that_is_no_row_of_the_trace_gives_no_summary(tmp_path: Path, line: str) -> None:
+    trace = tmp_path / ".pilot-runs" / ".trace" / f"{RUN}.jsonl"
+    trace.parent.mkdir(parents=True)
+    trace.write_text(line + "\n", encoding="utf-8")
+    assert call_trace.summary(tmp_path, RUN) is None
+
+
 def test_a_link_in_the_place_of_the_trace_writes_nothing_and_the_command_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
