@@ -141,12 +141,12 @@ def _beside_the_script(cases: list[dict[str, Any]]) -> list[tuple[int, str, str]
 
 
 def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
-    """«строка N, колонка X» of the first cell the inventory's signature rule ``rule_id`` finds — never the value."""
-    from tools.project_inventory import token_signature_rule
+    """«строка N, колонка X» of the first cell the inventory's content rule ``rule_id`` finds, its quotes doubled as in the CSV — never the value."""
+    from tools.project_inventory import quoted_line_rule
 
     cells = _cells(cases, ("Name", "Objective", "Precondition")) + _beside_the_script(cases)
     for row, column, text in sorted(cells, key=lambda cell: cell[0]):
-        if token_signature_rule((text or "").encode("utf-8")) == rule_id:
+        if quoted_line_rule(".csv", (text or "").replace('"', '""')) == rule_id:
             return f"строка {row}, колонка {column}"
     return None
 

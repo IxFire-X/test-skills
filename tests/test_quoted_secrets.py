@@ -208,6 +208,16 @@ def test_a_short_password_in_the_body_of_test_data_is_refused_by_row_and_column(
     assert "строка 2, колонка Test Data: похоже на пароль" in said and "p4ss" not in said, said
 
 
+@pytest.mark.parametrize("text", ["Пароль — 12345678", "password -> 12345678", "**password**: S3cretPass99", '{"userPassword": "qwertyuiop"}'])
+def test_a_cell_only_the_rule_of_the_file_reads_is_named_by_row_and_column(tmp_path: Path, text: str) -> None:
+    data = _cases_csv("Objective", text)
+    with pytest.raises(cases_import.CasesImportError) as refused:
+        cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
+    said = str(refused.value)
+    assert "cases.csv: строка 2, колонка Objective: правило секретов token-assignment-v1" in said
+    assert not any(value in said for value in ("12345678", "S3cretPass99", "qwertyuiop")), said
+
+
 @pytest.mark.parametrize("text", NO_SECRET_CELLS)
 def test_a_cell_that_only_speaks_of_a_password_holds_no_secret(tmp_path: Path, text: str) -> None:
     data = _cases_csv("Objective", text)
