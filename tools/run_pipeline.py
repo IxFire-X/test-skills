@@ -672,7 +672,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     result = _durable_status(project, root, stage="status", **(_status_drift(project, root, run["manifest"], attempt) if open_run else {}))
     if attempt is not None:
         result.update(_review_notes_summary(root, str(attempt["attempt_id"])))
-        result.update(_human_summary(project, root, str(attempt["attempt_id"]), run["manifest"]))
+        result.update(_human_summary(project, root, str(attempt["attempt_id"]), run["manifest"], state))  # status writes nothing: its journal holds
         from tools.review_canaries import status_fields
 
         result.update(status_fields(root, str(attempt["attempt_id"]), result))  # the canaries of the review, REVIEW_UNRELIABLE

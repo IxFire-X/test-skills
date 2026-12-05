@@ -205,7 +205,7 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool)
     return f"{head}{',' if whole else ';'} файл для Zephyr готов: {csv}{rejected}."
 
 
-def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any]) -> dict[str, str]:
+def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, str]:
     """``human_summary`` of a run of cases only, from the same outcome the report draws; nothing before the verdict of the review."""
     if manifest.get("policy_profile") != "cases-only-v1":
         return {}
@@ -227,7 +227,7 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
         shown = None if csv is None else csv.relative_to(Path(project).resolve()).as_posix()
     except ValueError:
         shown = str(csv)
-    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file()), openspec_code_lines(root, attempt_id))}  # the tail of a change only
+    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file()), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
 
 
 def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:

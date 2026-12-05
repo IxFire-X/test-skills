@@ -354,7 +354,7 @@ def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
     target = root / "questions-for-analyst.md"  # the way the report writes it: confined, never through a link
-    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, pilot_state.openspec_code_lines(root, attempt_id)).encode("utf-8"))
+    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, pilot_state.openspec_code_lines(root, attempt_id, state)).encode("utf-8"))
     return target
 
 
