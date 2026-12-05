@@ -121,6 +121,17 @@ def test_an_openspec_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
     assert "Сверьте" not in _file(root)
 
 
+def test_a_scenario_cited_first_does_not_move_where_a_neighbour_ends(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / DOC).write_bytes("Телефон — 10 цифр.\nПоиск по фамилии.\n\n## Вход\n".encode("utf-8"))
+    root = Path(openspec_scan(tmp_path, monkeypatch, [DOC])["run_root"])
+    capsys.readouterr()
+    rows = _rows(tmp_path, [("Телефон — 10 цифр.", f"{DOC}:1"), ("Поиск по фамилии.", f"{DOC}:2")])
+    rows[1]["provenance"].insert(0, f"{DOC}:4 — #### Scenario: вход")  # the neighbour is quoted from line 2, so that is where the first one ends
+    _submit_marker(capsys, root, rows, [])
+    assert _table(root)["SREQ-0001"][:2] == ("Телефон — 10 цифр.", f"{DOC}:1")
+
+
 def test_a_csv_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     code, scan = csv_scan(csv_project(tmp_path, CSV), monkeypatch)  # local-pilot-v1; the other tests are cases-only-v1
     assert code == 0, scan

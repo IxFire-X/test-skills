@@ -9,7 +9,7 @@ from typing import Any, Mapping, Sequence
 from tools import cases_import, scope_pause
 from tools.confined_output import atomic_write_confined_bytes_at_root
 from tools.project_inventory import token_signature_rule
-from tools.requirement_lines import document_lines, recorded_from_line, requirement_marks, requirement_source, run_documents
+from tools.requirement_lines import document_lines, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
 from tools.test_case_projections import escape_human
@@ -69,8 +69,9 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
     unread = [path for path, data in found.items() if data is None]
     cited: dict[str, set[int]] = {}  # the lines requirements are taken from: the paragraph of one ends where another's begins
     for requirement in requirements:
-        for path, line in requirement_marks(requirement, documents)[:1]:
-            cited.setdefault(path, set()).add(line)
+        place = quoted_place(requirement, documents)
+        if place is not None and place[1] is not None:
+            cited.setdefault(place[0], set()).add(place[1])
     head, status = _scope(root, state, attempt, marker, requirements)
     rows, other_words = [], []
     for requirement in requirements:

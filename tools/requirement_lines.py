@@ -111,6 +111,20 @@ def recorded_from_line(text: str, lines: Sequence[str], number: int) -> bool:
     return bool(wanted) and 0 <= " ".join(pieces).find(wanted) < reach
 
 
+def quoted_place(requirement: Mapping[str, Any], known: Collection[str]) -> tuple[str, int | None, int | None] | None:
+    """``(path, line, record)`` of the mark :func:`requirement_source` quotes — the first that cites a line or a record of a document of ``known`` (of
+    OpenSpec: the first that is no scenario); ``None`` where no mark does."""
+    places = []
+    for mark in map(str, requirement.get("provenance") or []):
+        path, line = mark_place(mark)
+        record = _RECORD.fullmatch(path) if line is None else None
+        if record and record["path"] in known:
+            places.append((_SCENARIO in mark, record["path"], None, int(record["row"])))
+        elif line is not None and path in known:
+            places.append((_SCENARIO in mark, path, line, None))
+    return next((place for place in places if not place[0]), places[0])[1:] if places else None
+
+
 def requirement_source(requirement: Mapping[str, Any], documents: Mapping[str, bytes], other_lines: Mapping[str, Collection[int]] | None = None,
                        unread: Collection[str] = ()) -> dict[str, Any]:
     """What of the user's documents a requirement was taken from: ``{path, lines: (first, last) | None, record: N | None, text: str | None,
@@ -119,18 +133,10 @@ def requirement_source(requirement: Mapping[str, Any], documents: Mapping[str, b
     and the next paragraph), of a record of the CSV its objective, else its name.  ``other_lines`` (path -> lines other requirements cite) also ends the
     paragraph; ``unread`` — documents of the run whose bytes are no longer there.  Nothing of the markup but the marks is read; never raises."""
     known = {*documents, *unread}
-    marks = [str(mark) for mark in requirement.get("provenance") or []]
-    places = []
-    for mark in marks:
-        path, line = mark_place(mark)
-        record = _RECORD.fullmatch(path) if line is None else None
-        if record and record["path"] in known:
-            places.append((_SCENARIO in mark, record["path"], None, int(record["row"])))
-        elif line is not None and path in known:
-            places.append((_SCENARIO in mark, path, line, None))
-    if not places:
-        return _source(next((path for path, _line in map(mark_place, marks) if path in known), None), missing="no_line")
-    _scenario, path, line, row = next((place for place in places if not place[0]), places[0])
+    place = quoted_place(requirement, known)
+    if place is None:
+        return _source(next((path for path, _line in map(mark_place, requirement.get("provenance") or []) if path in known), None), missing="no_line")
+    path, line, row = place
     if path not in documents:
         return _source(path, lines=None if line is None else (line, line), record=row, missing="unreadable")
     if row is not None:
