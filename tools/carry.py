@@ -456,8 +456,9 @@ def _csv_given(root: Path) -> bool:
 
 def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
                 wait: float | None = None) -> dict[str, Any]:
-    """The run *run_id* as the source of a carry into this run, every condition on it checked, reads only — in the order of a reuse of a plan, the code
-    of the context in place of «the same inputs»: ``{source, effective, blocks, blocks_digest, answers}`` (the fragments its batches recorded), or
+    """The run *run_id* as the source of a carry into this run, every condition on it checked, reads only — those of a reuse of a plan, the code of the
+    context in place of «the same inputs» and compared after what needs no file of the two runs (``next`` asks every earlier run of the project):
+    ``{source, effective, blocks, blocks_digest, answers}`` (the fragments its batches recorded), or
     ``{reason}`` — why nothing is carried from it.  A file of the source that does not read as its journal binds it is REUSE_SOURCE_INVALID, and a run
     that is no run to read MODEL_REUSE_REFUSED, as for a reuse.  *wait*: for the lock of that run (``run_lock.for_one_read``)."""
     from tools import model_inputs, pilot_state
@@ -476,12 +477,13 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
             more = f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""
             return f"код не тот, что у источника: {', '.join(changed[:_NAMED])}{more}" if changed else None
 
+        satt = str(source["attempt"]["attempt_id"])
         refusal = model_inputs.source_refusal(source, str(attempt.get("module")), "plan")
         refusal = refusal or ("кейсы прогона с --cases не переносятся" if _csv_given(source["root"]) else None)
-        refusal = refusal or other_code() or model_inputs.other_pack(source, "plan", pack) or model_inputs.outcome_refusal(source, "plan")
-        satt = str(source["attempt"]["attempt_id"])
+        refusal = refusal or model_inputs.other_pack(source, "plan", pack)
         if refusal is None and pilot_state.publication_in(source["state"], satt, BLOCKS_KIND) is None:
             refusal = f"у него нет квитанции {BLOCKS_KIND}"
+        refusal = refusal or other_code() or model_inputs.outcome_refusal(source, "plan")
         if refusal is None:
             source = model_inputs.run_source(project, run_id, wait=wait)  # the whole journal and every answer, strictly — after the refusals that need none
             refusal = model_inputs.other_pack(source, "plan", pack) or model_inputs.cases_refusal(project, root, state, str(attempt["attempt_id"]), source, "plan")
