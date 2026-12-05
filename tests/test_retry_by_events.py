@@ -80,6 +80,18 @@ def test_the_refusal_of_a_second_answer_without_the_flag_says_the_retry_is_spent
     assert stage_call(capsys, "submit", root, stage)[1]["fix"].startswith(RETRY_SPENT)
 
 
+def test_a_refused_check_spends_nothing_without_the_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """``--dry-run`` as before: its refusal counts as the first one only for an answer given with the flag."""
+    run = shared_generator_run(tmp_path)
+    root, stage = run["root"], run["stages"][0]
+    assert stage_call(capsys, "prepare", root, stage)[0] == 0
+    write_slot(root, stage, BAD)
+    assert stage_call(capsys, "submit", root, stage, "--dry-run")[0] == 2
+    code, out = stage_call(capsys, "submit", root, stage)
+    assert code == 2 and not out["fix"].startswith(RETRY_SPENT), out
+    assert stage not in spent_stages(root, run["attempt_id"])
+
+
 def test_an_answer_that_is_no_json_counts_as_a_refused_answer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
     root, stage = run["root"], run["stages"][0]

@@ -262,13 +262,14 @@ def _refused_answers(run_root: object, attempt: str | None) -> list[tuple[str, i
     return found
 
 
-def stage_refused(run_root: object, stage: str, attempt: str | None = None) -> bool:
-    """Whether an answer of the stage was refused already, in ``attempt`` when it is given — by the journal, or by a check (a line of
-    ``DRY_RUN_REFUSALS``, which has no event: it can only make the next refusal spend the retry): a refusal of an earlier attempt of the run is no
+def stage_refused(run_root: object, stage: str, attempt: str | None = None, checks: bool = True) -> bool:
+    """Whether an answer of the stage was refused already, in ``attempt`` when it is given — by the journal, or, with ``checks``, by a check (a line
+    of ``DRY_RUN_REFUSALS``, which has no event: it can only make the next refusal spend the retry): a refusal of an earlier attempt of the run is no
     refusal of this one.  The one retry of a stage is spent by the refusal of the answer that follows such a refusal; a first answer given with the
     flag is a first answer."""
     return (any(found == stage for found, _call in _refused_answers(run_root, attempt))
-            or any(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS)))
+            or checks and any(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage
+                              for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS)))
 
 
 def spent_stages(run_root: object, attempt: str | None = None) -> set[str]:

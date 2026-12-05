@@ -512,16 +512,16 @@ def publish_model_stage_artifact(
                                              raw_bytes=raw_bytes, dry_run=dry_run, before_write=before_write)
     except Exception as error:
         if transport_attempts == 2:
-            say_retry_spent(run_root, attempt_id, stage_instance_id, error)
+            say_retry_spent(run_root, attempt_id, stage_instance_id, error, transport_attempts)
         raise
 
 
-def say_retry_spent(run_root: Path, attempt_id: str, stage_instance_id: str, error: BaseException) -> None:
+def say_retry_spent(run_root: Path, attempt_id: str, stage_instance_id: str, error: BaseException, transport_attempts: object) -> None:
     """The refusal of an answer that follows a refusal of the stage spends its one retry: the fix that advised the retry becomes the way
-    out.  The first answer given with the flag (R4 of the campaign) is a first one."""
+    out.  The first answer given with the flag (R4 of the campaign) is a first one; a refused check counts before an answer given with it only."""
     from tools.json_cli import error_fields, stage_refused
 
-    if "--transport-attempts 2" not in " ".join(error_fields(error).values()) or not stage_refused(run_root, stage_instance_id, attempt_id):
+    if "--transport-attempts 2" not in " ".join(error_fields(error).values()) or not stage_refused(run_root, stage_instance_id, attempt_id, checks=transport_attempts == 2):
         return  # a refusal that advises no retry, or the first of the stage
     spent = _spent_fix(run_root, stage_instance_id)
     error.args = tuple(_retry_spent(arg, spent) if isinstance(arg, str) and "--transport-attempts 2" in arg else arg for arg in error.args)

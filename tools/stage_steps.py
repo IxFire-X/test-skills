@@ -627,7 +627,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
                                                              dry_run=dry_run, before_write=(lambda value: told.update(check(root, stage, value, dry_run, extra) or {})) if check else None)
     except Exception as error:
         if not dry_run:  # a second refused answer spends the retry whatever flag it came with
-            pilot_state.say_retry_spent(root, attempt_id, stage, error)
+            pilot_state.say_retry_spent(root, attempt_id, stage, error, transport_attempts)
         raise
     return {**{key: value for key, value in published.items() if key != "artifact"}, **(told or ({} if dry_run else _accepted(root, stage)))}
 
