@@ -363,6 +363,7 @@ class _Journal:
         self.carried: dict[str, tuple[Path, str, int]] = {}
         self.expands: dict[str, tuple[list[Path], bool]] = {}
         self.sha256: dict[Path, str] = {}  # the sha256 of the bytes of each file of the context receipts (their content_digest)
+        self.sizes: dict[Path, int] = {}  # and their size as recorded: the report of a closed run measures these, whatever the file is now
         self.documents: dict[str, Path | None] = {}
         self.bundled: dict[str, Path] = {}
         self.requirements_answer: str | None = None  # the answer of context-marker:requirements: a part reads its view
@@ -384,6 +385,7 @@ class _Journal:
                 receipt = read_context_selection(root, attempt_id, digest)  # the strict reader, not the bytes of a file at that name
                 self.expands[digest] = ([project_path(project, item["project_path"]) for item in receipt["files"]], True)
                 self.sha256.update({project_path(project, item["project_path"]): item["content_digest"] for item in receipt["files"]})
+                self.sizes.update({project_path(project, item["project_path"]): int(item["size"]) for item in receipt["files"]})
             elif event["event_type"] in {"MODEL_RESPONSE_RECEIVED", "CANDIDATE_PUBLISHED"} and event.get("stage_instance_id") != "assembly":
                 self._file(digest, root / "model-stage-artifacts" / attempt_id / (digest.removeprefix("sha256:") + ".json"))
                 if event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:requirements":
@@ -567,17 +569,17 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
             if context and stage.startswith("context-marker:") and (code_map := _code_map(project, root, attempt_id, digest, write_views)) is not None:
                 files.append(code_map)  # a marker step reads the map of its receipt and opens whole the files it needs (hybrid C)
             else:
-                files.extend({"digest": digest, "path": str(target), "bytes": target.stat().st_size, **({"sha256": journal.sha256[target]} if target in journal.sha256 else {})}
+                files.extend({"digest": digest, "path": str(target), "bytes": journal.sizes[target] if target in journal.sizes else target.stat().st_size, **({"sha256": journal.sha256[target]} if target in journal.sha256 else {})}
                              for target in targets)  # digest: the input of the request the file stands for; sha256: the file itself (the source digest of a requirement is this one)
             if position == 0 and stage in ("context-marker:requirements", "context-marker:baseline"):  # the step that reads the documents also reads the numbers of them, as the code counts them
-                from tools.build_context import numbering_view
-                from tools.pilot_state import label_texts
+                from tools.requirement_lines import numbers_view
 
-                numbers = numbering_view(label_texts(root, attempt_id, state), project)  # the documents as the receipts hold them (by their digests, no link), the numbers as the check of the submit counts them
-                if numbers:
-                    view = Path(root) / "marker-views" / (digest.removeprefix("sha256:") + ".md")
-                    _write_view(project, root, view, numbers.encode("utf-8"), write_views)
-                    files.append({"digest": digest, "path": str(view), "bytes": len(numbers.encode("utf-8")), "basis": "номера"})
+                view = Path(root) / "marker-views" / (digest.removeprefix("sha256:") + ".md")
+                data, size = numbers_view(root, attempt_id, state, view, report=not write_views)
+                if data:
+                    _write_view(project, root, view, data, write_views)
+                if size is not None:
+                    files.append({"digest": digest, "path": str(view), "bytes": size, "basis": "номера"})
             if context and stage.startswith("tc-generator:"):
                 contexts.append(digest)
         elif (stage.startswith("context-marker:batch-") and digest == journal.requirements_answer and len(paths := journal.files.get(digest, [])) == 1

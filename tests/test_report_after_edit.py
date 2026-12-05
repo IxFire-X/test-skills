@@ -6,10 +6,13 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from tests import test_profile_flows as flows
+from tests.test_openspec_selection import _scan
 from tests.test_pack_profile import copy_profile
-from tests.test_requirement_labels import DOC
-from tools import requirement_lines
+from tests.test_requirement_labels import DOC, NUMBERED, _marker, _project
+from tools import pilot_state, requirement_lines, step_size
 
 APPROVED = "Документ {path} изменён после начала прогона или не читается: номера требований и пометки о неясном в его строках не сверены."  # the user, 05.12
 
@@ -54,6 +57,29 @@ def test_a_rewritten_receipt_of_the_run_still_refuses_the_report(tmp_path: Path)
         target.write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf-8")
         code, refused = flows._cli(pack, "tools.run_pipeline", "report", *coordinates)
         assert code == 2 and "context selection" in refused["message"], (resealed, refused)
+
+
+def test_the_rebuilt_report_keeps_the_input_sizes_it_had_before_the_edit(tmp_path: Path) -> None:
+    pack, run, coordinates, before = _finished_then_edited(tmp_path)  # before: the report.json written while the document still was the one the run read
+    code, again = flows._cli(pack, "tools.run_pipeline", "report", *coordinates)
+    assert code == 0, again
+    after = json.loads((run["run_root"] / "report.json").read_bytes())
+    assert after["input_composition"] == before["input_composition"]
+    assert [call["input_bytes"] for call in after["model_calls"]] == [call["input_bytes"] for call in before["model_calls"]]
+
+
+def test_the_files_of_a_step_read_as_recorded_keep_their_sizes_after_an_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _project(tmp_path, NUMBERED)  # a document with numbers: the step of the marker reads their view too
+    scan = _scan(project, monkeypatch, [DOC])
+    code, out = _marker(project, scan, 12, capsys)
+    assert code == 0, out
+    root = Path(scan["run_root"])
+    with pilot_state.as_recorded(root):
+        before = step_size.stage_inputs(root, "context-marker:baseline", write_views=False)["files"]
+    assert any(row.get("basis") == "номера" for row in before), before
+    (project / DOC).write_text("# Другое\n", encoding="utf-8")
+    with pilot_state.as_recorded(root):
+        assert step_size.stage_inputs(root, "context-marker:baseline", write_views=False)["files"] == before
 
 
 def test_the_line_of_a_changed_document_is_the_approved_one_with_its_path_escaped() -> None:

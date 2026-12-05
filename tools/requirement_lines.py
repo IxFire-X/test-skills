@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
-from tools.build_context import counted_labels
+from tools.build_context import counted_labels, numbering_view
 from tools.cases_import import cases_path, read_cases, run_csv
 from tools.digests import digest_bytes
 from tools.doc_sections import headings
@@ -70,6 +70,20 @@ def changed_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> 
     root = Path(root).resolve()
     named = set(named_docs(project_of(root), root))  # run_documents has just read it
     return sorted(path for path, data in found.items() if data is None and path in named)
+
+
+def numbers_view(root: Path, attempt_id: str, state: Mapping[str, Any], written: Path, *, report: bool) -> tuple[bytes | None, int | None]:
+    """``(the view of the numbers of the documents as the code counts them now, the bytes of that view the step of the marker read)``; None where there is
+    none.  In a ``report`` of a run whose document changed since, the numbers cannot be counted again: the size of the view ``prepare`` wrote stands."""
+    from tools.pilot_state import label_texts
+
+    root = Path(root).resolve()
+    numbers = numbering_view(label_texts(root, attempt_id, state), project_of(root))  # the documents as the receipts hold them, the numbers as the check of the submit counts them
+    data = numbers.encode("utf-8") if numbers else None
+    size = len(data) if data else None
+    if report and written.is_file() and written.stat().st_size != size and changed_documents(root, attempt_id, state):
+        return data, written.stat().st_size
+    return data, size
 
 
 def changed_document_lines(paths: Sequence[str]) -> list[str]:
