@@ -278,11 +278,11 @@ def test_execution_inputs_publication_interruption_recovers_before_any_project_w
     monkeypatch.setattr(pilot_state, "append_event", original_append)
     conflicting_review = json.loads(json.dumps(inputs[2]))
     conflicting_review["warnings"] = ["caller carrier must not replace installed bytes"]
-    with pytest.raises(pilot_state.ReceiptFileUnbound):
+    with pytest.raises(ValueError, match="automation model lifecycle"):  # other carriers are refused against the journal
         pilot_state.publish_execution_inputs(
             run_root, attempt_id, inputs[1], conflicting_review,
         )
-    with pytest.raises(ValueError, match="unbound factual receipt"):
+    with pytest.raises(ValueError, match="unbound factual receipt"):  # and the file of the cut write is not bound by the refusal
         pilot_state.read_execution_inputs(run_root, attempt_id)
     assert (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").read_bytes() == installed
     assert not (tmp_path / "tests" / "test_products.py").exists()
