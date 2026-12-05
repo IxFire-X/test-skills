@@ -380,7 +380,7 @@ _UNBOUND_FIX = ("fix: повтори команду с теми же входа�
                 "(scan --new-run)")
 
 
-def _raise_unbound(root: Path, target: Path, error: ValueError) -> None:
+def raise_unbound(root: Path, target: Path, error: ValueError) -> None:
     """For a file lying without its publication: ReceiptFileUnbound where ``error`` says its bytes are not the ones being published."""
     if "read-back mismatch" in str(error) or str(error).startswith("unsafe "):
         raise ReceiptFileUnbound(f"RECEIPT_FILE_UNBOUND: файл {target.relative_to(root).as_posix()} лежит без событий журнала, "
@@ -423,7 +423,7 @@ def publish_bound(run_root: Path, attempt_id: str, kind: str, facts: Mapping[str
         _project, root = _run_root(run_root)
         target = _receipt_target(root, attempt_id, kind)
         if target.exists() and not _file_is_bound(root, attempt_id, target):  # a bound file of another value is a conflict, not a cut
-            _raise_unbound(root, target, error)
+            raise_unbound(root, target, error)
         raise
     _project, root = _run_root(run_root)
     _bind_events(root, attempt_id, published["digest"], kind=kind)
@@ -489,10 +489,15 @@ def receipt_installed(run_root: Path, attempt_id: str, kind: str, unsafe: str) -
         raise ValueError(unsafe) from error
 
 
+def publication_in(state: Mapping[str, Any], attempt_id: str, kind: str) -> Mapping[str, Any] | None:
+    """The first publication of ``kind`` for the attempt among the events of ``state``, or None."""
+    return next((event for event in state["events"]
+                 if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == kind), None)
+
+
 def _publication(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any] | None:
     _project, root = _run_root(run_root)
-    return next((event for event in derive_state(root)["events"]
-                 if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == kind), None)
+    return publication_in(derive_state(root), attempt_id, kind)
 
 
 def is_published(run_root: Path, attempt_id: str, kind: str) -> bool:
@@ -551,7 +556,6 @@ PRIOR_KIND = _PRIOR_KIND
 SKELETON_KIND = _SKELETON_KIND
 bind_events = _bind_events
 execution_inputs_frontier_closed = _execution_inputs_frontier_closed
-raise_unbound = _raise_unbound
 phase5_generated_delta = _phase5_generated_delta
 read_attempt_receipt_with_state = _read_attempt_receipt_with_state
 receipt_target = _receipt_target

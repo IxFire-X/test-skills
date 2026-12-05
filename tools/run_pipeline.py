@@ -481,7 +481,7 @@ def _refuse_unrecorded_drift(root: Path, attempt_id: str) -> None:
     rejection before the start."""
     from tools.pilot_state import finalization_written, is_published, read_attempt_receipt, receipt_target
 
-    if is_published(root, attempt_id, "resume-validation") or not receipt_target(root, attempt_id, "resume-validation").exists() or finalization_written(root, attempt_id):
+    if not receipt_target(root, attempt_id, "resume-validation").exists() or is_published(root, attempt_id, "resume-validation") or finalization_written(root, attempt_id):
         return
     try:
         verdict = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["verdict"]

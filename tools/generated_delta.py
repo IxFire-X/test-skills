@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from tools.confined_output import (
     OutputConfinementError,
@@ -29,6 +30,17 @@ class GeneratedDeltaError(ValueError):
     def __init__(self, code: str, message: str) -> None:
         self.code = code
         super().__init__(f"{code}: {message}")
+
+
+@contextlib.contextmanager
+def _or_conflict(message: str, *also: type[Exception]) -> Iterator[None]:
+    """A publication that failed is MATERIALIZATION_CONFLICT with ``message``; the refusal of a file of other bytes keeps its own code."""
+    try:
+        yield
+    except ReceiptFileUnbound:
+        raise
+    except (ValueError, OSError, *also) as error:
+        raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", message) from error
 
 
 _SHA256 = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -418,16 +430,10 @@ def materialize_delta(
     frozen, _run = _frozen_attempt(project, module, baseline, canonical_document or {}, run_root, attempt_id)
     effective = _effective_selection(run_root, attempt_id, canonical_document or {})
     _accepted_chain(automation, review, canonical_document or {}, run_root, attempt_id, automation_history, review_history)
-    try:
+    with _or_conflict("reviewed execution inputs are not durable/read-back", KeyError, TypeError):
         from tools.execution_journal import publish_execution_inputs
 
         durable_inputs = publish_execution_inputs(run_root, attempt_id, automation, review)["record"]
-    except ReceiptFileUnbound:
-        raise
-    except (KeyError, TypeError, ValueError, OSError) as error:
-        raise GeneratedDeltaError(
-            "MATERIALIZATION_CONFLICT", "reviewed execution inputs are not durable/read-back",
-        ) from error
     if (
         durable_inputs.get("automation_artifact") != dict(automation)
         or durable_inputs.get("autotest_review") != dict(review)
@@ -480,15 +486,11 @@ def materialize_delta(
     }
     ownership_created = False
     if ownership is None:
-        try:
+        with _or_conflict("materialization ownership publication is uncertain"):
             from tools.execution_journal import publish_phase5_receipt
 
             published_ownership = publish_phase5_receipt(run_root, attempt_id, "materialization-ownership", intent)
             ownership, ownership_created = published_ownership["record"]["payload"], published_ownership["created"]
-        except ReceiptFileUnbound:
-            raise
-        except (ValueError, OSError) as error:
-            raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "materialization ownership publication is uncertain") from error
     elif dict(ownership) != intent:
         raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "existing materialization ownership differs")
     files: list[dict[str, Any]] = []
@@ -535,16 +537,12 @@ def materialize_delta(
         project=project, module=module, test_root=test_root, baseline=frozen, automation_digest=automation_digest, review_digest=review_digest, effective_canonical_digest=effective["document_digest"], effective_bundle_receipt_digest=effective["effective_bundle_receipt_digest"], files=files,
         facts={"completion": "COMPLETE", "verification": None, "accepted": None},
     )
-    try:
+    # The project write may now be uncertain.  Do not pretend it was absent;
+    # preserve bytes for operator inspection and report a hard conflict.
+    with _or_conflict("generated delta receipt publication is uncertain"):
         from tools.execution_journal import publish_generated_delta
 
         receipt = publish_generated_delta(run_root, attempt_id, delta)
-    except ReceiptFileUnbound:
-        raise
-    except (ValueError, OSError) as error:
-        # The project write may now be uncertain.  Do not pretend it was absent;
-        # preserve bytes for operator inspection and report a hard conflict.
-        raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated delta receipt publication is uncertain") from error
     if receipt.get("record", {}).get("delta") != delta:
         raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated delta receipt readback mismatch")
     if failed:
@@ -875,15 +873,11 @@ def apply_dispositions(
         if execution_unknown_evidence_digest is not None:
             plan_body["execution_unknown_evidence_digest"] = execution_unknown_evidence_digest
         plan = _seal_receipt(plan_body)
-        try:
+        with _or_conflict("disposition plan publication is uncertain"):
             published_plan = publish_phase5_receipt(run_root, attempt_id, "disposition-plan", plan)
             durable_plan = published_plan["record"]["payload"]
             if durable_plan != plan:
                 raise ValueError("disposition plan read-back mismatch")
-        except ReceiptFileUnbound:
-            raise
-        except (ValueError, OSError) as error:
-            raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "disposition plan publication is uncertain") from error
     if interrupt_after_plan:
         raise GeneratedDeltaError("MATERIALIZATION_INTERRUPTED", "injected interruption after disposition plan readback")
 
@@ -974,14 +968,10 @@ def apply_dispositions(
     if execution_unknown_evidence_digest is not None:
         final_body["execution_unknown_evidence_digest"] = execution_unknown_evidence_digest
     final = _seal_receipt(final_body)
-    try:
+    with _or_conflict("disposition receipt publication is uncertain"):
         published = publish_phase5_receipt(run_root, attempt_id, "disposition-receipt", final)
         if published["record"]["payload"] != final or read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"] != final:
             raise ValueError("disposition receipt read-back mismatch")
-    except ReceiptFileUnbound:
-        raise
-    except (ValueError, OSError) as error:
-        raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "disposition receipt publication is uncertain") from error
     return _merged_disposition_projection(result, final_rows)
 
 

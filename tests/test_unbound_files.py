@@ -9,9 +9,11 @@ from typing import Callable
 import pytest
 
 from tests.helpers_forge import resealed, write_sealed
+from tests.journal_helpers import assert_refused_once, files_minus_journal, journal_minus_refusals
 from tests.helpers_mode_b import cases_only_effective, prepared_project
 from tests.p4_flow import flow_args, ingest, junit, materialize, word, write_report
-from tools import exec_commands, finalize_attempt, pilot_state, run_closure, run_receipts
+from tests.snapshots import restored
+from tools import exec_commands, finalize_attempt, pilot_state
 from tools.execution_journal import publish_resume_validation
 from tools.run_pipeline import main
 
@@ -31,10 +33,6 @@ def _restore(root: Path, saved: dict[str, bytes]) -> None:
         (root / name).write_bytes(data)
 
 
-def _receipt(root: Path, attempt_id: str, kind: str) -> Path:
-    return root / "receipts" / f"{attempt_id}.{kind}.json"
-
-
 def _finish(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:
     capsys.readouterr()
     code = main(["finish", "--project", str(root.parent.parent), "--run", root.name])
@@ -43,29 +41,36 @@ def _finish(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:
 
 def _cut_at(monkeypatch: pytest.MonkeyPatch, wanted: str, act: Callable[[], object]) -> None:
     """Run ``act`` and stop it between the file of the kind ``wanted`` and its event."""
-    def cutting(real):
-        def bind(root, attempt_id, digest, *, kind: str):
-            if kind == wanted:
-                raise KeyboardInterrupt("cut between the file and its event")
-            return real(root, attempt_id, digest, kind=kind)
-        return bind
+    real = pilot_state._bind_events
 
-    for module in (run_receipts, run_closure):
-        monkeypatch.setattr(module, "_bind_events", cutting(module._bind_events))
+    def bind(root, attempt_id, digest, *, kind: str):
+        if kind == wanted:
+            raise KeyboardInterrupt("cut between the file and its event")
+        return real(root, attempt_id, digest, kind=kind)
+
+    monkeypatch.setattr(pilot_state, "_bind_events", bind)  # the facade patches every module of the journal that binds it
     with pytest.raises(KeyboardInterrupt):
         act()
     monkeypatch.undo()
 
 
+def _prepared(tmp_path: Path) -> tuple[Path, Path, str]:
+    """``prepared_project``, built once per test process and restored for each test (C4)."""
+    return restored(tmp_path, "unbound-prepared", prepared_project)[1]
+
+
 def _ran(tmp_path: Path, capsys: pytest.CaptureFixture[str], *, failed: bool = False) -> tuple[Path, Path, str]:
     """A prepared project whose tests were materialized and whose report lies where the printed command writes it."""
-    project, run_root, attempt_id = prepared_project(tmp_path)
-    report = junit([("tests.test_generated", "test_selected")], suite=word(materialize(project, run_root, capsys)))
-    if failed:
-        report = report.replace('failures="0"', 'failures="1"').replace(
-            'time="0.01"/>', 'time="0.01"><failure message="assert 1 == 2">assert 1 == 2</failure></testcase>')
-    write_report(project / REPORT, report)
-    return project, run_root, attempt_id
+    def build(folder: Path) -> tuple[Path, Path, str]:
+        project, run_root, attempt_id = prepared_project(folder)
+        report = junit([("tests.test_generated", "test_selected")], suite=word(materialize(project, run_root, capsys)))
+        if failed:
+            report = report.replace('failures="0"', 'failures="1"').replace(
+                'time="0.01"/>', 'time="0.01"><failure message="assert 1 == 2">assert 1 == 2</failure></testcase>')
+        write_report(project / REPORT, report)
+        return project, run_root, attempt_id
+
+    return restored(tmp_path, f"unbound-ran-{failed}", build)[1]
 
 
 def _cleanup_of_a_failed_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
@@ -73,7 +78,7 @@ def _cleanup_of_a_failed_run(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     project, run_root, attempt_id = _ran(tmp_path, capsys, failed=True)
     written, saved = (project / TEST_FILE).read_bytes(), _files(run_root)
     ingest(project, run_root, capsys)
-    honest = {kind: _receipt(run_root, attempt_id, kind).read_bytes() for kind in ("disposition-plan", "disposition-receipt")}
+    honest = {kind: pilot_state.receipt_target(run_root, attempt_id, kind).read_bytes() for kind in ("disposition-plan", "disposition-receipt")}
     _restore(run_root, saved)
     (project / TEST_FILE).write_bytes(written)
     return project, run_root, attempt_id, written, honest
@@ -82,7 +87,7 @@ def _cleanup_of_a_failed_run(tmp_path: Path, capsys: pytest.CaptureFixture[str])
 def test_planted_cleanup_receipts_do_not_stand_for_the_cleanup(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, attempt_id, written, honest = _cleanup_of_a_failed_run(tmp_path, capsys)
     for kind, data in honest.items():
-        _receipt(run_root, attempt_id, kind).write_bytes(data)
+        pilot_state.receipt_target(run_root, attempt_id, kind).write_bytes(data)
     _readers_leave_the_run(run_root, capsys)
     _code, out = ingest(project, run_root, capsys)
     assert out["status"] == "ok", out
@@ -96,7 +101,7 @@ def test_a_planted_cleanup_plan_of_other_bytes_is_refused_before_any_effect(tmp_
     record = json.loads(honest["disposition-plan"])
     payload = record["payload"]
     payload["files"][0]["pre_effect_state"] = "DRIFT"  # "the file changed, leave it": sealed again, as a forger would
-    write_sealed(_receipt(run_root, attempt_id, "disposition-plan"), record, payload=resealed(payload))
+    write_sealed(pilot_state.receipt_target(run_root, attempt_id, "disposition-plan"), record, payload=resealed(payload))
     _code, out = ingest(project, run_root, capsys)
     assert out["reason"] == "RECEIPT_FILE_UNBOUND", out
     assert (project / TEST_FILE).read_bytes() == written
@@ -119,24 +124,23 @@ def _cut_before_the_close(tmp_path: Path, capsys: pytest.CaptureFixture[str], mo
 def _plant_drift(run_root: Path, attempt_id: str) -> None:
     saved = _files(run_root)
     publish_resume_validation(run_root, attempt_id, "BASELINE_DRIFT")
-    planted = _receipt(run_root, attempt_id, "resume-validation").read_bytes()
+    target = pilot_state.receipt_target(run_root, attempt_id, "resume-validation")
+    planted = target.read_bytes()
     _restore(run_root, saved)
-    _receipt(run_root, attempt_id, "resume-validation").write_bytes(planted)
+    target.write_bytes(planted)
 
 
 def test_finish_over_an_unbound_drift_file_sends_to_ingest(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     project, run_root, attempt_id = _cut_before_the_close(tmp_path, capsys, monkeypatch)
     _plant_drift(run_root, attempt_id)
     _readers_leave_the_run(run_root, capsys)
-    before = _files(run_root)
+    before, files = journal_minus_refusals(run_root), files_minus_journal(run_root)
     code, out = _finish(run_root, capsys)
     assert code == 2 and out["reason"] == "RECEIPT_FILE_UNBOUND", out
     assert out["message"] == f"RECEIPT_FILE_UNBOUND: файл receipts/{attempt_id}.resume-validation.json лежит без события журнала; ничего не записано"
     assert out["fix"] == "повтори ingest — он проверит файлы проекта заново"
-    after = _files(run_root)
-    added = after["events.jsonl"].removeprefix(before["events.jsonl"]).splitlines()
-    assert [json.loads(line)["event_type"] for line in added] == ["COMMAND_REFUSED"]  # the refusal itself, as every refusal is journaled
-    assert {name for name in set(after) | set(before) if after.get(name) != before.get(name)} <= {"events.jsonl", "journal-head.json", "refusals.jsonl"}
+    assert (journal_minus_refusals(run_root), files_minus_journal(run_root)) == (before, files)  # nothing but the refusal itself
+    assert_refused_once(run_root, before, "RECEIPT_FILE_UNBOUND", "finish")
 
 
 def test_ingest_checks_the_project_itself_and_closes_a_healthy_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -168,7 +172,6 @@ def test_a_planted_terminal_file_is_not_the_close_of_the_run(tmp_path: Path, cap
     monkeypatch.undo()
     planted = terminal.read_bytes()
     _restore(run_root, saved)
-    terminal.parent.mkdir(parents=True, exist_ok=True)
     terminal.write_bytes(planted)
     code, out = _finish(run_root, capsys)
     assert code == 2 and out["reason"] == "RECEIPT_FILE_UNBOUND", out
@@ -188,7 +191,7 @@ def test_a_reader_of_a_cut_file_writes_nothing(tmp_path: Path, capsys: pytest.Ca
         _cut_at(monkeypatch, kind, lambda: publish_resume_validation(run_root, attempt_id, "BASELINE_DRIFT"))
         read = lambda: pilot_state.read_resume_validation_if_present(run_root, attempt_id)
     else:
-        project, run_root, attempt_id = prepared_project(tmp_path)
+        project, run_root, attempt_id = _prepared(tmp_path)
         _cut_at(monkeypatch, kind, lambda: exec_commands.cmd_materialize(flow_args(project, run_root)))
 
         def read():
@@ -216,7 +219,7 @@ def _readers_leave_the_run(run_root: Path, capsys: pytest.CaptureFixture[str]) -
 
 @pytest.mark.parametrize("kind", ["execution-inputs", "materialization-ownership", "generated-delta", "materialization-command"])
 def test_materialize_repeats_after_a_cut(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
-    project, run_root, _attempt_id = prepared_project(tmp_path)
+    project, run_root, _attempt_id = _prepared(tmp_path)
     _cut_at(monkeypatch, kind, lambda: exec_commands.cmd_materialize(flow_args(project, run_root)))
     _readers_leave_the_run(run_root, capsys)
     code = exec_commands.cmd_materialize(flow_args(project, run_root))

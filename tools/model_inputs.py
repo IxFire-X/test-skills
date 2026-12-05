@@ -34,6 +34,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     derive_state, head_behind,
     frozen_baseline,
     frozen_inventory as _frozen_inventory,
+    publication_in,
     publish_bound,
     read_attempt_receipt,
     read_attempt_receipt_with_state as _read_attempt_receipt_with_state,
@@ -302,9 +303,8 @@ def publish_rework_round(run_root: Path, attempt_id: str, candidate_digest: str,
     return publish_bound(run_root, attempt_id, REWORK_KIND, {"rounds": 1, "candidate_digest": candidate_digest, "report_digest": report_digest})
 
 
-def rework_round_bound(state: Mapping[str, Any], attempt_id: str) -> bool:
-    """Whether the journal binds a receipt ``rework-round`` of the attempt: a file of the run that it does not bind is no receipt and no damage."""
-    return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == REWORK_KIND for event in state["events"])
+def rework_round_bound(state: Mapping[str, Any], attempt_id: str) -> bool:  # a ``rework-round`` file the journal does not bind is no receipt and no damage
+    return publication_in(state, attempt_id, REWORK_KIND) is not None
 
 
 def rework_round_if_present(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
@@ -577,7 +577,7 @@ def _review_verdict(project: Path, root: Path, state: Mapping[str, Any], attempt
 
 
 def _has_drifted(state: Mapping[str, Any], attempt_id: str) -> bool:  # a drift the journal of that run publishes: a file without it is no fact
-    return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == "resume-validation" for event in state["events"])
+    return publication_in(state, attempt_id, "resume-validation") is not None
 
 
 def _strict(run_id: str, name: str, read: Callable[[], Any]) -> Any:

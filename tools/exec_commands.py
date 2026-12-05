@@ -24,7 +24,7 @@ from tools.run_tests import (
     report_snapshots as _report_snapshots,
     runner_report as _core_report,
 )
-from tools.pilot_state import canonical_digest as _canonical_digest, publish_bound as _publish_bound, published_ns as _published_ns
+from tools.pilot_state import ReceiptFileUnbound, canonical_digest as _canonical_digest, publish_bound as _publish_bound, published_ns as _published_ns
 from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, style_notes as _style_notes
 from tools.run_pipeline import (
     automation_split_fields as _automation_split,
@@ -286,7 +286,7 @@ def _prepare_execution(coordinates: Mapping[str, Any]) -> list[str]:
             automation_history=inputs["automation_history"], review_history=inputs["review_history"],
         )
     except (GeneratedDeltaError, KeyError, TypeError, ValueError, OSError) as error:
-        if getattr(error, "code", None) == "RECEIPT_FILE_UNBOUND":
+        if isinstance(error, ReceiptFileUnbound):
             raise HostStop("RECEIPT_FILE_UNBOUND", str(error)) from error  # a file's own refusal and way out, not the preparation's
         raise HostStop("EXECUTION_NOT_PREPARED", str(error), _prepare_failure_fix(root, attempt_id, error)) from error
     return ["execution-inputs", "generated-delta"]
@@ -946,7 +946,7 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
     try:
         closed = finalize_durable_execution_attempt(root, attempt_id)
     except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
-        reason = "RECEIPT_FILE_UNBOUND" if getattr(error, "code", None) == "RECEIPT_FILE_UNBOUND" else "FINALIZATION"  # a file's own refusal
+        reason = "RECEIPT_FILE_UNBOUND" if isinstance(error, ReceiptFileUnbound) else "FINALIZATION"  # a file's own refusal
         _print({"status": "error", "stage": "ingest", "reason": reason, "message": str(error), "attempt_id": attempt_id})
         return 2
     result = closed["result"]
