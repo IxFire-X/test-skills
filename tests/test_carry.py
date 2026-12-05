@@ -96,20 +96,32 @@ def test_the_fragments_cut_from_the_effective_canon_are_taken_and_assembled_as_t
     assert journal_assembly(run["run_root"], run["attempt_id"])[0] == canon
 
 
-def test_a_cut_takes_what_belongs_to_its_requirements_under_their_new_numbers() -> None:
+def _second_of_two(**answered: Any) -> dict[str, Any]:
+    """The cut that carries the second requirement of a source batch of two (now ``SREQ-0007``); ``answered`` — more of what the source batch recorded."""
     canon = _document(["а", "б"], [(1,), (2,)])
     canon["requirements"] = [{"requirement_id": f"CREQ-{n:04}", "display_order": n} for n in (1, 2)]
     for case, called in zip(canon["test_cases"], ["CAP-a", "CAP-b"]):
         case["steps"] = [{"operation": {"kind": "project_action", "capability_id": called}}]
     canon["operation_capabilities"] = [{"capability_id": name} for name in ("CAP-a", "CAP-b", "CAP-idle")]
-    answered = {"operation_capabilities": canon["operation_capabilities"],
-                "analyst_questions": [{"question": "оба?", "requirement_ids": ["CREQ-0001", "CREQ-0002"]}, {"question": "первое?", "requirement_ids": ["CREQ-0001"]}]}
+    recorded = {"owned_source_requirement_ids": ["SREQ-0001", "SREQ-0002"], "requirements": canon["requirements"], "test_cases": canon["test_cases"],
+                "operation_capabilities": canon["operation_capabilities"], **answered}
     batch = {"batch_id": "BATCH-x", "namespace": "B1", "header_digest": "h", "context_receipt_digest": "c", "owned_source_requirement_ids": ["SREQ-0007"]}
-    cut = cut_fragment(canon, answered, {"SREQ-0002": "SREQ-0007"}, {"digest": "p"}, batch, {"digest": "c"})
+    return cut_fragment(canon, recorded, {"SREQ-0002": "SREQ-0007"}, {"digest": "p"}, batch, {"digest": "c"})
+
+
+def test_a_cut_takes_what_belongs_to_its_requirements_under_their_new_numbers() -> None:
+    cut = _second_of_two(analyst_questions=[{"question": "оба?", "requirement_ids": ["CREQ-0001", "CREQ-0002"]},
+                                            {"question": "первое?", "requirement_ids": ["CREQ-0001"]}])
     assert cut["source_to_canonical_mappings"] == [{"source_requirement_id": "SREQ-0007", "canonical_requirement_ids": ["CREQ-0002"]}]
     assert [(case["case_id"], case["display_order"]) for case in cut["test_cases"]] == [("TC-2", 1)]
     assert [row["capability_id"] for row in cut["operation_capabilities"]] == ["CAP-b", "CAP-idle"]  # «idle»: declared by the batch, called by no case
     assert cut["analyst_questions"] == [{"question": "оба?", "requirement_ids": ["CREQ-0002"]}]
+
+
+def test_a_diagnostic_of_the_source_goes_unless_it_names_only_what_is_left_out() -> None:
+    said = ["про TC-2", "про TC-1.", "про CREQ-0001 и TC-2", "про всю пачку", "про SREQ-0001"]
+    cut = _second_of_two(diagnostics=[{"code": "N", "message": message} for message in said])
+    assert [row["message"] for row in cut["diagnostics"]] == ["про TC-2", "про CREQ-0001 и TC-2", "про всю пачку"]
 
 
 def _differences_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, text: str) -> list[str]:

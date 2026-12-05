@@ -93,13 +93,26 @@ def _called(cases: Sequence[Mapping[str, Any]]) -> set[str]:
             if "capability_id" in (operation := holder.get("operation") or {})}
 
 
+def _diagnostics(answered: Mapping[str, Any], taken: set[str]) -> list[dict[str, Any]]:
+    """The diagnostics of the source batch a cut takes, as recorded: every one but those that name, of the requirements and cases of the batch, only ones
+    outside *taken* — what cannot be attributed goes along.  Of a batch carried whole nothing is outside, so it takes them all."""
+    own = {*answered["owned_source_requirement_ids"], *(row["requirement_id"] for row in answered["requirements"]),
+           *(case["case_id"] for case in answered["test_cases"])}
+    found = []
+    for row in answered.get("diagnostics", ()):
+        named = {item for item in own if re.search(rf"(?<![\w-]){re.escape(item)}(?![\w-])", f"{row['code']} {row['message']}")}
+        if not named or named & taken:
+            found.append(dict(row))
+    return found
+
+
 def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried: Mapping[str, str], plan: Mapping[str, Any],
                  batch: Mapping[str, Any], receipt: Mapping[str, Any]) -> dict[str, Any]:
     """The fragment of a carried batch, written by the code: cut from *canon*, the effective canonical document of the source run, and bound to *batch* of
     the new *plan* (it keeps the namespace of its source batch) with its context *receipt* — ``validate_fragment`` checks it whole, as an answer of a model.
     *carried* — the source requirements of the batch, id in the source → id in the new run; *answered* — the fragment the source batch recorded.  Taken:
     the canonical requirements they map to, the cases of those, the operations the cases call and those *answered* declared that no case of the source calls,
-    and its questions to the analyst about the requirements taken.  Of a case only ``display_order`` changes."""
+    its questions to the analyst about the requirements taken and its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes."""
     from tools.batch_assembly import with_digest
 
     mapped = [{**row, "source_requirement_id": carried[row["source_requirement_id"]]}
@@ -117,7 +130,7 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
         "requirements": [{**row, "display_order": place} for place, row in enumerate(requirements, 1)],
         "operation_capabilities": [row for row in canon["operation_capabilities"] if row["capability_id"] in taken],
         "test_cases": [{**case, "display_order": place} for place, case in enumerate(cases, 1)],
-        "diagnostics": [], **({"analyst_questions": questions} if questions else {}),
+        "diagnostics": _diagnostics(answered, {*carried, *own, *(case["case_id"] for case in cases)}), **({"analyst_questions": questions} if questions else {}),
     })
 
 
