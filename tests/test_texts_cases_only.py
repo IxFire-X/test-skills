@@ -45,7 +45,8 @@ SECURITY_WORDS = [r"безопасн", r"AppSec", r"Amber", r"Green", r"Red flag
 
 def _profile_texts() -> dict[str, str]:
     paths = pack_registry.profile_paths([row["path"] for row in pack_registry.registry_rows(ROOT)], "cases-only")
-    names = ["README.md", "QUICKSTART.md", "HOW-TO-USE.md", "FOR-PROJECT-TEAM.md", *(path for path in paths if path.startswith("skills/") and path.endswith(".md"))]
+    names = ["README.md", "QUICKSTART.md", "HOW-TO-USE.md", "FOR-PROJECT-TEAM.md", "REQUIREMENTS-GUIDE.md",
+             *(path for path in paths if path.startswith("skills/") and path.endswith(".md"))]
     return {name: (ROOT / name).read_text(encoding="utf-8").replace("\r\n", "\n") for name in names}
 
 
