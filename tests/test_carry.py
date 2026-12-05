@@ -112,12 +112,12 @@ def test_the_fragments_cut_from_the_effective_canon_are_taken_and_assembled_as_t
     assert journal_assembly(run["run_root"], run["attempt_id"])[0] == canon
 
 
-def _second_of_two(**answered: Any) -> dict[str, Any]:
-    """The cut that carries the second requirement of a source batch of two (now ``SREQ-0007``, two lines lower); ``answered`` — more of what the
-    source batch recorded."""
+def _second_of_two(code: str = "src/app.py:3", **answered: Any) -> dict[str, Any]:
+    """The cut that carries the second requirement of a source batch of two (now ``SREQ-0007``, two lines lower); ``code`` — the place of the mark of
+    the code, ``answered`` — more of what the source batch recorded."""
     canon = _document(["а", "б"], [(1,), (2,)])
     canon["requirements"] = [{"requirement_id": f"CREQ-{n:04}", "display_order": n, "text": "условие",
-                              "provenance": [f"{PAGE}:7 — раздел (SREQ-{n:04})", f"src/app.py:3 — SREQ-{n:04}"]} for n in (1, 2)]
+                              "provenance": [f"{PAGE}:7 — раздел (SREQ-{n:04})", f"{code} — SREQ-{n:04}"]} for n in (1, 2)]
     for case, called in zip(canon["test_cases"], ["CAP-a", "CAP-b"]):
         case["steps"] = [{"operation": {"kind": "project_action", "capability_id": called}}]
     canon["operation_capabilities"] = [{"capability_id": name} for name in ("CAP-a", "CAP-b", "CAP-idle")]
@@ -149,6 +149,11 @@ def test_a_cut_names_the_places_and_the_ids_of_the_new_run() -> None:
     assert cut["requirements"][0]["provenance"] == [f"{PAGE}:9 — строка", "src/app.py:3 — SREQ-0007"]
     assert cut["analyst_questions"][0]["question"] == "SREQ-0007 и SREQ-0001?"  # an id not carried stays the source's
     assert cut["diagnostics"][0]["message"] == "про SREQ-0007."
+
+
+def test_the_id_inside_the_path_of_a_mark_of_the_code_keeps_its_name() -> None:
+    cut = _second_of_two("src/SREQ-0002/Foo.java:3")
+    assert cut["requirements"][0]["provenance"][1] == "src/SREQ-0002/Foo.java:3 — SREQ-0007"
 
 
 def test_the_canon_of_a_plan_that_writes_anew_follows_the_requirements() -> None:

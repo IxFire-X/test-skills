@@ -247,7 +247,8 @@ def _placed(requirement: Mapping[str, Any], olds: Sequence[str], before: Mapping
     """A canonical requirement of the source as the new run holds it; *olds* are the source requirements that map to it, *before* and *after* the source
     requirements of the two documents by id.  Where each keeps its id and its ``provenance`` it stands as it is.  Else every mark of its ``provenance``
     that names a document of the task, or a source requirement outside a mark of a file, gives way — in the place of the first of them — to the
-    ``provenance`` of its source requirements in the new run; the marks of the code stay, and the ids in them and in the text are the new ones."""
+    ``provenance`` of its source requirements in the new run; the marks of the code stay, and the ids in them after the path of the file and in the text
+    are the new ones."""
     if all(numbers[old] == old and after[old]["provenance"] == before[old]["provenance"] for old in olds):
         return dict(requirement)
     fresh = [mark for old in olds for mark in after[numbers[old]]["provenance"]]
@@ -259,7 +260,8 @@ def _placed(requirement: Mapping[str, Any], olds: Sequence[str], before: Mapping
             marks.extend(() if placed else fresh)
             placed = True
         else:
-            marks.append(_renumbered(mark, numbers))
+            kept = len(path) if line is not None or "/" in path else 0  # the path of a file of the code: an id inside it is part of its name
+            marks.append(mark[:kept] + _renumbered(mark[kept:], numbers))
     return {**requirement, "text": _renumbered(requirement["text"], numbers), "provenance": list(dict.fromkeys(marks))}
 
 
