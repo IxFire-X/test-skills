@@ -459,7 +459,7 @@ _WARNED_KINDS = ("effective-canonical", "execution-receipt", "disposition-receip
 
 def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str | None:
     """``RUN_OF_OTHER_VERSION`` or ``RECEIPTS_UNREADABLE``: a receipt of the attempt (``_WARNED_KINDS``) is on the disk and its strict
-    read refuses it, so status and report leave out what it holds — the outcome of the review, the findings, the numbers of the run
+    read refuses it, or the requirements answer the journal records does not read, so status and report leave out what it holds — the outcome of the review, the findings, the numbers of the run
     (handoff/v08/golden-mode-b-gap.md: 13 of 17 runs of cases only of the campaign do not read their accepted set).
     «Another version» only when the run recorded the fingerprint of its package (``skill_pack_digest`` of the marker's request) and it is
     not this package's; the same fingerprint, or none, says that the receipts are not read and not why (a changed or a broken file).
@@ -473,6 +473,14 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str |
         if pilot.receipt_target(root, attempt_id, kind).is_file():
             try:
                 pilot.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
+            except (KeyError, OSError, TypeError, ValueError):
+                unread = True
+    # the lines of the scope come from the requirements answer the code wrote (model_steps.openspec_code_lines), after the merge too, where
+    # status reads it no more: changed or gone, it takes «Объём неполный» and «Не применено» out of the report - which has to say so
+    for row in pilot.derive_state(root)["events"]:
+        if (row.get("attempt_id"), row["event_type"], row.get("stage_instance_id")) == (attempt_id, "MODEL_RESPONSE_RECEIVED", "context-marker:requirements"):
+            try:
+                pilot.read_model_stage_artifact(root, attempt_id, row["stage_instance_id"], row["artifact_digest"])
             except (KeyError, OSError, TypeError, ValueError):
                 unread = True
     if not unread or pilot.run_project_move(project, root) is not None:

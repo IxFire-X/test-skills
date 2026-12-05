@@ -247,7 +247,11 @@ def test_a_requirements_answer_appended_after_acceptance_gives_no_pack_line(tmp_
     value = json.loads(answer.read_text(encoding="utf-8"))
     value.get("artifact", value)["warnings"].append("Объём неполный: нет — выдумано")
     answer.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-    assert "выдумано" not in json.dumps(build_report(root.parent.parent, root.name)[0], ensure_ascii=False)
+    report = build_report(root.parent.parent, root.name)[0]
+    assert "выдумано" not in json.dumps(report, ensure_ascii=False)
+    assert "RECEIPTS_UNREADABLE" in report["warnings"]  # the true lines of the code are gone with the false one: the report says why
+    answer.unlink()
+    assert "RECEIPTS_UNREADABLE" in build_report(root.parent.parent, root.name)[0]["warnings"]
 
 
 @pytest.mark.parametrize("dry_run", [False, True], ids=["submit", "dry-run"])
