@@ -390,7 +390,7 @@ def step_sizes(root: Path) -> list[dict[str, Any]]:
     rows = []
     for value in jsonl_rows(Path(root) / RECORD):
         if isinstance(value, Mapping) and isinstance(value.get("step"), str):
-            rows.append({key: _STEP_FILTERS.get(key, _count)(value.get(key)) for key in _STEP_KEYS})  # the file is the agent's: no text of its own is copied
+            rows.append({key: _STEP_FILTERS.get(key, _count)(value.get(key)) for key in (*_STEP_KEYS, *({"own_bytes"} & value.keys()))})  # the file is the agent's: no text of its own is copied
     return rows
 
 
