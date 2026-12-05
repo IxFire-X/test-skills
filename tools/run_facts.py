@@ -463,12 +463,13 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: M
     (handoff/v08/golden-mode-b-gap.md: 13 of 17 runs of cases only of the campaign do not read their accepted set).
     «Another version» only when the run recorded the fingerprint of its package (``skill_pack_digest`` of the marker's request) and it is
     not this package's; the same fingerprint, or none, says that the receipts are not read and not why (a changed or a broken file).
-    Nothing when no such file is there, and nothing for a moved project: ``PROJECT_MOVED`` says why (a receipt binds its folder)."""
+    Nothing when no such file is there, and nothing about the receipts of a moved project: ``PROJECT_MOVED`` says why (a receipt binds its folder).
+    The requirements answer binds no folder: when it does not read, a moved project is told too."""
     from tools import pilot_state as pilot
 
     if not attempt_id:
         return None
-    unread = False
+    unread = lost = False  # a receipt; the requirements answer of the code
     for kind in _WARNED_KINDS:
         if pilot.receipt_target(root, attempt_id, kind).is_file():
             try:
@@ -488,8 +489,8 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: M
                 if pilot.openspec_marker_by_code(root):
                     pilot.read_model_stage_artifact(root, attempt_id, row["stage_instance_id"], row["artifact_digest"], state)
             except (KeyError, OSError, TypeError, ValueError):
-                unread = True
-    if not unread or pilot.run_project_move(project, root) is not None:
+                lost = True
+    if not lost and (not unread or pilot.run_project_move(project, root) is not None):
         return None
     here = pilot.skill_pack_digest()
     return "RUN_OF_OTHER_VERSION" if here is not None and _run_pack(root, attempt_id) not in (None, here) else "RECEIPTS_UNREADABLE"

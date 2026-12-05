@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -252,6 +253,17 @@ def test_a_requirements_answer_appended_after_acceptance_gives_no_pack_line(tmp_
     assert "RECEIPTS_UNREADABLE" in report["warnings"]  # the true lines of the code are gone with the false one: the report says why
     answer.unlink()
     assert "RECEIPTS_UNREADABLE" in build_report(root.parent.parent, root.name)[0]["warnings"]
+
+
+def test_a_moved_project_is_told_that_the_answer_of_the_code_does_not_read(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory,
+                                                                           monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _code, _out, root, attempt_id = _requirements_by_code(tmp_path, monkeypatch, capsys)
+    moved = Path(shutil.copytree(root.parent.parent, tmp_path_factory.mktemp("moved") / "project"))
+    with pilot_state.moved_project_allowed():
+        assert "RECEIPTS_UNREADABLE" not in build_report(moved, root.name)[0]["warnings"]
+    next((moved / ".pilot-runs" / root.name / "model-stage-artifacts" / attempt_id).glob("*.json")).unlink()
+    with pilot_state.moved_project_allowed():
+        assert "RECEIPTS_UNREADABLE" in build_report(moved, root.name)[0]["warnings"]
 
 
 @pytest.mark.parametrize("dry_run", [False, True], ids=["submit", "dry-run"])
