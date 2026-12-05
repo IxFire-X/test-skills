@@ -64,8 +64,6 @@ def _is_exec_file(name: str) -> bool:
 EXCEPTIONS: dict[tuple[str, str, str], int] = {
     ("automation_validation", "pilot_state", "_run_root"): 1,
     ("batch_assembly", "build_context", "_project_id_pattern"): 1,
-    ("cases_import", "project_inventory", "_secret_rule"): 1,  # moved with the one check of a CSV from run_scan (v0.8.0), not a new use
-    ("cases_import", "project_inventory", "_secret_value"): 1,
     ("contract_check", "render_contract_docs", "_rendered_files"): 1,
     ("model_inputs", "project_inventory", "_digest"): 1,
     ("model_steps", "orchestrate_test_case_revision", "_run_imported"): 1,

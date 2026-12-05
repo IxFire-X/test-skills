@@ -8,7 +8,7 @@ import pytest
 
 from tools.execution_adapters import _strip_gradle_comments, _strip_xml_comments
 from tools.existing_tests import _FIELD_ERRORS
-from tools.project_inventory import URL_CREDENTIALS_TEXT, URL_USERINFO_TEXT
+from tools.secret_rules import URL_CREDENTIALS_TEXT, URL_USERINFO_TEXT
 
 _OLD_URL_CREDENTIALS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")
 _OLD_URL_USERINFO = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s]+@")

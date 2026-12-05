@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import cases_import, project_inventory
+from tools import cases_import, secret_rules
 
 VALUE = "S3cretPass99"  # invented
 SEEN = f'password = "{VALUE}"'  # what a reader of the file sees
@@ -49,7 +49,7 @@ FILES = {
 @pytest.mark.parametrize("kind", list(FILES))
 def test_a_quoted_password_hidden_by_the_format_leaves_the_file_out(tmp_path: Path, kind: str) -> None:
     rel, data = FILES[kind]
-    assert project_inventory._secret_rule(tmp_path / rel, data, rel) == ("token-assignment-v1", "token-signature")
+    assert secret_rules.secret_rule(tmp_path / rel, data, rel) == ("token-assignment-v1", "token-signature")
 
 
 # a key in quotes the format hides, and the forms of a document the signature of tokens does not read: one row per form
@@ -127,25 +127,25 @@ NO_SECRETS = {
 @pytest.mark.parametrize("form", list(DOCUMENTS))
 def test_a_password_written_in_a_document_leaves_it_out(tmp_path: Path, form: str) -> None:
     rel, text = DOCUMENTS[form]
-    assert project_inventory._secret_rule(tmp_path / rel, text.encode("utf-8"), rel) == ("token-assignment-v1", "token-signature")
+    assert secret_rules.secret_rule(tmp_path / rel, text.encode("utf-8"), rel) == ("token-assignment-v1", "token-signature")
 
 
 @pytest.mark.parametrize("form", list(KEPT))
 def test_an_exception_of_the_new_readings_takes_no_refusal_back(tmp_path: Path, form: str) -> None:
     rel, text = KEPT[form]
-    assert project_inventory._secret_rule(tmp_path / rel, text.encode("utf-8"), rel) is not None
+    assert secret_rules.secret_rule(tmp_path / rel, text.encode("utf-8"), rel) is not None
 
 
 @pytest.mark.parametrize("form", list(NO_SECRETS))
 def test_a_document_that_only_speaks_of_a_password_stays(tmp_path: Path, form: str) -> None:
-    assert project_inventory._secret_rule(tmp_path / "docs/a.md", NO_SECRETS[form].encode("utf-8"), "docs/a.md") is None
+    assert secret_rules.secret_rule(tmp_path / "docs/a.md", NO_SECRETS[form].encode("utf-8"), "docs/a.md") is None
 
 
 def test_a_quoted_line_is_judged_as_the_inventory_judges_its_document(tmp_path: Path) -> None:
-    assert project_inventory.quoted_line_rule(".json", KEYED) == "token-assignment-v1"
-    assert project_inventory.quoted_line_rule(".md", "password: P@ssw0rd!2024") == "token-assignment-v1"
-    assert project_inventory.quoted_line_rule(".md", KEYED) is None  # a key in the plain quotes of a document: the example of a requirement
-    assert project_inventory._secret_rule(tmp_path / "docs/a.md", KEYED.encode("utf-8"), "docs/a.md") is None
+    assert secret_rules.quoted_line_rule(".json", KEYED) == "token-assignment-v1"
+    assert secret_rules.quoted_line_rule(".md", "password: P@ssw0rd!2024") == "token-assignment-v1"
+    assert secret_rules.quoted_line_rule(".md", KEYED) is None  # a key in the plain quotes of a document: the example of a requirement
+    assert secret_rules.secret_rule(tmp_path / "docs/a.md", KEYED.encode("utf-8"), "docs/a.md") is None
 
 
 @pytest.mark.parametrize("column", ["Name", "Objective", "Labels"])
@@ -237,6 +237,6 @@ def test_the_second_pass_leaves_out_no_document_of_the_package(monkeypatch: pyte
     for folder, below, names in os.walk(Path(__file__).resolve().parents[1]):
         below[:] = [name for name in below if not name.startswith(".") and name not in {"live", "__pycache__"}]
         documents += [Path(folder) / name for name in names if Path(name).suffix.casefold() in {".csv", ".json", ".yaml", ".yml", ".xml", ".html", ".htm", ".md", ".txt"}]
-    shown = [path for path in documents if project_inventory.token_signature_rule(project_inventory.shown_quotes(path.suffix, path.read_bytes()))]
-    monkeypatch.setattr(project_inventory, "shown_quotes", lambda *_args: b"")  # the rules without the second pass
-    assert [path.name for path in shown if project_inventory._secret_rule(path, path.read_bytes()) is None] == []
+    shown = [path for path in documents if secret_rules.token_signature_rule(secret_rules.shown_quotes(path.suffix, path.read_bytes()))]
+    monkeypatch.setattr(secret_rules, "shown_quotes", lambda *_args: b"")  # the rules without the second pass
+    assert [path.name for path in shown if secret_rules.secret_rule(path, path.read_bytes()) is None] == []

@@ -16,7 +16,7 @@ from typing import Any, Mapping
 from tools import execution_gate
 from tools.confined_output import create_confined_bytes_exclusive, read_confined_bytes
 from tools.digests import json_digest
-from tools.project_inventory import URL_CREDENTIALS_TEXT, token_signature_rule
+from tools.secret_rules import URL_CREDENTIALS_TEXT, token_signature_rule
 from tools.schema_validation import schema_diagnostics
 from tools.pilot_state import (  # noqa: F401  (a name per line of the journal this module reads)
     DIGEST as _DIGEST,

@@ -21,7 +21,7 @@ from tools.schema_engine import Draft202012Validator, FormatChecker
 
 from tools import run_lock
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes, remove_confined_bytes_if_equal
-from tools.project_inventory import token_signature_rule
+from tools.secret_rules import token_signature_rule
 from tools.schema_validation import _json_validation_key
 
 

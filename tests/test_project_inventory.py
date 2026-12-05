@@ -21,7 +21,7 @@ from tools.project_inventory import (
     read_exclusion_receipt,
     read_inventory_receipt,
 )
-from tools.project_inventory import token_signature_rule
+from tools.secret_rules import token_signature_rule
 
 
 def test_shell_alternate_value_is_not_a_password_assignment():

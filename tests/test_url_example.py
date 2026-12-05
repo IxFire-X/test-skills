@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from tools.project_inventory import (_EXAMPLE_HOST, _EXAMPLE_WORD, _TOKEN_SIGNATURES, _URL_PARTS, _real_credential_url, _secret_rule,
-                                     token_signature_rule)
+from tools.secret_rules import _EXAMPLE_HOST, _EXAMPLE_WORD, _TOKEN_SIGNATURES, _URL_PARTS, _real_credential_url, token_signature_rule
+from tools.secret_rules import secret_rule as _secret_rule
 
 
 def _rule(name: str, text: str) -> str | None:

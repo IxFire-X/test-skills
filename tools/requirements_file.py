@@ -8,10 +8,10 @@ from typing import Any, Mapping, Sequence
 
 from tools import cases_import, scope_pause
 from tools.confined_output import atomic_write_confined_bytes_at_root
-from tools.project_inventory import quoted_line_rule
 from tools.requirement_lines import document_lines, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
+from tools.secret_rules import quoted_line_rule
 from tools.test_case_projections import escape_human
 
 FILE_NAME = "requirements.md"

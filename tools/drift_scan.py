@@ -10,7 +10,7 @@ from typing import Any, Mapping
 
 from tools.digests import digest_bytes
 
-_SCANNER_MODULES = ("project_inventory.py", "scan_rules.py")  # the rules that decide whether a file holds a secret are theirs
+_SCANNER_MODULES = ("project_inventory.py", "scan_rules.py", "secret_rules.py")  # the rules that decide whether a file holds a secret are theirs
 
 
 def scanner_digest() -> str:

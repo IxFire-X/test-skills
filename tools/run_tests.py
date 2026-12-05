@@ -1085,7 +1085,7 @@ def _report_snapshots(paths: Sequence[Path]) -> dict[Path, bytes]:
 
 def _normalize_durable_junit_report(content: bytes) -> bytes:
     """Keep only JUnit identity, counts, and outcome tags in canonical XML."""
-    from tools.project_inventory import token_signature_rule
+    from tools.secret_rules import token_signature_rule
 
     if len(content) > NATIVE_REPORT_MAX_BYTES:
         raise DurableNativeReportError("RUNNER_NATIVE_REPORT_LIMIT")

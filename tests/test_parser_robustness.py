@@ -6,21 +6,21 @@ import itertools
 import random
 import re
 
-from tools import project_inventory
+from tools import secret_rules
 from tools.autotest_hints import _ZERO, _helper_ge_zero_calls, _strip_python_comment
 from tools.code_skeleton import skeleton
 from tools.existing_tests import _PY_CLASS, _PY_TEST, _PY_IMPORT, _python_owners
 from tools.step_size import looks_truncated
 
 
-def _old_secret_value(raw: bytes) -> bool:  # project_inventory._secret_value of 7c1bf4e3
+def _old_secret_value(raw: bytes) -> bool:  # project_inventory._secret_value of 7c1bf4e3, now secret_rules.secret_value
     value = raw.strip()
     if len(value) >= 2 and value[:1] == value[-1:] and value[:1] in (b"'", b'"'):
         value = value[1:-1].strip()
-    if not value or value.lower() in project_inventory._FLAG_VALUES:
+    if not value or value.lower() in secret_rules._FLAG_VALUES:
         return False
-    placeholders = list(project_inventory._PLACEHOLDER.finditer(value))
-    if placeholders and not project_inventory._PLACEHOLDER.sub(b"", value).strip():
+    placeholders = list(secret_rules._PLACEHOLDER.finditer(value))
+    if placeholders and not secret_rules._PLACEHOLDER.sub(b"", value).strip():
         return any((match.group("default") or b"").strip() for match in placeholders)
     return True
 
@@ -29,7 +29,7 @@ def test_a_value_is_a_secret_or_a_placeholder_as_before() -> None:  # R1: every 
     texts = [bytes(chars) for length in range(7) for chars in itertools.product(b"${}: a", repeat=length)]
     texts += [b"${A:${B}}", b"${{ secrets.X }}", b"${DB_PASS}", b"${DB_PASS:}", b"${DB_PASS:secret}", b"${A}${B}", b"pre${A}", b"${A} ${B:x}",
               b"'${A}'", b"${A:${B:c}}", b"${${${x}", b"${" * 50, b"${A}" + b"${" * 50, b"secret"]
-    assert [project_inventory._secret_value(text) for text in texts] == [_old_secret_value(text) for text in texts]
+    assert [secret_rules.secret_value(text) for text in texts] == [_old_secret_value(text) for text in texts]
 
 
 def _old_helper_calls(plain: str, names: list[str]) -> list[int]:  # autotest_hints._java of 7c1bf4e3, the calls of a helper

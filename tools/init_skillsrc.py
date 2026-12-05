@@ -538,7 +538,7 @@ def _why_not_written(error: BaseException, receipt: dict[str, Any]) -> dict[str,
 
 def _sanitize(value: Any) -> Any:
     if isinstance(value, str):
-        from tools.project_inventory import URL_USERINFO_TEXT
+        from tools.secret_rules import URL_USERINFO_TEXT
 
         return URL_USERINFO_TEXT.sub(r"\1[redacted]@", value)
     if isinstance(value, list):

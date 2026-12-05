@@ -10,7 +10,7 @@ from tests.test_hunt8_d6_regex_time import _time
 def test_r1_an_unclosed_placeholder_of_a_password() -> None:
     _time(r"""
 from pathlib import Path
-from tools.project_inventory import _has_password
+from tools.secret_rules import _has_password
 def run():
     assert _has_password(Path("app.properties"), b"password=" + b"${" * 50_000)
 """, 1.0)

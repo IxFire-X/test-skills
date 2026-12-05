@@ -186,10 +186,10 @@ def test_group_keys_of_4000_requirements_in_a_300kb_document_is_not_quadratic() 
 # ----------------------------------------------------------------------------------------------------------------------------------------------------
 
 def test_jwt_rule_on_100kb_of_eyj_pieces_joined_by_dashes_is_not_quadratic() -> None:
-    """project_inventory jwt-v1 = ``\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+``: every ``-eyJ`` is a word boundary and a start, and
+    """secret_rules jwt-v1 = ``\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+``: every ``-eyJ`` is a word boundary and a start, and
     ``[A-Za-z0-9_-]+`` (the dash is in the class) runs to the end of the text before the dot is missed.  A file of base64url pieces glued with ``-`` hangs the scan."""
     _time("""
-        from tools.project_inventory import token_signature_rule
+        from tools.secret_rules import token_signature_rule
         DATA = b"-eyJ" * 25_000
         def run(): token_signature_rule(DATA)
     """, 1.0)
@@ -200,7 +200,7 @@ def test_password_line_rule_on_a_100kb_yaml_line_of_pwd_is_not_quadratic() -> No
     k keywords in a word run of n bytes cost k * n.  ``pwd`` x 33 333 on one line of a .yml / .properties file: 10 KB takes 0.5 s, 100 KB does not finish."""
     _time("""
         from pathlib import Path
-        from tools.project_inventory import _has_password
+        from tools.secret_rules import _has_password
         DATA = b"pwd" * 33_333 + b"\\n"
         def run(): _has_password(Path("application.yml"), DATA)
     """, 1.0)
@@ -209,7 +209,7 @@ def test_password_line_rule_on_a_100kb_yaml_line_of_pwd_is_not_quadratic() -> No
 def test_password_json_rule_on_a_100kb_quoted_run_of_pwd_is_not_quadratic() -> None:
     _time("""
         from pathlib import Path
-        from tools.project_inventory import _has_password
+        from tools.secret_rules import _has_password
         DATA = b'"' + b"pwd" * 33_333
         def run(): _has_password(Path("data.json"), DATA)
     """, 1.0)
@@ -218,7 +218,7 @@ def test_password_json_rule_on_a_100kb_quoted_run_of_pwd_is_not_quadratic() -> N
 def test_password_xml_rule_on_a_100kb_tag_name_of_pwd_is_not_quadratic() -> None:
     _time("""
         from pathlib import Path
-        from tools.project_inventory import _has_password
+        from tools.secret_rules import _has_password
         DATA = b"<" + b"pwd" * 33_333
         def run(): _has_password(Path("pom.xml"), DATA)
     """, 1.0)
@@ -229,7 +229,7 @@ def test_password_xml_attribute_rule_on_100kb_of_open_tags_without_a_closing_bra
     there is no ``>`` (a truncated or hand-written XML file)."""
     _time("""
         from pathlib import Path
-        from tools.project_inventory import _has_password
+        from tools.secret_rules import _has_password
         DATA = b"<a " * 33_333
         def run(): _has_password(Path("beans.xml"), DATA)
     """, 1.0)
@@ -238,7 +238,7 @@ def test_password_xml_attribute_rule_on_100kb_of_open_tags_without_a_closing_bra
 def test_control_url_credentials_rule_is_linear_since_fat_s1() -> None:
     """The one rule that was fixed (an atomic group): 1 MB of letters costs 0.1 s.  The same bug lives on in the two copies below."""
     _time("""
-        from tools.project_inventory import token_signature_rule
+        from tools.secret_rules import token_signature_rule
         DATA = b"a" * 1_000_000
         def run(): token_signature_rule(DATA)
     """, 1.0)
@@ -247,7 +247,7 @@ def test_control_url_credentials_rule_is_linear_since_fat_s1() -> None:
 def test_control_password_rules_on_a_100kb_ordinary_config_are_linear() -> None:
     _time("""
         from pathlib import Path
-        from tools.project_inventory import _has_password
+        from tools.secret_rules import _has_password
         DATA = b"spring.datasource.url: jdbc:h2:mem:x\\nlogging.level.root: INFO\\n" * 2000
         def run():
             _has_password(Path("application.yml"), DATA)
@@ -263,7 +263,7 @@ def test_control_password_rules_on_a_100kb_ordinary_config_are_linear() -> None:
 
 def test_canonical_runner_output_of_64kb_without_a_newline_is_not_quadratic() -> None:
     """pilot_state._canonical_runner_output runs ``re.search(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\\s:@]+:[^/\\s@]+@", line)`` on every line of the runner output
-    (stdout + stderr, at most 2 x 32 KB are kept).  Without the atomic group of project_inventory ``url-credentials-v1`` a line of 64 KB of letters or hex digits
+    (stdout + stderr, at most 2 x 32 KB are kept).  Without the atomic group of secret_rules ``url-credentials-v1`` a line of 64 KB of letters or hex digits
     re-reads the run from each letter: about 3.5 s for the biggest text it can get (100 KB: 8 s).  Bounded by the output cap, so a slowdown, not a hang."""
     _time("""
         from tools.pilot_state import _canonical_runner_output

@@ -12,11 +12,11 @@ import re
 
 import pytest
 
-from tools import project_inventory
+from tools import secret_rules
 from tools.batch_assembly import _SectionIndex, _section_of
 from tools.canonical_document import _NO_JSON, _trailing_json as canonical
 from tools.doc_sections import headings
-from tools.project_inventory import _TOKEN_SIGNATURES
+from tools.secret_rules import _TOKEN_SIGNATURES
 from tools.test_case_projections import _trailing_json as projected
 
 PIECES = ["{", "[", "}", "]", '"a"', '"', ":", ",", "1", "-1.5", "true", "null", "NaN", "x", "\n", "\n", " ", " ", "\t", "\x0b", "\x0c", "\xa0", " ", "\r\n", "\r",
@@ -191,7 +191,7 @@ def test_the_jwt_rule_finds_what_it_found() -> None:
 
 @pytest.mark.parametrize("name,old_name", [("_PASSWORD_LINE", "_OLD_LINE"), ("_PASSWORD_JSON", "_OLD_JSON")])
 def test_the_password_rules_of_config_files_find_what_they_found(name: str, old_name: str) -> None:
-    new, old = getattr(project_inventory, name), globals()[old_name]
+    new, old = getattr(secret_rules, name), globals()[old_name]
     pieces = [b"password", b"pwd", b"secret", b"passwd", b"Pass", b"a", b".", b"-", b"_", b":", b"=", b" ", b"\t", b"\n", b'"', b"'", b"- ", b"x", b"\\", b"\\\"",
               b"${X}", b"true", b"s3cret", b",", b"{", b"}", b'"password"', b'"pwd"', b'"secret"', b': "', b':"', b'x"']
     hits = 0
@@ -222,7 +222,7 @@ def test_the_xml_password_rules_find_what_they_found_in_well_formed_tags() -> No
     hits = 0
     for _ in range(8000):
         text = b"".join(tag() + randomizer.choice([b"", b"\n", b" "]) for _ in range(randomizer.randint(1, 4)))
-        for new, old in ((project_inventory._PASSWORD_XML, _OLD_XML), (project_inventory._PASSWORD_XML_ATTR, _OLD_XML_ATTR)):
+        for new, old in ((secret_rules._PASSWORD_XML, _OLD_XML), (secret_rules._PASSWORD_XML_ATTR, _OLD_XML_ATTR)):
             expected = [match.group("value") for match in old.finditer(text)]
             assert [match.group("value") for match in new.finditer(text)] == expected, text
             hits += bool(expected)

@@ -25,6 +25,7 @@ from tools.fixes import FIXES, fix_for
 from tools.output_guard import project_file
 from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
 from tools.run_store import project_of
+from tools.secret_rules import TITLE_WORD, quoted_line_rule, secret_rule, secret_value, text_word
 
 IMPORT_MODEL_ID = "controller:cases-import"
 _FIXES = {code: FIXES[code] for code in (
@@ -85,8 +86,6 @@ _CELL_PROSE = re.compile(r"(?i)(?<![\w-])(?:(?P<key>" + _CELL_KEY + r")(?:[*_`]{
 def _other_forms(text: str, titled: bool) -> list[tuple[str, str]]:
     """(key, value) of the cell by the two forms above.  A value of letters alone under a key with a prefix or a tail, or after a form of prose,
     is a word; one of digits alone under a tail (``maxTokens: 4096``) or after a form of prose is a count."""
-    from tools.project_inventory import TITLE_WORD, text_word
-
     found = []
     for match in _CELL_WIDE.finditer(text):
         value, word = match.group("value"), match.group("word")
@@ -108,17 +107,15 @@ def _other_forms(text: str, titled: bool) -> list[tuple[str, str]]:
 def password_cells(cases: list[dict[str, Any]]) -> list[str]:
     """«строка N, колонка X: похоже на пароль (ключ …)» for each cell with an explicit secret value — never the value.
     A placeholder (``${VAR}``, ``<…>``, asterisks, «—») or a mention without a value («ввести пароль») is no secret; the
-    value rule is the inventory's ``_secret_value``. Every cell with a text is read; outside the script a value in no quotes
-    made of Cyrillic letters alone is a word of a title («Вход без password: отказ»): the inventory's ``TITLE_WORD``.
+    value rule is ``secret_rules.secret_value``. Every cell with a text is read; outside the script a value in no quotes
+    made of Cyrillic letters alone is a word of a title («Вход без password: отказ»): ``TITLE_WORD``.
     ``_other_forms`` reads the wider keys and the forms of prose."""
-    from tools.project_inventory import TITLE_WORD, _secret_value
-
     cells = [(*cell, False) for cell in _cells(cases, ("Precondition",))] + [(*cell, True) for cell in _beside_the_script(cases)]
     found: list[str] = []
     for row, column, text, titled in sorted(cells, key=lambda cell: cell[0]):
         plain = [(match.group("key"), match.group("value")) for match in _CELL_PASSWORD.finditer(text or "")
                  if not (titled and TITLE_WORD.match(match.group("value")))]
-        keys = [key for key, value in plain + _other_forms(text or "", titled) if not _NOT_A_VALUE.match(value) and _secret_value(value.encode("utf-8"))]
+        keys = [key for key, value in plain + _other_forms(text or "", titled) if not _NOT_A_VALUE.match(value) and secret_value(value.encode("utf-8"))]
         if keys:
             found.append(f"строка {row}, колонка {column}: похоже на пароль (ключ «{keys[0]}»)")
     return found
@@ -141,9 +138,7 @@ def _beside_the_script(cases: list[dict[str, Any]]) -> list[tuple[int, str, str]
 
 
 def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
-    """«строка N, колонка X» of the first cell the inventory's content rule ``rule_id`` finds, its quotes doubled as in the CSV — never the value."""
-    from tools.project_inventory import quoted_line_rule
-
+    """«строка N, колонка X» of the first cell the content rule ``rule_id`` of ``secret_rules`` finds, its quotes doubled as in the CSV — never the value."""
     cells = _cells(cases, ("Name", "Objective", "Precondition")) + _beside_the_script(cases)
     for row, column, text in sorted(cells, key=lambda cell: cell[0]):
         if quoted_line_rule(".csv", (text or "").replace('"', '""')) == rule_id:
@@ -153,12 +148,10 @@ def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
 
 def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> None:
     """A CSV the model would read (``--cases``; ``style.samples``, said by ``name``) with a secret is refused: ``IMPORT_CSV_SECRET``, by row and column, never the value."""
-    from tools.project_inventory import _secret_rule
-
     passwords = password_cells(cases)  # a plain password in a cell, by row and column, never the value
     if passwords:
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + "; ".join(passwords[:5]))
-    secret = _secret_rule(project / rel, data, rel)  # the rule the inventory would leave the CSV out by
+    secret = secret_rule(project / rel, data, rel)  # the rule the inventory would leave the CSV out by
     if secret is not None:
         cell = secret_cell(cases, secret[0])  # and the cell it is in, as for a password
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + (f"{cell}: " if cell else "")
