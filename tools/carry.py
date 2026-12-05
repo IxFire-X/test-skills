@@ -611,7 +611,8 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
     except run_lock.JournalRefusal:  # another command works with one of the two runs: to be repeated, nothing is wrong
         raise
     except (IndexError, KeyError, OSError, TypeError, ValueError) as error:
-        raise model_inputs.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: перенесённые кейсы расходятся с источником: {str(error)[:300]}; fix: {CLOSE_RUN_FIX}") from error
+        said = str(error).partition("; fix: ")[0][:300]  # its own way out would stand before ours, and the family is told by it
+        raise model_inputs.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: перенесённые кейсы расходятся с источником: {said}; fix: {CLOSE_RUN_FIX}") from error
     return {"carried": recorded, "found": found, "rows": rows}
 
 

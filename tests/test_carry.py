@@ -16,7 +16,10 @@ from tests.test_requirements_file import DOC, _marked
 from tests.test_review_canaries import _answer, _select
 from tests.test_reuse_cases import REVIEW, _follow, _new, _own_context, _source
 from tools import carry, stage_steps
+from tools.batch_assembly import with_digest
 from tools.carry import carry_choice, carry_plan, code_differences, cut_fragment, requirement_blocks, requirement_print, tied_groups
+from tools.fixes import CLOSE_RUN_FIX
+from tools.json_cli import spent_stages
 from tools.model_inputs import ModelReuseMismatch
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import derive_state, publish_bound, read_attempt_receipt, read_effective_canonical
@@ -305,6 +308,21 @@ def test_a_carry_that_differs_from_its_source_is_refused(tmp_path: Path, monkeyp
         held.write_bytes(held.read_bytes().replace("Проверить сценарий".encode(), "Проверить иначе".encode()))
     with pytest.raises(ModelReuseMismatch, match="MODEL_REUSE_MISMATCH"):
         _proved(source, run)
+
+
+def test_a_refused_answer_the_code_writes_ends_the_run_with_its_way_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _carrying(_accepted(tmp_path, monkeypatch))
+    whole = carry.code_fragment
+
+    def broken(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], str]:  # a defect of the cut: a batch without its cases
+        fragment, run_id = whole(root, attempt_id, batch_id)
+        return with_digest({**{key: value for key, value in fragment.items() if key != "digest"}, "test_cases": []}), run_id
+
+    monkeypatch.setattr(carry, "code_fragment", broken)
+    for _call in range(2):  # the same refusal and the same way out, however often it is asked
+        code, refused = stage_call(capsys, "prepare", run["run_root"], run["stages"][0])
+        assert (code, refused["code"], refused["family"], refused["fix"]) == (2, "MODEL_REUSE_MISMATCH", "STOP_NEW_RUN", CLOSE_RUN_FIX), refused
+    assert spent_stages(run["run_root"]) == set()  # no retry of a model is spent on it
 
 
 def test_a_source_without_the_prints_of_its_documents_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

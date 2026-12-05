@@ -541,11 +541,12 @@ def refused_answer(code: object, fix: object = "") -> bool:
 
 
 def family_of(code: object, fix: str = "") -> str:
-    """The family of a refusal.  A spent retry, an answer the code built and an attempt that cannot be closed end the run whatever the code; the fix of a close
-    an ingest did not finish makes ``FINALIZATION`` a repeat; a code the table does not name is for the person."""
-    if fix.startswith((RETRY_SPENT, DEAD_ATTEMPT)) or fix == CODE_ANSWER_FIX:
-        return "STOP_NEW_RUN"
+    """The family of a refusal.  A spent retry, an answer the code built and an attempt that cannot be closed end the run whatever the code, and so does a carry
+    refused with the way to close the run; the fix of a close an ingest did not finish makes ``FINALIZATION`` a repeat; a code the table does not name is for
+    the person."""
     name = str(code)
+    if fix.startswith((RETRY_SPENT, DEAD_ATTEMPT)) or fix == CODE_ANSWER_FIX or (fix, name) == (CLOSE_RUN_FIX, "MODEL_REUSE_MISMATCH"):
+        return "STOP_NEW_RUN"
     if fix == INGEST_AGAIN_FIX and name == "FINALIZATION":  # of no other code: one that ends the run keeps its family
         return "RETRY_OR_WAIT"
     return FAMILY.get(name) or ("FIX_ANSWER" if name.startswith(("SEMANTIC_", "SCHEMA_", "CANONICAL_")) else "ASK_HUMAN")

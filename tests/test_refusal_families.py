@@ -121,9 +121,16 @@ def test_a_code_is_in_one_family_and_is_a_code_of_the_package() -> None:
     ("A_CODE_NOBODY_NAMED: x", "ASK_HUMAN"),
     ("BATCH_SEMANTIC_CONFLICT: x; fix: " + fixes.RETRY_SPENT + "…", "STOP_NEW_RUN"),
     ("MODEL_STAGE_ARTIFACT_INVALID: x; fix: " + fixes.CODE_ANSWER_FIX, "STOP_NEW_RUN"),
+    ("MODEL_REUSE_MISMATCH: x", "FOLLOW_NEXT"),  # an answer of a reused stage in the slot: another command gives it
+    ("MODEL_REUSE_MISMATCH: перенесённые кейсы расходятся с источником: x; fix: " + fixes.CLOSE_RUN_FIX, "STOP_NEW_RUN"),
+    ("MODEL_REUSE_MISMATCH: пачка B1 перенесена, а записанный ответ не тот, что в квитанции carried-cases; fix: " + fixes.CLOSE_RUN_FIX, "STOP_NEW_RUN"),
 ])
 def test_the_envelope_says_the_family(message: str, family: str) -> None:
     assert json_cli.error_envelope(ValueError(message))["family"] == family
+
+
+def test_a_refusal_of_a_carry_spends_no_retry() -> None:
+    assert not fixes.refused_answer("MODEL_REUSE_MISMATCH", fixes.CLOSE_RUN_FIX)
 
 
 def test_a_refusal_of_run_pipeline_says_it_too(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

@@ -14,8 +14,9 @@ from typing import Any, Callable, Mapping
 from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
-from tools.fixes import human_for, spent_abandon
-from tools.json_cli import spent_stages
+from tools.fixes import CLOSE_RUN_FIX, human_for, refused_answer, spent_abandon
+from tools.json_cli import error_fields, spent_stages
+from tools.model_inputs import ModelReuseMismatch
 from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
@@ -535,7 +536,8 @@ def _by_code(root: Path, state: Mapping[str, Any], attempt_id: str, step: Mappin
 
 def _carried_batch(root: Path, state: Mapping[str, Any], attempt_id: str, step: Mapping[str, Any], dry_run: bool) -> dict[str, Any]:
     """The answer of a carried batch: cut by the code from the source run proved anew, recorded under a request of the code after the checks of a submit — a call
-    cut before the answer does the same again.  No file of a role, no control word, no slot."""
+    cut before the answer does the same again.  No file of a role, no control word, no slot.  A check that refuses this answer ends the run: no answer of a
+    model mends it."""
     stage = step["stage"]
     _refuse_terminal(state, attempt_id)
     said = {"stage": stage, "model_call": False, "note": "ответа модели не нужно: пачку перенёс код из прошлого прогона"}
@@ -545,7 +547,13 @@ def _carried_batch(root: Path, state: Mapping[str, Any], attempt_id: str, step: 
     if "before" in step:  # the capabilities of the earlier batches, an input of its request
         step["before"]()
     carry.request_batch(root, attempt_id, stage)
-    pilot_state.publish_model_stage_artifact(root, attempt_id, stage, fragment, before_write=lambda value: _assemble(root, stage, value, False, None))
+    try:
+        pilot_state.publish_model_stage_artifact(root, attempt_id, stage, fragment, before_write=lambda value: _assemble(root, stage, value, False, None))
+    except Exception as error:  # noqa: BLE001 — told apart below: what refuses no answer goes on as it is
+        fields = error_fields(error)
+        if not refused_answer(fields["code"], fields.get("fix")):
+            raise
+        raise ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: {fields['message'].partition('; fix: ')[0][:300]}; fix: {CLOSE_RUN_FIX}") from error
     return {**said, "answered": True, "reused_from": run_id, **_accepted(root, stage)}
 
 
