@@ -24,4 +24,5 @@ def test_an_accepted_set_no_event_stands_behind_names_no_file(tmp_path: Path) ->
     value["effective_bundle_receipt"] = {**value["effective_bundle_receipt"], "json_path": str(planted)}
     path.write_text(json.dumps(value), encoding="utf-8")  # the seal no longer fits these bytes
     measured = _measured(run_root, attempt_id)
-    assert digest not in measured.documents and digest not in measured.bundled and measured.document(digest) != planted
+    # the assembled candidate keeps the digest in the journal, with no file; neither the carrier nor the bundle it names is taken
+    assert measured.documents.get(digest) is None and digest not in measured.bundled and measured.document(digest) != planted
