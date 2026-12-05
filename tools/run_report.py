@@ -7,6 +7,7 @@ it never copies code, specification text, cases or model answers.  Times are the
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
@@ -22,6 +23,7 @@ from tools import call_trace, execution_gate, fixes, output_guard
 from tools.clock import parse_z
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
+from tools.requirement_lines import changed_document_lines, changed_documents
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE
 from tools.run_store import project_of
 
@@ -1047,6 +1049,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
             labels = labels and {**labels, "documents": [{**row, "path": _plain_path(row["path"])} for row in labels["documents"]]}  # the name of a file is no text for the report unless it is one plain line
         except (KeyError, OSError, TypeError, ValueError):
             labels = None
+    changed = changed_documents(root, attempt_id, state) if attempt and attempt["state"] == "TERMINAL" else []  # no number counted and no mark read in these
     cases = None
     document, effective_unreadable = _effective_document(root, attempt_id)
     canon_basis = None
@@ -1138,7 +1141,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
                     + (["CODEWORD_LOST"] if refused and refused.get("codeword_lost") else [])
                     + ([canaries["warning"]] if canaries and canaries.get("warning") else [])
                     + ([receipts] if (receipts := receipts_warning(project, root, attempt_id, state)) else []),
-        **({"requirement_labels": labels} if labels else {}),
+        **({"requirement_labels": labels} if labels else {}), **({"changed_documents": changed} if changed else {}),
         "data_mismatch": mismatched, "end_to_end": path_hint, "existing_tests": existing, "reference": compared,
         **({"existing_coverage": covered} if covered else {}),  # only with the section: the reports of other runs keep their bytes
         "import": _with_restored(_import_summary(root, events), acceptance),
@@ -1553,7 +1556,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *([f"  - эталонов {report['reference']['reference']}, пар {report['reference']['pairs']}, пробелов {len(report['reference']['gaps'])}, "
            f"новых без пары {len(report['reference']['new'])}, возможных дублей {len(report['reference']['duplicates'])}"]
           if report.get("reference") and "CV_REFERENCE" in report["warnings"] else []),
-        *([] if report["warnings"] else ["- нет"]), "",
+        *changed_document_lines(report.get("changed_documents") or []),
+        *([] if report["warnings"] or report.get("changed_documents") else ["- нет"]), "",
         *_canary_lines(report),
         *_notes_section("Замечания ревью", "кейсы", report.get("review_notes")),
         *_notes_section("Замечания ревью автотестов", "автотесты", report.get("autotest_review_notes")),
@@ -1614,11 +1618,16 @@ def _verdict_line(summary: Mapping[str, Any]) -> str:
 
 
 def write_report(project: Path, run_id: str) -> list[str]:
-    """Build and write the report inside one closure_cache: each journal and receipt is checked once, not per read."""
-    from tools.pilot_state import closure_cache
+    """Build and write the report inside one closure_cache: each journal and receipt is checked once, not per read.  A closed run is read as
+    it was recorded (``pilot_state.as_recorded``): a file of the project edited since is no part of its report, every file of the run still is checked."""
+    from tools import pilot_state
 
-    with closure_cache():
-        return _write_report(project, run_id)
+    root = Path(project).resolve() / ".pilot-runs" / run_id
+    with pilot_state.closure_cache():
+        attempts = pilot_state.derive_state(root)["attempts"]
+        closed = bool(attempts) and attempts[-1]["state"] == "TERMINAL"
+        with pilot_state.as_recorded(root) if closed else contextlib.nullcontext():
+            return _write_report(project, run_id)
 
 
 def _write_report(project: Path, run_id: str) -> list[str]:

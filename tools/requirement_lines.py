@@ -24,6 +24,7 @@ _ITEM = re.compile(r"^\s*(?:[-*+]\s|\d{1,3}[.)]\s|\|)")  # a new item of a list 
 _FENCE = ("```", "~~~")
 _SCENARIO = "#### Scenario:"  # a mark of a scenario of OpenSpec: the requirement itself is cited by another one
 _UNREAD = (KeyError, OSError, RuntimeError, StopIteration, TypeError, ValueError)
+CHANGED_LINE = "Документ {path} изменён после начала прогона или не читается: номера требований и пометки о неясном в его строках не сверены."  # approved by the user on 05.12
 
 
 def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, bytes | None]:
@@ -59,6 +60,23 @@ def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict
 def receipt_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, bytes]:
     """:func:`run_documents` without the changed and the gone ones."""
     return {path: data for path, data in run_documents(root, attempt_id, state).items() if data is not None}
+
+
+def changed_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[str]:
+    """The files ``--docs`` names that changed or are gone since the run read them."""
+    found = run_documents(root, attempt_id, state)
+    if None not in found.values():
+        return []
+    root = Path(root).resolve()
+    named = set(named_docs(project_of(root), root))  # run_documents has just read it
+    return sorted(path for path, data in found.items() if data is None and path in named)
+
+
+def changed_document_lines(paths: Sequence[str]) -> list[str]:
+    """«Предупреждения» of the report of a closed run: a line for each document it counts no number in and reads no mark of."""
+    from tools.test_case_projections import escape_human
+
+    return [f"- {CHANGED_LINE.format(path=escape_human(' '.join(str(path).split())))}" for path in paths]
 
 
 def _bound(project: Path, path: str, digest: str) -> bytes | None:
