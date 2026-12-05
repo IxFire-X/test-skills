@@ -478,7 +478,10 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: M
     # the lines of the scope come from the requirements answer the code wrote (model_steps.openspec_code_lines), after the merge too, where
     # status reads it no more: changed or gone, it takes «Объём неполный» and «Не применено» out of the report - which has to say so.
     # ``state``: the journal the caller has already derived; only a run whose requirements the code answers has its answer read here
-    state = state if state is not None else pilot.derive_state(root)
+    try:
+        state = state if state is not None else pilot.derive_state(root)
+    except (KeyError, OSError, TypeError, ValueError):  # a moved project, a journal that does not read: no answer to look for, the receipts above have their word
+        state = {"events": []}
     for row in state["events"]:
         if (row.get("attempt_id"), row["event_type"], row.get("stage_instance_id")) == (attempt_id, "MODEL_RESPONSE_RECEIVED", "context-marker:requirements"):
             try:
