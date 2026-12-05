@@ -286,13 +286,13 @@ def test_a_changed_file_of_the_code_carries_nothing(tmp_path: Path, monkeypatch:
     assert "src/extra.py" in _found(source, run_root)["reason"]
 
 
-def _differences_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, text: str) -> list[str]:
-    """Two scans of one project with the same request, ``changed`` written between them: what the second run says keeps it from the code of the first."""
+def _differences_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, text: str, **request: Any) -> list[str]:
+    """Two scans of one project with the same *request*, ``changed`` written between them: what the second run says keeps it from the code of the first."""
     project = python_project(tmp_path, runtime=False)
-    code, first = scan_nested(project, monkeypatch)
+    code, first = scan_nested(project, monkeypatch, **request)
     assert code == 0, first
     write(project, changed, text)
-    code, second = scan_nested(project, monkeypatch, new_run=True)
+    code, second = scan_nested(project, monkeypatch, new_run=True, **request)
     assert code == 0, second
     source_root, run_root = Path(first["run_root"]), Path(second["run_root"])
     source_state, state = derive_state(source_root), derive_state(run_root)
@@ -306,3 +306,9 @@ def test_a_changed_document_of_the_task_leaves_the_code_the_same(tmp_path: Path,
 
 def test_a_changed_file_of_the_code_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _differences_after(tmp_path, monkeypatch, "services/api/src/app.py", "X = 2\n") == ["services/api/src/app.py"]
+
+
+def test_without_docs_an_edited_document_is_a_difference_of_the_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run without ``--docs`` takes as its documents every file of its context that is no source code, and P2 compares each of them: the rest of such a
+    file (``requirement-blocks``) never keeps a carry that P2 would let through."""
+    assert _differences_after(tmp_path, monkeypatch, DOCS, "Пользователь видит список и пустое состояние.\n", docs=None) == [DOCS]
