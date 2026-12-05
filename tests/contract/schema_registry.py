@@ -7,7 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # Schemas that are no artifact of the pipeline and stay out of ``contracts/pipeline.json``; one more is a decision, not an accident.
 # The journal head is the witness of the length of the journal, no artifact: no step produces it and none reads it.
-OUTSIDE_THE_CONTRACT = frozenset({"journal-head.schema.json", "project-discovery-output.schema.json", "review-canaries.schema.json"})
+# The two receipts of a repeat that carries cases are written and read by the code alone, as the one of the canaries; their form is held by
+# ``tools.contract_check.AUXILIARY_SCHEMAS``.
+OUTSIDE_THE_CONTRACT = frozenset({"carried-cases.schema.json", "journal-head.schema.json", "project-discovery-output.schema.json",
+                                  "requirement-blocks.schema.json", "review-canaries.schema.json"})
 
 
 def schema_files() -> set[str]:
