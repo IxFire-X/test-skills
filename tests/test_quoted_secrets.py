@@ -18,9 +18,9 @@ ENTITIES = ("&quot;", "&apos;", "&#34;", "&#39;", "&#034;", "&#039;", "&#x22;", 
 ESCAPED = SEEN.replace('"', '\\"')
 
 
-def _cases_csv(column: str) -> bytes:
+def _cases_csv(column: str, said: str = SEEN) -> bytes:
     header = ["Name", "Objective", "Labels", "Test Script (Step-by-Step) - Step", "Test Script (Step-by-Step) - Expected Result"]
-    row = {"Name": "Вход", "Test Script (Step-by-Step) - Step": "Открыть форму", "Test Script (Step-by-Step) - Expected Result": "Форма открыта", column: SEEN}
+    row = {"Name": "Вход", "Test Script (Step-by-Step) - Step": "Открыть форму", "Test Script (Step-by-Step) - Expected Result": "Форма открыта", column: said}
     stream = io.StringIO(newline="")
     csv.writer(stream).writerows([header, [row.get(name, "") for name in header]])
     return stream.getvalue().encode("utf-8")
@@ -49,6 +49,35 @@ def test_a_quoted_password_in_a_text_column_of_cases_is_refused_by_row_and_colum
         cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
     said = str(refused.value)
     assert refused.value.code == "IMPORT_CSV_SECRET" and f"строка 2, колонка {column}:" in said and VALUE not in said, said
+
+
+# what the narrow signature of tokens lets through in a cell outside the script: the text of the cell, the value it holds
+CELLS = {
+    "special characters": ('password = "P@ssw0rd!2024"', "P@ssw0rd!2024"),
+    "no quotes": ("password: P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "curly quotes": ("password = “P@ssw0rd!2024”", "P@ssw0rd!2024"),
+    "guillemets": ("password = «P@ssw0rd!2024»", "P@ssw0rd!2024"),
+    "russian key": ("пароль: S3cretPass99", "S3cretPass99"),
+    "pwd": ("pwd=S3cretPass99", "S3cretPass99"),
+    "short": ("password: Ab1!x", "Ab1!x"),
+    "quoted russian word": ("password = «Тайна»", "Тайна"),
+    "russian letters and digits": ("password: Тайна77", "Тайна77"),
+}
+
+
+@pytest.mark.parametrize("form", list(CELLS))
+def test_a_password_in_the_objective_of_cases_is_refused(tmp_path: Path, form: str) -> None:
+    text, value = CELLS[form]
+    data = _cases_csv("Objective", text)
+    with pytest.raises(cases_import.CasesImportError) as refused:
+        cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
+    said = str(refused.value)
+    assert "строка 2, колонка Objective: похоже на пароль" in said and value not in said, said
+
+
+def test_a_title_that_speaks_of_a_password_holds_no_secret(tmp_path: Path) -> None:
+    data = _cases_csv("Name", "Вход без password: отказ")
+    cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
 
 
 @pytest.mark.parametrize("own", ["labels", "custom_fields"])  # no CSV of today names a custom field so: its columns are six fixed names

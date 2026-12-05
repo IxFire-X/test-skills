@@ -69,18 +69,23 @@ def split_expected(text: str) -> list[str]:
 # a password as plain text in a cell of an import — key, «:» or «=», a value; only for the CSV of --cases
 _CELL_PASSWORD = re.compile(r"(?i)(?<![\w-])(?P<key>пароль|password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*(?P<value>[^\s,;]+)")
 _NOT_A_VALUE = re.compile(r"^(?:—|-|\*+|<[^<>]*>?)$")
+# outside the Precondition and the steps a value in no quotes that holds a Cyrillic letter and no digit is a word of a title
+# («Вход без password: отказ»); in quotes of any kind, or with a digit, it is a value
+_TITLE_WORD = re.compile(r"(?![\"'«“„”])(?=[^А-Яа-яЁё]*[А-Яа-яЁё])\D*\Z")
 
 
 def password_cells(cases: list[dict[str, Any]]) -> list[str]:
     """«строка N, колонка X: похоже на пароль (ключ …)» for each cell with an explicit secret value — never the value.
     A placeholder (``${VAR}``, ``<…>``, asterisks, «—») or a mention without a value («ввести пароль») is no secret; the
-    value rule is the inventory's ``_secret_value``."""
+    value rule is the inventory's ``_secret_value``. Every cell with a text is read; outside the script a ``_TITLE_WORD`` is no value."""
     from tools.project_inventory import _secret_value
 
+    cells = [(*cell, False) for cell in _cells(cases, ("Precondition",))] + [(*cell, True) for cell in _beside_the_script(cases)]
     found: list[str] = []
-    for row, column, text in _cells(cases, ("Precondition",)):
+    for row, column, text, titled in sorted(cells, key=lambda cell: cell[0]):
         keys = [match.group("key") for match in _CELL_PASSWORD.finditer(text or "")
-                if not _NOT_A_VALUE.match(match.group("value")) and _secret_value(match.group("value").encode("utf-8"))]
+                if not _NOT_A_VALUE.match(value := match.group("value")) and _secret_value(value.encode("utf-8"))
+                and not (titled and _TITLE_WORD.match(value))]
         if keys:
             found.append(f"строка {row}, колонка {column}: похоже на пароль (ключ «{keys[0]}»)")
     return found
@@ -90,16 +95,23 @@ _MANAGED_COLUMNS = {"status": "Status", "folder": "Folder", "owner": "Owner", "e
                     "components": "Component", "labels": "Labels", "issues": "Coverage (Issues)", "pages": "Coverage (Pages)"}
 
 
+def _beside_the_script(cases: list[dict[str, Any]]) -> list[tuple[int, str, str]]:
+    """The cells outside the Precondition and the steps: Name, Objective, the columns of management, the custom fields, Key."""
+    cells: list[tuple[int, str, str]] = []
+    for case in cases:  # a custom field is already named by its column
+        management = case["management"]  # listed, not merged: a custom field named like another column would replace its cell
+        fields = [("Name", case["title"]), ("Objective", case["objective"])]
+        fields += [(_MANAGED_COLUMNS.get(field, field), value) for field, value in management.items() if field != "custom_fields"]
+        fields += [*management["custom_fields"].items(), ("Key", case["key"])]
+        cells += [(case["row"], column, ", ".join(value) if isinstance(value, list) else value) for column, value in fields]
+    return cells
+
+
 def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
     """«строка N, колонка X» of the first cell the inventory's signature rule ``rule_id`` finds — never the value."""
     from tools.project_inventory import token_signature_rule
 
-    cells = _cells(cases, ("Name", "Objective", "Precondition"))
-    for case in cases:  # and the columns that hold no text of a case: a custom field is already named by its column
-        management = case["management"]  # listed, not merged: a custom field named like another column would replace its cell
-        fields = [(_MANAGED_COLUMNS.get(field, field), value) for field, value in management.items() if field != "custom_fields"]
-        fields += [*management["custom_fields"].items(), ("Key", case["key"])]
-        cells += [(case["row"], column, ", ".join(value) if isinstance(value, list) else value) for column, value in fields]
+    cells = _cells(cases, ("Name", "Objective", "Precondition")) + _beside_the_script(cases)
     for row, column, text in sorted(cells, key=lambda cell: cell[0]):
         if token_signature_rule((text or "").encode("utf-8")) == rule_id:
             return f"строка {row}, колонка {column}"
