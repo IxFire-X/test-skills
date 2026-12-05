@@ -11,6 +11,7 @@ print: a requirement put in before it changes nothing of it.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import re
 from collections import Counter
@@ -441,7 +442,19 @@ def _frozen_files(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     return found
 
 
-def code_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any]) -> list[str]:
+class _Own(NamedTuple):
+    """What is read of the run that carries, each at its first use and once — however many earlier runs a search asks."""
+    files: Callable[[], dict[str, list[Any]]]  # ``_frozen_files``, its context receipts read against the project
+    blocks: Callable[[], dict[str, Any] | None]  # ``run_blocks``
+
+
+def _own(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> _Own:
+    return _Own(functools.cache(lambda: _frozen_files(project, root, state, attempt, live=True)),
+                functools.cache(lambda: run_blocks(root, str(attempt["attempt_id"]), state)))
+
+
+def code_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
+                     files: Callable[[], dict[str, list[Any]]] | None = None) -> list[str]:
     """What keeps the cases of *source* — an earlier run as a reuse reads it: ``run_id``, ``root``, ``state``, ``attempt`` — out of this run besides
     the documents of the task: the inputs of the baseline other than the requirements and the inventory (``.skillsrc``, the profile, the module),
     then every project file the two runs froze otherwise, in the inventory or in the context, the documents of either task aside.  Empty — the
@@ -453,7 +466,7 @@ def code_differences(project: Path, root: Path, state: Mapping[str, Any], attemp
     from tools.model_inputs import strict_read
 
     aside = task_documents(project, root) | task_documents(project, source["root"])
-    mine = _frozen_files(project, root, state, attempt, live=True)
+    mine = files() if files else _frozen_files(project, root, state, attempt, live=True)
     theirs = strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False))
     return other + sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))
 
@@ -466,7 +479,7 @@ def _csv_given(root: Path) -> bool:
     return bool((read_run(root)["manifest"].get("scan_request") or {}).get("cases"))
 
 
-def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
+def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, own: _Own,
                 wait: float | None = None) -> dict[str, Any]:
     """The run *run_id* as the source of a carry into this run, every condition on it checked, reads only — those of a reuse of a plan, the code of the
     context in place of «the same inputs»; what one receipt of it says of the documents comes before the code, and the code after what needs no file of
@@ -486,7 +499,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         pack = model_inputs.skill_pack_digest()
 
         def other_code() -> str | None:
-            changed = code_differences(project, root, state, attempt, source)
+            changed = code_differences(project, root, state, attempt, source, own.files)
             more = f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""
             return f"код не тот, что у источника: {', '.join(changed[:_NAMED])}{more}" if changed else None
 
@@ -498,8 +511,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
             refusal = f"у него нет квитанции {BLOCKS_KIND}"
         if refusal is None:
             held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
-            mine = run_blocks(root, str(attempt["attempt_id"]), state)
-            if mine is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
+            if (mine := own.blocks()) is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
                 return {"reason": outside}  # as the choice would say after the source was read whole
         refusal = refusal or other_code() or model_inputs.outcome_refusal(source, "plan")
         if refusal is None:
@@ -513,13 +525,14 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
 
 
 def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
-               requirements: Sequence[Mapping[str, Any]], wait: float | None = None) -> dict[str, Any]:
+               requirements: Sequence[Mapping[str, Any]], wait: float | None = None, own: _Own | None = None) -> dict[str, Any]:
     """What a plan of this run that plans *requirements* — those of its marker left in the scope — carries from run *run_id*: the source
-    (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` alone."""
-    found = read_source(project, root, state, attempt, run_id, wait)
+    (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` alone.  *own*: of a search that asks many runs."""
+    own = own or _own(project, root, state, attempt)
+    found = read_source(project, root, state, attempt, run_id, own, wait)
     if "reason" in found:
         return found
-    blocks = run_blocks(root, str(attempt["attempt_id"]), state)
+    blocks = own.blocks()
     if blocks is None:
         return {"reason": "документ этого прогона изменён или пропал"}
     choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"])
@@ -543,9 +556,10 @@ def source_for_plan(run_root: Path) -> str | None:
             return None  # no earlier run, or nothing is carried into such a run: nothing more is read
         inputs = model_inputs.plan_inputs(root, str(attempt["attempt_id"]), state)
         wanted = in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]})
+        own = _own(project, root, state, attempt)
         for path in sorted(runs, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True):
             with contextlib.suppress(*failures):
-                if "reason" not in carry_from(project, root, state, attempt, path.name, wanted, wait=1.0):
+                if "reason" not in carry_from(project, root, state, attempt, path.name, wanted, wait=1.0, own=own):
                     return path.name
     return None
 
