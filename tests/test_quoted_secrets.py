@@ -36,6 +36,8 @@ FILES = {
     **{f"json {code}": ("docs/req.json", ('{"note": "Войти с %s"}' % BY_CODE[code]).encode("utf-8")) for code in ("u0022", "u0027")},
     **{f"yaml {code}": ("docs/req.yaml", ('note: "Войти с %s"\n' % BY_CODE[code]).encode("utf-8")) for code in ("u0022", "x22")},
     "yaml doubled": ("docs/req.yaml", ("note: 'Войти с %s'\n" % SEEN.replace('"', "''")).encode("utf-8")),  # ' inside a string in '
+    **{f"xml {name}": ("docs/req.xml", f"<note>{SEEN.replace(chr(34), entity)}</note>\n".encode("utf-8"))  # capitals, and no «;» at the end
+       for name, entity in (("capitals", "&QUOT;"), ("name bare", "&quot"), ("number bare", "&#34"), ("hex bare", "&#x27"))},
     "md": ("docs/req.md", f"Войти с {ENTITY}\n".encode("utf-8")),
     "html": ("docs/req.html", f"<p>{ENTITY}</p>\n".encode("utf-8")),
 }

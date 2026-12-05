@@ -158,7 +158,7 @@ _HIDDEN_QUOTES = {suffix: re.compile(form) for suffixes, form in (
     ((".csv",), rb'""'),
     ((".json",), rb'\\(?:"|u00(?:22|27)|x2[27])'),  # \" or the quote by its number
     ((".yaml", ".yml"), rb"\\(?:\"|u00(?:22|27)|x2[27])|''"),  # and '' inside a string in '
-    ((".xml", ".html", ".htm", ".md"), rb"&(?:quot|apos|#0*3[49]|#[xX]0*2[27]);"),  # " and ', by name or by number, with any zeros
+    ((".xml", ".html", ".htm", ".md"), rb"&(?:(?i:quot|apos)|#0*3[49](?![0-9])|#[xX]0*2[27](?![0-9a-fA-F]));?"),  # " and ', by name or number, any zeros and case, «;» or not
 ) for suffix in suffixes}
 
 
