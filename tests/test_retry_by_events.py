@@ -3,12 +3,13 @@ a second refused answer spends the retry whatever flag it came with, and a third
 from __future__ import annotations
 
 import json
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
 
 from tests.helpers_run import shared_generator_run, stage_call, step_events, write_slot
-from tools import stage_steps
+from tools import api, fixes, json_cli, model_steps, pilot_state, stage_steps
 from tools.fixes import RETRY_SPENT
 from tools.json_cli import spent_stages, stage_refused
 
@@ -102,3 +103,41 @@ def test_an_answer_that_is_no_json_counts_as_a_refused_answer(tmp_path: Path, ca
     for _ in range(2):
         assert stage_call(capsys, "submit", root, stage)[1]["code"] == refused
     assert stage in spent_stages(root, run["attempt_id"])
+
+
+# the codes of the family FIX_ANSWER that spend no retry of a stage, each with its reason
+SPEND_NOTHING = {
+    "ANSWER_FILE_UNREADABLE": "the file of the answer was not read: no answer was judged",
+    "PLAN_ANSWER_INVALID": "the stage plan asks no model",
+    "SCOPE_ANSWER_INVALID": "the stage scope is the decision of the human",
+    "SCOPE_UNKNOWN_REQUIREMENT": "the stage scope is the decision of the human",
+}
+
+
+@pytest.mark.parametrize("code", fixes._FAMILY_CODES["FIX_ANSWER"].split())
+def test_every_code_of_a_refused_answer_counts_for_the_retry(code: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, stage, written = tmp_path / ".pilot-runs" / ("a" * 32), "tc-generator:BATCH-a", []
+    root.mkdir(parents=True)
+    (root / "run-manifest.json").write_bytes(b"{}")
+    monkeypatch.setattr(pilot_state, "append_event", lambda *_args, **kwargs: written.append(kwargs))
+    monkeypatch.setattr(json_cli, "stage_refused", lambda *_args, **_kwargs: True)  # an answer of the stage was refused before
+    monkeypatch.setattr(model_steps, "_spent_fix", lambda *_args: RETRY_SPENT)
+    api._record_refusal(Namespace(run_root=root, command="submit", stage=stage), {"code": code, "message": f"{code}: x", "fix": "mend it"})
+    error = ValueError(f"{code}: x; fix: mend it")  # no word of a retry in it: the code alone says that an answer was refused
+    model_steps.say_retry_spent(root, "attempt", stage, error, 1)
+    counted = code not in SPEND_NOTHING
+    assert (written[0].get("stage_instance_id") == stage, json_cli.error_fields(error)["fix"] == RETRY_SPENT) == (counted, counted)
+
+
+def test_a_refusal_with_no_advice_of_a_retry_counts_all_the_same(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = shared_generator_run(tmp_path)
+    root, stage = run["root"], run["stages"][0]
+    assert stage_call(capsys, "prepare", root, stage)[0] == 0
+    api._record_refusal(Namespace(run_root=root, command="submit", stage=stage), {"code": "STAND_URL_NAME", "message": "STAND_URL_NAME: x", "fix": "mend it"})
+    write_slot(root, stage, BAD)
+    code, out = stage_call(capsys, "submit", root, stage, "--transport-attempts", "2")
+    assert code == 2 and out["fix"].startswith(RETRY_SPENT), out
+
+
+def test_no_code_outside_the_answer_family_advises_the_retry() -> None:
+    assert [code for code, fix in fixes.FIXES.items() if "--transport-attempts 2" in str(fix) and fixes.family_of(code) != "FIX_ANSWER"] == []

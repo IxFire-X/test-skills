@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes
-from tools.fixes import CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, spent_abandon
+from tools.fixes import CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, refused_answer, spent_abandon
 from tools.project_inventory import ContextSelectionError, freeze_context_receipt, validate_context_receipt_binding
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
@@ -532,14 +532,16 @@ def publish_model_stage_artifact(
 
 
 def say_retry_spent(run_root: Path, attempt_id: str, stage_instance_id: str, error: BaseException, transport_attempts: object) -> None:
-    """The refusal of an answer that follows a refusal of the stage spends its one retry: the fix that advised the retry becomes the way
-    out.  The first answer given with the flag (R4 of the campaign) is a first one; a refused check counts before an answer given with it only."""
+    """The refusal of an answer that follows a refusal of the stage spends its one retry: its fix becomes the way out.  What refuses an answer,
+    ``fixes.refused_answer`` says, as for the event of the refusal.  The first answer given with the flag (R4 of the campaign) is a first one; a
+    refused check counts before an answer given with it only."""
     from tools.json_cli import error_fields, stage_refused
 
-    if "--transport-attempts 2" not in " ".join(error_fields(error).values()) or not stage_refused(run_root, stage_instance_id, attempt_id, checks=transport_attempts == 2):
-        return  # a refusal that advises no retry, or the first of the stage
+    fields = error_fields(error)
+    if not refused_answer(fields["code"], fields.get("fix")) or not stage_refused(run_root, stage_instance_id, attempt_id, checks=transport_attempts == 2):
+        return  # no refusal of an answer, or the first of the stage
     spent = _spent_fix(run_root, stage_instance_id)
-    error.args = tuple(_retry_spent(arg, spent) if isinstance(arg, str) and "--transport-attempts 2" in arg else arg for arg in error.args)
+    error.args = tuple(_retry_spent(arg, spent) if isinstance(arg, str) and ("; fix: " in arg or "--transport-attempts 2" in arg) else arg for arg in error.args)
     error.fix = spent
 
 

@@ -522,6 +522,21 @@ _FAMILY_CODES = {
 FAMILY: dict[str, str] = {code: family for family, codes in _FAMILY_CODES.items() for code in codes.split()}
 
 
+# The refusals of ``submit`` that refuse no answer of a model stage, though the family of some says «mend the answer»: they spend no retry.
+NOT_A_STAGE_ANSWER = frozenset({
+    "ANSWER_FILE_UNREADABLE",  # the file of the answer was not read: no answer was judged
+    "PLAN_ANSWER_INVALID", "SCOPE_ANSWER_INVALID", "SCOPE_UNKNOWN_REQUIREMENT",  # the stages plan and scope ask no model: the agent names the subject, the human the scope
+    "MODEL_STAGE_RETRY_EXHAUSTED",  # a third answer, refused before it is read
+})
+
+
+def refused_answer(code: object, fix: object = "") -> bool:
+    """Whether a refusal of ``submit`` refused the answer of a model stage, so that it counts for the one retry of the stage (v0.9, strictness, item 6):
+    its family says it — FIX_ANSWER, or a fix that already says the retry is spent — never the words of an advice."""
+    text = str(fix or "")
+    return str(code) not in NOT_A_STAGE_ANSWER and (text.startswith(RETRY_SPENT) or family_of(code, text) == "FIX_ANSWER")
+
+
 def family_of(code: object, fix: str = "") -> str:
     """The family of a refusal.  A spent retry and an answer the code built end the run whatever the code; a code the table does not name is for the person."""
     if fix.startswith(RETRY_SPENT) or fix == CODE_ANSWER_FIX:
