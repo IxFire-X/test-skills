@@ -342,9 +342,9 @@ def token_signature_rule(contents: bytes, *, source: bool = False, settings: boo
 # the example of a requirement (``_QUOTED_ASSIGNMENT`` reads it in settings files only).
 _HIDDEN_KEY = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\x01\s*[:=]\s*[\x01'\"]?[A-Za-z0-9_./+=-]{8,}")
 # A document writes a password the signature of tokens does not read: a value in quotes made of any characters but blanks and quotes, and the
-# keys «пароль» and «pwd», in quotes or not.  A word of Russian letters alone in no quotes is a word of the text; a placeholder is no value.
+# keys «пароль» and «pwd», in quotes or not (both patterns look first at the first letter of a key: for time alone).  A word of Russian letters alone in no quotes is a word of the text; a placeholder is no value.
 TITLE_WORD = re.compile(r"[А-Яа-яЁё]+\Z")
-_DOCUMENT_FORM = (r"""(?i)(?:(?P<token>api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)|(?<![a-z])pwd|пароль)%s\s*[:=]\s*"""
+_DOCUMENT_FORM = (r"""(?i)(?=[apstп])(?:(?P<token>api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)|(?<![a-z])pwd|пароль)%s\s*[:=]\s*"""
                   r"""(?:(?P<q>[\x01'"])(?P<quoted>[^\s\x01'"]{8,}+)(?P=q)|(?P<bare>[^\s\x01'",;]{8,}+))""")
 _DOCUMENT_FORMS = {settings: re.compile(_DOCUMENT_FORM % (r"""[\x01'"]?""" if settings else r"\x01?")) for settings in (False, True)}
 # a placeholder: a name in angles with no other sign, a variable in capitals, in small letters or in camel case («$Adm1nPass» is none of them)
@@ -354,7 +354,7 @@ _NO_VALUE = re.compile(r"<[\w\s./:|-]*>|\{\{[^{}]*\}\}|\$(?:[A-Z_][A-Z0-9_]*|[a-
 # alone: a word of letters, a ``#{…}`` parameter, a short default of a placeholder, the word of ``${NAME:+…}``, ``&name=`` after a value of curl.
 _SIGNATURE_KEY = r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)"
 _ANY_KEY = r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token|(?<![a-z])pwd|пароль)"
-_LOOSE_FORM = (r"(?i)(?:" + _SIGNATURE_KEY + r"%s\s*[:=]\s*"
+_LOOSE_FORM = (r"(?i)(?=[apstп|])(?:" + _SIGNATURE_KEY + r"%s\s*[:=]\s*"
                r"|" + _ANY_KEY + r"(?:[*_`]{1,3}\x01?\s*[:=]\s*|\s*[:=]\s*(?:\*{1,3}[ \t]+|(?=[*`]))|[*_`]{0,3}[ \t]*(?:=>|->|→|[—–]|[ \t]-[ \t])[ \t]*)"
                r"|\|[ \t]*[*_`]{0,3}" + _ANY_KEY + r"[*_`]{0,3}[ \t]*\|[ \t]*)"
                r"""[*_`\x01'"]{0,4}(?P<value>(?:(?!&[\w.-]+=)[^\s\x01'",;]){8,}+)""")
