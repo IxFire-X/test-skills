@@ -96,6 +96,18 @@ def test_a_row_without_a_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
                             "SREQ-0002": (requirements_file.MISSING["empty"], f"{DOC}:2", requirements_file.IN_CASES)}
 
 
+def test_a_run_without_docs_quotes_the_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    task, line = "docs/to_do/task.md", "FR-01. Телефон владельца — 10 цифр."
+    (tmp_path / "docs" / "to_do").mkdir(parents=True)
+    (tmp_path / task).write_text(f"# Задача\n\n{line}\n", encoding="utf-8")
+    root = Path(openspec_scan(tmp_path, monkeypatch, [])["run_root"])
+    capsys.readouterr()
+    digest = "sha256:" + hashlib.sha256((tmp_path / task).read_bytes()).hexdigest()
+    row = {"source_requirement_id": "SREQ-0001", "display_order": 1, "text": line, "provenance": [f"{task}:3"], "digest": digest}
+    _submit_marker(capsys, root, [row], [])
+    assert _table(root)["SREQ-0001"] == (line, f"{task}:3", requirements_file.IN_CASES)
+
+
 def test_an_openspec_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = openspec_project(tmp_path)
     (project / "docs").mkdir(parents=True, exist_ok=True)

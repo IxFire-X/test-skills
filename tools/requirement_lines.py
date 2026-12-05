@@ -15,6 +15,7 @@ from tools.doc_sections import headings
 from tools.model_records import named_docs, read_context_selection
 from tools.output_guard import project_file
 from tools.run_store import project_of
+from tools.scan_rules import is_source
 
 _PLACE = re.compile(r"(?P<path>.+?):(?P<line>\d+)")
 _RECORD = re.compile(r"(?P<path>.+)#строка (?P<row>\d+)")
@@ -26,7 +27,9 @@ _UNREAD = (KeyError, OSError, RuntimeError, StopIteration, TypeError, ValueError
 
 def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, bytes | None]:
     """Path from the project root (forward slashes) -> the bytes of each document of the run: the files ``--docs`` names, the files under ``openspec/`` of the
-    context receipts and the CSV of ``--cases``; ``None`` for one that changed or is gone since the run started.  Never raises."""
+    context receipts — of a run without ``--docs`` (the documents of ``to_do`` go to the model) every file of them that is no source code — and the CSV of
+    ``--cases``; ``None`` for one that changed or is gone since the run started.  No file of the disk makes it raise; ``state`` is the journal's own
+    (``derive_state``)."""
     found: dict[str, bytes | None] = {}
     try:
         root = Path(root).resolve()
@@ -42,7 +45,7 @@ def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict
             continue
         for row in rows:
             path = str(row["project_path"]).replace("\\", "/")
-            if path not in found and (path in named or path.startswith("openspec/")):
+            if path not in found and (path in named or (path.startswith("openspec/") if named else not is_source(path))):
                 found[path] = _bound(project, path, str(row["content_digest"]))
     if csv is not None:
         try:
