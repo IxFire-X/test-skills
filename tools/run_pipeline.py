@@ -532,6 +532,7 @@ def cmd_finish(args: Any) -> int:
     _refuse_run_of_full_delivery(args)
     from tools.finalize_attempt import FinalizationError, finalize_durable_branch_attempt, finalize_durable_execution_attempt
     from tools.pilot_state import derive_state
+    from tools.requirements_file import write_requirements_file
 
     project = Path(args.project).resolve()
     root, run, state = _read_run_coordinate(project, args.run)
@@ -569,7 +570,8 @@ def cmd_finish(args: Any) -> int:
                            _exact_fix("python -m tools.run_pipeline finish --project <project> --run <run_id>", project, root, attempt_id))
         closed = _closed_before_review(project, run["manifest"])
         _print({"status": "ok", "stage": "finish", "run_id": run["manifest"]["run_id"], "left": _leave(root, attempt_id),
-                "message": "прогон оставлен до ревью кейсов; простой scan того же запроса начнёт новый", "next_run": closed["next_run"]})
+                "message": "прогон оставлен до ревью кейсов; простой scan того же запроса начнёт новый", "next_run": closed["next_run"],
+                **write_requirements_file(root, stopped=True)})
         return 0
     from tools.orchestrate_test_case_revision import close_pending_rework, published_dir
 
@@ -621,6 +623,7 @@ def cmd_finish(args: Any) -> int:
         **_style_notes(project, root, attempt_id),
         **_report_mismatch(root, attempt_id),
         **_automation_split(root, attempt_id),
+        **(write_requirements_file(root, stopped=True) if abandon is not None else {}),  # a stop by the agent: the file of the requirements says it
         **({"fix": "только если человек согласен на ревью в той же сессии, повтори scan этого запроса с --accept-self-review: "
                    + (_scan_command(project, manifest["scan_request"], extra=() if manifest["scan_request"].get("accept_self_review")
                                     else ("--accept-self-review",))

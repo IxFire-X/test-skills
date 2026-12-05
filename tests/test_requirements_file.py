@@ -10,7 +10,7 @@ import pytest
 
 from tests.helpers_project import BASE, openspec_entries, openspec_project
 from tests.helpers_run import CSV, api_with_capsys, csv_project, csv_scan, marker_answer, openspec_scan, parts_run, submit_plan, submit_scope
-from tools import pilot_state, requirement_lines, requirements_file, scope_pause, stage_steps
+from tools import pilot_state, requirement_lines, requirements_file, run_pipeline, scope_pause, stage_steps
 from tools.build_context import build_context
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.requirement_lines import requirement_source, run_documents
@@ -164,6 +164,15 @@ def test_the_file_follows_the_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert code == 0 and out["result"]["requirements_file"], out
     assert requirements_file.NEXT_PLANNED in _file(root)
     assert [row[2] for row in _table(root).values()] == [requirements_file.IN_CASES, requirements_file.UNCLEAR, requirements_file.EXCLUDED, requirements_file.IN_CASES]
+
+
+def test_a_run_left_by_abandon_says_it_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _said = _marked(tmp_path, monkeypatch, capsys, warnings=(GAP,))
+    before, printed = _table(root), []
+    monkeypatch.setattr(run_pipeline, "_print", printed.append)
+    assert run_pipeline.main(["finish", "--project", str(root.parents[1]), "--run", root.name, "--abandon", "LEFT_BEFORE_REVIEW"]) == 0
+    assert printed[-1]["requirements_file"] == str(root / "requirements.md"), printed
+    assert requirements_file.NEXT_STOPPED in _file(root).splitlines() and _table(root) == before  # the column «Дальше» as at the stop
 
 
 def test_the_file_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

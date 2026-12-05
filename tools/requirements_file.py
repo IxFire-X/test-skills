@@ -25,6 +25,7 @@ COLUMNS = ("Код", "Строка документа", "Где", "Дальше"
 NEXT_GOING = "Что дальше: прогон не останавливается, по требованиям с пометкой «в кейсы» пишутся кейсы. Если взято не то или чего-то не хватает, остановите агента и попросите начать новый прогон."
 NEXT_PAUSE = "Что дальше: прогон ждёт вашего ответа — в части требований пробелы. Назовите агенту, какие исключить, или скажите «продолжай»."
 NEXT_PLANNED = "Что дальше: список зафиксирован, кейсы пишутся по нему; другой список — только новым прогоном. Что получилось по каждому требованию, скажет отчёт (report.md)."
+NEXT_STOPPED = "Что дальше: прогон остановлен, кейсы по этому списку дальше не пишутся; новый заход — новым прогоном."
 IN_CASES = "в кейсы"
 ASKED = "в кейсы, есть вопрос аналитику"
 WAITING = "ждёт вашего решения: пробел"
@@ -39,9 +40,10 @@ AND_MORE = "и ещё {count}"
 REPORT_LINE = "- Что взято в требования: requirements.md (строки из ваших документов)"
 
 
-def write_requirements_file(run_root: Path) -> dict[str, str]:
+def write_requirements_file(run_root: Path, stopped: bool = False) -> dict[str, str]:
     """Write the file anew from the journal: ``{"requirements_file": path}``; ``{}`` where there is nothing to write (the markup is not accepted, the attempt
-    is closed or left); ``{"requirements_file_error": what}`` where it cannot be written.  Never raises: the answer it shows is already recorded."""
+    is closed or left); ``{"requirements_file_error": what}`` where it cannot be written.  ``stopped`` — ``finish --abandon`` has just closed or left the
+    attempt: the file is written once more and says so, the column «Дальше» as at the stop.  Never raises: the answer it shows is already recorded."""
     try:
         root = Path(run_root).resolve()
         state = derive_state(root)
@@ -49,19 +51,19 @@ def write_requirements_file(run_root: Path) -> dict[str, str]:
             return {}
         attempt = state["attempts"][-1]
         attempt_id = str(attempt["attempt_id"])
-        if attempt["state"] == "TERMINAL" or is_left(state["events"], attempt_id):
+        if not stopped and (attempt["state"] == "TERMINAL" or is_left(state["events"], attempt_id)):
             return {}
         marker = scope_pause.marker_of(root, state, attempt_id)
         if marker is None:
             return {}
         target = root / FILE_NAME
-        atomic_write_confined_bytes_at_root(project_of(root), root, target, _render(root, state, attempt, marker).encode("utf-8"))
+        atomic_write_confined_bytes_at_root(project_of(root), root, target, _render(root, state, attempt, marker, stopped).encode("utf-8"))
     except Exception as error:  # noqa: BLE001 — a view of an accepted answer: nothing here may fail the call that accepted it
         return {"requirements_file_error": f"{type(error).__name__}: {error}"[:300]}
     return {"requirements_file": str(target)}
 
 
-def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], marker: Mapping[str, Any]) -> str:
+def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], marker: Mapping[str, Any], stopped: bool) -> str:
     attempt_id = str(attempt["attempt_id"])
     requirements = sorted(scope_pause.requirements_of(marker), key=lambda row: row.get("display_order") or 0)
     found = run_documents(root, attempt_id, state)
@@ -80,7 +82,7 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
         if source["text"] is not None and not _as_recorded(str(requirement.get("text") or ""), source, documents):
             other_words.append(code)
         rows.append(_row((escape_human(code, cell=True), _cell(source), _where(source), status[code])))
-    lines = [f"# {TITLE}", "", INTRO, "", head, "", _row(COLUMNS), "|---|---|---|---|", *rows]
+    lines = [f"# {TITLE}", "", INTRO, "", NEXT_STOPPED if stopped else head, "", _row(COLUMNS), "|---|---|---|---|", *rows]
     if other_words:
         named = ", ".join(other_words[:NAMED_CODES]) + ("" if len(other_words) <= NAMED_CODES else " " + AND_MORE.format(count=len(other_words) - NAMED_CODES))
         lines += ["", OTHER_WORDS.format(codes=escape_human(named))]

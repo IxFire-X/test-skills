@@ -25,6 +25,7 @@ from tools import run_pipeline
 from tools.batch_assembly import BatchAssemblyError, assemble_candidate, validate_fragment
 from tools.canonical_document import validate_canonical_document
 from tools.pilot_state import derive_state, publish_model_stage_artifact, read_model_stage_artifact
+from tools.requirements_file import NEXT_STOPPED
 from tools.run_pipeline import main
 
 pytestmark = pytest.mark.contract
@@ -75,6 +76,7 @@ def test_a_pending_automation_is_closed_by_the_abandon_its_fix_names(tmp_path: P
     assert closed["status"] == "ok" and closed["branch"] == "no-execution", closed
     assert closed["reason_code"] == code_name and closed["accepted"] is False and code != 0, closed
     assert closed["completion"] == "PARTIAL" and closed["verification"] == "NOT_APPLICABLE", closed
+    assert NEXT_STOPPED in Path(closed["requirements_file"]).read_text(encoding="utf-8").splitlines(), closed
     _scan_not_blocked(root)
     # closed once: the plain finish answers the same result
     _code, again = _run(capsys, "finish", tmp_path, root)
