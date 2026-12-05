@@ -1,0 +1,61 @@
+"""A quoted password whose quote the file format writes another way (``""`` in CSV, ``\\"`` in JSON and YAML, an entity in markup)
+is a secret all the same."""
+from __future__ import annotations
+
+import csv
+import io
+import os
+from pathlib import Path
+
+import pytest
+
+from tools import cases_import, project_inventory
+
+VALUE = "S3cretPass99"  # invented
+SEEN = f'password = "{VALUE}"'  # what a reader of the file sees
+ENTITY = SEEN.replace('"', "&quot;")
+ESCAPED = SEEN.replace('"', '\\"')
+
+
+def _cases_csv(column: str) -> bytes:
+    header = ["Name", "Objective", "Labels", "Test Script (Step-by-Step) - Step", "Test Script (Step-by-Step) - Expected Result"]
+    row = {"Name": "Вход", "Test Script (Step-by-Step) - Step": "Открыть форму", "Test Script (Step-by-Step) - Expected Result": "Форма открыта", column: SEEN}
+    stream = io.StringIO(newline="")
+    csv.writer(stream).writerows([header, [row.get(name, "") for name in header]])
+    return stream.getvalue().encode("utf-8")
+
+
+FILES = {
+    "csv": ("docs/req.csv", _cases_csv("Objective")),
+    "json": ("docs/req.json", ('{"note": "Войти с %s"}' % ESCAPED).encode("utf-8")),
+    "yaml": ("docs/req.yaml", ('note: "Войти с %s"\n' % ESCAPED).encode("utf-8")),
+    "xml-quot": ("docs/req.xml", f"<note>{ENTITY}</note>\n".encode("utf-8")),
+    "xml-34": ("docs/req.xml", f"<note>{SEEN.replace(chr(34), '&#34;')}</note>\n".encode("utf-8")),
+    "md": ("docs/req.md", f"Войти с {ENTITY}\n".encode("utf-8")),
+    "html": ("docs/req.html", f"<p>{ENTITY}</p>\n".encode("utf-8")),
+}
+
+
+@pytest.mark.parametrize("kind", list(FILES))
+def test_a_quoted_password_hidden_by_the_format_leaves_the_file_out(tmp_path: Path, kind: str) -> None:
+    rel, data = FILES[kind]
+    assert project_inventory._secret_rule(tmp_path / rel, data, rel) == ("token-assignment-v1", "token-signature")
+
+
+@pytest.mark.parametrize("column", ["Name", "Objective", "Labels"])
+def test_a_quoted_password_in_a_text_column_of_cases_is_refused_by_row_and_column(tmp_path: Path, column: str) -> None:
+    data = _cases_csv(column)
+    with pytest.raises(cases_import.CasesImportError) as refused:
+        cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
+    said = str(refused.value)
+    assert refused.value.code == "IMPORT_CSV_SECRET" and f"строка 2, колонка {column}:" in said and VALUE not in said, said
+
+
+def test_the_second_pass_leaves_out_no_document_of_the_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    documents = []
+    for folder, below, names in os.walk(Path(__file__).resolve().parents[1]):
+        below[:] = [name for name in below if not name.startswith(".") and name not in {"live", "__pycache__"}]
+        documents += [Path(folder) / name for name in names if Path(name).suffix.casefold() in {".csv", ".json", ".yaml", ".yml", ".xml", ".html", ".htm", ".md"}]
+    shown = [path for path in documents if project_inventory.token_signature_rule(project_inventory.shown_quotes(path.suffix, path.read_bytes()))]
+    monkeypatch.setattr(project_inventory, "shown_quotes", lambda suffix, contents: b"")  # the rules without the second pass
+    assert [path.name for path in shown if project_inventory._secret_rule(path, path.read_bytes()) is None] == []

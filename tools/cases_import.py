@@ -86,11 +86,20 @@ def password_cells(cases: list[dict[str, Any]]) -> list[str]:
     return found
 
 
+_MANAGED_COLUMNS = {"key": "Key", "status": "Status", "folder": "Folder", "owner": "Owner", "estimated_time": "Estimated Time",
+                    "components": "Component", "labels": "Labels", "issues": "Coverage (Issues)", "pages": "Coverage (Pages)"}
+
+
 def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
     """«строка N, колонка X» of the first cell the inventory's signature rule ``rule_id`` finds — never the value."""
     from tools.project_inventory import token_signature_rule
 
-    for row, column, text in _cells(cases, ("Name", "Objective", "Precondition")):
+    cells = _cells(cases, ("Name", "Objective", "Precondition"))
+    for case in cases:  # and the columns that hold no text of a case: a custom field is already named by its column
+        fields = {**case["management"], **case["management"]["custom_fields"], "key": case["key"]}
+        fields.pop("custom_fields")
+        cells += [(case["row"], _MANAGED_COLUMNS.get(field, field), ", ".join(value) if isinstance(value, list) else value) for field, value in fields.items()]
+    for row, column, text in sorted(cells, key=lambda cell: cell[0]):
         if token_signature_rule((text or "").encode("utf-8")) == rule_id:
             return f"строка {row}, колонка {column}"
     return None

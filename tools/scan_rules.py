@@ -151,3 +151,19 @@ def _suspicious_kind(path: str, rule: str, prefix: str) -> str | None:
     if rule in CONTENT_RULES:
         return "source_secret_content" if is_source(name) else None
     return None
+
+
+# How a file format writes a quote so that its bytes do not show the one a reader sees: ``password = ""…""`` in a CSV cell.
+_HIDDEN_QUOTES = {suffix: forms for suffixes, forms in (
+    ((".csv",), (b'""',)),
+    ((".json", ".yaml", ".yml"), (b'\\"',)),
+    ((".xml", ".html", ".htm", ".md"), (b"&quot;", b"&#34;", b"&#x22;", b"&apos;", b"&#39;")),
+) for suffix in suffixes}
+
+
+def shown_quotes(suffix: str, contents: bytes) -> bytes:
+    """The bytes with the quotes the file's format hides shown as ``"``, for a second pass of the secret signatures; empty when it hides none."""
+    shown = contents
+    for form in _HIDDEN_QUOTES.get(suffix.casefold(), ()):
+        shown = shown.replace(form, b'"')
+    return b"" if shown == contents else shown

@@ -22,7 +22,7 @@ from typing import Any, Iterable, Mapping
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest
 from tools.drift_scan import scanner_digest
-from tools.scan_rules import INCLUDABLE_RULES, SECRET_DIRS, directory_reason, include_mode, is_source, path_reason
+from tools.scan_rules import INCLUDABLE_RULES, SECRET_DIRS, directory_reason, include_mode, is_source, path_reason, shown_quotes
 from tools.stack_catalog import MANIFEST_LANGUAGES
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 
@@ -352,7 +352,7 @@ def _secret_rule(path: Path, contents: bytes, project_path: str | None = None) -
     if not is_source(path.name) and _SECRET_NAME.search(path.stem):
         return "secret-filename-v1", "credential-material"
     settings = path.suffix.casefold() in _SETTINGS_SUFFIXES and not _OPENAPI.search(contents[:4096])  # a spec is a document: its examples stay
-    rule_id = token_signature_rule(contents, source=is_source(path.name), settings=settings)
+    rule_id = token_signature_rule(contents, source=is_source(path.name), settings=settings) or token_signature_rule(shown_quotes(path.suffix, contents))
     if rule_id is not None:
         return rule_id, "token-signature"
     if _has_password(path, contents):
