@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_project import junction
 from tests.test_cases_import import CSV, _project, _scan
 
 CSV_PATH = "cases/zephyr.csv"
@@ -35,6 +36,39 @@ def test_the_csv_stays_in_the_inventory_and_the_run_reads_it(tmp_path: Path, mon
     root = Path(scan["run_root"])
     found = run_csv(root, pilot_state.derive_state(root)["attempts"][-1])
     assert found is not None and found[0] == CSV_PATH and found[1] == CSV.encode("utf-8")
+
+
+def test_the_csv_behind_a_link_set_after_the_scan_is_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+    from tools.cases_import import run_csv
+    from tools.output_guard import OutputRefused
+
+    project = _project(tmp_path)
+    code, scan = _scan(project, monkeypatch)
+    assert code == 0, scan
+    root = Path(scan["run_root"])
+    attempt = pilot_state.derive_state(root)["attempts"][-1]
+    (project / "cases").rename(tmp_path / "moved")
+    junction(project / "cases", tmp_path / "moved")  # the same bytes, reached out of the project
+    with pytest.raises(OutputRefused, match="link or junction"):
+        run_csv(root, attempt)
+
+
+def test_a_csv_the_inventory_has_no_row_of_is_refused_unread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state, project_inventory
+    from tools.cases_import import CasesImportError, run_csv
+
+    project = _project(tmp_path)
+    code, scan = _scan(project, monkeypatch)
+    assert code == 0, scan
+    root = Path(scan["run_root"])
+    attempt = pilot_state.derive_state(root)["attempts"][-1]
+    read = project_inventory.read_inventory_receipt
+    monkeypatch.setattr(project_inventory, "read_inventory_receipt", lambda *args: {**read(*args), "files": []})
+    (project / CSV_PATH).unlink()  # a read would fail on the missing file before the refusal
+    with pytest.raises(CasesImportError) as refused:
+        run_csv(root, attempt)
+    assert refused.value.code == "IMPORT_CSV_CHANGED"
 
 
 def test_the_requirements_step_of_an_import_with_documents_still_reads_the_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
