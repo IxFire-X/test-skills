@@ -29,7 +29,7 @@
 команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  ready  doctor
 шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
                requirements_file
-предметные     canonical_document  answer_normalizer  batch_assembly  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
+предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
                test_case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  project_inventory
                existing_tests …
 журнал прогона run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад) < model_records < effective_canonical
@@ -101,6 +101,7 @@
 | `canonical_document` | обе | проверка канонического документа кейсов, его байты и ревизия |
 | `answer_normalizer` | обе | механика формы ответа модели, которую код правит до проверок: кавычки у «<…>», «<поле>» в теле запроса, строка статуса, пример тела, разделитель предупреждения разметки |
 | `batch_assembly` | обе | план пакетов и сборка кандидата кодом |
+| `carry` | обе | перенос принятых кейсов в повтор с изменёнными требованиями: отпечаток требования, группы по общим кейсам, что переносится |
 | `orchestrate_test_case_revision` | обе | публикация и выбор ревизии документа после ревью; круги доработки |
 | `revision_selection` | обе | линия ревизий ревьюера, выбор принятого документа |
 | `review_view` | обе | компактный вид кандидата, который читает ревьюер вместо полного JSON |
