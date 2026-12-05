@@ -399,6 +399,17 @@ def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_pa
     assert how_whole == [False]  # the source is never read whole
 
 
+def test_a_search_reads_the_files_of_the_run_that_carries_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    carry.publish_blocks(_follow(source, reuse_marker=False)["run_root"])
+    run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
+    read: list[Path] = []
+    monkeypatch.setattr(carry, "_frozen_files", lambda _project, root, *_rest, **_how: read.append(root) or {"src/app.py": [root.name]})  # no code is the same
+    monkeypatch.setattr(model_inputs, "source_refusal", lambda *_source: None)  # the second earlier run, not accepted, is compared too
+    assert carry.source_for_plan(run_root) is None
+    assert (read.count(run_root), len(read)) == (1, 3)
+
+
 def test_a_changed_file_of_the_code_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted(tmp_path, monkeypatch)
     write(source["project"], "src/extra.py", "extra = 3\n")
