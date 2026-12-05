@@ -1,6 +1,7 @@
 """v0.9 B4: every refusal of the package belongs to one of five families — what the agent does next — and the envelope says which."""
 from __future__ import annotations
 
+import argparse
 import ast
 import json
 import re
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import fixes, json_cli, run_pipeline
+from tools import api, fixes, json_cli, pilot_state, run_pipeline
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 _CODE = re.compile(r"^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?::|$)")
@@ -106,6 +107,21 @@ def test_the_report_counts_the_refusals_by_family_in_words() -> None:
     assert counted == {"by_family": {"исправить ответ": 1, "следующая команда": 1, "начать заново": 2}}
     assert fixes.family_line(counted) == ["- по семействам: исправить ответ 1, следующая команда 1, начать заново 2"]
     assert fixes.family_counts([]) == {} and fixes.family_line({}) == []
+
+
+@pytest.mark.parametrize("message", [
+    "STAGE_UNKNOWN: x",
+    "BATCH_SEMANTIC_CONFLICT: x; fix: " + fixes.RETRY_SPENT + "…",
+    "MODEL_STAGE_ARTIFACT_INVALID: x; fix: " + fixes.CODE_ANSWER_FIX,
+], ids=["of-the-code", "spent-retry", "answer-of-the-code"])
+def test_the_report_reads_from_a_line_the_family_the_envelope_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, message: str) -> None:
+    root = tmp_path / ".pilot-runs" / ("a" * 32)
+    root.mkdir(parents=True)
+    (root / "run-manifest.json").write_bytes(b"{}")
+    monkeypatch.setattr(pilot_state, "append_event", lambda *_args, **_kwargs: None)  # the line is what is read here
+    envelope = json_cli.error_envelope(ValueError(message))
+    api._record_refusal(argparse.Namespace(run_root=root, command="submit", stage="tc-generator:b1"), envelope)
+    assert fixes.family_counts(json_cli.jsonl_rows(root / "refusals.jsonl")) == {"by_family": {fixes.FAMILY_NAMES[envelope["family"]]: 1}}
 
 
 def test_the_other_envelopes_say_it_too(capsys: pytest.CaptureFixture[str]) -> None:
