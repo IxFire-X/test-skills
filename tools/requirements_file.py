@@ -8,7 +8,7 @@ from typing import Any, Mapping, Sequence
 
 from tools import cases_import, scope_pause
 from tools.confined_output import atomic_write_confined_bytes_at_root
-from tools.project_inventory import token_signature_rule
+from tools.project_inventory import quoted_line_rule
 from tools.requirement_lines import document_lines, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
@@ -131,7 +131,7 @@ def _cell(source: Mapping[str, Any]) -> str:
     if source["missing"]:
         return MISSING[source["missing"]]
     text = source["text"]
-    if token_signature_rule(text.encode("utf-8")):  # the whole text, not only the shown part: a cut must not leave a half of a secret
+    if quoted_line_rule(Path(source["path"]).suffix, text):  # the whole text, not only the shown part: a cut must not leave a half of a secret
         return HIDDEN
     shown = text if len(text) <= CELL_LIMIT else text[:CELL_LIMIT].rstrip()
     tail = f" {MORE}" if shown != text or shown.endswith(":") else ""

@@ -149,9 +149,23 @@ def test_a_csv_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyte
     assert _table(root)["SREQ-0001"] == ("Проверить, что combine соединяет значения через двоеточие", "cases/zephyr.csv, запись 2", requirements_file.IN_CASES)
 
 
+def _cell_of(text: str) -> str:
+    return requirements_file._cell({"path": DOC, "missing": None, "text": text})
+
+
 def test_a_line_like_a_secret_is_not_shown() -> None:
     line = "Ключ стенда: " + "AKIA" + "ABCDEFGHIJKLMNOP"
-    assert requirements_file._cell({"missing": None, "text": "x" * requirements_file.CELL_LIMIT + " " + line}) == requirements_file.HIDDEN
+    assert _cell_of("x" * requirements_file.CELL_LIMIT + " " + line) == requirements_file.HIDDEN
+
+
+@pytest.mark.parametrize("line", ['Вход на стенд: password = "{}".'.format("P@ssw" + "0rd!2024"), 'Тело запроса: {{"password": "{}"}}.'.format("jake" + "jake")],
+                         ids=["signs in quotes", "a key in quotes"])
+def test_a_password_in_a_line_of_a_requirement_is_not_shown(line: str) -> None:
+    assert _cell_of(line) == requirements_file.HIDDEN
+
+
+def test_a_line_that_only_speaks_of_a_password_is_shown() -> None:
+    assert _cell_of("Пароль не короче 8 символов, token выдаётся при входе.").startswith("Пароль не короче 8 символов")
 
 
 def test_the_file_follows_the_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
