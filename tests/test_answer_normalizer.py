@@ -104,6 +104,11 @@ def test_a_block_of_the_whole_body_that_passes_its_check_stays_as_written() -> N
     assert _text(document) == written and _codes(document) == []
 
 
+def test_a_block_of_the_whole_body_that_contradicts_its_check_is_replaced() -> None:
+    document, summary = _laid(_step("/owners", _root("equals", ["a"]), text='Ответ.\n\nHTTP 200 OK\n["x"]'))
+    assert _text(document) == 'Ответ.\n\nHTTP 200 OK\n\nПример тела:\n[\n  "a"\n]' and "http_body_replaced ×1" in summary and _codes(document) == []
+
+
 def test_another_length_of_the_whole_body_stays_refused() -> None:
     document, _summary = _laid(_step("/owners", _root("length_equals", 2)))
     assert _text(document) == "Ответ.\n\nHTTP 200 OK" and "SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING" in _codes(document)
