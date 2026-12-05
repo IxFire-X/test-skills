@@ -11,7 +11,9 @@ from tests.helpers_mode_b import prepared_project
 from tests.p4_flow import ingest, junit, materialize, word, write_report
 from tests.snapshots import restored
 from tests.test_p6a_portability import _pack_copy
+from tools import pilot_state, run_report
 from tools.doctor import inspect_environment
+from tools.run_facts import run_numbers
 
 REPORT = "test-results/pytest.xml"
 FAILED = "По отчётам пакета: тестовых методов 1, прошли 0, упали 1, пропущены 0; упали: test_selected. Сверьте с выводом вашей сборки."
@@ -36,6 +38,19 @@ def test_ingest_counts_the_methods_and_names_the_failed_ones_when_it_closes_and_
     output = ingest(project, run_root, capsys)[1]
     assert (output["verdict"], output["for_human"]) == ("FAIL", FAILED), output
     assert ingest(project, run_root, capsys)[1]["for_human"] == FAILED
+
+
+def test_the_line_names_twenty_failed_methods_and_counts_the_rest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    methods = [f"test_{index:02d}" for index in range(22)]
+    rows = [{"file_id": "F", "symbol_id": name, "status": "ERROR" if index < 2 else "FAILED"} for index, name in enumerate(methods)]
+    payload = {"verdict": "FAIL", "execution_source": {"statement": "reports"}, "execution_evidence": rows,
+               "stats": {"total": 23, "passed": 1, "failed": 20, "errors": 2, "skipped": 0}}
+    symbols = [{"file_id": "F", "symbol_id": name, "locator": {"kind": "python_module_function", "function_name": name}} for name in methods]
+    monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: {"record": {"payload": payload}})
+    monkeypatch.setattr(pilot_state, "derive_state", lambda *_args: {"events": []})
+    monkeypatch.setattr(run_report, "automation_artifact", lambda *_args: {"artifacts": {"generated_symbols": symbols}})
+    assert run_numbers(tmp_path, "0" * 32)["for_human"] == (
+        f"По отчётам пакета: тестовых методов 23, прошли 1, упали 22, пропущены 0; упали: {', '.join(methods[:20])} и ещё 2. Сверьте с выводом вашей сборки.")
 
 
 def test_a_report_rewritten_to_passed_is_taken_and_its_numbers_differ_from_the_build(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
