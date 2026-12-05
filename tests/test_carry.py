@@ -39,6 +39,7 @@ def _document(texts: list[str], cases: list[tuple[int, ...]], **groups: str) -> 
         "test_cases": [{"case_id": f"TC-{k}", "requirement_ids": [f"CREQ-{n:04}" for n in numbers],
                         **({"param_group": groups[f"TC{k}"]} if f"TC{k}" in groups else {})}
                        for k, numbers in enumerate(cases, start=1)],
+        "requirements": [{"requirement_id": f"CREQ-{n:04}", "text": "", "provenance": []} for n in range(1, len(texts) + 1)],
     }
 
 
@@ -90,6 +91,36 @@ def test_a_requirement_whose_canonical_requirement_lost_its_cases_is_written_aga
     source["source_to_canonical_mappings"][0]["canonical_requirement_ids"] = ["CREQ-0001", "CREQ-0004"]  # a successor by subtraction: no case is left of the second
     plan = carry_plan(source, [_requirement(1, "а"), _requirement(2, "б"), _requirement(3, "в")])
     assert _carried(plan) == ["TC-2", "TC-3"] and plan["affected"] == ["SREQ-0001"]
+
+
+def _first_gone(place: str, said: str) -> dict[str, Any]:
+    """The plan of a repeat of four requirements that lost the first: *said* stands in the question to the analyst, the diagnostic, the canonical
+    requirement or the case of the second."""
+    source = _document(["а", "б", "в", "г"], [(1,), (2,), (3,), (4,)])
+    answered = {"owned_source_requirement_ids": [row["source_requirement_id"] for row in source["source_requirements"]],
+                "requirements": source["requirements"], "test_cases": source["test_cases"],
+                "analyst_questions": [{"question": said, "requirement_ids": ["CREQ-0002"]}] if place == "question" else [],
+                "diagnostics": [{"code": "N", "message": said}] if place == "diagnostic" else []}
+    if place == "canon":
+        source["requirements"][1]["text"] = said
+    if place == "case":
+        source["test_cases"][1]["title"] = said
+    return carry_plan(source, [_requirement(number, text) for number, text in enumerate(["б", "в", "г"], start=1)], answers=[answered])
+
+
+@pytest.mark.parametrize(("place", "said"), [("question", "SREQ-0002 противоречит SREQ-0001?"), ("diagnostic", "SREQ-0002 противоречит SREQ-0001"),
+                                             ("canon", "см. SREQ-0001"), ("case", "см. SREQ-0001")], ids=["question", "diagnostic", "canon", "case"])
+def test_a_group_whose_text_names_a_requirement_outside_it_is_written_again(place: str, said: str) -> None:
+    plan = _first_gone(place, said)
+    assert _carried(plan) == ["TC-3", "TC-4"] and plan["affected"] == ["SREQ-0001"]
+
+
+def test_a_question_that_names_its_own_requirement_goes_with_it() -> None:
+    assert _carried(_first_gone("question", "SREQ-0002 — какой формат?")) == ["TC-2", "TC-3", "TC-4"]
+
+
+def test_a_case_that_names_the_old_number_of_its_requirement_is_written_again() -> None:
+    assert _carried(_first_gone("case", "проверка SREQ-0002")) == ["TC-3", "TC-4"]
 
 
 def test_with_over_half_affected_nothing_is_carried() -> None:

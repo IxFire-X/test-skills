@@ -128,13 +128,33 @@ def _found_again(source: Sequence[Mapping[str, Any]], requirements: Sequence[Map
     return {item: once[mark] for item, mark in old.items() if seen[mark] == 1 and mark in once}
 
 
+def _misnames(canon: Mapping[str, Any], answers: Sequence[Mapping[str, Any]], sources: Sequence[str], cases: Sequence[str],
+              matched: Mapping[str, str]) -> bool:
+    """Whether a text the group of *sources* and *cases* would take along names a requirement of the source the new run would read as another: a
+    canonical requirement, a question or a diagnostic of *answers* (the fragments of the source) one outside the group, or a case — carried word for
+    word — one outside it or one of the group whose number moves."""
+    from tools.review_view import leaves
+
+    own = {item for row in canon["source_to_canonical_mappings"] if row["source_requirement_id"] in sources for item in row["canonical_requirement_ids"]}
+    renumbered = [text for row in canon["requirements"] if row["requirement_id"] in own for text in (row["text"], *map(_after_path, row["provenance"]))]
+    for part in answers:
+        if set(sources).intersection(part["owned_source_requirement_ids"]):
+            renumbered += [row["question"] for row in part.get("analyst_questions", ()) if own.intersection(row["requirement_ids"])]
+            renumbered += [f"{row['code']} {row['message']}" for row in _diagnostics(part, {*sources, *own, *cases})]
+    verbatim = [text for case in canon["test_cases"] if case["case_id"] in cases for text in leaves(case)]
+    ids = _naming([row["source_requirement_id"] for row in canon["source_requirements"]])
+    stay = {item for item in sources if matched[item] == item}
+    return not (set(re.findall(ids, "\n".join(renumbered))) <= set(sources) and set(re.findall(ids, "\n".join(verbatim))) <= stay)
+
+
 def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
-               same: Callable[[str, str], bool] = lambda _old, _new: True) -> dict[str, Any]:
+               same: Callable[[str, str], bool] = lambda _old, _new: True, answers: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """Which groups of *source* — an accepted canonical document — are carried into a run whose marker names *requirements*, its source requirements:
 
-    ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group carried whole: it has cases, and each of its
+    ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group carried whole: it has cases, each of its
                    requirements has a case for every canonical requirement it maps to, is found again by its print, exactly once on both sides, and
-                   holds *same* (id in the source, id in the new run);
+                   holds *same* (id in the source, id in the new run), and no text it takes along names a requirement wrong (``_misnames``, which
+                   reads *answers*, the fragments of the source);
     ``left``     — ``{source_requirement_ids, case_ids, gone}`` of each group of the source that is not: ``gone`` are its requirements the new run
                    does not name any more (removed or changed);
     ``affected`` — the requirements of the new run the generator writes, in their order;
@@ -148,7 +168,8 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     carried: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
     for sources, cases in tied_groups(source):
-        if cases and not bare.intersection(sources) and all(item in matched and same(item, matched[item]) for item in sources):
+        if cases and not bare.intersection(sources) and all(item in matched and same(item, matched[item]) for item in sources) \
+                and not _misnames(source, answers, sources, cases, matched):
             carried.append({"requirements": {item: matched[item] for item in sources}, "case_ids": cases})
         else:
             left.append({"source_requirement_ids": sources, "case_ids": cases, "gone": [item for item in sources if old[item] not in named]})
@@ -177,7 +198,7 @@ def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matc
 
 
 def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
-                 blocks: Mapping[str, Any]) -> dict[str, Any]:
+                 blocks: Mapping[str, Any], answers: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """:func:`carry_plan` held by the documents: *source_blocks* and *blocks* are the ``requirement-blocks`` of the source and of the new run.  Nothing is
     carried — ``reason`` says why — where the set of documents, a line outside every block or the order of the shared requirements differs, over half
     is affected or the canonical document of the source does not hang together; a requirement goes only when its record stands word for word on a
@@ -193,7 +214,7 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
             return (reason is None and before is not None and after is not None and before["print"] == prints[old]
                     and before["verbatim"] and after["verbatim"] and bool(after["blocks"]) and before["blocks"] == after["blocks"])
 
-        plan = carry_plan(source, requirements, same)
+        plan = carry_plan(source, requirements, same, answers)
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:  # doubt is never a carry, and no command fails for it
         return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0,
                 "reason": f"канон прогона-источника не разбирается: {type(error).__name__}: {str(error)[:200]}"}
@@ -233,13 +254,24 @@ def _taken(canon: Mapping[str, Any], answered: Mapping[str, Any], carried: Mappi
             "operations": [row for row in canon["operation_capabilities"] if row["capability_id"] in called]}
 
 
+def _naming(ids: Collection[str]) -> str:
+    """The pattern of one of *ids* where a text names it: no part of a longer word, and not the name of a file."""
+    either = "|".join(map(re.escape, sorted(ids, key=len, reverse=True)))
+    return rf"(?<![\w-])(?:{either})(?![\w-]|[.:]\w)"
+
+
+def _after_path(mark: str) -> str:
+    """A mark of ``provenance`` after the path of its file — an id inside the path is part of the name; the whole of a mark of no file."""
+    path, line = mark_place(mark)
+    return mark[len(path):] if line is not None or "/" in path else mark
+
+
 def _renumbered(text: str, numbers: Mapping[str, str]) -> str:
     """*text* with the ids of source requirements as the new run names them (*numbers*, id in the source → id in the new run), in one pass: an id moved
     onto another moves once; an id not carried stays the source's."""
     if not numbers:
         return text
-    ids = "|".join(map(re.escape, sorted(numbers, key=len, reverse=True)))
-    return re.sub(rf"(?<![\w-])(?:{ids})(?![\w-]|[.:]\w)", lambda found: numbers[found.group()], text)
+    return re.sub(_naming(numbers), lambda found: numbers[found.group()], text)
 
 
 def _placed(requirement: Mapping[str, Any], olds: Sequence[str], before: Mapping[str, Any], after: Mapping[str, Any], numbers: Mapping[str, str],
@@ -260,8 +292,8 @@ def _placed(requirement: Mapping[str, Any], olds: Sequence[str], before: Mapping
             marks.extend(() if placed else fresh)
             placed = True
         else:
-            kept = len(path) if line is not None or "/" in path else 0  # the path of a file of the code: an id inside it is part of its name
-            marks.append(mark[:kept] + _renumbered(mark[kept:], numbers))
+            rest = _after_path(mark)
+            marks.append(mark[:len(mark) - len(rest)] + _renumbered(rest, numbers))
     return {**requirement, "text": _renumbered(requirement["text"], numbers), "provenance": list(dict.fromkeys(marks))}
 
 
@@ -425,10 +457,11 @@ def _csv_given(root: Path) -> bool:
 def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
                 wait: float | None = None) -> dict[str, Any]:
     """The run *run_id* as the source of a carry into this run, every condition on it checked, reads only — in the order of a reuse of a plan, the code
-    of the context in place of «the same inputs»: ``{source, effective, blocks, blocks_digest}``, or ``{reason}`` — why nothing is carried from it.
-    A file of the source that does not read as its journal binds it is REUSE_SOURCE_INVALID, and a run that is no run to read MODEL_REUSE_REFUSED, as
-    for a reuse.  *wait*: for the lock of that run (``run_lock.for_one_read``)."""
+    of the context in place of «the same inputs»: ``{source, effective, blocks, blocks_digest, answers}`` (the fragments its batches recorded), or
+    ``{reason}`` — why nothing is carried from it.  A file of the source that does not read as its journal binds it is REUSE_SOURCE_INVALID, and a run
+    that is no run to read MODEL_REUSE_REFUSED, as for a reuse.  *wait*: for the lock of that run (``run_lock.for_one_read``)."""
     from tools import model_inputs, pilot_state
+    from tools.orchestrate_test_case_revision import journal_assembly
 
     if run_id == root.name:
         raise model_inputs.ModelReuseRefused("MODEL_REUSE_REFUSED: тот же прогон — переиспользуется только прошлый прогон")
@@ -456,7 +489,8 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
             return {"reason": f"прогон {run_id}: {refusal}"}
         effective = model_inputs.strict_read(run_id, "effective-canonical", lambda: pilot_state.read_effective_canonical(source["root"], satt))
         held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
-        return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"]}
+        answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
+        return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers}
 
 
 def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
@@ -469,7 +503,7 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
     blocks = run_blocks(root, str(attempt["attempt_id"]), state)
     if blocks is None:
         return {"reason": "документ этого прогона изменён или пропал"}
-    choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks)
+    choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"])
     return {**found, "choice": choice} if choice["carried"] else {"reason": choice["reason"]}
 
 
@@ -532,19 +566,16 @@ def carried_batches(project: Path, found: Mapping[str, Any]) -> list[dict[str, A
     """The batches of the source that hold carried requirements, in the order of its plan: ``{batch, fragment, pairs, origin, planned}`` — the batch
     as planned there, the fragment it recorded, its requirements carried (id in the source → id in the new run, in the order of the batch), who wrote
     its cases (``_written_by``) and the whole plan of the source."""
-    from tools import model_inputs, pilot_state
-    from tools.orchestrate_test_case_revision import journal_assembly
+    from tools import model_inputs
 
     source = found["source"]
     run_id, sroot, state, satt = source["run_id"], source["root"], source["state"], str(source["attempt"]["attempt_id"])
     plan = model_inputs.strict_read(run_id, "batch-plan", lambda: model_inputs.generator_input(project, sroot, state, satt, "plan"))
-    with pilot_state.as_recorded(sroot):
-        fragments = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(sroot, satt)[2])
     earlier = model_inputs.strict_read(run_id, CARRIED_KIND, lambda: _recorded_carry(sroot, satt, state, plan["digest"]))
     own = {row["batch_id"]: row["origin"] for row in (earlier or {}).get("batches", ())}
     pairs = {old: new for group in found["choice"]["carried"] for old, new in group["requirements"].items()}
     return [{"batch": batch, "fragment": fragment, "pairs": mine, "origin": _written_by(source, batch["batch_id"], own.get(batch["batch_id"])), "planned": plan}
-            for batch, fragment in zip(plan["batches"], fragments, strict=True)
+            for batch, fragment in zip(plan["batches"], found["answers"], strict=True)
             if (mine := {item: pairs[item] for item in batch["owned_source_requirement_ids"] if item in pairs})]
 
 

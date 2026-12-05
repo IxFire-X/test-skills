@@ -845,5 +845,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+leaves = _leaves  # every value of a JSON value as text: ``tools.carry`` reads those of a case
+
 if __name__ == "__main__":
     raise SystemExit(main())
