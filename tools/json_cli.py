@@ -91,6 +91,7 @@ _MODEL_REQUEST_FLAGS = ("--model-id", "--invocation-id", "--input-digest", "--re
 
 _REFUSALS = "refusals.jsonl"
 DRY_RUN_REFUSALS = "dry-run-refusals.jsonl"  # the refusals of ``submit --dry-run``: a line each, no event — the journal is not touched by a check
+UNTOUCHED_RUN = ("CONCURRENT_WRITER", "JOURNAL_CORRUPT", "RUN_FORMAT_OLD")  # after these refusals no command writes or reads the run again
 
 
 def emit_json(payload: object, *, indent: int | None = None, sort_keys: bool = True, separators: tuple[str, str] | None = (",", ":")) -> None:
@@ -200,7 +201,7 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
 
     from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes
 
-    if run_root is None or code in ("CONCURRENT_WRITER", "JOURNAL_CORRUPT", "RUN_FORMAT_OLD"):  # a busy run is written by no one else's command; a journal that fails its checks, or of another format, takes nothing
+    if run_root is None or code in UNTOUCHED_RUN:  # a busy run is written by no one else's command; a journal that fails its checks, or of another format, takes nothing
         return
     try:
         from tools.output_guard import local_path_text

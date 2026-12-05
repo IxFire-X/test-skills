@@ -77,6 +77,21 @@ def test_a_refused_answer_gets_no_command_and_a_spent_retry_gets_the_way_out(tmp
     assert code == 2 and out["next"].endswith(f'--run "{run["root"].name}" --abandon LEFT_BEFORE_REVIEW')
 
 
+def test_a_refused_answer_costs_no_comparison_of_the_project(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_generator_run(tmp_path)
+    call(capsys, "prepare", run["root"], run["stages"][0])
+    put(run["root"], run["stages"][0], {"status": "COMPLETE"})
+    compared: list[object] = []
+    monkeypatch.setattr(run_pipeline, "_status_drift", lambda *args: compared.append(args) or {})
+    code, out = call(capsys, "submit", run["root"], run["stages"][0])
+    assert code == 2 and out["next"] is None and not compared
+
+
+def test_a_busy_run_is_not_waited_for_a_second_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(next_step, "_as_status", lambda *_args: pytest.fail("the run was read"))
+    assert next_step.of_refusal(tmp_path, "submit", "tc-reviewer:canonical", "CONCURRENT_WRITER") is None
+
+
 def test_a_dry_run_says_nothing_of_the_next_step(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
     call(capsys, "prepare", run["root"], run["stages"][0])

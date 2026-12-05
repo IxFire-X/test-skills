@@ -163,5 +163,5 @@ def test_a_marker_answer_with_a_byte_order_mark_and_a_hyphen_is_taken(tmp_path: 
 def test_a_json_cut_after_a_byte_order_mark_is_still_named(tmp_path: Path) -> None:
     path = tmp_path / "answer.json"
     path.write_text('{"a": [1, 2', encoding="utf-8-sig")
-    with pytest.raises(ValueError, match="MODEL_OUTPUT_TRUNCATED|ANSWER_JSON_INVALID"):
+    with pytest.raises(ValueError, match="MODEL_OUTPUT_TRUNCATED"):
         api._load_answer(str(path), tmp_path)

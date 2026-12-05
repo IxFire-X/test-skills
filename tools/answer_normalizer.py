@@ -165,7 +165,7 @@ def _with_status_line(text: str, assertions: Sequence[Any]) -> str:
     codes = [item["expected"]["value"] for item in assertions
              if isinstance(item, Mapping) and isinstance(item.get("actual"), Mapping) and item["actual"].get("kind") == "http_status" and item.get("operator") == "equals"
              and isinstance(item.get("expected"), Mapping) and item["expected"].get("kind") == "literal" and type(item["expected"].get("value")) is int]
-    if not codes or len(set(codes)) != 1 or http_result_problem(text, codes) is None:
+    if len(set(codes)) != 1 or http_result_problem(text, codes) is None:
         return text
     code = codes[0]
     reason = HTTPStatus(code).phrase if code in HTTPStatus._value2member_map_ else None

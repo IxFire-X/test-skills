@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from tools import output_guard, stages
-from tools.json_cli import spent_stages
+from tools.json_cli import UNTOUCHED_RUN, spent_stages
 from tools.model_steps import read_model_request
 from tools.run_journal import closure_cache, derive_state
 
@@ -19,14 +19,15 @@ _RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNR
 NO_MODEL_NOTE = "без --model-id в отчёте у этого шага не будет модели; у следующих prepare называй --model-id <ID модели твоей сессии>"
 
 
-def _as_status(run_root: Path) -> dict[str, Any]:
-    """The next step as ``status`` says it; ``{}`` where that cannot be read — the answer of the step stands without it and the agent asks ``status``."""
+def _as_status(run_root: Path, compare: bool = True) -> dict[str, Any]:
+    """The next step as ``status`` says it; ``{}`` where that cannot be read — the answer of the step stands without it and the agent asks ``status``.
+    ``compare`` false: without the comparison of the project."""
     try:
         from tools.run_pipeline import status_result  # up the layers: the command ``status`` computes it
 
         project, root = output_guard.existing_run(run_root)
         with closure_cache():  # the closure of the command when it has one: what it read is not read and checked again
-            found = status_result(project, root.name)
+            found = status_result(project, root.name, compare)
     except Exception:  # whatever fails here, an answer that was recorded stays a success and a refusal stays itself
         return {}
     warnings = [row for row in found.get("warnings") or [] if str(row).startswith(_RUN_WARNINGS)]
@@ -52,7 +53,7 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
         if stage in spent_stages(root, attempt_id):  # the one retry was refused: ``status`` names the way out
             return after_submit(run_root, result)
         step = {"verb": "submit", "stage": stage}
-        found: dict[str, Any] = {"state": {"scope": "scope_pause", "plan": "generator"}.get(stage) or stages.answer_of(stage)[0], "waiting_for": "model", "next": step}
+        found: dict[str, Any] = {"state": stages.state_of(stage), "waiting_for": "model", "next": step}
         from tools.run_scan import next_command  # up the layers
 
         if command := next_command(project, root, step):
@@ -64,9 +65,15 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
     return _joined(result, found)
 
 
-def of_refusal(run_root: Path, command: str, stage: str) -> str | None:
+def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None) -> str | None:
     """The command for a refusal of ``prepare`` or ``submit``, only where it is another step than the refused one: a refused answer is mended as its
     ``fix`` says (``status`` would repeat the refused command, without ``--transport-attempts 2``)."""
-    found = _as_status(run_root)
-    step = found.get("next") or {}
-    return None if (step.get("verb"), step.get("stage")) == (command, stage) else found.get("next_command")
+    if code in UNTOUCHED_RUN:  # ``status`` would meet the same run: a second wait for a busy lock, to say nothing
+        return None
+
+    def other(compare: bool) -> str | None:
+        found = _as_status(run_root, compare)
+        step = found.get("next") or {}
+        return None if (step.get("verb"), step.get("stage")) == (command, stage) else found.get("next_command")
+
+    return other(False) and other(True)  # the project is compared only where there is a command to name: a changed file takes it away, it never gives one

@@ -790,16 +790,16 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
     value = deepcopy(fragment)
     counts: dict[str, int] = {}
 
-    def put(item: dict[str, Any], key: str, new: Any, name: str | None = None) -> None:
+    def put(item: dict[str, Any], key: str, new: Any) -> None:
         if _missing(item, key):
             item[key] = new
-            counts[name or key] = counts.get(name or key, 0) + 1
+            counts[key] = counts.get(key, 0) + 1
 
     def place(item: dict[str, Any], position: int) -> None:
         """``display_order`` of what a case holds: put where it is left out, set to the position where it says another."""
         if not _missing(item, "display_order") and (type(item["display_order"]) is not int or item["display_order"] != position):
-            del item["display_order"]
-            put(item, "display_order", position, "display_order_fixed")
+            item["display_order"] = position
+            counts["display_order_fixed"] = counts.get("display_order_fixed", 0) + 1
         put(item, "display_order", position)
 
     if "diagnostics" not in value:
@@ -904,7 +904,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
     order = ["diagnostics", "display_order", "display_order_fixed", "setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "manual_only", "manual_reason",
              "automation_blockers", "sensitive", "semantic_type", "http_body_quoted", "http_body_placeholder", "http_status_line",
              "http_body_template", "http_body_replaced", "http_body_removed"]
-    return value, [f"{name} ×{counts[name]}" for name in order if name in counts]
+    return value, [f"{name} ×{counts[name]}" for name in [*order, *sorted(counts.keys() - set(order))] if name in counts]  # a counter with no place in order is said last
 
 
 def fill_rework_mechanics(answer: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:

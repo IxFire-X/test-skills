@@ -663,11 +663,11 @@ def cmd_status(args: Any) -> int:
     return 0
 
 
-def _status_result(project: Path, run_id: str) -> dict[str, Any]:
+def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str, Any]:
     root, run, state = _read_run_coordinate(project, run_id, allow_moved=True)
     attempt = state["attempts"][-1] if state["attempts"] else None
     # the drift of the project is a fact of the run, so it makes the state; a closed or left run is not changed by it (tools.stages)
-    open_run = attempt is not None and attempt.get("state") != "TERMINAL" and _moved_project_note(project, root) is None
+    open_run = compare and attempt is not None and attempt.get("state") != "TERMINAL" and _moved_project_note(project, root) is None
     # in a moved project the baseline binds the folder name and path of the scan, so the comparison would report a
     # drift of no file at all; the PROJECT_MOVED note says that the check is not made here
     result = _durable_status(project, root, stage="status", **(_status_drift(project, root, run["manifest"], attempt) if open_run else {}))
@@ -782,7 +782,7 @@ def main(argv: list[str] | None = None) -> int:
 
             fields = error_fields(error)
             code = getattr(error, "code", None) or error_code_prefix(fields["message"]) or "INPUT_INVALID"
-            _print({"status": "error", "reason": code, **fields, "code": code})
+            _print({"status": "error", "reason": code, **fields, "code": code, **_cause_of(error)})
             return 2
         if isinstance(error, (KeyError, TypeError, OSError)):
             # a JSON answer with the code instead of a traceback; an OSError names its file

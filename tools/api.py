@@ -102,7 +102,7 @@ def _load_answer(path: str, project: Path | None = None) -> _Answer:
     try:
         return _Answer(loads_json_strict(raw.decode("utf-8-sig")), len(raw))  # a byte order mark of the editor that wrote the file is no part of the JSON
     except (UnicodeDecodeError, StrictJsonError) as error:
-        if step_size.looks_truncated(raw.decode("utf-8", "replace")):
+        if step_size.looks_truncated(raw.decode("utf-8-sig", "replace")):
             raise ValueError(step_size.truncated_message(len(raw)) + "; fix: " + step_size.TRUNCATED_FIX) from error
         raise ValueError(f"ANSWER_JSON_INVALID: {path}: {error}; fix: " + step_size.JSON_INVALID_FIX) from error
 
@@ -133,13 +133,16 @@ def _cmd_validate_canonical(a):
     return candidate_rows(a.document) or canonical_document.validate_canonical_document(a.document)
 
 
+def _says_next(args: argparse.Namespace) -> bool:
+    """Whether the answer or the refusal of the command says what comes next: ``prepare``, and a ``submit`` that records (a check or an interruption does not)."""
+    return args.command == "prepare" or (args.command == "submit" and not args.dry_run and args.abort is None)
+
+
 def _followed(args: argparse.Namespace, result: Any) -> Any:
-    """The answer of the command with what comes next: ``prepare``, and a ``submit`` that recorded (a check or an interruption says nothing of it)."""
-    if args.command == "prepare":
-        return next_step.after_prepare(args.run_root, args.stage, result, args.model_id)
-    if args.command == "submit" and not args.dry_run and args.abort is None:
-        return next_step.after_submit(args.run_root, result)
-    return result
+    """The answer of the command with what comes next."""
+    if not _says_next(args):
+        return result
+    return next_step.after_prepare(args.run_root, args.stage, result, args.model_id) if args.command == "prepare" else next_step.after_submit(args.run_root, result)
 
 
 def _diagnostics(result: Any) -> bool:
@@ -230,8 +233,8 @@ def main(argv: list[str] | None = None) -> int:
         # <run>/refusals.jsonl with its event, when the command names its run; a dry run: a line of dry-run-refusals.jsonl, no event, no answer written.
         # Before the next step is read: a spent retry is in that line
         _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run)
-        if args.command in ("prepare", "submit") and not dry_run and getattr(args, "abort", None) is None:
-            envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage)
+        if _says_next(args):
+            envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, envelope.get("code"))
         _print(envelope)
         return 2
     status = "invalid" if invalid is not None and invalid(result) else "ok"

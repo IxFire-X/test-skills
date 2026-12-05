@@ -36,6 +36,11 @@ def answer_of(stage_instance_id: str) -> tuple[str, str | None]:
     return (state, "submit") if state else UNKNOWN
 
 
+def state_of(stage_instance_id: str) -> str:
+    """The state of a run that waits at a step of ``prepare`` — a request of the model, the plan of the batches or the pause of the human."""
+    return {"scope": "scope_pause", "plan": "generator"}.get(stage_instance_id) or answer_of(stage_instance_id)[0]
+
+
 # one fixed text for each cause of a way out — the state alone does not say which; a changed file of the project comes first (it also
 # breaks the evidence the status reads back)
 _RECOVERY = {
