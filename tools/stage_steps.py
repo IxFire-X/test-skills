@@ -441,9 +441,10 @@ def _refuse_linked_inbox(root: Path) -> None:
 
 
 def _refuse_terminal(state: Mapping[str, Any], attempt_id: str) -> None:
-    """A closed attempt takes no request and no answer, whatever the stage."""
+    """A closed attempt, or one the run was left at, takes no request and no answer, whatever the stage: refused before the first file."""
     if next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)["state"] == "TERMINAL":
         raise ValueError(f"ATTEMPT_TERMINAL: the attempt {attempt_id} is closed; nothing more is asked or recorded in it")
+    pilot_state.refuse_left(state["events"], attempt_id)
 
 
 def _refuse_unready(stage: str, step: Mapping[str, Any]) -> None:
@@ -528,6 +529,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
             _refuse_terminal(state, attempt_id)  # as the submit of the plan does
             return {"stage": stage, **pilot_state.reuse_plan(root, attempt_id, reuse_from)}
         if not step["done"]:
+            pilot_state.refuse_left(state["events"], attempt_id)  # the draft of the questions of the scope is a write too
             _refuse_linked_inbox(root)
         asked = step["direct"][0](root, step)
         if not step["done"] and not (root / SLOT_DIR).is_dir():

@@ -60,6 +60,7 @@ from tools.run_journal import (  # the journal of events, right above the files 
     frozen_baseline,
     frozen_inventory as _frozen_inventory,
     head_behind,
+    is_left,
     model_lifecycle_projection_with_state as _model_lifecycle_projection_with_state,
     publications as _publications,
     read_closure_artifact,

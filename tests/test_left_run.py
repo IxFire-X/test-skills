@@ -1,16 +1,15 @@
 """The run left before the review (``finish --abandon LEFT_BEFORE_REVIEW``) takes no further write: its journal refuses every event of the
-attempt, and ``plan`` and ``scope`` refuse before their first file."""
+attempt, ``prepare`` and ``submit`` refuse before their first file, and it stays left without its mark file."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
 
-from tests.helpers_run import new_run, record_scope, shared_paused_run
+from tests.helpers_run import answer_batch, new_run, record_scope, shared_generator_run, shared_paused_run, stage_call, write_slot
 from tests.journal_helpers import assert_refused_once, files_minus_journal, journal_minus_refusals
 from tests.test_release_ways_out import _main
-from tools import api, pilot_state
+from tools import pilot_state
 from tools.project_inventory import read_execution_baseline, read_inventory_receipt, select_context_batches
 
 
@@ -19,21 +18,14 @@ def _leave(capsys: pytest.CaptureFixture[str], root: Path) -> None:
     assert code == 0, left
 
 
-def _refused_as_left(capsys: pytest.CaptureFixture[str], root: Path, argv: list[str]) -> None:
+def _refused_as_left(capsys: pytest.CaptureFixture[str], root: Path, command: str, stage: str) -> None:
     """The command answers RUN_LEFT and writes nothing but its refusal."""
     journal, files = journal_minus_refusals(root), files_minus_journal(root)
     capsys.readouterr()
-    code = api.main([*argv, "--run-root", str(root)])
-    answer = json.loads(capsys.readouterr().out)
+    code, answer = stage_call(capsys, command, root, stage)
     assert (code, answer["code"]) == (2, "RUN_LEFT"), answer
     assert journal_minus_refusals(root) == journal and files_minus_journal(root) == files
     assert_refused_once(root, journal, "RUN_LEFT")
-
-
-def _slot(root: Path, stage: str, answer: dict) -> None:
-    path = root / "incoming" / f"{stage}.json"
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
 
 
 def test_a_left_attempt_takes_no_further_event(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -57,14 +49,28 @@ def test_the_plan_of_a_left_run_is_refused_before_its_first_file(tmp_path: Path,
     root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)
     _leave(capsys, root)
-    _slot(root, "plan", {"subject": "Оплата и возврат"})
-    _refused_as_left(capsys, root, ["submit", "--stage", "plan"])
+    write_slot(root, "plan", {"subject": "Оплата и возврат"})
+    _refused_as_left(capsys, root, "submit", "plan")
 
 
 @pytest.mark.parametrize("command", ["submit", "prepare"])
 def test_the_scope_of_a_left_run_is_refused_before_its_first_file(tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str) -> None:
     root, _attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     _leave(capsys, root)
-    _slot(root, "scope", {"decision": "continue"})
+    write_slot(root, "scope", {"decision": "continue"})
     (root / "questions-for-analyst.md").unlink(missing_ok=True)  # prepare would write the draft
-    _refused_as_left(capsys, root, [command, "--stage", "scope"])
+    _refused_as_left(capsys, root, command, "scope")
+
+
+def test_the_next_batch_of_a_left_run_is_refused_before_its_first_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = shared_generator_run(tmp_path)
+    assert answer_batch(capsys, run, 0)[0] == 0
+    _leave(capsys, run["root"])
+    _refused_as_left(capsys, run["root"], "prepare", run["stages"][1])  # it would publish what the first batch can do already
+
+
+def test_a_left_run_stays_left_when_its_mark_file_is_gone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, attempt_id = new_run(tmp_path)
+    _leave(capsys, root)
+    (root / pilot_state.LEFT_MARK).unlink()
+    assert pilot_state.left_attempt(root) == attempt_id

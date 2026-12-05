@@ -573,10 +573,15 @@ def whole_answers(events: Sequence[Mapping[str, Any]], attempt_id: str) -> list[
             and (event.get("stage_instance_id") in candidates or not str(event.get("stage_instance_id")).startswith(CANDIDATE_STAGES))]
 
 
+def is_left(events: Sequence[Mapping[str, Any]], attempt_id: str) -> bool:
+    """The run was left at the attempt: the journal holds the publication of the mark; the mark file decides nothing."""
+    return any(event.get("kind") == LEFT_KIND and event.get("attempt_id") == attempt_id and event.get("event_type") == "ARTIFACT_PUBLISHED"
+               for event in events)
+
+
 def refuse_left(events: Sequence[Mapping[str, Any]], attempt_id: str) -> None:
-    """No write on an attempt the run was left at, by the publication of its mark — the plain scan of the request starts a new run."""
-    if any(event.get("kind") == LEFT_KIND and event.get("attempt_id") == attempt_id and event.get("event_type") == "ARTIFACT_PUBLISHED"
-           for event in events):
+    """No write on an attempt the run was left at — the plain scan of the request starts a new run."""
+    if is_left(events, attempt_id):
         raise ValueError(RUN_LEFT)
 
 

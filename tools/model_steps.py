@@ -22,8 +22,6 @@ from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CANDIDATE_STAGES,
     DIGEST as _DIGEST,
-    LEFT_KIND,
-    LEFT_MARK,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
     MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
@@ -35,6 +33,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     derive_state,
     frozen_baseline,
     frozen_inventory as _frozen_inventory,
+    is_left,
     parse_json_bytes as _parse_json_bytes,
     read_run,
     refuse_left,
@@ -206,28 +205,11 @@ def _reconcile_requirements_openspec(
 
 
 def left_attempt(run_root: Path) -> str | None:
-    """The attempt the run was left at before the canonical review — only while it is still the run's last
-    attempt (a later attempt is never hidden by an old mark); the mark is read confined. The mark is a decision of the
-    run, so it counts only with its publication in the journal (``bind_bytes``, kind ``left-before-review``) — a file an agent put there
-    leaves the run as it was."""
-    project, root = _run_root(run_root)
-    try:
-        data = read_confined_bytes(project, root, root / LEFT_MARK)
-        value = json.loads(data) if data is not None else None
-    except (OutputConfinementError, ValueError):
-        return None
-    state = derive_state(root)
+    """The attempt the run was left at before the canonical review, while it is still the run's last attempt (a later attempt is never hidden by an
+    old mark) — by the journal, as its writer refuses it (``is_left``)."""
+    state = derive_state(_run_root(run_root)[1])
     attempts = state["attempts"]
-    if (
-        not isinstance(value, Mapping) or value.get("reason") != "LEFT_BEFORE_REVIEW" or not attempts
-        or value.get("attempt_id") != attempts[-1]["attempt_id"]
-    ):
-        return None
-    digest = "sha256:" + hashlib.sha256(data).hexdigest()
-    if not any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == value["attempt_id"] and event.get("kind") == LEFT_KIND
-               and event.get("artifact_digest") == digest for event in state["events"]):
-        return None
-    return str(value["attempt_id"])
+    return str(attempts[-1]["attempt_id"]) if attempts and is_left(state["events"], attempts[-1]["attempt_id"]) else None
 
 
 @closure_cached

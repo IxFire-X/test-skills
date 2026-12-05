@@ -10,6 +10,7 @@ of a requirement), in ``<last run>/assembled/``.  The files of the runs never ch
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -62,25 +63,22 @@ def _numbers(root: Path, attempt_id: str) -> dict[str, Any]:
     from tools import review_canaries
     from tools.orchestrate_test_case_revision import acceptance_summary
 
-    try:  # as in the report: before the answer of the review, or with one that cannot be read, there are no numbers
+    answer = acceptance = None
+    with contextlib.suppress(KeyError, OSError, TypeError, ValueError):  # as in the report: what cannot be read gives no numbers
         answer = review_canaries.recorded_answer(root, attempt_id)
-    except (KeyError, OSError, TypeError, ValueError):
-        return {}
-    if answer is None:
-        return {}
-    try:
         acceptance = acceptance_summary(root, attempt_id, answer)
-    except (KeyError, OSError, TypeError, ValueError):
-        acceptance = None
+    if answer is None:  # before the answer of the review there are none
+        return {}
     found: dict[str, Any] = {key: acceptance[key] for key in ("generated", "accepted", "outcome")} if acceptance else {}
     canaries = review_canaries.summary(root, attempt_id, answer)
-    if canaries["seeded"] is not None and canaries["caught"] is not None:
-        found["canaries"] = {"seeded": canaries["seeded"], "caught": canaries["caught"], "missed_classes": list(canaries.get("missed_classes") or [])}
+    if canaries["caught"] is not None:
+        found["canaries"] = {"seeded": canaries["seeded"], "caught": canaries["caught"], "missed_classes": canaries.get("missed_classes", [])}
     return found
 
 
-def _facts(project: Path, run_id: str) -> dict[str, Any]:
-    """What one run says by its journal: its ``--docs``, the CSV of its accepted set — read where the publication was and compared with what its receipt stands for — or why it has none."""
+def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, Any]:
+    """What one run says by its journal: its ``--docs``, the CSV of its accepted set — read where the publication was and compared with what its receipt stands for — or why it has none;
+    ``numbers``: those of its review too, for the summary."""
     from tools import pilot_state as pilot
     from tools.orchestrate_test_case_revision import published_csv
     from tools.run_pipeline import read_run_coordinate as _read_run_coordinate
@@ -102,7 +100,7 @@ def _facts(project: Path, run_id: str) -> dict[str, Any]:
     except (OSError, ValueError, KeyError):
         return {**fact, "code": "RUN_DAMAGED"}
     if not effective:
-        return {**fact, "code": str(result.get("reason_code") or result.get("completion") or "NO_ACCEPTED_SET"), **_numbers(root, attempt)}
+        return {**fact, "code": str(result.get("reason_code") or result.get("completion") or "NO_ACCEPTED_SET"), **(_numbers(root, attempt) if numbers else {})}
     receipt, document = effective["effective_bundle_receipt"], effective["document"]
     try:  # the set is the one the journal published; its CSV is the file of the publication, and must be what the set and its tail of the human's cases build and the receipt names
         data = output_guard.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
@@ -111,7 +109,8 @@ def _facts(project: Path, run_id: str) -> dict[str, Any]:
         valid = False
     if not valid:
         return {**fact, "code": "CSV_MISMATCH"}
-    return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], **_numbers(root, attempt), **_uncovered(document)}
+    return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]],
+            **(_numbers(root, attempt) if numbers else {}), **_uncovered(document)}
 
 
 def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
@@ -196,6 +195,7 @@ def where(project: Path, doc: str) -> dict[str, Any]:
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
     """The one CSV of the runs (the runs of a document's sections when *run_ids* is empty), written below the last run, and its summary."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
+    from tools.pilot_state import closure_cache
     from tools.run_pipeline import read_run_coordinate as _read_run_coordinate
 
     project = project.resolve()
@@ -208,7 +208,8 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
             raise AssembleRefused("ASSEMBLE_SECTIONS_MISSING", f"{len(missing)} из {len(where_found['sections'])}: " + "; ".join(str(title) for title in missing))
         run_ids = list(dict.fromkeys(row["run_id"] for row in where_found["sections"]))
     run_ids = list(dict.fromkeys(run_ids))  # a run named twice is one run, in the place of its first mention
-    facts = [_facts(project, run_id) for run_id in run_ids]
+    with closure_cache():  # the numbers of a run read its journal again and again
+        facts = [_facts(project, run_id, numbers=True) for run_id in run_ids]
     if any(fact["code"] == "CSV_MISMATCH" for fact in facts):
         raise AssembleRefused("ASSEMBLE_CSV_MISMATCH", ", ".join(fact["run_id"] for fact in facts if fact["code"] == "CSV_MISMATCH"))
     included = [fact for fact in facts if fact["csv"] is not None]
