@@ -181,8 +181,27 @@ def test_results_are_plain_json(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------------------
-# (7) the no-driver boundary: one package function per command, no process, no next step
+# (7) the no-driver boundary: one package function per command, no process, no model, no loop of steps, no state of its own
+#     (``next`` in the answers of prepare and submit says the step and takes none — the user, 05.12, with the package kept green)
 # --------------------------------------------------------------------------------------
+
+_LAUNCHERS = {"subprocess", "multiprocessing", "threading", "asyncio", "socket", "urllib", "http", "requests", "ctypes", "webbrowser"}
+
+
+def _cycle() -> dict[str, tuple[str, ast.Module]]:
+    """The command line of the cycle and what it says of the next step: ``(source, tree)``."""
+    sources = {name: (ROOT / "tools" / f"{name}.py").read_text(encoding="utf-8") for name in ("api", "next_step")}
+    return {name: (source, ast.parse(source)) for name, source in sources.items()}
+
+
+def _imported(tree: ast.Module) -> set[str]:
+    """Every module and name an ``import`` of the tree brings, at any depth: the first part of a module, the names taken from ``tools``."""
+    found = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            parts = str(node.module).split(".")
+            found |= {parts[0], *parts[1:], *(alias.name for alias in node.names if parts == ["tools"])}
+    return found
 
 def test_each_command_calls_exactly_one_package_function() -> None:
     source = (ROOT / "tools" / "api.py").read_text(encoding="utf-8")
@@ -199,7 +218,39 @@ def test_each_command_calls_exactly_one_package_function() -> None:
         calls = [node for node in ast.walk(handler) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                  and isinstance(node.func.value, ast.Name) and node.func.value.id in modules]
         assert len(calls) == 1, handler.name
-    assert "subprocess" not in source and "os.system" not in source and "next_step" not in source
+
+
+def test_the_command_line_launches_no_process_and_no_model() -> None:
+    for name, (source, tree) in _cycle().items():
+        assert not _imported(tree) & _LAUNCHERS, name
+        assert not any(word in source for word in ("subprocess", "os.system", "os.popen", "os.spawn", "os.exec")), name
+
+
+def test_a_command_runs_once_and_in_no_loop() -> None:
+    api_tree, next_tree = (tree for _source, tree in _cycle().values())
+    main = next(node for node in api_tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
+    assert not any(isinstance(node, (ast.For, ast.While)) for node in ast.walk(main))
+    assert not any(isinstance(node, ast.While) for tree in (api_tree, next_tree) for node in ast.walk(tree))
+    assert len([node for node in ast.walk(api_tree) if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "handler"]) == 1
+    # a handler is named by the table of commands only, and the next step is a text: nothing of the cycle is called to say it
+    named = sorted(node.id for node in ast.walk(api_tree) if isinstance(node, ast.Name) and node.id.startswith("_cmd_"))
+    assert named == sorted("_cmd_" + command.replace("-", "_") for command in api.COMMANDS)
+    assert not _imported(next_tree) & {"api", "stage_steps"}
+
+
+def test_the_command_line_keeps_no_state_of_its_own() -> None:
+    """What a command knows it reads from the run: nothing is kept in the process, and the two modules write no file themselves."""
+    writers = {"open", "write_text", "write_bytes", "mkdir", "unlink", "rmtree", "touch", "append_event", "atomic_write_confined_bytes_at_root"}
+    changing = {"append", "add", "update", "setdefault", "pop", "clear", "extend"}
+    for name, (_source, tree) in _cycle().items():
+        assert not any(isinstance(node, (ast.Global, ast.Nonlocal)) for node in ast.walk(tree)), name
+        assert not {getattr(node.func, "id", getattr(node.func, "attr", "")) for node in ast.walk(tree) if isinstance(node, ast.Call)} & writers, name
+        kept = {target.id for node in tree.body if isinstance(node, (ast.Assign, ast.AnnAssign))
+                for target in (node.targets if isinstance(node, ast.Assign) else [node.target]) if isinstance(target, ast.Name)}
+        changed = {node.value.id for node in ast.walk(tree) if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Name)}
+        changed |= {node.func.value.id for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in changing and isinstance(node.func.value, ast.Name)}
+        assert not kept & changed, name
 
 
 def test_with_digest_is_public_and_the_old_name_is_the_same_function() -> None:
