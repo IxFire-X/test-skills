@@ -69,23 +69,21 @@ def split_expected(text: str) -> list[str]:
 # a password as plain text in a cell of an import — key, «:» or «=», a value; only for the CSV of --cases
 _CELL_PASSWORD = re.compile(r"(?i)(?<![\w-])(?P<key>пароль|password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*(?P<value>[^\s,;]+)")
 _NOT_A_VALUE = re.compile(r"^(?:—|-|\*+|<[^<>]*>?)$")
-# outside the Precondition and the steps a value in no quotes made of Cyrillic letters alone is a word of a title («Вход без password: отказ»);
-# in quotes of any kind, or with a digit, a sign or a Latin letter, it is a value
-_TITLE_WORD = re.compile(r"[А-Яа-яЁё]+\Z")
 
 
 def password_cells(cases: list[dict[str, Any]]) -> list[str]:
     """«строка N, колонка X: похоже на пароль (ключ …)» for each cell with an explicit secret value — never the value.
     A placeholder (``${VAR}``, ``<…>``, asterisks, «—») or a mention without a value («ввести пароль») is no secret; the
-    value rule is the inventory's ``_secret_value``. Every cell with a text is read; outside the script a ``_TITLE_WORD`` is no value."""
-    from tools.project_inventory import _secret_value
+    value rule is the inventory's ``_secret_value``. Every cell with a text is read; outside the script a value in no quotes
+    made of Cyrillic letters alone is a word of a title («Вход без password: отказ»): the inventory's ``TITLE_WORD``."""
+    from tools.project_inventory import TITLE_WORD, _secret_value
 
     cells = [(*cell, False) for cell in _cells(cases, ("Precondition",))] + [(*cell, True) for cell in _beside_the_script(cases)]
     found: list[str] = []
     for row, column, text, titled in sorted(cells, key=lambda cell: cell[0]):
         keys = [match.group("key") for match in _CELL_PASSWORD.finditer(text or "")
                 if not _NOT_A_VALUE.match(value := match.group("value")) and _secret_value(value.encode("utf-8"))
-                and not (titled and _TITLE_WORD.match(value))]
+                and not (titled and TITLE_WORD.match(value))]
         if keys:
             found.append(f"строка {row}, колонка {column}: похоже на пароль (ключ «{keys[0]}»)")
     return found
