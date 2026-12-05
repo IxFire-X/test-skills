@@ -33,7 +33,10 @@ def slot(root: Path, stage: str) -> Path:
 def _marker_accepted(root: Path, _stage: str) -> Mapping[str, Any]:
     """The last part answered: the merge by code is the one more step of that call.  Once the markup stands, the file of the requirements it took."""
     said: dict[str, Any] = {}
-    if context_marker_parts.plan(root)["next"] == "merge":
+    following = context_marker_parts.plan(root)["next"]
+    if following not in ("merge", "done"):
+        return said  # parts are still to answer: no markup stands, nothing to show
+    if following == "merge":
         merged = context_marker_parts.merge_parts(root)
         said["merged"] = {key: merged[key] for key in ("content_digest", "questions_draft") if key in merged}
     return {**said, **write_requirements_file(root)}

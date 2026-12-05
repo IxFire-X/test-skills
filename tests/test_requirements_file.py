@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_project import BASE, openspec_entries, openspec_project
-from tests.helpers_run import CSV, api_with_capsys, csv_project, csv_scan, openspec_scan, submit_plan, submit_scope
-from tools import requirements_file
+from tests.helpers_run import CSV, api_with_capsys, csv_project, csv_scan, marker_answer, openspec_scan, parts_run, submit_plan, submit_scope
+from tools import requirements_file, stage_steps
 from tools.build_context import build_context
+from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.requirement_lines import requirement_source, run_documents
 from tools.run_journal import derive_state
 from tools.run_report import write_report
@@ -183,6 +184,17 @@ def test_a_file_that_cannot_be_written_stops_nothing(tmp_path: Path, monkeypatch
     assert said["requirements_file_error"] and "requirements_file" not in said
     code, out = submit_plan(capsys, root)
     assert code == 0 and out["result"]["requirements_file_error"], out
+
+
+def test_a_part_with_others_still_to_answer_builds_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = parts_run(tmp_path)[0]  # three context receipts: requirements, three parts, a merge
+    built: list[Path] = []
+    monkeypatch.setattr(stage_steps, "write_requirements_file", lambda run: built.append(run) or {})
+    code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "context-marker:requirements"])
+    assert code == 0, out
+    Path(out["result"]["answer_slot"]).write_text(json.dumps(marker_answer([REQUIREMENTS_PLACEHOLDER]), ensure_ascii=False), encoding="utf-8")
+    code, out = api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", "context-marker:requirements"])
+    assert code == 0 and not built, out
 
 
 def test_a_changed_document_is_not_quoted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
