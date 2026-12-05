@@ -1,8 +1,8 @@
 """v0.9, B5: the cases of an accepted run carried into a run whose requirements changed while the code of its context did not; the review still
 sees the whole set (the user: «Весь набор»).
 
-Here what is carried — the print of a requirement, the groups the cases tie, which of the groups go (pure) — and what keeps two runs from having
-the same code (reads only; nothing here writes).  Doubt is never a carry: a group goes whole or not at all, and only when every requirement of it is found again, exactly once on both sides.
+Here what is carried — the print of a requirement, the groups the cases tie, which of the groups go, the fragment of a carried batch (pure) — and what
+keeps two runs from having the same code (reads only; nothing here writes).  Doubt is never a carry: a group goes whole or not at all, and only when every requirement of it is found again, exactly once on both sides.
 The number of a requirement and the lines of its document are no part of its print: a requirement put in before it changes nothing of it.
 """
 from __future__ import annotations
@@ -85,6 +85,40 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     if share > MOST_AFFECTED:
         carried, affected = [], list(new)
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3)}
+
+
+def _called(cases: Sequence[Mapping[str, Any]]) -> set[str]:
+    """The operations of the project the steps and the setup of the cases call."""
+    return {operation["capability_id"] for case in cases for holder in (*case.get("setup", ()), *case["steps"])
+            if "capability_id" in (operation := holder.get("operation") or {})}
+
+
+def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried: Mapping[str, str], plan: Mapping[str, Any],
+                 batch: Mapping[str, Any], receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """The fragment of a carried batch, written by the code: cut from *canon*, the effective canonical document of the source run, and bound to *batch* of
+    the new *plan* (it keeps the namespace of its source batch) with its context *receipt* — ``validate_fragment`` checks it whole, as an answer of a model.
+    *carried* — the source requirements of the batch, id in the source → id in the new run; *answered* — the fragment the source batch recorded.  Taken:
+    the canonical requirements they map to, the cases of those, the operations the cases call and those *answered* declared that no case of the source calls,
+    and its questions to the analyst about the requirements taken.  Of a case only ``display_order`` changes."""
+    from tools.batch_assembly import with_digest
+
+    mapped = [{**row, "source_requirement_id": carried[row["source_requirement_id"]]}
+              for row in canon["source_to_canonical_mappings"] if row["source_requirement_id"] in carried]
+    own = {item for row in mapped for item in row["canonical_requirement_ids"]}
+    requirements = [row for row in canon["requirements"] if row["requirement_id"] in own]
+    cases = [case for case in canon["test_cases"] if own.intersection(case["requirement_ids"])]  # one that reaches outside is refused by the check, never dropped
+    taken = _called(cases) | ({row["capability_id"] for row in answered["operation_capabilities"]} - _called(canon["test_cases"]))
+    questions = [{**row, "requirement_ids": named} for row in answered.get("analyst_questions", ())
+                 if (named := [item for item in row["requirement_ids"] if item in own])]
+    return with_digest({
+        "schema_version": "1.0.0", "status": "COMPLETE", "batch_id": batch["batch_id"], "namespace": batch["namespace"], "plan_digest": plan["digest"],
+        "header_digest": batch["header_digest"], "context_receipt_digest": batch["context_receipt_digest"], "context_receipt": dict(receipt),
+        "owned_source_requirement_ids": list(batch["owned_source_requirement_ids"]), "source_to_canonical_mappings": mapped,
+        "requirements": [{**row, "display_order": place} for place, row in enumerate(requirements, 1)],
+        "operation_capabilities": [row for row in canon["operation_capabilities"] if row["capability_id"] in taken],
+        "test_cases": [{**case, "display_order": place} for place, case in enumerate(cases, 1)],
+        "diagnostics": [], **({"analyst_questions": questions} if questions else {}),
+    })
 
 
 def task_documents(project: Path, root: Path) -> set[str]:

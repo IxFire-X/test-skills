@@ -1,15 +1,19 @@
-"""v0.9, B5: the print of a requirement, the groups the cases tie, which of them are carried (П1); what keeps two runs from having one code (П2)."""
+"""v0.9, B5: the print of a requirement, the groups the cases tie, which of them are carried (П1); what keeps two runs from having one code (П2); the
+fragment the code cuts for a carried batch (step 1)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.helpers_project import python_project, write
-from tests.helpers_run import DOCS, scan_nested
-from tools.carry import carry_plan, code_differences, requirement_print, tied_groups
-from tools.pilot_state import derive_state
+from tests.helpers_run import DOCS, scan_nested, stage_call, write_slot
+from tests.test_reuse_cases import _follow, _source
+from tools.carry import carry_plan, code_differences, cut_fragment, requirement_print, tied_groups
+from tools.orchestrate_test_case_revision import journal_assembly
+from tools.pilot_state import derive_state, read_effective_canonical
 
 
 def _requirement(number: int, text: str, mark: str = "docs/spec.md:7 — строка") -> dict[str, Any]:
@@ -75,6 +79,37 @@ def test_a_requirement_no_case_checks_is_written_again() -> None:
 def test_with_over_half_affected_nothing_is_carried() -> None:
     plan = carry_plan(_document(["а", "б", "в"], [(1,), (2,), (3,)]), [_requirement(1, "а"), _requirement(2, "x"), _requirement(3, "y")])
     assert plan["carried"] == [] and plan["affected"] == ["SREQ-0001", "SREQ-0002", "SREQ-0003"] and plan["share"] == 0.667
+
+
+def test_the_fragments_cut_from_the_effective_canon_are_taken_and_assembled_as_they_are(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = _source(tmp_path)
+    canon = read_effective_canonical(source["run_root"], source["attempt_id"])["document"]
+    answered = journal_assembly(source["run_root"], source["attempt_id"])[2]
+    run = _follow(source, reuse_marker=False)
+    plan = json.loads(Path(source["plan"]).read_bytes())
+    for batch, fragment, stage in zip(plan["batches"], answered, run["stages"], strict=True):
+        cut = cut_fragment(canon, fragment, {item: item for item in batch["owned_source_requirement_ids"]}, plan, batch, fragment["context_receipt"])
+        assert stage_call(capsys, "prepare", run["run_root"], stage)[0] == 0
+        write_slot(run["run_root"], stage, cut)
+        code, said = stage_call(capsys, "submit", run["run_root"], stage)  # the check of a fragment, as for an answer of a model
+        assert code == 0, said
+    assert journal_assembly(run["run_root"], run["attempt_id"])[0] == canon
+
+
+def test_a_cut_takes_what_belongs_to_its_requirements_under_their_new_numbers() -> None:
+    canon = _document(["а", "б"], [(1,), (2,)])
+    canon["requirements"] = [{"requirement_id": f"CREQ-{n:04}", "display_order": n} for n in (1, 2)]
+    for case, called in zip(canon["test_cases"], ["CAP-a", "CAP-b"]):
+        case["steps"] = [{"operation": {"kind": "project_action", "capability_id": called}}]
+    canon["operation_capabilities"] = [{"capability_id": name} for name in ("CAP-a", "CAP-b", "CAP-idle")]
+    answered = {"operation_capabilities": canon["operation_capabilities"],
+                "analyst_questions": [{"question": "оба?", "requirement_ids": ["CREQ-0001", "CREQ-0002"]}, {"question": "первое?", "requirement_ids": ["CREQ-0001"]}]}
+    batch = {"batch_id": "BATCH-x", "namespace": "B1", "header_digest": "h", "context_receipt_digest": "c", "owned_source_requirement_ids": ["SREQ-0007"]}
+    cut = cut_fragment(canon, answered, {"SREQ-0002": "SREQ-0007"}, {"digest": "p"}, batch, {"digest": "c"})
+    assert cut["source_to_canonical_mappings"] == [{"source_requirement_id": "SREQ-0007", "canonical_requirement_ids": ["CREQ-0002"]}]
+    assert [(case["case_id"], case["display_order"]) for case in cut["test_cases"]] == [("TC-2", 1)]
+    assert [row["capability_id"] for row in cut["operation_capabilities"]] == ["CAP-b", "CAP-idle"]  # «idle»: declared by the batch, called by no case
+    assert cut["analyst_questions"] == [{"question": "оба?", "requirement_ids": ["CREQ-0002"]}]
 
 
 def _differences_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, text: str) -> list[str]:
