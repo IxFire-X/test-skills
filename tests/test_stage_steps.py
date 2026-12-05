@@ -16,6 +16,7 @@ from tests.helpers_run import answer_batch as _answer
 from tests.helpers_run import shared_parts_run, shared_paused_run
 from tests.helpers_run import shared_generator_run
 from tools import api, pilot_state, run_scan, stage_steps, stand, step_size
+from tools.fixes import RETRY_SPENT
 
 
 BASELINE = "context-marker:baseline"
@@ -779,6 +780,16 @@ def test_submit_plan_refuses_a_wrong_form_with_the_form_in_the_fix_and_writes_no
     before = _events(root)
     code, out = _call(capsys, "submit", root, PLAN)
     assert code == 2 and out["code"] == "PLAN_ANSWER_INVALID" and '"subject"' in out["fix"] and _events(root) == before
+
+
+def test_a_refused_plan_spends_no_retry_whatever_the_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, *_ = _plannable(tmp_path)  # the stage plan asks no model: its direct path of submit asks for no spent retry
+    _put(root, PLAN, {})
+    for extra in ((), ("--transport-attempts", "2"), ("--transport-attempts", "2")):
+        code, out = _call(capsys, "submit", root, PLAN, *extra)
+        assert (code, out["code"]) == (2, "PLAN_ANSWER_INVALID") and not out["fix"].startswith(RETRY_SPENT), out
+    _put(root, PLAN, SUBJECT)
+    assert _call(capsys, "submit", root, PLAN)[0] == 0
 
 
 def test_submit_plan_refuses_a_slot_that_is_a_link(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
