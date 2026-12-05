@@ -320,9 +320,9 @@ def extract_handles(text: str) -> list[str]:
 
 
 class RequirementConflict(ValueError):
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, cause: str = ""):
         super().__init__(message)
-        self.code = code
+        self.code, self.cause = code, cause  # cause: the key of its row in ``fixes.OPENSPEC_REASONS``, where the code has several causes
 
 
 _OPENSPEC_PATH = re.compile(r"^openspec/(?:(specs)/(.+)|changes/([^/]+)/specs/(.+))/spec\.md$")
@@ -519,7 +519,7 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
         if not match:
             continue
         if entry["sha256"] != "sha256:" + hashlib.sha256(entry["content"].encode("utf-8")).hexdigest():
-            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"source digest does not match content: {path}")
+            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"source digest does not match content: {path}", "source-digest")
         is_baseline, capability, change, delta_capability = match.groups()
         if is_baseline:
             based.add(capability)
@@ -539,7 +539,7 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
                     stop = next((item.start() for item in headings[index + 1:] if item.group().startswith("## ")), len(text))
                     pairs = re.findall(r"^\s*(?:[-*+]\s+)?(FROM|TO):\s*`?### Requirement:\s*(.+?)`?\s*$", text[heading.end():stop], re.M)
                     if not pairs or len(pairs) % 2 or any(pairs[i][0] != "FROM" or pairs[i + 1][0] != "TO" for i in range(0, len(pairs), 2)):
-                        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"unpaired rename: {path}")
+                        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"unpaired rename: {path}", "unpaired-rename")
                     for position in range(0, len(pairs), 2):
                         renames.append(((capability, pairs[position][1]), pairs[position + 1][1], path, entry["sha256"]))
                 continue
@@ -554,15 +554,15 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
             key = (capability, name)
             if is_baseline:
                 if section != "Requirements" or key in baseline:
-                    raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"duplicate or misplaced requirement: {path}:{line} — {name}")
+                    raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"duplicate or misplaced requirement: {path}:{line} — {name}", "misplaced-requirement")
                 baseline[key] = row
             else:
                 operation = section.removesuffix(" Requirements")
                 if operation not in {"ADDED", "MODIFIED", "REMOVED"}:
-                    raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"requirement has no delta operation: {path}:{line} — {name}")
+                    raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"requirement has no delta operation: {path}:{line} — {name}", "no-delta-operation")
                 operations.append((operation, key, row))
     if len(changes) > 1:
-        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "authorize one selected OpenSpec change, not multiple pending changes")
+        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "authorize one selected OpenSpec change, not multiple pending changes", "several-changes")
     changed: dict[tuple[str, str], tuple[str, str]] = {}  # (operation, text) of the requirements of the change that give cases
     for key, new_name, path, digest in renames:
         new_key = (key[0], new_name)
@@ -571,7 +571,7 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
             changed[new_key] = ("RENAMED", baseline[new_key]["text"])
             continue
         if key not in baseline or new_key in baseline:
-            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"rename does not match baseline: {path} — {key[1]} -> {new_name}{_close(baseline, key)}")
+            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"rename does not match baseline: {path} — {key[1]} -> {new_name}{_close(baseline, key)}", "rename-mismatch")
         row = baseline.pop(key)
         row["name"] = new_name
         row["text"] = re.sub(r"^### Requirement:[^\n]+", lambda _: "### Requirement: " + new_name, row["text"], count=1)
@@ -584,9 +584,9 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
         where = f"{row['path']}:{row['line']} — {key[1]}"
         have = baseline.get(key)
         if key in seen:
-            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"repeats a requirement of this change ({operation}): {where}")
+            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"repeats a requirement of this change ({operation}): {where}", "repeated-requirement")
         if operation == "MODIFIED" and have is None and key[0] in based and not any(area == key[0] for area, _name in baseline):  # the spec.md of the area is prose: no name to compare
-            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"MODIFIED on an unmarked baseline: {where}; в spec.md области {key[0]} нет ни одного «### Requirement:»")
+            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"MODIFIED on an unmarked baseline: {where}; в spec.md области {key[0]} нет ни одного «### Requirement:»", "modified-unmarked")
         if operation == "MODIFIED" and have is None and key[0] in based_only:
             names = _close_names(baseline, key)
             disputed.append((operation, *key, row["text"], row["path"], row["line"], f"в spec.md области {key[0]} нет требования с таким именем"
@@ -594,13 +594,13 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
             seen.add(key)
             continue
         if operation == "MODIFIED" and have is None:
-            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"MODIFIED is not in the baseline: {where}{_close(baseline, key)}")
+            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"MODIFIED is not in the baseline: {where}{_close(baseline, key)}", "modified-missing")
         if operation == "ADDED" and have is not None and not _same(have["text"], row["text"]) and key[0] in based_only:
             disputed.append((operation, *key, row["text"], row["path"], row["line"], f"в spec.md то же требование с другим текстом: {have['path']}:{have['line']}"))
             seen.add(key)
             continue
         if operation == "ADDED" and have is not None and not _same(have["text"], row["text"]):
-            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"ADDED has another text in the baseline: {where}; в spec.md: {have['path']}:{have['line']}")
+            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"ADDED has another text in the baseline: {where}; в spec.md: {have['path']}:{have['line']}", "added-differs")
         seen.add(key)
         if operation == "REMOVED" and have is None:  # nothing to remove: gone already, or the name does not match — the specification cannot tell, so the line says both
             warnings.append(f"{row['path']}:{row['line']} — REMOVED: требования {key[1]} в spec.md области нет, уже удалено или имя не совпало{_close(baseline, key)}")
@@ -621,7 +621,7 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
         if not row["scenarios"]:
             warnings.append(f"{row['path']}:{row['line']} — Requirement: {row['name']}; missing: scenario/observable outcome; blocks: complete scenario coverage; question: which conditions and result are required?")
         if len({name for name, _ in row["scenarios"]}) != len(row["scenarios"]):
-            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"duplicate scenario: {row['path']} — {row['name']}")
+            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"duplicate scenario: {row['path']} — {row['name']}", "duplicate-scenario")
     if based_only:
         pool += [(*key, row["text"]) for key, row in baseline.items() if key[0] in based_only and key not in changed]
         warnings += scope_lines(min(changes), sorted(based_only), [(operation, *key, text) for key, (operation, text) in changed.items()],

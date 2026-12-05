@@ -543,7 +543,9 @@ def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
         raise _refuse("REWORK_FOREIGN_CASE_CHANGED", "a case outside the answer is not r2's byte for byte")
     rows = validate_canonical_document(r3)
     if rows:
-        raise SelectionError([_diagnostic(row["path"], "REWORK_INVALID", f"{_rework_place(r3, row['path'])}: {row['code']}: {row['message']}") for row in rows[:5]])
+        refusal = SelectionError([{**_diagnostic(row["path"], "REWORK_INVALID", f"{_rework_place(r3, row['path'])}: {row['code']}: {row['message']}"), "check_code": row["code"]} for row in rows[:5]])
+        refusal.row_codes = tuple(row["code"] for row in rows)  # the checks of every row of r3, not of the five shown: the line of the refusal names them (tools.api)
+        raise refusal
     return r3
 
 

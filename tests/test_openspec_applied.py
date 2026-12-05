@@ -127,15 +127,13 @@ def test_the_scan_names_the_requirements_already_written_in_one_line_per_change(
 
 
 def test_a_refusal_of_the_composition_carries_the_fix_of_its_cause_and_its_phrase(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    said = "MODIFIED is not in the baseline: x/spec.md:3 — Search"
-
     def refuse(*_args, **_kwargs):
-        raise RequirementConflict(CONFLICT, said)
+        raise RequirementConflict(CONFLICT, "any words: x/spec.md:3 — Search", "modified-missing")  # the fix is of the key, whatever the message says
 
     monkeypatch.setattr(stage_steps, "prepare", refuse)
     assert api.main(["prepare", "--run-root", "x", "--stage", "tc-generator:b1"]) == 2
     out = json.loads(capsys.readouterr().out)
-    assert out["fix"] == fix_for(CONFLICT, said) != fix_for(CONFLICT) and out["human"] == human_for(CONFLICT, said)
+    assert out["fix"] == fix_for(CONFLICT, "modified-missing") != fix_for(CONFLICT) and out["human"] == human_for(CONFLICT, "modified-missing")
 
 
 def test_ready_says_the_phrase_first_and_the_old_text_in_brackets(tmp_path: Path) -> None:
@@ -144,15 +142,16 @@ def test_ready_says_the_phrase_first_and_the_old_text_in_brackets(tmp_path: Path
     assert row["level"] == "STOP" and row["message"].startswith("Требование из раздела ADDED") and f"({CONFLICT}: ADDED has another text" in row["message"], row
 
 
-def test_every_cause_of_the_table_starts_a_message_the_package_raises() -> None:
+def test_every_cause_of_the_table_is_named_by_a_raise_site_of_the_package() -> None:
     tools = Path(__file__).resolve().parents[1] / "tools"
     others = "\n".join(path.read_text(encoding="utf-8") for path in tools.glob("*.py") if path.name != "fixes.py")
-    assert [prefix for prefix, _fix, _human in OPENSPEC_REASONS if prefix not in others] == []
+    assert [cause for cause, _fix, _human in OPENSPEC_REASONS if f'"{cause}"' not in others] == []
 
 
 def test_every_cause_of_the_composition_has_a_fix_of_its_own() -> None:
-    fixes = [fix for prefix, fix, _human in OPENSPEC_REASONS if prefix.isascii()]  # the messages of build_context are English, those of the scan Russian
-    assert all(fixes) and len(set(fixes)) == len(fixes)
+    composition = (Path(__file__).resolve().parents[1] / "tools" / "build_context.py").read_text(encoding="utf-8")
+    fixes = [fix for cause, fix, _human in OPENSPEC_REASONS if f'"{cause}")' in composition]
+    assert len(fixes) > 8 and all(fixes) and len(set(fixes)) == len(fixes)
 
 
 def test_a_nearest_name_carries_its_place_in_the_specification(tmp_path: Path) -> None:  # S3 of 27.11, the text of п. 16

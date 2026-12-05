@@ -1212,7 +1212,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     item_plan = {**plan, "digest": _generator_input_digest(plan)}
     check_plan(root, attempt_id, item_plan, state)  # the pause after the marker, then the bindings: before anything is written
     _check_plan_against(root, attempt_id, item_plan, state)
-    from tools.build_context import NOT_DIVISIBLE_FIX, bloated_marker, csv_import_size, large_document, say
+    from tools.build_context import NOT_DIVISIBLE_FIX, RequirementConflict, bloated_marker, csv_import_size, large_document, say
 
     named = _named_sections(project, root)  # the plan knows the requirements of the marker, whatever the document is: their number is the estimate (``ready`` has the numbers of the document only)
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
@@ -1226,7 +1226,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
         bloat = None if by_numbers and by_numbers[0] else bloated_marker(count, found_labels)
     if size and size[0]:  # the review of this set cannot be held: before the generator writes a byte, the sections `ready` names — or, where nothing tells them apart, the honest way out
         if bloat:  # no fix tail: the fix of this cause is in tools.fixes
-            raise ValueError(f"PLAN_REVIEW_TOO_LARGE: {bloat}")
+            raise RequirementConflict("PLAN_REVIEW_TOO_LARGE", f"PLAN_REVIEW_TOO_LARGE: {bloat}", "marker-bloat")
         raise ValueError(f"PLAN_REVIEW_TOO_LARGE: {size[1]}; fix: {size[2] or NOT_DIVISIBLE_FIX}; {CLOSE_RUN_FIX}")
     shown = {"plan": plan_view(item_plan), "header": {"digest": header_digest}, "notes": [*plan.notes, *([f"ВНИМАНИЕ: {bloat or say(size[1], size[2])}"] if size else [])]}
     if dry_run:

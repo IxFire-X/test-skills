@@ -559,8 +559,10 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
     try:
         r3 = check_rework(basis["candidate"], basis["outcome"], _plain(value))
     except SelectionError as error:
-        rows = [{"path": row["path"], "code": row["code"], "message": row["message"], "fix": REWORK_FIX} for row in error.diagnostics]
-        raise BatchAssemblyError(rows[0]["code"], rows[0]["message"], rows, REWORK_FIX) from None
+        rows = [{**row, "fix": REWORK_FIX} for row in error.diagnostics]
+        refusal = BatchAssemblyError(rows[0]["code"], rows[0]["message"], rows, REWORK_FIX)
+        refusal.row_codes = getattr(error, "row_codes", ())
+        raise refusal from None
     imported = _run_imported(run_root, attempt_id)
     if imported:  # a rejected imported case keeps its human fields byte for byte in the rework too; a new case is free
         reworked = {case["case_id"] for case in value["test_cases"]}

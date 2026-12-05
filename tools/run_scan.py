@@ -44,10 +44,10 @@ def project_not_found(project: Path) -> "HostStop | None":
 
 
 class HostStop(RuntimeError):
-    def __init__(self, code: str, message: str = "", fix: str | None = None):
+    def __init__(self, code: str, message: str = "", fix: str | None = None, cause: str = ""):
         super().__init__(message or code)
-        self.code = code
-        self.fix = fix or fix_for(code, message)  # the table has a way out for the codes without a fix at their raise site (for the cause, when the message tells it)
+        self.code, self.cause = code, cause  # cause: the key of its row in ``fixes.OPENSPEC_REASONS``, where the code has several causes
+        self.fix = fix or fix_for(code, cause)  # the table has a way out for the codes without a fix at their raise site (for the cause, when it is named)
 
 
 # the text a human pastes into cmd.exe, PowerShell or sh.  One form for the three: a plain token as it is; a token with a space, a bracket
@@ -334,7 +334,7 @@ def _docs_entries(project: Path, docs: list[str] | None) -> list[dict[str, str]]
     from tools.build_context import openspec_selected_changes
 
     if len(named := sorted(openspec_selected_changes([row["path"] for row in entries]))) > 1:  # one change per run; before any run exists
-        raise HostStop("OPENSPEC_SOURCE_CONFLICT", "в --docs названы файлы нескольких живых изменений OpenSpec: " + ", ".join(named))
+        raise HostStop("OPENSPEC_SOURCE_CONFLICT", "в --docs названы файлы нескольких живых изменений OpenSpec: " + ", ".join(named), cause="several-changes")
     return entries
 
 
@@ -1185,7 +1185,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
         excludes = skillsrc_exclude(project, module_root) if module_root else ()  # the filter of the context leaves these out: the model does not get them
         if len(live := sorted(openspec_live_changes([path for path in by_path if include_mode(path, excludes) != "full"]))) > 1:  # no answer of the model can compose two
             raise HostStop("OPENSPEC_SOURCE_CONFLICT", "в проекте несколько живых изменений OpenSpec, а --docs не задан: " + ", ".join(live),
-                           fix="повторите scan с --docs: папка одного изменения (openspec/changes/<имя>) и папки или spec.md его областей (openspec/specs/<область>) — --new-run не нужен")
+                           fix="повторите scan с --docs: папка одного изменения (openspec/changes/<имя>) и папки или spec.md его областей (openspec/specs/<область>) — --new-run не нужен", cause="several-changes-without-docs")
         warnings = []
         if to_do:
             size = sum(int(item.get("size") or 0) for item in to_do)
@@ -1221,7 +1221,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     try:  # what the delta says, composed with the specification: a real difference stops the scan here, not after the step of the model
         applied, removed = openspec_applied(composed)
     except RequirementConflict as conflict:
-        raise HostStop(conflict.code, str(conflict)) from conflict
+        raise HostStop(conflict.code, str(conflict), cause=conflict.cause) from conflict
     if cases and (partial := openspec_partial_archives(task_paths, list(by_path))):  # an update of cases judges the whole archived change: no delta is left out silently
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "названы не все дельты архивного изменения: " + ", ".join(partial),
                        fix="назовите архивное изменение папкой: " + " ".join(f"--docs {printed('openspec/changes/archive/' + name)}" for name in partial))
@@ -1231,7 +1231,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     gone, touched = openspec_gone_names(entries) if cases else ([], 0)
     if gone and len(gone) == touched:  # no name of the delta is a requirement now: no row would be judged, and no answer of the model can change that
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "имена дельты не найдены среди нынешних требований: " + ", ".join(gone[:5]),
-                       fix="назовите в --docs spec.md области, где эти требования есть сейчас, или дельту, которая их меняет")
+                       fix="назовите в --docs spec.md области, где эти требования есть сейчас, или дельту, которая их меняет", cause="gone-names")
     skipped = openspec_unselected(list(by_path), task_paths)  # the other live changes and the archive: not selected by --docs, no context
     others |= {str(by_path[path]["opaque_id"]) for path in skipped}
     warnings = [f"{path} — OpenSpec контекст (proposal/design/tasks), не требования: строк требований из него нет" for path in task_paths if openspec_context_only(path)]

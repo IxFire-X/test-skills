@@ -498,7 +498,7 @@ def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str],
         if stop.code == "OPENSPEC_SOURCE_CONFLICT":  # scan stops on it: the code and the exact fix, and no READY
             from tools.fixes import human_for
 
-            human = human_for(stop.code, str(stop))  # the phrase of the cause first, the old text after it
+            human = human_for(stop.code, stop.cause)  # the phrase of the cause first, the old text after it
             return _row("context:openspec", CASES, "STOP", f"{human} ({stop.code}: {stop})" if human else f"{stop.code}: {stop}", stop.fix)
         # a task document problem is the task-documents check's row
         return _row("context:selection", CASES, "WARN", f"контекст не посчитан: {stop.code}", stop.fix)
@@ -666,7 +666,7 @@ def _cases_row(project: Path, cases: str) -> tuple[dict[str, Any], str | None]:
         from tools.fixes import human_for
 
         said = str(refusal) if isinstance(refusal, CasesImportError) else f"{refusal.code}: {refusal}"  # the message of a CasesImportError carries its code
-        human = human_for(refusal.code, said)
+        human = human_for(refusal.code, refusal.cause)
         return _row("cases", CASES, "STOP", f"{human} ({said})" if human else said, refusal.fix), None
     return _row("cases", CASES, "OK", f"{rel}: кейсов {count} — scan --cases возьмёт их"), rel
 

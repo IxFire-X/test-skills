@@ -56,7 +56,7 @@ def error_fields(error: BaseException, table: bool = True) -> dict[str, str]:
         message = f"{type(error).__name__}: {error.strerror or 'input/output error'}" + (f": {error.filename}" if error.filename else "")
     # a bare ValueError names no refusal — INPUT_INVALID, as run_pipeline.main says it, with the fix of the table
     code = getattr(error, "code", None) or error_code_prefix(message) or ("INPUT_INVALID" if type(error) is ValueError else type(error).__name__)
-    fix = getattr(error, "fix", None) or (message.split(_FIX_TAIL, 1)[1] if _FIX_TAIL in message else None) or (fix_for(str(code), message) if table else None)
+    fix = getattr(error, "fix", None) or (message.split(_FIX_TAIL, 1)[1] if _FIX_TAIL in message else None) or (fix_for(str(code), getattr(error, "cause", "")) if table else None)
     return {"code": str(code), "message": message, **({"fix": str(fix)} if fix else {})}
 
 
@@ -67,7 +67,7 @@ def error_envelope(error: BaseException, next_step: str | None = None) -> dict[s
     fix = str(fields.get("fix") or "")
     human = (SPENT_HUMAN if fix.startswith(RETRY_SPENT)  # a spent retry says the same whatever the code
              else CODE_ANSWER_HUMAN if fix == CODE_ANSWER_FIX  # an answer the code built: no repeat of a model mends it
-             else human_for(fields["code"], fields["message"]))
+             else human_for(fields["code"], getattr(error, "cause", "")))
     return {"status": "error", "code": fields["code"], "message": fields["message"], "fix": fields.get("fix"), "next": next_step,
             "family": family_of(fields["code"], fix), **({"human": human} if human else {})}
 

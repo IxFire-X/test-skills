@@ -339,11 +339,11 @@ HELD_PATH_FIX = ("путь файла уже занят в проекте (он 
 _SCHEMA_GENERIC = "приведи значение по пути path к схеме: что именно не так, сказано в message"
 
 
-def fix_for(code: str | None, message: str = "") -> str | None:
-    """The fix of a refusal code: the one of its cause when the message tells it (``OPENSPEC_REASONS``), the table, else the generic one of a ``SCHEMA_*`` code, else None."""
+def fix_for(code: str | None, cause: str = "") -> str | None:
+    """The fix of a refusal code: the one of its ``cause`` when the raise site names it (``OPENSPEC_REASONS``), the table, else the generic one of a ``SCHEMA_*`` code, else None."""
     if not code:
         return None
-    if (reason := _reason(code, message)) and reason[1]:
+    if (reason := _reason(code, cause)) and reason[1]:
         return reason[1]
     found = FIXES.get(code)
     if found is None and code.startswith("SCHEMA_"):
@@ -406,56 +406,53 @@ _ONE_CHANGE = ("один прогон — одно изменение OpenSpec: 
 _WRITTEN_WRONG = ("В файле изменения или спецификации требование записано неверно: повтор, лишний или пропущенный раздел. "
                   "Агент назовёт файл и строку; попросите автора поправить и скажите агенту, когда готово.")
 _TWO_CHANGES = "В проверку попали сразу два изменения OpenSpec, а за один прогон берётся одно. Скажите агенту, какое из них проверять; остальные — отдельными прогонами."
-# OPENSPEC_SOURCE_CONFLICT has many causes (q8): by the start of the message, the fix of the cause (None: the raise site has its own) and
-# the tester's phrase (None: the agent closes it alone)
+# OPENSPEC_SOURCE_CONFLICT has many causes (q8): by the ``cause`` of the refusal — a key its raise site names, never the words of the message (v0.9, B4) — the fix
+# of the cause (None: the raise site has its own) and the tester's phrase (None: the agent closes it alone)
 OPENSPEC_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
-    ("source digest does not match content", "файл изменился после scan: повтори scan --new-run", None),
-    ("unpaired rename", "в дельте RENAMED каждое переименование — две строки подряд: FROM: со старым заголовком и TO: с новым; исправляет автор изменения: "
+    ("source-digest", "файл изменился после scan: повтори scan --new-run", None),
+    ("unpaired-rename", "в дельте RENAMED каждое переименование — две строки подряд: FROM: со старым заголовком и TO: с новым; исправляет автор изменения: "
                         "назови человеку файл из сообщения, после правки повтори scan", _WRITTEN_WRONG),
-    ("duplicate or misplaced requirement", "в spec.md области требование названо дважды или лежит вне раздела `## Requirements`; исправляет автор спецификации: "
+    ("misplaced-requirement", "в spec.md области требование названо дважды или лежит вне раздела `## Requirements`; исправляет автор спецификации: "
                                            "назови человеку файл и строку из сообщения, после правки повтори scan", _WRITTEN_WRONG),
-    ("requirement has no delta operation", "в дельте требование лежит вне разделов `## ADDED Requirements`, `## MODIFIED Requirements`, `## REMOVED Requirements`; исправляет автор "
+    ("no-delta-operation", "в дельте требование лежит вне разделов `## ADDED Requirements`, `## MODIFIED Requirements`, `## REMOVED Requirements`; исправляет автор "
                                            "изменения: назови человеку файл и строку из сообщения, после правки повтори scan", _WRITTEN_WRONG),
-    ("authorize one selected OpenSpec change", _ONE_CHANGE, _TWO_CHANGES),
-    ("в --docs названы файлы нескольких живых изменений", _ONE_CHANGE, _TWO_CHANGES),
-    ("в проекте несколько живых изменений", None, _TWO_CHANGES),
-    ("rename does not match baseline", "в spec.md области должно быть только одно из двух имён переименования, старое или новое (в сообщении оба): назови человеку, что нашёл "
+    ("several-changes", _ONE_CHANGE, _TWO_CHANGES),
+    ("several-changes-without-docs", None, _TWO_CHANGES),
+    ("rename-mismatch", "в spec.md области должно быть только одно из двух имён переименования, старое или новое (в сообщении оба): назови человеку, что нашёл "
                                        "(нет ни одного или есть оба); после правки автором повтори scan",
      "Переименование в изменении не сходится со спецификацией: в ней должно быть только старое имя или только новое. Сверьте имена с автором изменения и скажите агенту, когда исправят."),
-    ("ADDED has another text", "требование уже есть в spec.md с другим текстом, изменение и спецификация расходятся: покажи человеку оба текста (оба места — в сообщении: дельта и spec.md), "
+    ("added-differs", "требование уже есть в spec.md с другим текстом, изменение и спецификация расходятся: покажи человеку оба текста (оба места — в сообщении: дельта и spec.md), "
                                "спроси автора изменения, какой верный; прогон не продолжай, после правки повтори scan",
      "Требование из раздела ADDED уже есть в спецификации, но с другим текстом: изменение и спецификация расходятся. Спросите автора, какой текст верный, и скажите агенту, когда исправят."),
-    ("MODIFIED on an unmarked baseline", "в spec.md области нет ни одного раздела `### Requirement:` — база написана прозой, MODIFIED сверять не с чем: скажи человеку — владелец базы "
+    ("modified-unmarked", "в spec.md области нет ни одного раздела `### Requirement:` — база написана прозой, MODIFIED сверять не с чем: скажи человеку — владелец базы "
                                         "размечает требования разделами `### Requirement:`, или автор изменения оформляет дельту как ADDED; после правки повтори scan",
      "В базе области, которую правит изменение, нет размеченных требований — сверять MODIFIED не с чем. Попросите владельца базы разметить разделы «### Requirement:» "
      "или автора изменения оформить дельту как ADDED и скажите агенту, когда готово."),
-    ("MODIFIED is not in the baseline", "MODIFIED называет требование, которого нет в spec.md области: сверь имя с `### Requirement:` там (файл:строка и ближайшие имена — в сообщении), "
+    ("modified-missing", "MODIFIED называет требование, которого нет в spec.md области: сверь имя с `### Requirement:` там (файл:строка и ближайшие имена — в сообщении), "
                                         "спроси автора изменения; после правки повтори scan",
      "Изменение правит требование, которого нет в спецификации: имя не совпало. Сверьте имя с автором изменения и скажите агенту, когда исправят."),
-    ("repeats a requirement", "одно требование названо в дельте дважды: автор изменения убирает повтор (файл:строка из сообщения); после правки повтори scan", _WRITTEN_WRONG),
-    ("duplicate scenario", "у требования два сценария с одним названием: автор переименовывает один из них (файл из сообщения); после правки повтори scan", _WRITTEN_WRONG),
-    ("разметка дала", "документ не делить: разметка этого прогона раздута, в этом прогоне её не исправить; " + CLOSE_RUN_FIX + "; в разметке нового прогона абзац без номера "
+    ("repeated-requirement", "одно требование названо в дельте дважды: автор изменения убирает повтор (файл:строка из сообщения); после правки повтори scan", _WRITTEN_WRONG),
+    ("duplicate-scenario", "у требования два сценария с одним названием: автор переименовывает один из них (файл из сообщения); после правки повтори scan", _WRITTEN_WRONG),
+    ("marker-bloat", "документ не делить: разметка этого прогона раздута, в этом прогоне её не исправить; " + CLOSE_RUN_FIX + "; в разметке нового прогона абзац без номера "
                        "в нумерованном документе — контекст (роль, шаг 2; список номеров — в файле вида)",
      "Разметка требований получилась раздутой: в ней больше требований, чем пронумерованных пунктов в документе. Документ делить не нужно. "
      "Скажите агенту закрыть этот прогон и начать заново тем же запросом."),
-    ("имена дельты не найдены", None,
+    ("gone-names", None,
      "Требования изменения не найдены в названных файлах спецификации, судить по ним нечего. Проверьте, то ли изменение выбрано, и скажите агенту, где эти требования лежат сейчас."),
 )
 
 
 # ZEPHYR_CSV_ROWS of a CSV with no case at all (only the header): no cell to fill — the export is empty or not the one (short wave of v0.8, C6)
 CSV_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
-    ("в CSV нет ни одного кейса", "в CSV нет ни одной строки кейса — это пустая или не та выгрузка, ячейки этого файла править нечего: попроси человека выгрузить кейсы из Zephyr заново и повтори scan --cases с новым файлом",
+    ("no-cases", "в CSV нет ни одной строки кейса — это пустая или не та выгрузка, ячейки этого файла править нечего: попроси человека выгрузить кейсы из Zephyr заново и повтори scan --cases с новым файлом",
      "В файле кейсов нет ни одного кейса — в нём только заголовки колонок. Выгрузите кейсы из Zephyr заново (проверьте папку и фильтр выгрузки) и скажите агенту, когда файл будет готов."),
 )
 
 
-def _reason(code: object, message: str) -> tuple[str, str | None, str | None] | None:
-    """The row of ``OPENSPEC_REASONS`` (``CSV_REASONS``) whose start the message of an OPENSPEC_SOURCE_CONFLICT or of a refused plan (of a
-    ZEPHYR_CSV_ROWS) has (the message may begin with the code)."""
-    text = message.removeprefix(f"{code}: ")
+def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | None:
+    """The row of ``OPENSPEC_REASONS`` (``CSV_REASONS``) of the ``cause`` of an OPENSPEC_SOURCE_CONFLICT or of a refused plan (of a ZEPHYR_CSV_ROWS)."""
     rows = OPENSPEC_REASONS if code in ("OPENSPEC_SOURCE_CONFLICT", "PLAN_REVIEW_TOO_LARGE") else CSV_REASONS if code == "ZEPHYR_CSV_ROWS" else ()
-    return next((row for row in rows if text.startswith(row[0])), None)
+    return next((row for row in rows if row[0] == cause), None)
 
 
 CODE_ANSWER_FIX = ("ответ собрал код пакета из файлов OpenSpec, а не модель — повтор ответа модели его не исправит: это дефект пакета; "
@@ -467,9 +464,9 @@ CODE_ANSWER_HUMAN = ("Требования собрал код пакета, и 
 HUMAN["IMPORT_REQUIREMENTS_INVALID"] = CODE_ANSWER_HUMAN  # the requirements of an import are always the code's (cases_import.requirements_answer)
 
 
-def human_for(code: object, message: str = "") -> str | None:
-    """The tester's phrase of a refusal or a warning code (of its cause, when the message tells it), or None — the answer then carries no ``human``."""
-    if (reason := _reason(code, message)) and reason[2]:
+def human_for(code: object, cause: str = "") -> str | None:
+    """The tester's phrase of a refusal or a warning code (of its ``cause``, when the raise site names it), or None — the answer then carries no ``human``."""
+    if (reason := _reason(code, cause)) and reason[2]:
         return reason[2]
     return HUMAN.get(code) if isinstance(code, str) else None
 

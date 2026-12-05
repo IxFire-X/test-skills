@@ -43,8 +43,8 @@ _FIXES = {code: FIXES[code] for code in (
 
 
 class CasesImportError(ValueError):
-    def __init__(self, code: str, detail: str) -> None:
-        self.code, self.fix = code, fix_for(code, detail) or _FIXES[code]  # the fix of the cause, when the detail tells it (fixes.CSV_REASONS)
+    def __init__(self, code: str, detail: str, cause: str = "") -> None:
+        self.code, self.cause, self.fix = code, cause, fix_for(code, cause) or _FIXES[code]  # the fix of the cause, when it is named (fixes.CSV_REASONS)
         super().__init__(f"{code}: {detail}")
 
 
@@ -142,7 +142,7 @@ def read_cases(data: bytes) -> list[dict[str, Any]]:
             errors += [f"строка {step['row']}: служебный ожидаемый результат «{_BLANKS.split(text)[0].strip()}»"
                        for text in expectations if service_expected(_BLANKS.split(text)[0])]
     if errors:
-        raise CasesImportError("ZEPHYR_CSV_ROWS", "; ".join(errors))
+        raise CasesImportError("ZEPHYR_CSV_ROWS", "; ".join(errors), "" if cases else "no-cases")
     return cases
 
 

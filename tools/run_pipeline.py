@@ -93,11 +93,17 @@ def _print(payload: dict[str, Any]) -> None:
     emit_json(payload, indent=2, sort_keys=False, separators=None)
 
 
+def _cause_of(error: BaseException) -> dict[str, str]:
+    """The ``cause`` of a refusal that has one, for ``_envelope``: the phrase of the tester is the one of the cause; the field is not printed."""
+    cause = getattr(error, "cause", "")
+    return {"cause": cause} if cause else {}
+
+
 def _envelope(payload: Mapping[str, Any]) -> dict[str, Any]:
     """The one refusal envelope {status, code, message, fix, next}; ``reason`` stays beside ``code``."""
     reason = payload.get("reason") or payload.get("code") or "ERROR"
-    human = human_for(payload.get("code") or reason, str(payload.get("message") or payload.get("detail") or ""))
-    return {**payload, "code": payload.get("code") or reason, "message": payload.get("message") or payload.get("detail") or reason,
+    human = human_for(payload.get("code") or reason, str(payload.get("cause") or ""))
+    return {**{key: value for key, value in payload.items() if key != "cause"}, "code": payload.get("code") or reason, "message": payload.get("message") or payload.get("detail") or reason,
             "fix": payload.get("fix"), "next": payload.get("next"), **({"human": human} if human else {})}
 
 
@@ -183,10 +189,10 @@ def _scan_cases(project: Path, args: Any) -> int | None:
     try:
         rel, args.cases_read = check_cases(project, cases)
     except HostStop as stop:
-        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix})
+        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix, **_cause_of(stop)})
         return 2
     except CasesImportError as error:
-        _print({"status": "error", "stage": "scan", "reason": error.code, "detail": str(error), "fix": error.fix})
+        _print({"status": "error", "stage": "scan", "reason": error.code, "detail": str(error), "fix": error.fix, **_cause_of(error)})
         return 2
     args.cases = rel
     return None
@@ -202,7 +208,7 @@ def cmd_scan(args: Any) -> int:
             raise missing
         args.docs = expand_docs(Path(args.project).resolve(), getattr(args, "docs", None))  # a folder is the files under it, before any reader sees the request
     except HostStop as stop:
-        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix})
+        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix, **_cause_of(stop)})
         return 2
     refused = _scan_cases(Path(args.project).resolve(), args)
     if refused is not None:
@@ -217,7 +223,7 @@ def cmd_scan(args: Any) -> int:
         _reference_cases(Path(args.project).resolve(), getattr(args, "reference", None))
         _style_samples(Path(args.project).resolve())
     except HostStop as stop:
-        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix})
+        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix, **_cause_of(stop)})
         return 2
     except SkillsrcError as error:  # a foreign .skillsrc — its code, message and fix, and no run
         _print({"status": "error", "stage": "scan", "reason": error.code, "code": error.code, "message": str(error), "fix": error.fix})
@@ -316,7 +322,7 @@ def _scan(args: Any) -> int:
         return 2
     except HostStop as stop:
         _print(_durable_status(project, run_root, stage="scan", status="error", reason=stop.code, detail=str(stop), scope=scope,
-                               **({"fix": stop.fix} if stop.fix else {})))
+                               **({"fix": stop.fix} if stop.fix else {}), **_cause_of(stop)))
         return 2
     except (InventoryError, ValueError, OSError) as error:
         _print(_durable_status(project, run_root, stage="scan", status="error", reason="INVENTORY_INVALID", detail=_inventory_invalid_detail(error),
@@ -754,7 +760,7 @@ def main(argv: list[str] | None = None) -> int:
         from tools.skillsrc_manifest import SkillsrcError
 
         if isinstance(error, HostStop):
-            _print({"status": "error", "reason": error.code, "message": str(error), **({"fix": error.fix} if error.fix else {})})
+            _print({"status": "error", "reason": error.code, "message": str(error), **({"fix": error.fix} if error.fix else {}), **_cause_of(error)})
             return 2
         if isinstance(error, SkillsrcError):
             _print({"status": "error", "reason": error.code, "message": str(error), **({"fix": error.fix} if error.fix else {})})

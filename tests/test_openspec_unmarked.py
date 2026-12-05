@@ -38,7 +38,7 @@ def test_the_scan_stop_says_the_baseline_is_not_marked_not_to_check_the_name(tmp
     project = _project(tmp_path, PROSE, MODIFY + SEARCH)
     assert run_pipeline.main(["scan", "--project", str(project), "--docs", DOCS[0], "--docs", DOCS[1], "--profile", "cases-only-v1"]) == 2
     stop = json.JSONDecoder().raw_decode(capsys.readouterr().out)[0]
-    assert stop["human"] == human_for(CONFLICT, stop["message"]) and stop["human"].startswith("В базе области") and "сверь имя" not in stop["fix"], stop
+    assert stop["human"] == human_for(CONFLICT, "modified-unmarked") and stop["human"].startswith("В базе области") and "сверь имя" not in stop["fix"], stop
 
 
 def test_ready_says_the_same_in_its_row(tmp_path: Path) -> None:
