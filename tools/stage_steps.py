@@ -408,12 +408,13 @@ def _accepted(root: Path, stage: str) -> Mapping[str, Any]:
 
 
 def _complete(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, dry_run: bool) -> None:
-    """A response without its candidate — a command was cut between the two events: the recorded answer goes through the checks of a
-    submit once more and the candidate is written.  The slot is not read, no model is asked."""
-    if cut := pilot_state.cut_answer(state["events"], attempt_id, stage):
+    """For a stage with a recorded response that is no whole answer — a command was cut between the two events: the response goes through
+    the checks of a submit once more and the candidate is written.  The slot is not read, no model is asked."""
+    if not _answered(state, attempt_id, stage):
         _refuse_terminal(state, attempt_id)
         check = STEPS[stage.split(":", 1)[0]][2]  # a stage of two events has its check
-        pilot_state.publish_recorded_answer(root, attempt_id, cut, dry_run=dry_run, before_write=lambda value: check(root, stage, value, dry_run, None))
+        response = _events(state, attempt_id, stage, "MODEL_RESPONSE_RECEIVED")[0]
+        pilot_state.publish_recorded_answer(root, attempt_id, response, dry_run=dry_run, before_write=lambda value: check(root, stage, value, dry_run, None))
 
 
 def _budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None = None) -> dict[str, Any]:

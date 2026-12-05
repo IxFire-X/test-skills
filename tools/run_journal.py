@@ -572,15 +572,6 @@ def whole_answers(events: Sequence[Mapping[str, Any]], attempt_id: str) -> list[
             and (event.get("stage_instance_id") in candidates or not str(event.get("stage_instance_id")).startswith(CANDIDATE_STAGES))]
 
 
-def cut_answer(events: Sequence[Mapping[str, Any]], attempt_id: str, stage_instance_id: str) -> Mapping[str, Any] | None:
-    """The response of the stage that is no whole answer (``whole_answers``): its candidate is not published.  None: nothing was cut."""
-    by_type = {event.get("event_type"): event for event in events
-               if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == stage_instance_id}
-    if not stage_instance_id.startswith(CANDIDATE_STAGES) or "CANDIDATE_PUBLISHED" in by_type:
-        return None
-    return by_type.get("MODEL_RESPONSE_RECEIVED")
-
-
 def model_lifecycle_projection(
     run_root: Path,
     attempt_id: str,
