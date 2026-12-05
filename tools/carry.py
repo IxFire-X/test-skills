@@ -133,7 +133,8 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     """Which groups of *source* — an accepted canonical document — are carried into a run whose marker names *requirements*, its source requirements:
 
     ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group carried whole: it has cases, and each of its
-                   requirements is found again by its print, exactly once on both sides, and holds *same* (id in the source, id in the new run);
+                   requirements has a case for every canonical requirement it maps to, is found again by its print, exactly once on both sides, and
+                   holds *same* (id in the source, id in the new run);
     ``left``     — ``{source_requirement_ids, case_ids, gone}`` of each group of the source that is not: ``gone`` are its requirements the new run
                    does not name any more (removed or changed);
     ``affected`` — the requirements of the new run the generator writes, in their order;
@@ -141,10 +142,13 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     old = {row["source_requirement_id"]: requirement_print(row) for row in source["source_requirements"]}
     named = {requirement_print(row) for row in requirements}
     matched = _found_again(source["source_requirements"], requirements)
+    checked = {item for case in source["test_cases"] for item in case["requirement_ids"]}
+    bare = {row["source_requirement_id"] for row in source["source_to_canonical_mappings"]
+            if not checked.issuperset(row["canonical_requirement_ids"])}  # a canonical requirement without a case: a successor by subtraction
     carried: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
     for sources, cases in tied_groups(source):
-        if cases and all(item in matched and same(item, matched[item]) for item in sources):
+        if cases and not bare.intersection(sources) and all(item in matched and same(item, matched[item]) for item in sources):
             carried.append({"requirements": {item: matched[item] for item in sources}, "case_ids": cases})
         else:
             left.append({"source_requirement_ids": sources, "case_ids": cases, "gone": [item for item in sources if old[item] not in named]})

@@ -82,6 +82,13 @@ def test_a_requirement_no_case_checks_is_written_again() -> None:
     assert plan["affected"] == ["SREQ-0003"]
 
 
+def test_a_requirement_whose_canonical_requirement_lost_its_cases_is_written_again() -> None:
+    source = _document(["а", "б", "в"], [(1,), (2,), (3,)])
+    source["source_to_canonical_mappings"][0]["canonical_requirement_ids"] = ["CREQ-0001", "CREQ-0004"]  # a successor by subtraction: no case is left of the second
+    plan = carry_plan(source, [_requirement(1, "а"), _requirement(2, "б"), _requirement(3, "в")])
+    assert _carried(plan) == ["TC-2", "TC-3"] and plan["affected"] == ["SREQ-0001"]
+
+
 def test_with_over_half_affected_nothing_is_carried() -> None:
     plan = carry_plan(_document(["а", "б", "в"], [(1,), (2,), (3,)]), [_requirement(1, "а"), _requirement(2, "x"), _requirement(3, "y")])
     assert plan["carried"] == [] and plan["affected"] == ["SREQ-0001", "SREQ-0002", "SREQ-0003"] and plan["share"] == 0.667
