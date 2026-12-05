@@ -25,7 +25,7 @@ from tools.run_tests import (
     runner_report as _core_report,
 )
 from tools.pilot_state import ReceiptFileUnbound, canonical_digest as _canonical_digest, publish_bound as _publish_bound, published_ns as _published_ns
-from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, style_notes as _style_notes
+from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, run_numbers as _run_numbers, style_notes as _style_notes
 from tools.run_pipeline import (
     automation_split_fields as _automation_split,
     drift_report as _drift_report,
@@ -359,7 +359,7 @@ def _terminal_answer(coordinates: Mapping[str, Any], stage: str) -> int | None:
         "verdict": terminal.get("verification"), "accepted": terminal.get("accepted"), "finalization": "complete",
         **_quarantine_summary(root, attempt_id),
         **_style_notes(Path(coordinates["manifest"]["project"]), root, attempt_id),
-        **_report_mismatch(root, attempt_id),
+        **_report_mismatch(root, attempt_id), **_run_numbers(root, attempt_id),
         **_automation_split(root, attempt_id),
     })
     return exit_code(terminal)
@@ -957,7 +957,7 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
         "execution_source": {**source, "note": HUMAN_RESULT_NOTE} if source else None,
         **_quarantine_summary(root, attempt_id),
         **_style_notes(Path(coordinates["manifest"]["project"]), root, attempt_id),
-        **_report_mismatch(root, attempt_id),
+        **_report_mismatch(root, attempt_id), **_run_numbers(root, attempt_id),
         **_automation_split(root, attempt_id),
         **stand_skip_note(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report, result.get("verification")),
     })

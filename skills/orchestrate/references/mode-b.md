@@ -50,6 +50,7 @@ No report — `UNKNOWN`; a timeout of an exact test by the framework's report �
 ## 6. Closing
 
 `ingest` goes through the closing itself; a repeated call returns the same outcome. `finish` at the wrong time — `FINISH_FACT_UNDETERMINED` with what is missing: do that step. The automation chain does not go on — `finish --abandon <code>` from `fix`. An outcome with `FINALIZATION_INVALID` — the run is closed invalid, `accepted=false`: pass it as is, do not repeat `finish`, do not edit files.
+After a run by reports `ingest` prints `for_human` (the numbers of the reports and the failed methods): pass it to the human as is.
 Partial automation (cases with canon blockers are manual): `ingest` prints `automation_split` — pass the human its `summary` as is; the outcome is `PARTIAL`/`AUTOMATION_PARTIAL`, `accepted=false`.
 
 The fate of the files (the code checks it): `PASS` — `RETAINED`; `FAIL` — findings: the failed methods stay active and get the mark `test-skills-finding`, the passed ones stay; failed ones that cannot be matched — a cleanup with `QUARANTINE_UNRESOLVED`; `NOT_RUNNABLE` — a cleanup of the byte-identical files of the package;

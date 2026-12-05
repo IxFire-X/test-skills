@@ -144,6 +144,34 @@ def _report_mismatch(run_root: Path, attempt_id: str) -> dict[str, str]:
     }
 
 
+_FAILED_NAMED = 20  # the failed methods the line of ``ingest`` names; the rest are counted
+
+
+def _run_numbers(run_root: Path, attempt_id: str) -> dict[str, str]:
+    """``for_human`` of ``ingest`` after a run by reports that gave a verdict: the numbers of the reports and the failed methods, for the
+    human to hold against the output of their own build — a report rewritten in the project is accepted, that output is out of its reach."""
+    if not execution_gate.mode_b_available():
+        return {}
+    from tools import pilot_state as pilot
+    from tools.run_report import automation_artifact
+
+    method_name = execution_gate.from_mode_b("generated_delta", "method_name")[0]
+    try:
+        payload = pilot.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+        if payload["verdict"] not in ("PASS", "FAIL") or payload["execution_source"]["statement"] != "reports":
+            return {}
+        stats = payload["stats"]
+        automation = automation_artifact(Path(run_root), pilot.derive_state(run_root)["events"])
+        names = {(row["file_id"], row["symbol_id"]): method_name(row["locator"]) for row in automation["artifacts"]["generated_symbols"]}
+        failed = [names[row["file_id"], row["symbol_id"]] for row in payload["execution_evidence"] if row["status"] in ("FAILED", "ERROR")]
+        more = f" и ещё {len(failed) - _FAILED_NAMED}" if len(failed) > _FAILED_NAMED else ""
+        named = f"; упали: {', '.join(failed[:_FAILED_NAMED])}{more}" if failed else ""
+        return {"for_human": f"По отчётам пакета: тестовых методов {stats['total']}, прошли {stats['passed']}, упали {stats['failed'] + stats['errors']}, "
+                             f"пропущены {stats['skipped']}{named}. Сверьте с выводом вашей сборки."}
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):  # a hint never fails the step
+        return {}
+
+
 def _last_refusal(root: Path, events: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
     """The last line of ``refusals.jsonl`` a ``COMMAND_REFUSED`` event of the journal confirms by the sha256 of the line (as ``run_report.refusals``
     checks them: a line no event confirms is not believed); None without one."""
@@ -474,6 +502,7 @@ def _run_pack(root: Path, attempt_id: str) -> str | None:
 
 # Public names for run_pipeline, run_report and the execution files: the same objects under names without an underscore (П1).
 durable_status_facts = _durable_status_facts
+run_numbers = _run_numbers
 quarantine_summary = _quarantine_summary
 review_notes_summary = _review_notes_summary
 run_human_summary = _human_summary

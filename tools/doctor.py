@@ -60,6 +60,7 @@ def inspect_environment(root: Path) -> dict[str, object]:
     )
     profile: str | None = None
     crlf_report: dict[str, object] | None = None
+    fingerprint: str | None = None  # of a whole pack: the human holds it against the page the pack was taken from
     if root.is_dir() and not (root / "release" / "manifest.json").is_file():
         missing_integrity.append("release/manifest.json")
         messages.append(f"нет release/manifest.json: пакет нечем сверить; {MANIFEST_FIX}")
@@ -67,6 +68,7 @@ def inspect_environment(root: Path) -> dict[str, object]:
         try:
             profile, manifest = registry.verify_pack(root)
             qualification = dict(manifest["qualification"])
+            fingerprint = str(manifest["digest"]).removeprefix("sha256:")[:16]
         except (ImportError, TypeError, ValueError) as error:
             missing_integrity.append("invalid:release/manifest.json")
             messages.append(f"release/manifest.json: {type(error).__name__}: {error}")
@@ -102,6 +104,7 @@ def inspect_environment(root: Path) -> dict[str, object]:
         "messages": messages,
         "integrity": {"valid": not missing_integrity, "missing": missing_integrity},
         **({"crlf": crlf_report} if crlf_report else {}),
+        **({"for_human": f"отпечаток поставки: {fingerprint}"} if fingerprint else {}),
         # PT2: what the pack can run is said only by a pack that can run it; the delivery of cases has nothing to say here
         **({"languages": {
             "java": {"execution": True, "verified": False},
