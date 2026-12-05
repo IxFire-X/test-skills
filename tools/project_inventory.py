@@ -338,6 +338,27 @@ def token_signature_rule(contents: bytes, *, source: bool = False, settings: boo
                  or rule_id == "token-assignment-v1" and (_QUOTED_ASSIGNMENT if settings else signature).search(assignments)), None)
 
 
+# A key in quotes the format hides (``shown_quotes`` marks them \x01): in any format but a spec.  A key in the plain quotes of a document stays
+# the example of a requirement (``_QUOTED_ASSIGNMENT`` reads it in settings files only).
+_HIDDEN_KEY = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\x01\s*[:=]\s*[\x01'\"]?[A-Za-z0-9_./+=-]{8,}")
+
+
+def _signature_rule(suffix: str, contents: bytes, *, source: bool, settings: bool, spec: bool = False) -> str | None:
+    """The token signature of a file's content: as written; with the quotes its format hides shown; a key in such quotes (not in a spec)."""
+    rule_id = token_signature_rule(contents, source=source, settings=settings) or token_signature_rule(shown_quotes(suffix, contents))
+    if rule_id is None and not spec and _HIDDEN_KEY.search(shown_quotes(suffix, contents, b"\x01")):
+        return "token-assignment-v1"
+    return rule_id
+
+
+def quoted_line_rule(suffix: str, line: str) -> str | None:
+    """The full content rule of ``_secret_rule`` for a line quoted from a document of ``suffix``, a key in quotes read in any format:
+    the one check of a text a person is shown."""
+    data = line.encode("utf-8", errors="replace")
+    rule_id = _signature_rule(suffix, data, source=False, settings=True)
+    return rule_id or ("password-assignment-v1" if _has_password(Path("line" + suffix), data) else None)
+
+
 def _secret_rule(path: Path, contents: bytes, project_path: str | None = None) -> tuple[str, str] | None:
     name = path.name.casefold()
     if project_path is not None and not is_source(path.name) and any(
@@ -351,8 +372,8 @@ def _secret_rule(path: Path, contents: bytes, project_path: str | None = None) -
     # Secret directories are left out by place (scan_rules.directory_reason); inside src/ only their non-source files (above).
     if not is_source(path.name) and _SECRET_NAME.search(path.stem):
         return "secret-filename-v1", "credential-material"
-    settings = path.suffix.casefold() in _SETTINGS_SUFFIXES and not _OPENAPI.search(contents[:4096])  # a spec is a document: its examples stay
-    rule_id = token_signature_rule(contents, source=is_source(path.name), settings=settings) or token_signature_rule(shown_quotes(path.suffix, contents))
+    spec = path.suffix.casefold() in _SETTINGS_SUFFIXES and bool(_OPENAPI.search(contents[:4096]))  # a spec is a document: its examples stay
+    rule_id = _signature_rule(path.suffix, contents, source=is_source(path.name), settings=path.suffix.casefold() in _SETTINGS_SUFFIXES and not spec, spec=spec)
     if rule_id is not None:
         return rule_id, "token-signature"
     if _has_password(path, contents):

@@ -51,6 +51,36 @@ def test_a_quoted_password_hidden_by_the_format_leaves_the_file_out(tmp_path: Pa
     assert project_inventory._secret_rule(tmp_path / rel, data, rel) == ("token-assignment-v1", "token-signature")
 
 
+# a key in quotes the format hides: one row per form
+KEYED = f'{{"password": "{VALUE}"}}'
+DOCUMENTS = {
+    "json key": ("docs/a.json", ('{"example": "{~"password~": ~"%s~"}"}' % VALUE).replace("~", BS)),
+    "json api_key": ("docs/a.json", ('{"example": "{~"api_key~": ~"%s~"}"}' % VALUE).replace("~", BS)),
+    "md key": ("docs/a.md", KEYED.replace("password", "token").replace('"', "&quot;")),
+    "html key": ("docs/a.html", "<p>%s</p>" % KEYED.replace('"', "&quot;")),
+    "csv key": ("docs/a.csv", 'name,note\nвход,"%s"\n' % KEYED.replace('"', '""')),
+}
+NO_SECRETS = {
+    "a short value": 'password = "Ab1!x"',  # the residual risk of the note
+    "an example of a requirement beside guillemets": '«Вход»: {"password": "jakejake"}',  # a key in the plain quotes of a document
+}
+
+
+@pytest.mark.parametrize("form", list(DOCUMENTS))
+def test_a_password_written_in_a_document_leaves_it_out(tmp_path: Path, form: str) -> None:
+    rel, text = DOCUMENTS[form]
+    assert project_inventory._secret_rule(tmp_path / rel, text.encode("utf-8"), rel) == ("token-assignment-v1", "token-signature")
+
+
+@pytest.mark.parametrize("form", list(NO_SECRETS))
+def test_a_document_that_only_speaks_of_a_password_stays(tmp_path: Path, form: str) -> None:
+    assert project_inventory._secret_rule(tmp_path / "docs/a.md", NO_SECRETS[form].encode("utf-8"), "docs/a.md") is None
+
+
+def test_a_quoted_line_is_judged_with_its_key_in_quotes() -> None:
+    assert project_inventory.quoted_line_rule(".md", KEYED) == "token-assignment-v1"
+
+
 @pytest.mark.parametrize("column", ["Name", "Objective", "Labels"])
 def test_a_quoted_password_in_a_text_column_of_cases_is_refused_by_row_and_column(tmp_path: Path, column: str) -> None:
     data = _cases_csv(column)
@@ -104,5 +134,5 @@ def test_the_second_pass_leaves_out_no_document_of_the_package(monkeypatch: pyte
         below[:] = [name for name in below if not name.startswith(".") and name not in {"live", "__pycache__"}]
         documents += [Path(folder) / name for name in names if Path(name).suffix.casefold() in {".csv", ".json", ".yaml", ".yml", ".xml", ".html", ".htm", ".md", ".txt"}]
     shown = [path for path in documents if project_inventory.token_signature_rule(project_inventory.shown_quotes(path.suffix, path.read_bytes()))]
-    monkeypatch.setattr(project_inventory, "shown_quotes", lambda suffix, contents: b"")  # the rules without the second pass
+    monkeypatch.setattr(project_inventory, "shown_quotes", lambda *_args: b"")  # the rules without the second pass
     assert [path.name for path in shown if project_inventory._secret_rule(path, path.read_bytes()) is None] == []

@@ -165,8 +165,8 @@ _HIDDEN_QUOTES = {suffix: re.compile(form + _TYPOGRAPHIC) for suffixes, form in 
 ) for suffix in suffixes}
 
 
-def shown_quotes(suffix: str, contents: bytes) -> bytes:
-    """The bytes with the quotes the file's format hides shown as ``"``, for a second pass of the secret signatures; empty when it hides none."""
+def shown_quotes(suffix: str, contents: bytes, quote: bytes = b'"') -> bytes:
+    """The bytes with the quotes the file's format hides shown as ``quote``, for a second pass of the secret signatures; empty when it hides none."""
     hidden = _HIDDEN_QUOTES.get(suffix.casefold())
-    shown = hidden.sub(b'"', contents) if hidden else contents
+    shown = hidden.sub(quote, contents) if hidden else contents
     return b"" if shown == contents else shown
