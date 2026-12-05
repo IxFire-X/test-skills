@@ -103,16 +103,19 @@ def test_the_fragments_cut_from_the_effective_canon_are_taken_and_assembled_as_t
 
 
 def _second_of_two(**answered: Any) -> dict[str, Any]:
-    """The cut that carries the second requirement of a source batch of two (now ``SREQ-0007``); ``answered`` — more of what the source batch recorded."""
+    """The cut that carries the second requirement of a source batch of two (now ``SREQ-0007``, two lines lower); ``answered`` — more of what the
+    source batch recorded."""
     canon = _document(["а", "б"], [(1,), (2,)])
-    canon["requirements"] = [{"requirement_id": f"CREQ-{n:04}", "display_order": n} for n in (1, 2)]
+    canon["requirements"] = [{"requirement_id": f"CREQ-{n:04}", "display_order": n, "text": "условие",
+                              "provenance": [f"{PAGE}:7 — раздел (SREQ-{n:04})", f"src/app.py:3 — SREQ-{n:04}"]} for n in (1, 2)]
     for case, called in zip(canon["test_cases"], ["CAP-a", "CAP-b"]):
         case["steps"] = [{"operation": {"kind": "project_action", "capability_id": called}}]
     canon["operation_capabilities"] = [{"capability_id": name} for name in ("CAP-a", "CAP-b", "CAP-idle")]
     recorded = {"owned_source_requirement_ids": ["SREQ-0001", "SREQ-0002"], "requirements": canon["requirements"], "test_cases": canon["test_cases"],
                 "operation_capabilities": canon["operation_capabilities"], **answered}
     batch = {"batch_id": "BATCH-x", "namespace": "B1", "header_digest": "h", "context_receipt_digest": "c", "owned_source_requirement_ids": ["SREQ-0007"]}
-    return cut_fragment(canon, recorded, {"SREQ-0002": "SREQ-0007"}, {"digest": "p"}, batch, {"digest": "c"})
+    plan = {"digest": "p", "source_requirements": [_requirement(7, "б", f"{PAGE}:9 — строка")]}
+    return cut_fragment(canon, recorded, {"SREQ-0002": "SREQ-0007"}, plan, batch, {"digest": "c"}, documents={PAGE})
 
 
 def test_a_cut_takes_what_belongs_to_its_requirements_under_their_new_numbers() -> None:
@@ -128,6 +131,29 @@ def test_a_diagnostic_of_the_source_goes_unless_it_names_only_what_is_left_out()
     said = ["про TC-2", "про TC-1.", "про CREQ-0001 и TC-2", "про всю пачку", "про SREQ-0001"]
     cut = _second_of_two(diagnostics=[{"code": "N", "message": message} for message in said])
     assert [row["message"] for row in cut["diagnostics"]] == ["про TC-2", "про CREQ-0001 и TC-2", "про всю пачку"]
+
+
+def test_a_cut_names_the_places_and_the_ids_of_the_new_run() -> None:
+    cut = _second_of_two(analyst_questions=[{"question": "SREQ-0002 и SREQ-0001?", "requirement_ids": ["CREQ-0002"]}],
+                         diagnostics=[{"code": "N", "message": "про SREQ-0002."}])
+    assert cut["requirements"][0]["provenance"] == [f"{PAGE}:9 — строка", "src/app.py:3 — SREQ-0007"]
+    assert cut["analyst_questions"][0]["question"] == "SREQ-0007 и SREQ-0001?"  # an id not carried stays the source's
+    assert cut["diagnostics"][0]["message"] == "про SREQ-0007."
+
+
+def test_the_canon_of_a_plan_that_writes_anew_follows_the_requirements() -> None:
+    whole = _document(["а", "б", "в"], [(3,), (1,), (2,)])
+    whole["requirements"] = [{"requirement_id": f"CREQ-{n:04}"} for n in (1, 2, 3)]
+
+    def batch(requirements: list[int], cases: list[int]) -> dict[str, Any]:
+        return {"source_to_canonical_mappings": [whole["source_to_canonical_mappings"][n - 1] for n in requirements],
+                "requirements": [whole["requirements"][n - 1] for n in requirements], "test_cases": [whole["test_cases"][k - 1] for k in cases]}
+
+    ordered = [batch([3, 1], [1, 2]), batch([2], [3])]  # the carried batch, its answer in its own order; the batch written anew
+    document = {**whole, **{name: [row for part in ordered for row in part[name]] for name in ("source_to_canonical_mappings", "requirements", "test_cases")}}
+    carry.in_requirement_order({"order": "requirements"}, ordered, document)
+    assert [case["case_id"] for case in document["test_cases"]] == ["TC-3", "TC-1", "TC-2"]  # TC-2 stays behind TC-1, as its batch answered
+    assert [row["requirement_id"] for row in document["requirements"]] == ["CREQ-0002", "CREQ-0003", "CREQ-0001"]
 
 
 PAGE = "docs/spec.md"

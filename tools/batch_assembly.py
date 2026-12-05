@@ -13,6 +13,7 @@ from typing import Any, Mapping, Sequence
 
 from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_templates
 from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, validate_canonical_document_all
+from tools.carry import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
@@ -388,19 +389,8 @@ def plan_batches(source_requirements: list[dict[str, Any]], grouping_evidence: d
         raise BatchAssemblyError("BATCH_PARTITION_CONFLICT", "grouping context_receipt_digests must be unique and start with context_receipt_digest")
     groups, notes = _size_split(source, window_bytes, input_bytes, id_pattern, documents or {}, imported)
     physical_order = {item["source_requirement_id"]: item["display_order"] for item in source}
-    batches = []
-    for ordinal, members in enumerate(groups or [list(physical_order)], start=1):
-        members = sorted(members, key=physical_order.__getitem__)
-        batch_seed = {"ordinal": ordinal, "owned_source_requirement_ids": members, "header_digest": header_digest, "context_receipt_digest": context_digest}
-        batches.append({
-            "batch_id": "BATCH-" + hashlib.sha256(canonical_bytes(batch_seed)).hexdigest()[:16],
-            "ordinal": ordinal,
-            "namespace": f"B{ordinal}",
-            "owned_source_requirement_ids": members,
-            "header_digest": header_digest,
-            "context_receipt_digest": context_digest,
-            "completeness": "COMPLETE",
-        })
+    batches = [batch_row(ordinal, f"B{ordinal}", sorted(members, key=physical_order.__getitem__), header_digest, context_digest)
+               for ordinal, members in enumerate(groups or [list(physical_order)], start=1)]
     body: dict[str, Any] = {"schema_version": "1.0.0", "source_requirements": source, "header_digest": header_digest, "context_receipt_digest": context_digest, "batches": batches}
     if len(contexts) > 1:  # one context batch: the plan bytes stay those of a single-context plan
         body["context_receipt_digests"] = contexts
@@ -496,11 +486,7 @@ def plan_batches_for_project(source_requirements: list[dict[str, Any]], grouping
         plan.notes.append(context_note(receipts, taken))
     if value is not None:
         plan.notes.append("вход пачки включает её часть скелета импорта: байты её кейсов входят в оценку пачки")
-    # the volume of the run, so that the person sees at once how long it will take
-    counted = len(plan["source_requirements"])  # the excluded requirements get no cases
-    plan.notes.append(f"пачек {len(plan['batches'])}, требований {counted}"
-                      + (f" (вне охвата {len(plan['out_of_scope'])})" if plan.get("out_of_scope") else "")
-                      + f", ориентировочно кейсов {counted}×2–3 ({counted * 2}–{counted * 3})")
+    plan.notes.append(volume_note(plan))
     return plan
 
 
@@ -1343,6 +1329,7 @@ def _document(header: dict[str, Any], plan: dict[str, Any], ordered: list[dict[s
         "test_cases": list(cases.values()),
     })
     _setup_version(document)
+    in_requirement_order(plan, ordered, document)  # a plan that carries and writes anew; any other keeps the order of its batches
     for name in ("requirements", "test_cases"):
         for index, item in enumerate(document[name], start=1):
             item["display_order"] = index

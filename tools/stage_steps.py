@@ -550,10 +550,12 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     if "by_code" in step:  # the requirements of an import without documents, or of OpenSpec files alone: the code answers (the request, the answer and the skeleton are one transition)
         return _by_code(root, attempt_id, stage)
     if "direct" in step:  # no request of a model: the step says what the answer needs and takes it itself
-        if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source: its subject and date, compared with the source before anything is written
+        noted: Mapping[str, Any] = {}
+        if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source repeated, or one that carries its cases
             _refuse_terminal(state, attempt_id)  # as the submit of the plan does
-            return {"stage": stage, **_with_plan_files(root, pilot_state.reuse_plan(root, attempt_id, reuse_from))}
-        noted: Mapping[str, str] = {}
+            noted = carry.plan_from(root, attempt_id, reuse_from)
+            if "carry" not in noted or noted["carry"]["carried"]:  # published: exactly the source's, or carrying
+                return {"stage": stage, **_with_plan_files(root, noted)}
         if not step["done"]:
             pilot_state.refuse_left(state["events"], attempt_id)  # the draft of the questions of the scope is a write too
             _refuse_linked_inbox(root)

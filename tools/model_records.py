@@ -8,12 +8,14 @@ the cut).
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import hashlib
 import json
 import re
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import digest_bytes
@@ -223,7 +225,7 @@ def _validate_context_marker_sources(
 
     stage_instance_id = str(request["stage_instance_id"])
     attempt_id = str(attempt["attempt_id"])
-    snapshots = _context_marker_snapshots(project, root, state, attempt, stage_instance_id, request["input_digests"])
+    snapshots = [] if _read_as_recorded(root) else _context_marker_snapshots(project, root, state, attempt, stage_instance_id, request["input_digests"])  # as_recorded
     requirements, batches = _context_marker_parts(state, attempt_id)
     if stage_instance_id.startswith("context-marker:batch-"):
         answer = _read_model_stage_artifact_with_state(project, root, state, attempt_id, "context-marker:requirements", str(requirements[1]))["artifact"]
@@ -545,10 +547,32 @@ def _read_model_stage_artifact_checked(
     }
 
 
+# the runs read as they were recorded (``as_recorded``): the sources of a carry
+_AS_RECORDED: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("pilot_as_recorded", default=frozenset())
+
+
+@contextmanager
+def as_recorded(run_root: Path) -> Iterator[None]:
+    """Inside this block the journal of the run *run_root* — the source of a carry, whose documents the new run holds changed — is read as it was
+    recorded: its context receipts are not compared with the files of the project again (``live``), nor the OpenSpec sources its marker was reconciled
+    with.  Every digest, event and chain holds as ever, and each answer was checked against the files when it was written."""
+    token = _AS_RECORDED.set(_AS_RECORDED.get() | {str(Path(run_root).resolve())})
+    try:
+        yield
+    finally:
+        _AS_RECORDED.reset(token)
+
+
+def _read_as_recorded(run_root: Path) -> bool:
+    held = _AS_RECORDED.get()
+    return bool(held) and str(Path(run_root).resolve()) in held
+
+
 def read_context_selection(run_root: Path, attempt_id: str, receipt_digest: str, *, live: bool = True) -> Mapping[str, Any]:
     """Read a C-lite receipt only when immutable bytes and attempt event both bind it. Once per closure — the receipt is
     content-addressed and its event is in the journal for good.  ``live=False`` (the receipt of a reuse source, compared as it was recorded) does not
     read the files of the project again: the digest of the body, the frozen inventory and the event still bind it."""
+    live = live and not _read_as_recorded(run_root)
     kept = _CLOSURE_CACHE.get()
     key = ("context-selection", str(run_root), attempt_id, receipt_digest, live)
     if kept is not None and key in kept:

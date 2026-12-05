@@ -1174,7 +1174,7 @@ def plan_ask(root: Path, attempt_id: str, done: bool) -> dict[str, Any]:
     return {"answer": PLAN_FORM, "requirements": len(found["requirements"]), "out_of_scope": len(found["out_of_scope"] or []), "context_receipts": len(found["receipts"])}
 
 
-def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = False, header_date: str | None = None) -> dict[str, Any]:
+def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = False, header_date: str | None = None, carried: Any = None) -> dict[str, Any]:
     """``submit --stage plan``: the header and the plan of the batches built from the journal and the subject the agent named, every check before
     anything is written (``dry_run`` stops there), then the skeleton of an import, the header, the plan and the skeletons of its batches."""
     from tools.batch_assembly import plan_batches_for_project
@@ -1203,7 +1203,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
                            "date": header_date or str(state["events"][0]["observed_at"])[:10]}}  # the date of the run: the journal's, so a repeat gives the same bytes; a reuse takes the source's
     header_digest = _generator_input_digest(header)
     receipts = [str(receipt["digest"]) for receipt in found["receipts"]]
-    plan = plan_batches_for_project(found["requirements"], {"header_digest": header_digest, "context_receipt_digest": receipts[0], "context_receipt_digests": receipts},
+    plan = (carried.plan if carried else plan_batches_for_project)(found["requirements"], {"header_digest": header_digest, "context_receipt_digest": receipts[0], "context_receipt_digests": receipts},
                                     project, [found["answer"], *_style_samples_file(root, attempt_id)], found["receipts"], run_skeleton(root, attempt),
                                     found["out_of_scope"], found["sources"], modes=step_modes(root, "tc-generator:BATCH-", attempt_id))  # the samples and the inserts (stand, import): the common input of every batch
     item_plan = {**plan, "digest": _generator_input_digest(plan)}
@@ -1228,6 +1228,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     shown = {"plan": plan_view(item_plan), "header": {"digest": header_digest}, "notes": [*plan.notes, *([f"ВНИМАНИЕ: {bloat or say(size[1], size[2])}"] if size else [])]}
     if dry_run:
         return shown
+    if carried: carried.record(item_plan)  # noqa: E701 — what the plan carries (``tools.carry.Carrying``), written before the header and the plan
     if cases_path(root):  # the skeleton of an import with documents is published by the plan
         publish_imported_cases(run_root, attempt_id)
     publish_generator_input(run_root, attempt_id, "header", header)
@@ -1243,6 +1244,8 @@ def reuse_plan(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
     attempt = _attempt_of(state, attempt_id)
     source, _family = _checked_source(project, root, state, attempt, "plan", run_id)
     satt = str(source["attempt"]["attempt_id"])
+    if publication_in(source["state"], satt, "carried-cases") is not None:  # its plan carries: the batches the code answered have no answer to repeat
+        raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: прогон {run_id}: его план переносит кейсы — он берётся переносом; fix: prepare --stage plan --reuse-from {run_id}")
     header = _strict(run_id, "generator-header", lambda: _generator_input(project, source["root"], source["state"], satt, "header"))
     plan = _strict(run_id, "batch-plan", lambda: _generator_input(project, source["root"], source["state"], satt, "plan"))
     answer, date = {"subject": header["metadata"]["subject"]["name"]}, header["metadata"]["date"]
