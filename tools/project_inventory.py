@@ -376,9 +376,9 @@ def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, 
 
 
 def quoted_line_rule(suffix: str, line: str) -> str | None:
-    """``_content_rule`` for a line quoted from a document of ``suffix``, a key in quotes read in any format: the one check of a text a
-    person is shown."""
-    return _content_rule(Path("line" + suffix), line.encode("utf-8", errors="replace"), source=False, settings=True)
+    """``_content_rule`` for a line quoted from a document of ``suffix``, judged as the inventory judges a file of that suffix and no stricter:
+    the one check of a text a person is shown."""
+    return _content_rule(Path("line" + suffix), line.encode("utf-8", errors="replace"), source=False, settings=suffix.casefold() in _SETTINGS_SUFFIXES)
 
 
 def _secret_rule(path: Path, contents: bytes, project_path: str | None = None) -> tuple[str, str] | None:

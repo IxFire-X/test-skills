@@ -149,8 +149,8 @@ def test_a_csv_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyte
     assert _table(root)["SREQ-0001"] == ("Проверить, что combine соединяет значения через двоеточие", "cases/zephyr.csv, запись 2", requirements_file.IN_CASES)
 
 
-def _cell_of(text: str) -> str:
-    return requirements_file._cell({"path": DOC, "missing": None, "text": text})
+def _cell_of(text: str, path: str = DOC) -> str:
+    return requirements_file._cell({"path": path, "missing": None, "text": text})
 
 
 def test_a_line_like_a_secret_is_not_shown() -> None:
@@ -158,10 +158,20 @@ def test_a_line_like_a_secret_is_not_shown() -> None:
     assert _cell_of("x" * requirements_file.CELL_LIMIT + " " + line) == requirements_file.HIDDEN
 
 
-@pytest.mark.parametrize("line", ['Вход на стенд: password = "{}".'.format("P@ssw" + "0rd!2024"), 'Тело запроса: {{"password": "{}"}}.'.format("jake" + "jake")],
-                         ids=["signs in quotes", "a key in quotes"])
-def test_a_password_in_a_line_of_a_requirement_is_not_shown(line: str) -> None:
-    assert _cell_of(line) == requirements_file.HIDDEN
+EXAMPLE = "jake" + "jake"  # the password of an example of a request
+SECRET_LINES = {"signs in quotes": (DOC, 'Вход на стенд: password = "{}".'.format("P@ssw" + "0rd!2024")),
+                "a key in quotes the format hides": (DOC, "Тело запроса: {{&quot;password&quot;: &quot;{}&quot;}}.".format(EXAMPLE)),
+                "a key in quotes of a settings file": ("docs/stand.json", '"password": "{}",'.format(EXAMPLE))}
+
+
+@pytest.mark.parametrize("kind", list(SECRET_LINES))
+def test_a_line_the_inventory_would_call_a_secret_is_not_shown(kind: str) -> None:
+    path, line = SECRET_LINES[kind]
+    assert _cell_of(line, path) == requirements_file.HIDDEN
+
+
+def test_an_example_of_a_request_in_a_document_is_shown() -> None:
+    assert EXAMPLE in _cell_of('Тело запроса: {{"password": "{}"}}.'.format(EXAMPLE))  # the inventory leaves such a document to the model
 
 
 def test_a_line_that_only_speaks_of_a_password_is_shown() -> None:

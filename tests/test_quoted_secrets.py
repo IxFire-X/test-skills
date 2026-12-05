@@ -89,8 +89,10 @@ def test_a_document_that_only_speaks_of_a_password_stays(tmp_path: Path, form: s
     assert project_inventory._secret_rule(tmp_path / "docs/a.md", NO_SECRETS[form].encode("utf-8"), "docs/a.md") is None
 
 
-def test_a_quoted_line_is_judged_with_its_key_in_quotes() -> None:
-    assert project_inventory.quoted_line_rule(".md", KEYED) == "token-assignment-v1"
+def test_a_quoted_line_is_judged_as_the_inventory_judges_its_document(tmp_path: Path) -> None:
+    assert project_inventory.quoted_line_rule(".json", KEYED) == "token-assignment-v1"
+    assert project_inventory.quoted_line_rule(".md", KEYED) is None  # a key in the plain quotes of a document: the example of a requirement
+    assert project_inventory._secret_rule(tmp_path / "docs/a.md", KEYED.encode("utf-8"), "docs/a.md") is None
 
 
 @pytest.mark.parametrize("column", ["Name", "Objective", "Labels"])
