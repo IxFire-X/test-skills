@@ -1,5 +1,6 @@
 """The texts of a delivery the user approved, word for word: two of v0.8 (02.12, items 18 and 19), of v0.9 (03.12) the recovery
-after a cut and what the pack does not catch, the file of a closed attempt in the two guides and what a terminal transition asks for in USAGE."""
+after a cut and what the pack does not catch, the file of a closed attempt in the two guides and what a terminal transition asks for in USAGE;
+of 05.12 what the human holds against what they see themselves (rnd-33, variant B)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -26,6 +27,20 @@ BOUNDARY = (
     "Что ревью независимое, говорит программа-агент; отчёт о тестах приносит человек."
 )
 
+PROTECTS = (
+    "От чего пакет защищает: от обрыва команды, от случайной правки и от файла, подложенного в прогон вручную, — "
+    "такие прогоны команды отвергнут. От агента, который намеренно перепишет папку прогона программой, — нет: агент "
+    "работает с теми же правами, что и пакет. Такая переписка видна в истории команд агента. Чему верить без оговорок "
+    "— тому, что вы видели сами: итог своей сборки и сессию ревью, которую открыли сами."
+)
+NUMBERS = (
+    "После `ingest` сверьте числа: сколько тестов прошло и упало, по словам пакета, и сколько показала ваша сборка. "
+    "Не сходится — результат не принимайте и начните новый прогон. Пакет не видит, как вы запускали тесты: он читает "
+    "только отчёты."
+)
+FINGERPRINT = "`doctor` печатает отпечаток поставки — он должен совпасть с отпечатком на странице, откуда вы взяли пакет."
+ACCEPTED = "в режиме автотестов `true` — только если запуск, сделанный вами, прошёл по всем автотестам — по отчётам, которые принёс человек, — и ручных кейсов нет"
+
 
 CLOSED_ROW = "| `closure/<attempt_id>/terminal.json` | итоговый статус закрытой попытки — раздел `result` |"
 CLOSED_MODE_B = "итог попытки в `closure/<attempt_id>/terminal.json` (раздел `result`)"
@@ -51,7 +66,17 @@ def test_the_readme_says_how_a_cut_command_is_recovered() -> None:
 
 def test_the_readme_names_what_the_pack_does_not_catch_after_the_recovery() -> None:
     paragraphs = [" ".join(item.split()) for item in _section("README.md", "Если команду оборвали").strip().split("\n\n")]
-    assert paragraphs[1] == BOUNDARY
+    assert paragraphs[1] == BOUNDARY and paragraphs[2] == PROTECTS
+
+
+def test_the_guides_ask_to_hold_the_numbers_and_the_fingerprint_against_what_the_human_sees() -> None:
+    launch = _section("HOW-TO-USE-MODE-B.md", "3. Запуск").strip().split("\n\n")
+    assert launch[1] == NUMBERS and "Выполняете только вы" in launch[0]
+    assert f"\n\n{FINGERPRINT}\n" in _section("QUICKSTART.md", "2. Проверить пакет")
+
+
+def test_the_glossary_says_a_run_is_accepted_by_the_reports_the_human_brought() -> None:
+    assert ACCEPTED in _section("README.md", "Словарь терминов")
 
 
 def test_the_guides_name_the_file_of_a_closed_attempt() -> None:
