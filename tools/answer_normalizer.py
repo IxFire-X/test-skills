@@ -20,7 +20,7 @@ _BARE_BLOCKS_TRIED = 3  # the blocks of a text that are tried (a hostile text ha
 _SPACE = re.compile(r"\s*")
 _STATUS_LINE = re.compile(r"(?m)^[^\S\n]*HTTP(?:/\d(?:\.\d)?)?[^\S\n]+([1-5]\d\d)\b([^\n]*)$")
 _STATUS_NUMBER = re.compile(r"(?<![\w.,])[1-5]\d\d(?!\w|[.,]\d)")  # a number of the prose that can be read as a status
-_REASON = re.compile(r"[A-Za-z' -]*")  # what a reason phrase is written with: a tail that says more is the model's text
+_REASON = re.compile(r"[A-Za-z' -]*")  # what a reason phrase is written with, for a status whose phrase the code does not know
 _DASH = re.compile(r" (?:--|-|–) ")
 
 
@@ -173,8 +173,11 @@ def _with_status_line(text: str, assertions: Sequence[Any]) -> str:
     if len(lines) == 1:
         line = lines[0]
         tail = line[2].strip().rstrip(".")
-        others = {status.phrase.lower() for status in HTTPStatus if status.value != code}
-        if int(line[1]) != code or not _REASON.fullmatch(tail) or tail.lower() in others or not (reason or tail):
+        if reason:  # the code writes the reason where the line has it in another case or not at all: any other words there are the model's text
+            mendable = tail.lower() in ("", reason.lower())
+        else:  # a status with no known reason keeps the words of the line, so they have to read as one
+            mendable = bool(tail) and _REASON.fullmatch(tail) is not None and tail.lower() not in {status.phrase.lower() for status in HTTPStatus}
+        if int(line[1]) != code or not mendable:
             return text
         prose, rest = text[:line.start()].rstrip(), text[line.end():]
         mended = f"{prose}\n\nHTTP {code} {reason or tail}{rest}"

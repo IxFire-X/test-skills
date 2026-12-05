@@ -70,6 +70,7 @@ def test_a_missing_status_line_goes_before_the_response_body() -> None:
     "Ответ.\n\nHTTP 404 Not Found",  # another code on the line
     "Ответ.\n\nHTTP 200 Created",  # the reason of another code
     "Ответ.\n\nHTTP 200 OK — список возвращён",  # words of the model on the line
+    "Ответ.\n\nHTTP 200 OK with the owner list",  # words of the model after the reason, in Latin letters too
     "Вернётся ошибка 404.",  # another code in the prose, no line
     "HTTP 200 OK",  # no observable result
 ])
