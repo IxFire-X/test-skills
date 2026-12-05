@@ -183,7 +183,8 @@ def _blocks_of(root: Path) -> dict[str, Any]:
 def test_a_run_whose_plan_stands_holds_the_prints_of_its_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     blocks = _blocks_of(_planned(tmp_path, monkeypatch, capsys))
     assert [row["path"] for row in blocks["documents"]] == [DOC]
-    assert [row["verbatim"] for row in blocks["requirements"]] == [True, True, True, False]  # the fourth is written in other words
+    # the second is left out of the scope (its result is unclear) and cuts its block all the same; the fourth is written in other words
+    assert [row["verbatim"] for row in blocks["requirements"]] == [True, True, True, False]
 
 
 def test_the_repeat_of_a_plan_writes_the_receipt_a_cut_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

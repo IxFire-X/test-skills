@@ -246,10 +246,14 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
     })
 
 
-def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """:func:`requirement_blocks` over the documents of a run as its receipts hold them; None where one of them is changed or gone — nothing is proved then."""
+def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, Any] | None:
+    """:func:`requirement_blocks` of every requirement the marker of a run names — one left out of the scope cuts a block too, or its lines would count
+    to its neighbour — over the documents as the receipts of the run hold them; None where one of them is changed or gone: nothing is proved then."""
+    from tools.model_inputs import read_model_stage_artifact
+
+    answer = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", _marker_answers(state, attempt_id)[-1])
     documents = run_documents(root, attempt_id, state)
-    return None if None in documents.values() else requirement_blocks(requirements, documents)
+    return None if None in documents.values() else requirement_blocks(answer["artifact"]["artifacts"]["analytics_documentation"]["requirements"], documents)
 
 
 def _marker_answers(state: Mapping[str, Any], attempt_id: str) -> list[str]:
@@ -271,10 +275,10 @@ def publish_blocks(root: Path) -> None:
         if attempt["state"] == "TERMINAL" or pilot_state.publication_in(state, attempt_id, BLOCKS_KIND) is not None:
             return
         pilot_state.refuse_left(state["events"], attempt_id)
-        plan = pilot_state.generator_input(project_of(root), root, state, attempt_id, "plan")
-        blocks = run_blocks(root, attempt_id, state, plan["source_requirements"])
+        pilot_state.generator_input(project_of(root), root, state, attempt_id, "plan")  # no plan, no receipt
+        blocks = run_blocks(root, attempt_id, state)
         if blocks is not None:
-            pilot_state.publish_bound(root, attempt_id, BLOCKS_KIND, {"blocks": {"marker_digest": _marker_answers(state, attempt_id)[0], **blocks}})
+            pilot_state.publish_bound(root, attempt_id, BLOCKS_KIND, {"blocks": {"marker_digest": _marker_answers(state, attempt_id)[-1], **blocks}})
     except (IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError):
         return
 
@@ -398,12 +402,12 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
 
 def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
                requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """What a plan of this run, its marker naming *requirements*, carries from run *run_id*: the source (:func:`read_source`) and ``choice``
-    (:func:`carry_choice`), or ``reason`` alone."""
+    """What a plan of this run that plans *requirements* — those of its marker left in the scope — carries from run *run_id*: the source
+    (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` alone."""
     found = read_source(project, root, state, attempt, run_id)
     if "reason" in found:
         return found
-    blocks = run_blocks(root, str(attempt["attempt_id"]), state, requirements)
+    blocks = run_blocks(root, str(attempt["attempt_id"]), state)
     if blocks is None:
         return {"reason": "документ этого прогона изменён или пропал"}
     choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks)
