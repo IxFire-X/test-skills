@@ -20,6 +20,7 @@ from tools.digests import digest_bytes
 from tools.project_inventory import ContextSelectionError, validate_context_receipt_binding
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+    CANDIDATE_STAGES,
     CLOSURE_CACHE as _CLOSURE_CACHE,
     DIGEST as _DIGEST,
     MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
@@ -516,7 +517,7 @@ def _read_model_stage_artifact_checked(
         and requests[0]["seq"] < responses[0]["seq"]
         and (
             len(candidates) == 1 and responses[0]["seq"] < candidates[0]["seq"]
-            if stage_instance_id.startswith(("tc-generator:", "tc-to-autotest:"))
+            if stage_instance_id.startswith(CANDIDATE_STAGES)
             else not candidates
         )
     )

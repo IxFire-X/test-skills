@@ -1020,7 +1020,7 @@ def automation_outcome(run_root: Path, attempt_id: str, canonical_blockers: int)
     stages = pilot_state.model_lifecycle_projection(run_root, attempt_id)["stages"]
     for revision in (1, 2):
         generator = stages.get(f"tc-to-autotest:r{revision}", {})
-        if "MODEL_RESPONSE_RECEIVED" not in generator:
+        if "CANDIDATE_PUBLISHED" not in generator:  # a response alone is a cut submit: its repeat writes the candidate
             return "PENDING", f"tc-to-autotest:r{revision}"
         generated = pilot_state.read_model_stage_artifact(
             run_root, attempt_id, f"tc-to-autotest:r{revision}", str(generator["MODEL_RESPONSE_RECEIVED"]["artifact_digest"]))["artifact"]

@@ -57,6 +57,7 @@ SELF_KIND, LEFT_KIND, DECISION_KIND = "self-review-accepted", "left-before-revie
 # the publications that are no receipt of the attempt: the lists of the receipts of an attempt pass them by
 MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", SELF_KIND, LEFT_KIND, DECISION_KIND})
 _REWORK_STAGE = "tc-generator:rework-1"
+CANDIDATE_STAGES = ("tc-generator:", "tc-to-autotest:")  # a stage of these is answered by two events: the response and its candidate
 
 
 _EVENT_TYPES = {"MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
@@ -186,7 +187,7 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
                             raise ValueError("assembled candidate already published")
                         assembled.add(attempt_id)
                     elif (
-                        not stage.startswith(("tc-generator:", "tc-to-autotest:"))
+                        not stage.startswith(CANDIDATE_STAGES)
                         or key not in model_responses
                         or key in candidate_stages
                         or stage.startswith("tc-generator:BATCH-") and attempt_id in assembled
@@ -559,6 +560,25 @@ def _model_lifecycle_projection_with_state(
             raise ValueError("ambiguous model lifecycle")
         by_type[event_type] = event
     return {"attempt_id": attempt_id, "stages": stages}
+
+
+def whole_answers(events: Sequence[Mapping[str, Any]], attempt_id: str) -> list[Mapping[str, Any]]:
+    """The responses of the attempt that are whole answers, in the order of the journal: of a stage of ``CANDIDATE_STAGES`` only with its
+    candidate published too.  A command cut between the two events leaves the stage unanswered until ``submit`` or ``prepare`` writes the
+    candidate."""
+    mine = [event for event in events if event.get("attempt_id") == attempt_id]
+    candidates = {event.get("stage_instance_id") for event in mine if event.get("event_type") == "CANDIDATE_PUBLISHED"}
+    return [event for event in mine if event.get("event_type") == "MODEL_RESPONSE_RECEIVED"
+            and (event.get("stage_instance_id") in candidates or not str(event.get("stage_instance_id")).startswith(CANDIDATE_STAGES))]
+
+
+def cut_answer(events: Sequence[Mapping[str, Any]], attempt_id: str, stage_instance_id: str) -> Mapping[str, Any] | None:
+    """The response of the stage that is no whole answer (``whole_answers``): its candidate is not published.  None: nothing was cut."""
+    by_type = {event.get("event_type"): event for event in events
+               if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == stage_instance_id}
+    if not stage_instance_id.startswith(CANDIDATE_STAGES) or "CANDIDATE_PUBLISHED" in by_type:
+        return None
+    return by_type.get("MODEL_RESPONSE_RECEIVED")
 
 
 def model_lifecycle_projection(

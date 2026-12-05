@@ -261,7 +261,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
 
     # Requirement gaps survive later empty warning arrays. Current-source drift must
     # not erase an independently valid historical terminal result.
-    responses = [row for row in events if row["event_type"] == "MODEL_RESPONSE_RECEIVED"]
+    responses = pilot.whole_answers(events, attempt_id)  # a response whose candidate a cut left unwritten confirms nothing: its request waits
     # a change only: until the parts are merged into the baseline, the warnings of the requirements the code wrote (the lines of the scope,
     # «Не применено» among them) — the merge takes them in (context_marker_merge), so they are shown once and to the end of the run
     marker = next((row for row in responses if row.get("stage_instance_id") == "context-marker:baseline"), None) or next(

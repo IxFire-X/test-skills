@@ -40,6 +40,7 @@ from tools.run_store import (  # the files of a run, below the journal (П1 of t
     validate_schema as _validate_schema,
 )
 from tools.run_journal import (  # the journal of events, right above the files of a run (П1 of the cut of v0.8): what the code here reads and serves
+    CANDIDATE_STAGES,
     CLOSURE_KINDS as _CLOSURE_KINDS,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
     DECISION_KIND,

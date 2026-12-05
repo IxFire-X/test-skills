@@ -75,7 +75,7 @@ def _generator_steps(root: Path) -> list[dict[str, Any]]:
     published = pilot_state.published_generator_inputs(project_of(root), root, state, attempt_id)
     if published is None:
         return []
-    done = {event.get("stage_instance_id") for event in state["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED"}
+    done = {event.get("stage_instance_id") for event in pilot_state.whole_answers(state["events"], attempt_id)}
     steps: list[dict[str, Any]] = []
     for batch in sorted(published[0]["batches"], key=pilot_state.batch_ordinal):
         step: dict[str, Any] = {"stage": _batch_stage(batch), "input_digests": [], "done": _batch_stage(batch) in done,
@@ -184,7 +184,7 @@ def _reviewer_steps(root: Path) -> list[dict[str, Any]]:
               "abort": lambda reason, dry_run: abort_review(root, attempt_id, reason, dry_run)}]
     from tools.pilot_state import read_effective_canonical_if_present, rework_round_if_present
 
-    answered = _events(state, attempt_id, REWORK_STAGE, "MODEL_RESPONSE_RECEIVED") and rework_round_if_present(root, attempt_id) is not None
+    answered = _answered(state, attempt_id, REWORK_STAGE) and rework_round_if_present(root, attempt_id) is not None
     reviewed = _events(state, attempt_id, REWORK_REVIEW_STAGE, "MODEL_RESPONSE_RECEIVED")
     if answered and (reviewed or read_effective_canonical_if_present(root, attempt_id) is None):  # the rework is answered and the set is not published (or the answer of the second round stands): the second round, on the reworked cases only
         steps.append({"stage": REWORK_REVIEW_STAGE, "input_digests": [], "done": bool(_events(state, attempt_id, REWORK_REVIEW_STAGE, "MODEL_RESPONSE_RECEIVED")),
@@ -240,7 +240,7 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
                  or finalize_attempt.correction_offered(root, attempt_id))  # r2 after «ТРЕБУЕТ ДОРАБОТКИ» is the agent's to take
         if not taken:
             break
-        answered = bool(_events(state, attempt_id, generator, "MODEL_RESPONSE_RECEIVED"))
+        answered = _answered(state, attempt_id, generator)
         steps += [{"stage": generator, "input_digests": [], "done": answered, "invocation": f"tc-to-autotest-r{revision}",
                    "before": lambda: review_view.ensure_autotest_view(project_of(root), root, pilot_state.derive_state(root))},  # the view the generator reads, built before the size is measured
                   {"stage": reviewer, "input_digests": [], "done": bool(_events(state, attempt_id, reviewer, "MODEL_RESPONSE_RECEIVED")),
@@ -364,6 +364,11 @@ def _events(state: Mapping[str, Any], attempt_id: str, stage: str, kind: str) ->
     return [event for event in state["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == stage and event["event_type"] == kind]
 
 
+def _answered(state: Mapping[str, Any], attempt_id: str, stage: str) -> bool:
+    """The stage has its whole answer (``pilot_state.whole_answers``)."""
+    return any(event["stage_instance_id"] == stage for event in pilot_state.whole_answers(state["events"], attempt_id))
+
+
 def _no_plan(root: Path, state: Mapping[str, Any], attempt_id: str) -> str | None:
     """A request of a batch is in the journal and the plan of the batches never was published: a run of an earlier version has no steps; the text says so."""
     asked = any(event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:")
@@ -400,6 +405,15 @@ def _accepted(root: Path, stage: str) -> Mapping[str, Any]:
     if stage == REWORK_STAGE:
         return {"rework": {"answered": True}}
     return STEPS[stage.split(":", 1)[0]][1](root, stage)
+
+
+def _complete(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, dry_run: bool) -> None:
+    """A response without its candidate — a command was cut between the two events: the recorded answer goes through the checks of a
+    submit once more and the candidate is written.  The slot is not read, no model is asked."""
+    if cut := pilot_state.cut_answer(state["events"], attempt_id, stage):
+        _refuse_terminal(state, attempt_id)
+        check = STEPS[stage.split(":", 1)[0]][2]  # a stage of two events has its check
+        pilot_state.publish_recorded_answer(root, attempt_id, cut, dry_run=dry_run, before_write=lambda value: check(root, stage, value, dry_run, None))
 
 
 def _budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -519,6 +533,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
             confined_output.create_confined_directory_exclusive(project, root, root / SLOT_DIR)
         return {"stage": stage, **asked, **({} if step["done"] else {"answer_slot": str(slot(root, stage)), "waiting_for": step["waiting_for"]})}
     if _events(state, attempt_id, stage, "MODEL_RESPONSE_RECEIVED"):
+        _complete(root, state, attempt_id, stage, False)
         if reuse_from is not None and _recorded_reuse(root, state, attempt_id, stage) == reuse_from:  # a reuse is one call: one cut after the answer was written (the selection of the review) is finished by the repeat
             return {"stage": stage, "answered": True, "model_call": False, "reused_from": reuse_from, **_accepted(root, stage)}
         return {"stage": stage, "answered": True}
@@ -583,6 +598,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         _refuse_linked_inbox(root)
         return {"stage": stage, **step["direct"][1](root, load(str(slot(root, stage)), project).value, dry_run)}
     if _events(state, attempt_id, stage, "MODEL_RESPONSE_RECEIVED"):  # the recorded answer stands: the slot is not read again
+        _complete(root, state, attempt_id, stage, dry_run)
         return {"stage": stage, "answered": True, **({} if dry_run else _accepted(root, stage))}
     _refuse_unready(stage, step)
     if not _events(state, attempt_id, stage, "MODEL_REQUESTED"):

@@ -20,6 +20,7 @@ from tools.fixes import CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field
 from tools.project_inventory import ContextSelectionError, freeze_context_receipt, validate_context_receipt_binding
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+    CANDIDATE_STAGES,
     DIGEST as _DIGEST,
     LEFT_KIND,
     LEFT_MARK,
@@ -740,7 +741,7 @@ def _publish_model_stage_artifact(
         batch_id=batch_id, stage_instance_id=stage_instance_id,
         artifact_digest=content_digest, transport_attempts=transport_attempts,
     )
-    if stage_instance_id.startswith(("tc-generator:", "tc-to-autotest:")):
+    if stage_instance_id.startswith(CANDIDATE_STAGES):
         append_event(
             root, "CANDIDATE_PUBLISHED", actor="controller", attempt_id=attempt_id,
             batch_id=str(batch_id) if batch_id is not None else None,
@@ -766,6 +767,20 @@ def _publish_model_stage_artifact(
     if labels_note:  # fewer requirements than numbers in the documents: the agent shows it to the person
         published["requirement_labels"] = labels_note
     return published
+
+
+def publish_recorded_answer(run_root: Path, attempt_id: str, response: Mapping[str, Any], *, dry_run: bool = False,
+                            before_write: Callable[[Mapping[str, Any]], None] | None = None) -> Mapping[str, Any]:
+    """The candidate of a response whose command was cut before it: the recorded answer, read by the digest of its event (the file is
+    addressed by its content), goes through ``publish_model_stage_artifact`` once more — every check again; the one event it adds is the
+    candidate."""
+    project, root = _run_root(run_root)
+    digest = str(response["artifact_digest"])
+    raw = read_confined_bytes(project, root, _model_stage_artifact_target(root, attempt_id, digest))
+    if raw is None or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("model stage artifact is unbound")
+    return publish_model_stage_artifact(root, attempt_id, str(response["stage_instance_id"]), loads_json_strict(raw.decode("utf-8")),
+                                        transport_attempts=response["transport_attempts"], dry_run=dry_run, before_write=before_write)
 
 
 @closure_cached

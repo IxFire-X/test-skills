@@ -597,10 +597,10 @@ def rework_state(run_root: Path, attempt_id: str) -> str | None:
 
 def _rework_responses(run_root: Path, attempt_id: str) -> dict[str, str]:
     """The digests of the recorded answers of the rework (the generator's) and of its review, by stage."""
-    from tools.pilot_state import derive_state
+    from tools.pilot_state import derive_state, whole_answers
 
-    return {str(event["stage_instance_id"]): str(event["artifact_digest"]) for event in derive_state(Path(run_root))["events"]
-            if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE)}
+    return {str(event["stage_instance_id"]): str(event["artifact_digest"]) for event in whole_answers(derive_state(Path(run_root))["events"], attempt_id)
+            if event.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE)}
 
 
 def rework_round_data(run_root: Path, attempt_id: str, *, need_answer: bool = False) -> dict[str, Any]:
