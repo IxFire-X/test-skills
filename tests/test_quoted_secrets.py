@@ -38,6 +38,8 @@ FILES = {
     "yaml doubled": ("docs/req.yaml", ("note: 'Войти с %s'\n" % SEEN.replace('"', "''")).encode("utf-8")),  # ' inside a string in '
     **{f"xml {name}": ("docs/req.xml", f"<note>{SEEN.replace(chr(34), entity)}</note>\n".encode("utf-8"))  # capitals, and no «;» at the end
        for name, entity in (("capitals", "&QUOT;"), ("name bare", "&quot"), ("number bare", "&#34"), ("hex bare", "&#x27"))},
+    **{f"{suffix} {opening}{closing}": (f"docs/req.{suffix}", f"Войти с password = {opening}{VALUE}{closing}".encode("utf-8"))
+       for suffix, opening, closing in (("md", "«", "»"), ("md", "“", "”"), ("txt", "„", "“"))},
     "md": ("docs/req.md", f"Войти с {ENTITY}\n".encode("utf-8")),
     "html": ("docs/req.html", f"<p>{ENTITY}</p>\n".encode("utf-8")),
 }
@@ -99,7 +101,7 @@ def test_the_second_pass_leaves_out_no_document_of_the_package(monkeypatch: pyte
     documents = []
     for folder, below, names in os.walk(Path(__file__).resolve().parents[1]):
         below[:] = [name for name in below if not name.startswith(".") and name not in {"live", "__pycache__"}]
-        documents += [Path(folder) / name for name in names if Path(name).suffix.casefold() in {".csv", ".json", ".yaml", ".yml", ".xml", ".html", ".htm", ".md"}]
+        documents += [Path(folder) / name for name in names if Path(name).suffix.casefold() in {".csv", ".json", ".yaml", ".yml", ".xml", ".html", ".htm", ".md", ".txt"}]
     shown = [path for path in documents if project_inventory.token_signature_rule(project_inventory.shown_quotes(path.suffix, path.read_bytes()))]
     monkeypatch.setattr(project_inventory, "shown_quotes", lambda suffix, contents: b"")  # the rules without the second pass
     assert [path.name for path in shown if project_inventory._secret_rule(path, path.read_bytes()) is None] == []

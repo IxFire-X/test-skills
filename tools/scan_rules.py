@@ -154,11 +154,14 @@ def _suspicious_kind(path: str, rule: str, prefix: str) -> str | None:
 
 
 # How a file format writes a quote so that its bytes do not show the one a reader sees: ``password = ""…""`` in a CSV cell.
-_HIDDEN_QUOTES = {suffix: re.compile(form) for suffixes, form in (
-    ((".csv",), rb'""'),
-    ((".json",), rb'\\(?:"|u00(?:22|27)|x2[27])'),  # \" or the quote by its number
-    ((".yaml", ".yml"), rb"\\(?:\"|u00(?:22|27)|x2[27])|''"),  # and '' inside a string in '
-    ((".xml", ".html", ".htm", ".md"), rb"&(?:(?i:quot|apos)|#0*3[49](?![0-9])|#[xX]0*2[27](?![0-9a-fA-F]));?"),  # " and ', by name or number, any zeros and case, «;» or not
+# « » “ ” „ in UTF-8: a document writes them around a value as it writes "
+_TYPOGRAPHIC = rb"\xc2[\xab\xbb]|\xe2\x80[\x9c-\x9e]"
+_HIDDEN_QUOTES = {suffix: re.compile(form + _TYPOGRAPHIC) for suffixes, form in (
+    ((".csv",), rb'""|'),
+    ((".json",), rb'\\(?:"|u00(?:22|27)|x2[27])|'),  # \" or the quote by its number
+    ((".yaml", ".yml"), rb"\\(?:\"|u00(?:22|27)|x2[27])|''|"),  # and '' inside a string in '
+    ((".xml", ".html", ".htm", ".md"), rb"&(?:(?i:quot|apos)|#0*3[49](?![0-9])|#[xX]0*2[27](?![0-9a-fA-F]));?|"),  # " and ', by name or number, any zeros and case, «;» or not
+    ((".txt",), rb""),
 ) for suffix in suffixes}
 
 
