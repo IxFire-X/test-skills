@@ -509,14 +509,16 @@ def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_
 
 def _written_by(source: Mapping[str, Any], batch_id: str, earlier: Mapping[str, Any] | None) -> dict[str, Any]:
     """Who wrote the cases of a batch of the source: the run and the model that wrote the batch — those of the run it was first written in, where the
-    source carried it itself (*earlier*) — and the labels of every generator session that wrote them, a rework included."""
+    source carried it itself (*earlier*) —, the labels of every generator session that wrote them, a rework included, and the sha256 of the control
+    words those sessions got (a rework gets none)."""
     stages = source["stages"]
     first = earlier
     if first is None:
         request = stages[f"tc-generator:{batch_id}"][0]
-        first = {"run_id": source["run_id"], "model": str(request.get("model_id") or "—"), "labels": [str(request["invocation_id"])]}
+        first = {"run_id": source["run_id"], "model": str(request.get("model_id") or "—"), "labels": [str(request["invocation_id"])],
+                 "nonces": [str(request["nonce_sha256"])] if request.get("nonce_sha256") else []}
     again = [str(request["invocation_id"]) for stage, (request, _response) in stages.items() if stage.startswith("tc-generator:rework")]
-    return {"run_id": first["run_id"], "model": first["model"], "labels": sorted({*first["labels"], *again})}
+    return {"run_id": first["run_id"], "model": first["model"], "labels": sorted({*first["labels"], *again}), "nonces": list(first["nonces"])}
 
 
 def carried_batches(project: Path, found: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -666,10 +668,22 @@ def request_batch(root: Path, attempt_id: str, stage: str) -> None:
                                           input_digests=[digest for digest, _source in inputs])
 
 
+def carried_origins(root: Path, attempt_id: str, state: Mapping[str, Any], asked: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """``origin`` of every carried batch of a run in which the code answered one — one of *asked*, requests of its generator, binds the receipt
+    carried-cases (it was proved against the source before the code made that request); [] else, and the receipt is not read."""
+    from tools import pilot_state
+
+    receipt = pilot_state.publication_in(state, attempt_id, CARRIED_KIND)
+    if receipt is None or all(request["input_digests"][-1] != receipt["artifact_digest"] for request in asked):
+        return []
+    carried = pilot_state.read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
+    return [row["origin"] for row in carried["batches"]]
+
+
 def generator_labels(root: Path, attempt_id: str) -> list[str]:
     """The labels of every session that wrote cases of the set, that of the first batch a model answered first: of the request of each batch of the run —
     one that binds the receipt carried-cases is the code's and names no session — and, where there is such a one, of the generators of the source that
-    the receipt keeps (it was proved against the source before the code made that request).  Empty where no batch has a request."""
+    the receipt keeps (``carried_origins``).  Empty where no batch has a request."""
     from tools import pilot_state
 
     state = pilot_state.derive_state(root)
@@ -677,10 +691,7 @@ def generator_labels(root: Path, attempt_id: str) -> list[str]:
     asked = [pilot_state.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
              if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:BATCH-")]
     own = [str(request["invocation_id"]) for request in asked if receipt is None or request["input_digests"][-1] != receipt["artifact_digest"]]
-    if len(own) == len(asked):
-        return own
-    carried = pilot_state.read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
-    return own + [label for row in carried["batches"] for label in row["origin"]["labels"]]
+    return own + [label for origin in carried_origins(root, attempt_id, state, asked) for label in origin["labels"]]
 
 
 def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted: Mapping[str, Any] | None) -> dict[str, Any] | None:

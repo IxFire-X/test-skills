@@ -34,11 +34,12 @@
           "origin": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["run_id", "model", "labels"],
+            "required": ["run_id", "model", "labels", "nonces"],
             "properties": {
               "run_id": {"$ref": "#/$defs/run"},
               "model": {"$ref": "#/$defs/name"},
-              "labels": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}}
+              "labels": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
+              "nonces": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/digest"}, "description": "the sha256 of the control words those sessions got; empty where they got none"}
             }
           },
           "requirements": {

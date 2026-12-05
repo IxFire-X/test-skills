@@ -741,17 +741,16 @@ def hash_codeword(answer: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def generator_nonce_digests(run_root: Path, attempt_id: str) -> list[str]:
-    from tools import pilot_state as pilot
+    """The sha256 of the control words of the sessions asked to write cases of the set: by the requests of the generator of the run and, where the code
+    answered a carried batch, by the sources that wrote its cases (``carry.carried_origins``)."""
+    from tools import carry, pilot_state as pilot
 
     project, root = pilot._run_root(Path(run_root))
-    digests = []
-    for event in pilot.derive_state(root)["events"]:
-        if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" \
-                and str(event.get("stage_instance_id")).startswith("tc-generator:"):
-            request = pilot.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"]))
-            if request.get("nonce_sha256"):
-                digests.append(str(request["nonce_sha256"]))
-    return digests
+    state = pilot.derive_state(root)
+    asked = [pilot.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
+             if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:")]
+    own = [str(request["nonce_sha256"]) for request in asked if request.get("nonce_sha256")]
+    return own + [word for origin in carry.carried_origins(root, attempt_id, state, asked) for word in origin["nonces"]]
 
 
 def codeword_state(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None) -> str:

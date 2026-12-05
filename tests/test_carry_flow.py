@@ -3,6 +3,7 @@ repeat (``prepare --stage plan --reuse-from``) and its batches.  What the code d
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from tools.batch_assembly import with_digest
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import (derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
                                read_effective_canonical, read_model_request)
+from tools.review_canaries import nonce_digest
 
 DOCUMENT = "docs/requirements.md"
 
@@ -107,6 +109,15 @@ def _answered(pack: Path, source: dict) -> tuple[Path, str]:
     return root, attempt_id
 
 
+def _all_carried(pack: Path, source: dict) -> tuple[Path, str]:
+    """A repeat of ``source`` with no requirement changed: every batch answered by the code."""
+    root, attempt_id = _repeat(pack, source, _lines(), tail="\n")
+    assert _plan_from(pack, root, source)[0] == 0
+    for stage in _stages(root, attempt_id).values():
+        _by_code(pack, root, source, stage)
+    return root, attempt_id
+
+
 @pytest.fixture(scope="module")
 def repeated(pack: Path, source: dict) -> dict:
     """The repeat of ``_answered``, accepted by the review."""
@@ -132,11 +143,25 @@ def test_the_generator_of_the_source_is_no_independent_reviewer_of_a_mixed_set(p
     assert code == 2 and refused["code"] == "INDEPENDENCE_UNVERIFIED" and step_events(root) == before, refused
 
 
+@pytest.mark.parametrize("changed", [(2,), ()], ids=["a-mixed-set", "all-carried"])
+def test_a_generator_of_the_source_who_reviews_a_repeat_under_a_new_label_is_given_away_by_its_word(pack: Path, source: dict, changed: tuple[int, ...]) -> None:
+    root, attempt_id = _answered(pack, source) if changed else _all_carried(pack, source)
+    code, opened = _prepare(pack, root, "tc-reviewer:canonical", "--invocation-id", "reviewer-subagent-1", "--fresh-context", "yes")
+    assert code == 0, opened
+    answer = json.loads(Path(verdict_file({"run_root": root, "attempt_id": attempt_id, "tmp": root / "tmp"})).read_bytes())
+    answer["codeword_seen"] = source["nonces"][0]  # the word of the session that wrote the batch B1 of the source, which the code carries
+    Path(opened["result"]["answer_slot"]).write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
+    before = step_events(root)
+    code, refused = flows._api(pack, "submit", "--run-root", str(root), "--stage", "tc-reviewer:canonical")
+    assert code == 2 and refused["code"] == "REVIEW_CODEWORD_NAMED" and step_events(root) == before, refused
+
+
 def test_a_repeat_of_a_repeat_keeps_who_wrote_each_batch(pack: Path, source: dict, repeated: dict) -> None:
     root, attempt_id = _repeat(pack, source, _lines(1, 2))
     assert _plan_from(pack, root, repeated)[0] == 0
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
     assert {row["namespace"]: row["origin"]["run_id"] for row in carried["batches"]} == {"B3": source["run_root"].name, "B4": repeated["run_root"].name}
+    assert {row["namespace"]: row["origin"]["nonces"] for row in carried["batches"]}["B3"] == [nonce_digest(source["nonces"][2])]  # kept through a carry of a carry
     for namespace in ("B3", "B4"):
         _by_code(pack, root, repeated, _stages(root, attempt_id)[namespace])
 

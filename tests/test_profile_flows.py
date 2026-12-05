@@ -208,6 +208,7 @@ def _cases_to_effective(pack: Path, run: dict, *, same_session: bool = False) ->
         _status(pack, run["project"], run["run_root"].name, "generator", "prepare")
         code, prepared = _api(pack, "prepare", "--run-root", str(run["run_root"]), "--stage", stage, "--model-id", "model-generator")
         assert code == 0 and prepared["result"]["nonce"] and prepared["result"]["answer_slot"] == str(run["run_root"] / "incoming" / (stage.replace(":", "-") + ".json")), prepared
+        run.setdefault("nonces", []).append(prepared["result"]["nonce"])  # the control word of each batch, in the order of the plan
         status = _status(pack, run["project"], run["run_root"].name, "generator", "submit", "model")
         assert status["next"]["stage"] == stage and status["answer_slot"] == prepared["result"]["answer_slot"], status
         Path(prepared["result"]["answer_slot"]).write_bytes(Path(path).read_bytes())
