@@ -98,6 +98,9 @@ PATH_FIELDS = {
     "generated_delta.py": {"project_path"}, "model_inputs.py": {"project_path"}, "model_records.py": {"project_path"},
     "orchestrate_test_case_revision.py": {"project_path"},
     "project_inventory.py": {"project_path"}, "ready.py": {"project_path"},
+    # requirement_lines: the rows of the context receipts the journal binds; ``_bound`` opens a file only through ``output_guard.project_file`` and gives
+    # its bytes only when their digest is the row's
+    "requirement_lines.py": {"project_path"},
     # reuse_evidence: the path is the key of the comparison with the inventory of the new run and a word in ``reason``; no file is opened by it
     "reuse_evidence.py": {"project_path"},
     "run_pipeline.py": {"project_path"},
