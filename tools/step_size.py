@@ -1049,17 +1049,17 @@ def measure(project: Path, files: Iterable[Path], role: str | None = None, *, to
 _NAMED = re.compile(r"SREQ-[A-Za-z0-9_.:-]*[A-Za-z0-9]")  # a requirement a line of «код» of the markup names
 
 
-def own_bytes(run_root: Path, stage: str, found: Mapping[str, Any], total: int) -> dict[str, int]:
+def own_bytes(run_root: Path, stage: str, found: Mapping[str, Any], total: int, state: Any = None) -> dict[str, int]:
     """The shadow count of a generator batch (R&D-35, variant 0): ``{own_bytes}`` — the bytes of its input had it read the requirements of the other
     batches by a line each (number, order, 80 characters of the title), none of their documents and no line of «код» that names only them.  A count: the input is not
-    changed.  ``found`` — ``stage_inputs`` of the step, ``total`` — its measured bytes.  ``{}`` for any other step, and where it cannot be counted."""
+    changed.  ``found`` — ``stage_inputs`` of the step, ``total`` — its measured bytes, ``state`` — the journal the caller holds.  ``{}`` for any other step, and where it cannot be counted."""
     if not stage.startswith("tc-generator:BATCH-"):
         return {}
     from tools.pilot_state import derive_state, generator_input
 
     try:
         root = Path(run_root).resolve()
-        project, state = project_of(root), derive_state(root)
+        project, state = project_of(root), state or derive_state(root)
         batches = {f"tc-generator:{row['batch_id']}": set(row["owned_source_requirement_ids"])
                    for row in generator_input(project, root, state, str(state["attempts"][-1]["attempt_id"]), "plan")["batches"]}
         own, every = batches[stage], set().union(*batches.values())
@@ -1074,10 +1074,11 @@ def own_bytes(run_root: Path, stage: str, found: Mapping[str, Any], total: int) 
         for row in rows:
             for line in row["provenance"]:
                 cited.setdefault(re.sub(r":\d.*$", "", str(line).split(" — ", 1)[0].strip()), set()).add(row["source_requirement_id"])
-        documents = {path.resolve() for path in _requirement_files(project, root)}
+        others = {document for document, named in cited.items() if not named & own}  # only requirements of other batches come from it; one no provenance names stays
+        documents = {path.resolve() for path in _requirement_files(project, root)} if others else set()
         for path, size in {Path(row["path"]).resolve(): row["bytes"] for row in found["files"]}.items():
-            if path in documents and path.is_relative_to(project) and (named := cited.get(path.relative_to(project).as_posix())) and not named & own:
-                saved += size  # a document only requirements of other batches come from; one no provenance names stays
+            if path in documents and path.is_relative_to(project) and path.relative_to(project).as_posix() in others:
+                saved += size
     except (AttributeError, KeyError, OSError, StopIteration, TypeError, ValueError):  # a count never costs the measurement
         return {}
     return {"own_bytes": total - max(saved, 0)}
