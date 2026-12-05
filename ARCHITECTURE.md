@@ -29,7 +29,8 @@
 команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  ready  doctor
 шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
 предметные     canonical_document  answer_normalizer  batch_assembly  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
-               test_case_projections  publish_test_case_bundle  cases_import  build_context  project_inventory  existing_tests …
+               test_case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  project_inventory
+               existing_tests …
 журнал прогона run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад) < model_records < effective_canonical
   (ядро)       < run_closure < model_inputs < model_steps < execution_journal (только mode-b)
 основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes
@@ -126,6 +127,7 @@
 | `api_contract` | обе | контракт API проекта (OpenAPI 3, Swagger 2) для таблицы покрытия |
 | **кейсы извне и отчёт** | | |
 | `cases_import` | обе | готовые кейсы из CSV Zephyr (`scan --cases`) — источник прогона |
+| `requirement_lines` | обе | документы прогона по квитанциям и строки требований в них по ссылкам разметки |
 | `cases_scope` | обе | какие старые кейсы судит обновление: требования, которые трогает дельта OpenSpec |
 | `reference_match` | обе | новые кейсы против эталона Zephyr (`scan --reference`) — подсказка |
 | `style_samples` | обе | образцы стиля команды (`.skillsrc style.samples`) — форма, не факты |

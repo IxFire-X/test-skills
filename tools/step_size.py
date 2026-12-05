@@ -31,6 +31,7 @@ from tools import stand as stand_rules
 from tools.clock import utc_now_z
 from tools.json_cli import JsonArgumentParser, cli_error, one_closure
 from tools.output_guard import OutputRefused, input_file, project_path, run_name
+from tools.requirement_lines import mark_place
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW
 from tools.run_store import project_of
 
@@ -1073,7 +1074,7 @@ def own_bytes(run_root: Path, stage: str, found: Mapping[str, Any], total: int, 
         cited: dict[str, set[str]] = {}  # document → the requirements whose provenance names it
         for row in rows:
             for line in row["provenance"]:
-                cited.setdefault(re.sub(r":\d.*$", "", str(line).split(" — ", 1)[0].strip()), set()).add(row["source_requirement_id"])
+                cited.setdefault(mark_place(line)[0], set()).add(row["source_requirement_id"])
         others = {document for document, named in cited.items() if not named & own}  # only requirements of other batches come from it; one no provenance names stays
         documents = {path.resolve() for path in _requirement_files(project, root)} if others else set()
         for path, size in {Path(row["path"]).resolve(): row["bytes"] for row in found["files"]}.items():
