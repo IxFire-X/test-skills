@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Callable
 
 import pytest
 
@@ -81,7 +82,18 @@ def test_the_cases_of_a_shared_requirement_and_its_requirements_are_one_group() 
     assert groups["SREQ-1"] == groups["SREQ-3"] and len({groups["SREQ-1"], groups["SREQ-2"], groups["SREQ-4"]}) == 3
 
 
-def test_the_trace_goes_through_the_documents_and_the_management_stays_byte_for_byte(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _folder(value: dict) -> None:
+    value["test_cases"][0]["management"]["folder"] = "/Другая папка"
+
+
+def _trace(value: dict) -> None:
+    value["test_cases"][0]["requirement_ids"] = value["test_cases"][0]["requirement_ids"][:1]  # SREQ-0003 dropped
+
+
+@pytest.mark.parametrize(("change", "refusal", "place"), [(_folder, "IMPORT_HUMAN_FIELD_CHANGED", "/test_cases/0/management"),
+                                                         (_trace, "IMPORT_TRACE_CHANGED", "SREQ-0001, SREQ-0003")], ids=["management", "trace"])
+def test_the_trace_goes_through_the_documents_and_the_management_stays_byte_for_byte(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                    change: Callable[[dict], None], refusal: str, place: str) -> None:
     run = shared_docs_to_plan(tmp_path, monkeypatch)
     [batch] = run["plan"]["batches"]
     stage = f"tc-generator:{batch['batch_id']}"
@@ -89,21 +101,11 @@ def test_the_trace_goes_through_the_documents_and_the_management_stays_byte_for_
     assert code == 0, prepared
     good = _fragment(run)
     before = _journal(run["root"])
-
-    def folder(value: dict) -> None:
-        value["test_cases"][0]["management"]["folder"] = "/Другая папка"
-
-    code, refused = submit_stage(run["root"], stage, _changed(good, folder))
-    assert code == 2 and refused["code"] == "IMPORT_HUMAN_FIELD_CHANGED" and "/test_cases/0/management" in refused["message"], refused
-
-    def trace(value: dict) -> None:
-        value["test_cases"][0]["requirement_ids"] = value["test_cases"][0]["requirement_ids"][:1]  # SREQ-0003 dropped
-
-    code, refused = submit_stage(run["root"], stage, _changed(good, trace))
-    assert code == 2 and refused["code"] == "IMPORT_TRACE_CHANGED" and "SREQ-0001, SREQ-0003" in refused["message"], refused
+    code, refused = submit_stage(run["root"], stage, _changed(good, change))
+    assert code == 2 and refused["code"] == refusal and place in refused["message"], refused
     assert _journal(run["root"]) == before
-    assert_refused_in_order(run["root"], before, ("submit", "IMPORT_HUMAN_FIELD_CHANGED"), ("submit", "IMPORT_TRACE_CHANGED"))  # J1: the two refusals of the test
-    code, answered = submit_stage(run["root"], stage, good, "--transport-attempts", "2")
+    assert_refused_in_order(run["root"], before, ("submit", refusal))  # J1: the refusal of the test
+    code, answered = submit_stage(run["root"], stage, good, "--transport-attempts", "2")  # the one retry of the stage
     assert code == 0, answered
 
 
