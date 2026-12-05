@@ -1,19 +1,26 @@
-"""v0.9, A2: the journal of a run is one file replaced whole and a head that names its last event — a test a class of damage of the
-strictness table (rows 1–3, 5–7, 10, 12, 13), and a writer killed between its two steps."""
+"""v0.9, A2: the journal of a run is one file replaced whole and a head that names its last event — the damages of the two (a row each of
+``DAMAGES``; strictness table rows 1–3, 5–7, 10, 12, 13), refused by the code and by the commands, and a writer killed between its two
+steps."""
 from __future__ import annotations
 
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.helpers import prepare_stage
+from tests.helpers_cli import run_cli
+from tests.journal_helpers import forge_line, name_head, reseal_head
+from tests.snapshots import tree
 from tools import confined_output, pilot_state, run_journal, run_lock, run_store
 
 ROOT = Path(__file__).resolve().parents[1]
 HEAD = "journal-head.json"
+OTHER = "sha256:" + "9" * 64
 
 
 def _note(root: Path, number: int) -> dict[str, Any]:
@@ -40,13 +47,8 @@ def _sealed_again(data: bytes, **changes: Any) -> bytes:
     return run_store.canonical_bytes(run_store.sealed(body))
 
 
-def _head(root: Path, **changes: Any) -> None:
-    (root / HEAD).write_bytes(_sealed_again((root / HEAD).read_bytes(), **changes))
-
-
-def _named(root: Path, seq: int) -> None:
-    """The head as it stood after the event ``seq``."""
-    _head(root, seq=seq, event_digest=json.loads(_lines(root)[seq - 1])["digest"])
+def _journal(root: Path, change: Callable[[list[bytes]], list[bytes]]) -> None:
+    (root / "events.jsonl").write_bytes(b"".join(change(_lines(root))))
 
 
 def _damaged(root: Path) -> None:
@@ -62,48 +64,52 @@ def test_the_head_names_the_last_event(tmp_path: Path) -> None:
     assert sorted(path.name for path in root.iterdir() if path.name.startswith(("events", "pending"))) == ["events.jsonl"]
 
 
-def test_a_last_line_sealed_again_is_not_the_one_the_head_names(tmp_path: Path) -> None:
-    root = _run(tmp_path)
-    lines = _lines(root)
-    (root / "events.jsonl").write_bytes(b"".join([*lines[:-1], _sealed_again(lines[-1], artifact_digest="sha256:" + "9" * 64)]))
-    _damaged(root)
+def _changed(path: Path, change: Callable[[bytes], bytes]) -> None:
+    path.write_bytes(change(path.read_bytes()))
 
 
-@pytest.mark.parametrize("kept", [(0, 2), (0, 2, 1), (0, 1, 1, 2)], ids=["dropped", "swapped", "doubled"])
-def test_a_line_moved_in_the_middle_breaks_the_chain(tmp_path: Path, kept: tuple[int, ...]) -> None:
-    root = _run(tmp_path)
-    lines = _lines(root)
-    (root / "events.jsonl").write_bytes(b"".join(lines[index] for index in kept))
-    _damaged(root)
+DAMAGES: dict[str, Callable[[Path], Any]] = {
+    "the last line sealed again": lambda root: _journal(root, lambda lines: [*lines[:-1], _sealed_again(lines[-1], artifact_digest=OTHER)]),
+    "a line dropped": lambda root: _journal(root, lambda lines: [lines[0], lines[2]]),
+    "two lines swapped": lambda root: _journal(root, lambda lines: [lines[0], lines[2], lines[1]]),
+    "a line doubled": lambda root: _journal(root, lambda lines: [lines[0], lines[1], lines[1], lines[2]]),
+    "the journal cut by a line": lambda root: _journal(root, lambda lines: lines[:-1]),
+    "a line in other bytes": lambda root: forge_line(root, 3),
+    "a space after the journal": lambda root: _changed(root / "events.jsonl", lambda data: data + b" "),
+    "a key twice in a line": lambda root: _changed(root / "events.jsonl", lambda data: data.replace(b'"seq":1', b'"seq":1,"seq":1')),
+    "another journal": lambda root: (root / "events.jsonl").write_bytes(b"other\n"),
+    "no head": lambda root: (root / HEAD).unlink(),
+    "a head two behind": lambda root: name_head(root, 1),
+    "a head ahead": lambda root: reseal_head(root, seq=4),
+    "a head with a number no integer": lambda root: reseal_head(root, seq=3.0),
+    "a head of another event": lambda root: reseal_head(root, event_digest=OTHER),
+    "a head of another run": lambda root: reseal_head(root, run_id="f" * 32),
+    "a head of another version": lambda root: reseal_head(root, schema_version="2.0.0"),
+    "a head with a field more": lambda root: reseal_head(root, event_path="events/0000000009.json"),
+    "a head not canonical": lambda root: _changed(root / HEAD, lambda data: data + b" "),
+    "a key twice in the head": lambda root: _changed(root / HEAD, lambda data: data.replace(b"{", b'{"seq":3,', 1)),
+}
 
 
-def test_a_journal_cut_alone_is_shorter_than_its_head(tmp_path: Path) -> None:
-    root = _run(tmp_path)
-    (root / "events.jsonl").write_bytes(b"".join(_lines(root)[:-1]))
-    _damaged(root)
-
-
-@pytest.mark.parametrize("damage", [
-    lambda root: (root / HEAD).unlink(),
-    lambda root: _named(root, 1),
-    lambda root: _head(root, seq=4),
-    lambda root: _head(root, seq=3.0),
-    lambda root: _head(root, event_digest="sha256:" + "9" * 64),
-    lambda root: _head(root, run_id="f" * 32),
-    lambda root: (root / HEAD).write_bytes((root / HEAD).read_bytes() + b" "),
-    lambda root: (root / HEAD).write_bytes((root / HEAD).read_bytes().replace(b"{", b'{"seq":3,', 1)),
-], ids=["gone", "two behind", "ahead", "its number no integer", "not that event", "of another run", "not canonical", "a key twice"])
-def test_a_head_that_does_not_witness_the_journal_is_damage(tmp_path: Path, damage: Any) -> None:
+@pytest.mark.parametrize("damage", DAMAGES.values(), ids=list(DAMAGES))
+def test_a_damaged_journal_or_head_is_refused_and_nothing_is_written(tmp_path: Path, damage: Callable[[Path], Any]) -> None:
     root = _run(tmp_path)
     damage(root)
-    _damaged(root)
+    before = tree(root)
+    for call in (lambda: pilot_state.derive_state(root), lambda: _note(root, 3)):  # a reader and a writer
+        with pytest.raises(run_lock.JournalRefusal, match="event journal") as refused:
+            call()
+        assert refused.value.code == "JOURNAL_CORRUPT" and tree(root) == before
+    status = run_cli("tools.run_pipeline", "status", "--project", tmp_path, "--run", root.name)
+    assert json.loads(status.stdout)["code"] == "JOURNAL_CORRUPT" and tree(root) == before
+    assert prepare_stage(root, "tc-generator:b1")[1]["code"] == "JOURNAL_CORRUPT" and tree(root) == before
 
 
 def test_a_head_one_line_behind_is_read_and_finished_by_the_next_writer(tmp_path: Path) -> None:
     root = _run(tmp_path)
-    _named(root, 2)
-    behind = (root / HEAD).read_bytes()
-    assert len(pilot_state.derive_state(root)["events"]) == 3 and (root / HEAD).read_bytes() == behind  # a reader writes nothing
+    name_head(root, 2)
+    before = tree(root)
+    assert len(pilot_state.derive_state(root)["events"]) == 3 and tree(root) == before  # a reader writes nothing
     _note(root, 3)
     assert json.loads((root / HEAD).read_bytes())["seq"] == 4
 
@@ -171,7 +177,7 @@ def test_a_head_changed_inside_a_closure_is_caught_on_leaving_it(tmp_path: Path)
         with pilot_state.closure_cache():
             pilot_state.derive_state(root)
             pilot_state.derive_state(root)  # the state of the same journal is not derived again
-            _named(root, 1)
+            name_head(root, 1)
     assert refused.value.code == "JOURNAL_CORRUPT"
 
 

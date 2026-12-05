@@ -8,7 +8,7 @@ import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 
 from tests.helpers_forge import PublicationUnknown, generator_requests_before_dg, write_sealed
-from tests.journal_helpers import forge_line, journal_events, name_head, reseal_head, rewrite_journal, unreadable_after_write
+from tests.journal_helpers import journal_events, name_head, rewrite_journal, unreadable_after_write
 from tests.test_automation_revision_budget import automated_document
 from tests.helpers_run import AUTHORIZATION, module_digest as _module_digest, run_baseline as _baseline
 from tools import pilot_state, run_lock
@@ -122,31 +122,14 @@ def test_authorization_rejects_missing_nonstring_multiline_overlong_and_host_tok
     assert create_run(tmp_path, "local-pilot-v1", {"request_id": "request-2", "host_id": "host-1", "execution_requested": True})["authorization"]["execution_requested"] is True
 
 
-def test_event_journal_detects_truncation_or_rewrite(tmp_path: Path) -> None:
+def test_an_event_said_again_is_the_same_event(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     event = append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     assert append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root)) == event
     assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
-    journal = root / "events.jsonl"
-    whole = journal.read_bytes()
-    journal.write_bytes(whole.rsplit(b"\n", 2)[0] + b"\n")
-    with pytest.raises(ValueError, match="event journal"):
-        derive_state(root)
-    journal.write_bytes(whole)
-    forge_line(root, 3)
-    with pytest.raises(ValueError, match="event journal"):
-        derive_state(root)
 
 
-def test_event_file_rewrite_and_duplicate_key_fail_closed(tmp_path: Path) -> None:
-    root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    journal = root / "events.jsonl"
-    journal.write_bytes(journal.read_bytes() + b" ")
-    with pytest.raises(ValueError, match="event journal"):
-        derive_state(root)
-
-
-def test_a_rejected_event_allocates_nothing_and_a_lost_head_is_refused(tmp_path: Path) -> None:
+def test_a_rejected_event_allocates_nothing(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_A)["seq"] == 3
@@ -155,9 +138,6 @@ def test_a_rejected_event_allocates_nothing_and_a_lost_head_is_refused(tmp_path:
     with pytest.raises(ValueError, match="invalid event"):
         append_event(root, "INVENTED", actor="controller", artifact_digest=DIGEST_A)
     assert _snapshot(root) == before
-    (root / "journal-head.json").unlink()
-    with pytest.raises(ValueError, match="event journal"):
-        derive_state(root)
 
 
 def test_run_boundary_replay_rejects_resealed_receipt_and_wrong_attempt_reference(tmp_path: Path) -> None:
@@ -480,20 +460,12 @@ def test_run_and_module_reparse_components_never_escape(tmp_path: Path) -> None:
 
 def test_duplicate_key_documents_really_fail_strict_replay(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    journal = root / "events.jsonl"
-    journal.write_bytes(journal.read_bytes().replace(b'"seq":1', b'"seq":1,"seq":1'))
-    with pytest.raises(ValueError, match="event journal"):
-        derive_state(root)
-
-    second_project = tmp_path / "second"
-    second_project.mkdir()
-    second = Path(create_run(second_project, "cases-only-v1", AUTHORIZATION)["run_root"])
-    append_event(second, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(second))
-    attempt = create_attempt(second, {"project": str(second_project.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, _baseline(second))
-    attempt_path = second / "attempts" / f"{attempt['attempt_id']}.json"
+    append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
+    attempt = create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, _baseline(root))
+    attempt_path = root / "attempts" / f"{attempt['attempt_id']}.json"
     attempt_path.write_bytes(attempt_path.read_bytes().replace(b'"module":"."', b'"module":".","module":"."'))
     with pytest.raises(ValueError, match="attempt"):
-        derive_state(second)
+        derive_state(root)
 
 
 def test_real_artifacts_validate_with_format_checker(tmp_path: Path) -> None:
@@ -596,49 +568,6 @@ def test_uncommitted_attempt_recovery_preserves_every_conflict(tmp_path: Path) -
             create_attempt(root, {"project": str(project.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, {"digest": DIGEST_A})
         assert _snapshot(root) == before, case
         assert orphan["attempt_id"] == "b" * 32
-
-
-def test_recovery_distinguishes_a_head_behind_from_committed_truncation(tmp_path: Path) -> None:
-    root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    journal = root / "events.jsonl"
-    whole = journal.read_bytes()
-    journal.write_bytes(whole.splitlines(keepends=True)[0])
-    before = _snapshot(root)
-    with pytest.raises(ValueError, match="event journal"):
-        derive_state(root)
-    with pytest.raises(ValueError, match="event journal"):
-        append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)
-    assert _snapshot(root) == before
-    journal.write_bytes(whole)
-    name_head(root, 1)  # the writer was cut between the journal and the head
-    before = _snapshot(root)
-    assert [event["seq"] for event in derive_state(root)["events"]] == [1, 2]
-    assert _snapshot(root) == before
-    assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
-    assert json.loads((root / "journal-head.json").read_bytes())["seq"] == 3
-
-
-@pytest.mark.parametrize("damage", [
-    lambda root: reseal_head(root, run_id="0" * 32),
-    lambda root: reseal_head(root, seq=4),
-    lambda root: reseal_head(root, event_digest=DIGEST_B),
-    lambda root: reseal_head(root, schema_version="2.0.0"),
-    lambda root: reseal_head(root, event_path="events/0000000009.json"),
-    lambda root: name_head(root, 1),
-    lambda root: (root / "events.jsonl").write_bytes(b"other\n"),
-], ids=["of another run", "ahead", "another event", "another version", "a field more", "two behind", "another journal"])
-def test_a_head_that_does_not_fit_is_refused_and_nothing_is_written(tmp_path: Path, damage: object) -> None:
-    root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
-    append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
-    append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_A)
-    damage(root)
-    before = _snapshot(root)
-    for call in (lambda: derive_state(root), lambda: append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)):
-        with pytest.raises(run_lock.JournalRefusal) as refused:
-            call()
-        assert refused.value.code == "JOURNAL_CORRUPT"
-        assert _snapshot(root) == before
 
 
 def test_idempotent_event_revalidates_bound_artifact(tmp_path: Path) -> None:
