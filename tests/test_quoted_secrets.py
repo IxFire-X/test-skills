@@ -14,6 +14,7 @@ from tools import cases_import, project_inventory
 VALUE = "S3cretPass99"  # invented
 SEEN = f'password = "{VALUE}"'  # what a reader of the file sees
 ENTITY = SEEN.replace('"', "&quot;")
+ENTITIES = ("&quot;", "&apos;", "&#34;", "&#39;", "&#034;", "&#039;", "&#x22;", "&#x27;", "&#X22;", "&#X27;")  # &#x27; is how html.escape writes '
 ESCAPED = SEEN.replace('"', '\\"')
 
 
@@ -29,8 +30,7 @@ FILES = {
     "csv": ("docs/req.csv", _cases_csv("Objective")),
     "json": ("docs/req.json", ('{"note": "Войти с %s"}' % ESCAPED).encode("utf-8")),
     "yaml": ("docs/req.yaml", ('note: "Войти с %s"\n' % ESCAPED).encode("utf-8")),
-    "xml-quot": ("docs/req.xml", f"<note>{ENTITY}</note>\n".encode("utf-8")),
-    "xml-34": ("docs/req.xml", f"<note>{SEEN.replace(chr(34), '&#34;')}</note>\n".encode("utf-8")),
+    **{f"xml {entity}": ("docs/req.xml", f"<note>{SEEN.replace(chr(34), entity)}</note>\n".encode("utf-8")) for entity in ENTITIES},
     "md": ("docs/req.md", f"Войти с {ENTITY}\n".encode("utf-8")),
     "html": ("docs/req.html", f"<p>{ENTITY}</p>\n".encode("utf-8")),
 }
