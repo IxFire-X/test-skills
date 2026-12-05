@@ -22,6 +22,7 @@ from tools import call_trace, execution_gate, fixes, output_guard
 from tools.clock import parse_z
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS
 from tools.openspec_scope import question as openspec_question
+from tools.report_canon import canon_lines, canon_numbers
 from tools.run_store import project_of
 
 GUARANTEE = ("без кода, текста спеки и ответов модели; из кейсов — только строка предусловия, если её подготовка не удалась; "
@@ -585,21 +586,6 @@ def refusals(root: Path, events: Sequence[Mapping[str, Any]] | None = None) -> d
     summary["codeword_lost"] = sorted({stage for stage in [*(_identifier(row.get("stage")) for row in rows if row.get("code") == "MODEL_REQUEST_DUPLICATE"), *map(_identifier, marked)]
                                        if stage and stage.startswith("tc-generator:")})
     return summary
-
-
-def canon_numbers(document: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """«Канон в числах»: the size of the canonical document (compact JSON) per case, and steps, assertions and
-    automation blockers per case."""
-    if not isinstance(document, Mapping) or not isinstance(document.get("test_cases"), list) or not document["test_cases"]:
-        return None
-    cases = document["test_cases"]
-    size = len(json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-    steps = [step for case in cases for step in case.get("steps") or []]
-    assertions = sum(len(expectation.get("assertions") or []) for step in steps for expectation in step.get("expectations") or [])
-    blockers = sum(len(step.get("automation_blockers") or []) for step in steps)
-    return {"cases": len(cases), "bytes": size, "bytes_per_case": round(size / len(cases)),
-            "steps_per_case": round(len(steps) / len(cases), 1), "assertions_per_case": round(assertions / len(cases), 1),
-            "blockers": blockers, "blockers_per_case": round(blockers / len(cases), 2)}
 
 
 def remove_commands(relative: str, system: str) -> tuple[str, str | None]:
@@ -1306,15 +1292,6 @@ def _refusal_lines(report: Mapping[str, Any]) -> list[str]:
             "- по пачкам: " + (", ".join(f"{key} {value}" for key, value in summary["by_batch"].items()) or "—"), ""]
 
 
-def _canon_lines(report: Mapping[str, Any]) -> list[str]:
-    canon = report.get("canon")
-    if canon is None:
-        return ["## Канон в числах", "", "канона нет", ""]
-    return ["## Канон в числах", "", f"- кейсов: {canon['cases']}; размер канона, Б: {canon['bytes']}; байт на кейс: {canon['bytes_per_case']}",
-            f"- шагов на кейс: {canon['steps_per_case']}; утверждений на кейс: {canon['assertions_per_case']}; "
-            f"блокеров всего {canon['blockers']}, на кейс {canon['blockers_per_case']}", ""]
-
-
 def _tmp_lines(report: Mapping[str, Any]) -> list[str]:
     tmp = report.get("tmp")
     if tmp is None:
@@ -1572,7 +1549,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *_notes_section("Замечания ревью", "кейсы", report.get("review_notes")),
         *_notes_section("Замечания ревью автотестов", "автотесты", report.get("autotest_review_notes")),
         *_step_size_lines(report),
-        *_phase_lines(report), *_composition_lines(report), *_refusal_lines(report), *_canon_lines(report),
+        *_phase_lines(report), *_composition_lines(report), *_refusal_lines(report), *canon_lines(report),
         "## Остановки и ошибки", "", *(f"- {key}: {_dash(value) if not isinstance(value, list) else (', '.join(value) or '—')}" for key, value in report["stops"].items()), "",
     ]
     lines += _scope_lines(report)
