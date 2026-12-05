@@ -576,8 +576,8 @@ def _review_verdict(project: Path, root: Path, state: Mapping[str, Any], attempt
     return str(value["artifact"]["artifacts"]["validation_report"]["verdict"])
 
 
-def _has_drifted(root: Path, attempt_id: str) -> bool:
-    return _receipt_target(root, attempt_id, "resume-validation").is_file()
+def _has_drifted(state: Mapping[str, Any], attempt_id: str) -> bool:  # a drift the journal of that run publishes: a file without it is no fact
+    return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == "resume-validation" for event in state["events"])
 
 
 def _strict(run_id: str, name: str, read: Callable[[], Any]) -> Any:
@@ -617,7 +617,7 @@ def _run_source(project: Path, run_id: str, whole: bool = True, wait: float | No
                     _strict(run_id, f"model-stage-artifacts ({stage})", lambda: _read_model_stage_artifact_with_state(project, root, state, attempt_id, stage, response))
                 return {"run_id": run_id, "root": root, "state": state, "attempt": attempt, "stages": stages, "pack": stages["context-marker:baseline"][0].get("skill_pack_digest"),
                         "verdict": _strict(run_id, "model-stage-artifacts (tc-reviewer:canonical)", lambda: _review_verdict(project, root, state, attempt_id)),
-                        "drift": _has_drifted(root, attempt_id)}
+                        "drift": _has_drifted(state, attempt_id)}
         raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: {_REUSE_FREE} — в прогоне {run_id} нет записанной разметки")
 
 

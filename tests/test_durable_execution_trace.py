@@ -130,13 +130,18 @@ def test_public_execution_receipt_records_unknown_immediately_after_its_publicat
     assert not (root / "closure" / attempt_id).exists()
 
 
-def test_invalid_finalization_closure(tmp_path: Path) -> None:
+def _required_of_another_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The verification of the finalization asks for artifacts the pre-trace does not name — in the computation and in its check alike."""
+    real = finalize_attempt._finalization_verifier_inputs
+    monkeypatch.setattr(finalize_attempt, "_finalization_verifier_inputs",
+                        lambda *args: {**real(*args), "required_artifacts": {"canonical_digest": "sha256:" + "0" * 64}})
+
+
+def test_invalid_finalization_closure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)
     _publish_execution(root, attempt_id, report, request=request)
-    branch = _branch(
-        root, attempt_id, durable,
-        finalization_inputs={"required_artifacts": {"canonical_digest": "sha256:" + "0" * 64}},
-    )
+    _required_of_another_trace(monkeypatch)
+    branch = _branch(root, attempt_id, durable)
 
     result = finalize_phase_one_spine(
         root, branch, durable["delta"], verification="PASS",
@@ -206,13 +211,11 @@ def test_late_resume_validation_closes_without_rewriting_pretrace(
         })
 
 
-def test_resume_keeps_the_finalization_of_a_terminal_file_cut_before_the_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resume_computes_the_finalization_of_a_terminal_file_cut_before_the_end_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)
     _publish_execution(root, attempt_id, report, request=request)
-    invalid_branch = _branch(
-        root, attempt_id, durable,
-        finalization_inputs={"required_artifacts": {"canonical_digest": "sha256:" + "0" * 64}},
-    )
+    _required_of_another_trace(monkeypatch)  # an invalid finalization: the repeat computes the same, from the journal
+    invalid_branch = _branch(root, attempt_id, durable)
     facts = _facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True)
     original_append = pilot_state.append_event
 

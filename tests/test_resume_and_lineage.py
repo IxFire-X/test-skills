@@ -62,9 +62,7 @@ def test_resume_validation_rejects_an_installed_finalization_frontier(
         root, _identity(tmp_path), phase_two_baseline(root, tmp_path, _identity(tmp_path)),
     )
     monkeypatch.setattr(pilot_state, "read_resume_validation_if_present", lambda *_args: None)
-    monkeypatch.setattr(
-        pilot_state, "read_closure_artifact_if_present", lambda *_args: {"installed": True},
-    )
+    monkeypatch.setattr(pilot_state, "finalization_written", lambda *_args: True)
 
     with pytest.raises(ValueError, match="already froze"):
         pilot_state.publish_resume_validation(

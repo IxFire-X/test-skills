@@ -278,20 +278,20 @@ def test_execution_inputs_publication_interruption_recovers_before_any_project_w
     monkeypatch.setattr(pilot_state, "append_event", original_append)
     conflicting_review = json.loads(json.dumps(inputs[2]))
     conflicting_review["warnings"] = ["caller carrier must not replace installed bytes"]
-    with pytest.raises(ValueError, match="conflicting execution inputs"):
+    with pytest.raises(pilot_state.ReceiptFileUnbound):
         pilot_state.publish_execution_inputs(
             run_root, attempt_id, inputs[1], conflicting_review,
         )
-    durable = pilot_state.read_execution_inputs(run_root, attempt_id)
-    assert durable["automation_artifact"] == inputs[1]
-    assert durable["autotest_review"] == inputs[2]
+    with pytest.raises(ValueError, match="unbound factual receipt"):
+        pilot_state.read_execution_inputs(run_root, attempt_id)
     assert (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").read_bytes() == installed
     assert not (tmp_path / "tests" / "test_products.py").exists()
     assert not (run_root / "receipts" / f"{attempt_id}.materialization-ownership.json").exists()
 
-    delta = _materialize(tmp_path, inputs)
+    delta = _materialize(tmp_path, inputs)  # the same inputs again: only the missing event is written
     assert delta["facts"]["completion"] == "COMPLETE"
     assert (run_root / "receipts" / f"{attempt_id}.execution-inputs.json").read_bytes() == installed
+    assert pilot_state.read_execution_inputs(run_root, attempt_id)["autotest_review"] == inputs[2]
 
 
 def test_execution_inputs_recovery_is_forbidden_after_execution_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -316,6 +316,8 @@ def test_execution_inputs_recovery_is_forbidden_after_execution_start(tmp_path: 
     pilot_state.claim_execution_start(run_root, attempt_id, "sha256:" + "9" * 64)
 
     with pytest.raises(ValueError, match="execution-inputs frontier"):
+        pilot_state.publish_execution_inputs(run_root, attempt_id, inputs[1], inputs[2])
+    with pytest.raises(ValueError, match="unbound factual receipt"):
         pilot_state.read_execution_inputs(run_root, attempt_id)
 
 
@@ -593,8 +595,10 @@ def test_conflicting_raw_disposition_plan_remains_blocked(tmp_path: Path, monkey
         apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")
     (run_root / "receipts" / f"{attempt_id}.disposition-plan.json").write_bytes(b"{}")
     monkeypatch.setattr(pilot_state, "append_event", original_append)
-    with pytest.raises(GeneratedDeltaError, match="disposition plan is invalid or unbound"):
+    with pytest.raises(pilot_state.ReceiptFileUnbound, match="disposition-plan.json"):
         apply_dispositions(tmp_path, delta, {relative_path: "CLEANED"}, run_root=run_root, attempt_id=attempt_id, verification="FAIL")
+    assert (run_root / "receipts" / f"{attempt_id}.disposition-plan.json").read_bytes() == b"{}"
+    assert (tmp_path / relative_path).is_file()  # refused before any effect
 
 
 @pytest.mark.usefixtures("cleanup_policy")

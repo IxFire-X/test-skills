@@ -1,6 +1,6 @@
 """The receipts of an attempt (v0.8, the cut of the core): the one folder of them (``receipts/<attempt>.<kind>.json``) and the closed
 list of their kinds, the publication and the reading of a factual receipt and the dispatcher of its kind, the files bound to the
-journal, the lost receipts and the written files, the execution inputs and the binding of a file a cut command left.  Right above the
+journal, the lost receipts and the written files, the execution inputs; its readers see only what the journal publishes.  Right above the
 journal of events (``run_journal``) and below every other module of the journal: it imports none of them at its top (the dispatcher
 asks the owners of the kinds above it when it runs).
 
@@ -12,10 +12,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping
 
 from tools import execution_gate
+from tools.clock import parse_z
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, is_reparse, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import json_digest
 from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
@@ -378,6 +380,13 @@ _UNBOUND_FIX = ("fix: повтори команду с теми же входа�
                 "(scan --new-run)")
 
 
+def _raise_unbound(root: Path, target: Path, error: ValueError) -> None:
+    """For a file lying without its publication: ReceiptFileUnbound where ``error`` says its bytes are not the ones being published."""
+    if "read-back mismatch" in str(error) or str(error).startswith("unsafe "):
+        raise ReceiptFileUnbound(f"RECEIPT_FILE_UNBOUND: файл {target.relative_to(root).as_posix()} лежит без событий журнала, "
+                                 f"а его байты не те, что публикуются сейчас ({error}); ничего не записано; {_UNBOUND_FIX}") from error
+
+
 def _bind_events(root: Path, attempt_id: str, digest: str, *, kind: str) -> None:
     """The one place a published file is bound, once its bytes are read back: ARTIFACT_PUBLISHED with its ``kind``.  The same
     publication again writes nothing; a second one of a kind is refused by the journal (the revisions of the ledger aside)."""
@@ -412,11 +421,9 @@ def publish_bound(run_root: Path, attempt_id: str, kind: str, facts: Mapping[str
         )
     except ValueError as error:
         _project, root = _run_root(run_root)
-        if (_receipt_target(root, attempt_id, kind).exists() and ("read-back mismatch" in str(error) or str(error).startswith("unsafe "))
-                and not _file_is_bound(root, attempt_id, _receipt_target(root, attempt_id, kind))):  # a bound file of another value is a conflict, not a cut
-            raise ReceiptFileUnbound(
-                f"RECEIPT_FILE_UNBOUND: файл {_receipt_target(root, attempt_id, kind).relative_to(root).as_posix()} лежит без событий журнала, "
-                f"а его байты не те, что публикуются сейчас ({error}); ничего не записано; {_UNBOUND_FIX}") from error
+        target = _receipt_target(root, attempt_id, kind)
+        if target.exists() and not _file_is_bound(root, attempt_id, target):  # a bound file of another value is a conflict, not a cut
+            _raise_unbound(root, target, error)
         raise
     _project, root = _run_root(run_root)
     _bind_events(root, attempt_id, published["digest"], kind=kind)
@@ -482,55 +489,41 @@ def receipt_installed(run_root: Path, attempt_id: str, kind: str, unsafe: str) -
         raise ValueError(unsafe) from error
 
 
+def _publication(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any] | None:
+    _project, root = _run_root(run_root)
+    return next((event for event in derive_state(root)["events"]
+                 if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == kind), None)
+
+
+def is_published(run_root: Path, attempt_id: str, kind: str) -> bool:
+    """Whether the journal publishes a file of ``kind`` for the attempt.  A file without that publication is no fact of the run: no reader
+    takes it, and only the command that computes the same bytes again completes it (``publish_bound``)."""
+    return _publication(run_root, attempt_id, kind) is not None
+
+
+def published_ns(run_root: Path, attempt_id: str, kind: str) -> int:
+    """The moment of the publication of ``kind``, in nanoseconds since the epoch: a fact a repeat of a cut command reads again, as no clock is."""
+    since = parse_z(str(_publication(run_root, attempt_id, kind)["observed_at"])) - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return since // timedelta(microseconds=1) * 1000
+
+
 def read_execution_inputs(
     run_root: Path,
     attempt_id: str,
 ) -> Mapping[str, Any]:
-    """Read, or safely finish binding, the durable reviewed carriers."""
-    if receipt_installed(run_root, attempt_id, "execution-inputs", "unsafe execution-inputs receipt path"):
-        return read_or_bind_installed(run_root, attempt_id, "execution-inputs")["record"]
-    return read_attempt_receipt(run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED")["record"]  # no file: the reader says why
+    """Read the durable reviewed carriers the journal publishes."""
+    return read_attempt_receipt(run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED")["record"]
 
 
 def read_resume_validation_if_present(
     run_root: Path,
     attempt_id: str,
 ) -> Mapping[str, Any] | None:
-    """Return or finish binding the one installed post-receipt validation."""
-    if not receipt_installed(run_root, attempt_id, "resume-validation", "unsafe resume validation path"):
+    """The post-receipt validation the journal publishes for the attempt, or None."""
+    receipt_installed(run_root, attempt_id, "resume-validation", "unsafe resume validation path")  # a path out of the run is refused first
+    if not is_published(run_root, attempt_id, "resume-validation"):
         return None
-    return read_or_bind_installed(run_root, attempt_id, "resume-validation")["record"]
-
-
-def read_or_bind_installed(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any]:
-    """The receipt of a kind whose file lies on the disk: read; where the journal does not bind it yet (a cut command), bound first."""
-    try:
-        return read_attempt_receipt(run_root, attempt_id, kind, "ARTIFACT_PUBLISHED")
-    except (KeyError, TypeError, ValueError):
-        return bind_installed_receipt(run_root, attempt_id, kind)
-
-
-# the kinds whose file a cut command may leave without its publication, which a later command then binds as it lies
-_BOUND_AS_INSTALLED = frozenset({"execution-inputs", "resume-validation", "generated-delta", "disposition-plan", "disposition-receipt"})
-
-
-def bind_installed_receipt(run_root: Path, attempt_id: str, kind: str) -> Mapping[str, Any]:
-    """Write the missing journal binding of one exact fixed receipt that lies in the run; the execution inputs only before
-    materialization or execution."""
-    if kind not in _BOUND_AS_INSTALLED:
-        raise ValueError("invalid phase5 receipt recovery kind")
-    if kind == "execution-inputs" and _execution_inputs_frontier_closed(run_root, attempt_id):
-        raise ValueError("execution-inputs frontier is closed")
-    project, root = _run_root(run_root)
-    state = derive_state(root)
-    attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
-    if attempt is None or attempt["state"] == "TERMINAL":
-        raise ValueError("invalid phase5 receipt recovery attempt")
-    target = _receipt_target(root, attempt_id, kind)
-    receipt = _read_artifact(project, root, target, kind)
-    _validate_factual_receipt(project, root, attempt, kind, receipt, state)
-    _bind_events(root, attempt_id, receipt["digest"], kind=kind)
-    return read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
+    return read_attempt_receipt(run_root, attempt_id, "resume-validation", "ARTIFACT_PUBLISHED")["record"]  # published, then gone or changed: refused
 
 
 # a kind -> its check (``_validate_factual_receipt``); the kinds of the modules above the journal are in their ``RECEIPT_CHECKS``
@@ -558,6 +551,7 @@ PRIOR_KIND = _PRIOR_KIND
 SKELETON_KIND = _SKELETON_KIND
 bind_events = _bind_events
 execution_inputs_frontier_closed = _execution_inputs_frontier_closed
+raise_unbound = _raise_unbound
 phase5_generated_delta = _phase5_generated_delta
 read_attempt_receipt_with_state = _read_attempt_receipt_with_state
 receipt_target = _receipt_target

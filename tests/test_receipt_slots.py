@@ -31,19 +31,13 @@ def test_every_kind_has_a_check_and_every_check_a_kind() -> None:
     assert {prefix for prefix, _check in model_inputs.RECEIPT_FAMILIES} == {run_receipts.PRIOR_KIND, run_receipts.SKELETON_KIND}
 
 
-@pytest.mark.parametrize("kind", ["execution-receipt", "materialization-ownership", "batch-plan"])
-def test_a_file_of_a_kind_outside_the_set_is_not_bound_as_it_lies(tmp_path: Path, kind: str) -> None:
-    with pytest.raises(ValueError, match="invalid phase5 receipt recovery kind"):
-        run_receipts.bind_installed_receipt(tmp_path, ATTEMPT, kind)
-
-
-def test_the_execution_inputs_are_not_bound_after_materialization_began(tmp_path: Path) -> None:
+def test_the_execution_inputs_are_not_published_after_materialization_began(tmp_path: Path) -> None:
     root, attempt_id = new_run(tmp_path, "local-pilot-v1")
     ownership = run_receipts.receipt_target(root, attempt_id, "materialization-ownership")
     ownership.parent.mkdir(exist_ok=True)
     ownership.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="frontier is closed"):
-        run_receipts.bind_installed_receipt(root, attempt_id, "execution-inputs")
+        execution_journal.publish_execution_inputs(root, attempt_id, {}, {})
 
 
 @pytest.mark.parametrize(("name", "opened"), [("materialization-ownership/", True), (f"receipts/{ATTEMPT}.materialization-ownership.json", True),

@@ -41,10 +41,9 @@ from tools.pilot_state import (  # noqa: F401  (a name per line of the journal t
     publications as _publications,
     publish_bound,
     read_attempt_receipt,
+    is_published,
     read_resume_validation_if_present,
     read_run,
-    read_or_bind_installed,
-    receipt_installed,
     require_fresh_context_statement,
     canonical_digest as _digest,
     run_root_of as _run_root,
@@ -57,6 +56,7 @@ from tools.effective_canonical import (  # noqa: F401  (a name per line of the j
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
 from tools.run_closure import (  # noqa: F401  (a name per line of the journal this module reads)
+    finalization_written,
     read_closure_artifact_if_present,
 )
 
@@ -983,8 +983,8 @@ def publish_execution_inputs(
         "automation_artifact": dict(automation_artifact),
         "autotest_review": dict(autotest_review),
     }
-    if receipt_installed(run_root, attempt_id, "execution-inputs", "unsafe execution-inputs receipt path"):
-        existing = read_or_bind_installed(run_root, attempt_id, "execution-inputs")
+    if is_published(run_root, attempt_id, "execution-inputs"):
+        existing = read_attempt_receipt(run_root, attempt_id, "execution-inputs", "ARTIFACT_PUBLISHED")
         if any(existing["record"].get(key) != value for key, value in expected.items()):
             raise ValueError("conflicting execution inputs receipt")
         return {**existing, "created": False, "installed_identity": None}
@@ -1014,9 +1014,7 @@ def publish_resume_validation(
         if existing.get("reason_code") != reason_code:
             raise ValueError("conflicting resume validation reason")
         return existing
-    if read_closure_artifact_if_present(
-        root, attempt_id, "terminal",
-    ) is not None:  # the finalization is written with the terminal file
+    if finalization_written(root, attempt_id):  # the finalization is written with the terminal file
         raise ValueError("finalization receipt already froze resume validation")
     pretrace = read_closure_artifact_if_present(
         root, attempt_id, "pre_finalization_trace",

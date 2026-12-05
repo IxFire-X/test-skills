@@ -526,11 +526,11 @@ def test_the_installation_of_the_finalization_is_the_frontier_of_the_late_drift_
     tmp_path: Path, monkeypatch, finalization_installed: bool, must_revalidate: bool,
 ) -> None:
     """The check of a result recorded before the close asks the baseline again only while the finalization is not installed, and says a drift once."""
-    from tools import pilot_state, run_pipeline
+    from tools import finalize_attempt, pilot_state, run_pipeline
 
     attempt_id = "a" * 32
     coordinates = {"run_root": tmp_path / "run", "manifest": {"run_id": "b" * 32}, "attempt": {"attempt_id": attempt_id}, "module_root": tmp_path}
-    monkeypatch.setattr(pilot_state, "read_closure_artifact_if_present", lambda *_args: {"digest": "sha256:" + "d" * 64} if finalization_installed else None)
+    monkeypatch.setattr(pilot_state, "finalization_written", lambda *_args: finalization_installed)
     monkeypatch.setattr(pilot_state, "read_resume_validation_if_present", lambda *_args: None)
     validations, publications = [], []
 
@@ -539,7 +539,7 @@ def test_the_installation_of_the_finalization_is_the_frontier_of_the_late_drift_
         raise run_pipeline.HostStop("BASELINE_DRIFT", "changed")
 
     monkeypatch.setattr(exec_commands, "_revalidate_execution_baseline", validate)
-    monkeypatch.setattr(pilot_state, "publish_resume_validation", lambda *_args: publications.append(_args[-1]))
+    monkeypatch.setattr(finalize_attempt, "freeze_drift", lambda *_args: publications.append(_args[-1]))
 
     exec_commands._record_late_drift(coordinates, object(), {"verdict": "PASS"})
     assert bool(validations) is must_revalidate

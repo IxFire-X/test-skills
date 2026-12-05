@@ -677,9 +677,10 @@ def finalize_attempt(
     branch: Mapping[str, Any], delta: Mapping[str, Any] | None, *, project: Path, verification: str,
     facts: Mapping[str, Any], publish: Callable[[str, Mapping[str, Any]], Mapping[str, Any]] | None = None,
     read: Callable[[str, str], Mapping[str, Any]] | None = None,
-    run_root: Path | None = None,
+    run_root: Path | None = None, until_pre_trace: bool = False,
 ) -> Mapping[str, Any]:
-    """Close an attempt through injected durable callbacks, without executing tests.
+    """Close an attempt through injected durable callbacks, without executing tests; ``until_pre_trace``: stop once the
+    pre-finalization trace of the run is published.
 
     `publish` and `read` are controller seams.  A durable terminal retry returns the same result and writes nothing; it reads the
     closure whole, and a damaged one refuses.
@@ -723,7 +724,7 @@ def finalize_attempt(
     )
     durable_dispositions = None
     if delta is not None and run_root is not None:
-        if pilot_state.receipt_target(run_root, str(branch["attempt_id"]), "disposition-receipt").exists():
+        if pilot_state.is_published(run_root, str(branch["attempt_id"]), "disposition-receipt"):
             try:
                 durable_dispositions = pilot_state.read_attempt_receipt(
                     run_root, str(branch["attempt_id"]), "disposition-receipt", "ARTIFACT_PUBLISHED"
@@ -763,17 +764,15 @@ def finalize_attempt(
             )["record"]
     else:
         pre_trace = proposed_pre_trace
+    if until_pre_trace:
+        return {"pre_finalization_trace": pre_trace}
     verifier_inputs = _finalization_verifier_inputs(
         pre_trace, branch.get("resume_validation_digest"),
     )
     if isinstance(branch.get("finalization_inputs"), Mapping):
         verifier_inputs.update(dict(branch["finalization_inputs"]))
     receipt = verify_finalization(verifier_inputs, pre_trace)
-    if run_root is not None:
-        installed = pilot_state.read_closure_artifact_if_present(run_root, str(branch["attempt_id"]), "terminal")
-        if installed is not None:  # a close cut before ATTEMPT_TERMINAL: its finalization stands, the rest is written again or refused
-            receipt = installed["finalization"]
-    elif publish is not None:
+    if run_root is None and publish is not None:
         receipt = publish("finalization_receipt", receipt)
         if read is not None:
             receipt = read("finalization_receipt", str(receipt["digest"]))
@@ -808,6 +807,16 @@ def finalize_durable_execution_attempt(
         return _finalize_durable_execution_attempt(run_root, attempt_id)
 
 
+def freeze_drift(run_root: Path, attempt_id: str, reason_code: str) -> None:
+    """Record the drift an ``ingest`` found after the result was recorded.  A pre-finalization trace a cut close left without its event,
+    after a published disposition receipt, is completed first: it was computed without the drift, and a late drift follows it."""
+    if (pilot_state.is_published(run_root, attempt_id, "disposition-receipt") and not pilot_state.is_published(run_root, attempt_id, "pre_finalization_trace")
+            and pilot_state.closure_file_lies(run_root, attempt_id, "pre_finalization_trace")):
+        with pilot_state.closure_cache():
+            _finalize_durable_execution_attempt(run_root, attempt_id, until_pre_trace=True)
+    execution_gate.from_mode_b("execution_journal", "publish_resume_validation")[0](run_root, attempt_id, reason_code)
+
+
 def partial_delta(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The generated-delta of an attempt whose tests were written only in part (``materialize`` cleaned the files it wrote), else None."""
     try:
@@ -817,7 +826,7 @@ def partial_delta(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     return delta if (delta.get("facts") or {}).get("reason_code") == "MATERIALIZATION_INCOMPLETE" else None
 
 
-def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
+def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str, until_pre_trace: bool = False) -> Mapping[str, Any]:
     try:
         existing = pilot_state.read_terminal_result(run_root, attempt_id)
     except KeyError:
@@ -871,8 +880,8 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str) -> Mapp
         trace_valid = audit.get("valid") is True
         unknown_digest = str(execution_record["digest"]) if verification == "UNKNOWN" else None
         existing_plan = None
-        if pilot_state.receipt_target(Path(run_root), attempt_id, "disposition-plan").exists():
-            existing_plan = pilot_state.read_or_bind_installed(run_root, attempt_id, "disposition-plan")["record"]["payload"]
+        if pilot_state.is_published(run_root, attempt_id, "disposition-plan"):
+            existing_plan = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
         if isinstance(existing_plan, Mapping):
             plan_rows = existing_plan.get("files")
             if not isinstance(plan_rows, list) or any(
@@ -895,7 +904,7 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str) -> Mapp
                 run_root=run_root, attempt_id=attempt_id,
                 execution_unknown_evidence_digest=unknown_digest,
             )
-    except FinalizationError: raise  # noqa: E701 — its own words and way out (a conflict of the dispositions, a trace that cannot be built)
+    except (FinalizationError, pilot_state.ReceiptFileUnbound): raise  # noqa: E701 — their own words and way out (a conflict of the dispositions, a trace that cannot be built, a file of other bytes)
     except (KeyError, StopIteration, TypeError, ValueError, OSError) as error:  # a GeneratedDeltaError keeps «<code>: <message>», as in decide_dispositions
         raise FinalizationError(str(error) if isinstance(error, execution_gate.load_mode_b("generated_delta").GeneratedDeltaError) else "durable execution closure evidence is unavailable") from error
 
@@ -980,10 +989,9 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str) -> Mapp
     }
     closed = finalize_attempt(
         branch, delta, project=Path(attempt["project"]), verification=verification,
-        facts=facts, run_root=run_root,
+        facts=facts, run_root=run_root, until_pre_trace=until_pre_trace,
     )
-    result = closed["result"]
-    return {**closed, "exit_code": pilot_state.exit_code(result)}
+    return closed if until_pre_trace else {**closed, "exit_code": pilot_state.exit_code(closed["result"])}
 
 
 def _coverage_and_blockers(document: Mapping[str, Any]) -> tuple[str, int]:

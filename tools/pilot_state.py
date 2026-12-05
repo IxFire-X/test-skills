@@ -74,6 +74,8 @@ from tools.run_receipts import (  # the receipts of an attempt (П1 of the cut o
     publish_bound,
     read_attempt_receipt,
     read_attempt_receipt_with_state as _read_attempt_receipt_with_state,
+    is_published,
+    raise_unbound,
     read_resume_validation_if_present,
     receipt_target as _receipt_target,
 )

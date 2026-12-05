@@ -22,7 +22,7 @@ from tools.automation_validation import (
 )
 from tools.canonical_document import validate_canonical_document
 from tools.digests import digest_bytes, json_bytes as _bytes
-from tools.pilot_state import closure_cached as _closure_cached
+from tools.pilot_state import ReceiptFileUnbound, closure_cached as _closure_cached
 
 
 class GeneratedDeltaError(ValueError):
@@ -422,6 +422,8 @@ def materialize_delta(
         from tools.execution_journal import publish_execution_inputs
 
         durable_inputs = publish_execution_inputs(run_root, attempt_id, automation, review)["record"]
+    except ReceiptFileUnbound:
+        raise
     except (KeyError, TypeError, ValueError, OSError) as error:
         raise GeneratedDeltaError(
             "MATERIALIZATION_CONFLICT", "reviewed execution inputs are not durable/read-back",
@@ -436,16 +438,10 @@ def materialize_delta(
     # A retry is safe only when immutable ownership proves the exact same first
     # materialization and the bytes are still unchanged.  Any other existing path
     # remains a conflict; it is never silently reclassified as not materialized.
-    from tools.pilot_state import bind_installed_receipt, receipt_target
+    from tools.pilot_state import is_published
 
-    if receipt_target(Path(run_root), attempt_id, "generated-delta").exists():
-        try:
-            existing = _read_durable_delta(run_root, attempt_id)
-        except GeneratedDeltaError as error:
-            try:
-                existing = bind_installed_receipt(run_root, attempt_id, "generated-delta")["record"]["delta"]
-            except (KeyError, TypeError, ValueError) as recovery_error:
-                raise error from recovery_error
+    if is_published(run_root, attempt_id, "generated-delta"):  # a delta file a cut command left unbound is computed again below
+        existing = _read_durable_delta(run_root, attempt_id)
         if (
             existing.get("module") != _module_name(project, module)
             or existing.get("test_root") != test_root
@@ -489,6 +485,8 @@ def materialize_delta(
 
             published_ownership = publish_phase5_receipt(run_root, attempt_id, "materialization-ownership", intent)
             ownership, ownership_created = published_ownership["record"]["payload"], published_ownership["created"]
+        except ReceiptFileUnbound:
+            raise
         except (ValueError, OSError) as error:
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "materialization ownership publication is uncertain") from error
     elif dict(ownership) != intent:
@@ -541,6 +539,8 @@ def materialize_delta(
         from tools.execution_journal import publish_generated_delta
 
         receipt = publish_generated_delta(run_root, attempt_id, delta)
+    except ReceiptFileUnbound:
+        raise
     except (ValueError, OSError) as error:
         # The project write may now be uncertain.  Do not pretend it was absent;
         # preserve bytes for operator inspection and report a hard conflict.
@@ -795,7 +795,7 @@ def apply_dispositions(
             key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")
         } | {"operation": operation, "requested_disposition": expected})
     from tools.execution_journal import publish_phase5_receipt
-    from tools.pilot_state import read_attempt_receipt, read_or_bind_installed, receipt_target, sealed as _seal_receipt
+    from tools.pilot_state import is_published, read_attempt_receipt, sealed as _seal_receipt
 
     execution_payload: Mapping[str, Any] = {}
     if verification in {"FAIL", "NOT_RUNNABLE"}:
@@ -836,11 +836,11 @@ def apply_dispositions(
     module, root = _delta_root(project, result)
 
     def durable(kind: str, broken: str) -> Mapping[str, Any] | None:
-        """The payload of a disposition receipt; None where no file lies; a file a cut command left unbound is bound first."""
-        if not receipt_target(run_root, attempt_id, kind).exists():
+        """The payload of a published disposition receipt; None without a publication — a file a cut command left is computed again."""
+        if not is_published(run_root, attempt_id, kind):
             return None
         try:
-            return read_or_bind_installed(run_root, attempt_id, kind)["record"]["payload"]
+            return read_attempt_receipt(run_root, attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]["payload"]
         except (KeyError, TypeError, ValueError) as error:
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", broken) from error
 
@@ -880,6 +880,8 @@ def apply_dispositions(
             durable_plan = published_plan["record"]["payload"]
             if durable_plan != plan:
                 raise ValueError("disposition plan read-back mismatch")
+        except ReceiptFileUnbound:
+            raise
         except (ValueError, OSError) as error:
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "disposition plan publication is uncertain") from error
     if interrupt_after_plan:
@@ -976,6 +978,8 @@ def apply_dispositions(
         published = publish_phase5_receipt(run_root, attempt_id, "disposition-receipt", final)
         if published["record"]["payload"] != final or read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"] != final:
             raise ValueError("disposition receipt read-back mismatch")
+    except ReceiptFileUnbound:
+        raise
     except (ValueError, OSError) as error:
         raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "disposition receipt publication is uncertain") from error
     return _merged_disposition_projection(result, final_rows)

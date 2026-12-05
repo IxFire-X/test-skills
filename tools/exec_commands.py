@@ -10,7 +10,6 @@ import hashlib
 import os
 import stat
 import sys
-import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,7 +24,7 @@ from tools.run_tests import (
     report_snapshots as _report_snapshots,
     runner_report as _core_report,
 )
-from tools.pilot_state import canonical_digest as _canonical_digest, publish_bound as _publish_bound
+from tools.pilot_state import canonical_digest as _canonical_digest, publish_bound as _publish_bound, published_ns as _published_ns
 from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, style_notes as _style_notes
 from tools.run_pipeline import (
     automation_split_fields as _automation_split,
@@ -287,6 +286,8 @@ def _prepare_execution(coordinates: Mapping[str, Any]) -> list[str]:
             automation_history=inputs["automation_history"], review_history=inputs["review_history"],
         )
     except (GeneratedDeltaError, KeyError, TypeError, ValueError, OSError) as error:
+        if getattr(error, "code", None) == "RECEIPT_FILE_UNBOUND":
+            raise HostStop("RECEIPT_FILE_UNBOUND", str(error)) from error  # a file's own refusal and way out, not the preparation's
         raise HostStop("EXECUTION_NOT_PREPARED", str(error), _prepare_failure_fix(root, attempt_id, error)) from error
     return ["execution-inputs", "generated-delta"]
 
@@ -821,7 +822,7 @@ def cmd_materialize(args: Any) -> int:
     except HostStop as stop:
         _print({"status": "error", "stage": "materialize", "reason": stop.code, "message": str(stop), "fix": stop.fix, "attempt_id": attempt_id})
         return 2
-    taken = time.time_ns()  # before the look at the reports: a file touched after this has a later time than this
+    taken = _published_ns(root, attempt_id, "generated-delta")  # before the look at the reports, and the same on a repeat after a cut
     try:
         entries = _report_files(Path(coordinates["module_root"]) / request.report_paths[0], [Path(coordinates["module_root"])])
     except HostStop as stop:  # the tests are already in the project: the person removes the link, the repeat goes on
@@ -922,19 +923,19 @@ def _publish_result_receipt(coordinates: Mapping[str, Any], report: Mapping[str,
 def _record_late_drift(coordinates: Mapping[str, Any], request: Any, report: Mapping[str, Any]) -> None:
     """A result recorded by an ingest that was cut before the attempt was closed: if the project or the runtime moved since, that is said once
     (``resume-validation``) and the attempt closes as not accepted (BASELINE_DRIFT, SKILLSRC_DRIFT) — never as the PASS that was recorded.  Not
-    asked again once the finalization was installed or the drift recorded; a rejection before the start (NOT_RUNNABLE) has nothing to hold."""
-    from tools.execution_journal import publish_resume_validation
-    from tools.pilot_state import read_closure_artifact_if_present, read_resume_validation_if_present
+    asked again once the finalization is written or the drift published; a rejection before the start (NOT_RUNNABLE) has nothing to hold."""
+    from tools.finalize_attempt import freeze_drift
+    from tools.pilot_state import finalization_written, read_resume_validation_if_present
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     if report.get("verdict") == "NOT_RUNNABLE":
         return
-    if read_closure_artifact_if_present(root, attempt_id, "terminal") is not None or read_resume_validation_if_present(root, attempt_id) is not None:
+    if finalization_written(root, attempt_id) or read_resume_validation_if_present(root, attempt_id) is not None:
         return
     try:
         _revalidate_execution_baseline(coordinates, request)
     except HostStop as drift:
-        publish_resume_validation(root, attempt_id, drift.code)
+        freeze_drift(root, attempt_id, drift.code)
 
 
 def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> int:
@@ -945,7 +946,8 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
     try:
         closed = finalize_durable_execution_attempt(root, attempt_id)
     except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
-        _print({"status": "error", "stage": "ingest", "reason": "FINALIZATION", "message": str(error), "attempt_id": attempt_id})
+        reason = "RECEIPT_FILE_UNBOUND" if getattr(error, "code", None) == "RECEIPT_FILE_UNBOUND" else "FINALIZATION"  # a file's own refusal
+        _print({"status": "error", "stage": "ingest", "reason": reason, "message": str(error), "attempt_id": attempt_id})
         return 2
     result = closed["result"]
     source = report.get("execution_source") or {}

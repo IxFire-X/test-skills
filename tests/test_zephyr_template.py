@@ -186,8 +186,11 @@ def test_the_command_writes_the_import_file_and_records_only_path_and_digest(tmp
     project, run_root, bundle_csv = _cases_only_run(tmp_path, capsys)
     assert _automation_facts(run_root) == (True, set())
     bundle_before = bundle_csv.read_bytes()
+    before = {path: path.read_bytes() for path in run_root.rglob("*") if path.is_file()}
     result = export_import_csv(project, run_root.name, bundle_csv)
     target = Path(result["output"])
+    after = {path: path.read_bytes() for path in run_root.rglob("*") if path.is_file()}
+    assert {path for path in after if after[path] != before.get(path)} == {target, run_root / "zephyr-import.json"} and set(before) <= set(after)  # not a byte else
     assert target.name.endswith(".zephyr-import.csv") and target.parent == bundle_csv.parent
     assert result["template_path"] == "zephyr/stubs.csv" and result["template_digest"].startswith("sha256:")
     assert result["columns_added"] == ["Story Points"] and result["rows"] >= 1

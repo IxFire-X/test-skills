@@ -475,6 +475,23 @@ def _exact_fix(fix: str, project: Path, root: Path, attempt_id: str) -> str:
             .replace("<run>", printed(root)).replace("<attempt_id>", attempt_id))
 
 
+def _refuse_unrecorded_drift(root: Path, attempt_id: str) -> None:
+    """A drift file lying without its publication is a drift an ``ingest`` found and did not record.  ``finish`` does not compare the project
+    with the baseline, so it does not close over it: ``ingest`` compares again.  Nothing to ask once the finalization is written, or of a
+    rejection before the start."""
+    from tools.pilot_state import finalization_written, is_published, read_attempt_receipt, receipt_target
+
+    if is_published(root, attempt_id, "resume-validation") or not receipt_target(root, attempt_id, "resume-validation").exists() or finalization_written(root, attempt_id):
+        return
+    try:
+        verdict = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["verdict"]
+    except (KeyError, OSError, TypeError, ValueError):
+        return  # no published result: the closure refuses by itself
+    if verdict != "NOT_RUNNABLE":
+        raise HostStop("RECEIPT_FILE_UNBOUND", f"RECEIPT_FILE_UNBOUND: файл receipts/{attempt_id}.resume-validation.json лежит без события журнала; ничего не записано",
+                       "повтори ingest — он проверит файлы проекта заново")
+
+
 def _execution_receipt_bound(root: Path, attempt_id: str) -> bool:
     """Whether the attempt has an execution receipt with its publication in the journal (only reads)."""
     from tools.pilot_state import read_attempt_receipt
@@ -562,6 +579,8 @@ def cmd_finish(args: Any) -> int:
             raise HostStop(str(error).split(":", 1)[0], str(error), _exact_fix(error.fix, project, root, attempt_id)) from error
         except (KeyError, TypeError, ValueError) as error:  # a rework that does not read (its receipt is not the answer's): status would lead back here
             raise HostStop("FINISH_FACT_UNDETERMINED", f"закрыть доработку не удалось ({str(error).split(':', 1)[0][:80]})", _exact_fix(NEW_RUN_FIX, project, root, attempt_id)) from error
+    if executed and attempt.get("state") != "TERMINAL":
+        _refuse_unrecorded_drift(root, attempt_id)
     try:
         closed = (finalize_durable_execution_attempt(root, attempt_id) if executed
                   else finalize_durable_branch_attempt(root, attempt_id, abandon))

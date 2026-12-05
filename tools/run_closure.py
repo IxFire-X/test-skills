@@ -23,7 +23,9 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     check_sealed_value as _check_sealed,
     closure_target as _closure_target,
     derive_state,
+    is_published,
     publications as _publications,
+    raise_unbound,
     publish_artifact_value as _publish,
     read_artifact as _read_artifact,
     read_attempt_receipt,
@@ -189,7 +191,7 @@ def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -
         root, attempt_id, "pre_finalization_trace", pre_digest,
     )
     try:
-        from tools.finalize_attempt import verify_finalization
+        from tools.finalize_attempt import _finalization_verifier_inputs, verify_finalization
 
         resume_validation = read_resume_validation_if_present(
             root, attempt_id,
@@ -200,16 +202,8 @@ def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -
             and resume_validation.get("pre_finalization_trace_digest") == pre_digest
             else None
         )
-        verifier_inputs = {
-            "run_id": pre_trace["run_id"],
-            "attempt_id": pre_trace["attempt_id"],
-            "policy_profile": pre_trace["policy_profile"],
-            "pre_finalization_trace_digest": pre_digest,
-            "required_artifacts": value.get("checked_artifacts"),
-        }
-        if post_pretrace_digest is not None:
-            verifier_inputs["post_pretrace_validation_digest"] = post_pretrace_digest
-        expected = verify_finalization(verifier_inputs, pre_trace)
+        # what is checked comes from the published pre-trace, never from the value being checked
+        expected = verify_finalization(_finalization_verifier_inputs(pre_trace, post_pretrace_digest), pre_trace)
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("finalization receipt verification is invalid") from error
     if expected != value:
@@ -275,7 +269,12 @@ def publish_closure_artifact(
         _check_result(root, state, value["finalization"], value["result"])
         _check_derived_trace(root, attempt_id, value)
     target = _closure_target(root, attempt_id, kind, digest)
-    record, created, identity = _publish(project, root, target, {key: item for key, item in value.items() if key != "digest"}, kind.replace("_", " "), return_created=True)
+    try:
+        record, created, identity = _publish(project, root, target, {key: item for key, item in value.items() if key != "digest"}, kind.replace("_", " "), return_created=True)
+    except ValueError as error:
+        if closure_file_lies(root, attempt_id, kind) and not is_published(root, attempt_id, kind):
+            raise_unbound(root, target, error)
+        raise
     if record != value:
         raise ValueError("closure artifact read-back mismatch")
     if read_confined_bytes(project, root, target) != _canonical_bytes(record):  # read back before its one event
@@ -286,36 +285,36 @@ def publish_closure_artifact(
     return {"path": str(target.relative_to(root)).replace("\\", "/"), "bytes": _canonical_bytes(record), "record": record, "created": created, "installed_identity": identity}
 
 
+def closure_file_lies(run_root: Path, attempt_id: str, kind: str) -> bool:
+    """Whether the file of a closure kind lies there, published or not â€” a look only; a path that leaves the run is refused."""
+    project, root = _run_root(run_root)
+    if kind not in _CLOSURE_KINDS or not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
+        raise ValueError("invalid closure artifact identity")
+    try:
+        return read_confined_bytes(project, root, root / "closure" / attempt_id / f"{kind}.json") is not None
+    except OutputConfinementError as error:
+        raise ValueError("unsafe closure artifact path") from error
+
+
+def finalization_written(run_root: Path, attempt_id: str) -> bool:
+    """Whether the finalization of the attempt is written: its terminal file lies over a published pre-finalization trace, published
+    itself or not.  The drift of the project is not asked after it; the finalization compares the bytes of the file."""
+    return closure_file_lies(run_root, attempt_id, "terminal") and is_published(run_root, attempt_id, "pre_finalization_trace")
+
+
 def read_closure_artifact_if_present(
     run_root: Path,
     attempt_id: str,
     kind: str,
 ) -> Mapping[str, Any] | None:
-    """Read or finish binding the one immutable closure slot already installed."""
-    project, root = _run_root(run_root)
-    if kind not in _CLOSURE_KINDS or not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
-        raise ValueError("invalid closure artifact identity")
-    target = root / "closure" / attempt_id / f"{kind}.json"
-    try:
-        raw = read_confined_bytes(project, root, target)
-    except OutputConfinementError as error:
-        raise ValueError("unsafe closure artifact path") from error
-    if raw is None:
+    """The closure file of ``kind`` the journal publishes for the attempt, or None."""
+    if not closure_file_lies(run_root, attempt_id, kind) or not is_published(run_root, attempt_id, kind):
         return None
-    value = _read_artifact(project, root, target, kind.replace("_", " "))
-    digest = value.get("digest")
+    project, root = _run_root(run_root)
+    digest = _read_artifact(project, root, root / "closure" / attempt_id / f"{kind}.json", kind.replace("_", " ")).get("digest")
     if not isinstance(digest, str):
         raise ValueError("closure artifact digest is unavailable")
-    try:
-        return read_closure_artifact(
-            root, attempt_id, kind, digest,
-        )
-    except ValueError:
-        # Installation precedes journal binding.  A controller interruption may
-        # therefore leave the exact fixed-slot bytes with no event.  Republishing
-        # the same sealed value is non-mutating and lets the normal publisher
-        # write only the missing event; conflicting bytes still fail closed there.
-        return publish_closure_artifact(root, attempt_id, kind, value)["record"]
+    return read_closure_artifact(root, attempt_id, kind, digest)  # published, then changed: refused
 
 
 def _validate_accepted_terminal_closure(
