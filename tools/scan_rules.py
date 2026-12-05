@@ -156,7 +156,8 @@ def _suspicious_kind(path: str, rule: str, prefix: str) -> str | None:
 # How a file format writes a quote so that its bytes do not show the one a reader sees: ``password = ""…""`` in a CSV cell.
 _HIDDEN_QUOTES = {suffix: re.compile(form) for suffixes, form in (
     ((".csv",), rb'""'),
-    ((".json", ".yaml", ".yml"), rb'\\(?:"|u00(?:22|27)|x2[27])'),  # \" or the quote by its number
+    ((".json",), rb'\\(?:"|u00(?:22|27)|x2[27])'),  # \" or the quote by its number
+    ((".yaml", ".yml"), rb"\\(?:\"|u00(?:22|27)|x2[27])|''"),  # and '' inside a string in '
     ((".xml", ".html", ".htm", ".md"), rb"&(?:quot|apos|#0*3[49]|#[xX]0*2[27]);"),  # " and ', by name or by number, with any zeros
 ) for suffix in suffixes}
 
