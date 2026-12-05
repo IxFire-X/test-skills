@@ -15,7 +15,8 @@ from tests.test_cases_import import _to_generator
 from tests.test_http_mechanics import _body, _laid, _step
 from tests.helpers_run import shared_generator_run
 from tools import pilot_state
-from tools.canonical_document import quote_bare_placeholders, validate_canonical_document
+from tools.answer_normalizer import quote_bare_placeholders
+from tools.canonical_document import validate_canonical_document
 from tools.json_cli import error_fields, record_refusal
 
 BARE = 'Ответ.\n\nHTTP 200 OK\n\n[\n  {\n    "id": <id владельца>,\n    "lastName": "<фамилия>"\n  }\n]'

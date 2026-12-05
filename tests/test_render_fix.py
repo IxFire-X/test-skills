@@ -73,9 +73,9 @@ def test_the_files_print_an_example_body_without_the_mark() -> None:
 
 
 def test_the_mark_of_the_code_is_the_one_the_assembly_writes() -> None:
-    from tools.batch_assembly import _BODY_PLACEHOLDER
+    from tools.answer_normalizer import BODY_PLACEHOLDER as CODE_PLACEHOLDER
 
-    assert BODY_PLACEHOLDER == _BODY_PLACEHOLDER
+    assert BODY_PLACEHOLDER == CODE_PLACEHOLDER
 
 
 # --- the address of a step -------------------------------------------------------------------------------------------------------------

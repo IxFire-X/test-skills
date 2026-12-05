@@ -12,7 +12,7 @@ import pytest
 from tests.helpers import answer_stage, prepare_stage, submit_stage
 from tests.test_batch_assembly import _context_receipt, _fragment, _header, _plan
 from tests.test_batch_journal import _run
-from tools import pilot_state
+from tools import next_step, pilot_state
 from tools.batch_assembly import BatchAssemblyError, assemble_candidate, canonical_bytes, fill_fragment_mechanics
 from tools.batch_assembly import normalize_fragment, validate_fragment
 from tools.canonical_document import validate_canonical_document_all
@@ -235,14 +235,13 @@ def test_a_secret_literal_without_sensitive_is_judged_as_when_the_model_wrote_fa
     assert outcomes[0] == outcomes[1], outcomes
 
 
-def test_a_wrong_display_order_is_refused_with_the_fix_that_removes_the_field() -> None:
+def test_a_wrong_display_order_inside_a_case_becomes_the_position() -> None:
     plan, header, context = _synthetic()
     full = _full_fragment(plan, context)
     full["test_cases"][0]["steps"][1]["display_order"] = 5
-    with pytest.raises(BatchAssemblyError) as refused:
-        validate_fragment(full, plan, header, context)
-    rows = [row for row in refused.value.diagnostics if row["code"] == "CANONICAL_DISPLAY_ORDER"]
-    assert rows and "удали поле display_order" in rows[0]["fix"], refused.value.diagnostics
+    validate_fragment(full, plan, header, context)  # v0.9 B4: the mechanics of the order, not a refusal
+    filled, summary = fill_fragment_mechanics(full)
+    assert filled["test_cases"][0]["steps"][1]["display_order"] == 2 and "display_order_fixed ×1" in summary
 
 
 def test_arguments_and_results_written_out_of_order_are_put_in_order_by_the_code() -> None:
@@ -332,7 +331,7 @@ def test_submit_stores_the_full_form_of_a_lean_answer_and_prints_the_summary(tmp
     assert {key: value for key, value in record.items() if key not in ("plan_digest", "header_digest", "context_receipt_digest", "context_receipt", "digest")}         == {key: value for key, value in full.items() if key not in ("plan_digest", "header_digest", "context_receipt_digest", "context_receipt", "digest")}
 
 
-def test_the_context_digest_named_by_the_answer_never_picks_the_receipt_the_code_puts(tmp_path: Path) -> None:
+def test_the_context_digest_named_by_the_answer_never_picks_the_receipt_the_code_puts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The receipt put into a lean answer is the one the published plan binds to the batch; a digest of another receipt of the run in the answer
     is a refusal of the digest binding, and nothing is stored."""
     run, _plan_digest, _header_digest, fragments = _run(tmp_path)
@@ -350,6 +349,7 @@ def test_the_context_digest_named_by_the_answer_never_picks_the_receipt_the_code
     lean["context_receipt_digest"] = other_digest
     stage = f"tc-generator:{fragments[0]['batch_id']}"
     assert prepare_stage(root, stage)[0] == 0  # prepare reads the receipts of the attempt for the list of reading; the spy is for the answer
+    monkeypatch.setattr(next_step, "of_refusal", lambda *_args: None)  # and so does the next step of a refusal, read as status reads it
     asked: list[str] = []
     real = pilot_state.read_context_selection
 
