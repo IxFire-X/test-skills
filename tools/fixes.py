@@ -7,6 +7,8 @@ names of the codes are the refusals' own and do not change here; the texts say w
 
 from __future__ import annotations
 
+from typing import Mapping, Sequence
+
 # one rule for the three blocker codes (audit of the work: 6 refusals, 3 iterations over one question)
 _BLOCKER_RULE = (
     "блокер ставится только на отсутствующий или неподтверждённый технический элемент шага; пара code → field_path: "
@@ -378,9 +380,6 @@ HUMAN: dict[str, str] = {
     "ANSWER_JSON_INVALID": "Ответ модели не читается как JSON: он целый, но в записи ошибка (лишний текст, пропущенная запятая или непарная кавычка). "
                            "Делать ничего не нужно: агент попросит модель отдать ответ заново одним JSON без текста вокруг.",
     "MODEL_OUTPUT_TRUNCATED": "Ответ модели оборвался на середине. Делать ничего не нужно: агент повторит его один раз; если и повтор оборвётся, прогон придётся начать заново тем же запросом.",
-    "BATCH_SEMANTIC_CONFLICT": "Кейсы, которые написала модель, не прошли проверку формата. Делать ничего не нужно: агент исправит их по подсказке пакета.",
-    "MODEL_STAGE_ARTIFACT_INVALID": "Ответ модели не подошёл под нужный формат. Делать ничего не нужно: агент поправит его и подаст ещё раз.",
-    "REVIEWER_EVIDENCE_PATH_UNKNOWN": "Проверяющий попросил файл, которого нет среди файлов проекта для этого прогона. Делать ничего не нужно: агент попросит его ответить без этого файла.",
     "STEP_OVER_BUDGET": "Вход этого шага больше бюджета модели, но шаг идёт дальше. Делать ничего не нужно; в следующий раз ограничьте запрос одним модулем или областью.",
     "PROJECT_NOT_FOUND": "Папки проекта по этому пути нет. Проверьте путь к проекту и скажите агенту правильный.",
     "STEP_OUTPUT_LARGE": "Ответ модели получился очень большим — это только замер. Делать ничего не нужно, прогон идёт дальше.",
@@ -524,3 +523,39 @@ def family_of(code: object, fix: str = "") -> str:
         return "STOP_NEW_RUN"
     name = str(code)
     return FAMILY.get(name) or ("FIX_ANSWER" if name.startswith(("SEMANTIC_", "SCHEMA_", "CANONICAL_")) else "ASK_HUMAN")
+
+
+# The tester's phrase of a refusal whose code has none of its own — the one of its family (v0.9, B4) — and the families in the words of the report.  A code keeps
+# a phrase of its own where it says what to answer or to do, and a warning keeps its own.  The five phrases and the five names are the user's (05.12, «1 да»).
+FAMILY_HUMAN = {
+    "FIX_ANSWER": "Ответ модели не прошёл проверку. Делать ничего не нужно: агент исправит его по подсказке и подаст ещё раз.",
+    "FOLLOW_NEXT": "Агент вызвал не тот шаг. Делать ничего не нужно: пакет назвал ему следующую команду.",
+    "ASK_HUMAN": "Здесь решаете вы: агент покажет, что нужно ответить или поправить, и продолжит после вашего слова.",
+    "RETRY_OR_WAIT": "Прогон занят или запись не завершилась. Делать ничего не нужно: агент повторит ту же команду, а если не поможет — скажет вам.",
+    "STOP_NEW_RUN": "Этот прогон дальше не пойдёт. Скажите агенту закрыть его и начать заново тем же запросом.",
+}
+FAMILY_NAMES = {"FIX_ANSWER": "исправить ответ", "FOLLOW_NEXT": "следующая команда", "ASK_HUMAN": "решает человек", "RETRY_OR_WAIT": "повторить позже",
+                "STOP_NEW_RUN": "начать заново"}
+
+
+def envelope_human(code: object, fix: str = "", cause: str = "") -> str:
+    """The tester's phrase of a refusal envelope: of a spent retry, of an answer the code built, of the code (of its ``cause``), else of its family."""
+    if fix.startswith(RETRY_SPENT):  # a spent retry says the same whatever the code
+        return SPENT_HUMAN
+    if fix == CODE_ANSWER_FIX:  # no repeat of a model mends it
+        return CODE_ANSWER_HUMAN
+    return human_for(code, cause) or FAMILY_HUMAN[family_of(code, fix)]
+
+
+def family_counts(rows: Sequence[Mapping[str, object]]) -> dict[str, dict[str, int]]:
+    """``{by_family: {name of the family: refusals}}`` of report.json, of the lines the journal confirms; ``{}`` without a line.  A line says ``family`` only
+    where its code does not tell it (an answer the code built); a spent retry is told by ``spent``."""
+    found = [str(row.get("family") or ("STOP_NEW_RUN" if row.get("spent") is True else family_of(row.get("code")))) for row in rows]
+    counted = {FAMILY_NAMES[family]: found.count(family) for family in FAMILIES if family in found}
+    return {"by_family": counted} if counted else {}
+
+
+def family_line(summary: Mapping[str, object]) -> list[str]:
+    """The line of the refusals by family in the report a person reads; none without a refusal."""
+    counted = summary.get("by_family")
+    return ["- по семействам: " + ", ".join(f"{name} {count}" for name, count in counted.items())] if isinstance(counted, Mapping) and counted else []

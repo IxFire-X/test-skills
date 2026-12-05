@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from tools import call_trace, execution_gate, output_guard
+from tools import call_trace, execution_gate, fixes, output_guard
 from tools.clock import parse_z
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS
 from tools.openspec_scope import question as openspec_question
@@ -578,7 +578,7 @@ def refusals(root: Path, events: Sequence[Mapping[str, Any]] | None = None) -> d
         pair = (_identifier(row.get("command")) or "?", _identifier(row.get("code")) or "?")
         pairs[pair] = pairs.get(pair, 0) + 1
     summary["by_command_code"] = [{"command": command, "code": code, "count": count} for (command, code), count in sorted(pairs.items())]
-    summary.update({"dry_run": dry} if dry else {})  # only a run whose checks were refused has the key (every run before keeps its report)
+    summary.update({**({"dry_run": dry} if dry else {}), **fixes.family_counts(rows)})  # dry_run: only a run whose checks were refused has the key; by_family: with a refusal
     # a second request of a generator batch (the refusal MODEL_REQUEST_DUPLICATE of the old command, or the mark a repeated prepare leaves — no refusal) — the word of the first one is not shown again
     from tools.stage_steps import LOST_WORD_MARK
 
@@ -1302,7 +1302,7 @@ def _refusal_lines(report: Mapping[str, Any]) -> list[str]:
                f"событий без строки {summary['mismatch']['events_without_line']} (посчитаны, подробности потеряны)."] if summary.get("mismatch") else []), "",
             "| Команда | Код | Сколько раз |", "|---|---|---|",
             *(f"| {row['command']} | {row['code']} | {row['count']} |" for row in summary["by_command_code"]), "",
-            "- по стадиям: " + (", ".join(f"{key} {value}" for key, value in summary["by_stage"].items()) or "—"),
+            *fixes.family_line(summary), "- по стадиям: " + (", ".join(f"{key} {value}" for key, value in summary["by_stage"].items()) or "—"),
             "- по пачкам: " + (", ".join(f"{key} {value}" for key, value in summary["by_batch"].items()) or "—"), ""]
 
 

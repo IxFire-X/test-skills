@@ -75,6 +75,39 @@ def test_a_refusal_of_run_pipeline_says_it_too(monkeypatch: pytest.MonkeyPatch, 
     assert json.loads(capsys.readouterr().out)["family"] == "ASK_HUMAN"
 
 
+def test_the_phrases_and_the_names_are_the_approved_ones() -> None:  # the user, 05.12: «1 да»
+    assert fixes.FAMILY_HUMAN == {
+        "FIX_ANSWER": "Ответ модели не прошёл проверку. Делать ничего не нужно: агент исправит его по подсказке и подаст ещё раз.",
+        "FOLLOW_NEXT": "Агент вызвал не тот шаг. Делать ничего не нужно: пакет назвал ему следующую команду.",
+        "ASK_HUMAN": "Здесь решаете вы: агент покажет, что нужно ответить или поправить, и продолжит после вашего слова.",
+        "RETRY_OR_WAIT": "Прогон занят или запись не завершилась. Делать ничего не нужно: агент повторит ту же команду, а если не поможет — скажет вам.",
+        "STOP_NEW_RUN": "Этот прогон дальше не пойдёт. Скажите агенту закрыть его и начать заново тем же запросом.",
+    }
+    assert fixes.FAMILY_NAMES == {"FIX_ANSWER": "исправить ответ", "FOLLOW_NEXT": "следующая команда", "ASK_HUMAN": "решает человек",
+                                  "RETRY_OR_WAIT": "повторить позже", "STOP_NEW_RUN": "начать заново"}
+
+
+def test_every_family_has_a_phrase_and_a_name_of_the_report() -> None:
+    assert set(fixes.FAMILY_HUMAN) == set(fixes.FAMILY_NAMES) == set(fixes.FAMILIES)
+    envelope = json_cli.error_envelope(ValueError("A_CODE_NOBODY_NAMED: x"))
+    assert envelope["human"] == fixes.FAMILY_HUMAN["ASK_HUMAN"]
+    assert json_cli.cli_error(OSError("gone"), fix="…")["human"] == fixes.FAMILY_HUMAN["FOLLOW_NEXT"]
+
+
+def test_a_phrase_of_the_code_stays_above_the_one_of_its_family() -> None:
+    assert json_cli.error_envelope(ValueError("PROJECT_NOT_FOUND: x"))["human"] == fixes.HUMAN["PROJECT_NOT_FOUND"]
+    assert json_cli.error_envelope(ValueError("PROJECT_NOT_FOUND: x; fix: " + fixes.RETRY_SPENT))["human"] == fixes.SPENT_HUMAN
+
+
+def test_the_report_counts_the_refusals_by_family_in_words() -> None:
+    rows = [{"code": "BATCH_SEMANTIC_CONFLICT"}, {"code": "BATCH_SEMANTIC_CONFLICT", "spent": True}, {"code": "STAGE_UNKNOWN"},
+            {"code": "MODEL_STAGE_ARTIFACT_INVALID", "family": "STOP_NEW_RUN"}]
+    counted = fixes.family_counts(rows)
+    assert counted == {"by_family": {"исправить ответ": 1, "следующая команда": 1, "начать заново": 2}}
+    assert fixes.family_line(counted) == ["- по семействам: исправить ответ 1, следующая команда 1, начать заново 2"]
+    assert fixes.family_counts([]) == {} and fixes.family_line({}) == []
+
+
 def test_the_other_envelopes_say_it_too(capsys: pytest.CaptureFixture[str]) -> None:
     assert json_cli.cli_error(OSError("gone"), fix="…")["family"] == "FOLLOW_NEXT"
     json_cli.emit_error("argument error: x")

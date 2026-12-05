@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools import execution_gate
-from tools.fixes import human_for
+from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
@@ -270,8 +270,8 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         last = _last_refusal(root, state["events"])
         result["stop_detail"] = ("No attempt yet; an early scan failure may have no persisted cause." if last is None else
                                  f"Попытки ещё нет; последний отказ этого прогона: {last['code']} ({last.get('command')}, {last.get('at')}).")
-        if last is not None and (said := human_for(last["code"])):
-            result["stop_human"] = said
+        if last is not None:
+            result["stop_human"] = envelope_human(last["code"])
         return result
     summary = _exclusion_summary(root, attempt)
     if summary is not None:

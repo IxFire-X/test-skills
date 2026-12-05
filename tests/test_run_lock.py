@@ -197,7 +197,7 @@ def test_a_publication_rolled_back_in_full_asks_for_the_same_retry(tmp_path: Pat
 def test_the_envelope_of_a_journal_refusal_has_no_new_field() -> None:
     from tools.run_lock import JournalRefusal
 
-    assert set(json_cli.error_envelope(JournalRefusal("CONCURRENT_WRITER", "busy"))) == {"status", "code", "message", "fix", "next", "family"}
+    assert set(json_cli.error_envelope(JournalRefusal("CONCURRENT_WRITER", "busy"))) == {"status", "code", "message", "fix", "next", "family", "human"}
 
 
 def test_status_leaves_the_run_directory_as_it_was(tmp_path: Path) -> None:

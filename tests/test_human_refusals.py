@@ -9,14 +9,14 @@ from pathlib import Path
 import pytest
 
 from tools import run_pipeline
-from tools.fixes import HUMAN, OPENSPEC_REASONS, human_for
+from tools.fixes import FAMILY_HUMAN, HUMAN, OPENSPEC_REASONS, human_for
 from tools.ready import _question_text
 
 # words of the package's inside: the tester does not know them
 INTERNAL = ("батч", "пачк", "квитанц", "digest", "канон", "стади", "журнал", "слот", "p7", "sreq", "creq", "описи")
 
 
-TEXTS = sorted({*HUMAN.values(), *(human for _, _, human in OPENSPEC_REASONS if human)})  # of a code, and of a cause of OPENSPEC_SOURCE_CONFLICT
+TEXTS = sorted({*HUMAN.values(), *FAMILY_HUMAN.values(), *(human for _, _, human in OPENSPEC_REASONS if human)})  # of a code, of a family, of a cause
 
 
 @pytest.mark.parametrize("text", TEXTS)
@@ -49,12 +49,12 @@ def _api(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], er
 
 def test_an_api_refusal_of_a_listed_code_carries_the_phrase_beside_code_and_fix(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     output = _api(monkeypatch, capsys, ValueError("MODEL_STAGE_ARTIFACT_INVALID: /status: лишнее поле; fix: убери поле"))
-    assert output["human"] == human_for("MODEL_STAGE_ARTIFACT_INVALID") and output["fix"] == "убери поле"
+    assert output["human"] == FAMILY_HUMAN["FIX_ANSWER"] and output["fix"] == "убери поле"
     assert output["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and output["message"].startswith("MODEL_STAGE_ARTIFACT_INVALID: /status")
 
 
-def test_a_refusal_of_a_code_without_a_phrase_carries_no_human_key(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    assert "human" not in _api(monkeypatch, capsys, ValueError("UNLISTED_REFUSAL: text; fix: do"))
+def test_a_refusal_of_a_code_without_a_phrase_carries_the_one_of_its_family(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _api(monkeypatch, capsys, ValueError("UNLISTED_REFUSAL: text; fix: do"))["human"] == FAMILY_HUMAN["ASK_HUMAN"]
 
 
 def test_a_run_pipeline_refusal_of_a_listed_code_carries_the_phrase(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

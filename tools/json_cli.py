@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from tools.clock import utc_now_z
-from tools.fixes import CODE_ANSWER_FIX, CODE_ANSWER_HUMAN, RETRY_SPENT, SPENT_HUMAN, family_of, fix_for, human_for
+from tools.fixes import CODE_ANSWER_FIX, RETRY_SPENT, envelope_human, family_of, fix_for
 
 
 _CODE_PREFIX = re.compile(r"^([A-Z][A-Z0-9_]+)(?::|$)")
@@ -61,15 +61,12 @@ def error_fields(error: BaseException, table: bool = True) -> dict[str, str]:
 
 
 def error_envelope(error: BaseException, next_step: str | None = None) -> dict[str, object]:
-    """The one refusal envelope of every CLI — ``{status, code, message, fix, next, family}`` (fix/next may be null); ``family`` — what the agent does next
-    (``tools.fixes.FAMILIES``); ``human`` — the tester's phrase, when the code has one."""
+    """The one refusal envelope of every CLI — ``{status, code, message, fix, next, family, human}`` (fix/next may be null); ``family`` — what the agent does
+    next (``tools.fixes.FAMILIES``); ``human`` — the tester's phrase: of the code, else of its family."""
     fields = error_fields(error)
     fix = str(fields.get("fix") or "")
-    human = (SPENT_HUMAN if fix.startswith(RETRY_SPENT)  # a spent retry says the same whatever the code
-             else CODE_ANSWER_HUMAN if fix == CODE_ANSWER_FIX  # an answer the code built: no repeat of a model mends it
-             else human_for(fields["code"], getattr(error, "cause", "")))
     return {"status": "error", "code": fields["code"], "message": fields["message"], "fix": fields.get("fix"), "next": next_step,
-            "family": family_of(fields["code"], fix), **({"human": human} if human else {})}
+            "family": family_of(fields["code"], fix), "human": envelope_human(fields["code"], fix, getattr(error, "cause", ""))}
 
 
 def cli_error(error: BaseException, *, fix: str, code: str = "INVALID_INPUT") -> dict[str, object]:
@@ -79,7 +76,7 @@ def cli_error(error: BaseException, *, fix: str, code: str = "INVALID_INPUT") ->
     envelope = error_envelope(error)
     if envelope["code"] == type(error).__name__:  # no code of its own: the class of the exception is no code
         envelope["code"] = "FILE_UNREADABLE" if isinstance(error, OSError) else code
-        envelope["family"] = family_of(envelope["code"])
+        envelope["family"], envelope["human"] = family_of(envelope["code"]), envelope_human(envelope["code"])
     envelope["fix"] = envelope["fix"] or fix
     if isinstance(error, OSError):
         envelope["message"] = str(error)
@@ -217,6 +214,7 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
         row = {"at": utc_now_z(), "command": str(command),
                "code": str(code or "INVALID"), "stage": stage, "batch": batch, **({"attempt": attempt} if stage and (attempt := _attempt_of(root)) else {}),
                **({"spent": True} if spent and not dry_run else {}),  # spent: the one retry of the stage was refused (a bool, no text)
+               **({"family": "STOP_NEW_RUN"} if fix == CODE_ANSWER_FIX and not dry_run else {}),  # the code of the line does not tell it: the report counts it right
                **({"codes": found, "rows": rows} if found and rows > 0 else {"codes": found} if found else {}),
                **({"fix": kept} if dry_run and (kept := _scrubbed_fix(fix, (str(root), "<run>"), (str(root.parent.parent), "<project>"))) else {})}
         path, project = root / (DRY_RUN_REFUSALS if dry_run else _REFUSALS), root.parent.parent  # = run_store.project_of: this leaf does not load run_store
@@ -279,7 +277,7 @@ def emit_error(message: str, prog: str | None = None) -> None:
         flags = [flag for flag in _MODEL_REQUEST_FLAGS if flag in message]
         fix = ("флаги " + ", ".join(flags) + " — у prepare; submit получает только --run-root, --stage, --dry-run, --transport-attempts, --abort; "
                "--attempt у prepare и submit нет") if flags else f"проверь флаги команды: {_module_name(prog)} <команда> --help"
-        payload.update(code="INVALID_ARGUMENT", message=message, fix=fix, family=family_of("INVALID_ARGUMENT"))
+        payload.update(code="INVALID_ARGUMENT", message=message, fix=fix, family=family_of("INVALID_ARGUMENT"), human=envelope_human("INVALID_ARGUMENT"))
     emit_json(payload, separators=None)
 
 
