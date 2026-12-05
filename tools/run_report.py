@@ -1619,15 +1619,22 @@ def _verdict_line(summary: Mapping[str, Any]) -> str:
 
 def write_report(project: Path, run_id: str) -> list[str]:
     """Build and write the report inside one closure_cache: each journal and receipt is checked once, not per read.  A closed run is read as
-    it was recorded (``pilot_state.as_recorded``): a file of the project edited since is no part of its report, every file of the run still is checked."""
+    it was recorded (``pilot_state.as_recorded``): a file of the project edited since is no part of its report, every file of the run still is checked.
+    An open run that fails over a changed file of its context is refused as CONTEXT_DRIFTED, as ``prepare`` and ``submit`` refuse it."""
     from tools import pilot_state
 
     root = Path(project).resolve() / ".pilot-runs" / run_id
     with pilot_state.closure_cache():
-        attempts = pilot_state.derive_state(root)["attempts"]
+        state = pilot_state.derive_state(root)
+        attempts = state["attempts"]
         closed = bool(attempts) and attempts[-1]["state"] == "TERMINAL"
         with pilot_state.as_recorded(root) if closed else contextlib.nullcontext():
-            return _write_report(project, run_id)
+            try:
+                return _write_report(project, run_id)
+            except ValueError:
+                if attempts and not closed:
+                    pilot_state.context_receipts(root, str(attempts[-1]["attempt_id"]), state)  # raises CONTEXT_DRIFTED where a file of the context is why
+                raise
 
 
 def _write_report(project: Path, run_id: str) -> list[str]:

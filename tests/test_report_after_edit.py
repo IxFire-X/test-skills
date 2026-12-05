@@ -43,6 +43,16 @@ def test_report_and_status_answer_after_the_document_of_a_finished_run_changed(t
     assert code == 0 and status["attempt_state"] == "TERMINAL" and "drift" not in status, status
 
 
+def test_the_report_of_an_open_run_whose_document_changed_says_what_happened(tmp_path: Path) -> None:
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = flows._front(pack, tmp_path, "cases-only-v1")
+    flows._cases_to_effective(pack, run)  # the review is answered, the run is not closed
+    document = run["project"] / DOC
+    document.write_text(document.read_text(encoding="utf-8") + "REQ-2 Новая строка после ревью.\n", encoding="utf-8")
+    code, refused = flows._cli(pack, "tools.run_pipeline", "report", "--project", str(run["project"]), "--run", run["run_root"].name)
+    assert code == 2 and refused["code"] == "CONTEXT_DRIFTED", refused
+
+
 def test_a_rewritten_receipt_of_the_run_still_refuses_the_report(tmp_path: Path) -> None:
     pack, run, coordinates, _before = _finished_then_edited(tmp_path)
     document = (run["project"] / DOC).read_bytes()
