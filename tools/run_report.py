@@ -1623,25 +1623,18 @@ def _write_report(project: Path, run_id: str) -> list[str]:
     imported = {**summary, "gaps": _gap_texts(root)} if summary and "gaps" in summary else summary  # the text of a requirement goes to the analyst only
     if imported and (imported.get("verdicts") or (report.get("acceptance") or {}).get("restored")):
         imported = {**imported, "verdict_texts": _verdict_texts(root, kept)}  # so do the texts of the cases and of the verdicts
+    state = pilot_state.derive_state(root)  # one journal for both lists of questions below
+    last = str(state["attempts"][-1]["attempt_id"]) if state["attempts"] else None
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown(report).encode("utf-8"),
-        "questions-for-analyst.md": analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, _last_attempt(root)), code=pilot_state.openspec_code_lines(root, _last_attempt(root))).encode("utf-8"),
+        "questions-for-analyst.md": analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, last), code=pilot_state.openspec_code_lines(root, last, state)).encode("utf-8"),
     }
     written = []
     for name, data in outputs.items():
         atomic_write_confined_bytes_at_root(project, root, root / name, data)
         written.append(str(root / name))
     return written
-
-
-def _last_attempt(root: Path) -> str | None:
-    from tools import pilot_state
-
-    try:
-        return str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
-    except (IndexError, KeyError, OSError, TypeError, ValueError):
-        return None
 
 
 def _unclear_texts(root: Path) -> list[dict[str, str]]:
