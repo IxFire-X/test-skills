@@ -217,6 +217,16 @@ def _readers_leave_the_run(run_root: Path, capsys: pytest.CaptureFixture[str]) -
     assert {name: data for name, data in _files(run_root).items() if name not in REPORTS_OF_REPORT} == before
 
 
+def test_an_unbound_inputs_file_does_not_abandon_a_preparation(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, run_root, attempt_id = _prepared(tmp_path)
+    _cut_at(monkeypatch, "execution-inputs", lambda: exec_commands.cmd_materialize(flow_args(project, run_root)))
+    capsys.readouterr()
+    code = main(["finish", "--project", str(project), "--run", run_root.name, "--abandon", "AUTOMATION_NOT_MATERIALIZABLE"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 2 and out["reason"] == "FINISH_FACT_UNDETERMINED" and "materialize" in out["fix"], out
+    assert not pilot_state.is_published(run_root, attempt_id, "execution-inputs")
+
+
 @pytest.mark.parametrize("kind", ["execution-inputs", "materialization-ownership", "generated-delta", "materialization-command"])
 def test_materialize_repeats_after_a_cut(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
     project, run_root, _attempt_id = _prepared(tmp_path)

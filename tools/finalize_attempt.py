@@ -1070,9 +1070,9 @@ def _abandon_command(code: str) -> str:
 def _accepted_unprepared(run_root: Path, attempt_id: str) -> bool:
     """Materialize began to prepare the accepted automation (inputs published) and wrote nothing into the project."""
     root = Path(run_root)
-    inputs, ownership, delta = (pilot_state.receipt_target(root, attempt_id, kind).exists()
-                                for kind in ("execution-inputs", "materialization-ownership", "generated-delta"))
-    return inputs and not ownership and not delta
+    written = any(pilot_state.receipt_target(root, attempt_id, kind).exists()  # a file of what went into the project closes this way out, published or not
+                  for kind in ("materialization-ownership", "generated-delta"))
+    return pilot_state.is_published(root, attempt_id, "execution-inputs") and not written
 
 
 def _automation_refusal(run_root: Path, attempt_id: str, canonical_blockers: int, abandon: str | None = None) -> str:
