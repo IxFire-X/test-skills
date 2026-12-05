@@ -108,7 +108,7 @@ def test_attempt_event_failure_leaves_no_orphan_attempt_and_retry_is_possible(tm
     assert not list((root / "attempts").glob("*.json"))
     monkeypatch.setattr(state, "_append_event", original)
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
-    orphan = state._publish(root.parent.parent, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": baseline["digest"]}, "attempt")
+    orphan = state.publish_artifact_value(root.parent.parent, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": baseline["digest"]}, "attempt")
     assert (root / "attempts" / f"{orphan['attempt_id']}.json").exists()
     assert create_attempt(root, _identity(tmp_path), baseline)["attempt_id"]
     assert not (root / "attempts" / f"{orphan['attempt_id']}.json").exists()
@@ -156,7 +156,7 @@ def test_a_forged_child_of_an_unknown_execution_is_refused(tmp_path: Path, monke
     _append_synthetic_unknown(root, parent["attempt_id"], DIGEST)
     _append_synthetic_terminal(root, parent["attempt_id"], DIGEST, monkeypatch)
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
-    child = state._publish(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": parent_baseline["digest"], "parent_attempt_id": parent["attempt_id"], "retry_reason": "retry-1"}, "attempt")
+    child = state.publish_artifact_value(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": parent_baseline["digest"], "parent_attempt_id": parent["attempt_id"], "retry_reason": "retry-1"}, "attempt")
     events = journal_events(root)
     events.append({"schema_version": "1.0.0", "event_type": "ATTEMPT_CREATED", "run_id": manifest["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "attempt_id": child["attempt_id"], "artifact_digest": child["digest"]})
     rewrite_journal(root, events)

@@ -194,7 +194,7 @@ def test_an_answer_whose_bytes_are_not_its_digest_is_not_turned_into_files(tmp_p
     run = _prepared(tmp_path)
     prepare_stage(run["root"], REVIEWER, *INDEPENDENT)
     boundary = pilot_state.read_attempt_receipt(run["root"], run["attempt"], "automation-review-boundary-r1", "ARTIFACT_PUBLISHED")["record"]
-    source = pilot_state._model_stage_artifact_target(run["root"], run["attempt"], boundary["automation_digest"])
+    source = pilot_state.model_stage_artifact_target(run["root"], run["attempt"], boundary["automation_digest"])
     source.write_bytes(source.read_bytes() + b" ")
     found = request_files(run["root"], REVIEWER)
     assert [row["path"] for row in found["files"] if row["digest"] == boundary["automation_digest"]] == [str(source)]
@@ -209,7 +209,7 @@ def test_the_rows_of_a_big_answer_are_smaller_than_its_json_and_the_hint_check_s
     rows = automation_text_rows(tmp_path, run["root"], [big], digest, True)
     assert rows and sum(row["bytes"] for row in rows) < big.stat().st_size * 0.6 and all(Path(row["path"]).stat().st_size == row["bytes"] for row in rows)
     answered = next(str(event["artifact_digest"]) for event in pilot_state.derive_state(run["root"])["events"] if event["event_type"] == "CANDIDATE_PUBLISHED")
-    assert autotest_hints.main(["--automation", str(pilot_state._model_stage_artifact_target(run["root"], run["attempt"], answered))]) == 0  # the check of the instruction runs on the JSON, as before
+    assert autotest_hints.main(["--automation", str(pilot_state.model_stage_artifact_target(run["root"], run["attempt"], answered))]) == 0  # the check of the instruction runs on the JSON, as before
 
 
 def test_the_generator_reads_what_it_read_before(tmp_path: Path) -> None:

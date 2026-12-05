@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from tests.helpers_forge import resealed
 from helpers import build_phase_two_baseline
 
 from tools import pilot_state
@@ -54,9 +55,7 @@ def test_freeze_rejects_a_digest_valid_but_semantically_incomplete_baseline(tmp_
         root, "MODULE_SELECTED", actor="controller",
         artifact_digest=pilot_state.module_selection_digest(tmp_path, "."),
     )
-    forged = {**baseline, "inputs": baseline["inputs"][:-1]}
-    forged.pop("digest")
-    forged["digest"] = pilot_state._digest(forged)
+    forged = resealed(baseline, inputs=baseline["inputs"][:-1])
 
     with pytest.raises(ValueError, match="phase two input receipt is invalid"):
         pilot_state.freeze_phase_two_inputs(root, tmp_path, tmp_path, forged)

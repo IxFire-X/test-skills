@@ -1,6 +1,7 @@
 from tests.spine_helpers import finalize_phase_one_spine
 from tests.test_execution_receipt import _execution_facts
 from tests.test_exit_policy import _facts, _local
+from tests.helpers_forge import write_sealed
 from tests.test_finalization_branches import _delta
 from tools import pilot_state
 from tools.execution_adapters import request_digest
@@ -86,9 +87,7 @@ def test_a_repeated_finish_refuses_a_damaged_closure(tmp_path, kind, damage):
     if damage == "lost":
         path.unlink()
     else:  # other bytes sealed again: no event of the journal binds them
-        body = json.loads(path.read_bytes())
-        body.pop("digest")
-        path.write_bytes(pilot_state._canonical_bytes(pilot_state._sealed({**body, "note": "rewritten"})))
+        write_sealed(path, json.loads(path.read_bytes()), note="rewritten")
     events = pilot_state.derive_state(root)["events"]
     with pytest.raises(ValueError):
         finalize_phase_one_spine(root, branch, delta, verification="PASS", facts=facts)

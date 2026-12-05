@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import prepare_stage
+from tests.helpers_forge import generator_requests_before_dg
 from tests.test_autotest_cycle import REVIEWER, run_generator, run_reviewer
 from tests.test_finish import _project
 from tests.test_marker_parts import _marker, _run
@@ -35,8 +36,7 @@ def _generator_run(tmp_path: Path):
 
 def _request(root: Path, attempt_id: str, stage: str, digests: list[str]) -> None:
     # step_size measures requests of runs from before FaT-DG too: plan/header as plain run files, inputs unchecked
-    with pytest.MonkeyPatch.context() as old:
-        old.setattr(pilot_state, "_expected_model_inputs", lambda *_args: None)
+    with generator_requests_before_dg():
         pilot_state.publish_model_request(root, attempt_id, stage, model_id="model-generator", invocation_id="invoke-" + stage.replace(":", "-"),
                                           input_digests=digests)
 

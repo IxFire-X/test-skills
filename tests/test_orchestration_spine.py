@@ -9,6 +9,7 @@ from jsonschema import Draft202012Validator
 from tools import pilot_state
 from tests.journal_helpers import journal_events, rewrite_journal
 from tests.spine_helpers import resume_phase_one_spine, run_phase_one_spine
+from tests.helpers_forge import PublicationUnknown, write_sealed
 from helpers import build_phase_two_baseline, phase_two_baseline
 from tools import exec_commands
 from tests import spine_helpers
@@ -147,11 +148,11 @@ def test_waiting_event_failure_leaves_no_false_waiting_result(tmp_path: Path, mo
 
     def unknown_waiting(run_root: Path, event_type: str, **kwargs: object):
         if event_type == "WAITING_FOR_MODEL":
-            raise pilot_state._PublicationUnknown("injected unknown event state")
+            raise PublicationUnknown("injected unknown event state")
         return original(run_root, event_type, **kwargs)
 
     monkeypatch.setattr(pilot_state, "append_event", unknown_waiting)
-    with pytest.raises(pilot_state._PublicationUnknown):
+    with pytest.raises(PublicationUnknown):
         _run(unknown_project)
     unknown_root = next((unknown_project / ".pilot-runs").glob("*"))
     assert list((unknown_root / "receipts").glob("*.structured-result.json"))
@@ -219,12 +220,7 @@ def test_resume_rejects_resealed_phase1_artifact_semantic_mismatches_without_mut
         result = _run(project)
         root = Path(result["run"]["run_root"])
         artifact_path = root / result["artifact"]["path"]
-        artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
-        artifact.pop("digest")
-        artifact[field] = value
-        artifact["digest"] = pilot_state._digest(artifact)
-        artifact_data = pilot_state._canonical_bytes(artifact)
-        artifact_path.write_bytes(artifact_data)
+        artifact = write_sealed(artifact_path, json.loads(artifact_path.read_text(encoding="utf-8")), **{field: value})
         events = journal_events(root)
         next(event for event in events if event["event_type"] == "ARTIFACT_PUBLISHED")["artifact_digest"] = artifact["digest"]
         rewrite_journal(root, events)

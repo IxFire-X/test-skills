@@ -121,5 +121,5 @@ def test_an_openspec_path_that_leaves_openspec_is_still_refused(tmp_path: Path, 
     state = pilot_state.derive_state(root)
     attempt = next(item for item in state["attempts"] if item["attempt_id"] == attempt_id)
     with pytest.raises(ValueError, match="confined root"):
-        pilot_state._context_marker_snapshots(tmp_path, root, state, attempt, "context-marker:requirements",
+        pilot_state.context_marker_snapshots(tmp_path, root, state, attempt, "context-marker:requirements",
                                               [baseline["requirements"]["digest"], baseline["inventory_digest"]], [receipts[0]["digest"]])

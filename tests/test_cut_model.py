@@ -156,5 +156,5 @@ def test_only_the_generator_request_has_a_word_to_lose(tmp_path: Path, capsys) -
     run, stage = _generator_stage(tmp_path)
     assert _main(capsys, _prepare_argv(run, stage))[0] == 0
     state = pilot_state.derive_state(run["run_root"])
-    assert pilot_state._codeword_lost_note(run["run_root"], state, run["attempt_id"], stage).strip().startswith("CODEWORD_LOST")
-    assert pilot_state._codeword_lost_note(run["run_root"], state, run["attempt_id"], "context-marker:baseline") == ""
+    assert pilot_state.codeword_lost_note(run["run_root"], state, run["attempt_id"], stage).strip().startswith("CODEWORD_LOST")
+    assert pilot_state.codeword_lost_note(run["run_root"], state, run["attempt_id"], "context-marker:baseline") == ""

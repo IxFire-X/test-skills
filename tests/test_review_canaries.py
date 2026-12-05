@@ -541,7 +541,7 @@ def test_a_real_blocking_finding_beside_canaries_takes_its_case_out_and_the_atte
     facts = finalize_attempt._durable_branch_facts(run["run_root"], run["attempt_id"])[2]
     assert (facts["completion"], facts["reason_code"], facts["prior_stage_cause"]) == ("PARTIAL", "PARTIAL_ACCEPTED", "PARTIAL_ACCEPTED")
     result = pilot_state.terminal_result({key: value for key, value in facts.items() if key != "policy_profile"}, facts["policy_profile"])
-    assert pilot_state._validate_result_record(result) and result["accepted"] is False
+    assert pilot_state.validate_result_record(result) and result["accepted"] is False
     published = sorted(path.name for path in (run["run_root"] / "published").iterdir())  # r1 is not published; r2 is a bundle, the rejected case a file of its own without a CSV
     document_id = effective["document_id"]
     assert published == sorted(f"{document_id}.r2.{suffix}" for suffix in ("html", "json", "md", "zephyr-scale.csv", "REJECTED-CASES.html", "REJECTED-CASES.md"))
@@ -553,7 +553,7 @@ def test_a_real_blocking_finding_beside_canaries_takes_its_case_out_and_the_atte
     from tools.canonical_document import document_sha256
 
     project, root = pilot_state.run_root_of(run["run_root"])  # mode B: the automation request reads r2 — the accepted cases only
-    assert pilot_state._automation_inputs(project, root, pilot_state.derive_state(root), run["attempt_id"], "tc-to-autotest:r1")[0][0] == document_sha256(effective)
+    assert pilot_state.automation_inputs(project, root, pilot_state.derive_state(root), run["attempt_id"], "tc-to-autotest:r1")[0][0] == document_sha256(effective)
     from tools.run_report import build_report
 
     acceptance = build_report(run["project"], run["run_root"].name)[0]["acceptance"]  # the verdict as given, the outcome the code drew, the numbers — codes, no texts

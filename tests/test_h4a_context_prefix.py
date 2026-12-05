@@ -42,7 +42,7 @@ def test_publish_of_the_plan_says_which_context_batches_of_the_attempt_the_gener
     receipts = three[4]
     _generator_journal(three, receipts[:2])
     root, attempt_id = three[1], three[2]
-    plan = pilot_state._generator_input(root.parents[1], root, pilot_state.derive_state(root), attempt_id, "plan")
+    plan = pilot_state.generator_input(root.parents[1], root, pilot_state.derive_state(root), attempt_id, "plan")
     again = pilot_state.publish_generator_input(root, attempt_id, "plan", plan)  # the same plan again: the same result
     assert again["context"] == context_note(receipts, 2) and "видит 2 из 3" in again["context"], again
 

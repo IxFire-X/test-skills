@@ -115,7 +115,7 @@ def test_the_samples_are_an_input_of_the_batch_before_its_skeleton(tmp_path: Pat
     stage = f"tc-generator:{run['plan']['batches'][0]['batch_id']}"
     assert prepare_stage(run["root"], stage)[0] == 0
     state = pilot_state.derive_state(run["root"])
-    expected = pilot_state._expected_model_inputs(run["project"].resolve(), run["root"].resolve(), state, state["attempts"][-1], stage)
+    expected = pilot_state.expected_model_inputs(run["project"].resolve(), run["root"].resolve(), state, state["attempts"][-1], stage)
     samples = pilot_state.read_style_samples(run["root"], run["attempt_id"])["digest"]
     assert [digest for digest, _source in expected][-2] == samples  # the skeleton of the import stays the last input
     found = step_size.request_files(run["root"], stage)

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
+from tests.helpers_forge import disposition_policy
 from tests.helpers_mode_b import bytes_digest as _digest, delta_inputs as _inputs
 from tests.helpers_mode_b import publish_automation_review_lifecycle as _publish_automation_review_lifecycle, add_second_file as _add_second_file
 from tests.helpers_review import effective_bundle as _effective_bundle, effective_bundle_digest as _effective_bundle_digest
@@ -14,7 +15,7 @@ from tools.canonical_document import document_sha256
 from tools.generated_delta import GeneratedDeltaError, _file_row, _seal, apply_dispositions, inspect_delta
 from tools.generated_delta import materialize_delta
 from tools.orchestrate_test_case_revision import orchestrate_revision
-from tools.pilot_state import _sealed, append_event, derive_state, publish_attempt_receipt, publish_effective_canonical
+from tools.pilot_state import sealed, append_event, derive_state, publish_attempt_receipt, publish_effective_canonical
 from tools.pilot_state import publish_execution_inputs, publish_generated_delta, publish_model_request
 from tools.pilot_state import publish_phase5_receipt, read_attempt_receipt, read_effective_canonical
 from tools.pilot_state import read_execution_inputs
@@ -517,9 +518,7 @@ def test_disposition_requires_a_decision_for_every_generated_file(tmp_path: Path
 @pytest.fixture
 def cleanup_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     """FaT-8: these cases pin the pre-quarantine FAIL semantics (`scan --disposition-policy cleanup`)."""
-    import tools.pilot_state as pilot_state
-
-    monkeypatch.setattr(pilot_state, "_disposition_policy_at", lambda *_args: "cleanup")
+    disposition_policy(monkeypatch)
 
 
 @pytest.mark.usefixtures("cleanup_policy")
@@ -774,14 +773,14 @@ def test_disposition_publisher_rejects_duplicate_or_subset_plan(tmp_path: Path):
     plan_row = {
         key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")
     } | {"operation": "RETAIN_IF_EXACT", "requested_disposition": "RETAINED", "pre_effect_state": "EXACT"}
-    duplicate_plan = _sealed({
+    duplicate_plan = sealed({
         "schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": delta["digest"], "verification": "PASS",
         "files": [plan_row, {**plan_row, "file_id": "FILE-case-collision", "path": "tests/TEST_PRODUCTS.py"}],
     })
     with pytest.raises(ValueError, match="invalid disposition-plan receipt"):
         publish_phase5_receipt(run_root, attempt_id, "disposition-plan", duplicate_plan)
 
-    subset_plan = _sealed({
+    subset_plan = sealed({
         "schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": delta["digest"], "verification": "PASS",
         "files": [plan_row],
     })
@@ -797,7 +796,7 @@ def test_disposition_publisher_rejects_wrong_plan_relation(tmp_path: Path):
     plan_row = {
         key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")
     } | {"operation": "RETAIN_IF_EXACT", "requested_disposition": "CLEANED", "pre_effect_state": "EXACT"}
-    wrong_operation = _sealed({
+    wrong_operation = sealed({
         "schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [plan_row],
     })
     with pytest.raises(ValueError, match="invalid disposition-plan receipt"):
@@ -812,25 +811,25 @@ def test_disposition_publisher_rejects_wrong_delta_stage_and_final_relation(tmp_
     plan_row = {
         key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")
     } | {"operation": "RETAIN_IF_EXACT", "requested_disposition": "RETAINED", "pre_effect_state": "EXACT"}
-    wrong_delta = _sealed({
+    wrong_delta = sealed({
         "schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": "sha256:" + "f" * 64, "verification": "PASS", "files": [plan_row],
     })
     with pytest.raises(ValueError, match="invalid disposition-plan receipt"):
         publish_phase5_receipt(run_root, attempt_id, "disposition-plan", wrong_delta)
-    valid_plan = _sealed({
+    valid_plan = sealed({
         "schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [plan_row],
     })
     publish_phase5_receipt(run_root, attempt_id, "disposition-plan", valid_plan)
     forged_final_row = {
         key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")
     } | {"disposition": "CLEANED"}
-    forged_final = _sealed({
+    forged_final = sealed({
         "schema_version": "1.0.0", "stage": "dispositions", "disposition_plan_digest": "sha256:" + "e" * 64,
         "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [forged_final_row],
     })
     with pytest.raises(ValueError, match="invalid disposition-receipt receipt"):
         publish_phase5_receipt(run_root, attempt_id, "disposition-receipt", forged_final)
-    stage_swapped = _sealed({
+    stage_swapped = sealed({
         "schema_version": "1.0.0", "stage": "dispositions", "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [plan_row],
     })
     with pytest.raises(ValueError, match="invalid disposition-plan receipt"):
@@ -863,7 +862,7 @@ def test_disposition_publisher_rejects_accepted_final_for_nonexact_plan_state(
     }
     if evidence is not None:
         plan_body["execution_unknown_evidence_digest"] = evidence
-    plan = _sealed(plan_body)
+    plan = sealed(plan_body)
     publish_phase5_receipt(run_root, attempt_id, "disposition-plan", plan)
     final_row = {
         key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")
@@ -877,7 +876,7 @@ def test_disposition_publisher_rejects_accepted_final_for_nonexact_plan_state(
     if evidence is not None:
         final_body["execution_unknown_evidence_digest"] = evidence
     with pytest.raises(ValueError, match="invalid disposition-receipt receipt"):
-        publish_phase5_receipt(run_root, attempt_id, "disposition-receipt", _sealed(final_body))
+        publish_phase5_receipt(run_root, attempt_id, "disposition-receipt", sealed(final_body))
 
 
 @pytest.mark.parametrize("reverse", [False, True])

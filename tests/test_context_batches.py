@@ -138,11 +138,11 @@ def test_the_fragment_binds_plan_and_header_after_the_context_receipts(three) ->
     value = {"context_receipt_digest": contexts[0], "plan_digest": plan, "header_digest": header,
              "context_receipt": dict(pilot_state.read_context_selection(root, attempt_id, contexts[0]))}
     request = {"stage": "tc-generator", "input_digests": [marker, *contexts, plan, header]}
-    pilot_state._validate_generator_artifact_binding(root, attempt_id, request, value)
+    pilot_state.validate_generator_artifact_binding(root, attempt_id, request, value)
     with pytest.raises(ValueError, match="generator fragment must match"):
-        pilot_state._validate_generator_artifact_binding(root, attempt_id, request, dict(value, header_digest=plan))
+        pilot_state.validate_generator_artifact_binding(root, attempt_id, request, dict(value, header_digest=plan))
     with pytest.raises(ValueError, match="generator fragment must match"):  # a non-context input before the plan
-        pilot_state._validate_generator_artifact_binding(root, attempt_id, dict(request, input_digests=[marker, contexts[0], header, plan, header]),
+        pilot_state.validate_generator_artifact_binding(root, attempt_id, dict(request, input_digests=[marker, contexts[0], header, plan, header]),
                                                          dict(value, plan_digest=plan))
 
 

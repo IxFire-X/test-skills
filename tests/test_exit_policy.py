@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from tests.helpers_forge import resealed
 from tests.helpers_mode_b import RUN, ATTEMPT, result_facts as _facts, local_facts as _local
 from tools import pilot_state
 from tools.pilot_state import exit_code, terminal_result
@@ -99,7 +100,7 @@ def test_local_partial_materialization_remains_a_valid_unaccepted_branch() -> No
     ):
         forged = json.loads(json.dumps(result))
         forged["evidence"].update(changes)
-        forged = pilot_state._sealed({key: value for key, value in forged.items() if key != "digest"})
+        forged = resealed(forged)
         with pytest.raises(Exception):
             Draft202012Validator(schema).validate(forged)
 
@@ -120,7 +121,7 @@ def test_cases_only_rejects_non_draft_terminal_verification_in_projection_and_sc
             terminal_result(_facts(verification=verification), "cases-only-v1")
         forged = copy.deepcopy(draft)
         forged["verification"] = verification
-        forged = pilot_state._sealed({key: value for key, value in forged.items() if key != "digest"})
+        forged = resealed(forged)
         with pytest.raises(Exception):
             Draft202012Validator(schema).validate(forged)
         assert exit_code(forged) == 2
@@ -185,7 +186,7 @@ def test_schema_rejects_accepted_false_evidence_and_unknown_inverse() -> None:
             forged["finalization_valid"] = False
         if "operational_reliable" in mutate:
             forged["operational_reliable"] = False
-        forged = pilot_state._sealed({key: value for key, value in forged.items() if key != "digest"})
+        forged = resealed(forged)
         with pytest.raises(Exception):
             Draft202012Validator(schema).validate(forged)
     with pytest.raises(ValueError):
@@ -197,14 +198,14 @@ def test_schema_binds_local_mixed_and_duplicate_terminal_evidence() -> None:
     local = terminal_result(_local(coverage="MIXED", mixed_manual_traceable=True), "local-pilot-v1")
     forged = json.loads(json.dumps(local))
     forged["evidence"]["mixed_manual_traceable"] = False
-    forged = pilot_state._sealed({key: value for key, value in forged.items() if key != "digest"})
+    forged = resealed(forged)
     with pytest.raises(Exception):
         Draft202012Validator(schema).validate(forged)
     rejected = terminal_result(_facts(canonical_schema_valid=False), "cases-only-v1")
     for field in ("trace_valid", "finalization_valid", "operational_reliable"):
         forged = json.loads(json.dumps(rejected))
         forged[field] = not forged["evidence"][field]
-        forged = pilot_state._sealed({key: value for key, value in forged.items() if key != "digest"})
+        forged = resealed(forged)
         with pytest.raises(Exception):
             Draft202012Validator(schema).validate(forged)
 
@@ -242,13 +243,13 @@ def test_exit_code_rejects_untrustworthy_results_before_priority() -> None:
     for field, value in (("accepted", True), ("trace_valid", False), ("operational_reliable", False), ("digest", "sha256:" + "0" * 64), ("run_id", "not-an-id")):
         forged = copy.deepcopy(result); forged[field] = value
         if field != "digest":
-            forged = pilot_state._sealed({key: item for key, item in forged.items() if key != "digest"})
+            forged = resealed(forged)
         assert exit_code(forged) == 2
 
 
 def test_resealed_reason_tuples_cannot_bypass_terminal_projection() -> None:
     invalid_finalization = terminal_result(_facts(finalization_valid=False), "cases-only-v1")
-    forged = pilot_state._sealed({**{key: value for key, value in invalid_finalization.items() if key != "digest"}, "reason_code": "REWORK"})
+    forged = resealed(invalid_finalization, reason_code="REWORK")
     assert exit_code(forged) == 2
     with pytest.raises(ValueError):
         terminal_result(_facts(reason_code="REWORK"), "cases-only-v1")
@@ -262,11 +263,11 @@ def test_resealed_reason_tuples_cannot_bypass_terminal_projection() -> None:
         with pytest.raises(ValueError):
             terminal_result(facts, "cases-only-v1")
     accepted = terminal_result(_facts(), "cases-only-v1")
-    forged = pilot_state._sealed({**{key: item for key, item in accepted.items() if key != "digest"}, "policy_profile": "local-pilot-v1"})
+    forged = resealed(accepted, policy_profile="local-pilot-v1")
     assert exit_code(forged) == 2
     waiting = terminal_result({"run_id": RUN, "attempt_id": ATTEMPT, "attempt_state": "WAITING_FOR_MODEL"}, "cases-only-v1")
     for field, value in (("accepted", True), ("completion", "COMPLETE"), ("reason_code", "REWORK")):
-        forged = pilot_state._sealed({**{key: item for key, item in waiting.items() if key != "digest"}, field: value})
+        forged = resealed(waiting, **{field: value})
         assert exit_code(forged) == 2
 
 

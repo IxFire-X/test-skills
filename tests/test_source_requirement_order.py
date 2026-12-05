@@ -12,7 +12,7 @@ import pytest
 
 from tests.test_marker_parts import _requirements
 from tools import pilot_state
-from tools.pilot_state import _requirement_order_rows
+from tools.pilot_state import requirement_order_rows
 
 DOC = "docs/portable-owner-lifecycle-requirements.md"
 
@@ -27,9 +27,9 @@ def _value(rows: list[dict]) -> dict:
 
 
 def _order(rows: list[dict]) -> str | None:
-    from tools.pilot_state import _requirement_order_rows
+    from tools.pilot_state import requirement_order_rows
 
-    return _requirement_order_rows("context-marker:requirements", _value(rows))
+    return requirement_order_rows("context-marker:requirements", _value(rows))
 
 
 def test_line_4_comes_before_line_12() -> None:
@@ -81,7 +81,7 @@ def test_rows_without_a_line_reference_keep_the_model_s_order() -> None:
     rows[0]["provenance"] = ["docs — requirement without a line"]
     assert _order(rows) is None
 
-    assert _requirement_order_rows("tc-generator:BATCH-a", _value([_row(1, 12), _row(2, 4)])) is None
+    assert requirement_order_rows("tc-generator:BATCH-a", _value([_row(1, 12), _row(2, 4)])) is None
 
 
 def _published(tmp_path: Path, rows: list[dict], monkeypatch: pytest.MonkeyPatch | None = None):

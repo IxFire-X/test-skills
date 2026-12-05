@@ -10,7 +10,7 @@ from tests.test_automation_revision_budget import review as review_artifact
 from tests.test_generated_delta import _add_second_file, _inputs
 from tools.generated_delta import GeneratedDeltaError, _delta, _file_row, _reviewed_generated_files, apply_dispositions
 from tools.generated_delta import materialize_delta
-from tools.pilot_state import _sealed, append_event, derive_state, open_automation_review_boundary
+from tools.pilot_state import sealed, append_event, derive_state, open_automation_review_boundary
 from tools.pilot_state import publish_attempt_receipt, publish_generated_delta, publish_phase5_receipt
 from tools.pilot_state import read_attempt_receipt, read_effective_canonical
 from tools.schema_validation import schema_diagnostics
@@ -62,7 +62,7 @@ def test_unbound_generated_delta_cannot_authorize_disposition_plan(tmp_path: Pat
     delta = _delta(project=tmp_path, module=tmp_path, test_root=baseline["test_root"], baseline=baseline, automation_digest=automation_digest, review_digest=review_digest, effective_canonical_digest=effective["document_digest"], effective_bundle_receipt_digest=effective["effective_bundle_receipt_digest"], files=[row], facts={"completion": "COMPLETE", "verification": None, "accepted": None})
     publish_attempt_receipt(run_root, attempt_id, "generated-delta", {"delta": delta})
     plan_row = {key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")} | {"operation": "RETAIN_IF_EXACT", "requested_disposition": "RETAINED", "pre_effect_state": "EXACT"}
-    plan = _sealed({"schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [plan_row]})
+    plan = sealed({"schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [plan_row]})
     with pytest.raises(ValueError):
         publish_phase5_receipt(run_root, attempt_id, "disposition-plan", plan)
 
@@ -150,10 +150,10 @@ def test_disposition_recovers_exact_raw_final_events_without_effects(tmp_path: P
     delta = materialize_delta(tmp_path, tmp_path, baseline, automation, review, canonical_document=document, run_root=run_root, attempt_id=attempt_id)
     row = delta["files"][0]
     plan_row = {key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")} | {"operation": "RETAIN_IF_EXACT", "requested_disposition": "RETAINED", "pre_effect_state": "EXACT"}
-    plan = _sealed({"schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [plan_row]})
+    plan = sealed({"schema_version": "1.0.0", "stage": "disposition-plan", "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [plan_row]})
     publish_phase5_receipt(run_root, attempt_id, "disposition-plan", plan)
     final_row = {key: row[key] for key in ("file_id", "path", "content_digest", "materialization", "ownership_digest", "baseline_absent")} | {"disposition": "RETAINED"}
-    final = _sealed({"schema_version": "1.0.0", "stage": "dispositions", "disposition_plan_digest": plan["digest"], "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [final_row]})
+    final = sealed({"schema_version": "1.0.0", "stage": "dispositions", "disposition_plan_digest": plan["digest"], "generated_delta_digest": delta["digest"], "verification": "PASS", "files": [final_row]})
     raw = publish_attempt_receipt(run_root, attempt_id, "disposition-receipt", {"payload": final})
     if published:
         append_event(run_root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest=raw["digest"], kind="disposition-receipt")

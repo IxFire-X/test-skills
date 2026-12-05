@@ -28,7 +28,7 @@ def test_the_request_takes_the_inputs_the_journal_fixes(tmp_path: Path, monkeypa
     assert code == 0, requested
     state = pilot_state.derive_state(run["root"])
     attempt = state["attempts"][-1]
-    expected = [digest for digest, _source in pilot_state._expected_model_inputs(run["project"].resolve(), run["root"].resolve(), state, attempt, _stage(run))]
+    expected = [digest for digest, _source in pilot_state.expected_model_inputs(run["project"].resolve(), run["root"].resolve(), state, attempt, _stage(run))]
     event = next(row for row in state["events"] if row["event_type"] == "MODEL_REQUESTED" and row.get("stage_instance_id") == _stage(run))
     assert pilot_state.read_model_request(run["root"], run["attempt_id"], _stage(run), event["artifact_digest"])["input_digests"] == expected
 
@@ -61,7 +61,7 @@ def test_a_fragment_without_its_binding_fields_gets_them_from_the_code(tmp_path:
     assert sorted(published["filled"]) == sorted("/" + key for key in BINDINGS), published
     stored = pilot_state.read_model_stage_artifact(run["root"], run["attempt_id"], _stage(run), published["content_digest"])["artifact"]
     assert stored == good  # the very fragment with the fields, byte for byte the same digest
-    assert published["content_digest"] == pilot_state._model_stage_artifact_digest(good)
+    assert published["content_digest"] == pilot_state.model_stage_artifact_digest(good)
 
 
 def test_a_binding_field_given_wrong_is_refused_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -78,7 +78,7 @@ def test_a_full_answer_is_stored_as_before_and_names_nothing_filled(tmp_path: Pa
     assert prepare_stage(run["root"], _stage(run))[0] == 0
     good = _fragment(run)
     published = pilot_state.publish_model_stage_artifact(run["root"], run["attempt_id"], _stage(run), good)
-    assert "filled" not in published and published["content_digest"] == pilot_state._model_stage_artifact_digest(good)
+    assert "filled" not in published and published["content_digest"] == pilot_state.model_stage_artifact_digest(good)
 
 
 def test_validate_fragment_accepts_what_model_response_will_fill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -278,7 +278,7 @@ def test_a_request_of_the_second_round_without_an_answer_and_without_the_result_
     root = run["run_root"]
     assert _open(run, capsys)[0] == 0
     with pytest.raises(ValueError, match="invalid event journal"):
-        pilot_state._append_event(run["project"], root, "EXECUTION_STARTED", actor="controller", attempt_id=run["attempt_id"], batch_id=None, artifact_digest="sha256:" + "1" * 64)
+        pilot_state.append_journal_event(run["project"], root, "EXECUTION_STARTED", actor="controller", attempt_id=run["attempt_id"], batch_id=None, artifact_digest="sha256:" + "1" * 64)
         pilot_state.derive_state(root)
 
 

@@ -125,7 +125,7 @@ def test_a_source_whose_context_lacks_a_file_the_new_one_holds_is_not_taken(tmp_
     source_root, _attempt = _source(tmp_path)
     _own(tmp_path, source_root, monkeypatch)
     run_root, attempt_id = _run(tmp_path, "cases-only-v1", flag=False)
-    attempt = pilot_state._attempt_of(pilot_state.derive_state(run_root), attempt_id)
+    attempt = pilot_state.attempt_of(pilot_state.derive_state(run_root), attempt_id)
     baseline = read_execution_baseline(tmp_path, run_root, run_root / "baselines" / (attempt["baseline_digest"].removeprefix("sha256:") + ".json"))
     inventory = read_inventory_receipt(tmp_path, run_root, run_root / "inventories" / (baseline["inventory_digest"].removeprefix("sha256:") + ".json"))
     held = [row["opaque_id"] for row in inventory["files"] if row["project_path"] == TEST_PATH]
@@ -175,7 +175,7 @@ def _differences(project: Path, mine: list[str], theirs: list[str]):
     run_root, attempt_id, _inputs = _fresh(project)
     state = pilot_state.derive_state(run_root)
     source = pilot_state._run_source(project, source_root.name, whole=False)
-    return pilot_state._marker_differences(project, run_root, state, pilot_state._attempt_of(state, attempt_id), source, mine, theirs)
+    return pilot_state._marker_differences(project, run_root, state, pilot_state.attempt_of(state, attempt_id), source, mine, theirs)
 
 
 def test_a_changed_document_digest_is_a_difference(tmp_path: Path) -> None:
@@ -212,7 +212,7 @@ def test_a_receipt_read_without_the_live_files_still_checks_its_own_digest(tmp_p
     run_root, attempt_id, inputs = _fresh(tmp_path)
     receipt = dict(pilot_state.read_context_selection(run_root, attempt_id, inputs[2]))
     assert pilot_state.read_context_selection(run_root, attempt_id, inputs[2], live=False) == receipt
-    target = pilot_state._context_selection_target(run_root, attempt_id, inputs[2])
+    target = pilot_state.context_selection_target(run_root, attempt_id, inputs[2])
     target.write_text(json.dumps({**receipt, "byte_count": receipt["byte_count"] + 1}), encoding="utf-8")
     with pytest.raises(ValueError):
         pilot_state.read_context_selection(run_root, attempt_id, inputs[2], live=False)
@@ -237,8 +237,8 @@ def test_the_test_a_real_run_wrote_and_a_build_directory_keep_the_reuse(tmp_path
     reuse = pilot_state.marker_reuse_suggestion(new_root, attempt_id)
     assert reuse["run_id"] == run_root.name, reuse
     assert _request(new_root, attempt_id, inputs, run_root.name)["reuse"]["run_id"] == run_root.name
-    assert delta["files"][0]["path"] in {row["project_path"] for row in pilot_state._frozen_inventory(
-        tmp_path, new_root, str(pilot_state.frozen_baseline(new_root, pilot_state._attempt_of(pilot_state.derive_state(new_root), attempt_id))["inventory_digest"]))["files"]}
+    assert delta["files"][0]["path"] in {row["project_path"] for row in pilot_state.frozen_inventory(
+        tmp_path, new_root, str(pilot_state.frozen_baseline(new_root, pilot_state.attempt_of(pilot_state.derive_state(new_root), attempt_id))["inventory_digest"]))["files"]}
 
 
 def test_a_changed_skillsrc_refuses_the_reuse(tmp_path: Path) -> None:

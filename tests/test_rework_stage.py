@@ -471,5 +471,5 @@ def test_a_request_of_the_rework_without_an_answer_and_without_the_result_stops_
     run, _done = _reviewed(tmp_path, monkeypatch)
     assert _call(capsys, "prepare", run["run_root"], STAGE)[0] == 0
     with pytest.raises(ValueError, match="invalid event journal"):
-        pilot_state._append_event(run["project"], run["run_root"], "EXECUTION_STARTED", actor="controller", attempt_id=run["attempt_id"], batch_id=None, artifact_digest="sha256:" + "1" * 64)
+        pilot_state.append_journal_event(run["project"], run["run_root"], "EXECUTION_STARTED", actor="controller", attempt_id=run["attempt_id"], batch_id=None, artifact_digest="sha256:" + "1" * 64)
         pilot_state.derive_state(run["run_root"])

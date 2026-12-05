@@ -19,7 +19,7 @@ from tools import run_pipeline
 from tools.automation_validation import validate_accepted_autotest_review
 from tools.finalize_attempt import effective_canonical_required
 from tools.orchestrate_test_case_revision import OrchestrationError
-from tools.pilot_state import _validate_result_record, create_lowered_run, create_run, publish_effective_canonical
+from tools.pilot_state import validate_result_record, create_lowered_run, create_run, publish_effective_canonical
 from tools.pilot_state import publish_reviewer_session_ledger, read_effective_canonical, read_run, self_review_accepted
 from tools.pilot_state import terminal_result, terminal_reviewer_evidence
 from tools.ready import check
@@ -202,7 +202,7 @@ def test_a_self_accepted_local_pass_is_accepted_and_marked() -> None:
     assert "review_independence" not in terminal_result(facts, "local-pilot-v1")
     marked = terminal_result(facts | {"review_independence": "SELF"}, "local-pilot-v1")
     assert marked["accepted"] is True and marked["review_independence"] == "SELF"
-    assert _validate_result_record(marked) is True
+    assert validate_result_record(marked) is True
     failed = terminal_result(facts | {"review_independence": "SELF", "verification": "FAIL", "exact_target_pass": False}, "local-pilot-v1")
     assert failed["accepted"] is False and failed["review_independence"] == "SELF"
 

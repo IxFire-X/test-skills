@@ -192,7 +192,7 @@ def test_an_accepted_verdict_whose_effective_file_is_gone_is_not_reported_as_the
     _project_path, run_root, attempt_id, _values = _project(tmp_path)
     before = _report_of(_project_path, run_root)
     assert before["counts"]["cases"] and before["counts"]["canon_basis"] is None, before["counts"]
-    pilot_state._receipt_target(Path(run_root), attempt_id, "effective-canonical").unlink()
+    pilot_state.receipt_target(Path(run_root), attempt_id, "effective-canonical").unlink()
     after = _report_of(_project_path, run_root)
     assert any("EFFECTIVE_CANON_UNREADABLE" in str(item) for item in after["warnings"]), after["warnings"]
     assert after["counts"]["cases"] is None and after["counts"]["canon_basis"] != "кандидат r1, не принят", after["counts"]

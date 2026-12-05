@@ -33,7 +33,7 @@ def run_phase_one_spine(project: Path, policy_profile: str, authorization: Mappi
         module_selection_digest,
         publish_attempt_receipt,
     )
-    from tools.pilot_state import _PublicationUnknown
+    from tests.helpers_forge import PublicationUnknown
 
     if facts:
         raise ValueError("terminal facts are not allowed in the F4 waiting spine")
@@ -56,7 +56,7 @@ def run_phase_one_spine(project: Path, policy_profile: str, authorization: Mappi
     })
     try:
         append_event(root, "WAITING_FOR_MODEL", actor="controller", attempt_id=attempt["attempt_id"], artifact_digest=result["digest"])
-    except _PublicationUnknown:
+    except PublicationUnknown:
         raise
     except Exception:
         if not _remove_receipt_if_created(project_root, root, result):

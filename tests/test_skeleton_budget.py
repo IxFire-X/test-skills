@@ -35,7 +35,7 @@ def _step_input(plan) -> int:
 @pytest.fixture
 def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     run = _to_generator(tmp_path, monkeypatch)
-    run["receipt_path"] = pilot_state._receipt_target(run["root"], run["attempt_id"], "imported-cases")
+    run["receipt_path"] = pilot_state.receipt_target(run["root"], run["attempt_id"], "imported-cases")
     run["receipt"] = json.loads(run["receipt_path"].read_bytes())
     run["requirements"] = [{key: item[key] for key in ("source_requirement_id", "display_order", "text")} | item
                            for item in run["plan"]["source_requirements"]]
@@ -77,12 +77,12 @@ def test_the_plan_takes_the_receipt_file_as_it_is(run: dict, tmp_path: Path) -> 
 def test_the_step_inputs_of_a_batch_read_the_skeleton_of_that_batch(run: dict) -> None:
     from tests.helpers import prepare_stage
     from tests.test_cases_import import _skeleton
-    from tools.pilot_state import _receipt_target
+    from tools.pilot_state import receipt_target
     from tools.step_size import request_files
 
     batch_id = run["plan"]["batches"][0]["batch_id"]
     assert prepare_stage(run["root"], f"tc-generator:{batch_id}")[0] == 0
     files = request_files(run["root"], f"tc-generator:{batch_id}")
     [row] = [row for row in files["files"] if row["digest"] == _skeleton(run)]
-    assert Path(row["path"]) == _receipt_target(run["root"], run["attempt_id"], "imported-cases-" + batch_id), files
+    assert Path(row["path"]) == receipt_target(run["root"], run["attempt_id"], "imported-cases-" + batch_id), files
     assert not any(row["digest"] == run["imported"]["digest"] for row in files["files"])  # the whole skeleton is no input

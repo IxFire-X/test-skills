@@ -29,7 +29,7 @@ def test_status_derives_once_validates_the_manifest_once_and_starts_no_process(
     run_root = make_run(tmp_path)
     project = run_root.parents[1]
     capsys.readouterr()
-    manifest_schema = (pilot_state._SCHEMA_ROOT / "run-manifest.schema.json").read_text(encoding="utf-8")
+    manifest_schema = (pilot_state.SCHEMA_ROOT / "run-manifest.schema.json").read_text(encoding="utf-8")
     counts: collections.Counter = collections.Counter()
     derive, schema_valid, validator = pilot_state._derive_state, pilot_state._artifact_schema_valid, pilot_state._artifact_validator
 

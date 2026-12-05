@@ -102,7 +102,7 @@ def test_a_cases_only_run_refuses_the_stages_of_the_automation_by_its_profile(tm
 
 def test_a_canon_the_journal_accepted_and_the_disk_lost_is_a_damaged_run_not_an_unknown_stage(tmp_path: Path) -> None:
     run = shared_autotest_run(tmp_path)
-    pilot_state._receipt_target(run["root"], run["attempt"], "effective-canonical").unlink()
+    pilot_state.receipt_target(run["root"], run["attempt"], "effective-canonical").unlink()
     before = _events(run["root"])
     code, out = prepare_stage(run["root"], GENERATOR)
     assert code == 2 and out["code"] != "STAGE_UNKNOWN" and "effective" in json.dumps(out, ensure_ascii=False).lower() and _events(run["root"]) == before
@@ -428,7 +428,7 @@ def test_a_file_in_the_directory_of_the_ownership_is_no_materialization(tmp_path
     run = shared_autotest_run(tmp_path)
     run_generator(run)
     run_reviewer(run, "AUTO_FIX_APPLIED")
-    target = pilot_state._receipt_target(run["root"], run["attempt"], "materialization-ownership")
+    target = pilot_state.receipt_target(run["root"], run["attempt"], "materialization-ownership")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("{}", encoding="utf-8")  # the agent can write there; only the journal says the materialization began
     assert next_of(run) == ("automation", "prepare", "tc-to-autotest:r2")
@@ -458,7 +458,7 @@ def test_the_calls_of_the_automation_run_under_one_cache_of_the_journal(tmp_path
     run = shared_autotest_run(tmp_path)
     seen = []
     real = getattr(stage_steps, name)
-    monkeypatch.setattr(stage_steps, name, lambda *args, **kwargs: (seen.append(pilot_state._CLOSURE_CACHE.get() is not None), real(*args, **kwargs))[1])
+    monkeypatch.setattr(stage_steps, name, lambda *args, **kwargs: (seen.append(pilot_state.CLOSURE_CACHE.get() is not None), real(*args, **kwargs))[1])
     run_generator(run)
     if name == "_open_automation_review":
         prepare_stage(run["root"], REVIEWER, *INDEPENDENT)

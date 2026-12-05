@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_forge import write_sealed
 from tests.test_f1 import _opened, _pipeline
 from tests.test_finish import _automation_chain
 from tests.test_generated_delta import _inputs
@@ -119,9 +120,7 @@ def test_a_boundary_receipt_whose_digest_field_is_a_number_is_refused_with_a_val
     """The receipt is sealed again after the edit: only the check of the field itself can refuse it."""
 
     root, attempt_id = _automation_chain(tmp_path, ["ПРИНЯТО"])
-    path = pilot_state._receipt_target(root, attempt_id, "automation-review-boundary-r1")
-    body = {key: value for key, value in json.loads(path.read_text(encoding="utf-8")).items() if key != "digest"}
-    body["automation_digest"] = 1
-    path.write_bytes(pilot_state._canonical_bytes(pilot_state._sealed(body)))
+    path = pilot_state.receipt_target(root, attempt_id, "automation-review-boundary-r1")
+    write_sealed(path, json.loads(path.read_text(encoding="utf-8")), automation_digest=1)
     with pytest.raises(ValueError, match="invalid automation review boundary"):
         pilot_state.read_attempt_receipt(root, attempt_id, "automation-review-boundary-r1", "ARTIFACT_PUBLISHED")

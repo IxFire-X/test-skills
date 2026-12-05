@@ -59,10 +59,10 @@ def test_the_last_input_of_a_batch_is_its_skeleton_not_the_whole_import(run: dic
 
 
 def test_a_forged_batch_skeleton_is_refused_on_read(run: dict) -> None:
-    from tools.pilot_state import _receipt_target, read_attempt_receipt
+    from tools.pilot_state import receipt_target, read_attempt_receipt
 
     batch_id = run["plan"]["batches"][0]["batch_id"]
-    target = _receipt_target(run["root"], run["attempt_id"], "imported-cases-" + batch_id)
+    target = receipt_target(run["root"], run["attempt_id"], "imported-cases-" + batch_id)
     assert target.parent.name == "receipts" and target.name == f"{run['attempt_id']}.imported-cases-{batch_id}.json"
     forged = json.loads(target.read_bytes())
     forged["imported"]["cases"][0]["title"] = "Подделка"
@@ -107,10 +107,10 @@ def test_a_run_from_before_with_the_whole_skeleton_as_its_last_input_still_answe
 
 def test_the_step_input_of_each_batch_reads_only_its_skeleton(run: dict) -> None:
     """e2e of the budget: three batches, each batch's step input holds its own skeleton, never the whole import."""
-    from tools.pilot_state import _receipt_target
+    from tools.pilot_state import receipt_target
     from tools.step_size import request_files
 
-    whole = _receipt_target(run["root"], run["attempt_id"], "imported-cases").stat().st_size
+    whole = receipt_target(run["root"], run["attempt_id"], "imported-cases").stat().st_size
     sizes = []
     for index, batch in enumerate(run["plan"]["batches"]):
         stage = _batch_stage(run, index)
@@ -118,7 +118,7 @@ def test_the_step_input_of_each_batch_reads_only_its_skeleton(run: dict) -> None
         assert code == 0, prepared
         files = request_files(run["root"], stage)
         [row] = [row for row in files["files"] if row["digest"] == _skeleton(run, index)]
-        assert Path(row["path"]) == _receipt_target(run["root"], run["attempt_id"], "imported-cases-" + batch["batch_id"]), files
+        assert Path(row["path"]) == receipt_target(run["root"], run["attempt_id"], "imported-cases-" + batch["batch_id"]), files
         assert not files.get("unresolved"), files
         sizes.append(row["bytes"])
         assert submit_stage(run["root"], stage, _manual_fragment(run["plan"], run["context"], run["imported"], index))[0] == 0  # the next batch waits for it

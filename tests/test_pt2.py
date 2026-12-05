@@ -195,7 +195,7 @@ def test_a_deleted_effective_document_is_a_refusal_not_no_verdict_yet(tmp_path: 
     """The probe of orchestrator-3: the run has its accepted effective selection; its file is gone; the journal still says it was accepted."""
     _project_path, run_root, attempt_id, _values = _project(tmp_path)
     assert pilot_state.effective_canonical_or_reason(run_root, attempt_id).get("effective", "x") is not None
-    pilot_state._receipt_target(Path(run_root), attempt_id, "effective-canonical").unlink()
+    pilot_state.receipt_target(Path(run_root), attempt_id, "effective-canonical").unlink()
     with pytest.raises(ValueError):
         pilot_state.effective_canonical_or_reason(run_root, attempt_id)
 

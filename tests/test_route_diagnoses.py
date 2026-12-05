@@ -9,6 +9,7 @@ import pytest
 from tests.test_review_requested import _generated_run
 from tests.test_stage_steps import _call, _events, _status
 from tests.helpers_mode_b import shared_autotest_run
+from tests.helpers_forge import generator_requests_before_dg
 from tests.helpers_run import shared_generator_run, shared_paused_run
 from tools import api, pilot_state
 
@@ -18,13 +19,9 @@ def _old_run(tmp_path: Path) -> dict:
     run = _generated_run(tmp_path, generated=False)
     fragment = json.loads(Path(run["fragments"][0]).read_bytes())
     plan = json.loads(Path(run["plan"]).read_bytes())
-    original = pilot_state._expected_model_inputs
-    pilot_state._expected_model_inputs = lambda *_args: None  # the code before FaT-DG
-    try:
+    with generator_requests_before_dg():
         pilot_state.publish_model_request(run["run_root"], run["attempt_id"], f"tc-generator:{fragment['batch_id']}", model_id="m", invocation_id="old",
                                           input_digests=[run["marker_digest"], json.loads(Path(run["context"]).read_bytes())["digest"], plan["digest"], plan["header_digest"]])
-    finally:
-        pilot_state._expected_model_inputs = original
     run["stage"] = f"tc-generator:{fragment['batch_id']}"
     return run
 

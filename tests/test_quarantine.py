@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_forge import disposition_policy
 from tests.helpers_mode_b import THREE_FUNCTIONS, FAILURE, fail_execution as _fail
 
 JAVA = """package org.example;
@@ -292,7 +293,7 @@ def test_cleanup_policy_keeps_the_old_cleaning(tmp_path: Path, monkeypatch: pyte
     from tools import pilot_state
     from tools.finalize_attempt import decide_dispositions
 
-    monkeypatch.setattr(pilot_state, "_disposition_policy_at", lambda project, root: "cleanup")
+    disposition_policy(monkeypatch)
     run_root, attempt_id, delta = _fail(tmp_path)
     result = decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
 

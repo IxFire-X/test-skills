@@ -120,7 +120,7 @@ def test_prestart_receipt_is_rejected_after_execution_was_claimed(tmp_path: Path
 def test_runner_output_writer_and_helper_share_one_canonical_utf8_representation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    canonicalize = getattr(pilot_state, "_canonical_runner_output", None)
+    canonicalize = getattr(pilot_state, "canonical_runner_output", None)
     assert callable(canonicalize)
     source = (
         "safe café\r\n"

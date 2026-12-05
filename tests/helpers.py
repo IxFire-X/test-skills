@@ -7,9 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
-from tools import api, pilot_state
+from tests.helpers_forge import generator_requests_before_dg  # noqa: F401 -- the tests of other files take it here
+from tools import api
 
 MODULE_PYTHON = ".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python"
 
@@ -118,16 +117,6 @@ def projection_fixture(root: Path, target: Path) -> Path:
         path = target / relative_path
         path.write_text(contents, encoding="utf-8", newline="\n")
     return target
-
-
-@contextlib.contextmanager
-def generator_requests_before_dg():
-    """FaT-DG: fixtures whose generator fragments carry no real plan publish their requests as runs did before
-    FaT-DG — no published plan/header, so the request checks no inputs and the answer is checked only for coverage."""
-
-    with pytest.MonkeyPatch.context() as old:
-        old.setattr(pilot_state, "_expected_model_inputs", lambda *_args: None)
-        yield
 
 
 def publish_fixture_generator_inputs(run_root, attempt_id: str, batch_ids, context_digest: str) -> tuple[str, str]:

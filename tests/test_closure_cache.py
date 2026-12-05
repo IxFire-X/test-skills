@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_forge import write_sealed
 from tests import test_durable_execution_trace as trace
 from tools import pilot_state
 from tools.finalize_attempt import finalize_durable_execution_attempt
@@ -63,7 +64,7 @@ def test_a_forged_receipt_is_refused_even_after_a_cached_read(tmp_path: Path) ->
     root, attempt_id = _passed(tmp_path)
     with pilot_state.closure_cache():
         first = pilot_state.read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")
-        assert any(key[0] == "receipt" and key[2] == "generated-delta" for key in pilot_state._CLOSURE_CACHE.get())
+        assert any(key[0] == "receipt" and key[2] == "generated-delta" for key in pilot_state.CLOSURE_CACHE.get())
         target = root / first["path"]
         data = first["bytes"]
         at = data.index(b"sha256:") + len(b"sha256:")
@@ -83,12 +84,9 @@ def test_a_resealed_forged_receipt_is_validated_again_not_taken_from_the_cache(t
         validated = counts["_validate_factual_receipt"]
         pilot_state.read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")
         assert counts["_validate_factual_receipt"] == validated, counts  # the second read is a cache hit
-        record = {key: value for key, value in first["record"].items() if key != "digest"}
-        delta = dict(record["delta"])
+        delta = dict(first["record"]["delta"])
         delta["baseline_digest"] = str(delta["baseline_digest"])[:-1] + ("0" if not str(delta["baseline_digest"]).endswith("0") else "1")
-        record["delta"] = delta
-        forged = pilot_state._sealed(record)
-        (root / first["path"]).write_bytes(pilot_state._canonical_bytes(forged))
+        write_sealed(root / first["path"], first["record"], delta=delta)
         with pytest.raises(ValueError):
             pilot_state.read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")
         assert counts["_validate_factual_receipt"] > validated, counts  # new bytes: validated again
@@ -143,4 +141,4 @@ def test_without_the_block_nothing_is_cached(tmp_path: Path, monkeypatch: pytest
         pilot_state.derive_state(root)
         pilot_state.derive_state(root)
     assert counts["_events"] == 1
-    assert pilot_state._CLOSURE_CACHE.get() is None
+    assert pilot_state.CLOSURE_CACHE.get() is None

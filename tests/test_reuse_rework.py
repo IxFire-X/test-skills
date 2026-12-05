@@ -152,7 +152,7 @@ def test_a_damaged_answer_of_the_second_round_is_refused_and_the_journal_of_the_
     src = accepted
     run = _follow(src)
     _take(run)
-    target = pilot_state._model_stage_artifact_target(src["run_root"], src["attempt_id"], _answers(src["run_root"])[SECOND])
+    target = pilot_state.model_stage_artifact_target(src["run_root"], src["attempt_id"], _answers(src["run_root"])[SECOND])
     data, before = target.read_bytes(), _journal(run["run_root"])
     target.write_bytes(data.replace(b"reviewed_case_ids", b"reviewed_case_idx", 1))
     try:
@@ -168,7 +168,7 @@ def test_a_damaged_receipt_of_the_rework_gives_the_marker_and_makes_the_cases_in
 
     src = own
     run = _follow(src)  # the marker does not need the receipt of the rework (tails13)
-    target = pilot_state._receipt_target(src["run_root"], src["attempt_id"], "rework-round")
+    target = pilot_state.receipt_target(src["run_root"], src["attempt_id"], "rework-round")
     data = target.read_bytes()
     target.write_bytes(data[:-5])
     try:

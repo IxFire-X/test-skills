@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_review_requested import _api, _generated_run, _journal, _put
+from tests.helpers_forge import generator_requests_before_dg
 from tests.helpers import prepare_stage, submit_stage
 from tests.journal_helpers import assert_refused_once
 from tests.test_automation_revision_budget import review
@@ -109,13 +110,12 @@ def test_petclinic_rest_523ec561_reviewed_relations_digest_before_the_write(tmp_
     assert code == 0, answered
 
 
-def test_a_journal_written_before_the_package_still_replays(tmp_path: Path, monkeypatch) -> None:
+def test_a_journal_written_before_the_package_still_replays(tmp_path: Path) -> None:
     """A run whose generator request was published without the published plan and header (the old flow) is read as before."""
     run = _generated_run(tmp_path, generated=False)
     plan = json.loads(Path(run["plan"]).read_bytes())
     fragment = json.loads(Path(run["fragments"][0]).read_bytes())
-    with monkeypatch.context() as old:
-        old.setattr(pilot_state, "_expected_model_inputs", lambda *_args: None)  # the code before FaT-DG
+    with generator_requests_before_dg():
         pilot_state.publish_model_request(run["run_root"], run["attempt_id"], f"tc-generator:{fragment['batch_id']}", model_id="model-generator",
                                           invocation_id="invoke-old", input_digests=[run["marker_digest"], json.loads(Path(run["context"]).read_bytes())["digest"],
                                                                                      plan["digest"], plan["header_digest"]])

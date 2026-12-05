@@ -166,7 +166,7 @@ def test_the_generator_reads_the_plan_without_the_texts_of_the_requirements(tmp_
     assert str(Path(root) / read["path"]) in [item["path"] for item in found["files"]]
     assert read["artifact"]["artifacts"]["analytics_documentation"]["requirements"] == plan["source_requirements"]
     assert _journal(root) == before  # the plan of the journal is not changed, no event is added
-    assert pilot_state._generator_input(run["project"], root, pilot_state.derive_state(root), attempt_id, "plan")["source_requirements"] == plan["source_requirements"]
+    assert pilot_state.generator_input(run["project"], root, pilot_state.derive_state(root), attempt_id, "plan")["source_requirements"] == plan["source_requirements"]
 
 
 def test_a_stage_that_is_no_generator_batch_gets_the_plan_as_it_is(tmp_path: Path) -> None:

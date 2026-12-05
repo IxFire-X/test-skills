@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 
-from tests.helpers import generator_requests_before_dg
+from tests.helpers_forge import PublicationUnknown, generator_requests_before_dg, write_sealed
 from tests.journal_helpers import forge_line, journal_events, name_head, reseal_head, rewrite_journal, unreadable_after_write
 from tests.test_automation_revision_budget import automated_document
 from tests.helpers_run import AUTHORIZATION, module_digest as _module_digest, run_baseline as _baseline
@@ -48,12 +48,6 @@ def test_directory_guard_tolerates_reported_attribute_bit_but_rejects_reparse(tm
             confined_output._open_directory_guard(tmp_path)
 
 
-def _sealed(value: dict) -> dict:
-    value = dict(value)
-    value["digest"] = pilot_state._digest(value)
-    return value
-
-
 def _snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
     return {
         str(path.relative_to(root)): (path.read_bytes(), path.stat().st_mtime_ns)
@@ -77,8 +71,8 @@ def _append_synthetic_terminal(
 
 def _append_synthetic_unknown(root: Path, attempt_id: str, digest: str) -> None:
     """Test only the reducer's post-terminal recovery rule, not UNKNOWN admission."""
-    project, resolved = pilot_state._run_root(root)
-    pilot_state._append_event(
+    project, resolved = pilot_state.run_root_of(root)
+    pilot_state.append_journal_event(
         project, resolved, "EXECUTION_UNKNOWN", actor="controller", attempt_id=attempt_id,
         batch_id=None, artifact_digest=digest,
     )
@@ -170,9 +164,7 @@ def test_run_boundary_replay_rejects_resealed_receipt_and_wrong_attempt_referenc
     run = create_run(tmp_path, "cases-only-v1", AUTHORIZATION)
     root = Path(run["run_root"])
     receipt = json.loads((root / "run-authorization-receipt.json").read_text(encoding="utf-8"))
-    receipt["execution_requested"] = True
-    receipt["digest"] = pilot_state._digest({key: value for key, value in receipt.items() if key != "digest"})
-    (root / "run-authorization-receipt.json").write_bytes(pilot_state._canonical_bytes(receipt))
+    write_sealed(root / "run-authorization-receipt.json", receipt, execution_requested=True)
     with pytest.raises(ValueError, match="schema validation|run boundary"):
         derive_state(root)
 
@@ -198,7 +190,7 @@ def test_authorization_runtime_and_schema_reject_token_shapes_before_mutation(tm
         "Az1Bc2Cd3De4Ef5Fg6Gh7Hi8Ij9Jk0Lm",
     ]
     for label in labels:
-        receipt = _sealed({"schema_version": "1.0.0", "run_id": "a" * 32, "request_id": label, "policy_profile": "cases-only-v1", "execution_requested": False})
+        receipt = pilot_state.sealed({"schema_version": "1.0.0", "run_id": "a" * 32, "request_id": label, "policy_profile": "cases-only-v1", "execution_requested": False})
         assert list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(receipt))
         with pytest.raises(ValueError, match="unsafe authorization"):
             create_run(tmp_path, "cases-only-v1", {"request_id": label, "execution_requested": False})
@@ -215,9 +207,7 @@ def test_replay_revalidates_all_run_boundary_bindings(tmp_path: Path) -> None:
         (root / f"{filename}.gone").rename(moved)
     receipt_path = root / "run-authorization-receipt.json"
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    receipt["request_id"] = "request-2"
-    receipt = _sealed({key: value for key, value in receipt.items() if key != "digest"})
-    receipt_path.write_bytes(pilot_state._canonical_bytes(receipt))
+    write_sealed(receipt_path, receipt, request_id="request-2")
     with pytest.raises(ValueError, match="boundary"):
         derive_state(root)
     second_project = tmp_path / "second"
@@ -225,8 +215,7 @@ def test_replay_revalidates_all_run_boundary_bindings(tmp_path: Path) -> None:
     second = Path(create_run(second_project, "cases-only-v1", AUTHORIZATION)["run_root"])
     manifest_path = second / "run-manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["policy_profile"] = "local-pilot-v1"
-    manifest_path.write_bytes(pilot_state._canonical_bytes(_sealed({key: value for key, value in manifest.items() if key != "digest"})))
+    write_sealed(manifest_path, manifest, policy_profile="local-pilot-v1")
     with pytest.raises(ValueError, match="boundary"):
         derive_state(second)
     copied_project = tmp_path / "copied"
@@ -254,10 +243,10 @@ def test_replay_revalidates_all_run_boundary_bindings(tmp_path: Path) -> None:
 def test_event_append_rejects_fabricated_and_out_of_order_attempt_evidence_without_allocation(tmp_path: Path) -> None:
     root = Path(create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
-    attempt = _sealed({"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "a" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": DIGEST_A})
+    attempt = pilot_state.sealed({"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "a" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": DIGEST_A})
     (root / "attempts").mkdir()
     path = root / "attempts" / f"{attempt['attempt_id']}.json"
-    path.write_bytes(pilot_state._canonical_bytes(attempt))
+    path.write_bytes(pilot_state.canonical_bytes(attempt))
     before = _snapshot(root)
     for event_type, attempt_id in (("WAITING_FOR_MODEL", None), ("ATTEMPT_TERMINAL", "b" * 32), ("ATTEMPT_CREATED", attempt["attempt_id"])):
         with pytest.raises(ValueError):
@@ -352,14 +341,14 @@ def test_model_lifecycle_events_are_stage_bound_and_ordered(tmp_path: Path) -> N
         "owned_source_requirement_ids": [automated_document()["source_requirements"][0]["source_requirement_id"]],
         "requirements": [], "source_to_canonical_mappings": [], "operation_capabilities": [], "test_cases": [], "diagnostics": [],
     }
-    fragment["digest"] = pilot_state._model_stage_artifact_digest(fragment)
+    fragment["digest"] = pilot_state.model_stage_artifact_digest(fragment)
     before = _snapshot(root)
     with pytest.raises(ValueError, match="MODEL_RESPONSE_DIGEST_MISMATCH"):
         pilot_state.publish_model_stage_artifact(root, attempt_id, "tc-generator:BATCH-fixture", fragment)
     assert _snapshot(root) == before
     fragment.pop("digest")
     fragment["header_digest"] = header_digest
-    fragment["digest"] = pilot_state._model_stage_artifact_digest(fragment)
+    fragment["digest"] = pilot_state.model_stage_artifact_digest(fragment)
     pilot_state.publish_model_stage_artifact(root, attempt_id, "tc-generator:BATCH-fixture", fragment, transport_attempts=2)
     append_event(
         root, "CANDIDATE_PUBLISHED", actor="controller", attempt_id=attempt_id,
@@ -538,7 +527,7 @@ def test_event_authority_rejects_second_active_attempt_and_invalid_lineage(tmp_p
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     first = create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, _baseline(root))
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
-    candidate = pilot_state._publish(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": DIGEST_A}, "attempt")
+    candidate = pilot_state.publish_artifact_value(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": DIGEST_A}, "attempt")
     before = _snapshot(root)
     with pytest.raises(ValueError):
         append_event(root, "ATTEMPT_CREATED", actor="controller", attempt_id=candidate["attempt_id"], artifact_digest=candidate["digest"])
@@ -551,7 +540,7 @@ def test_replay_rejects_resealed_attempt_identity_and_two_nonterminal_attempts(t
     append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
     first = create_attempt(root, {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, _baseline(root))
     manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
-    second = pilot_state._publish(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": DIGEST_A, "parent_attempt_id": first["attempt_id"], "retry_reason": "retry-1"}, "attempt")
+    second = pilot_state.publish_artifact_value(tmp_path, root, root / "attempts" / f"{'b' * 32}.json", {"schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32, "project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1", "baseline_digest": DIGEST_A, "parent_attempt_id": first["attempt_id"], "retry_reason": "retry-1"}, "attempt")
     event = {"schema_version": "1.0.0", "event_type": "ATTEMPT_CREATED", "run_id": manifest["run_id"], "actor": "controller", "observed_at": "2026-08-26T00:00:00.000000Z", "attempt_id": second["attempt_id"], "artifact_digest": second["digest"]}
     rewrite_journal(root, [*journal_events(root), event])
     with pytest.raises(ValueError, match="event journal"):
@@ -572,7 +561,7 @@ def test_uncommitted_attempt_recovery_preserves_every_conflict(tmp_path: Path) -
         append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=_module_digest(root))
         manifest = json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
         target = root / "attempts" / f"{'b' * 32}.json"
-        orphan = pilot_state._publish(project, root, target, {
+        orphan = pilot_state.publish_artifact_value(project, root, target, {
             "schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "b" * 32,
             "project": str(project.resolve()), "module": ".", "policy_profile": "cases-only-v1",
             "baseline_digest": DIGEST_A,
@@ -584,7 +573,7 @@ def test_uncommitted_attempt_recovery_preserves_every_conflict(tmp_path: Path) -
         elif case == "digest":
             target.write_bytes(target.read_bytes().replace(b'"digest":"sha256:', b'"digest":"sha256:0', 1))
         elif case == "multiple":
-            pilot_state._publish(project, root, root / "attempts" / f"{'c' * 32}.json", {
+            pilot_state.publish_artifact_value(project, root, root / "attempts" / f"{'c' * 32}.json", {
                 "schema_version": "1.0.0", "run_id": manifest["run_id"], "attempt_id": "c" * 32,
                 "project": str(project.resolve()), "module": ".", "policy_profile": "cases-only-v1",
                 "baseline_digest": DIGEST_A,
@@ -601,7 +590,7 @@ def test_uncommitted_attempt_recovery_preserves_every_conflict(tmp_path: Path) -
                 "unsafe_retry": {"parent_attempt_id": "a" * 32, "retry_reason": "token-value"},
             }
             changed.update(changes[case])
-            target.write_bytes(pilot_state._canonical_bytes(_sealed(changed)))
+            write_sealed(target, changed)
         before = _snapshot(root)
         with pytest.raises(ValueError):
             create_attempt(root, {"project": str(project.resolve()), "module": ".", "policy_profile": "cases-only-v1"}, {"digest": DIGEST_A})
@@ -668,7 +657,7 @@ def test_idempotent_event_revalidates_bound_artifact(tmp_path: Path) -> None:
             changed = json.loads(target.read_text(encoding="utf-8"))
             changed.pop("digest")
             changed["baseline_digest"] = DIGEST_B
-            target.write_bytes(pilot_state._canonical_bytes(_sealed(changed)))
+            write_sealed(target, changed)
         elif case == "wrong_path":
             target.rename(root / "attempts" / f"{'c' * 32}.json")
         before = _snapshot(root)
@@ -720,7 +709,7 @@ def test_a_head_that_cannot_be_finished_keeps_the_writer_from_the_journal(
     before = _snapshot(root)
     with pytest.raises(run_lock.JournalRefusal) as refused:
         append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)
-    assert refused.value.code == "PUBLICATION_UNKNOWN" and not isinstance(refused.value, pilot_state._PublicationUnknown)
+    assert refused.value.code == "PUBLICATION_UNKNOWN" and not isinstance(refused.value, PublicationUnknown)
     assert _snapshot(root) == before
     monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", original)
     assert append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest=DIGEST_B)["seq"] == 3
@@ -774,7 +763,7 @@ def test_round4_unknown_postwrite_outcomes_preserve_all_available_evidence(
         original_writer(project, confined, target, data)
 
     monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", commit_then_lose_the_head)
-    with pytest.raises(pilot_state._PublicationUnknown):
+    with pytest.raises(PublicationUnknown):
         create_attempt(
             root,
             {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"},
@@ -791,7 +780,7 @@ def test_round4_unknown_postwrite_outcomes_preserve_all_available_evidence(
         raise OSError("unknown replacement")
 
     monkeypatch.setattr(pilot_state, "atomic_write_confined_bytes_at_root", other_then_raise)
-    with pytest.raises(pilot_state._PublicationUnknown):
+    with pytest.raises(PublicationUnknown):
         create_run(project, "cases-only-v1", AUTHORIZATION)
     run_dirs = list((project / ".pilot-runs").glob("*"))
     assert len(run_dirs) == 1
@@ -808,7 +797,7 @@ def test_round4_unreadable_final_journal_is_publication_unknown_not_attempt_roll
     head = (root / "journal-head.json").read_bytes()
     with monkeypatch.context() as patch:
         unreadable_after_write(patch)
-        with pytest.raises(pilot_state._PublicationUnknown):
+        with pytest.raises(PublicationUnknown):
             create_attempt(
                 root,
                 {"project": str(tmp_path.resolve()), "module": ".", "policy_profile": "cases-only-v1"},
