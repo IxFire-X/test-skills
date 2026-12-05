@@ -1,6 +1,7 @@
 """q8: a change of OpenSpec that the specification already has written is no stop; a real difference stops the scan before any run, with its own fix."""
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 
@@ -152,6 +153,34 @@ def test_every_cause_of_the_composition_has_a_fix_of_its_own() -> None:
     composition = (Path(__file__).resolve().parents[1] / "tools" / "build_context.py").read_text(encoding="utf-8")
     fixes = [fix for cause, fix, _human in OPENSPEC_REASONS if f'"{cause}")' in composition]
     assert len(fixes) > 8 and all(fixes) and len(set(fixes)) == len(fixes)
+
+
+def _opens(node: ast.expr | None) -> str:
+    """The literal start of a message written at a raise site."""
+    if isinstance(node, ast.JoinedStr):
+        return _opens(node.values[0]) if node.values else ""
+    if isinstance(node, ast.BinOp):
+        return _opens(node.left)
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
+
+def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own_fix() -> None:
+    """A site that forgets the cause answers the general fix of its code without a word: only the two listed here are meant to."""
+    codes = ("OPENSPEC_SOURCE_CONFLICT", "PLAN_REVIEW_TOO_LARGE", "ZEPHYR_CSV_ROWS")  # the codes ``fixes._reason`` has a table of causes for
+    cause_at, fix_at = {"RequirementConflict": 2, "CasesImportError": 2, "HostStop": 3}, {"HostStop": 2}  # their places among the arguments
+    seen, general = 0, []
+    for path in sorted((Path(__file__).resolve().parents[1] / "tools").glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and node.args and _opens(node.args[0]).split(":", 1)[0] in codes):
+                continue
+            seen += 1
+            func = getattr(node.func, "id", getattr(node.func, "attr", ""))
+            keywords = {item.arg for item in node.keywords}
+            named = "cause" in keywords or len(node.args) > cause_at.get(func, len(node.args))
+            own = "fix" in keywords or len(node.args) > fix_at.get(func, len(node.args)) or "; fix: " in ast.unparse(node)
+            if not (named or own):
+                general.append((path.name, _opens(node.args[1]) if len(node.args) > 1 else ""))
+    assert seen > 20 and general == [("build_context.py", "no requirement of the change applies: "), ("zephyr_csv.py", "")], general
 
 
 def test_a_nearest_name_carries_its_place_in_the_specification(tmp_path: Path) -> None:  # S3 of 27.11, the text of п. 16
