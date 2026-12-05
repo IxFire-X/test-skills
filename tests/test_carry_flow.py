@@ -10,7 +10,7 @@ import pytest
 from tests import test_profile_flows as flows
 from tests.helpers_canon import batch_fragment
 from tests.helpers_review import verdict_file
-from tests.helpers_run import published_plan_of
+from tests.helpers_run import published_plan_of, step_events
 from tests.test_pack_profile import copy_profile
 from tools import carry, run_report, stage_steps
 from tools.batch_assembly import with_digest
@@ -127,9 +127,9 @@ def test_the_carried_cases_stand_as_the_review_of_the_source_accepted_them(sourc
 def test_the_generator_of_the_source_is_no_independent_reviewer_of_a_mixed_set(pack: Path, source: dict) -> None:
     root, attempt_id = _answered(pack, source)
     theirs = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]["batches"][0]["origin"]["labels"][0]
-    before = (root / "events.jsonl").read_bytes()
+    before = step_events(root)
     code, refused = _prepare(pack, root, "tc-reviewer:canonical", "--invocation-id", theirs, "--fresh-context", "yes")
-    assert code == 2 and refused["code"] == "INDEPENDENCE_UNVERIFIED" and (root / "events.jsonl").read_bytes() == before, refused
+    assert code == 2 and refused["code"] == "INDEPENDENCE_UNVERIFIED" and step_events(root) == before, refused
 
 
 def test_a_repeat_of_a_repeat_keeps_who_wrote_each_batch(pack: Path, source: dict, repeated: dict) -> None:
@@ -225,6 +225,7 @@ def test_next_names_the_ordinary_plan_where_no_run_gives_a_carry(pack: Path, sou
 
 
 def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: dict) -> None:
+    (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")  # as the repeat read it: later tests changed it
     report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
     line = (f"- Перенесено без переписывания: 2 из 3 кейсов — их требования и относящиеся к ним строки документов не изменились (прогон {source['run_root'].name[:8]}, "
             "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")

@@ -143,6 +143,7 @@ def test_a_cut_names_the_places_and_the_ids_of_the_new_run() -> None:
 
 def test_the_canon_of_a_plan_that_writes_anew_follows_the_requirements() -> None:
     whole = _document(["а", "б", "в"], [(3,), (1,), (2,)])
+    whole["source_requirements"] = [{**row, "display_order": number} for number, row in enumerate(whole["source_requirements"], start=1)]  # as a plan has them
     whole["requirements"] = [{"requirement_id": f"CREQ-{n:04}"} for n in (1, 2, 3)]
 
     def batch(requirements: list[int], cases: list[int]) -> dict[str, Any]:
