@@ -43,7 +43,7 @@ def _marker_accepted(root: Path, _stage: str) -> Mapping[str, Any]:
 
 
 def _with_requirements_file(root: Path, said: Mapping[str, Any], dry_run: bool = False) -> Mapping[str, Any]:
-    """A plan that is published: the file of the requirements says its scope."""
+    """A decision of the scope that is recorded, a plan that is published: the file of the requirements says it."""
     return said if dry_run else {**said, **write_requirements_file(root)}
 
 
@@ -53,7 +53,8 @@ def _scope_steps(root: Path) -> list[dict[str, Any]]:
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     scope = scope_pause.scope_state(root, attempt_id, state)
     return [{"stage": "scope", "waiting_for": "human", "done": scope["decision"] is not None, "recheck": True, **scope,
-             "direct": (lambda root, step: scope_pause.ask(root, attempt_id, step), lambda root, value, dry_run: scope_pause.take(root, attempt_id, value, dry_run))}
+             "direct": (lambda root, step: scope_pause.ask(root, attempt_id, step),
+                        lambda root, value, dry_run: _with_requirements_file(root, scope_pause.take(root, attempt_id, value, dry_run), dry_run))}
             ] if scope["known"] else []
 
 

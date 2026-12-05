@@ -158,7 +158,8 @@ def test_the_file_follows_the_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     root, _said = _marked(tmp_path, monkeypatch, capsys, warnings=(GAP,))
     assert requirements_file.NEXT_PAUSE in _file(root) and _table(root)["SREQ-0003"][2] == requirements_file.WAITING
     code, out = submit_scope(capsys, root, {"decision": "exclude", "excluded": ["SREQ-0003"], "reason": "потом"})
-    assert code == 0, out
+    assert code == 0 and out["result"]["requirements_file"], out  # the answer of the human is in the file before any plan
+    assert requirements_file.NEXT_GOING in _file(root) and _table(root)["SREQ-0003"][2] == requirements_file.EXCLUDED
     code, out = submit_plan(capsys, root)
     assert code == 0 and out["result"]["requirements_file"], out
     assert requirements_file.NEXT_PLANNED in _file(root)
