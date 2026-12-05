@@ -384,11 +384,10 @@ _STEP_KEYS = ("step", "bytes", "input_bytes", "role_bytes", "role", "files", "to
 
 def step_sizes(root: Path) -> list[dict[str, Any]]:
     """The ``tools.step_size --run`` measurements in order; an unreadable line is skipped, not fatal."""
-    from tools.json_cli import jsonl_rows
-    from tools.step_size import RECORD
+    from tools import json_cli, step_size
 
     rows = []
-    for value in jsonl_rows(Path(root) / RECORD):
+    for value in json_cli.jsonl_rows(Path(root) / step_size.RECORD):
         if isinstance(value, Mapping) and isinstance(value.get("step"), str):
             rows.append({key: _STEP_FILTERS.get(key, _count)(value.get(key)) for key in (*_STEP_KEYS, *({"own_bytes"} & value.keys()))})  # the file is the agent's: no text of its own is copied
     return rows
@@ -1282,12 +1281,13 @@ def _composition_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 def _step_size_lines(report: Mapping[str, Any]) -> list[str]:
+    from tools.step_size import own_bytes_line
     return ["## Размер входа шагов", "", "Замер агента (`tools.step_size --run` и prepare): строки файла step-sizes.jsonl, журналом не подтверждены; "
             "предупреждение STEP_OVER_BUDGET строится по вызовам модели из журнала.", "",
             *(["замеров нет", ""] if not report["step_sizes"] else [
                 "| Шаг | Байты входа | Роль, Б | Токены (оценка) | Бюджет, Б | Влезает | Время |", "|---|---|---|---|---|---|---|",
                 *(f"| {_dash(s['step'])} | {_dash(s['bytes'])} | {_dash(s['role_bytes'])} | {_dash(s['tokens_est'])} | {_dash(s['budget_bytes'])} | "
-                  f"{_dash(s['fits'])} | {_dash(s['at'])} |" for s in report["step_sizes"]), ""])]
+                  f"{_dash(s['fits'])} | {_dash(s['at'])} |" for s in report["step_sizes"]), "", *own_bytes_line(report["step_sizes"])])]
 
 
 def _refusal_lines(report: Mapping[str, Any]) -> list[str]:

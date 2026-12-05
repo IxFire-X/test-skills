@@ -1083,6 +1083,18 @@ def own_bytes(run_root: Path, stage: str, found: Mapping[str, Any], total: int) 
     return {"own_bytes": total - max(saved, 0)}
 
 
+def own_bytes_line(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The line of report.md under the table of the input sizes (the user's words, 05.12): what the generator batches read of the requirements of the
+    other batches, each batch by its last count; none without a counted batch."""
+    counted = {row["step"]: row for row in rows if row.get("own_bytes") is not None and row.get("bytes")}
+    total = sum(row["bytes"] for row in counted.values())
+    if not total:
+        return []
+    others = total - sum(row["own_bytes"] for row in counted.values())
+    return [f"Пачки генератора прочли {round(total / 1024)} КБ входа, из них {round(others / 1024)} КБ ({round(100 * others / total)} %) — про требования "
+            "других пачек. Это замер: вход пачек не менялся.", ""]
+
+
 def record(project: Path, run_id: str, step: str, report: dict[str, Any]) -> str:
     """Append one measurement to ``<run>/step-sizes.jsonl`` (only the step, sizes and the code), under the lock of the run."""
     from tools import run_lock
