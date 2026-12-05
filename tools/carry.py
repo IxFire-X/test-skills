@@ -182,18 +182,26 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3)}
 
 
-def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str]) -> str | None:
-    """Why the documents of the two runs (``requirement-blocks``) let nothing be carried, or None."""
-    before = {row["path"]: row for row in source["documents"]}
-    after = {row["path"]: row for row in blocks["documents"]}
+def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> str | None:
+    """Why the documents of two runs differ besides the blocks of the requirements — the set of them or a line outside every block —, or None: the two
+    receipts ``requirement-blocks`` alone say it."""
+    before = {row["path"]: row["rest"] for row in source["documents"]}
+    after = {row["path"]: row["rest"] for row in blocks["documents"]}
     if before.keys() != after.keys():
         return "другой набор документов задачи"
-    for path, row in after.items():
-        if row["rest"] != before[path]["rest"]:
-            return f"изменены строки вне блоков требований: {path}"
-        order = [matched[item] for item in before[path]["order"] if item in matched and matched[item] in row["order"]]
+    return next((f"изменены строки вне блоков требований: {path}" for path, rest in after.items() if rest != before[path]), None)
+
+
+def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str]) -> str | None:
+    """Why the documents of the two runs (``requirement-blocks``) let nothing be carried, or None."""
+    outside = _outside_differs(source, blocks)
+    if outside:
+        return outside
+    before = {row["path"]: row["order"] for row in source["documents"]}
+    for row in blocks["documents"]:
+        order = [matched[item] for item in before[row["path"]] if item in matched and matched[item] in row["order"]]
         if order != [item for item in row["order"] if item in order]:
-            return f"общие требования стоят в другом порядке: {path}"
+            return f"общие требования стоят в другом порядке: {row['path']}"
     return None
 
 
@@ -335,10 +343,14 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
 
 def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, Any] | None:
     """:func:`requirement_blocks` of every requirement the marker of a run names — one left out of the scope cuts a block too, or its lines would count
-    to its neighbour — over the documents as the receipts of the run hold them; None where one of them is changed or gone: nothing is proved then."""
+    to its neighbour — over the documents as the receipts of the run hold them; None where one of them is changed or gone, or the run has no marker yet:
+    nothing is proved then."""
     from tools.model_inputs import read_model_stage_artifact
 
-    answer = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", _marker_answers(state, attempt_id)[-1], state)
+    marked = _marker_answers(state, attempt_id)
+    if not marked:
+        return None
+    answer = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", marked[-1], state)
     documents = run_documents(root, attempt_id, state)
     return None if None in documents.values() else requirement_blocks(answer["artifact"]["artifacts"]["analytics_documentation"]["requirements"], documents)
 
@@ -457,7 +469,8 @@ def _csv_given(root: Path) -> bool:
 def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
                 wait: float | None = None) -> dict[str, Any]:
     """The run *run_id* as the source of a carry into this run, every condition on it checked, reads only — those of a reuse of a plan, the code of the
-    context in place of «the same inputs» and compared after what needs no file of the two runs (``next`` asks every earlier run of the project):
+    context in place of «the same inputs»; what one receipt of it says of the documents comes before the code, and the code after what needs no file of
+    the two runs (``next`` asks every earlier run of the project):
     ``{source, effective, blocks, blocks_digest, answers}`` (the fragments its batches recorded), or
     ``{reason}`` — why nothing is carried from it.  A file of the source that does not read as its journal binds it is REUSE_SOURCE_INVALID, and a run
     that is no run to read MODEL_REUSE_REFUSED, as for a reuse.  *wait*: for the lock of that run (``run_lock.for_one_read``)."""
@@ -483,6 +496,11 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         refusal = refusal or model_inputs.other_pack(source, "plan", pack)
         if refusal is None and pilot_state.publication_in(source["state"], satt, BLOCKS_KIND) is None:
             refusal = f"у него нет квитанции {BLOCKS_KIND}"
+        if refusal is None:
+            held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
+            mine = run_blocks(root, str(attempt["attempt_id"]), state)
+            if mine is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
+                return {"reason": outside}  # as the choice would say after the source was read whole
         refusal = refusal or other_code() or model_inputs.outcome_refusal(source, "plan")
         if refusal is None:
             source = model_inputs.run_source(project, run_id, wait=wait)  # the whole journal and every answer, strictly — after the refusals that need none
@@ -490,7 +508,6 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         if refusal is not None:
             return {"reason": f"прогон {run_id}: {refusal}"}
         effective = model_inputs.strict_read(run_id, "effective-canonical", lambda: pilot_state.read_effective_canonical(source["root"], satt))
-        held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
         answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
         return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers}
 
