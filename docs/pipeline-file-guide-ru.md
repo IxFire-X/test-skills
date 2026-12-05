@@ -634,7 +634,7 @@ flowchart TD
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `TraceBuildError`, `project_declared_order`, `trace_sha256`, `build_trace`, `validate_trace_document`, `main`.
+**Основные определения в коде:** `TraceBuildError`, `project_declared_order`, `trace_sha256`, `build_trace`, `main`.
 
 </details>
 

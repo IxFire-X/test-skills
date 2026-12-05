@@ -258,22 +258,14 @@ def _exclusion_rows(trace: Any, canonical: Mapping[str, Any] | None) -> list[dic
     return []
 
 
-def check(trace: Mapping[str, Any], document: Mapping[str, Any] | None = None, automation: Mapping[str, Any] | None = None, autotest_review: Mapping[str, Any] | None = None, run_result: Mapping[str, Any] | None = None, require_execution: bool = False, *, canonical: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Audit a trace alone or prove it exactly matches upstream pre-finalization artifacts.
+def check(trace: Mapping[str, Any], require_execution: bool = False, *, canonical: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Audit a trace.
 
-    ``canonical`` — the effective document the exclusions are checked against when no full external set is
-    supplied (the controller's own audit)."""
-    supplied = (document is not None, automation is not None, autotest_review is not None, run_result is not None)
+    ``canonical`` — the effective document the exclusions are checked against (the controller's own audit)."""
     # The audit always enforces the branch's exact obligation; this flag preserves the
     # public CLI spelling without forcing a fabricated run for BLOCKED/MANUAL_ONLY.
-    reference = document if document is not None else canonical
-    subtraction = reference.get("parent_sha256") is not None if isinstance(reference, Mapping) else None
-    rows = _internal(trace, require_execution, subtraction) + _exclusion_rows(trace, reference)
-    if any(supplied) and not (document is not None and automation is not None and autotest_review is not None):
-        rows.append(_diag("", "TRACE_EXTERNAL_SET", "External trace inputs must be supplied as a complete branch."))
-    elif document is not None and automation is not None and autotest_review is not None:
-        from tools.build_trace_document import validate_trace_document
-        rows.extend(validate_trace_document(trace, document, automation, autotest_review, run_result))
+    subtraction = canonical.get("parent_sha256") is not None if isinstance(canonical, Mapping) else None
+    rows = _internal(trace, require_execution, subtraction) + _exclusion_rows(trace, canonical)
     rows = sorted(rows, key=lambda row: (row["path"], row["code"], row["message"]))
     required = []
     if isinstance(trace, Mapping) and isinstance(trace.get("implementation_relations"), list):

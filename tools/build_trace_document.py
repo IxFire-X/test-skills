@@ -202,22 +202,6 @@ def build_trace(
     return trace
 
 
-def validate_trace_document(trace: Mapping[str, Any], document: Mapping[str, Any], automation: Mapping[str, Any], autotest_review: Mapping[str, Any], run_result: Mapping[str, Any] | None = None) -> list[dict[str, str]]:
-    """Validate trace closure and exact equality with the one private construction seam."""
-    from tools.schema_validation import schema_diagnostics
-    version = _version_rows(trace)
-    if version:
-        return version
-    structural = schema_diagnostics(trace, TRACE_SCHEMA, ROOT)
-    if structural:
-        return _safe(structural, "TRACE_SCHEMA")
-    try:
-        expected = build_trace(document, automation, autotest_review, run_result)
-    except TraceBuildError as error:
-        return [dict(row) for row in error.diagnostics]
-    return [] if dict(trace) == expected else [_diag("", "TRACE_MISMATCH", "Trace does not exactly match validated source artifacts.")]
-
-
 # The row and the rows of a trace's diagnostics, for trace_check (P1).
 trace_diagnostic = _diag
 safe_diagnostics = _safe
