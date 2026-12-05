@@ -509,7 +509,7 @@ _FAMILY_CODES = {
         PROFILE_NOT_IN_PACKAGE MODEL_STAGE_NOT_IN_PROFILE EXECUTION_RUNTIME_UNAVAILABLE MATERIALIZATION_CONFLICT NOT_RUNNABLE RUNNER_ADAPTER
         RUNNER_COMPATIBILITY RUNNER_NATIVE_REPORT_INVALID RUNNER_NATIVE_REPORT_LIMIT RUNNER_NATIVE_REPORT_SECRET RUNNER_REPORT_SCHEMA RUNNER_REQUEST
         INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH INGEST_REPORT_MISSING INGEST_REPORT_OUTSIDE_MODULE INGEST_REPORT_STALE
-        INGEST_REQUEST_CHANGED INGEST_TESTS_CHANGED""",
+        INGEST_REQUEST_CHANGED INGEST_TESTS_CHANGED FINALIZATION RUNNER_INPUT MATERIALIZATION_INCOMPLETE INTERNAL""",
     "RETRY_OR_WAIT": """CONCURRENT_WRITER PUBLICATION_UNKNOWN RECEIPT_FILE_UNBOUND REVIEW_LEDGER_UNBOUND REVIEW_ALREADY_OPEN ORCHESTRATION_INPUT
         ORCHESTRATION_PUBLICATION ORCHESTRATION_RECEIPT ORCHESTRATION_VERIFICATION TARGET_INSTALL_FAILED TARGET_READ_FAILED TEMPORARY_WRITE_FAILED
         EXECUTION_RECEIPT BASELINE_INCOMPLETE MATERIALIZATION_COMMAND_UNBOUND MATERIALIZATION_INTERRUPTED""",
@@ -521,6 +521,9 @@ _FAMILY_CODES = {
 }
 FAMILY: dict[str, str] = {code: family for family, codes in _FAMILY_CODES.items() for code in codes.split()}
 
+
+DEAD_ATTEMPT = "попытка не закрывается: "  # the start of the fix of an attempt that cannot be closed (``exec_commands._dead_attempt_fix``)
+INGEST_AGAIN_FIX = "повторите ingest; если не помогает — новый scan"  # of a close an ingest did not finish: the ingest once more, then a new run
 
 # The refusals of ``submit`` that refuse no answer of a model stage, though the family of some says «mend the answer»: they spend no retry.
 NOT_A_STAGE_ANSWER = frozenset({
@@ -538,10 +541,13 @@ def refused_answer(code: object, fix: object = "") -> bool:
 
 
 def family_of(code: object, fix: str = "") -> str:
-    """The family of a refusal.  A spent retry and an answer the code built end the run whatever the code; a code the table does not name is for the person."""
-    if fix.startswith(RETRY_SPENT) or fix == CODE_ANSWER_FIX:
+    """The family of a refusal.  A spent retry, an answer the code built and an attempt that cannot be closed end the run whatever the code; the fix of a close
+    an ingest did not finish makes ``FINALIZATION`` a repeat; a code the table does not name is for the person."""
+    if fix.startswith((RETRY_SPENT, DEAD_ATTEMPT)) or fix == CODE_ANSWER_FIX:
         return "STOP_NEW_RUN"
     name = str(code)
+    if fix == INGEST_AGAIN_FIX and name == "FINALIZATION":  # of no other code: one that ends the run keeps its family
+        return "RETRY_OR_WAIT"
     return FAMILY.get(name) or ("FIX_ANSWER" if name.startswith(("SEMANTIC_", "SCHEMA_", "CANONICAL_")) else "ASK_HUMAN")
 
 
@@ -569,7 +575,7 @@ def envelope_human(code: object, fix: str = "", cause: str = "") -> str:
 
 def family_counts(rows: Sequence[Mapping[str, object]]) -> dict[str, dict[str, int]]:
     """``{by_family: {name of the family: refusals}}`` of report.json, of the lines the journal confirms; ``{}`` without a line.  A line says ``family`` only
-    where its code does not tell it (an answer the code built); a spent retry is told by ``spent``."""
+    where its fix said another one than its code (``family_of``); a spent retry is told by ``spent``."""
     found = [str(row.get("family") or ("STOP_NEW_RUN" if row.get("spent") is True else family_of(row.get("code")))) for row in rows]
     counted = {FAMILY_NAMES[family]: found.count(family) for family in FAMILIES if family in found}
     return {"by_family": counted} if counted else {}

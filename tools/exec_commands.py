@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools.fixes import fix_for
+from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, fix_for
 from tools.json_cli import one_closure as _one_closure
 from tools.run_scan import HostStop, command_token
 from tools.run_tests import (
@@ -83,7 +83,7 @@ def _attempt_module(project: Path, coordinates: Mapping[str, Any], args: Any) ->
 def _dead_attempt_fix() -> str:
     from tools.finalize_attempt import NEW_RUN_FIX
 
-    return f"попытка не закрывается: {NEW_RUN_FIX}"
+    return f"{DEAD_ATTEMPT}{NEW_RUN_FIX}"
 
 
 def _validated_execution_coordinates(project: Path, run_id: str) -> dict[str, Any]:
@@ -949,7 +949,7 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
     except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
         reason = "RECEIPT_FILE_UNBOUND" if isinstance(error, ReceiptFileUnbound) else "FINALIZATION"  # a file's own refusal
         _print({"status": "error", "stage": "ingest", "reason": reason, "message": str(error), "attempt_id": attempt_id,
-                **({"fix": fix_for(reason)} if reason == "RECEIPT_FILE_UNBOUND" else {})})
+                "fix": fix_for(reason) if reason == "RECEIPT_FILE_UNBOUND" else INGEST_AGAIN_FIX})
         return 2
     result = closed["result"]
     source = report.get("execution_source") or {}
@@ -1122,7 +1122,7 @@ def cmd_ingest(args: Any) -> int:
         try:
             _record_late_drift(coordinates, request, existing["payload"])
         except (HostStop, KeyError, TypeError, ValueError, OSError) as error:
-            return _ingest_refusal(attempt_id, getattr(error, "code", "FINALIZATION"), str(error), fix_for(error.code) if isinstance(error, ReceiptFileUnbound) else "повторите ingest; если не помогает — новый scan")
+            return _ingest_refusal(attempt_id, getattr(error, "code", "FINALIZATION"), str(error), fix_for(error.code) if isinstance(error, ReceiptFileUnbound) else INGEST_AGAIN_FIX)
         return _finish_ingest(coordinates, existing["payload"])
     command_text = _command_line(printed["command"])
     again = f"запустите команду из materialize (она напечатается снова: materialize --run {root.name}), затем повторите ingest"

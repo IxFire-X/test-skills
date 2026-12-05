@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from tools.clock import utc_now_z
-from tools.fixes import CODE_ANSWER_FIX, RETRY_SPENT, envelope_human, family_of, fix_for
+from tools.fixes import RETRY_SPENT, envelope_human, family_of, fix_for
 
 
 _CODE_PREFIX = re.compile(r"^([A-Z][A-Z0-9_]+)(?::|$)")
@@ -213,10 +213,12 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
         stage = stage if isinstance(stage, str) and _LABEL.fullmatch(stage) else None
         batch = batch if isinstance(batch, str) and _LABEL.fullmatch(batch) else (stage.split(":", 1)[1] if stage and stage.startswith("tc-generator:") else None)
         found = sorted({str(item) for item in codes if isinstance(item, str) and _ROW_CODE.fullmatch(item)})  # the codes of the rows a bag code hides (R&D-29)
+        name = str(code or "INVALID")
+        told = family_of(name, str(fix or ""))
         row = {"at": utc_now_z(), "command": str(command),
-               "code": str(code or "INVALID"), "stage": stage, "batch": batch, **({"attempt": attempt} if stage and (attempt := _attempt_of(root)) else {}),
+               "code": name, "stage": stage, "batch": batch, **({"attempt": attempt} if stage and (attempt := _attempt_of(root)) else {}),
                **({"spent": True} if spent and not dry_run else {}),  # spent: the one retry of the stage was refused (a bool, no text)
-               **({"family": "STOP_NEW_RUN"} if fix == CODE_ANSWER_FIX and not dry_run else {}),  # the code of the line does not tell it: the report counts it right
+               **({"family": told} if told != family_of(name) and not spent and not dry_run else {}),  # the fix says another family than the code: the report counts it right
                **({"codes": found, "rows": rows} if found and rows > 0 else {"codes": found} if found else {}),
                **({"fix": kept} if dry_run and (kept := _scrubbed_fix(fix, (str(root), "<run>"), (str(root.parent.parent), "<project>"))) else {})}
         path, project = root / (DRY_RUN_REFUSALS if dry_run else _REFUSALS), root.parent.parent  # = run_store.project_of: this leaf does not load run_store
