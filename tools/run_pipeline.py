@@ -687,7 +687,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
             result.update(_next_run(project, run["manifest"], read_terminal_result(root, str(attempt["attempt_id"])).get("reason_code")))
         except (KeyError, OSError, TypeError, ValueError):
             pass
-    if attempt is not None and (code := receipts_warning(project, root, str(attempt["attempt_id"]))):
+    if attempt is not None and (code := receipts_warning(project, root, str(attempt["attempt_id"]), state)):
         from tools.run_report import RECEIPT_WARNINGS
 
         result["warnings"] = [*result.get("warnings", []), f"{code}: {RECEIPT_WARNINGS[code]}"]

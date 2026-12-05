@@ -457,9 +457,9 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
 _WARNED_KINDS = ("effective-canonical", "execution-receipt", "disposition-receipt")
 
 
-def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str | None:
+def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: Mapping[str, Any] | None = None) -> str | None:
     """``RUN_OF_OTHER_VERSION`` or ``RECEIPTS_UNREADABLE``: a receipt of the attempt (``_WARNED_KINDS``) is on the disk and its strict
-    read refuses it, or the requirements answer the journal records does not read, so status and report leave out what it holds — the outcome of the review, the findings, the numbers of the run
+    read refuses it, or the requirements answer the code wrote does not read, so status and report leave out what it holds — the outcome of the review, the findings, the numbers of the run
     (handoff/v08/golden-mode-b-gap.md: 13 of 17 runs of cases only of the campaign do not read their accepted set).
     «Another version» only when the run recorded the fingerprint of its package (``skill_pack_digest`` of the marker's request) and it is
     not this package's; the same fingerprint, or none, says that the receipts are not read and not why (a changed or a broken file).
@@ -476,11 +476,14 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None) -> str |
             except (KeyError, OSError, TypeError, ValueError):
                 unread = True
     # the lines of the scope come from the requirements answer the code wrote (model_steps.openspec_code_lines), after the merge too, where
-    # status reads it no more: changed or gone, it takes «Объём неполный» and «Не применено» out of the report - which has to say so
-    for row in pilot.derive_state(root)["events"]:
+    # status reads it no more: changed or gone, it takes «Объём неполный» and «Не применено» out of the report - which has to say so.
+    # ``state``: the journal the caller has already derived; only a run whose requirements the code answers has its answer read here
+    state = state if state is not None else pilot.derive_state(root)
+    for row in state["events"]:
         if (row.get("attempt_id"), row["event_type"], row.get("stage_instance_id")) == (attempt_id, "MODEL_RESPONSE_RECEIVED", "context-marker:requirements"):
             try:
-                pilot.read_model_stage_artifact(root, attempt_id, row["stage_instance_id"], row["artifact_digest"])
+                if pilot.openspec_marker_by_code(root):
+                    pilot.read_model_stage_artifact(root, attempt_id, row["stage_instance_id"], row["artifact_digest"], state)
             except (KeyError, OSError, TypeError, ValueError):
                 unread = True
     if not unread or pilot.run_project_move(project, root) is not None:

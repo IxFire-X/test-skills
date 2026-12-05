@@ -137,15 +137,12 @@ def _attempt_of(state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any]:
 
 
 def read_model_stage_artifact(
-    run_root: Path,
-    attempt_id: str,
-    stage_instance_id: str,
-    content_digest: str,
+    run_root: Path, attempt_id: str, stage_instance_id: str, content_digest: str, state: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Any]:
-    """Read exact content-addressed model output bytes and revalidate their stage identity."""
+    """Read exact content-addressed model output bytes and revalidate their stage identity; ``state``: the journal the caller has derived."""
     project, root = _run_root(run_root)
     return _read_model_stage_artifact_with_state(
-        project, root, derive_state(root), attempt_id, stage_instance_id, content_digest,
+        project, root, state if state is not None else derive_state(root), attempt_id, stage_instance_id, content_digest,
     )
 
 

@@ -1134,7 +1134,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
                     + (["refusals.mismatch"] if refused and refused["mismatch"] else [])
                     + (["CODEWORD_LOST"] if refused and refused.get("codeword_lost") else [])
                     + ([canaries["warning"]] if canaries and canaries.get("warning") else [])
-                    + ([receipts] if (receipts := receipts_warning(project, root, attempt_id)) else []),
+                    + ([receipts] if (receipts := receipts_warning(project, root, attempt_id, state)) else []),
         **({"requirement_labels": labels} if labels else {}),
         "data_mismatch": mismatched, "end_to_end": path_hint, "existing_tests": existing, "reference": compared,
         **({"existing_coverage": covered} if covered else {}),  # only with the section: the reports of other runs keep their bytes
