@@ -8,11 +8,43 @@
    "state",
    "waiting_for"
   ],
+  "prepare (plan taken again)": [
+   "answered",
+   "model_call",
+   "next",
+   "next_command",
+   "plan",
+   "requirements_file",
+   "reused_from",
+   "stage",
+   "state",
+   "waiting_for"
+  ],
+  "prepare (requirements.md not written)": [
+   "answered",
+   "model_call",
+   "next",
+   "next_command",
+   "requirements_file_error",
+   "reused_from",
+   "stage",
+   "state",
+   "waiting_for"
+  ],
   "submit": [
    "answered",
    "next",
    "next_command",
    "requirements_file",
+   "stage",
+   "state",
+   "waiting_for"
+  ],
+  "submit (requirements.md not written)": [
+   "answered",
+   "next",
+   "next_command",
+   "requirements_file_error",
    "stage",
    "state",
    "waiting_for"

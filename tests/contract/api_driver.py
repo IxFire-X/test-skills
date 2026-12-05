@@ -37,15 +37,16 @@ def call_in_process(argv: list[str]) -> tuple[int, dict]:
 
 
 class Observed:
-    """What the commands answered: ``results[command]`` — the shape of ``result``; ``envelopes`` — every top-level key set seen."""
+    """What the commands answered: ``results[command]`` — the shape of ``result`` (``command (variant)`` — of a path whose answer carries other keys);
+    ``envelopes`` — every top-level key set seen."""
 
     def __init__(self) -> None:
         self.results: dict[str, Any] = {}
         self.envelopes: list[tuple[str, int, list[str]]] = []
         self.refusals: list[tuple[str, dict]] = []
 
-    def note(self, argv: list[str], code: int, payload: dict) -> None:
-        command = argv[0] + (" --dry-run" if payload.get("dry_run") else "")  # a dry run answers with another object
+    def note(self, argv: list[str], code: int, payload: dict, variant: str = "") -> None:
+        command = argv[0] + (" --dry-run" if payload.get("dry_run") else "") + (f" ({variant})" if variant else "")  # a dry run answers with another object
         self.envelopes.append((command, code, sorted(payload)))
         if payload.get("status") == "error":
             self.refusals.append((command, payload))
@@ -73,7 +74,7 @@ def recording(monkeypatch):
 
 
 def drive(tmp_path: Path, monkeypatch) -> Observed:
-    """The commands reachable by the helpers of the existing tests, in four runs."""
+    """The commands reachable by the helpers of the existing tests."""
 
     with recording(monkeypatch) as observed:
         # (1) a run whose marker is answered: both verbs say so
@@ -114,9 +115,9 @@ def drive(tmp_path: Path, monkeypatch) -> Observed:
         assert code == 0, aborted
         shutil.rmtree(tmp_path / "abort", ignore_errors=True)
 
-        def direct(argv: list[str]) -> tuple[int, dict]:
+        def direct(argv: list[str], variant: str = "") -> tuple[int, dict]:
             code, payload = call_in_process(argv)
-            observed.note(argv, code, payload)
+            observed.note(argv, code, payload, variant)
             return code, payload
 
         # (5) an import of ready cases: the requirements part answered by code
@@ -134,4 +135,19 @@ def drive(tmp_path: Path, monkeypatch) -> Observed:
         run_root = made_run(tmp_path / "refusal")
         assert direct(["prepare", "--run-root", str(run_root), "--stage", "no-such:stage"])[0] == 2
         assert direct(["validate-canonical", "--document", rr._put(run_root / "tmp" / "empty.json", {})])[0] == 1
+
+        # (7) the markup and the plan of run (1b) taken again by a new run: the answers carry the file of the requirements, or why it is not written
+        from tests.test_reuse_cases import _scanned
+        from tools import pilot_state
+
+        taker, _attempt = _scanned(fresh)
+        taken = ["prepare", "--run-root", str(taker), "--reuse-from", fresh["run_root"].name, "--stage"]
+        with monkeypatch.context() as seams:  # a source has its cases accepted by a review; the review is not what is read here
+            seams.setattr(pilot_state, "_review_verdict", lambda *args: "ПРИНЯТО")
+            seams.setattr(pilot_state, "_cases_refusal", lambda *args: None)
+            (taker / "requirements.md").mkdir()  # the file cannot be written
+            assert direct([*taken, "context-marker:baseline"], "requirements.md not written")[0] == 0
+            assert direct(["submit", "--run-root", str(taker), "--stage", "context-marker:baseline"], "requirements.md not written")[0] == 0
+            (taker / "requirements.md").rmdir()
+            assert direct([*taken, "plan"], "plan taken again")[0] == 0
     return observed
