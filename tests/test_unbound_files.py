@@ -15,6 +15,7 @@ from tests.p4_flow import flow_args, ingest, junit, materialize, word, write_rep
 from tests.snapshots import restored
 from tools import exec_commands, finalize_attempt, pilot_state
 from tools.execution_journal import publish_resume_validation
+from tools.fixes import fix_for
 from tools.run_pipeline import main
 
 REPORT = "test-results/pytest.xml"
@@ -160,6 +161,23 @@ def test_a_drift_found_after_a_cut_pre_trace_closes_as_drift(tmp_path: Path, cap
     _code, out = ingest(project, run_root, capsys)
     result = pilot_state.read_terminal_result(run_root, attempt_id)
     assert result["reason_code"] == "BASELINE_DRIFT" and result["finalization_valid"] is True, (out, result)
+
+
+@pytest.mark.parametrize("moved", [False, True], ids=["as-run", "drifted"])
+def test_a_planted_pre_trace_is_refused_with_the_way_out_of_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                                     monkeypatch: pytest.MonkeyPatch, moved: bool) -> None:
+    project, run_root, attempt_id = _ran(tmp_path, capsys)
+    _cut_at(monkeypatch, "pre_finalization_trace", lambda: ingest(project, run_root, capsys))
+    planted = run_root / "closure" / attempt_id / "pre_finalization_trace.json"
+    planted.write_bytes(planted.read_bytes() + b" ")
+    if moved:
+        source = next(iter(sorted((project / "src").rglob("*.py"))))
+        source.write_bytes(source.read_bytes() + b"\n# moved after the run\n")
+    capsys.readouterr()
+    before = journal_minus_refusals(run_root)
+    code, out = ingest(project, run_root, capsys)
+    assert (code, out["reason"], out["fix"]) == (2, "RECEIPT_FILE_UNBOUND", fix_for("RECEIPT_FILE_UNBOUND")), out
+    assert journal_minus_refusals(run_root) == before
 
 
 def test_a_planted_terminal_file_is_not_the_close_of_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
