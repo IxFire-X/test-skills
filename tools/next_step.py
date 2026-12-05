@@ -5,7 +5,6 @@ read of the project.  Only reads."""
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -18,18 +17,6 @@ from tools.run_journal import closure_cache, derive_state
 _KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning")
 _RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNREADABLE:")  # warnings of ``status`` that no answer of a step carries
 NO_MODEL_NOTE = "без --model-id в отчёте у этого шага не будет модели; у следующих prepare называй --model-id <ID модели твоей сессии>"
-
-
-def next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon: str | None = None) -> str | None:
-    """The command of ``next`` to copy as it is: prepare and submit live in ``tools.api``, finish and report in ``tools.run_pipeline``."""
-    from tools.run_scan import printed  # up the layers: run_scan takes this module at its top
-
-    verb, stage = step.get("verb"), step.get("stage")
-    if verb in ("prepare", "submit") and stage:
-        return f"{printed(sys.executable)} -m tools.api {verb} --run-root {printed(run_root)} --stage {printed(stage)}"
-    if verb in ("finish", "report"):
-        return f"{printed(sys.executable)} -m tools.run_pipeline {verb} --project {printed(project)} --run {printed(run_root.name)}" + (f" --abandon {abandon}" if abandon and verb == "finish" else "")
-    return None
 
 
 def _as_status(run_root: Path) -> dict[str, Any]:
@@ -66,6 +53,8 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
             return after_submit(run_root, result)
         step = {"verb": "submit", "stage": stage}
         found: dict[str, Any] = {"state": {"scope": "scope_pause", "plan": "generator"}.get(stage) or stages.answer_of(stage)[0], "waiting_for": "model", "next": step}
+        from tools.run_scan import next_command  # up the layers
+
         if command := next_command(project, root, step):
             found["next_command"] = command
         if model_id is None and "request_digest" in result and read_model_request(root, attempt_id, stage, str(result["request_digest"])).get("model_id") is None:
