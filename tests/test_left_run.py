@@ -45,6 +45,16 @@ def test_a_left_attempt_takes_no_further_event(tmp_path: Path, capsys: pytest.Ca
     assert (root / "events.jsonl").read_bytes() == journal
 
 
+def test_a_second_left_mark_is_refused_as_left_and_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, attempt_id = new_run(tmp_path)
+    _leave(capsys, root)
+    journal = (root / "events.jsonl").read_bytes()
+    with pytest.raises(ValueError, match="^RUN_LEFT"):  # before the rule of one publication of a kind
+        pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id,
+                                 artifact_digest="sha256:" + "d" * 64, kind=pilot_state.LEFT_KIND)
+    assert (root / "events.jsonl").read_bytes() == journal
+
+
 def test_the_plan_of_a_left_run_is_refused_before_its_first_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
     record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)

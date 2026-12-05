@@ -73,10 +73,10 @@ def test_a_publication_of_another_shape_is_damage(tmp_path: Path, change: dict[s
 
 def test_a_second_fact_of_a_kind_is_refused_and_writes_nothing(tmp_path: Path) -> None:
     root, attempt_id = _attempt(tmp_path)
-    _bind(root, attempt_id, "a", "left-before-review")
+    _bind(root, attempt_id, "a", "scope-decision")
     before = (root / "events.jsonl").read_bytes()
     with pytest.raises(ValueError, match="second publication"):
-        _bind(root, attempt_id, "b", "left-before-review")
+        _bind(root, attempt_id, "b", "scope-decision")
     assert (root / "events.jsonl").read_bytes() == before
 
 
