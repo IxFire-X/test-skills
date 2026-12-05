@@ -75,6 +75,7 @@
     {"path": "receipts/<attempt>.rework-round.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "rework-round"},
     {"path": "receipts/<attempt>.imported-cases.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "imported-cases"},
     {"path": "receipts/<attempt>.requirement-blocks.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "requirement-blocks"},
+    {"path": "receipts/<attempt>.carried-cases.json", "event": "bound", "profiles": ["cases-only-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "carried-cases"},
     {"path": "receipts/<attempt>.imported-cases-<batch>.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "imported-cases-<batch>"},
     {"path": "receipts/<attempt>.prior-capabilities-<batch>.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "prior-capabilities-<batch>"},
     {"path": "refusals.jsonl", "event": "none", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.json_cli:_REFUSALS"},

@@ -52,6 +52,7 @@ RECEIPT_KINDS = (
     "automation-review-boundary-r2", "execution-inputs", "materialization-ownership", "generated-delta", "materialization-command",
     "execution-receipt", "resume-validation", "disposition-plan", "disposition-receipt", "batch-plan",
     "generator-header", "reference-cases", "style-samples", "review-canaries", "rework-round", "imported-cases", "requirement-blocks",
+    "carried-cases",
 )
 _PRIOR_KIND = "prior-capabilities-"  # + batch_id — the fifth tc-generator input from batch 2
 _SKELETON_KIND = "imported-cases-"  # + batch_id — the skeleton of the batch, its last tc-generator input

@@ -1,5 +1,6 @@
 """v0.9, B5: the print of a requirement, the groups the cases tie, which of them are carried (П1); what keeps two runs from having one code (П2); the
-fragment the code cuts for a carried batch (step 1); the prints of the places of the requirements in the documents (step 2)."""
+fragment the code cuts for a carried batch (step 1); the prints of the places of the requirements in the documents (step 2); the source of a carry
+and the receipt of what is taken from it (step 3)."""
 from __future__ import annotations
 
 import json
@@ -8,14 +9,17 @@ from typing import Any
 
 import pytest
 
+from tests.helpers_canon import letter_digest
 from tests.helpers_project import python_project, write
-from tests.helpers_run import DOCS, scan_nested, stage_call, submit_plan, write_slot
+from tests.helpers_run import DOCS, build_generated_run, published_plan_of, scan_nested, stage_call, submit_plan, write_slot
 from tests.test_requirements_file import DOC, _marked
-from tests.test_reuse_cases import _follow, _source
-from tools import carry
+from tests.test_review_canaries import _answer, _select
+from tests.test_reuse_cases import REVIEW, _follow, _new, _own_context, _source
+from tools import carry, stage_steps
 from tools.carry import carry_choice, carry_plan, code_differences, cut_fragment, requirement_blocks, requirement_print, tied_groups
+from tools.model_inputs import ModelReuseMismatch
 from tools.orchestrate_test_case_revision import journal_assembly
-from tools.pilot_state import derive_state, read_attempt_receipt, read_effective_canonical
+from tools.pilot_state import derive_state, publish_bound, read_attempt_receipt, read_effective_canonical
 
 
 def _requirement(number: int, text: str, mark: str = "docs/spec.md:7 — строка") -> dict[str, Any]:
@@ -191,6 +195,81 @@ def test_the_repeat_of_a_plan_writes_the_receipt_a_cut_left_out(tmp_path: Path, 
     code, said = submit_plan(capsys, root)
     assert code == 0, said
     assert _blocks_of(root)["requirements"]
+
+
+@pytest.mark.parametrize("cases", [[()], [(9,)]], ids=["a-case-of-no-requirement", "a-canonical-requirement-nothing-maps-to"])
+def test_a_source_canon_that_does_not_hang_together_carries_nothing(cases: list[tuple[int, ...]]) -> None:
+    rows, blocks = _read(TEXT_OF_PAGE)
+    chosen = carry_choice({**_document(["", "", ""], cases), "source_requirements": rows}, blocks, rows, blocks)
+    assert chosen["carried"] == [] and chosen["reason"].startswith("канон прогона-источника не разбирается")
+
+
+def _accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, blocks: bool = True) -> dict[str, Any]:
+    """An accepted run of two requirements, one a line of ``PAGE`` — the documents of every run here are that page —, with its ``requirement-blocks``."""
+    monkeypatch.setattr(carry, "run_documents", lambda *_run: {PAGE: "Оплата.\nВозврат.\n".encode()})
+    rows = [{"source_requirement_id": item, "display_order": line, "text": text, "provenance": [f"{PAGE}:{line} — {text}"], "digest": letter_digest("a")}
+            for line, (item, text) in enumerate([("SREQ-payment", "Оплата."), ("SREQ-refund", "Возврат.")], start=1)]
+    run = build_generated_run(tmp_path, requirements=rows)
+    stage_steps.prepare(run["run_root"], REVIEW, invocation_id="reviewer-subagent-1", fresh_context=True)
+    _select(run, _answer(run))
+    if blocks:
+        carry.publish_blocks(run["run_root"])
+    return run
+
+
+def _found(source: dict[str, Any], run_root: Path) -> dict[str, Any]:
+    state = derive_state(run_root)
+    rows = json.loads(Path(source["plan"]).read_bytes())["source_requirements"]
+    return carry.carry_from(source["project"].resolve(), run_root.resolve(), state, state["attempts"][-1], source["run_root"].name, rows)
+
+
+def _carrying(source: dict[str, Any], change: str = "") -> dict[str, Any]:
+    """A second run with the plan of ``source`` and the receipt of a carry of all of it; *change* — the label of a generator the receipt says instead."""
+    run = _follow(source, reuse_marker=False)
+    root = run["run_root"].resolve()
+    found = _found(source, root)
+    value = carry.carried_value(found, published_plan_of(root, run["attempt_id"]), carry.carried_batches(source["project"].resolve(), found))
+    if change:
+        value["batches"][-1]["origin"] = {**value["batches"][-1]["origin"], "labels": [change]}
+    publish_bound(root, run["attempt_id"], "carried-cases", {"carried": value})
+    return run
+
+
+def _proved(source: dict[str, Any], run: dict[str, Any]) -> dict[str, Any] | None:
+    state = derive_state(run["run_root"])
+    return carry.proved_carry(source["project"].resolve(), run["run_root"].resolve(), state, state["attempts"][-1])
+
+
+def test_the_carry_of_a_run_is_proved_against_its_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    carried = _proved(source, _carrying(source))["carried"]
+    document = read_effective_canonical(source["run_root"], source["attempt_id"])["document"]
+    assert [row["origin"]["labels"] for row in carried["batches"]] == [["invoke-1"], ["invoke-2"]] and carried["affected"] == []
+    assert [case["case_id"] for row in carried["batches"] for case in row["cases"]] == [case["case_id"] for case in document["test_cases"]]
+
+
+@pytest.mark.parametrize("edited", ["a-field-of-the-receipt", "a-case-of-the-source"])
+def test_a_carry_that_differs_from_its_source_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edited: str) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    run = _carrying(source, change="invoke-9" if edited == "a-field-of-the-receipt" else "")
+    if edited == "a-case-of-the-source":
+        held = source["run_root"] / "receipts" / f"{source['attempt_id']}.effective-canonical.json"
+        held.write_bytes(held.read_bytes().replace("Проверить сценарий".encode(), "Проверить иначе".encode()))
+    with pytest.raises(ModelReuseMismatch, match="MODEL_REUSE_MISMATCH"):
+        _proved(source, run)
+
+
+def test_a_source_without_the_prints_of_its_documents_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch, blocks=False)
+    assert "requirement-blocks" in _found(source, _follow(source, reuse_marker=False)["run_root"])["reason"]
+
+
+def test_a_changed_file_of_the_code_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    write(source["project"], "src/extra.py", "extra = 3\n")
+    run_root, attempt_id = _new(source["project"])
+    _own_context(run_root, attempt_id, source["project"])
+    assert "src/extra.py" in _found(source, run_root)["reason"]
 
 
 def _differences_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, text: str) -> list[str]:
