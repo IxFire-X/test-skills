@@ -9,9 +9,10 @@ import pytest
 
 from tests.test_api_cli import _api, _marker_run, _marker_value
 from tests.test_http_mechanics import _body, _codes, _laid, _step, _text
-from tools import api, stage_steps
+from tools import api, stage_steps, step_size
 from tools.answer_normalizer import with_marker_separators
 from tools.batch_assembly import fill_fragment_mechanics, fill_rework_mechanics
+from tools.json_cli import jsonl_rows
 
 _INTEGER = {"kind": "json", "type": "integer"}
 _NUMBER = {"kind": "json", "type": "number"}
@@ -156,6 +157,7 @@ def test_a_marker_answer_with_a_byte_order_mark_and_a_hyphen_is_taken(tmp_path: 
     stage_steps.slot(root, "context-marker:baseline").write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8-sig")
     code, answer = _api(["submit", "--run-root", str(root), "--stage", "context-marker:baseline"], capsys)
     assert code == 0 and "warning_separator ×1" in answer["result"]["filled"], answer
+    assert jsonl_rows(root / step_size.OUTPUT_SIZES)[-1]["filled"] == answer["result"]["filled"]  # counted for the measurement
 
 
 def test_a_json_cut_after_a_byte_order_mark_is_still_named(tmp_path: Path) -> None:

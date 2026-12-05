@@ -24,7 +24,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 # by the attribute: a test that replaces stand.module_stand reaches step_modes and with_test_env
 from tools import stand as stand_rules
@@ -170,8 +170,9 @@ def truncated_message(byte_count: int) -> str:
     return f"{OUTPUT_TRUNCATED}: ответ модели оборван на {byte_count} Б (JSON не закрыт) — {TRUNCATED_HINT}"
 
 
-def record_output(project: Path, root: Path, step: str, response_digest: str, raw_bytes: int) -> None:
-    """The raw answer size by its journal digest, for the report (only sizes; never fails the step); under the lock of the run."""
+def record_output(project: Path, root: Path, step: str, response_digest: str, raw_bytes: int, filled: Sequence[str] = ()) -> None:
+    """The raw answer size by its journal digest, for the report, and what the code put into the answer — names and counts, no texts — for the measurement of
+    the work the code saves the model; never fails the step; under the lock of the run."""
     from tools import run_lock
     from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes
 
@@ -179,7 +180,7 @@ def record_output(project: Path, root: Path, step: str, response_digest: str, ra
         project, root = Path(project).resolve(), Path(root).resolve()
         path = root / OUTPUT_SIZES
         row = {"step": step, "response_digest": response_digest, "raw_bytes": int(raw_bytes),
-               "at": utc_now_z()}
+               "at": utc_now_z(), **({"filled": list(filled)} if filled else {})}
         with run_lock.for_one_read(project, root):  # a submit holds its run already: no wait there
             before = read_confined_bytes(project, root, path) or b""
             atomic_write_confined_bytes_at_root(project, root, path, before + json.dumps(row, sort_keys=True).encode("utf-8") + b"\n")

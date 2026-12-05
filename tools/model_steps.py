@@ -735,7 +735,7 @@ def _publish_model_stage_artifact(
     limits, _limits_note = run_limits(project, root, state, attempt_id)  # the output limit of the .skillsrc the run froze
     measured = int(raw_bytes) if raw_bytes is not None else published["byte_count"]
     if raw_bytes is not None:
-        record_output(project, root, stage_instance_id, content_digest, measured)
+        record_output(project, root, stage_instance_id, content_digest, measured, [*mechanics, *filled])
     published.update(output_bytes=measured, output_basis="raw" if raw_bytes is not None else "compact",
                      warning=output_warning(project, measured, limits))
     if human := human_for(published["warning"]):  # the warning in the words of the tester
