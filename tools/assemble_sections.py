@@ -56,22 +56,26 @@ def _already_there(root: Path, target: Path, payload: bytes) -> bool:
     return True
 
 
-def _numbers(root: Path) -> dict[str, Any]:
-    """The few numbers of ``report.json`` the summary keeps — each by its type and its name, never a line of text."""
-    try:
-        report = json.loads(output_guard.input_file(root / "report.json", root).read_bytes().decode("utf-8"))
-    except (OSError, ValueError):
+def _numbers(root: Path, attempt_id: str) -> dict[str, Any]:
+    """The few numbers of the review the summary keeps, recomputed from the journal by the functions of the report — the report file of a run is no
+    source; numbers, codes and the names of the classes, never a line of text."""
+    from tools import review_canaries
+    from tools.orchestrate_test_case_revision import acceptance_summary
+
+    try:  # as in the report: before the answer of the review, or with one that cannot be read, there are no numbers
+        answer = review_canaries.recorded_answer(root, attempt_id)
+    except (KeyError, OSError, TypeError, ValueError):
         return {}
-    found: dict[str, Any] = {}
-    acceptance = report.get("acceptance") if isinstance(report, dict) else None
-    if isinstance(acceptance, dict):
-        outcome = acceptance.get("outcome")
-        found.update({key: acceptance[key] for key in ("generated", "accepted") if type(acceptance.get(key)) is int})
-        found.update({"outcome": outcome} if isinstance(outcome, str) and re.fullmatch(r"[A-Z_]{1,40}", outcome) else {})
-    canaries = report.get("review_canaries") if isinstance(report, dict) else None
-    if isinstance(canaries, dict) and type(canaries.get("seeded")) is int and type(canaries.get("caught")) is int:
-        found["canaries"] = {"seeded": canaries["seeded"], "caught": canaries["caught"],
-                             "missed_classes": [item for item in canaries.get("missed_classes") or [] if isinstance(item, str) and re.fullmatch(r"[a-z_]{1,40}", item)]}
+    if answer is None:
+        return {}
+    try:
+        acceptance = acceptance_summary(root, attempt_id, answer)
+    except (KeyError, OSError, TypeError, ValueError):
+        acceptance = None
+    found: dict[str, Any] = {key: acceptance[key] for key in ("generated", "accepted", "outcome")} if acceptance else {}
+    canaries = review_canaries.summary(root, attempt_id, answer)
+    if canaries["seeded"] is not None and canaries["caught"] is not None:
+        found["canaries"] = {"seeded": canaries["seeded"], "caught": canaries["caught"], "missed_classes": list(canaries.get("missed_classes") or [])}
     return found
 
 
@@ -91,14 +95,14 @@ def _facts(project: Path, run_id: str) -> dict[str, Any]:
     fact: dict[str, Any] = {"run_id": run_id, "docs": docs, "started": str(state["events"][0]["observed_at"]), "csv": None, "code": None, "titles": []}
     if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
         return {**fact, "code": "NOT_CLOSED"}
-    attempt = state["attempts"][-1]["attempt_id"]
+    attempt = str(state["attempts"][-1]["attempt_id"])
     try:
         effective = pilot.read_effective_canonical_if_present(root, attempt)
         result = pilot.read_terminal_result(root, attempt)
     except (OSError, ValueError, KeyError):
         return {**fact, "code": "RUN_DAMAGED"}
     if not effective:
-        return {**fact, "code": str(result.get("reason_code") or result.get("completion") or "NO_ACCEPTED_SET"), **_numbers(root)}
+        return {**fact, "code": str(result.get("reason_code") or result.get("completion") or "NO_ACCEPTED_SET"), **_numbers(root, attempt)}
     receipt, document = effective["effective_bundle_receipt"], effective["document"]
     try:  # the set is the one the journal published; its CSV is the file of the publication, and must be what the set and its tail of the human's cases build and the receipt names
         data = output_guard.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
@@ -107,7 +111,7 @@ def _facts(project: Path, run_id: str) -> dict[str, Any]:
         valid = False
     if not valid:
         return {**fact, "code": "CSV_MISMATCH"}
-    return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], **_numbers(root), **_uncovered(document)}
+    return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], **_numbers(root, attempt), **_uncovered(document)}
 
 
 def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
