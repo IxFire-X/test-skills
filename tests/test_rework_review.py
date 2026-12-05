@@ -147,7 +147,8 @@ def test_a_report_that_names_other_cases_than_the_reworked_ones_is_refused(tmp_p
     answer = _answer(run)
     answer["artifacts"]["validation_report"]["reviewed_case_ids"] = [case["case_id"] for case in (_ids(run))]
     _put(run["run_root"], REVIEW, answer)
-    assert _call(capsys, "submit", run["run_root"], REVIEW)[1]["code"] == "REWORK_REVIEW_CASES"
+    refused = _call(capsys, "submit", run["run_root"], REVIEW)[1]
+    assert (refused["code"], refused["family"]) == ("REWORK_REVIEW_CASES", "FIX_ANSWER")
 
 
 def test_a_dry_run_says_the_set_and_writes_nothing_and_the_repeat_after_the_write_is_answered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
