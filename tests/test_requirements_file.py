@@ -10,7 +10,7 @@ import pytest
 
 from tests.helpers_project import BASE, openspec_entries, openspec_project
 from tests.helpers_run import CSV, api_with_capsys, csv_project, csv_scan, marker_answer, openspec_scan, parts_run, submit_plan, submit_scope
-from tools import requirements_file, stage_steps
+from tools import pilot_state, requirements_file, scope_pause, stage_steps
 from tools.build_context import build_context
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.requirement_lines import requirement_source, run_documents
@@ -195,6 +195,22 @@ def test_a_part_with_others_still_to_answer_builds_no_file(tmp_path: Path, monke
     Path(out["result"]["answer_slot"]).write_text(json.dumps(marker_answer([REQUIREMENTS_PLACEHOLDER]), ensure_ascii=False), encoding="utf-8")
     code, out = api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", "context-marker:requirements"])
     assert code == 0 and not built, out
+
+
+def test_the_file_reads_the_markup_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _said = _marked(tmp_path, monkeypatch, capsys)
+    real, read = pilot_state.read_model_stage_artifact, []
+    monkeypatch.setattr(pilot_state, "read_model_stage_artifact", lambda *args: read.append(args[2]) or real(*args))
+    assert requirements_file.write_requirements_file(root)["requirements_file"] and read == ["context-marker:baseline"]  # before the plan
+
+
+def test_a_recorded_decision_reads_the_schema_of_its_numbers_at_most_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _said = _marked(tmp_path, monkeypatch, capsys, warnings=(GAP,))
+    code, out = submit_scope(capsys, root, {"decision": "continue"})
+    assert code == 0, out
+    attempt_id, real, read = str(derive_state(root)["attempts"][-1]["attempt_id"]), Path.read_text, []
+    monkeypatch.setattr(Path, "read_text", lambda path, *args, **kwargs: (path.name == "batch-plan.schema.json" and read.append(1)) or real(path, *args, **kwargs))
+    assert all(scope_pause.read_decision(root, attempt_id)["decision"] == "continue" for _ in range(3)) and len(read) <= 1
 
 
 def test_a_changed_document_is_not_quoted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

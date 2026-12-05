@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -231,6 +232,15 @@ def decision_file_unbound(root: Path, attempt_id: str, state: Mapping[str, Any] 
     return raw is not None and not _bound(root, attempt_id, raw, state)
 
 
+@lru_cache(maxsize=1)
+def _number_pattern() -> str:
+    """The whole number of a requirement as the plan's schema writes it (a file of the package: read once a process)."""
+    from tools.schema_validation import loads_json_strict
+
+    schema = loads_json_strict((Path(__file__).resolve().parents[1] / "schemas" / "batch-plan.schema.json").read_text(encoding="utf-8"))
+    return str(schema["$defs"]["out_of_scope_item"]["properties"]["source_requirement_id"]["pattern"])  # whole: a phrase there would reach the report
+
+
 def read_decision(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, *, bound_only: bool = True) -> dict[str, Any] | None:
     """The recorded answer of the human, read the way it was written (confined, strict JSON) and checked for its shape: a file
     that is not what ``record_decision`` writes is ``SCOPE_DECISION_INVALID`` — never a decision, never silently «none». And
@@ -253,11 +263,9 @@ def read_decision(root: Path, attempt_id: str, state: Mapping[str, Any] | None =
     except (UnicodeDecodeError, StrictJsonError, ValueError):
         value = None
     excluded = value.get("excluded") if isinstance(value, dict) else None
-    schema = loads_json_strict((Path(__file__).resolve().parents[1] / "schemas" / "batch-plan.schema.json").read_text(encoding="utf-8"))
-    number = schema["$defs"]["out_of_scope_item"]["properties"]["source_requirement_id"]["pattern"]  # the whole number: a phrase there would reach the report
     rows_ok = isinstance(excluded, list) and all(
         isinstance(row, dict) and set(row) == {"source_requirement_id", "reason"} and all(isinstance(item, str) and item.strip() for item in row.values())
-        and re.fullmatch(number, row["source_requirement_id"]) for row in excluded)
+        and re.fullmatch(_number_pattern(), row["source_requirement_id"]) for row in excluded)
     ids = [row["source_requirement_id"] for row in excluded] if rows_ok else []
     valid = (isinstance(value, dict) and set(value) == {"schema_version", "kind", "decision", "excluded"} and value["schema_version"] == "1.0.0"
              and value["kind"] == "scope-decision" and rows_ok and len(set(ids)) == len(ids)
@@ -281,13 +289,14 @@ def _no_pause(root: Path) -> bool:
     return bool(request.get("no_pause"))
 
 
-def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """``pending`` — the marker has gaps, the human has not answered and the run was not started with ``--no-pause``."""
+def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """``pending`` — the marker has gaps, the human has not answered and the run was not started with ``--no-pause``.  ``marker``: the caller's own
+    read of :data:`marker_of` over ``state``, not read a second time."""
     from tools import pilot_state
 
     root = Path(run_root).resolve()
     state = state if state is not None else pilot_state.derive_state(root)
-    marker = _marker(root, state, attempt_id)
+    marker = marker if marker is not None else _marker(root, state, attempt_id)
     gaps = gap_rows(marker) if marker is not None else []
     decision = read_decision(root, attempt_id, state)
     no_pause = _no_pause(root)

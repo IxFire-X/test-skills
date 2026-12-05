@@ -99,7 +99,7 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
         excluded = {str(row["source_requirement_id"]) for row in published["out_of_scope"]}
         cut = set(published["unclear_cut"])
     else:
-        scope = scope_pause.scope_state(root, attempt_id, state)
+        scope = scope_pause.scope_state(root, attempt_id, state, marker)
         pending = scope["pending"]
         head = NEXT_PAUSE if pending else NEXT_GOING
         excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
