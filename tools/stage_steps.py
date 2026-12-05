@@ -478,6 +478,8 @@ def _cached(stage: str, reuse: bool = False) -> contextlib.AbstractContextManage
 
 def prepare(run_root: Path, stage: str, **kwargs: Any) -> dict[str, Any]:
     """Publish the request of ``stage`` and say what the model reads and where the answer goes (see ``_prepare``)."""
+    if str(kwargs.get("model_id") or "").startswith("controller:"):  # the labels of the steps of the code: from a host it is dropped, or the report would count its step as one
+        kwargs["model_id"] = None
     with _cached(stage, kwargs.get("reuse_from") is not None):
         return _prepare(run_root, stage, **kwargs)
 

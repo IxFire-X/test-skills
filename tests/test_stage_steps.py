@@ -961,3 +961,18 @@ def test_a_dry_run_of_a_batch_says_quality_and_the_submit_writes_as_before(tmp_p
 def test_the_file_of_the_set_of_a_change_is_named_by_the_change() -> None:  # approved 02.12, texts-approval-20261202 p. 8
     assert f"published/{pilot_state.header_document_id(['openspec/changes/owner-search-contains/design.md'], '.')}.r1.zephyr-scale.csv" == "published/TCDOC-owner-search-contains.r1.zephyr-scale.csv"
     assert pilot_state.header_document_id(["openspec/changes/archive/2026-11-16-visit-description-limit/design.md"], ".") == "TCDOC-visit-description-limit"
+
+
+def test_a_host_label_never_makes_a_step_a_code_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers import prepare_stage
+    from tests.test_cases_import import _to_generator
+    from tools.run_report import build_report
+
+    run = _to_generator(tmp_path, monkeypatch)
+    stage, sizes = f"tc-generator:{run['plan']['batches'][0]['batch_id']}", run["root"] / "step-sizes.jsonl"
+    measured = len(sizes.read_bytes().splitlines()) if sizes.is_file() else 0
+    code, out = prepare_stage(run["root"], stage, "--model-id", "controller:mine")
+    assert code == 0, out
+    report, _warnings = build_report(run["root"].parent.parent, run["root"].name)
+    assert [call["by"] for call in report["model_calls"] if call["stage"] == stage] == ["model"]
+    assert len(sizes.read_bytes().splitlines()) == measured + 1
