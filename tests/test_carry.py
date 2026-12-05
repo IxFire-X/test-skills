@@ -388,6 +388,17 @@ def test_a_source_a_refusal_without_files_stops_is_not_compared_by_its_code(tmp_
     assert why in _found(source, run_root)["reason"]
 
 
+def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    run_root = _follow(source, reuse_marker=False)["run_root"]
+    monkeypatch.setattr(carry, "run_documents", lambda *_run: {PAGE: "Оплата.\nВозврат.\n# Прочее\nНовая строка.\n".encode()})
+    monkeypatch.setattr(carry, "code_differences", lambda *_runs: pytest.fail("код сравнивают у источника, которого отсеяла квитанция"))
+    read, how_whole = model_inputs.run_source, []
+    monkeypatch.setattr(model_inputs, "run_source", lambda *asked, **how: how_whole.append(how.get("whole", True)) or read(*asked, **how))
+    assert _found(source, run_root) == {"reason": f"изменены строки вне блоков требований: {PAGE}"}
+    assert how_whole == [False]  # the source is never read whole
+
+
 def test_a_changed_file_of_the_code_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted(tmp_path, monkeypatch)
     write(source["project"], "src/extra.py", "extra = 3\n")
