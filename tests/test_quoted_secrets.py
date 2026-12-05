@@ -16,6 +16,8 @@ SEEN = f'password = "{VALUE}"'  # what a reader of the file sees
 ENTITY = SEEN.replace('"', "&quot;")
 ENTITIES = ("&quot;", "&apos;", "&#34;", "&#39;", "&#034;", "&#039;", "&#x22;", "&#x27;", "&#X22;", "&#X27;")  # &#x27; is how html.escape writes '
 ESCAPED = SEEN.replace('"', '\\"')
+BS = chr(92)  # a backslash by its code: no editor turns the escape after it into the character
+BY_CODE = {code: SEEN.replace('"', BS + code) for code in ("u0022", "u0027", "x22")}  # a quote written by its number in a JSON or YAML string
 
 
 def _cases_csv(column: str, said: str = SEEN) -> bytes:
@@ -31,6 +33,8 @@ FILES = {
     "json": ("docs/req.json", ('{"note": "Войти с %s"}' % ESCAPED).encode("utf-8")),
     "yaml": ("docs/req.yaml", ('note: "Войти с %s"\n' % ESCAPED).encode("utf-8")),
     **{f"xml {entity}": ("docs/req.xml", f"<note>{SEEN.replace(chr(34), entity)}</note>\n".encode("utf-8")) for entity in ENTITIES},
+    **{f"json {code}": ("docs/req.json", ('{"note": "Войти с %s"}' % BY_CODE[code]).encode("utf-8")) for code in ("u0022", "u0027")},
+    **{f"yaml {code}": ("docs/req.yaml", ('note: "Войти с %s"\n' % BY_CODE[code]).encode("utf-8")) for code in ("u0022", "x22")},
     "md": ("docs/req.md", f"Войти с {ENTITY}\n".encode("utf-8")),
     "html": ("docs/req.html", f"<p>{ENTITY}</p>\n".encode("utf-8")),
 }
