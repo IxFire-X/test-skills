@@ -347,7 +347,35 @@ TITLE_WORD = re.compile(r"[А-Яа-яЁё]+\Z")
 _DOCUMENT_FORM = (r"""(?i)(?:(?P<token>api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)|(?<![a-z])pwd|пароль)%s\s*[:=]\s*"""
                   r"""(?:(?P<q>[\x01'"])(?P<quoted>[^\s\x01'"]{8,}+)(?P=q)|(?P<bare>[^\s\x01'",;]{8,}+))""")
 _DOCUMENT_FORMS = {settings: re.compile(_DOCUMENT_FORM % (r"""[\x01'"]?""" if settings else r"\x01?")) for settings in (False, True)}
-_NO_VALUE = re.compile(r"<[^<>]*>|\{\{[^{}]*\}\}|\$\w+|\$[\w.-]+\$|\*+")
+# a placeholder: a name in angles with no other sign, a variable in capitals, in small letters or in camel case («$Adm1nPass» is none of them)
+_NO_VALUE = re.compile(r"<[\w\s./:|-]*>|\{\{[^{}]*\}\}|\$(?:[A-Z_][A-Z0-9_]*|[a-z_][a-z0-9_]*|[a-z]+(?:[A-Z][a-z]*)+)|\$[\w.-]+\$|\*+")
+# What those two leave out: a value of any characters in no quotes under the keys of the signature (it reads its own alphabet only), and what
+# Markdown writes around a value: a decorated key, backticks, a row of a table, an arrow, a dash.  The exceptions below are of these readings
+# alone: a word of letters, a ``#{…}`` parameter, a short default of a placeholder, the word of ``${NAME:+…}``, ``&name=`` after a value of curl.
+_SIGNATURE_KEY = r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)"
+_ANY_KEY = r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token|(?<![a-z])pwd|пароль)"
+_LOOSE_FORM = (r"(?i)(?:" + _SIGNATURE_KEY + r"%s\s*[:=]\s*"
+               r"|" + _ANY_KEY + r"(?:[*_`]{1,3}\x01?\s*[:=]\s*|\s*[:=]\s*(?:\*{1,3}[ \t]+|(?=[*`]))|[*_`]{0,3}[ \t]*(?:=>|->|→|[—–]|[ \t]-[ \t])[ \t]*)"
+               r"|\|[ \t]*[*_`]{0,3}" + _ANY_KEY + r"[*_`]{0,3}[ \t]*\|[ \t]*)"
+               r"""[*_`\x01'"]{0,4}(?P<value>(?:(?!&[\w.-]+=)[^\s\x01'",;]){8,}+)""")
+_LOOSE_FORMS = {settings: re.compile(_LOOSE_FORM % (r"""[\x01'"]?""" if settings else r"\x01?")) for settings in (False, True)}
+_LOOSE_NO_VALUE = re.compile(r"#\{[^{}]*\}|\$\{[^}:]*:[^}]{0,7}\}")
+_SHELL_WORD = re.compile(r"(\$\{[A-Za-z_][A-Za-z0-9_]*):\+")  # as ``token_signature_rule``: the word of ``:+`` is no value of the name
+
+
+def text_word(value: str) -> bool:
+    """Letters alone, whatever stands around them, are a word of a text."""
+    core = value.strip("()[]{}<>_.:!?|…\\")
+    return bool(core) and all(char.isalpha() or char in "-/" for char in core)
+
+
+def _loose_form(marked: bytes, settings: bool) -> bool:
+    for match in _LOOSE_FORMS[settings].finditer(_SHELL_WORD.sub(r"\1 ", marked.decode("utf-8", "replace"))):
+        value = match.group("value").strip("`*|")  # the marks of Markdown around it
+        if len(value) >= 8 and not (text_word(value) or _NO_VALUE.fullmatch(value) or _LOOSE_NO_VALUE.fullmatch(value)) \
+                and _secret_value(value.encode("utf-8")):
+            return True
+    return False
 
 
 def _document_form(marked: bytes, settings: bool) -> bool:
@@ -364,13 +392,15 @@ def _document_form(marked: bytes, settings: bool) -> bool:
 
 def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False) -> str | None:
     """The content rules in their order: the token signature, as written and with the quotes the format hides shown; the password of a settings
-    file; a key in such quotes (not in a spec) and, of a document, ``_document_form``.  The last two come last: a file keeps the rule it had."""
+    file; a key in such quotes (not in a spec) and, of a document, ``_document_form`` and ``_loose_form``.  Those come last: a file keeps the
+    rule it had."""
     rule_id = token_signature_rule(contents, source=source, settings=settings) or token_signature_rule(shown_quotes(path.suffix, contents))
     if rule_id is None and _has_password(path, contents):
         rule_id = "password-assignment-v1"
     if rule_id is None:
         marked = shown_quotes(path.suffix, contents, b"\x01")
-        if not spec and _HIDDEN_KEY.search(marked) or not source and _document_form(marked or contents, settings):
+        if not spec and _HIDDEN_KEY.search(marked) or not source and (
+                _document_form(marked or contents, settings) or _loose_form(marked or contents, settings)):
             rule_id = "token-assignment-v1"
     return rule_id
 

@@ -21,7 +21,8 @@ BY_CODE = {code: SEEN.replace('"', BS + code) for code in ("u0022", "u0027", "x2
 
 
 def _cases_csv(column: str, said: str = SEEN) -> bytes:
-    header = ["Name", "Objective", "Labels", "Test Script (Step-by-Step) - Step", "Test Script (Step-by-Step) - Expected Result"]
+    header = ["Name", "Objective", "Labels", "Test Script (Step-by-Step) - Step", "Test Script (Step-by-Step) - Test Data",
+              "Test Script (Step-by-Step) - Expected Result"]
     row = {"Name": "Вход", "Test Script (Step-by-Step) - Step": "Открыть форму", "Test Script (Step-by-Step) - Expected Result": "Форма открыта", column: said}
     stream = io.StringIO(newline="")
     csv.writer(stream).writerows([header, [row.get(name, "") for name in header]])
@@ -65,6 +66,43 @@ DOCUMENTS = {
     "russian key": ("docs/a.md", "пароль: S3cretPass99"),
     "russian key in capitals, quoted": ("docs/a.md", 'Пароль = "S3cret!Pass"'),
     "pwd": ("docs/a.md", "pwd=S3cretPass99"),
+    # a value of any characters in no quotes under the keys of the signature, as under «пароль»
+    "no quotes under password": ("docs/a.md", "password: P@ssw0rd!2024"),
+    "no quotes under secret": ("docs/a.md", "secret: P@ssw0rd!2024"),
+    "no quotes under token": ("docs/a.md", "token: abc!defgh123"),
+    "no quotes under api_key": ("docs/a.md", "api_key: k3y!value99"),
+    "a variable of a shell": ("docs/a.md", "DB_PASSWORD=P@ssw0rd!2024"),
+    "txt": ("docs/a.txt", "Password = P@ssw0rd!2024"),
+    "html": ("docs/a.html", "<p>password: P@ssw0rd!2024</p>"),
+    "a string of json": ("docs/a.json", '{"note": "password: P@ssw0rd!2024"}'),
+    "a string of yaml": ("docs/a.yaml", 'note: "password: P@ssw0rd!2024"'),
+    "a csv that is no cases": ("docs/a.csv", "name,note\nвход,password: P@ssw0rd!2024\n"),
+    "adoc": ("docs/a.adoc", "password: P@ssw0rd!2024"),
+    # the forms of Markdown
+    "backticks": ("docs/a.md", "password: `S3cretPass99`"),
+    "a bold key": ("docs/a.md", "**password**: S3cretPass99"),
+    "a bold key with the colon": ("docs/a.md", "**password:** S3cretPass99"),
+    "a row of a table": ("docs/a.md", "| password | S3cretPass99 |"),
+    "an arrow": ("docs/a.md", "password => S3cretPass99"),
+    "a dash": ("docs/a.md", "password - S3cretPass99"),
+    "a long dash": ("docs/a.md", "Пароль — P@ssw0rd!2024"),
+    "a value between dollars is no variable": ("docs/a.md", 'password: "$Adm1nPass"'),
+    "a bold value": ("docs/a.md", "password: **S3cretPass99**"),
+    "a star inside the value": ("docs/a.md", "password: P@ss*word!2024"),
+    # beside each exception of the new readings, a real value
+    "a hash that opens no parameter": ("docs/a.md", "PASSWORD = #P@ssw0rd!2024"),
+    "a password in the word of a shell": ("docs/a.md", "${X:+password=P@ssw0rd!2024}"),
+    "a password that curl sends": ("docs/a.md", "password=P@ssw0rd!2024&grant_type=password"),
+    "a token in backticks": ("docs/a.md", "token: `abc!defgh123`"),
+    "a long default of a placeholder": ("docs/a.md", "api-key: ${OPENAI:SuperSecret123}"),
+}
+# refused before the new readings, each of a form one of their exceptions speaks of: the exceptions take none of them back
+KEPT = {
+    "a parameter under the russian key": ("docs/a.md", "пароль: #{param2}"),
+    "a field of curl under pwd": ("docs/a.md", "pwd=alice&grant_type=password"),
+    "a short default under pwd": ("docs/a.md", "pwd: ${DB:demo}"),
+    "a short default in a settings file": ("conf/application.yml", "password: ${DB_PASSWORD:demo}"),
+    "a template in quotes under pwd": ("docs/a.md", 'pwd: "`${getToken()}`"'),
 }
 NO_SECRETS = {
     "placeholder in angles": 'password = "<your-password>"',
@@ -75,6 +113,14 @@ NO_SECRETS = {
     "a word of the text": "пароль: обязательное поле",
     "a short value": 'password = "Ab1!x"',  # the residual risk of the note
     "an example of a requirement beside guillemets": '«Вход»: {"password": "jakejake"}',  # a key in the plain quotes of a document
+    "a word of English": "token: (required)",
+    "a call in the text": "`JsonToken`: `fromJson(` reads it",  # gson requirements
+    "a parameter of MyBatis": "PASSWORD = #{password}",  # jpetstore AccountMapper.xml
+    "a word of a shell in place of a value": "${MVNW_PASSWORD:+has-password}",  # mvnw
+    "a field of a form that curl sends": "password=alice&grant_type=password",  # quarkus README
+    "a template of a script": "token: `${getToken()}`",  # quarkus index.html
+    "a short default of a placeholder": "api-key: ${OPENAI_API_KEY:demo}",  # petclinic application.yml
+    "a variable in camel case": 'password: "$dbPassword"',
 }
 
 
@@ -84,6 +130,12 @@ def test_a_password_written_in_a_document_leaves_it_out(tmp_path: Path, form: st
     assert project_inventory._secret_rule(tmp_path / rel, text.encode("utf-8"), rel) == ("token-assignment-v1", "token-signature")
 
 
+@pytest.mark.parametrize("form", list(KEPT))
+def test_an_exception_of_the_new_readings_takes_no_refusal_back(tmp_path: Path, form: str) -> None:
+    rel, text = KEPT[form]
+    assert project_inventory._secret_rule(tmp_path / rel, text.encode("utf-8"), rel) is not None
+
+
 @pytest.mark.parametrize("form", list(NO_SECRETS))
 def test_a_document_that_only_speaks_of_a_password_stays(tmp_path: Path, form: str) -> None:
     assert project_inventory._secret_rule(tmp_path / "docs/a.md", NO_SECRETS[form].encode("utf-8"), "docs/a.md") is None
@@ -91,6 +143,7 @@ def test_a_document_that_only_speaks_of_a_password_stays(tmp_path: Path, form: s
 
 def test_a_quoted_line_is_judged_as_the_inventory_judges_its_document(tmp_path: Path) -> None:
     assert project_inventory.quoted_line_rule(".json", KEYED) == "token-assignment-v1"
+    assert project_inventory.quoted_line_rule(".md", "password: P@ssw0rd!2024") == "token-assignment-v1"
     assert project_inventory.quoted_line_rule(".md", KEYED) is None  # a key in the plain quotes of a document: the example of a requirement
     assert project_inventory._secret_rule(tmp_path / "docs/a.md", KEYED.encode("utf-8"), "docs/a.md") is None
 
@@ -116,7 +169,20 @@ CELLS = {
     "quoted russian word": ("password = «Тайна»", "Тайна"),
     "russian letters and digits": ("password: Тайна77", "Тайна77"),
     "russian letters and a sign": ("password: Тайна!Дом", "Тайна!Дом"),
+    "a key with a prefix": ("userPassword: P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "a key with a prefix, short": ("db_password: Ab1!x7", "Ab1!x7"),
+    "a key in quotes, short": ('{"password": "Ab1!x"}', "Ab1!x"),
+    "words between": ("Пароль пользователя: P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "a long dash": ("Пароль — P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "a dash": ("password - P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "is": ("password is P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "pass": ("pass: P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "passphrase": ("passphrase: P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "a row of a table": ("пароль | P@ssw0rd!2024", "P@ssw0rd!2024"),
+    "a value in angles": ("password: <P@ssw0rd!2024>", "P@ssw0rd!2024"),
 }
+NO_SECRET_CELLS = ("tokenType: bearer", "maxTokens: 4096", "Пароль — обязательное поле", "password - 8 знаков", "pass: 100%",
+                   "Пароль пользователя: любой", "password: <your-password>")
 
 
 @pytest.mark.parametrize("form", list(CELLS))
@@ -131,6 +197,20 @@ def test_a_password_in_the_objective_of_cases_is_refused(tmp_path: Path, form: s
 
 def test_a_title_that_speaks_of_a_password_holds_no_secret(tmp_path: Path) -> None:
     data = _cases_csv("Name", "Вход без password: отказ")
+    cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
+
+
+def test_a_short_password_in_the_body_of_test_data_is_refused_by_row_and_column(tmp_path: Path) -> None:
+    data = _cases_csv("Test Script (Step-by-Step) - Test Data", '{"password": "p4ss"}')
+    with pytest.raises(cases_import.CasesImportError) as refused:
+        cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
+    said = str(refused.value)
+    assert "строка 2, колонка Test Data: похоже на пароль" in said and "p4ss" not in said, said
+
+
+@pytest.mark.parametrize("text", NO_SECRET_CELLS)
+def test_a_cell_that_only_speaks_of_a_password_holds_no_secret(tmp_path: Path, text: str) -> None:
+    data = _cases_csv("Objective", text)
     cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
 
 

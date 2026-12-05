@@ -69,22 +69,52 @@ def split_expected(text: str) -> list[str]:
 
 # a password as plain text in a cell of an import — key, «:» or «=», a value; only for the CSV of --cases
 _CELL_PASSWORD = re.compile(r"(?i)(?<![\w-])(?P<key>пароль|password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*(?P<value>[^\s,;]+)")
-_NOT_A_VALUE = re.compile(r"^(?:—|-|\*+|<[^<>]*>?)$")
+_NOT_A_VALUE = re.compile(r"^(?:—|-|\*+|<[\w./:|-]*>?)$")  # a name in angles holds no other sign: «<P@ss…>» is a value
+_CELL_KEY = r"(?:пароль|password|passwd|pwd|secret|token|api[_-]?key)"
+_CELL_VALUE = r"""["'“”«»„`*]{0,3}(?P<value>[^\s,;"'“”«»„`|]+)"""
+# a key with a prefix or a tail (userPassword, db_password) and a key in quotes: a value of any length
+_CELL_WIDE = re.compile(r"(?i)(?P<head>[\w-]*?)(?P<key>" + _CELL_KEY + r""")(?P<tail>[\w-]*)(?P<quote>["'”»`]?)\s*[:=]\s*""" + _CELL_VALUE)
+# what stands for «:» in prose (a dash, an arrow, a pipe of a table, «is», words between) and the keys «pass», «passphrase», «passwort»
+_CELL_PROSE = re.compile(r"(?i)(?<![\w-])(?:(?P<key>" + _CELL_KEY + r")(?:[*_`]{0,3}[ \t]*(?:—|–|=>|->|→|\|)\s*|\s+-\s+|\s+(?:is|равен)\s+)"
+                         r"|(?P<phrase>пароль|password)(?:[ \t]+[\w-]+){1,3}[ \t]*:(?!//)\s*|(?P<other>pass|passphrase|passwort)\s*[:=]\s*)"
+                         + _CELL_VALUE)
+
+
+def _other_forms(text: str, titled: bool) -> list[tuple[str, str]]:
+    """(key, value) of the cell by the two forms above.  A value of letters alone under a key with a prefix or a tail, or after a form of prose,
+    is a word; one of digits alone under a tail (``maxTokens: 4096``) or after a form of prose is a count."""
+    from tools.project_inventory import TITLE_WORD, text_word
+
+    found = []
+    for match in _CELL_WIDE.finditer(text):
+        value, head, tail = match.group("value"), match.group("head"), match.group("tail")
+        if head or tail:
+            passed = text_word(value) or bool(tail) and value.strip(".)").isdigit()
+        else:  # the key itself, read only in quotes: judged as the key with no quotes
+            passed = not match.group("quote") or titled and bool(TITLE_WORD.match(value))
+        if not passed:
+            found.append((match.group("key"), value))
+    for match in _CELL_PROSE.finditer(text):
+        value = match.group("value")
+        if not (text_word(value) or value.strip("().%").isdigit() or "://" in value):  # the last: an address, not a value
+            found.append((match.group("key") or match.group("phrase") or match.group("other"), value))
+    return found
 
 
 def password_cells(cases: list[dict[str, Any]]) -> list[str]:
     """«строка N, колонка X: похоже на пароль (ключ …)» for each cell with an explicit secret value — never the value.
     A placeholder (``${VAR}``, ``<…>``, asterisks, «—») or a mention without a value («ввести пароль») is no secret; the
     value rule is the inventory's ``_secret_value``. Every cell with a text is read; outside the script a value in no quotes
-    made of Cyrillic letters alone is a word of a title («Вход без password: отказ»): the inventory's ``TITLE_WORD``."""
+    made of Cyrillic letters alone is a word of a title («Вход без password: отказ»): the inventory's ``TITLE_WORD``.
+    ``_other_forms`` reads the wider keys and the forms of prose."""
     from tools.project_inventory import TITLE_WORD, _secret_value
 
     cells = [(*cell, False) for cell in _cells(cases, ("Precondition",))] + [(*cell, True) for cell in _beside_the_script(cases)]
     found: list[str] = []
     for row, column, text, titled in sorted(cells, key=lambda cell: cell[0]):
-        keys = [match.group("key") for match in _CELL_PASSWORD.finditer(text or "")
-                if not _NOT_A_VALUE.match(value := match.group("value")) and _secret_value(value.encode("utf-8"))
-                and not (titled and TITLE_WORD.match(value))]
+        plain = [(match.group("key"), match.group("value")) for match in _CELL_PASSWORD.finditer(text or "")
+                 if not (titled and TITLE_WORD.match(match.group("value")))]
+        keys = [key for key, value in plain + _other_forms(text or "", titled) if not _NOT_A_VALUE.match(value) and _secret_value(value.encode("utf-8"))]
         if keys:
             found.append(f"строка {row}, колонка {column}: похоже на пароль (ключ «{keys[0]}»)")
     return found
