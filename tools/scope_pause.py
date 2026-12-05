@@ -49,7 +49,7 @@ def _marker(root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[st
     if len(answers) != 1:
         return None
     try:
-        return pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:baseline", answers[0])["artifact"]
+        return pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:baseline", answers[0], state)["artifact"]
     except (OSError, KeyError, ValueError) as error:  # the answer is in the journal and its file is not: not «no marker yet»
         raise ScopeRefused("SCOPE_MARKER_UNREADABLE", "ответ разметки (context-marker:baseline) есть в журнале, но его файл не читается или изменён; "
                            "fix: покажи это человеку — контекст дрейфовал; прогон не продолжается, новый прогон тем же scan с --new-run") from error
