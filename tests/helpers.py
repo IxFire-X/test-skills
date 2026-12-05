@@ -1,3 +1,4 @@
+import ast
 import contextlib
 import io
 import json
@@ -11,6 +12,15 @@ from tests.helpers_forge import generator_requests_before_dg  # noqa: F401 -- th
 from tools import api
 
 MODULE_PYTHON = ".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python"
+
+def literal_start(node: ast.expr | None) -> str:
+    """The literal start of a text written as an expression — a string, an f-string, a sum: how the message of a raise site opens."""
+    if isinstance(node, ast.JoinedStr):
+        return literal_start(node.values[0]) if node.values else ""
+    if isinstance(node, ast.BinOp):
+        return literal_start(node.left)
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
 
 def build_phase_two_baseline(
     project: Path,

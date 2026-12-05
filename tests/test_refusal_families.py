@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import literal_start
 from tools import api, fixes, json_cli, pilot_state, run_pipeline
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
@@ -18,11 +19,7 @@ _REFUSING = re.compile(r"Error|Stop|Mismatch|Refus|refus|Failure|Unsafe|Writer|C
 
 
 def _opening(node: ast.expr | None) -> str:
-    if isinstance(node, ast.JoinedStr) and node.values:
-        node = node.values[0]
-    if isinstance(node, ast.BinOp):
-        return _opening(node.left)
-    found = _CODE.match(node.value) if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+    found = _CODE.match(literal_start(node))
     return found[1] if found else ""
 
 

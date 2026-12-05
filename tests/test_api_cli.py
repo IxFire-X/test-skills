@@ -203,9 +203,9 @@ def _imported(tree: ast.Module) -> set[str]:
             found |= {parts[0], *parts[1:], *(alias.name for alias in node.names if parts == ["tools"])}
     return found
 
+
 def test_each_command_calls_exactly_one_package_function() -> None:
-    source = (ROOT / "tools" / "api.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
+    tree = _cycle()["api"][1]
     modules = {alias.asname or alias.name for node in tree.body if isinstance(node, ast.ImportFrom) and node.module == "tools"
                for alias in node.names}
     # V5-B3: the cycle (``stage_steps``) and the check of a candidate (``canonical_document``); no module of mode B is imported by api
@@ -227,7 +227,7 @@ def test_the_command_line_launches_no_process_and_no_model() -> None:
 
 
 def test_a_command_runs_once_and_in_no_loop() -> None:
-    api_tree, next_tree = (tree for _source, tree in _cycle().values())
+    api_tree, next_tree = (_cycle()[name][1] for name in ("api", "next_step"))
     main = next(node for node in api_tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
     assert not any(isinstance(node, (ast.For, ast.While)) for node in ast.walk(main))
     assert not any(isinstance(node, ast.While) for tree in (api_tree, next_tree) for node in ast.walk(tree))

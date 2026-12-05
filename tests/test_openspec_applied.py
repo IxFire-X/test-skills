@@ -7,11 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import literal_start
 from tests.test_openspec_selection import _entries, _scan
 from tests.test_task_docs_context import _write
 from tools import api, ready, run_pipeline, stage_steps
 from tools.build_context import RequirementConflict, build_context, openspec_applied
-from tools.fixes import OPENSPEC_REASONS, fix_for, human_for
+from tools.fixes import OPENSPEC_REASONS, REASONS, fix_for, human_for
 
 BASE, DELTA, DOCS = "openspec/specs/owners/spec.md", "openspec/changes/add-search/specs/owners/spec.md", ["openspec/specs/owners/spec.md", "openspec/changes/add-search"]
 CREATE = "### Requirement: Create\nCreate an owner.\n#### Scenario: Ok\n- WHEN saved\n- THEN stored\n"
@@ -155,23 +156,13 @@ def test_every_cause_of_the_composition_has_a_fix_of_its_own() -> None:
     assert len(fixes) > 8 and all(fixes) and len(set(fixes)) == len(fixes)
 
 
-def _opens(node: ast.expr | None) -> str:
-    """The literal start of a message written at a raise site."""
-    if isinstance(node, ast.JoinedStr):
-        return _opens(node.values[0]) if node.values else ""
-    if isinstance(node, ast.BinOp):
-        return _opens(node.left)
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
-
-
 def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own_fix() -> None:
     """A site that forgets the cause answers the general fix of its code without a word: only the two listed here are meant to."""
-    codes = ("OPENSPEC_SOURCE_CONFLICT", "PLAN_REVIEW_TOO_LARGE", "ZEPHYR_CSV_ROWS")  # the codes ``fixes._reason`` has a table of causes for
     cause_at, fix_at = {"RequirementConflict": 2, "CasesImportError": 2, "HostStop": 3}, {"HostStop": 2}  # their places among the arguments
     seen, general = 0, []
     for path in sorted((Path(__file__).resolve().parents[1] / "tools").glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not (isinstance(node, ast.Call) and node.args and _opens(node.args[0]).split(":", 1)[0] in codes):
+            if not (isinstance(node, ast.Call) and node.args and literal_start(node.args[0]).split(":", 1)[0] in REASONS):
                 continue
             seen += 1
             func = getattr(node.func, "id", getattr(node.func, "attr", ""))
@@ -179,7 +170,7 @@ def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own
             named = "cause" in keywords or len(node.args) > cause_at.get(func, len(node.args))
             own = "fix" in keywords or len(node.args) > fix_at.get(func, len(node.args)) or "; fix: " in ast.unparse(node)
             if not (named or own):
-                general.append((path.name, _opens(node.args[1]) if len(node.args) > 1 else ""))
+                general.append((path.name, literal_start(node.args[1]) if len(node.args) > 1 else ""))
     assert seen > 20 and general == [("build_context.py", "no requirement of the change applies: "), ("zephyr_csv.py", "")], general
 
 

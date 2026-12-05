@@ -448,10 +448,13 @@ CSV_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 )
 
 
+# the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, the plan that refusal leaves too large, a refused CSV
+REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "PLAN_REVIEW_TOO_LARGE": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS}
+
+
 def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | None:
-    """The row of ``OPENSPEC_REASONS`` (``CSV_REASONS``) of the ``cause`` of an OPENSPEC_SOURCE_CONFLICT or of a refused plan (of a ZEPHYR_CSV_ROWS)."""
-    rows = OPENSPEC_REASONS if code in ("OPENSPEC_SOURCE_CONFLICT", "PLAN_REVIEW_TOO_LARGE") else CSV_REASONS if code == "ZEPHYR_CSV_ROWS" else ()
-    return next((row for row in rows if row[0] == cause), None)
+    """The row of the ``cause`` of a code of ``REASONS``."""
+    return next((row for row in REASONS.get(code, ()) if row[0] == cause), None) if isinstance(code, str) else None
 
 
 CODE_ANSWER_FIX = ("ответ собрал код пакета из файлов OpenSpec, а не модель — повтор ответа модели его не исправит: это дефект пакета; "
@@ -464,7 +467,8 @@ HUMAN["IMPORT_REQUIREMENTS_INVALID"] = CODE_ANSWER_HUMAN  # the requirements of 
 
 
 def human_for(code: object, cause: str = "") -> str | None:
-    """The tester's phrase of a refusal or a warning code (of its ``cause``, when the raise site names it), or None — the answer then carries no ``human``."""
+    """The own phrase of a refusal or a warning code (of its ``cause``, when the raise site names it), or None: a refusal envelope then says the one of its
+    family (``envelope_human``), a warning carries no ``human``."""
     if (reason := _reason(code, cause)) and reason[2]:
         return reason[2]
     return HUMAN.get(code) if isinstance(code, str) else None
