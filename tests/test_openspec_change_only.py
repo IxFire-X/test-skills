@@ -16,7 +16,7 @@ from tools import api, pilot_state, ready
 from tools.build_context import RequirementConflict, build_context, openspec_applied, openspec_change_diff
 from tools.model_records import openspec_snapshots
 from tools.openspec_scope import SAME_AREA, THRESHOLD, Weights, impact_areas, lines, neighbours, question, summary_tail
-from tools.run_report import _acceptance_lines, _scope_lines, analyst_questions, openspec_scope_lines
+from tools.run_report import _acceptance_lines, _scope_lines, analyst_questions, build_report, openspec_scope_lines
 from tools.step_size import CHANGE_DIFF_VIEW, _change_diff
 
 pytestmark = pytest.mark.contract
@@ -166,7 +166,7 @@ def test_a_generator_batch_reads_was_and_now(tmp_path: Path, monkeypatch: pytest
 def test_an_added_beside_a_modified_not_applied_is_asked() -> None:
     said = lines("c", ["owners"], [("ADDED", "owners", "Search", "Find an owner by «телефон»")],
                  [("MODIFIED", "owners", "Lookup", "Look an owner up by «телефон»", DELTA, 9, "x")], [], "")
-    assert "- ADDED «Search» связан с неприменённым MODIFIED «Lookup»: его кейсы написаны по нынешнему тексту базы. Верно ли это?" in analyst_questions(said)
+    assert "- ADDED «Search» связан с неприменённым MODIFIED «Lookup»: его кейсы написаны по нынешнему тексту базы. Верно ли это?" in analyst_questions(said, code=said)
 
 
 PARTIAL = ("Объём неполный: применено 1 из 2 требований изменения add-search; не взято 1 — причины в строках «Не применено» (scan, status, report.md); "
@@ -240,13 +240,23 @@ def test_an_added_beside_a_modified_not_applied_lets_the_code_write_the_requirem
     assert code == 0, out  # was MODEL_STAGE_ARTIFACT_INVALID: the line of trap 2 had no « — » the schema of the marker asks for
 
 
+def test_a_requirements_answer_appended_after_acceptance_gives_no_pack_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                          capsys: pytest.CaptureFixture[str]) -> None:
+    _code, _out, root, attempt_id = _requirements_by_code(tmp_path, monkeypatch, capsys)
+    answer = next((root / "model-stage-artifacts" / attempt_id).glob("*.json"))
+    value = json.loads(answer.read_text(encoding="utf-8"))
+    value.get("artifact", value)["warnings"].append("Объём неполный: нет — выдумано")
+    answer.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    assert "выдумано" not in json.dumps(build_report(root.parent.parent, root.name)[0], ensure_ascii=False)
+
+
 def test_the_question_of_a_linked_line_with_its_place_is_text_7() -> None:
     assert question(f"{DELTA}:7 — {TEXT_7}") == f"- {TEXT_7}"
 
 
 def test_the_analyst_is_asked_texts_6_and_7_from_the_answer_of_the_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _code, _out, root, attempt_id = _requirements_by_code(tmp_path, monkeypatch, capsys)
-    said = analyst_questions(_answer_of(root, attempt_id)["warnings"])
+    said = analyst_questions(_answer_of(root, attempt_id)["warnings"], code=pilot_state.openspec_code_lines(root, attempt_id))
     assert f"- {TEXT_7}" in said and "- MODIFIED «Lookup» (" in said and "Кейсы на него не написаны" in said
 
 

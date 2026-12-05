@@ -20,8 +20,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from tools import call_trace, execution_gate, fixes, output_guard
 from tools.clock import parse_z
-from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS
-from tools.openspec_scope import question as openspec_question
+from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.run_store import project_of
 
@@ -96,7 +95,7 @@ def openspec_scope_lines(warnings: Iterable[Any]) -> list[str]:
 
 def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] = (),
                       autotest_notes: Sequence[Mapping[str, Any]] = (), imported: Mapping[str, Any] | None = None,
-                      unclear: Sequence[Mapping[str, Any]] = (), generated: Sequence[Mapping[str, Any]] = ()) -> str:
+                      unclear: Sequence[Mapping[str, Any]] = (), generated: Sequence[Mapping[str, Any]] = (), code: Sequence[str] = ()) -> str:
     """Group the four-field gap warnings (context-artifact-contract.md) by requirement; the rest goes to «Прочее».
 
     ``notes``/``autotest_notes`` — the WARNING/INFO findings of the accepted case/autotest review, with text.
@@ -113,10 +112,10 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     changed: list[str] = []  # a run of the change only: what did not apply, and an ADDED beside it (texts of 25.11)
     for warning in warnings:
         text = " ".join(str(warning).split())
-        if (said := openspec_question(text)) is not None:
+        if (said := openspec_question(text) if warning in code else None) is not None:
             changed.append(said)
             continue
-        if text.startswith(SCOPE_HEADS):  # the scope itself is a line of the report, no question
+        if warning in code and text.startswith(SCOPE_HEADS):  # the scope itself is a line of the report, no question; a line of that look from elsewhere is a remark
             continue
         parts = [part.strip() for part in text.split(SEPARATOR)]
         if len(parts) == 4 and all(parts):
@@ -1142,7 +1141,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "import": _with_restored(_import_summary(root, events), acceptance),
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
-        **({"openspec_scope": found} if (found := openspec_scope_lines(status.get("warnings") or [])) else {}),  # a run of the change only; none in any other run
+        **({"openspec_scope": found} if (found := openspec_scope_lines(pilot.openspec_code_lines(root, attempt_id))) else {}),  # a run of the change only; none in any other run
         **_unconfirmed(root, attempt_id, state),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
            if (asked := _generator_questions(root, attempt_id)) else {}),  # what the generator asked instead of a case: the count and the requirements, no text
@@ -1613,6 +1612,7 @@ def write_report(project: Path, run_id: str) -> list[str]:
 
 
 def _write_report(project: Path, run_id: str) -> list[str]:
+    from tools import pilot_state
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
     project = Path(project).resolve()
@@ -1626,7 +1626,7 @@ def _write_report(project: Path, run_id: str) -> list[str]:
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown(report).encode("utf-8"),
-        "questions-for-analyst.md": analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, _last_attempt(root))).encode("utf-8"),
+        "questions-for-analyst.md": analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, _last_attempt(root)), code=pilot_state.openspec_code_lines(root, _last_attempt(root))).encode("utf-8"),
     }
     written = []
     for name, data in outputs.items():

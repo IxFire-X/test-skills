@@ -211,7 +211,7 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
         return {}
     from tools.openspec_scope import summary_tail
     from tools.orchestrate_test_case_revision import acceptance_summary
-    from tools.pilot_state import derive_state, read_effective_canonical_if_present, read_model_stage_artifact
+    from tools.pilot_state import openspec_code_lines, read_effective_canonical_if_present
     from tools.review_canaries import recorded_answer
 
     try:
@@ -219,12 +219,6 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
         effective = read_effective_canonical_if_present(root, attempt_id) if acceptance else None
     except (KeyError, OSError, TypeError, ValueError):  # a line for a person never fails the command
         return {}
-    try:  # the tail of a change only: a marker that does not read leaves the line as it was
-        marker = next((event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED"
-                       and event.get("stage_instance_id") == "context-marker:baseline"), None) if acceptance else None
-        warnings = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", str(marker["artifact_digest"]))["artifact"].get("warnings") or [] if marker else []
-    except (KeyError, OSError, TypeError, ValueError):
-        warnings = []
     if acceptance is None:
         return {}
     document = (effective or {}).get("document") or {}
@@ -233,7 +227,7 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
         shown = None if csv is None else csv.relative_to(Path(project).resolve()).as_posix()
     except ValueError:
         shown = str(csv)
-    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file()), warnings)}
+    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file()), openspec_code_lines(root, attempt_id))}  # the tail of a change only
 
 
 def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:

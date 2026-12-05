@@ -199,11 +199,11 @@ def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any] | None)
         return {}
 
 
-def draft_questions(marker: Mapping[str, Any]) -> str:
+def draft_questions(marker: Mapping[str, Any], code: Sequence[str] = ()) -> str:
     """``questions-for-analyst.md`` of the marker's warnings alone — the same text the report builds from all of the run's."""
     from tools.run_report import analyst_questions
 
-    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker))
+    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker), code=code)
 
 
 def _bound(root: Path, attempt_id: str, raw: bytes, state: Mapping[str, Any] | None) -> bool:
@@ -352,7 +352,7 @@ def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
     target = root / "questions-for-analyst.md"  # the way the report writes it: confined, never through a link
-    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker).encode("utf-8"))
+    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, pilot_state.openspec_code_lines(root, attempt_id)).encode("utf-8"))
     return target
 
 

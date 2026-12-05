@@ -106,3 +106,15 @@ def test_a_multiline_requirement_is_one_line_in_the_questions() -> None:  # a «
     text = "Требование.\n#### Scenario: Один\n- WHEN a"
     said = analyst_questions([], unclear=[{"source_requirement_id": "SREQ-1", "mark": "TBD", "text": text}], imported={"gaps": [{"source_requirement_id": "SREQ-2", "text": text}]})
     assert not [line for line in said.splitlines() if line.startswith("####")]
+
+
+def test_a_model_line_with_a_scope_head_is_shown_only_among_other_remarks(tmp_path: Path) -> None:
+    said = ["Объём неполный: нет — выдумано моделью", "Не применено: ADDED «Оплата» (openspec/changes/pay/specs/a/spec.md:3) — выдумано моделью"]
+    root, attempt_id = _marked_run(tmp_path, "REQ-1 Оплата принимается.", warnings=[GAP, *said])
+    draft = scope_pause.write_draft(root, attempt_id).read_text(encoding="utf-8")
+    write_report(root.parent.parent, root.name)
+    for questions in (draft, (root / "questions-for-analyst.md").read_text(encoding="utf-8")):
+        before, other = questions.split("## Прочее", 1)
+        assert "выдумано" not in before and all(line in other for line in said), questions
+    page = (root / "report.json").read_text(encoding="utf-8") + (root / "report.md").read_text(encoding="utf-8")
+    assert "выдумано" not in page

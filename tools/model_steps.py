@@ -179,6 +179,20 @@ def openspec_marker_requirements(run_root: Path, attempt_id: str) -> Mapping[str
     return publish_model_stage_artifact(run_root, attempt_id, stage, artifact)
 
 
+def openspec_code_lines(run_root: Path, attempt_id: str) -> list[str]:
+    """The warnings of ``context-marker:requirements`` in a run whose requirements the code answers — the one source of the lines about the scope
+    of a change; none in any other run, and none while the answer does not read."""
+    stage = "context-marker:requirements"
+    try:
+        if not openspec_marker_by_code(run_root):
+            return []
+        digest = next(event["artifact_digest"] for event in derive_state(_run_root(run_root)[1])["events"]
+                      if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage)
+        return [str(line) for line in read_model_stage_artifact(run_root, attempt_id, stage, str(digest))["artifact"].get("warnings") or []]
+    except (KeyError, OSError, StopIteration, TypeError, ValueError):
+        return []
+
+
 def _reconcile_requirements_openspec(
     project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], request: Mapping[str, Any], value: Mapping[str, Any],
 ) -> None:
