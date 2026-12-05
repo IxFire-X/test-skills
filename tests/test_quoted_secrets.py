@@ -51,7 +51,7 @@ def test_a_quoted_password_hidden_by_the_format_leaves_the_file_out(tmp_path: Pa
     assert project_inventory._secret_rule(tmp_path / rel, data, rel) == ("token-assignment-v1", "token-signature")
 
 
-# a key in quotes the format hides, and the keys of a document the signature of tokens does not read: one row per form
+# a key in quotes the format hides, and the forms of a document the signature of tokens does not read: one row per form
 KEYED = f'{{"password": "{VALUE}"}}'
 DOCUMENTS = {
     "json key": ("docs/a.json", ('{"example": "{~"password~": ~"%s~"}"}' % VALUE).replace("~", BS)),
@@ -59,13 +59,19 @@ DOCUMENTS = {
     "md key": ("docs/a.md", KEYED.replace("password", "token").replace('"', "&quot;")),
     "html key": ("docs/a.html", "<p>%s</p>" % KEYED.replace('"', "&quot;")),
     "csv key": ("docs/a.csv", 'name,note\nвход,"%s"\n' % KEYED.replace('"', '""')),
+    "special characters": ("docs/a.md", 'password = "P@ssw0rd!2024"'),
+    "special characters in single quotes": ("docs/a.txt", "secret: 'P@ssw0rd!2024'"),
+    "special characters in guillemets": ("docs/a.md", "password = «P@ssw0rd!2024»"),
     "russian key": ("docs/a.md", "пароль: S3cretPass99"),
     "russian key in capitals, quoted": ("docs/a.md", 'Пароль = "S3cret!Pass"'),
     "pwd": ("docs/a.md", "pwd=S3cretPass99"),
 }
 NO_SECRETS = {
-    "placeholder of a variable": 'pwd = "${DATABASE_PWD}"',
-    "placeholder in angles": "пароль: <ваш-пароль>",
+    "placeholder in angles": 'password = "<your-password>"',
+    "placeholder of a variable": 'token: "${ACCESS_TOKEN}"',
+    "placeholder of the russian key": "пароль: <ваш-пароль>",
+    "variable of pwd": 'pwd = "${DATABASE_PWD}"',
+    "a placeholder between dollars": 'token="$next-version$"',  # gson/pom.xml
     "a word of the text": "пароль: обязательное поле",
     "a short value": 'password = "Ab1!x"',  # the residual risk of the note
     "an example of a requirement beside guillemets": '«Вход»: {"password": "jakejake"}',  # a key in the plain quotes of a document

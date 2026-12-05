@@ -341,20 +341,20 @@ def token_signature_rule(contents: bytes, *, source: bool = False, settings: boo
 # A key in quotes the format hides (``shown_quotes`` marks them \x01): in any format but a spec.  A key in the plain quotes of a document stays
 # the example of a requirement (``_QUOTED_ASSIGNMENT`` reads it in settings files only).
 _HIDDEN_KEY = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\x01\s*[:=]\s*[\x01'\"]?[A-Za-z0-9_./+=-]{8,}")
-# Under the keys «пароль» and «pwd» a document writes a password the signature of tokens does not read: a value in quotes of any characters but
-# blanks and quotes, or in none.  A word of Russian letters alone in no quotes is a word of the text; a placeholder is no value.
+# A document writes a password the signature of tokens does not read: a value in quotes made of any characters but blanks and quotes, and the
+# keys «пароль» and «pwd», in quotes or not.  A word of Russian letters alone in no quotes is a word of the text; a placeholder is no value.
 TITLE_WORD = re.compile(r"[А-Яа-яЁё]+\Z")
-_DOCUMENT_FORM = (r"""(?i)(?:(?<![a-z])pwd|пароль)%s\s*[:=]\s*"""
+_DOCUMENT_FORM = (r"""(?i)(?:(?P<token>api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)|(?<![a-z])pwd|пароль)%s\s*[:=]\s*"""
                   r"""(?:(?P<q>[\x01'"])(?P<quoted>[^\s\x01'"]{8,}+)(?P=q)|(?P<bare>[^\s\x01'",;]{8,}+))""")
 _DOCUMENT_FORMS = {settings: re.compile(_DOCUMENT_FORM % (r"""[\x01'"]?""" if settings else r"\x01?")) for settings in (False, True)}
-_NO_VALUE = re.compile(r"<[^<>]*>|\{\{[^{}]*\}\}|\$\w+|\*+")
+_NO_VALUE = re.compile(r"<[^<>]*>|\{\{[^{}]*\}\}|\$\w+|\$[\w.-]+\$|\*+")
 
 
 def _document_form(marked: bytes, settings: bool) -> bool:
     """Whether the text, the hidden quotes marked, assigns a value in one of those forms; ``settings``: the key may stand in plain quotes."""
     for match in _DOCUMENT_FORMS[settings].finditer(marked.decode("utf-8", "replace")):
         quoted, bare = match.group("quoted"), match.group("bare")
-        if quoted is None and TITLE_WORD.match(bare):
+        if quoted is None and (match.group("token") or TITLE_WORD.match(bare)):  # the keys of the signature in no quotes are its own to judge
             continue
         value = quoted or bare
         if not _NO_VALUE.fullmatch(value) and _secret_value(value.encode("utf-8")):
