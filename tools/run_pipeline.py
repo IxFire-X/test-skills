@@ -11,7 +11,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from tools import call_trace, execution_gate
-from tools.fixes import fix_for, human_for
+from tools.fixes import family_of, fix_for, human_for
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.run_facts import (
     human_summary,
@@ -100,11 +100,12 @@ def _cause_of(error: BaseException) -> dict[str, str]:
 
 
 def _envelope(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """The one refusal envelope {status, code, message, fix, next}; ``reason`` stays beside ``code``."""
+    """The one refusal envelope {status, code, message, fix, next, family}; ``reason`` stays beside ``code``."""
     reason = payload.get("reason") or payload.get("code") or "ERROR"
-    human = human_for(payload.get("code") or reason, str(payload.get("cause") or ""))
-    return {**{key: value for key, value in payload.items() if key != "cause"}, "code": payload.get("code") or reason, "message": payload.get("message") or payload.get("detail") or reason,
-            "fix": payload.get("fix"), "next": payload.get("next"), **({"human": human} if human else {})}
+    code = payload.get("code") or reason
+    human = human_for(code, str(payload.get("cause") or ""))
+    return {**{key: value for key, value in payload.items() if key != "cause"}, "code": code, "message": payload.get("message") or payload.get("detail") or reason,
+            "fix": payload.get("fix"), "next": payload.get("next"), "family": family_of(code, str(payload.get("fix") or "")), **({"human": human} if human else {})}
 
 
 def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, Any], module: str | None = None) -> int | None:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import fixes, json_cli
+from tools import fixes, json_cli, run_pipeline
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 _CODE = re.compile(r"^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?::|$)")
@@ -64,6 +64,15 @@ def test_a_code_is_in_one_family_and_is_a_code_of_the_package() -> None:
 ])
 def test_the_envelope_says_the_family(message: str, family: str) -> None:
     assert json_cli.error_envelope(ValueError(message))["family"] == family
+
+
+def test_a_refusal_of_run_pipeline_says_it_too(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def refuse(_args: object) -> int:
+        raise run_pipeline.HostStop("SCAN_RUN_IN_PROGRESS", "busy", "продолжите его")
+
+    monkeypatch.setattr(run_pipeline, "cmd_status", refuse)
+    assert run_pipeline.main(["status", "--project", ".", "--run", "a" * 32]) == 2
+    assert json.loads(capsys.readouterr().out)["family"] == "ASK_HUMAN"
 
 
 def test_the_other_envelopes_say_it_too(capsys: pytest.CaptureFixture[str]) -> None:
