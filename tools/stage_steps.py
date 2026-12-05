@@ -87,17 +87,21 @@ def _batch_stage(batch: Mapping[str, Any]) -> str:
 
 
 def _generator_steps(root: Path) -> list[dict[str, Any]]:
-    """The batches of the published plan in order; one waits for the answer of the batch before it (the order is the code's)."""
+    """The batches of the published plan in order; one waits for the answer of the batch before it (the order is the code's).  A batch the plan carries from an
+    earlier run is the code's (``by_code``) while no answer of it is recorded."""
     state = pilot_state.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     published = pilot_state.published_generator_inputs(project_of(root), root, state, attempt_id)
     if published is None:
         return []
     done = {event.get("stage_instance_id") for event in pilot_state.whole_answers(state["events"], attempt_id)}
+    carried = carry.carried_listed(root, attempt_id, state, published[0]["digest"])
     steps: list[dict[str, Any]] = []
     for batch in sorted(published[0]["batches"], key=pilot_state.batch_ordinal):
         step: dict[str, Any] = {"stage": _batch_stage(batch), "input_digests": [], "done": _batch_stage(batch) in done,
                                 "invocation": f"tc-generator-{batch['namespace']}"}  # a label: no ":" and no long hex (the id of the batch reads as a secret)
+        if batch["batch_id"] in carried and not _events(state, attempt_id, step["stage"], "MODEL_RESPONSE_RECEIVED"):
+            step["by_code"] = True
         if pilot_state.batch_ordinal(batch) > 1:  # the capabilities of the batches before it are its fifth input, published by the code before its request
             step["before"] = lambda batch_id=batch["batch_id"]: pilot_state.publish_prior_capabilities(root, attempt_id, batch_id)
         if steps and not steps[-1]["done"]:
@@ -520,10 +524,29 @@ def _stuck(stage: str, run_id: str, why: str = "") -> pilot_state.ReuseSourceInv
                                           "а если источник не проходит проверки — обычным путём её не ответить: оставь прогон (finish --abandon LEFT_BEFORE_REVIEW, если ревью ещё не открывалось) и начни новый: scan с --new-run")
 
 
-def _by_code(root: Path, attempt_id: str, stage: str, dry_run: bool = False) -> dict[str, Any]:
+def _by_code(root: Path, state: Mapping[str, Any], attempt_id: str, step: Mapping[str, Any], dry_run: bool = False) -> dict[str, Any]:
     """The answer of a step the code answers (``step["by_code"]``), for ``prepare`` and ``submit`` alike: the code writes it, no slot is looked at."""
+    stage = step["stage"]
+    if stage.startswith("tc-generator:"):
+        return _carried_batch(root, state, attempt_id, step, dry_run)
     made = {} if dry_run else pilot_state.openspec_marker_requirements(root, attempt_id) if cases_import.cases_path(root) is None else cases_import.import_requirements(root, attempt_id)
     return {"stage": stage, "model_call": False, "note": "ответа модели не нужно: требования собрал код", **{key: value for key, value in made.items() if key != "artifact"}}
+
+
+def _carried_batch(root: Path, state: Mapping[str, Any], attempt_id: str, step: Mapping[str, Any], dry_run: bool) -> dict[str, Any]:
+    """The answer of a carried batch: cut by the code from the source run proved anew, recorded under a request of the code after the checks of a submit — a call
+    cut before the answer does the same again.  No file of a role, no control word, no slot."""
+    stage = step["stage"]
+    _refuse_terminal(state, attempt_id)
+    said = {"stage": stage, "model_call": False, "note": "ответа модели не нужно: пачку перенёс код из прошлого прогона"}
+    if dry_run:
+        return said
+    fragment, run_id = carry.code_fragment(root, attempt_id, stage.partition(":")[2])  # before anything is written: a source that no longer holds writes nothing
+    if "before" in step:  # the capabilities of the earlier batches, an input of its request
+        step["before"]()
+    carry.request_batch(root, attempt_id, stage)
+    pilot_state.publish_model_stage_artifact(root, attempt_id, stage, fragment, before_write=lambda value: _assemble(root, stage, value, False, None))
+    return {**said, "answered": True, "reused_from": run_id, **_accepted(root, stage)}
 
 
 def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocation_id: str | None = None, reuse_from: str | None = None,
@@ -547,8 +570,9 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         raise ValueError("INVALID_ARGUMENT: --fresh-context и --invocation-id не идут с --reuse-from — сессия и независимость ревью берутся из источника; fix: prepare --stage "
                          f"{stage} --reuse-from <run_id>" + (" --accept-self-review (только если источник проверен в той же сессии и человек согласен)" if "open" in step else ""))
     pilot_state.context_receipts(root, attempt_id, state)  # a changed file of the context is CONTEXT_DRIFTED with its way out, before any request or consent is written (the readers below fail after them)
-    if "by_code" in step:  # the requirements of an import without documents, or of OpenSpec files alone: the code answers (the request, the answer and the skeleton are one transition)
-        return _by_code(root, attempt_id, stage)
+    if "by_code" in step:  # the requirements of an import without documents or of OpenSpec files alone, and a carried batch: the code answers (one transition)
+        _refuse_unready(stage, step)
+        return _by_code(root, state, attempt_id, step)
     if "direct" in step:  # no request of a model: the step says what the answer needs and takes it itself
         noted: Mapping[str, Any] = {}
         if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source repeated, or one that carries its cases
@@ -638,7 +662,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
     if "by_code" in step:  # also after a prepare cut between its request and its answer: what lies in the slot is never taken under the code's request
         _refuse_terminal(state, attempt_id)
         pilot_state.context_receipts(root, attempt_id, state)
-        return _by_code(root, attempt_id, stage, dry_run)
+        return _by_code(root, state, attempt_id, step, dry_run)
     if not _events(state, attempt_id, stage, "MODEL_REQUESTED"):
         raise ValueError(f"STAGE_NOT_PREPARED: {stage} has no request yet; fix: prepare --stage {stage}, затем модель, затем submit")
     if recorded := _recorded_reuse(root, state, attempt_id, stage):  # the answer of this stage is the source's, not the slot's
@@ -683,5 +707,6 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
         return {"next": {"verb": "finish", "stage": None}, "abandon": cause, "waiting_for": "agent",
                 "recovery": f"повтор стадии {step['stage']} исчерпан, третьего вызова модели нет: закрой прогон командой next_command (finish --abandon {cause}) и выполни команду нового scan, которую она напечатает"}
     verb = "submit" if asked or not pending or ("direct" in step and slot(root, step["stage"]).is_file()) else "prepare"
-    return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if asked else "agent",
-            **({"budget": _budget(root, step)} if "bytes" in step or asked else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))})}
+    model = asked is not None and "by_code" not in step  # a request of the code asks no model
+    return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent",
+            **({"budget": _budget(root, step)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))})}

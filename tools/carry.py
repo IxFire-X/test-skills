@@ -31,6 +31,8 @@ _PACK_ROOT = Path(__file__).resolve().parents[1]
 _BLOCKS_SCHEMA = _PACK_ROOT / "schemas" / "requirement-blocks.schema.json"
 CARRIED_KIND = "carried-cases"  # the receipt of a run whose plan carries: ``{carried: {source, plan_digest, batches, affected, share}}``
 _CARRIED_SCHEMA = _PACK_ROOT / "schemas" / "carried-cases.schema.json"
+CARRY_MODEL_ID = "controller:carry"  # the label of the request of a carried batch: the report counts it as a step of the code; whether a batch is carried, the receipt says
+_CONTENT = ("source_to_canonical_mappings", "requirements", "operation_capabilities", "test_cases", "analyst_questions", "diagnostics")
 _NAMED = 8  # so many of the differing inputs a reason names
 
 
@@ -263,8 +265,9 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
     *carried* — the source requirements of the batch, id in the source → id in the new run; *answered* — the fragment the source batch recorded;
     *numbers* — the same pairs of every carried batch, *documents* — the documents of the task: what the ``provenance`` of a canonical requirement
     (``_placed``), the questions and the diagnostics name is written as the new run names it.  Taken: what ``_taken`` takes, the questions of
-    *answered* to the analyst about the requirements taken and its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes."""
-    from tools.batch_assembly import with_digest
+    *answered* to the analyst about the requirements taken and its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes.  Laid
+    out as ``submit`` lays out an answer: what is cut is what is recorded."""
+    from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment, with_digest
 
     part = _taken(canon, answered, carried)
     mapped, cases = part["mappings"], part["cases"]
@@ -278,7 +281,7 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
                  if (named := [item for item in row["requirement_ids"] if item in own])]
     diagnostics = [{**row, "code": _renumbered(row["code"], numbers), "message": _renumbered(row["message"], numbers)}
                    for row in _diagnostics(answered, {*carried, *own, *(case["case_id"] for case in cases)})]
-    return with_digest({
+    body = {
         "schema_version": "1.0.0", "status": "COMPLETE", "batch_id": batch["batch_id"], "namespace": batch["namespace"], "plan_digest": plan["digest"],
         "header_digest": batch["header_digest"], "context_receipt_digest": batch["context_receipt_digest"], "context_receipt": dict(receipt),
         "owned_source_requirement_ids": list(batch["owned_source_requirement_ids"]), "source_to_canonical_mappings": mapped,
@@ -286,7 +289,8 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
         "operation_capabilities": part["operations"],
         "test_cases": [{**case, "display_order": place} for place, case in enumerate(cases, 1)],
         "diagnostics": diagnostics, **({"analyst_questions": questions} if questions else {}),
-    })
+    }
+    return with_digest(fill_fragment_mechanics(normalize_fragment(body)[0])[0])
 
 
 def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -503,14 +507,31 @@ def carried_batches(project: Path, found: Mapping[str, Any]) -> list[dict[str, A
             if (mine := {item: pairs[item] for item in batch["owned_source_requirement_ids"] if item in pairs})]
 
 
-def _carried_entry(canon: Mapping[str, Any], row: Mapping[str, Any], batch: Mapping[str, Any]) -> dict[str, Any]:
+def content_digest(fragment: Mapping[str, Any]) -> str:
+    """What a carried batch says — all of an answer but its bindings to the run."""
+    return json_digest({name: fragment.get(name) for name in _CONTENT})
+
+
+def _cut(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], row: Mapping[str, Any], batch: Mapping[str, Any],
+         receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """The fragment of the carried batch *batch* of *plan*, cut from the source batch of *row*, one of *rows* (:func:`carried_batches` of *found*)."""
+    numbers = {old: new for item in rows for old, new in item["pairs"].items()}
+    return cut_fragment(found["effective"]["document"], row["fragment"], row["pairs"], plan, batch, receipt, numbers,
+                        [item["path"] for item in found["blocks"]["documents"]])
+
+
+def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], row: Mapping[str, Any],
+                   batch: Mapping[str, Any]) -> dict[str, Any]:
     """What the receipt says of *batch*, the carried batch of the new plan cut from the source batch of *row* (:func:`carried_batches`): who wrote it,
-    its requirements with their prints, and the cases and operations the cut takes from *canon*, by id and digest."""
+    its requirements with their prints, the cases and operations the cut takes from the canon of the source, by id and digest, and the digest of all the
+    cut says."""
     if sorted(batch["owned_source_requirement_ids"]) != sorted(row["pairs"].values()):
         raise ValueError(f"пачка {batch['batch_id']} плана держит не те требования, что переносятся из источника")
+    canon = found["effective"]["document"]
     part = _taken(canon, row["fragment"], row["pairs"])
     prints = {item["source_requirement_id"]: requirement_print(item) for item in canon["source_requirements"]}
     return {"batch_id": batch["batch_id"], "namespace": batch["namespace"], "origin": row["origin"],
+            "content": content_digest(_cut(found, plan, rows, row, batch, {"digest": batch["context_receipt_digest"]})),
             "requirements": [{"source_requirement_id": new, "carried_from": old, "print": prints[old]} for old, new in row["pairs"].items()],
             "cases": [{"case_id": case["case_id"], "digest": case_digest(case)} for case in part["cases"]],
             "operations": [{"capability_id": item["capability_id"], "digest": json_digest(item)} for item in part["operations"]]}
@@ -524,7 +545,7 @@ def carried_value(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Seque
     return {"source": {"run_id": source["run_id"], "attempt_id": str(source["attempt"]["attempt_id"]), "effective_digest": effective["digest"],
                        "document_digest": effective["document_digest"], "ledger_digest": effective["reviewer_session_digest"],
                        "blocks_digest": found["blocks_digest"]},
-            "plan_digest": plan["digest"], "batches": [_carried_entry(effective["document"], row, batches[row["batch"]["namespace"]]) for row in rows],
+            "plan_digest": plan["digest"], "batches": [_carried_entry(found, plan, rows, row, batches[row["batch"]["namespace"]]) for row in rows],
             "affected": found["choice"]["affected"], "share": found["choice"]["share"]}
 
 
@@ -554,6 +575,63 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
     except (IndexError, KeyError, OSError, TypeError, ValueError) as error:
         raise model_inputs.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: перенесённые кейсы расходятся с источником: {str(error)[:300]}; fix: {CLOSE_RUN_FIX}") from error
     return {"carried": recorded, "found": found, "rows": rows}
+
+
+# ---- a carried batch, answered by the code -------------------------------------------------------------------------------------------------
+
+def carried_listed(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> dict[str, Mapping[str, Any]]:
+    """``{batch_id: its row of the receipt carried-cases}`` — the batches of the plan *plan_digest* the code answers; the journal says it, no label of a
+    request.  A run that carries nothing reads nothing for it."""
+    return {row["batch_id"]: row for row in (_recorded_carry(root, attempt_id, state, plan_digest) or {}).get("batches", ())}
+
+
+def request_inputs(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str, batch_id: str) -> list[tuple[str, str]]:
+    """The further input of the request of a carried batch — the digest of the receipt ``carried-cases`` — with where it comes from; none of another batch."""
+    from tools import pilot_state
+
+    if batch_id not in carried_listed(root, attempt_id, state, plan_digest):
+        return []
+    return [(str(pilot_state.publication_in(state, attempt_id, CARRIED_KIND)["artifact_digest"]), f"квитанция {CARRIED_KIND}: пачку {batch_id} отвечает код")]
+
+
+def check_carried(root: Path, attempt_id: str, state: Mapping[str, Any], plan: Mapping[str, Any], fragments: Sequence[Mapping[str, Any]]) -> None:
+    """The recorded answers *fragments*, in the order of *plan*: the one of a carried batch says what the receipt says of it, or the set is not assembled."""
+    from tools import model_inputs
+    from tools.fixes import CLOSE_RUN_FIX
+
+    listed = carried_listed(root, attempt_id, state, plan["digest"])
+    for batch, fragment in zip(plan["batches"], fragments, strict=True):
+        if (entry := listed.get(batch["batch_id"])) and content_digest(fragment) != entry["content"]:
+            raise model_inputs.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: пачка {batch['namespace']} перенесена, а записанный ответ не тот, что в квитанции "
+                                                  f"{CARRIED_KIND}; fix: {CLOSE_RUN_FIX}")
+
+
+def code_fragment(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], str]:
+    """``(fragment, run id of the source)`` — the answer of the carried batch *batch_id* of this run, cut anew from the source proved whole
+    (:func:`proved_carry`); reads only."""
+    from tools import model_inputs, pilot_state
+    from tools.run_store import project_of
+
+    project, state = project_of(root), pilot_state.derive_state(root)
+    proved = proved_carry(project, root, state, next(row for row in state["attempts"] if row["attempt_id"] == attempt_id))
+    plan = model_inputs.generator_input(project, root, state, attempt_id, "plan")
+    batch = next(row for row in plan["batches"] if row["batch_id"] == batch_id)
+    row = next(row for row in proved["rows"] if row["batch"]["namespace"] == batch["namespace"])
+    receipt = pilot_state.read_context_selection(root, attempt_id, str(batch["context_receipt_digest"]))
+    return _cut(proved["found"], plan, proved["rows"], row, batch, receipt), proved["found"]["source"]["run_id"]
+
+
+def request_batch(root: Path, attempt_id: str, stage: str) -> None:
+    """The request of a carried batch, written by the code: the inputs the journal fixes, the receipt of the carry the last of them.  A call cut after it
+    finds it again."""
+    from tools import model_inputs, pilot_state
+    from tools.run_store import project_of
+
+    state = pilot_state.derive_state(root)
+    attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
+    inputs = model_inputs.expected_model_inputs(project_of(root), root, state, attempt, stage)
+    pilot_state.publish_code_step_request(root, attempt_id, stage, model_id=CARRY_MODEL_ID, invocation_id=f"carry-{attempt_id[:12]}",
+                                          input_digests=[digest for digest, _source in inputs])
 
 
 # ---- the plan of a repeat ----------------------------------------------------------------------------------------------------------------

@@ -26,10 +26,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["batch_id", "namespace", "origin", "requirements", "cases", "operations"],
+        "required": ["batch_id", "namespace", "origin", "content", "requirements", "cases", "operations"],
         "properties": {
           "batch_id": {"$ref": "#/$defs/name"},
           "namespace": {"$ref": "#/$defs/name"},
+          "content": {"$ref": "#/$defs/digest", "description": "all the carried answer says but its bindings to the run: the recorded answer of the batch must say the same"},
           "origin": {
             "type": "object",
             "additionalProperties": false,

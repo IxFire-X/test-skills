@@ -1711,6 +1711,7 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
 def journal_assembly(run_root: Path, attempt_id: str) -> tuple[dict[str, Any], dict[str, Any], list[Any]]:
     """``(candidate, assembly receipt, fragments)`` — ``assemble_candidate`` over the published plan and header
     and the tc-generator answers of the journal in plan order: the bytes the last ``submit`` of the generator checked (only reads)."""
+    from tools import carry
     from tools.batch_assembly import assemble_candidate
     from tools.pilot_state import _run_root, derive_state, generator_input as _generator_input, read_model_stage_artifact
 
@@ -1732,6 +1733,7 @@ def journal_assembly(run_root: Path, attempt_id: str) -> tuple[dict[str, Any], d
     if kept is not None and key in kept:
         return copy.deepcopy(kept[key])
     fragments = [read_model_stage_artifact(root, attempt_id, stage, answers[stage])["artifact"] for stage in stages]
+    carry.check_carried(root, attempt_id, state, plan, fragments)  # a carried batch is the one the code cut
     candidate, assembly = assemble_candidate(_plain(header), _plain(plan), [_plain(item) for item in fragments])
     if kept is not None:
         kept[key] = copy.deepcopy((candidate, assembly, fragments))

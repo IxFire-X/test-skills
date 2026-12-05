@@ -1319,8 +1319,7 @@ def _expected_model_inputs(
         expected = [
             (str(markers[0]["artifact_digest"]), "content_digest ответа context-marker:baseline (submit)"),
             (str(batch["context_receipt_digest"]), f"context_receipt_digest батча {instance} в опубликованном плане"),
-            # the further context receipts of the plan, in its order
-            *((context, f"context_receipt_digests[{index}] опубликованного плана") for index, context in enumerate(_plan_contexts(plan)) if index),
+            *((context, f"context_receipt_digests[{index}] опубликованного плана") for index, context in enumerate(_plan_contexts(plan)) if index),  # the further context receipts, in the plan's order
             (str(plan["digest"]), "digest плана (submit --stage plan)"),
             (str(header["digest"]), "digest header (submit --stage plan)"),
         ]
@@ -1344,7 +1343,8 @@ def _expected_model_inputs(
                     f"MODEL_INPUTS_MISMATCH: скелет пачки {instance} не опубликован; fix: повтори submit --stage plan — он опубликует скелеты пачек"
                 ) from error
             expected.append((str(skeleton["digest"]), f"скелет пачки {instance} (submit --stage plan)"))
-        return expected
+        from tools.carry import request_inputs  # above the core: the receipt of a carry is its business
+        return expected + request_inputs(root, attempt_id, state, str(plan["digest"]), instance)
     try:
         if stage == "tc-reviewer":
             boundary = _read_attempt_receipt_with_state(project, root, state, attempt_id, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]

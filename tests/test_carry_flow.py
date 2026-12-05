@@ -1,5 +1,5 @@
-"""v0.9, B5, by the commands of a delivery: a run whose cases the review accepted whole, its document changed, a new scan and marker — and the plan of a
-repeat (``prepare --stage plan --reuse-from``).  What the code decides piece by piece: ``test_carry.py``."""
+"""v0.9, B5, by the commands of a delivery: a run whose cases the review accepted whole, its document changed, a new scan and marker — the plan of a
+repeat (``prepare --stage plan --reuse-from``) and its batches.  What the code decides piece by piece: ``test_carry.py``."""
 from __future__ import annotations
 
 import hashlib
@@ -8,9 +8,15 @@ from pathlib import Path
 import pytest
 
 from tests import test_profile_flows as flows
+from tests.helpers_canon import batch_fragment
+from tests.helpers_review import verdict_file
 from tests.helpers_run import published_plan_of
 from tests.test_pack_profile import copy_profile
-from tools.pilot_state import derive_state, publication_in, read_attempt_receipt
+from tools import carry, stage_steps
+from tools.batch_assembly import with_digest
+from tools.orchestrate_test_case_revision import journal_assembly
+from tools.pilot_state import (derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
+                               read_effective_canonical, read_model_request)
 
 DOCUMENT = "docs/requirements.md"
 
@@ -28,15 +34,15 @@ def source(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     return run
 
 
-def _lines(changed: int = 0) -> list[str]:
-    """The requirement lines of the document of ``source``; ``changed`` — the one that says another thing now."""
-    return [f"REQ-{number} " + ("Пользователь видит пустой список. " if number == changed else "Пользователь видит список значений. ") * 60 for number in (1, 2, 3)]
+def _lines(*changed: int) -> list[str]:
+    """The requirement lines of the document of ``source``; ``changed`` — those that say another thing now."""
+    return [f"REQ-{number} " + ("Пользователь видит пустой список. " if number in changed else "Пользователь видит список значений. ") * 60 for number in (1, 2, 3)]
 
 
-def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Требования", warnings: tuple[str, ...] = ()) -> tuple[Path, str]:
-    """The document of the project of ``source`` says ``title`` and ``lines`` now; a new scan and its marker, one requirement a line: the new run waits for
-    its plan."""
-    (source["project"] / DOCUMENT).write_text(f"# {title}\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
+def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Требования", warnings: tuple[str, ...] = (), tail: str = "") -> tuple[Path, str]:
+    """The document of the project of ``source`` says ``title`` and ``lines`` now (``tail``: blank lines, no part of any requirement); a new scan and its
+    marker, one requirement a line: the new run waits for its plan."""
+    (source["project"] / DOCUMENT).write_text(f"# {title}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
     code, scanned = flows._scan(pack, "--project", str(source["project"]), "--docs", DOCUMENT, "--profile", "cases-only-v1", "--module", "python-pytest", "--new-run")
     assert code == 0, scanned
     root = Path(scanned["run_root"])
@@ -60,8 +66,108 @@ def _carries(root: Path, attempt_id: str) -> bool:
     return publication_in(derive_state(root), attempt_id, "carried-cases") is not None
 
 
+def _stages(root: Path, attempt_id: str) -> dict[str, str]:
+    """``{namespace: the stage of its batch}`` of the plan."""
+    return {row["namespace"]: f"tc-generator:{row['batch_id']}" for row in published_plan_of(root, attempt_id)["batches"]}
+
+
+def _prepare(pack: Path, root: Path, stage: str, *more: str) -> tuple[int, dict]:
+    return flows._api(pack, "prepare", "--run-root", str(root), "--stage", stage, *more)
+
+
+def _by_code(pack: Path, root: Path, source: dict, stage: str) -> dict:
+    """``prepare`` of a carried batch answers it: no model, no control word, no slot."""
+    code, said = _prepare(pack, root, stage)
+    assert code == 0, said
+    result = said["result"]
+    assert (result["answered"], result["model_call"], result["reused_from"]) == (True, False, source["run_root"].name), said
+    assert not {"nonce", "nonce_note", "answer_slot"} & result.keys(), said
+    return result
+
+
+def _submit(pack: Path, root: Path, stage: str, slot: str, answer: bytes) -> dict:
+    Path(slot).write_bytes(answer)
+    code, said = flows._api(pack, "submit", "--run-root", str(root), "--stage", stage)
+    assert code == 0, said
+    return said["result"]
+
+
+@pytest.fixture(scope="module")
+def repeated(pack: Path, source: dict) -> dict:
+    """A repeat of ``source`` with its second requirement changed, accepted by the review: B1 and B3 the code's, B4 the model's."""
+    root, attempt_id = _repeat(pack, source, _lines(2))
+    assert _plan_from(pack, root, source)[0] == 0
+    stages, plan = _stages(root, attempt_id), published_plan_of(root, attempt_id)
+    _by_code(pack, root, source, stages["B1"])
+    _by_code(pack, root, source, stages["B3"])
+    code, asked = _prepare(pack, root, stages["B4"], "--model-id", "model-generator")
+    assert code == 0 and asked["result"]["nonce"], asked
+    context = read_context_selection(root, attempt_id, plan["batches"][2]["context_receipt_digest"])
+    fragment = Path(flows._put(root / "tmp" / "fragment.json", batch_fragment(plan, context, 2))).read_bytes()
+    assert "candidate" in _submit(pack, root, stages["B4"], asked["result"]["answer_slot"], fragment)
+    code, opened = _prepare(pack, root, "tc-reviewer:canonical", "--invocation-id", "reviewer-subagent-1", "--fresh-context", "yes")
+    assert code == 0, opened
+    verdict = Path(verdict_file({"run_root": root, "attempt_id": attempt_id, "tmp": root / "tmp"})).read_bytes()
+    assert _submit(pack, root, "tc-reviewer:canonical", opened["result"]["answer_slot"], verdict)["status"] == "EFFECTIVE_SELECTED"
+    return {"run_root": root, "attempt_id": attempt_id, "project": source["project"]}
+
+
+def test_the_carried_cases_stand_as_the_review_of_the_source_accepted_them(source: dict, repeated: dict) -> None:
+    theirs, mine = (read_effective_canonical(run["run_root"], run["attempt_id"])["document"]["test_cases"] for run in (source, repeated))
+    assert [case["case_id"] for case in mine] == ["TC-B1-0001", "TC-B4-0002", "TC-B3-0003"]
+    assert [carry.case_digest(mine[0]), carry.case_digest(mine[2])] == [carry.case_digest(theirs[0]), carry.case_digest(theirs[2])]
+
+
+def test_a_repeat_of_a_repeat_keeps_who_wrote_each_batch(pack: Path, source: dict, repeated: dict) -> None:
+    root, attempt_id = _repeat(pack, source, _lines(1, 2))
+    assert _plan_from(pack, root, repeated)[0] == 0
+    carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
+    assert {row["namespace"]: row["origin"]["run_id"] for row in carried["batches"]} == {"B3": source["run_root"].name, "B4": repeated["run_root"].name}
+    for namespace in ("B3", "B4"):
+        _by_code(pack, root, repeated, _stages(root, attempt_id)[namespace])
+
+
+def test_where_no_requirement_changed_the_code_writes_the_set_of_the_source(pack: Path, source: dict) -> None:
+    root, attempt_id = _repeat(pack, source, _lines(), tail="\n")
+    assert _plan_from(pack, root, source)[1]["result"]["carry"] == {"carried": True}
+    stages = _stages(root, attempt_id)
+    status = flows._status(pack, source["project"], root.name, "generator", "prepare")
+    assert status["next"]["stage"] == stages["B1"] and "answer_slot" not in status, status
+    last = [_by_code(pack, root, source, stage) for stage in stages.values()][-1]
+    assert last["candidate"]["cases"] == 3
+    assert journal_assembly(root, attempt_id)[0] == read_effective_canonical(source["run_root"], source["attempt_id"])["document"]
+    state = derive_state(root)
+    asked = next(row for row in state["events"] if row["event_type"] == "MODEL_REQUESTED" and row.get("stage_instance_id") == stages["B1"])
+    request = read_model_request(root, attempt_id, stages["B1"], asked["artifact_digest"])
+    assert request["model_id"] == "controller:carry" and "nonce_sha256" not in request
+    assert request["input_digests"][-1] == publication_in(state, attempt_id, "carried-cases")["artifact_digest"]
+
+
+def test_a_carried_batch_cut_after_its_request_is_answered_by_submit_not_by_the_slot(pack: Path, source: dict) -> None:
+    root, attempt_id = _repeat(pack, source, _lines(), tail="\n")
+    assert _plan_from(pack, root, source)[0] == 0
+    stage = _stages(root, attempt_id)["B1"]
+    carry.request_batch(root, attempt_id, stage)  # a prepare cut between its request and its answer
+    status = flows._status(pack, source["project"], root.name, "generator", "submit")
+    assert status["next"]["stage"] == stage and "answer_slot" not in status, status
+    assert _submit(pack, root, stage, str(stage_steps.slot(root, stage)), b"{}")["model_call"] is False
+
+
+def test_a_changed_answer_of_a_carried_batch_assembles_nothing(pack: Path, source: dict) -> None:
+    root, attempt_id = _repeat(pack, source, _lines(), tail="\n")
+    assert _plan_from(pack, root, source)[0] == 0
+    stages = _stages(root, attempt_id)
+    carry.request_batch(root, attempt_id, stages["B1"])
+    fragment = carry.code_fragment(root, attempt_id, stages["B1"].partition(":")[2])[0]
+    fragment["test_cases"][0]["title"] = "Другая проверка"
+    publish_model_stage_artifact(root, attempt_id, stages["B1"], with_digest({key: value for key, value in fragment.items() if key != "digest"}))
+    _by_code(pack, root, source, stages["B2"])
+    code, refused = _prepare(pack, root, stages["B3"])
+    assert code == 2 and refused["code"] == "MODEL_REUSE_MISMATCH", refused
+
+
 def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: dict) -> None:
-    root, attempt_id = _repeat(pack, source, _lines(changed=2))
+    root, attempt_id = _repeat(pack, source, _lines(2))
     code, planned = _plan_from(pack, root, source)
     assert code == 0 and planned["result"]["answered"] is True and planned["result"]["carry"] == {"carried": True}, planned
     plan = published_plan_of(root, attempt_id)
@@ -72,7 +178,7 @@ def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: 
 
 
 def test_a_repeat_that_carries_nothing_asks_for_the_ordinary_plan_and_says_why(pack: Path, source: dict) -> None:
-    root, attempt_id = _repeat(pack, source, _lines(changed=2), title="Требования, редакция 2")
+    root, attempt_id = _repeat(pack, source, _lines(2), title="Требования, редакция 2")
     code, said = _plan_from(pack, root, source)
     assert code == 0 and said["result"]["carry"] == {"carried": False, "reason": f"изменены строки вне блоков требований: {DOCUMENT}"}, said
     assert said["result"]["answer_slot"] == str(root / "incoming" / "plan.json") and not _carries(root, attempt_id), said
@@ -80,6 +186,6 @@ def test_a_repeat_that_carries_nothing_asks_for_the_ordinary_plan_and_says_why(p
 
 def test_the_pause_of_the_scope_holds_a_repeat_too(pack: Path, source: dict) -> None:
     gap = f"REQ-2 сценарий ({DOCUMENT}:4) — нет наблюдаемого канала — блокирует проверку списка — как увидеть список?"
-    root, attempt_id = _repeat(pack, source, _lines(changed=2), warnings=(gap,))
+    root, attempt_id = _repeat(pack, source, _lines(2), warnings=(gap,))
     code, refused = _plan_from(pack, root, source)
     assert code == 2 and refused["code"] == "SCOPE_PENDING" and not _carries(root, attempt_id), refused

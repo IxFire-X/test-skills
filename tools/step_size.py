@@ -331,7 +331,7 @@ def _compact(value: Any) -> bytes:
 
 _RECEIPT_SLOTS = ("receipts/{a}.batch-plan.json", "receipts/{a}.generator-header.json", "receipts/{a}.style-samples.json",
                   "receipts/{a}.prior-capabilities-*.json", "receipts/{a}.imported-cases-*.json", "receipts/{a}.imported-cases.json",
-                  "receipts/{a}.reviewer-session-boundary.json", "receipts/{a}.automation-review-boundary-*.json",
+                  "receipts/{a}.reviewer-session-boundary.json", "receipts/{a}.automation-review-boundary-*.json", "receipts/{a}.carried-cases.json",
                   "artifacts/{a}/*")  # run artifacts of the attempt (publish_run_artifact_bytes), also without a suffix
 _BUNDLES = ("cases", "candidate-bundle")  # where publish_test_case_bundle writes the document of the run
 

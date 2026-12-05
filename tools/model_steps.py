@@ -35,6 +35,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     frozen_inventory as _frozen_inventory,
     is_left,
     parse_json_bytes as _parse_json_bytes,
+    publication_in,
     read_run,
     refuse_left,
     run_root_of as _run_root,
@@ -323,8 +324,10 @@ def publish_model_request(
     if stage_instance_id.startswith("tc-generator:BATCH-"):  # the control word of the generator's task â€” the run keeps its sha256 only
         from tools.review_canaries import nonce_digest
 
-        nonce = secrets.token_hex(6)
-        extra["nonce_sha256"] = nonce_digest(nonce)
+        carried = publication_in(state, attempt_id, "carried-cases")
+        if carried is None or carried["artifact_digest"] != inputs[-1]:  # a carried batch binds that receipt last: no task of a generator, no word
+            nonce = secrets.token_hex(6)
+            extra["nonce_sha256"] = nonce_digest(nonce)
     receipt = _sealed({
         "schema_version": "1.1.0" if extra else "1.0.0",
         "run_id": run_id,
