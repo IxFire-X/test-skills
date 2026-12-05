@@ -107,6 +107,20 @@ def test_self_in_a_run_that_admitted_it_opens_with_the_label_of_the_generator(tm
     assert code == 0 and out["result"]["status"] == "EFFECTIVE_SELECTED" and out["result"]["independence"] == "independence_unverified"
 
 
+def test_the_session_of_a_later_batch_is_no_independent_reviewer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    run = _run(tmp_path, monkeypatch)
+    before = _events(run["run_root"])
+    code, out = _prepare(capsys, run, "--invocation-id", "invoke-2", "--fresh-context", "yes")
+    assert code == 2 and out["code"] == "INDEPENDENCE_UNVERIFIED" and _events(run["run_root"]) == before
+
+
+def test_where_self_is_admitted_the_review_of_a_later_batch_session_is_self(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    run = _run(tmp_path, monkeypatch, self_review=True)
+    assert _prepare(capsys, run, "--invocation-id", "invoke-2", "--fresh-context", "yes")[0] == 0
+    code, out = _submit(capsys, run, _answer(run))
+    assert code == 0 and out["result"]["independence"] == "independence_unverified", out
+
+
 def test_an_accepted_set_is_selected_and_published_and_status_names_finish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     run = _opened(tmp_path, monkeypatch, capsys)
     code, out = _submit(capsys, run, _answer(run))

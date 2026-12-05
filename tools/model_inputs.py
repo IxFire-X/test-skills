@@ -832,8 +832,8 @@ def check_reuse(run_root: Path, attempt_id: str, stage: str, run_id: str) -> dic
     asked = source["stages"].get(stage)
     told: dict[str, Any] = {"invocation_id": str(asked[0]["invocation_id"]) if asked else None, "fresh_context": None}
     if family == "review":
-        isolation = source["boundary"]["host_isolation"]
-        told.update(fresh_context=bool(isolation["fresh_context"]), invocation_id=str(source["boundary"]["reviewer_invocation_id"]) if isolation["fresh_context"] else None)
+        fresh = all(source["boundary"]["host_isolation"][name] for name in ("fresh_context", "distinct_invocations"))  # with the label of a generator it was no other session
+        told.update(fresh_context=fresh, invocation_id=str(source["boundary"]["reviewer_invocation_id"]) if fresh else None)
     elif family == "rework_review":  # the second round has no boundary: its independence is the labels of its request and of the rework's
         told["fresh_context"] = told["invocation_id"] != str(source["stages"][_REWORK_STAGE][0]["invocation_id"])
     return told
@@ -896,7 +896,7 @@ def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id:
     def row(stage: str, **more: Any) -> dict[str, Any]:
         return {"stage": stage, **more, "command": command(stage)}
 
-    self_review = not source["boundary"]["host_isolation"]["fresh_context"]
+    self_review = not all(source["boundary"]["host_isolation"][name] for name in ("fresh_context", "distinct_invocations"))
     consent = {"needs": "согласие человека на SELF: scan --accept-self-review, review.self в .skillsrc или --accept-self-review на этом шаге"}
     rows = [row("plan"), *(row(stage, response_digest=source["stages"][stage][1]) for stage in source["stages"] if reuse_family(stage) == "batch"),
             row("tc-reviewer:canonical", response_digest=source["stages"]["tc-reviewer:canonical"][1], review="SELF" if self_review else "independent", **(consent if self_review else {}))]

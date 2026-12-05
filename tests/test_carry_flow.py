@@ -92,9 +92,8 @@ def _submit(pack: Path, root: Path, stage: str, slot: str, answer: bytes) -> dic
     return said["result"]
 
 
-@pytest.fixture(scope="module")
-def repeated(pack: Path, source: dict) -> dict:
-    """A repeat of ``source`` with its second requirement changed, accepted by the review: B1 and B3 the code's, B4 the model's."""
+def _answered(pack: Path, source: dict) -> tuple[Path, str]:
+    """A repeat of ``source`` with its second requirement changed, every batch answered: B1 and B3 by the code, B4 by the model."""
     root, attempt_id = _repeat(pack, source, _lines(2))
     assert _plan_from(pack, root, source)[0] == 0
     stages, plan = _stages(root, attempt_id), published_plan_of(root, attempt_id)
@@ -105,6 +104,13 @@ def repeated(pack: Path, source: dict) -> dict:
     context = read_context_selection(root, attempt_id, plan["batches"][2]["context_receipt_digest"])
     fragment = Path(flows._put(root / "tmp" / "fragment.json", batch_fragment(plan, context, 2))).read_bytes()
     assert "candidate" in _submit(pack, root, stages["B4"], asked["result"]["answer_slot"], fragment)
+    return root, attempt_id
+
+
+@pytest.fixture(scope="module")
+def repeated(pack: Path, source: dict) -> dict:
+    """The repeat of ``_answered``, accepted by the review."""
+    root, attempt_id = _answered(pack, source)
     code, opened = _prepare(pack, root, "tc-reviewer:canonical", "--invocation-id", "reviewer-subagent-1", "--fresh-context", "yes")
     assert code == 0, opened
     verdict = Path(verdict_file({"run_root": root, "attempt_id": attempt_id, "tmp": root / "tmp"})).read_bytes()
@@ -116,6 +122,14 @@ def test_the_carried_cases_stand_as_the_review_of_the_source_accepted_them(sourc
     theirs, mine = (read_effective_canonical(run["run_root"], run["attempt_id"])["document"]["test_cases"] for run in (source, repeated))
     assert [case["case_id"] for case in mine] == ["TC-B1-0001", "TC-B4-0002", "TC-B3-0003"]
     assert [carry.case_digest(mine[0]), carry.case_digest(mine[2])] == [carry.case_digest(theirs[0]), carry.case_digest(theirs[2])]
+
+
+def test_the_generator_of_the_source_is_no_independent_reviewer_of_a_mixed_set(pack: Path, source: dict) -> None:
+    root, attempt_id = _answered(pack, source)
+    theirs = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]["batches"][0]["origin"]["labels"][0]
+    before = (root / "events.jsonl").read_bytes()
+    code, refused = _prepare(pack, root, "tc-reviewer:canonical", "--invocation-id", theirs, "--fresh-context", "yes")
+    assert code == 2 and refused["code"] == "INDEPENDENCE_UNVERIFIED" and (root / "events.jsonl").read_bytes() == before, refused
 
 
 def test_a_repeat_of_a_repeat_keeps_who_wrote_each_batch(pack: Path, source: dict, repeated: dict) -> None:

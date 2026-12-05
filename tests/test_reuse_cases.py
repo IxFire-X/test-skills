@@ -27,10 +27,11 @@ def self_accepted(tmp_path_factory: pytest.TempPathFactory) -> dict:
     return _source(tmp_path_factory.mktemp("self"), self_review=True, fresh=False)
 
 
-def _source(tmp_path: Path, *, self_review: bool = False, fresh: bool = True, answer: dict | None = None, evidence: list[str] | None = None) -> dict:
+def _source(tmp_path: Path, *, self_review: bool = False, fresh: bool = True, answer: dict | None = None, evidence: list[str] | None = None,
+            label: str = "reviewer-subagent-1") -> dict:
     """A run whose cases the review accepted whole (the cycle of the agent: ``prepare``, the answer in the slot, ``submit``)."""
     run = _generated_run(tmp_path, self_review=self_review)
-    flags = {"invocation_id": "reviewer-subagent-1", "fresh_context": True} if fresh else {"fresh_context": False}
+    flags = {"invocation_id": label, "fresh_context": True} if fresh else {"fresh_context": False}
     stage_steps.prepare(run["run_root"], REVIEW, **flags)
     value = answer if answer is not None else _answer(run)
     _select(run, {**value, **({"evidence": evidence} if evidence else {})})
@@ -361,6 +362,13 @@ def test_a_self_source_with_the_consent_stays_self(self_accepted: dict, how: str
     assert done["independence"] == "independence_unverified" and boundary["host_isolation"]["fresh_context"] is False
 
 
+def test_a_source_a_generator_session_reviewed_stays_self_whatever_it_stated(tmp_path: Path) -> None:
+    run = _follow(_source(tmp_path, self_review=True, label="invoke-2"))  # SELF admitted: «fresh context» under the label of the second batch
+    for stage in run["stages"]:
+        _reuse(run, stage)
+    assert _reuse(run, REVIEW, accept_self_review=True)["independence"] == "independence_unverified"
+
+
 def test_the_statement_of_the_host_does_not_go_with_a_reuse(accepted: dict) -> None:
     run = _follow(accepted)
     for stage in run["stages"]:
@@ -435,6 +443,11 @@ def test_the_scan_names_a_self_review_and_the_consent_it_needs(tmp_path: Path) -
     run_root, attempt_id = _scanned(src)
     review = pilot_state.marker_reuse_suggestion(run_root, attempt_id)["stages"][-1]
     assert review["review"] == "SELF" and "SELF" in review["needs"] and "--accept-self-review" not in review["command"]
+
+
+def test_the_scan_names_as_self_a_review_a_generator_session_made(tmp_path: Path) -> None:
+    run_root, attempt_id = _scanned(_source(tmp_path, self_review=True, label="invoke-2"))
+    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["stages"][-1]["review"] == "SELF"
 
 
 def test_the_scan_offers_the_marker_alone_and_says_why_when_the_cases_are_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

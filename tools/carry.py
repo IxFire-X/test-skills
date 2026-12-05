@@ -634,6 +634,23 @@ def request_batch(root: Path, attempt_id: str, stage: str) -> None:
                                           input_digests=[digest for digest, _source in inputs])
 
 
+def generator_labels(root: Path, attempt_id: str) -> list[str]:
+    """The labels of every session that wrote cases of the set, that of the first batch a model answered first: of the request of each batch of the run —
+    one that binds the receipt carried-cases is the code's and names no session — and, where there is such a one, of the generators of the source that
+    the receipt keeps (it was proved against the source before the code made that request).  Empty where no batch has a request."""
+    from tools import pilot_state
+
+    state = pilot_state.derive_state(root)
+    receipt = pilot_state.publication_in(state, attempt_id, CARRIED_KIND)
+    asked = [pilot_state.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
+             if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:BATCH-")]
+    own = [str(request["invocation_id"]) for request in asked if receipt is None or request["input_digests"][-1] != receipt["artifact_digest"]]
+    if len(own) == len(asked):
+        return own
+    carried = pilot_state.read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
+    return own + [label for row in carried["batches"] for label in row["origin"]["labels"]]
+
+
 # ---- the plan of a repeat ----------------------------------------------------------------------------------------------------------------
 
 def batch_row(ordinal: int, namespace: str, owned: Sequence[str], header_digest: str, context_digest: str) -> dict[str, Any]:

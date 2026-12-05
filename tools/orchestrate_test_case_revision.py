@@ -312,9 +312,9 @@ def reviewer_session_start(
 
     Budget rule: ``context_budget_bytes = base_package_byte_count + .skillsrc limits.context_batch_bytes`` (256 KiB by
     default) — the whole review package plus room for C-lite evidence of one context batch. ``fresh_context`` and the
-    reviewer invocation are the host's statement; the generator invocation is the one of the first batch's
-    ``MODEL_REQUESTED``; the code computes ``distinct_invocations``, the evidence digest and the budget."""
-    from tools.pilot_state import derive_state, read_model_request, require_fresh_context_statement
+    reviewer invocation are the host's statement; the generator invocation is ``_generator_label``'s;
+    the code computes ``distinct_invocations``, the evidence digest and the budget."""
+    from tools.pilot_state import require_fresh_context_statement
     from tools.run_scan import scan_context_budget as _scan_context_budget
 
     require_fresh_context_statement(Path(run_root), fresh_context)
@@ -324,13 +324,8 @@ def reviewer_session_start(
         context_marker_output=context_marker_output, generator_fragments=generator_fragments,
         run_root=Path(run_root), attempt_id=attempt_id,
     )
-    stage = f"tc-generator:{package['generator_batches'][0]['batch_id']}"
-    requested = [event for event in derive_state(Path(run_root))["events"] if event.get("attempt_id") == attempt_id
-                 and event["event_type"] == "MODEL_REQUESTED" and event.get("stage_instance_id") == stage]
-    if len(requested) != 1:
-        raise ValueError(f"REVIEWER_PROTOCOL: {stage} has no single model request")
-    generator = str(read_model_request(Path(run_root), attempt_id, stage, str(requested[0]["artifact_digest"]))["invocation_id"])
     reviewer = str(reviewer_invocation_id)
+    generator = _generator_label(run_root, attempt_id, reviewer)
     isolation = {"fresh_context": fresh_context, "distinct_invocations": generator != reviewer,
                  "role_policy": "canonical-reviewer-v1"}
     isolation["evidence_digest"] = _host_isolation_digest(isolation)
@@ -1532,15 +1527,15 @@ def review_open_step(run_root: Path, attempt_id: str, *, output_dir: Path, model
         return result
 
 
-def _generator_label(run_root: Path, attempt_id: str) -> str:
-    """The label of the generator's session: the request of its first batch — what the reviewer's label is compared with."""
-    from tools.pilot_state import derive_state, read_model_request
+def _generator_label(run_root: Path, attempt_id: str, reviewer: str | None) -> str:
+    """The label of a generator the reviewer's is compared with: the reviewer's own where a session that wrote cases of the set has it
+    (``carry.generator_labels``: every batch, a carried one by its source), else that of the first batch a model answered."""
+    from tools.carry import generator_labels
 
-    first = next((event for event in derive_state(Path(run_root))["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED"
-                  and str(event.get("stage_instance_id")).startswith("tc-generator:BATCH-")), None)
-    if first is None:
+    labels = generator_labels(Path(run_root), attempt_id)
+    if not labels:
         raise ReviewRefused("REVIEWER_PROTOCOL", "у генератора нет запроса; fix: сначала `status` — стадии генератора")
-    return str(read_model_request(Path(run_root), attempt_id, first["stage_instance_id"], str(first["artifact_digest"]))["invocation_id"])
+    return reviewer if reviewer in labels else labels[0]
 
 
 def open_review(run_root: Path, attempt_id: str, *, model_id: str | None, invocation_id: str | None, fresh_context: bool | None, reuse_from: str | None = None) -> dict[str, Any]:
@@ -1553,7 +1548,7 @@ def open_review(run_root: Path, attempt_id: str, *, model_id: str | None, invoca
     if fresh and invocation_id is None:
         raise ReviewRefused("REVIEW_INVOCATION_REQUIRED", "--fresh-context yes без --invocation-id: независимость заявляет хост, назвав сессию ревьюера; "
                             "fix: --invocation-id <метка сессии ревьюера> (не метка генератора) или --fresh-context no, если ревью в той же сессии")
-    generator = _generator_label(run_root, attempt_id)
+    generator = _generator_label(run_root, attempt_id, invocation_id)
     label = invocation_id or generator
     if not (fresh and label != generator) and not self_review_accepted(Path(run_root)):
         raise IndependenceUnverified("INDEPENDENCE_UNVERIFIED: метка ревьюера та же, что у генератора, а прогон не принял SELF; fix: вызови ревьюера отдельной сессией "
