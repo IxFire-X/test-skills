@@ -10,7 +10,7 @@ import pytest
 
 from tests.helpers_project import BASE, openspec_entries, openspec_project
 from tests.helpers_run import CSV, api_with_capsys, csv_project, csv_scan, marker_answer, openspec_scan, parts_run, submit_plan, submit_scope
-from tools import pilot_state, requirements_file, scope_pause, stage_steps
+from tools import pilot_state, requirement_lines, requirements_file, scope_pause, stage_steps
 from tools.build_context import build_context
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.requirement_lines import requirement_source, run_documents
@@ -229,6 +229,14 @@ def test_a_list_item_and_a_table_row_are_lines_of_their_own() -> None:
     lines = ["- пункт первый;", "- пункт второй.", "| поле | правило |", "| имя | не пустое |"]
     documents = {DOC: "\n".join(lines).encode("utf-8")}
     assert [requirement_source({"provenance": [f"{DOC}:{line}"]}, documents)["lines"] for line in (1, 3)] == [(1, 1), (3, 3)]
+
+
+def test_the_breaks_of_a_document_are_found_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    documents = {DOC: "Телефон — 10 цифр, один раз на документ.\n\nПоиск по фамилии.\n\nВход по паролю.\n".encode("utf-8")}
+    real, asked = requirement_lines.counted_labels, []
+    monkeypatch.setattr(requirement_lines, "counted_labels", lambda text: asked.append(1) or real(text))
+    lines = [requirement_source({"provenance": [f"{DOC}:{line}"]}, documents)["lines"] for line in (1, 3, 5)]
+    assert lines == [(1, 1), (3, 3), (5, 5)] and len(asked) <= 1
 
 
 def test_the_report_names_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

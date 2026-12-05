@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
@@ -163,11 +164,17 @@ def _record(path: str, data: bytes, row: int) -> dict[str, Any]:
     return _source(path, record=row, text=text) if text else _source(path, record=row, missing="empty")
 
 
+@lru_cache(maxsize=16)
+def _breaks(text: str) -> tuple[list[tuple[int, int, str]], list[tuple[int, str]]]:
+    """The headings and the numbered requirements of a document — found once a document, not once a requirement."""
+    return headings(text), counted_labels(text)
+
+
 def _block(lines: Sequence[str], number: int, stop: set[int]) -> tuple[int, str]:
     """``(last line, text)`` of what starts at line ``number``."""
-    text = "\n".join(lines)
-    titles = {at: title for at, _level, title in headings(text)}
-    stop = stop | set(titles) | {at for at, _label in counted_labels(text)}
+    found, labels = _breaks("\n".join(lines))
+    titles = {at: title for at, _level, title in found}
+    stop = stop | set(titles) | {at for at, _label in labels}
     if number not in titles:
         return _paragraph(lines, number, stop)
     start = next((at for at in range(number + 1, len(lines) + 1) if lines[at - 1].strip()), None)
