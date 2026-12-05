@@ -11,7 +11,7 @@ import stat
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, scope_pause, step_size
+from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
 from tools.fixes import human_for, spent_abandon
@@ -47,6 +47,13 @@ def _with_requirements_file(root: Path, said: Mapping[str, Any], dry_run: bool =
     return said if dry_run else {**said, **write_requirements_file(root)}
 
 
+def _with_plan_files(root: Path, said: Mapping[str, Any], dry_run: bool = False) -> Mapping[str, Any]:
+    """A plan that is published: the prints of its requirements in the documents (``carry``), then the file of the requirements."""
+    if not dry_run:
+        carry.publish_blocks(root)
+    return _with_requirements_file(root, said, dry_run)
+
+
 def _scope_steps(root: Path) -> list[dict[str, Any]]:
     """The scope the human sets after the marker: a step without a request of a model (``direct``: what ``prepare`` says, what ``submit`` does with the answer)."""
     state = pilot_state.derive_state(root)
@@ -68,7 +75,7 @@ def _plan_steps(root: Path) -> list[dict[str, Any]]:
                  for event in state["events"])  # the answer is there, readable or not: a changed context file is the plan's refusal, not an unknown stage
     return [{"stage": "plan", "waiting_for": "agent", "done": done,
              "direct": (lambda root, step: pilot_state.plan_ask(root, attempt_id, step["done"]),
-                        lambda root, value, dry_run: _with_requirements_file(root, pilot_state.publish_plan(root, attempt_id, value, dry_run), dry_run))}
+                        lambda root, value, dry_run: _with_plan_files(root, pilot_state.publish_plan(root, attempt_id, value, dry_run), dry_run))}
             ] if marked else []
 
 
@@ -545,10 +552,12 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     if "direct" in step:  # no request of a model: the step says what the answer needs and takes it itself
         if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source: its subject and date, compared with the source before anything is written
             _refuse_terminal(state, attempt_id)  # as the submit of the plan does
-            return {"stage": stage, **_with_requirements_file(root, pilot_state.reuse_plan(root, attempt_id, reuse_from))}
+            return {"stage": stage, **_with_plan_files(root, pilot_state.reuse_plan(root, attempt_id, reuse_from))}
         if not step["done"]:
             pilot_state.refuse_left(state["events"], attempt_id)  # the draft of the questions of the scope is a write too
             _refuse_linked_inbox(root)
+        elif stage == "plan":
+            carry.publish_blocks(root)  # a call cut after the plan: its repeat writes the receipt it lacks
         asked = step["direct"][0](root, step)
         if not step["done"] and not (root / SLOT_DIR).is_dir():
             confined_output.create_confined_directory_exclusive(project, root, root / SLOT_DIR)
@@ -614,6 +623,8 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         return {"stage": stage, **step["abort"](abort, dry_run)}
     if "direct" in step:  # a recorded answer stands without a file; where the step rechecks, a file there is checked again
         if step["done"] and not (step.get("recheck") and slot(root, stage).is_file()):
+            if stage == "plan" and not dry_run:
+                carry.publish_blocks(root)  # as the repeat of prepare
             return {"stage": stage, **step["direct"][0](root, step)}
         _refuse_terminal(state, attempt_id)
         _refuse_linked_inbox(root)

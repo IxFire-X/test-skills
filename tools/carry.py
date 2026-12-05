@@ -1,33 +1,77 @@
 """v0.9, B5: the cases of an accepted run carried into a run whose requirements changed while the code of its context did not; the review still
 sees the whole set (the user: «Весь набор»).
 
-Here what is carried — the print of a requirement, the groups the cases tie, which of the groups go, the fragment of a carried batch (pure) — and what
-keeps two runs from having the same code (reads only; nothing here writes).  Doubt is never a carry: a group goes whole or not at all, and only when every requirement of it is found again, exactly once on both sides.
-The number of a requirement and the lines of its document are no part of its print: a requirement put in before it changes nothing of it.
+Here what is carried — the print of a requirement and of its places in the documents, the groups the cases tie, which of the groups go, the fragment
+of a carried batch (pure) —, the receipt ``requirement-blocks`` of every run (only prints) and what keeps two runs from having the same code (reads
+only).  Doubt is never a carry: a group goes whole or not at all, and only when every requirement of it is found again, exactly once on both sides,
+under the same lines of the documents.  The number of a requirement and the numbers of its lines are no part of a print: a requirement put in before
+it changes nothing of it.
 """
 from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from tools.digests import json_digest
+from tools.doc_sections import headings
+from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents
+from tools.schema_validation import schema_diagnostics
 
 MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run affected nothing is carried: the whole run is simpler and no dearer
-
-
-def document_of(mark: object) -> str:
-    """The document of a provenance mark «path:line — text», without its lines; a mark that names no line is its own document."""
-    head = str(mark).split(" — ", 1)[0].strip()
-    found = re.match(r"(.+?):\d", head)
-    return found.group(1) if found else head
+BLOCKS_KIND = "requirement-blocks"  # the receipt of every run whose plan stands: ``{blocks: {marker_digest, documents, requirements}}``
+_BLOCK_ENDS = 3  # a heading of levels 1–3 ends a block; a deeper one is a line of it
+_PACK_ROOT = Path(__file__).resolve().parents[1]
+_BLOCKS_SCHEMA = _PACK_ROOT / "schemas" / "requirement-blocks.schema.json"
 
 
 def requirement_print(requirement: Mapping[str, Any]) -> str:
     """What makes a source requirement of two runs the same one: its text and the documents it comes from — computed by the code, never named by a model."""
-    return json_digest({"documents": sorted({document_of(mark) for mark in requirement["provenance"]}), "text": requirement["text"]})
+    return json_digest({"documents": sorted({mark_place(mark)[0] for mark in requirement["provenance"]}), "text": requirement["text"]})
+
+
+def _lines_at(lines: Sequence[str], numbers: Sequence[int]) -> list[str]:
+    return [lines[at - 1].rstrip() for at in numbers if lines[at - 1].strip()]
+
+
+def _divided(lines: Sequence[str], cited: Collection[int]) -> tuple[dict[int, str], str]:
+    """``({cited line: the print of its block}, the print of the rest)`` of one document.  A block starts on a cited line and ends before the next cited
+    one or the next heading of levels 1–3; its print takes its lines and the headings it stands under.  The rest is every line outside every block;
+    blank lines and trailing blanks count nowhere."""
+    levels = {at: level for at, level, _title in headings("\n".join(lines))}
+    stops = sorted({*cited, *(at for at, level in levels.items() if level <= _BLOCK_ENDS)})
+    blocks, inside = {}, set()
+    for start in cited:
+        end = next((at for at in stops if at > start), len(lines) + 1)
+        under: list[int] = []  # the headings the block stands under, the outermost first
+        for at in sorted(at for at in levels if at < start):
+            under = [above for above in under if levels[above] < levels[at]] + [at]
+        under = [above for above in under if levels[above] < levels.get(start, 7)]  # a cited heading stands under the higher ones only
+        blocks[start] = json_digest({"under": _lines_at(lines, under), "lines": _lines_at(lines, range(start, end))})
+        inside.update(range(start, end))
+    return blocks, json_digest(_lines_at(lines, [at for at in range(1, len(lines) + 1) if at not in inside]))
+
+
+def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes]) -> dict[str, list[dict[str, Any]]]:
+    """The prints of the places of *requirements* in *documents* (project path → bytes), nothing of their texts:
+
+    ``documents``    — by path: the print of the ``rest`` and the ``order`` the requirements stand in it;
+    ``requirements`` — in their order: the print of the record, whether it stands word for word on a line it cites (``verbatim``) and the ``blocks``
+                       of its lines (``_divided``); a mark that names no line of a document has none."""
+    texts = {path: document_lines(documents[path]) for path in sorted(documents)}
+    places = [(row, [(path, line) for path, line in requirement_marks(row, texts) if 0 < line <= len(texts[path])]) for row in requirements]
+    divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}) for path, lines in texts.items()}
+    first = {path: [(min(line for at, line in found if at == path), index, row["source_requirement_id"])
+                    for index, (row, found) in enumerate(places) if any(at == path for at, _line in found)] for path in texts}
+    return {
+        "documents": [{"path": path, "rest": divided[path][1], "order": [item for _line, _index, item in sorted(first[path])]} for path in texts],
+        "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row),
+                          "verbatim": any(recorded_from_line(row["text"], texts[path], line) for path, line in found),
+                          "blocks": sorted(({"path": path, "digest": divided[path][0][line]} for path, line in found), key=lambda block: (block["path"], block["digest"]))}
+                         for row, found in places],
+    }
 
 
 def tied_groups(document: Mapping[str, Any]) -> list[tuple[list[str], list[str]]]:
@@ -60,31 +104,76 @@ def tied_groups(document: Mapping[str, Any]) -> list[tuple[list[str], list[str]]
     return list(found.values())
 
 
-def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def _found_again(source: Sequence[Mapping[str, Any]], requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """``{id in the source → id in the new run}`` of the requirements whose print stands exactly once on both sides."""
+    old = {row["source_requirement_id"]: requirement_print(row) for row in source}
+    new = {row["source_requirement_id"]: requirement_print(row) for row in requirements}
+    seen, named = Counter(old.values()), Counter(new.values())
+    once = {mark: item for item, mark in new.items() if named[mark] == 1}
+    return {item: once[mark] for item, mark in old.items() if seen[mark] == 1 and mark in once}
+
+
+def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
+               same: Callable[[str, str], bool] = lambda _old, _new: True) -> dict[str, Any]:
     """Which groups of *source* — an accepted canonical document — are carried into a run whose marker names *requirements*, its source requirements:
 
-    ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group carried whole;
+    ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group carried whole: it has cases, and each of its
+                   requirements is found again by its print, exactly once on both sides, and holds *same* (id in the source, id in the new run);
     ``left``     — ``{source_requirement_ids, case_ids, gone}`` of each group of the source that is not: ``gone`` are its requirements the new run
                    does not name any more (removed or changed);
     ``affected`` — the requirements of the new run the generator writes, in their order;
     ``share``    — their share of the requirements of the new run; over :data:`MOST_AFFECTED` nothing is carried and every requirement is affected."""
     old = {row["source_requirement_id"]: requirement_print(row) for row in source["source_requirements"]}
-    new = {row["source_requirement_id"]: requirement_print(row) for row in requirements}
-    seen, named = Counter(old.values()), Counter(new.values())
-    again = {mark: item for item, mark in new.items() if named[mark] == 1 and seen[mark] == 1}  # the print → the one requirement of the new run
+    named = {requirement_print(row) for row in requirements}
+    matched = _found_again(source["source_requirements"], requirements)
     carried: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
     for sources, cases in tied_groups(source):
-        if cases and all(old[item] in again for item in sources):
-            carried.append({"requirements": {item: again[old[item]] for item in sources}, "case_ids": cases})
+        if cases and all(item in matched and same(item, matched[item]) for item in sources):
+            carried.append({"requirements": {item: matched[item] for item in sources}, "case_ids": cases})
         else:
             left.append({"source_requirement_ids": sources, "case_ids": cases, "gone": [item for item in sources if old[item] not in named]})
     taken = {item for group in carried for item in group["requirements"].values()}
+    new = [row["source_requirement_id"] for row in requirements]
     affected = [item for item in new if item not in taken]
     share = len(affected) / len(new) if new else 1.0
     if share > MOST_AFFECTED:
-        carried, affected = [], list(new)
+        carried, affected = [], new
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3)}
+
+
+def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str]) -> str | None:
+    """Why the documents of the two runs (``requirement-blocks``) let nothing be carried, or None."""
+    before = {row["path"]: row for row in source["documents"]}
+    after = {row["path"]: row for row in blocks["documents"]}
+    if before.keys() != after.keys():
+        return "другой набор документов задачи"
+    for path, row in after.items():
+        if row["rest"] != before[path]["rest"]:
+            return f"изменены строки вне блоков требований: {path}"
+        order = [matched[item] for item in before[path]["order"] if item in matched and matched[item] in row["order"]]
+        if order != [item for item in row["order"] if item in order]:
+            return f"общие требования стоят в другом порядке: {path}"
+    return None
+
+
+def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
+                 blocks: Mapping[str, Any]) -> dict[str, Any]:
+    """:func:`carry_plan` held by the documents: *source_blocks* and *blocks* are the ``requirement-blocks`` of the source and of the new run.  Nothing is
+    carried — ``reason`` says why — where the set of documents, a line outside every block or the order of the shared requirements differs, or over
+    half is affected; a requirement goes only when its record stands word for word on a line it cites, on both sides, with the same blocks."""
+    reason = _documents_differ(source_blocks, blocks, _found_again(source["source_requirements"], requirements))
+    prints = {row["source_requirement_id"]: requirement_print(row) for row in source["source_requirements"]}
+    theirs = {row["source_requirement_id"]: row for row in source_blocks["requirements"]}
+    mine = {row["source_requirement_id"]: row for row in blocks["requirements"]}
+
+    def same(old: str, new: str) -> bool:
+        before, after = theirs.get(old), mine.get(new)
+        return (reason is None and before is not None and after is not None and before["print"] == prints[old]
+                and before["verbatim"] and after["verbatim"] and bool(after["blocks"]) and before["blocks"] == after["blocks"])
+
+    plan = carry_plan(source, requirements, same)
+    return plan if plan["carried"] else {**plan, "reason": reason or "затронуто больше половины требований"}
 
 
 def _called(cases: Sequence[Mapping[str, Any]]) -> set[str]:
@@ -132,6 +221,51 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
         "test_cases": [{**case, "display_order": place} for place, case in enumerate(cases, 1)],
         "diagnostics": _diagnostics(answered, {*carried, *own, *(case["case_id"] for case in cases)}), **({"analyst_questions": questions} if questions else {}),
     })
+
+
+def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """:func:`requirement_blocks` over the documents of a run as its receipts hold them; None where one of them is changed or gone — nothing is proved then."""
+    documents = run_documents(root, attempt_id, state)
+    return None if None in documents.values() else requirement_blocks(requirements, documents)
+
+
+def _marker_answers(state: Mapping[str, Any], attempt_id: str) -> list[str]:
+    return [str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id
+            and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"]
+
+
+def publish_blocks(root: Path) -> None:
+    """Write the receipt ``requirement-blocks`` of a run whose plan stands, once; the repeat of a call cut after the plan writes it.  A run that cannot
+    have it — closed, left, a document changed, no plan — goes on without: it is no source of a carry, and no command of it fails for that."""
+    from tools import pilot_state
+    from tools.run_store import project_of
+
+    try:
+        root = Path(root).resolve()
+        state = pilot_state.derive_state(root)
+        attempt = state["attempts"][-1]
+        attempt_id = str(attempt["attempt_id"])
+        if attempt["state"] == "TERMINAL" or pilot_state.publication_in(state, attempt_id, BLOCKS_KIND) is not None:
+            return
+        pilot_state.refuse_left(state["events"], attempt_id)
+        plan = pilot_state.generator_input(project_of(root), root, state, attempt_id, "plan")
+        blocks = run_blocks(root, attempt_id, state, plan["source_requirements"])
+        if blocks is not None:
+            pilot_state.publish_bound(root, attempt_id, BLOCKS_KIND, {"blocks": {"marker_digest": _marker_answers(state, attempt_id)[0], **blocks}})
+    except (IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        return
+
+
+def _check_requirement_blocks(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any],
+                              common: set[str], identity_matches: bool) -> None:
+    value = receipt.get("blocks")
+    if (set(receipt) != common | {"blocks"} or not identity_matches or schema_diagnostics(value, _BLOCKS_SCHEMA, _PACK_ROOT)
+            or value["marker_digest"] not in _marker_answers(state, str(attempt["attempt_id"]))):
+        raise ValueError(f"invalid {kind} receipt")
+
+
+# a kind -> its check (``pilot_state._validate_factual_receipt`` takes it from here)
+RECEIPT_CHECKS = {BLOCKS_KIND: _check_requirement_blocks}
 
 
 def task_documents(project: Path, root: Path) -> set[str]:

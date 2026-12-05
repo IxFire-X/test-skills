@@ -1,5 +1,5 @@
 """v0.9, B5: the print of a requirement, the groups the cases tie, which of them are carried (П1); what keeps two runs from having one code (П2); the
-fragment the code cuts for a carried batch (step 1)."""
+fragment the code cuts for a carried batch (step 1); the prints of the places of the requirements in the documents (step 2)."""
 from __future__ import annotations
 
 import json
@@ -9,11 +9,13 @@ from typing import Any
 import pytest
 
 from tests.helpers_project import python_project, write
-from tests.helpers_run import DOCS, scan_nested, stage_call, write_slot
+from tests.helpers_run import DOCS, scan_nested, stage_call, submit_plan, write_slot
+from tests.test_requirements_file import DOC, _marked
 from tests.test_reuse_cases import _follow, _source
-from tools.carry import carry_plan, code_differences, cut_fragment, requirement_print, tied_groups
+from tools import carry
+from tools.carry import carry_choice, carry_plan, code_differences, cut_fragment, requirement_blocks, requirement_print, tied_groups
 from tools.orchestrate_test_case_revision import journal_assembly
-from tools.pilot_state import derive_state, read_effective_canonical
+from tools.pilot_state import derive_state, read_attempt_receipt, read_effective_canonical
 
 
 def _requirement(number: int, text: str, mark: str = "docs/spec.md:7 — строка") -> dict[str, Any]:
@@ -122,6 +124,73 @@ def test_a_diagnostic_of_the_source_goes_unless_it_names_only_what_is_left_out()
     said = ["про TC-2", "про TC-1.", "про CREQ-0001 и TC-2", "про всю пачку", "про SREQ-0001"]
     cut = _second_of_two(diagnostics=[{"code": "N", "message": message} for message in said])
     assert [row["message"] for row in cut["diagnostics"]] == ["про TC-2", "про CREQ-0001 и TC-2", "про всю пачку"]
+
+
+PAGE = "docs/spec.md"
+TEXT_OF_PAGE = ("# Документ\n\nВводная.\n\n## Телефон\n\nFR-1. Телефон — 10 цифр. Для юрлиц — 12.\n\n"
+                "## Поиск\n\nFR-2. Поиск по фамилии.\n\nFR-3. Список по 5.\n")
+
+
+def _read(text: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The markup of a page — one requirement a line that begins «FR-», its record the first sentence after the number — and its blocks."""
+    found = [(number, line) for number, line in enumerate(text.splitlines(), start=1) if line.startswith("FR-")]
+    rows = [_requirement(n, ". ".join(line.split(". ")[:2]).rstrip(".") + ".", f"{PAGE}:{number} — x") for n, (number, line) in enumerate(found, start=1)]
+    return rows, requirement_blocks(rows, {PAGE: text.encode("utf-8")})
+
+
+def _chosen(text: str) -> dict[str, Any]:
+    """What a run of the page ``text`` carries from the accepted run of ``TEXT_OF_PAGE``, one case a requirement."""
+    rows, blocks = _read(TEXT_OF_PAGE)
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
+    return carry_choice(source, blocks, *_read(text))
+
+
+def test_a_line_of_a_block_outside_the_record_affects_its_requirement() -> None:
+    assert _chosen(TEXT_OF_PAGE)["affected"] == []
+    assert _chosen(TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11"))["affected"] == ["SREQ-0001"]
+
+
+def test_a_requirement_moved_under_another_heading_is_affected() -> None:
+    moved = TEXT_OF_PAGE.replace("## Поиск\n\nFR-2. Поиск по фамилии.\n\n", "FR-2. Поиск по фамилии.\n\n## Поиск\n\n")
+    assert _chosen(moved)["affected"] == ["SREQ-0002"]
+
+
+@pytest.mark.parametrize(("old", "new", "reason"), [
+    ("Вводная.", "Иная вводная.", "изменены строки вне блоков требований: docs/spec.md"),
+    ("FR-2. Поиск по фамилии.\n\nFR-3. Список по 5.", "FR-3. Список по 5.\n\nFR-2. Поиск по фамилии.", "общие требования стоят в другом порядке: docs/spec.md"),
+], ids=["a-line-outside-the-blocks", "requirements-changed-places"])
+def test_a_change_of_a_document_outside_its_requirements_carries_nothing(old: str, new: str, reason: str) -> None:
+    chosen = _chosen(TEXT_OF_PAGE.replace(old, new))
+    assert (chosen["carried"], chosen.get("reason")) == ([], reason)
+
+
+def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
+    root, _said = _marked(tmp_path, monkeypatch, capsys)
+    code, said = submit_plan(capsys, root)
+    assert code == 0, said
+    return root
+
+
+def _blocks_of(root: Path) -> dict[str, Any]:
+    attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
+    return read_attempt_receipt(root, attempt_id, "requirement-blocks", "ARTIFACT_PUBLISHED")["record"]["blocks"]
+
+
+def test_a_run_whose_plan_stands_holds_the_prints_of_its_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    blocks = _blocks_of(_planned(tmp_path, monkeypatch, capsys))
+    assert [row["path"] for row in blocks["documents"]] == [DOC]
+    assert [row["verbatim"] for row in blocks["requirements"]] == [True, True, True, False]  # the fourth is written in other words
+
+
+def test_the_repeat_of_a_plan_writes_the_receipt_a_cut_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    with monkeypatch.context() as cut:
+        cut.setattr(carry, "publish_blocks", lambda _root: None)
+        root = _planned(tmp_path, monkeypatch, capsys)
+    with pytest.raises((OSError, ValueError)):
+        _blocks_of(root)
+    code, said = submit_plan(capsys, root)
+    assert code == 0, said
+    assert _blocks_of(root)["requirements"]
 
 
 def _differences_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, text: str) -> list[str]:

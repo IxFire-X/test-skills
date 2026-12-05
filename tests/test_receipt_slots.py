@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import new_run
-from tools import effective_canonical, execution_journal, model_inputs, run_closure, run_receipts
+from tools import carry, effective_canonical, execution_journal, model_inputs, run_closure, run_receipts
 
 ATTEMPT = "a" * 32
 FAMILIES = ("imported-cases-BATCH-x", "prior-capabilities-BATCH-x")
@@ -26,7 +26,7 @@ def test_a_kind_a_batch_or_an_attempt_outside_the_lists_has_no_file(tmp_path: Pa
 
 def test_every_kind_has_a_check_and_every_check_a_kind() -> None:
     checks = {**run_receipts._RECEIPT_CHECKS, **effective_canonical.RECEIPT_CHECKS, **run_closure.RECEIPT_CHECKS, **model_inputs.RECEIPT_CHECKS,
-              **execution_journal.RECEIPT_CHECKS}
+              **execution_journal.RECEIPT_CHECKS, **carry.RECEIPT_CHECKS}
     assert set(checks) == set(run_receipts.RECEIPT_KINDS)
     assert {prefix for prefix, _check in model_inputs.RECEIPT_FAMILIES} == {run_receipts.PRIOR_KIND, run_receipts.SKELETON_KIND}
 

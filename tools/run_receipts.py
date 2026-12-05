@@ -51,7 +51,7 @@ RECEIPT_KINDS = (
     "phase1-artifact", "structured-result", "reviewer-session-boundary", "effective-canonical", "automation-review-boundary-r1",
     "automation-review-boundary-r2", "execution-inputs", "materialization-ownership", "generated-delta", "materialization-command",
     "execution-receipt", "resume-validation", "disposition-plan", "disposition-receipt", "batch-plan",
-    "generator-header", "reference-cases", "style-samples", "review-canaries", "rework-round", "imported-cases",
+    "generator-header", "reference-cases", "style-samples", "review-canaries", "rework-round", "imported-cases", "requirement-blocks",
 )
 _PRIOR_KIND = "prior-capabilities-"  # + batch_id — the fifth tc-generator input from batch 2
 _SKELETON_KIND = "imported-cases-"  # + batch_id — the skeleton of the batch, its last tc-generator input
@@ -133,9 +133,9 @@ def _validate_factual_receipt(
     state: Mapping[str, Any],
 ) -> None:
     """One factual receipt: the fields every kind has here, the rest by the check of its kind — ``_RECEIPT_CHECKS``, then the
-    ``RECEIPT_CHECKS`` of the modules above the journal (``effective_canonical``, ``run_closure``, ``model_inputs``, then the families of
-    cases by prefix), then a kind of mode B by its module through the gate; a kind of none is refused."""
-    from tools import effective_canonical, model_inputs, run_closure  # the owners of kinds: above the journal by layers, in either delivery
+    ``RECEIPT_CHECKS`` of the modules above the journal (``effective_canonical``, ``run_closure``, ``model_inputs``, ``carry``, then the
+    families of cases by prefix), then a kind of mode B by its module through the gate; a kind of none is refused."""
+    from tools import carry, effective_canonical, model_inputs, run_closure  # the owners of kinds: above the journal by layers, in either delivery
 
     common = {"schema_version", "kind", "run_id", "attempt_id", "policy_profile", "digest"}
     identity_matches = (
@@ -145,7 +145,7 @@ def _validate_factual_receipt(
         and receipt.get("policy_profile") == attempt["policy_profile"]
     )
     check = (_RECEIPT_CHECKS.get(kind) or effective_canonical.RECEIPT_CHECKS.get(kind) or run_closure.RECEIPT_CHECKS.get(kind)
-             or model_inputs.RECEIPT_CHECKS.get(kind)
+             or model_inputs.RECEIPT_CHECKS.get(kind) or carry.RECEIPT_CHECKS.get(kind)
              or next((check for prefix, check in model_inputs.RECEIPT_FAMILIES if kind.startswith(prefix)), None))
     if check is None and kind in _MODE_B_KINDS:  # MODE_B_NOT_IN_PACKAGE in a delivery of cases
         check = execution_gate.from_mode_b("execution_journal", "RECEIPT_CHECKS")[0][kind]
@@ -532,7 +532,7 @@ def read_resume_validation_if_present(
 
 
 # a kind -> its check (``_validate_factual_receipt``); the kinds of the modules above the journal are in their ``RECEIPT_CHECKS``
-# (``effective_canonical``, ``run_closure``, ``model_inputs``; the families of cases: ``model_inputs.RECEIPT_FAMILIES``)
+# (``effective_canonical``, ``run_closure``, ``model_inputs``, ``carry``; the families of cases: ``model_inputs.RECEIPT_FAMILIES``)
 _RECEIPT_CHECKS = {
     "phase1-artifact": _check_phase1_artifact, "structured-result": _check_structured_result,
     "reviewer-session-boundary": _check_reviewer_session_boundary,
