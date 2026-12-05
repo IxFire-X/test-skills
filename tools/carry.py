@@ -478,11 +478,11 @@ def source_for_plan(run_root: Path) -> str | None:
     with contextlib.suppress(*failures), pilot_state.closure_cache():
         project, state = project_of(root), pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
-        if attempt["policy_profile"] != "cases-only-v1" or _csv_given(root):
-            return None  # nothing is carried into such a run: no earlier run is read
+        runs = [path for path in (project / ".pilot-runs").iterdir() if path.name != root.name and (path / "events.jsonl").is_file()]
+        if not runs or attempt["policy_profile"] != "cases-only-v1" or _csv_given(root):
+            return None  # no earlier run, or nothing is carried into such a run: nothing more is read
         inputs = model_inputs.plan_inputs(root, str(attempt["attempt_id"]), state)
         wanted = in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]})
-        runs = [path for path in (project / ".pilot-runs").iterdir() if path.name != root.name and (path / "events.jsonl").is_file()]
         for path in sorted(runs, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True):
             with contextlib.suppress(*failures):
                 if "reason" not in carry_from(project, root, state, attempt, path.name, wanted, wait=1.0):
