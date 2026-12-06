@@ -721,14 +721,21 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
 
 
 def _human_cases(root: Path, state: Mapping[str, Any], document: Mapping[str, Any]) -> set[str]:
-    """The cases of an import the human wrote (all but those the generator wrote for the gaps); none outside an import."""
-    from tools.cases_import import cases_path, is_new_case
+    """The cases of an import whose text a person wrote: not the new cases of the generator, not the rewritten ones (their text is the
+    generator's); none outside an import and none when the receipt of the import is not read (then the seeding is the one of a run without it)."""
+    from tools.cases_import import cases_path, is_new_case, is_rewritten, planned_gaps
+    from tools.pilot_state import read_attempt_receipt
 
     if cases_path(root) is None:
         return set()
-    gaps = _import_gaps(root, state)
-    return {case["case_id"] for case in document["test_cases"]
-            if not (gaps and is_new_case(case, document["source_to_canonical_mappings"], set(gaps[0])))}
+    try:
+        attempt_id = str(state["attempts"][-1]["attempt_id"])
+        imported = read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
+    except (KeyError, IndexError, OSError, ValueError):
+        return set()
+    gaps = set(planned_gaps(root, attempt_id, imported)) if "gaps" in imported else set()
+    mappings, cases = document["source_to_canonical_mappings"], document["test_cases"]
+    return {case["case_id"] for case in cases if not (gaps and is_new_case(case, mappings, gaps)) and not is_rewritten(case, mappings, imported, cases)}
 
 
 def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any]) -> dict[str, Any]:
