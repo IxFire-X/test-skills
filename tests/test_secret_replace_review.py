@@ -147,7 +147,7 @@ def _refused_on_every_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text
     (project / "services/api/docs/reference.csv").write_bytes(text.encode("utf-8"))
     code, scan = _scan(project, monkeypatch, reference="services/api/docs/reference.csv")
     assert code != 0 and rule in _said(scan) and secret not in _said(scan), scan
-    assert _holders(tmp_path, secret) == []
+    assert _holders(tmp_path / "cases" / "project" / ".pilot-runs", secret) == [] and _holders(project / ".pilot-runs", secret) == []  # the files of the user stay as they are
 
 
 def test_a_short_value_hidden_in_one_cell_does_not_hide_a_key_of_aws_in_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

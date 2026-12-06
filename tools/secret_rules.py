@@ -100,6 +100,14 @@ def token_signature_rule(contents: bytes, *, source: bool = False, settings: boo
                  or rule_id == "token-assignment-v1" and (_QUOTED_ASSIGNMENT if settings else signature).search(assignments)), None)
 
 
+def signature_rule(path: Path, contents: bytes) -> str | None:
+    """The first rule of the signatures — a token, a private key, an address with a login and a password — that reads ``contents`` of a document, as it is
+    and with the quotes the format hides shown.  No rule of «key — value»: ``token_signature_rule`` tries that one first, and where both stand in a text it
+    names it, not the signature."""
+    return next((rule_id for text in (contents, shown_quotes(path.suffix, contents)) for rule_id, signature in _TOKEN_SIGNATURES
+                 if rule_id != "token-assignment-v1" and signature.search(text)), None)
+
+
 # A key in quotes the format hides (``shown_quotes`` marks them \x01): in any format but a spec.  A key in the plain quotes of a document stays
 # the example of a requirement (``_QUOTED_ASSIGNMENT`` reads it in settings files only).
 _HIDDEN_KEY = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\x01\s*[:=]\s*[\x01'\"]?[A-Za-z0-9_./+=-]{8,}")

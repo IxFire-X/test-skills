@@ -28,7 +28,7 @@ from tools.fixes import FIXES, fix_for
 from tools.output_guard import project_file
 from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
 from tools.run_store import project_of
-from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, token_signature_rule
+from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
 
 IMPORT_MODEL_ID = "controller:cases-import"
 _FIXES = {code: FIXES[code] for code in (
@@ -299,10 +299,9 @@ def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
 
 
 def _left(data: bytes, values: list[str]) -> bytes:
-    """The bytes of the CSV as the rule of the file sees them once the values are hidden (a quote of a cell is doubled in the file) and the parameters
-    ``{name}`` are placeholders — what is still a secret then is no password of a cell.  A parameter softens the rule of «key — value» alone: one that
-    is a signature of a token (``{ghp_…}``) stays, and the rule of the file refuses it."""
-    return _PARAMETER.sub(lambda match: match.group() if token_signature_rule(match.group().encode("utf-8")) else "<имя>", _hidden_text(data, values)).encode("utf-8")
+    """The bytes of the CSV as the rule of «key — value» sees them once the values are hidden (a quote of a cell is doubled in the file) and the parameters
+    ``{name}`` are placeholders — what is still a secret then is no password of a cell.  The signatures are judged before, on the raw text (``refuse_secrets``)."""
+    return _PARAMETER.sub("<имя>", _hidden_text(data, values)).encode("utf-8")
 
 
 def _hidden_text(data: bytes, values: list[str]) -> str:
@@ -326,7 +325,8 @@ def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, A
     keys = [case["row"] for case in hidden if _cell_values(case["key"] or "", True) or assigned_spans(case["key"] or "")]  # the Key is never replaced
     if keys:
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: строка {keys[0]}, колонка Key: похоже на пароль")
-    secret = secret_rule(project / rel, _left(data, values), rel)  # the rule the inventory would leave the CSV out by
+    found = signature_rule(project / rel, data)  # a signature is judged on the raw text, before any replacement or parameter: neither a value hidden elsewhere nor {…} breaks it
+    secret = (found, "token-signature") if found else secret_rule(project / rel, _left(data, values), rel)  # else the rule the inventory would leave the CSV out by
     if secret is not None:
         cell = secret_cell(hidden, secret[0])
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + (f"{cell}: " if cell else "")
