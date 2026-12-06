@@ -369,17 +369,18 @@ def test_the_label_of_an_obsolete_case_goes_to_the_bundle_and_to_the_import_file
         assert labels[0] == "устарел" and not any(labels[1:])
 
 
-def test_the_command_reads_the_whole_journal_once_and_prints_what_the_function_returns(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import pilot_state
+def test_the_command_parses_the_journal_once_checks_its_chain_twice_and_prints_what_the_function_returns(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state, run_journal
     from tools.zephyr_template_export import export_import_csv, main
 
     project, run_root, bundle_csv = _cases_only_run(tmp_path, capsys)
     result = export_import_csv(project, run_root.name, bundle_csv)  # the function without the block of the command: the bytes to compare with
     target = Path(result["output"])
     written = target.read_bytes()
-    reads = []
-    original = pilot_state._derive_state
+    reads, chains = [], []  # the parses of the journal and the full checks of its chain (before the cache: 7 and 7)
+    original, original_chain = pilot_state._derive_state, run_journal._events_full
     monkeypatch.setattr(pilot_state, "_derive_state", lambda *args, **kwargs: (reads.append(1), original(*args, **kwargs))[1])
+    monkeypatch.setattr(run_journal, "_events_full", lambda *args, **kwargs: (chains.append(1), original_chain(*args, **kwargs))[1])
     assert main(["--project", str(project), "--run", run_root.name, "--cases", str(bundle_csv)]) == 0
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == result and target.read_bytes() == written
-    assert len(reads) <= 1, len(reads)
+    assert len(reads) <= 1 and len(chains) <= 2, (len(reads), len(chains))
