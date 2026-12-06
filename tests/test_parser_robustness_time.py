@@ -83,7 +83,7 @@ def test_the_replacement_on_a_megabyte_cell_of_a_hundred_values() -> None:  # co
     _time(_HIDE % '"".join(f"password: Qwerty{n:04d} " for n in range(100)) + "Qwerty0042 и Qwerty0099 в ответе. " * 30_000', 3.0)
 
 
-def test_the_replacement_on_a_cell_of_findings_with_a_quote_that_never_closes() -> None:  # covers: _whole; each finding looked for its closing quote to the end of the cell
+def test_the_replacement_on_a_cell_of_findings_with_a_quote_that_never_closes() -> None:  # covers: _whole, _hide_cell; 70 000 findings that do not merge: the replacement cut the whole text for each (8 s and more)
     _time(_HIDE % '"password = “x " * 70_000', 3.0)
 
 

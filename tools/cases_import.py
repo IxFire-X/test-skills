@@ -170,9 +170,11 @@ def _hide_cell(text: str, titled: bool) -> tuple[str, list[str]]:
         else:
             merged.append([start, end])
     values = [text[start:end] for start, end in merged]
-    for start, end in reversed(merged):
-        text = text[:start] + HIDDEN + text[end:]
-    return text, values
+    pieces, cursor = [], 0  # one join: a cell of a megabyte has a finding per word, and a slice of the whole text for each of them is quadratic
+    for start, end in merged:
+        pieces += [text[cursor:start], HIDDEN]
+        cursor = end
+    return "".join(pieces) + text[cursor:], values
 
 
 def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str]) -> list[dict[str, Any]]:
