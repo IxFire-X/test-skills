@@ -127,7 +127,7 @@ def test_the_cases_the_human_wrote_are_the_imported_ones_not_the_new_case(tmp_pa
     assert len(ids) == NEW + 1
 
 
-def test_a_receipt_of_the_import_that_cannot_be_read_makes_no_case_a_human_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_receipt_of_the_import_that_cannot_be_read_makes_every_case_a_human_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_review_canaries import _candidate
     from tools import pilot_state
     from tools.review_view import _human_cases
@@ -137,7 +137,7 @@ def test_a_receipt_of_the_import_that_cannot_be_read_makes_no_case_a_human_one(t
     assert _submit(run, _fragment(run))[0] == 0
     document, state = _candidate(run), derive_state(run["root"])
     monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: (_ for _ in ()).throw(OSError("lost")))
-    assert _human_cases(run["root"], state, document) == set()  # the seeding of a run without an import, not a silent switch-off
+    assert _human_cases(run["root"], state, document) == {case["case_id"] for case in document["test_cases"]}  # the view says "do not judge the text": no text error in any case
 
 
 def _rework(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], number: int, links=LINKS, edit=None) -> tuple[int, dict]:
@@ -175,9 +175,15 @@ def test_a_rework_may_rewrite_the_text_of_a_new_case(tmp_path: Path, monkeypatch
     assert code == 0, answered
 
 
-def test_the_review_view_names_the_new_cases_by_their_ids() -> None:
-    text = render(canonical_fixture(), imported=True, import_gaps=(["SREQ-batch-a-001", "SREQ-batch-a-002"], [])).decode("utf-8")
-    assert "новые кейсы (TC-batch-a-001) написал генератор, а не человек — их текст оценивай и правь как обычно" in text
+def test_the_review_view_names_the_cases_the_generator_wrote_by_their_ids() -> None:
+    document = canonical_fixture()
+    human = {case["case_id"] for case in document["test_cases"]} - {"TC-batch-a-001"}
+    text = render(document, imported=True, human=human, import_gaps=(["SREQ-batch-a-001"], [])).decode("utf-8")
+    assert ("- Импорт: текст кейсов TC-batch-a-001 написал генератор (новые кейсы для пробелов и переписанные по вердикту rewrite) — его оценивай"
+            " и правь как обычно; приоритет и поля Zephyr у переписанных — человека") in text
+    assert "написал генератор" not in text.split("- Импорт с документами:")[1].splitlines()[0]  # the gaps line says nothing of whose text it is
+    every = render(document, imported=True, human={case["case_id"] for case in document["test_cases"]}).decode("utf-8")
+    assert "- Импорт: кейсов, текст которых написал генератор, нет — текст всех кейсов взят из CSV человека" in every
 
 
 def test_the_size_estimate_counts_a_requirement_without_a_case_by_its_text() -> None:
@@ -256,3 +262,70 @@ def test_requirements_one_imported_case_joins_stay_one_batch_over_the_budget() -
     assert batches == [["SREQ-1", "SREQ-2"]]
     assert notes[-1] == ("BATCH_GROUP_OVER_BUDGET: группа SREQ-1, SREQ-2 — оценка ответа 3993 Б больше порога пачки 1571 Б; "
                          "кейсы импорта связывают её требования, кейс не делится между пачками — одна пачка")  # approved 27.11, texts p. 9
+
+
+def _review_of(kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], set[str], list[dict], str, dict]:
+    """The review of an import opened with the real seed: ``(case IDs, the human set given to seed, the control errors, the cases the view
+    names as the generator's (one a line), the run)``."""
+    import re
+
+    from tests.helpers import answer_stage
+    from tests.helpers_review import assembled_candidate, open_with_canaries
+    from tests.helpers_run import batch_stage, csv_to_generator, manual_fragment
+    from tests.test_cases_rewrite import _plan
+    from tools import pilot_state, review_canaries
+    from tools.canonical_document import document_sha256
+
+    if kind == "no-docs":
+        run = csv_to_generator(tmp_path, monkeypatch)
+        assert answer_stage(run["root"], batch_stage(run), manual_fragment(run["plan"], run["context"], run["imported"], 0))[0] == 0
+    else:
+        run = _plan(tmp_path, monkeypatch) if kind == "rewrite" else shared_docs_to_plan(tmp_path, monkeypatch)
+
+        def say_literal(value: dict) -> None:  # the generator's text carries a literal of the requirement: a text control error may fit it
+            value["test_cases"][0]["steps"][0]["expectations"][0]["text"] = "Возвращена строка «a:b»; не «x:y»"
+
+        assert _submit(run, _changed(_fragment(run), say_literal) if kind == "rewrite" else _fragment(run))[0] == 0
+    run["run_root"] = run["root"]
+    if kind == "lost":  # the receipt of the import cannot be read when the view is made
+        real = pilot_state.read_attempt_receipt
+
+        def read(root, attempt_id, name, *rest):
+            if name == "imported-cases":
+                raise OSError("lost")
+            return real(root, attempt_id, name, *rest)
+
+        monkeypatch.setattr(pilot_state, "read_attempt_receipt", read)
+    seen: list[tuple[set[str], list[dict]]] = []
+    real_seed = review_canaries.seed
+
+    def spy(document, human=()):
+        work, rows = real_seed(document, human)
+        seen.append((set(human), [dict(row) for row in rows]))
+        return work, rows
+
+    monkeypatch.setattr(review_canaries, "seed", spy)
+    open_with_canaries(run, monkeypatch, seed=False)
+    document = assembled_candidate(run)
+    view = review_canaries.view_target(run["root"], document_sha256(document)).read_text(encoding="utf-8")
+    generator = {item for line in view.splitlines() if "написал генератор" in line for item in re.findall(r"TC-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", line)}
+    ids = [case["case_id"] for case in document["test_cases"]]
+    assert generator <= set(ids) and seen
+    return ids, seen[-1][0], seen[-1][1], "\n".join(sorted(generator)), run
+
+
+@pytest.mark.parametrize("kind", ["docs", "rewrite", "no-docs", "lost"])
+def test_the_view_tells_to_judge_the_text_of_a_case_exactly_when_a_text_control_error_may_lie_in_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    ids, human, rows, named, _run = _review_of(kind, tmp_path, monkeypatch)
+    judged = set(named.splitlines())  # the cases the view names as the generator's: their text is judged as always
+    assert judged == set(ids) - human, (kind, sorted(judged), sorted(human))  # one set for the view and for the seeding
+    assert not [row for row in rows if row["field"] in ("expectation", "test_data") and row["case_id"] not in judged], kind
+
+
+def test_an_import_with_no_machine_part_says_why_no_control_error_is_put(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import review_canaries
+
+    _ids, _human, rows, _named, run = _review_of("no-docs", tmp_path, monkeypatch)
+    assert not rows
+    assert review_canaries.summary(run["root"], run["attempt_id"])["note"] == (
+        "контрольные ошибки не поставлены: текст кейсов человека при импорте не меняется, а машинной части нет")
