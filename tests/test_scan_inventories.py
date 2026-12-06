@@ -244,3 +244,22 @@ def test_a_scan_without_a_change_in_the_window_builds_the_inventory_once_with_le
     seen = _digests(monkeypatch)
     _scan(project, monkeypatch)
     assert len(seen) == 1, seen
+
+
+def test_the_window_has_a_row_for_every_file_the_inventory_takes_and_for_every_file_it_leaves_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The window of the scan repeats the walk of the inventory by its own code: a path the inventory takes, or reads and leaves out, that the window
+    does not stamp would change unseen.  The project has a module, a context root, ``.skillsrc``, a parent build file and a task document outside the module."""
+    project = _project(tmp_path)
+    _left_out_file(project, "api/src/main/resources/blob.dat")
+    _left_out_file(project, "api/.env")
+    _scan(project, monkeypatch)  # writes ``.skillsrc`` of the project
+    context = project / "core" / "src"
+    monkeypatch.setattr(project_inventory, "skillsrc_context", lambda *_args: (context,))
+    module_root = project / MODULE
+    task_files = [project / DOC]
+    inventory = project_inventory.build_inventory(project, module_root, generated_roots=(project / ".pilot-runs",), proved_dependency_files=task_files)
+    window = {row[0] for row in run_pipeline._window_rows(project, module_root, task_files)}
+    taken = {item["project_path"] for item in inventory["files"]}
+    left_out = {row["project_path"] for row in inventory["exclusions"] if row["safe_label"] != "excluded-directory"}
+    assert {"pom.xml", ".skillsrc", DOC, SOURCE, "core/src/main/java/demo/core/Counter.java"} <= taken and left_out >= {"api/.env", "api/src/main/resources/blob.dat"}
+    assert (taken | left_out) - window == set()
