@@ -117,3 +117,17 @@ def test_a_path_that_materialize_cannot_write_has_its_own_fix_and_a_held_one_kee
         prepare_stage(run["root"], GENERATOR)
         fix = submit_stage(run["root"], GENERATOR, _answer(run, path))[1]["fix"]
         assert own in fix and other not in fix
+
+
+def test_a_folder_in_the_place_of_the_path_is_refused_at_submit_as_an_answer_to_mend(tmp_path: Path) -> None:
+    run = _held_run(tmp_path)
+    (tmp_path / "tests" / "sub.py").mkdir()
+    prepare_stage(run["root"], GENERATOR)
+    code, out = submit_stage(run["root"], GENERATOR, _answer(run, "tests/sub.py"))
+    assert code == 2 and out["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and "/artifacts/generated_files/0/path MATERIALIZATION_CONFLICT" in out["message"], out
+
+
+def test_the_phrase_of_an_unwritable_path_names_every_cause_of_the_refusal() -> None:
+    from tools.fixes import UNWRITABLE_PATH_FIX
+
+    assert all(word in UNWRITABLE_PATH_FIX for word in ("вне корня тестов", "ссылк", "папк", "файл"))
