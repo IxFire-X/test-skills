@@ -243,7 +243,8 @@ def hidden_cases(imported: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]
     groups: dict[str, list[dict[str, Any]]] = {"withheld": [], "check": []}
     for case in imported.get("cases") or []:
         if cells & {case["row"], *(step["row"] for step in case["steps"])}:
-            groups["check" if case.get("verdict") == "rewrite" or not case["key"] else "withheld"].append({"key": case["key"], "row": case["row"]})
+            groups["check" if case.get("verdict") == "rewrite" or not case["key"] else "withheld"].append(
+                {"key": case["key"], "row": case["row"], **({"obsolete": True} if case.get("verdict") == "obsolete" else {})})  # the label code puts on it is no change a CSV without it carries
     return groups
 
 
@@ -269,7 +270,8 @@ def report_lines(imported: Mapping[str, Any]) -> list[str]:
     note = hidden_note([(item["row"], item["column"]) for item in imported.get("hidden") or []])
     groups = hidden_cases(imported)
     return [f"{note} Если загружаете выпуск в Zephyr поверх старых кейсов, верните эти значения — иначе на их месте останется {HIDDEN}.",
-            *([f"В CSV для импорта по шаблону не положены неизменённые кейсы со скрытым значением (в Zephyr они остаются как были): {_named(groups['withheld'])}."] if groups["withheld"] else []),
+            *([f"В CSV для импорта по шаблону не положены неизменённые кейсы со скрытым значением (в Zephyr они остаются как были): {_named(same)}."] if (same := [case for case in groups["withheld"] if not case.get("obsolete")]) else []),
+            *([f"Устаревшим кейсам со скрытым значением метка «{OBSOLETE_LABEL}» в CSV для импорта не положена (загрузка записала бы {HIDDEN} поверх настоящего значения): {_named(old)} — поставьте метку в Zephyr вручную."] if (old := [case for case in groups["withheld"] if case.get("obsolete")]) else []),
             *([f"Проверьте перед загрузкой: переписанные кейсы и кейсы без Key со скрытым значением — {_named(groups['check'])}."] if groups["check"] else [])] if note else []
 
 

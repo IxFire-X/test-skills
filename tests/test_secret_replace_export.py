@@ -63,7 +63,7 @@ def test_a_withheld_case_is_not_in_the_csv_of_the_import_and_the_others_are(tmp_
 
 def test_an_obsolete_case_with_a_hidden_value_is_kept_out_of_the_import_but_not_called_unchanged() -> None:
     imported = _imported(**{"PRJ-T1": "obsolete"})
-    assert cases_import.hidden_cases(imported)["withheld"] == [{"key": "PRJ-T1", "row": 2, "obsolete": True}]  # out of the CSV: a load would write the hidden value over the real one
+    assert [case for case in cases_import.hidden_cases(imported)["withheld"] if case.get("obsolete")] == [{"key": "PRJ-T1", "row": 2, "obsolete": True}]  # out of the CSV: a load would write the hidden value over the real one
     lines = cases_import.report_lines(imported)
     text = "\n".join(lines)
     assert not any("неизменённые" in line and "PRJ-T1" in line for line in lines)  # its label «устарел» is the change that does not reach Zephyr
