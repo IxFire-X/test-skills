@@ -79,9 +79,11 @@ def _git_row(project: Path, profile: str) -> dict[str, Any]:
     return _row("git", CASES, "OK", "git не нужен: git не вызывается, проект сравнивается по описи файлов")
 
 
-def check_docs(project: Path, docs: Sequence[str]) -> list[dict[str, Any]]:
+def check_docs(project: Path, docs: Sequence[str], cases: str | None = None) -> list[dict[str, Any]]:
     rows = []
     root = Path(project).resolve()
+    if not docs and cases:  # the CSV of the tester is the requirement document of the run (scan --cases takes no --docs): no row, not a stop
+        return []
     if not docs:
         return [_row("docs", CASES, "STOP", "не указан ни один документ требований", "добавьте --docs <путь внутри проекта>")]
     from tools.doc_sections import resolve_spec
@@ -705,7 +707,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     rows.append(deps)
     rows.append(_git_row(project, profile))
     rows.extend(check_run_root(project))
-    rows.extend(check_docs(project, docs))
+    rows.extend(check_docs(project, docs, cases))
     cases_row, cases_rel = _cases_row(project, cases) if cases else (None, None)  # the path scan takes; no context of the cases where the CSV stops
     rows.extend([cases_row] if cases_row else [])
     from tools.run_pipeline import HostStop, expand_docs
