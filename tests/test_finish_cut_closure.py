@@ -10,6 +10,7 @@ from tests.test_cut_review import _crash_event
 from tests.test_finish import _automation_chain, _cases_only_effective
 from tools import pilot_state
 from tools.run_pipeline import _status_result, main
+from tools.run_report import build_report
 
 ABANDON = "STAGE_RETRY_EXHAUSTED"
 
@@ -88,3 +89,11 @@ def test_another_terminal_file_where_the_cut_left_one_is_refused_by_finish(tmp_p
     terminal.write_bytes(terminal.read_bytes() + b" ")
     code, refused = _cli(capsys, tmp_path, root)
     assert code == 2 and refused["reason"] == "RECEIPT_FILE_UNBOUND", refused
+
+
+def test_a_lost_receipt_of_a_closed_run_is_named_by_status_and_the_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, attempt_id = _cases_only_effective(tmp_path)
+    _cli(capsys, tmp_path, root)
+    pilot_state.receipt_target(root, attempt_id, "effective-canonical").unlink()
+    assert any(line.startswith("RECEIPTS_UNREADABLE") for line in _status_result(tmp_path, root.name)["warnings"])
+    assert any("RECEIPTS_UNREADABLE" in str(warning) for warning in build_report(tmp_path, root.name)[0]["warnings"])
