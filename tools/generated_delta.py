@@ -129,7 +129,9 @@ def _reviewed_generated_files(automation: Mapping[str, Any], review: Mapping[str
         {"file_id": row.get("file_id"), "content_digest": row.get("content_digest")}
         for row in generated if isinstance(row, Mapping)
     ]
-    if len(expected_files) != len(generated) or reviewed.get("reviewed_files") != expected_files:
+    seen = reviewed.get("reviewed_files")  # the set, once each: the order guards nothing (as ``review_binding_rows``)
+    taken = [(row.get("file_id"), row.get("content_digest")) for row in seen if isinstance(row, Mapping)] if isinstance(seen, list) else None
+    if len(expected_files) != len(generated) or taken is None or len(taken) != len(seen) or len(taken) != len(expected_files) or set(taken) != {(row["file_id"], row["content_digest"]) for row in expected_files}:
         raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "static review does not cover the complete generated file set")
     return generated, automation_digest, autotest_review_sha256(review)
 

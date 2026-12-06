@@ -305,8 +305,11 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
     _refuse_rows(stage, rows)
 
 
+_MENDED_BY_REVIEWER = frozenset({"AUTOTEST_REVIEW_COVERAGE", "AUTOTEST_REVIEW_FILE_COVERAGE"})  # the two lists the reviewer writes itself; the digests are the code's, the boundary the host's
+
+
 def _automation_review_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
-    """After every check of the answer of the reviewer, before its write (the dry run too): the pairs of the very check of ``materialize`` (``review_binding_rows``): the one row the
+    """After every check of the answer of the reviewer, before its write (the dry run too): the lists (pairs, files) of the very check of ``materialize`` (``review_binding_rows``): the one row the
     reviewer mends in its own answer; the digests and the boundary are no business of the answer, ``materialize`` checks them.  A refusal leaves the answer unwritten; the reviewer mends it in its own step."""
     from tools import execution_gate
 
@@ -318,7 +321,7 @@ def _automation_review_check(root: Path, stage: str, value: Mapping[str, Any]) -
     document = pilot_state.read_effective_canonical(root, attempt_id)["document"]
     rows = execution_gate.load_mode_b("automation_validation").review_binding_rows(
         dict(value), artifact, dict(document), boundary_of_revision(root, attempt_id, revision), run_root=root, attempt_id=attempt_id)
-    _refuse_rows(stage, [row for row in rows if row["code"] == "AUTOTEST_REVIEW_COVERAGE"])  # only what the reviewer mends in its answer; the rest stays for materialize
+    _refuse_rows(stage, [row for row in rows if row["code"] in _MENDED_BY_REVIEWER])  # only what the reviewer mends in its answer; the rest stays for materialize
 
 
 def _refuse_rows(stage: str, rows: list[dict[str, Any]]) -> None:

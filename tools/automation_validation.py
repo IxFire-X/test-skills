@@ -79,7 +79,7 @@ _MESSAGES = {
     "AUTOTEST_REVIEW_SOURCE": "Review source must match the selected effective document.",
     "AUTOTEST_REVIEW_AUTOMATION_DIGEST": "Review must bind the complete automation artifact.",
     "AUTOTEST_REVIEW_REVISION": "Review revision must match the reviewed automation version.",
-    "AUTOTEST_REVIEW_FILE_COVERAGE": "Review must cover declared generated files in physical order.",
+    "AUTOTEST_REVIEW_FILE_COVERAGE": "Review must cover each declared generated file once.",
     "AUTOTEST_REVIEW_COVERAGE": "Review must cover each required symbol pair once.",
     "AUTOTEST_REVIEW_RELATION_COVERAGE": "Review must bind the complete implementation relation array.",
     "AUTOTEST_REVIEW_VERDICT": "Only an accepted automation review authorizes execution.",
@@ -461,7 +461,8 @@ def review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], ho
         rows.append(_diagnostic("AUTOTEST_REVIEW_REVISION", "/artifacts/autotest_review/automation_revision"))
     if reviewed["automation_sha256"] != automation_sha256(artifact):
         rows.append(_diagnostic("AUTOTEST_REVIEW_AUTOMATION_DIGEST", "/artifacts/autotest_review/automation_sha256"))
-    if reviewed["reviewed_files"] != expected_files:
+    files = [(row["file_id"], row["content_digest"]) for row in reviewed["reviewed_files"]]  # as the pairs: the set, once each; the order guards nothing
+    if len(files) != len(expected_files) or set(files) != {(row["file_id"], row["content_digest"]) for row in expected_files}:
         rows.append(_diagnostic("AUTOTEST_REVIEW_FILE_COVERAGE", "/artifacts/autotest_review/reviewed_files"))
     pairs = [(row["file_id"], row["symbol_id"]) for row in reviewed["reviewed_symbol_pairs"]]  # the order guards nothing: the set is the guarantee
     wanted = {(row["file_id"], row["symbol_id"]) for row in expected_pairs}
