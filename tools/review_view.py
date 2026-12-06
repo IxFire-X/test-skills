@@ -524,6 +524,11 @@ IMPORT_NOTE = ("Импорт: название, цель, предусловия
 GENERATOR_LINE = ("- Импорт: текст кейсов {ids} написал генератор (новые кейсы для пробелов и переписанные по вердикту rewrite) — его оценивай"
                   " и правь как обычно; приоритет и поля Zephyr у переписанных — человека")
 GENERATOR_NONE = "- Импорт: кейсов, текст которых написал генератор, нет — текст всех кейсов взят из CSV человека"
+GENERATOR_UNKNOWN = "- Импорт: квитанция импорта не читается: какие кейсы написал генератор, определить нельзя"
+
+
+class UnreadCases(set):
+    """The human cases when the receipt of the import is not read: every case (nothing is put in a text), and the view says it does not know."""
 
 
 def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping[str, str | None] | None = None,
@@ -567,7 +572,8 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
         " и выходов шага проверяешь ты: та ли capability и тот ли action, те ли метод, путь и значения, что в действии,"
         " данных и требовании. Длинный литерал урезан с пометкой «…(+N симв.)» — полное значение в JSON кандидата у того же шага.",
         *(["- " + IMPORT_NOTE] if imported else []),  # one line, the view of other runs keeps its bytes
-        *([GENERATOR_LINE.format(ids=", ".join(written)) if written else GENERATOR_NONE] if imported and human is not None else []),
+        *([GENERATOR_UNKNOWN if isinstance(human, UnreadCases) else GENERATOR_LINE.format(ids=", ".join(written)) if written else GENERATOR_NONE]
+          if imported and human is not None else []),
         *([f"- {context[:1].upper()}{context[1:]}."] if context else []),  # one line with more than one context batch
         *([f"- Импорт: нормализовано: {_cells(normalized)} кодом (пустая Test Data → «—», пустой Objective → Name);"
            " сверка человеческих полей идёт с ними"] if imported and normalized else []),
@@ -595,7 +601,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
             lines += ["", f"### {case['case_id']} {case['title']}", *_case_lines(case, actions)]
     head, found, body = ("\n".join(lines) + "\n").partition("\n## Исходные требования\n")
     # a line of the import is the code's, in the head: a text with a line break in the body (a requirement, a case) is not to make one
-    body = "\n".join(" " + line if line.startswith("- Импорт") else line for line in body.split("\n"))
+    body = "".join(" " + line if line.startswith("- Импорт") else line for line in body.splitlines(keepends=True))  # every break of ``str.splitlines``
     return (head + found + body).encode("utf-8")
 
 
@@ -742,7 +748,7 @@ def _human_cases(root: Path, state: Mapping[str, Any], document: Mapping[str, An
         attempt_id = str(state["attempts"][-1]["attempt_id"])
         imported = read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (KeyError, IndexError, OSError, ValueError):
-        return {case["case_id"] for case in document["test_cases"]}
+        return UnreadCases(case["case_id"] for case in document["test_cases"])
     gaps = set(planned_gaps(root, attempt_id, imported)) if "gaps" in imported else set()
     mappings, cases = document["source_to_canonical_mappings"], document["test_cases"]
     return {case["case_id"] for case in cases if not (gaps and is_new_case(case, mappings, gaps)) and not is_rewritten(case, mappings, imported, cases)}
