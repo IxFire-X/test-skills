@@ -989,7 +989,8 @@ def test_a_host_label_never_makes_a_step_a_code_step(tmp_path: Path, monkeypatch
     assert len(sizes.read_bytes().splitlines()) == measured + 1
 
 
-def test_status_after_a_spent_review_retry_names_the_abort_not_submit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def _spent_review(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[dict, dict]:
+    """A run with the review open whose answer is refused and refused again as the one retry: ``(run, the second refusal)``."""
     from tests.helpers_review import canary_answer, opened_review
 
     run = opened_review(tmp_path)
@@ -997,9 +998,23 @@ def test_status_after_a_spent_review_retry_names_the_abort_not_submit(tmp_path: 
     answer["artifacts"]["validation_report"]["candidate"]["document_sha256"] = "sha256:" + "0" * 64
     for extra in ((), ("--transport-attempts", "2")):
         _put(run["run_root"], "tc-reviewer:canonical", answer)
-        assert _call(capsys, "submit", run["run_root"], "tc-reviewer:canonical", *extra)[0] == 2
+        code, out = _call(capsys, "submit", run["run_root"], "tc-reviewer:canonical", *extra)
+        assert code == 2
+    return run, out
+
+
+def test_status_after_a_spent_review_retry_names_the_abort_not_submit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run, _out = _spent_review(tmp_path, capsys)
     status = _status(run["run_root"])
     assert status["next"]["verb"] != "submit" and "--abort REVIEW_UNUSABLE" in status["recovery"]
+
+
+def test_the_abort_after_a_spent_retry_is_the_next_command_of_status_and_of_prepare(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run, _out = _spent_review(tmp_path, capsys)
+    status = _status(run["run_root"])
+    assert status["waiting_for"] == "agent" and status["next_command"].endswith("--stage tc-reviewer:canonical --abort REVIEW_UNUSABLE")
+    prepared = _call(capsys, "prepare", run["run_root"], "tc-reviewer:canonical", "--invocation-id", "reviewer-subagent-1", "--fresh-context", "yes")[1]["result"]
+    assert prepared["next_command"] == status["next_command"]
 
 
 def test_the_stages_that_end_by_an_abort_are_no_abandon() -> None:
