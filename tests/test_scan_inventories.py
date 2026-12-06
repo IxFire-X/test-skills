@@ -1,6 +1,6 @@
-"""v0.9 calls: a ``scan`` builds the inventory of the module once.  A file the inventory takes or read and left out, a task document or a parent
+"""v0.9 calls: a ``scan`` builds the inventory of the module twice at most: the second build compares the bytes.  A file the inventory takes or read and left out, a task document or a parent
 build file outside the module, a file of a context root — edited, added or deleted between the inventory and the freeze of the baseline stops
-the scan with INVENTORY_INVALID (as the second build of the inventory did); what the inventory does not take (an IDE folder, another module,
+the scan with INVENTORY_INVALID (the second build of the inventory, by the bytes); what the inventory does not take (an IDE folder, another module,
 what lies under a left-out folder) does not. """
 from __future__ import annotations
 
@@ -45,14 +45,21 @@ def _digests(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return seen
 
 
-def test_a_scan_builds_the_inventory_once_with_a_document_outside_the_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_scan_builds_the_inventory_at_most_twice_with_a_document_outside_the_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
     seen = _digests(monkeypatch)
     _scan(project, monkeypatch)
-    assert len(seen) == 1, seen
+    assert len(seen) <= 2, seen
 
 
-def test_a_scan_builds_the_inventory_once_with_the_package_inside_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_scan_without_a_change_gets_one_digest_from_both_builds_of_the_inventory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    seen = _digests(monkeypatch)
+    _scan(project, monkeypatch)
+    assert len(seen) == 2 and seen[0] == seen[1], seen
+
+
+def test_a_scan_builds_the_inventory_at_most_twice_with_the_package_inside_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
     pack = project / "pack"
     (pack / "tools").mkdir(parents=True)
@@ -61,7 +68,7 @@ def test_a_scan_builds_the_inventory_once_with_the_package_inside_the_project(tm
     monkeypatch.setattr(run_journal, "_PACK_ROOT", pack)
     seen = _digests(monkeypatch)
     _scan(project, monkeypatch)
-    assert len(seen) == 1, seen
+    assert len(seen) <= 2, seen
 
 
 def _changed_in_the_window(project: Path, monkeypatch: pytest.MonkeyPatch, path: str, how: str) -> None:
@@ -287,31 +294,11 @@ def test_a_left_out_file_changed_in_the_window_and_left_out_the_same_way_does_no
     _changed_in_the_window(project, monkeypatch, path, "edit")
     seen = _digests(monkeypatch)
     assert _scan(project, monkeypatch)["status"] == "ok"
-    assert len(seen) == 2, seen  # the second build only where the stamp of a left-out file changed
 
 
-def test_a_scan_without_a_change_in_the_window_builds_the_inventory_once_with_left_out_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_scan_builds_the_inventory_at_most_twice_with_left_out_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
     _left_out_file(project, "api/src/main/resources/blob.dat")
     seen = _digests(monkeypatch)
     _scan(project, monkeypatch)
-    assert len(seen) == 1, seen
-
-
-def test_the_window_has_a_row_for_every_file_the_inventory_takes_and_for_every_file_it_leaves_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The window of the scan repeats the walk of the inventory by its own code: a path the inventory takes, or reads and leaves out, that the window
-    does not stamp would change unseen.  The project has a module, a context root, ``.skillsrc``, a parent build file and a task document outside the module."""
-    project = _project(tmp_path)
-    _left_out_file(project, "api/src/main/resources/blob.dat")
-    _left_out_file(project, "api/.env")
-    _scan(project, monkeypatch)  # writes ``.skillsrc`` of the project
-    context = project / "core" / "src"
-    monkeypatch.setattr(project_inventory, "skillsrc_context", lambda *_args: (context,))
-    module_root = project / MODULE
-    task_files = [project / DOC]
-    inventory = project_inventory.build_inventory(project, module_root, generated_roots=(project / ".pilot-runs",), proved_dependency_files=task_files)
-    window = {row[0] for row in run_pipeline._window_rows(project, module_root, task_files)}
-    taken = {item["project_path"] for item in inventory["files"]}
-    left_out = {row["project_path"] for row in inventory["exclusions"] if row["safe_label"] != "excluded-directory"}
-    assert {"pom.xml", ".skillsrc", DOC, SOURCE, "core/src/main/java/demo/core/Counter.java"} <= taken and left_out >= {"api/.env", "api/src/main/resources/blob.dat"}
-    assert (taken | left_out) - window == set()
+    assert len(seen) <= 2, seen

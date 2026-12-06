@@ -17,7 +17,7 @@ import shutil
 import stat
 from collections import Counter
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Mapping
+from typing import Any, Iterable, Iterator, Mapping
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest
@@ -411,13 +411,13 @@ def inventory_cache():
         _INVENTORY_CACHE.reset(token)
 
 
-def tree_stamp(project_root: Path, skip: Iterable[Path], prune: Callable[[Path, str], bool] | None = None) -> tuple[tuple[str, int, int], ...]:
+def tree_stamp(project_root: Path, skip: Iterable[Path]) -> tuple[tuple[str, int, int], ...]:
     root = Path(project_root).resolve()
     skipped = {Path(path).resolve() for path in skip}
     stamp: list[tuple[str, int, int]] = []
     for current, directories, files in os.walk(root, followlinks=False):
         base = Path(current)
-        directories[:] = sorted(name for name in directories if name != ".git" and not _is_reparse(base / name) and (base / name).resolve() not in skipped and not (prune and prune(base, name)))
+        directories[:] = sorted(name for name in directories if name != ".git" and not _is_reparse(base / name) and (base / name).resolve() not in skipped)
         for name in sorted(files):
             try:
                 stat = (base / name).stat(follow_symlinks=False)
@@ -425,6 +425,12 @@ def tree_stamp(project_root: Path, skip: Iterable[Path], prune: Callable[[Path, 
                 continue
             stamp.append(((base / name).relative_to(root).as_posix(), stat.st_mtime_ns, stat.st_size))
     return tuple(stamp)
+
+
+def taken_digest(inventory: Mapping[str, Any]) -> str:
+    """What an inventory takes and what it left out of a file: the digest of both lists without the folders left out by their names
+    (one appears or goes, nothing of it is read)."""
+    return _digest({"files": inventory["files"], "exclusions": [row for row in inventory["exclusions"] if row["safe_label"] != "excluded-directory"]})
 
 
 def parent_manifests(project_root: Path, module_root: Path) -> Iterator[Path]:
@@ -657,7 +663,7 @@ def _build_inventory(
             contents = path.read_bytes()
         except OSError as error:
             raise InventoryError(f"required parent configuration is unreadable: {project_path}") from error
-        secret = _secret_rule(path, contents, project_path)
+        secret = None if passed.get(project_path) == digest_bytes(contents) else _secret_rule(path, contents, project_path)  # these bytes passed
         if secret is not None:
             exclusions.append(_exclusion(project_path, "SECRET_SUSPECTED", *secret))
             continue

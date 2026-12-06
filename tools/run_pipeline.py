@@ -29,7 +29,7 @@ from tools.project_inventory import (
     ContextStop,
     InventoryError,
     build_inventory,
-    tree_stamp,
+    taken_digest,
 )
 from tools.run_scan import (  # what scan computes (C2); the command scan below prints it
     baseline_check as _baseline_check,
@@ -125,12 +125,13 @@ def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, 
     return None
 
 
-def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[str]) -> dict[str, Any]:
-    """The changed paths (never bytes) and the two real ways out."""
+def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[str], closing: bool = False) -> dict[str, Any]:
+    """The changed paths (never bytes) and the way out: the two of an open attempt, the one of an attempt that ``finish`` closes."""
     request = manifest.get("scan_request")
     command = _scan_command(project, request, extra=("--new-run",)) if isinstance(request, Mapping) else None
-    fix = ("верните эти файлы к состоянию на момент scan — тогда прогон продолжится; или начните новый прогон: "
-           + (command or "scan с теми же --module, --docs, --profile и флагом --new-run"))
+    again = command or "scan с теми же --module, --docs, --profile и флагом --new-run"
+    fix = (("прогон закрыт, результат получен по снимку проекта на момент scan; чтобы учесть изменения, начните новый прогон: " + again) if closing else
+           ("верните эти файлы к состоянию на момент scan — тогда прогон продолжится; или начните новый прогон: " + again))
     return {"changed": list(changed), "fix": fix, **({"command": command} if command else {})}
 
 
@@ -176,31 +177,7 @@ def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any) -> d
     return {"next_run": {"why": _SECOND_PASS[str(reason_code)], "command": _scan_command(project, request)}}
 
 
-def _window_rows(project: Path, module_root: Path, task_files: Sequence[Path], left_out: Sequence[str] = ()) -> list[tuple]:
-    """What the inventory takes, stamped without a read: the module, its context roots, the files proved outside them, ``.skillsrc`` and the parent build files
-    (a path, the time of the change, the size); the directories of ``left_out`` are not walked."""
-    from tools.project_inventory import parent_manifests, skillsrc_context, skillsrc_include
-    from tools.scan_rules import directory_reason
-
-    base, rows = project.resolve(), []
-    generated = [base / ".pilot-runs", *([pack] if (pack := _scan_skill_pack_root(project)) else [])]  # the run roots and the package: not the inventory's
-    # the folders the inventory leaves out by their names are not walked at all (an include of the module can bring them back: then all are)
-    left_by_name = None if skillsrc_include(project, module_root) else lambda directory, name: directory_reason(directory.resolve().relative_to(base).parts, name) is not None
-    for root in (module_root, *skillsrc_context(project, module_root)):
-        prefix = root.resolve().relative_to(base).as_posix()
-        rows += [(path if prefix == "." else f"{prefix}/{path}", *rest) for path, *rest in tree_stamp(root, [*generated, *(base / name for name in left_out)], left_by_name)]
-    for file in (*task_files, project / ".skillsrc", *parent_manifests(base, module_root.resolve())):
-        stat = file.stat()
-        rows.append((file.resolve().relative_to(base).as_posix(), stat.st_mtime_ns, stat.st_size))
-    return rows
-
-
-def _taken(rows: Sequence[tuple], left_out: Sequence[str]) -> list[tuple]:
-    """The rows without what lies under the folders the inventory left out (an IDE folder, build output); a left-out file keeps its row."""
-    return sorted(row for row in rows if not any(row[0].startswith(name + "/") for name in left_out))
-
-
-def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attempt: Mapping[str, Any]) -> dict[str, Any]:
+def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attempt: Mapping[str, Any], closing: bool = False) -> dict[str, Any]:
     """Status of an open attempt names the files changed since the scan — the same check as materialize/ingest."""
     module_root = project if attempt.get("module") == "." else project.joinpath(*str(attempt.get("module")).split("/"))
     try:
@@ -214,7 +191,7 @@ def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attemp
             "на той же сверке: начни новый прогон тем же scan с --new-run (команда — drift.command в status)")}}
     if result.get("status") == "UNCHANGED":
         return {}
-    return {"drift": _drift_report(project, manifest, result.get("changed") or [])}
+    return {"drift": _drift_report(project, manifest, result.get("changed") or [], closing)}
 
 
 def _scan_cases(project: Path, args: Any) -> int | None:
@@ -327,7 +304,6 @@ def _scan(args: Any) -> int:
             actor="controller",
             artifact_digest=module_selection_digest(project, module_path),
         )
-        before = _window_rows(project, module_root, task_files)  # the window of the scan: nothing the inventory takes changes before the freeze
         pack = _scan_skill_pack_root(project)
         inventory = build_inventory(
             project,
@@ -339,10 +315,9 @@ def _scan(args: Any) -> int:
         prefix = "" if module_path == "." else module_path + "/"
         scope["parent_files"] = [item["project_path"] for item in inventory["files"] if prefix and item.get("origin") != "context" and not item["project_path"].startswith(prefix)]
         baseline = _scan_execution_baseline(project, module_root, module, inventory, args)
-        left_out = [row["project_path"] for row in inventory["exclusions"]]  # what the inventory left out may change: IDE folders, build output
-        was, now = set(_taken(before, left_out)), set(_taken(_window_rows(project, module_root, task_files, left_out), left_out))
-        if was != now and (not {row[0] for row in was ^ now} <= set(left_out) or build_inventory(  # only a left-out file written (or gone): the second build, as c0a608df
-                project, module_root, skill_pack_root=pack, generated_roots=(project / ".pilot-runs",), proved_dependency_files=task_files)["digest"] != inventory["digest"]):
+        again = build_inventory(project, module_root, skill_pack_root=pack, generated_roots=(project / ".pilot-runs",), proved_dependency_files=task_files,
+                                scanned=inventory["files"])  # the second build, by the bytes: what the inventory takes is the same at the freeze (the secret scanner does not run again on bytes it passed)
+        if taken_digest(again) != taken_digest(inventory):
             raise ValueError("execution baseline does not bind the current inventory")
         frozen = freeze_phase_two_inputs(run_root, project, module_root, baseline, inventory)
         frozen_inventory = frozen["inventory"]
@@ -635,7 +610,7 @@ def cmd_finish(args: Any) -> int:
     if executed and attempt.get("state") != "TERMINAL":
         _refuse_unrecorded_drift(root, attempt_id)
     # the drift of the project before the closing: what ``status`` between the last submit and finish said; ingest compares an executed attempt itself
-    drift = {} if executed or attempt.get("state") == "TERMINAL" else _status_drift(project, root, run["manifest"], attempt)
+    drift = {} if executed or attempt.get("state") == "TERMINAL" else _status_drift(project, root, run["manifest"], attempt, True)
     try:
         closed = (finalize_durable_execution_attempt(root, attempt_id) if executed
                   else finalize_durable_branch_attempt(root, attempt_id, abandon))
