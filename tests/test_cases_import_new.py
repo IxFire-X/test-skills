@@ -338,11 +338,15 @@ def test_the_summary_reads_the_manifest_only_for_an_import_with_no_control_error
     asked: list[int] = []
     real = cases_import.cases_path
     monkeypatch.setattr(cases_import, "cases_path", lambda root: (asked.append(1), real(root))[1])
-    _ids, _human, rows, _named, run = _review_of("docs", tmp_path, monkeypatch)
-    assert rows
+    _ids, _human, rows, _named, run = _review_of("no-docs", tmp_path, monkeypatch)
+    assert not rows
     asked.clear()
     review_canaries.summary(run["root"], run["attempt_id"])
-    assert not asked  # control errors are put: the sign of an import is not needed
+    assert len(asked) == 1  # no control error put: the sign of an import is asked once
+    row = {"canary_id": "CAN-1", "class": "boundary", "case_id": "TC-1", "step_id": "S", "expectation_id": "E", "assertion_id": None,
+           "field": "expectation", "original": "a", "mutated": "b", "markers": ["b"]}
+    review_canaries.outcome([row], None, lambda: asked.append(2) or True)
+    assert asked == [1]  # a control error is put: nobody asks
 
 
 def test_a_lost_receipt_says_so_in_the_view_and_does_not_say_there_is_no_generator_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
