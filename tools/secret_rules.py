@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Iterator
 
 from tools.scan_rules import SECRET_DIRS, is_source, shown_quotes
 
@@ -130,25 +131,41 @@ def text_word(value: str) -> bool:
     return bool(core) and all(char.isalpha() or char in "-/" for char in core)
 
 
-def _loose_form(marked: bytes, settings: bool) -> bool:
-    for match in _LOOSE_FORMS[settings].finditer(_SHELL_WORD.sub(r"\1 ", marked.decode("utf-8", "replace"))):
+def _loose_spans(text: str, settings: bool) -> Iterator[tuple[int, int]]:
+    """The span of the value of each reading of ``_LOOSE_FORM`` that is a secret."""
+    for match in _LOOSE_FORMS[settings].finditer(text):
         value = match.group("value").strip("`*|")  # the marks of Markdown around it
         if len(value) >= 8 and not (text_word(value) or _NO_VALUE.fullmatch(value) or _LOOSE_NO_VALUE.fullmatch(value)) \
                 and secret_value(value.encode("utf-8")):
-            return True
-    return False
+            yield match.span("value")
+
+
+def _loose_form(marked: bytes, settings: bool) -> bool:
+    return any(True for _ in _loose_spans(_SHELL_WORD.sub(r"\1 ", marked.decode("utf-8", "replace")), settings))
+
+
+def _document_spans(text: str, settings: bool) -> Iterator[tuple[int, int]]:
+    """The span of the value of each reading of ``_DOCUMENT_FORM`` that is a secret; ``settings``: the key may stand in plain quotes."""
+    for match in _DOCUMENT_FORMS[settings].finditer(text):
+        quoted, bare = match.group("quoted"), match.group("bare")
+        if quoted is None and (match.group("token") or TITLE_WORD.match(bare)):  # the keys of the signature in no quotes are its own to judge
+            continue
+        if not _NO_VALUE.fullmatch(quoted or bare) and secret_value((quoted or bare).encode("utf-8")):
+            yield match.span("quoted" if quoted else "bare")
 
 
 def _document_form(marked: bytes, settings: bool) -> bool:
     """Whether the text, the hidden quotes marked, assigns a value in one of those forms; ``settings``: the key may stand in plain quotes."""
-    for match in _DOCUMENT_FORMS[settings].finditer(marked.decode("utf-8", "replace")):
-        quoted, bare = match.group("quoted"), match.group("bare")
-        if quoted is None and (match.group("token") or TITLE_WORD.match(bare)):  # the keys of the signature in no quotes are its own to judge
-            continue
-        value = quoted or bare
-        if not _NO_VALUE.fullmatch(value) and secret_value(value.encode("utf-8")):
-            return True
-    return False
+    return any(True for _ in _document_spans(marked.decode("utf-8", "replace"), settings))
+
+
+_ASSIGNED = re.compile(r"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*['\"]?(?P<value>[A-Za-z0-9_./+=-]{8,})")
+
+
+def assigned_spans(text: str) -> list[tuple[int, int]]:
+    """The spans of the values the content rules read as set to a key in the text of one cell of a CSV (a key may stand in its plain quotes):
+    the signature of tokens, ``_document_form`` and ``_loose_form`` — what a replacement of the value must take out for the file to pass."""
+    return [*(match.span("value") for match in _ASSIGNED.finditer(text)), *_document_spans(text, True), *_loose_spans(text, True)]
 
 
 def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False) -> str | None:

@@ -30,9 +30,13 @@ def _jaccard(left: frozenset[str], right: frozenset[str]) -> float:
     return len(left & right) / len(left | right) if left or right else 0.0
 
 
+_ZEPHYR_KEY = re.compile(r"[A-Z][A-Z0-9_]*-T\d+")  # PROJ-T123: a Key of another form is the human's text, a hint does not copy it
+
+
 def reference_label(case: Mapping[str, Any]) -> str:
-    """The ID of a reference case in a hint: its Zephyr Key, else its CSV row."""
-    return str(case.get("key") or f"строка {case.get('row')}")
+    """The ID of a reference case in a hint: its Zephyr Key (of the form of one), else its CSV row."""
+    key = case.get("key")
+    return key if isinstance(key, str) and _ZEPHYR_KEY.fullmatch(key) else f"строка {case.get('row')}"
 
 
 def reference_match(document: Mapping[str, Any], reference_cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

@@ -66,3 +66,26 @@ def test_a_cell_of_a_long_word_with_no_key() -> None:  # the widest cell a CSV h
 
 def test_a_cell_of_one_word_full_of_keys() -> None:
     _time(_CELL % '"pwd" * 43_690', 1.0)
+
+
+_HIDE = """
+from tools.cases_import import hide_passwords
+case = {"row": 2, "key": "", "title": "t", "objective": %s, "preconditions": "", "steps": [], "management": {"custom_fields": {}}}
+def run(): hide_passwords([case])
+"""
+
+
+def test_the_replacement_on_a_megabyte_cell_with_one_value_in_every_line() -> None:  # the first pass finds one, the second takes 45 000 of the same
+    _time(_HIDE % '"password: Qwerty123 " + "и Qwerty123 в ответе. " * 45_000', 3.0)
+
+
+def test_the_replacement_on_a_megabyte_cell_of_a_hundred_values() -> None:  # the one expression of the second pass over a hundred values
+    _time(_HIDE % '"".join(f"password: Qwerty{n:04d} " for n in range(100)) + "Qwerty0042 и Qwerty0099 в ответе. " * 30_000', 3.0)
+
+
+def test_the_replacement_on_a_cell_of_findings_with_a_quote_that_never_closes() -> None:  # each finding looked for its closing quote to the end of the cell
+    _time(_HIDE % '"password = “x " * 70_000', 3.0)
+
+
+def test_the_replacement_on_a_cell_of_findings_in_one_word_with_no_blank() -> None:  # each finding looked for the next blank to the end of the cell
+    _time(_HIDE % '"password:" * 100_000', 3.0)

@@ -162,7 +162,8 @@ def requirement_source(requirement: Mapping[str, Any], documents: Mapping[str, b
                        unread: Collection[str] = ()) -> dict[str, Any]:
     """What of the user's documents a requirement was taken from: ``{path, lines: (first, last) | None, record: N | None, text: str | None,
     missing: None | "no_line" | "empty" | "unreadable"}``.  The first mark that cites a document of the run (of OpenSpec: the first that is no scenario).
-    ``text`` is the document's own, whole — no cut, no escaping, no hiding of secrets: the paragraph from the cited line (of a heading: its title, « — »
+    ``text`` is the document's own, whole — no cut, no escaping, and a password of a cell of a CSV of cases stands as ``<пароль>`` there
+    (``read_cases``; a document the secret rules read as one is no document of the run): the paragraph from the cited line (of a heading: its title, « — »
     and the next paragraph), of a record of the CSV its objective, else its name.  ``other_lines`` (path -> lines other requirements cite) also ends the
     paragraph; ``unread`` — documents of the run whose bytes are no longer there.  Nothing of the markup but the marks is read; never raises."""
     known = {*documents, *unread}

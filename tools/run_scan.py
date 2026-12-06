@@ -396,22 +396,21 @@ def _style_samples(project: Path) -> tuple[str, bytes, list[dict[str, Any]], lis
     try:
         cases = parse_zephyr_csv(data)
         require_human_csv(cases)
-        refuse_secrets(project, rel, data, cases, "style.samples ")
+        cases, note = refuse_secrets(project, rel, data, cases, "style.samples ")  # its passwords hidden, as in --cases
     except ZephyrCsvError as error:
         raise HostStop(error.code, f"{rel}: {error}", fix="style.samples — экспорт тест-кейсов Zephyr Scale в CSV (профиль v5 или v6)") from error
     except CasesImportError as error:  # the fix of the code names the command of --cases: here it is the scan itself
         raise HostStop(error.code, str(error), fix=error.fix.replace("scan --cases", "scan")) from error
     samples, warnings = select(cases, rel)
-    return (rel, data, samples, warnings) if samples else None
+    return (rel, data, samples, [*warnings, *([note] if note else [])]) if samples else None
 
 
-def _reference_cases(project: Path, reference: str | None) -> tuple[str, bytes, list[dict[str, Any]]] | None:
-    """``scan --reference <csv>`` read by the shared Zephyr reader; a reader refusal is the scan's refusal."""
+def _reference_cases(project: Path, reference: str | None) -> tuple[str, bytes, list[dict[str, Any]], str] | None:
+    """``scan --reference <csv>`` by the shared reader (its refusal is the scan's), its passwords hidden as in ``--cases``: ``(path, bytes, cases, note)``."""
     if not reference:
         return None
-    from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv
-
-    from tools.zephyr_csv import require_human_csv
+    from tools.cases_import import CasesImportError, refuse_secrets
+    from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
 
     rel, data = _input_files(project, [reference], "--reference")[0]
     try:
@@ -420,10 +419,13 @@ def _reference_cases(project: Path, reference: str | None) -> tuple[str, bytes, 
         raise HostStop(error.code, f"{rel}: {error}", fix="--reference — экспорт тест-кейсов Zephyr Scale в CSV") from error
     try:
         require_human_csv(cases)  # the v4 Test Data holds the machine model, not the human data of a case
+        cases, note = refuse_secrets(project, rel, data, cases, "--reference ")
     except ZephyrCsvError as error:
         raise HostStop(error.code, f"{rel}: {error}", fix="выгрузите кейсы в профиле v5 (по умолчанию) или экспортом из Zephyr — "
                                                         "в Test Data должен быть текст человека") from error
-    return rel, data, cases
+    except CasesImportError as error:
+        raise HostStop(error.code, str(error), fix=error.fix.replace("scan --cases", "scan")) from error
+    return rel, data, cases, note
 
 
 def _docs_projection(snapshot: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -945,15 +947,14 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
     return {**result, "status": "DECLARED_INPUT_DRIFT", "changed": [vanished, *(result.get("changed") or [])]}
 
 
-def check_cases(project: Path, cases: str) -> tuple[str, int]:
-    """``(path in the project, number of cases)`` of the Zephyr CSV of ``--cases`` — only reads; a refusal is ``HostStop`` or ``CasesImportError`` (scan and ready)."""
+def check_cases(project: Path, cases: str) -> tuple[str, int, str]:
+    """``(path in the project, number of cases, the sentence of the values hidden in them or "")`` of the Zephyr CSV of ``--cases`` — only reads; a refusal is ``HostStop`` or ``CasesImportError`` (scan and ready)."""
     from tools.cases_import import read_cases, refuse_secrets
 
     [(rel, data)] = _input_files(project, [cases], "--cases",
                                  outside_fix="CSV кейсов должен лежать внутри проекта: укажите --cases путём от корня проекта")
-    cases_read = read_cases(data)
-    refuse_secrets(project, rel, data, cases_read)
-    return rel, len(cases_read)
+    hidden, note = refuse_secrets(project, rel, data, read_cases(data, hide=False))
+    return rel, len(hidden), note
 
 
 def _scan_profile(args: Any) -> None:
@@ -1058,7 +1059,7 @@ def _publish_context(run_root: Path, attempt_id: str, plan: Mapping[str, Any]) -
             pilot.publish_context_selection(run_root, attempt_id, batch["receipt"])
     reference = plan["reference"]
     if reference is not None:  # a receipt for the review hint; never context or generator input
-        pilot.publish_reference_cases(run_root, attempt_id, *reference)
+        pilot.publish_reference_cases(run_root, attempt_id, *reference[:3])
 
 
 def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str, Any], scope: Mapping[str, Any],
@@ -1069,9 +1070,8 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
     context_skipped = plan["context_skipped"]
     unread = plan["own_runs_unread"]
     if getattr(args, "cases_read", None):
-        context_warnings = [*context_warnings, f"CSV {args.cases}: кейсов {args.cases_read}"]
-    if plan.get("style_samples"):
-        context_warnings = [*context_warnings, *plan["style_samples"][3]]
+        context_warnings = [*context_warnings, f"CSV {args.cases}: кейсов {args.cases_read}", *filter(None, [getattr(args, "cases_hidden", "")])]
+    context_warnings = [*context_warnings, *(plan.get("style_samples") or (0, 0, 0, []))[3], *filter(None, [(plan.get("reference") or (0, 0, 0, ""))[3]])]
     if unread:  # the human must see why the input is larger than it was meant to be (a moved project, a damaged run), and which runs
         context_warnings = [*context_warnings, f"OWN_TESTS_UNREAD: прошлых прогонов не прочитано: {len(unread)} ({', '.join(unread[:5])}{f' и ещё {len(unread) - 5}' if len(unread) > 5 else ''}; папка проекта перенесена или скопирована, "
                             "прогон повреждён или занят другой командой); это не ошибка, работу можно продолжать — тесты, записанные ими в проект, остаются во входе модели, вход больше"]

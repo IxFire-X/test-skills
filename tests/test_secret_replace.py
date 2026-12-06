@@ -67,6 +67,24 @@ def test_the_cells_of_the_check_are_replaced_and_the_key_is_not() -> None:
     assert case["management"]["labels"] == ["password: <пароль>"] and case["title"] == "Вход, пароль = <пароль>" and case["key"] == "PRJ-T1"
 
 
+def test_the_cells_the_replacement_walks_are_the_cells_the_check_reads_but_the_key() -> None:
+    from tools.test_case_projections import HEADERS
+
+    stream = io.StringIO(newline="")
+    csv.writer(stream).writerows([list(HEADERS), [{"Priority": "Normal"}.get(name, f"текст {n}") for n, name in enumerate(HEADERS)]])
+    cases, walked = read_cases(stream.getvalue().encode("utf-8"), hide=False), set()
+    cases_import._each(cases, lambda row, column, text, titled: walked.add((row, column)) or text)
+    read = {(row, column) for row, column, _text in [*cases_import._cells(cases, ("Precondition",)), *cases_import._beside_the_script(cases)]}
+    assert walked == read - {(2, "Key")} and (2, "Key") in read and {"Name", "Objective", "Precondition", "Test Data", "Folder"} <= {column for _row, column in walked}
+
+
+def test_a_key_that_reads_as_a_password_is_refused_and_never_replaced(tmp_path: Path) -> None:
+    data = _csv(Key=f"password: {V}!")
+    with pytest.raises(cases_import.CasesImportError) as refused:
+        refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))
+    assert "колонка Key" in str(refused.value) and V not in str(refused.value)
+
+
 def test_a_placeholder_of_the_user_and_a_parameter_of_zephyr_are_no_value() -> None:
     for text in ("password: <пароль>", "password: {user_password}", 'password = "{user_password}"'):
         assert _data(text) == text
@@ -98,6 +116,22 @@ def test_the_sentence_names_the_count_and_the_first_five_places() -> None:
                                                 "строка 9, колонка Objective). В прогоне и в выпущенных кейсах на их месте стоит <пароль>; ваш файл CSV не изменён.")
     note = cases_import.hidden_note([(row, "Step") for row in range(2, 9)])
     assert "7 (" in note and "строка 6, колонка Step; и ещё 2)" in note and "строка 7" not in note
+
+
+def test_the_skeleton_names_the_hidden_cells_for_the_report_and_not_the_value() -> None:
+    imported = cases_import.imported_value("cases.csv", _csv(data=f"пароль: {V}", expected=f"Вернули {V}"))
+    assert imported["hidden"] == [{"row": 2, "column": "Test Data"}, {"row": 2, "column": "Expected Result"}] and V not in _said(imported)
+    assert "hidden" not in cases_import.imported_value("cases.csv", _csv())  # no password, the bytes of the skeleton as they were
+    note = cases_import.report_note(imported)
+    assert note.startswith("Скрыто значений, похожих на пароль: 2 (") and note.endswith("иначе на их месте останется <пароль>.")
+    assert "верните эти значения" in note and cases_import.report_note({}) == ""
+
+
+def test_a_reference_case_is_named_by_a_key_of_the_form_of_zephyr_or_by_its_row() -> None:
+    from tools.reference_match import reference_label
+
+    assert reference_label({"key": "PRJ-T12", "row": 3}) == "PRJ-T12"
+    assert reference_label({"key": f"{V}!", "row": 3}) == "строка 3" and reference_label({"key": "", "row": 4}) == "строка 4"
 
 
 def _said(payload: dict) -> str:

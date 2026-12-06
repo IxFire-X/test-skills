@@ -865,11 +865,11 @@ def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str
         imported = pilot_state.read_attempt_receipt(root, str(attempts[-1]), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (KeyError, OSError, ValueError):
         return {"csv": path, "cases": None, "normalized": None}
-    from tools.cases_import import planned_gaps, verdict_groups
+    from tools.cases_import import planned_gaps, report_note, verdict_groups
 
     keys = {case["row"]: _identifier(case["key"]) for case in imported["cases"]}  # rows and Keys only (a Key of a form no identifier has is null): the text of a case or of a verdict never goes into the report
     judged = [case for case in imported["cases"] if case.get("verdict")]
-    return {"csv": path, "cases": len(imported["cases"]), "normalized": len(imported.get("normalized") or []),
+    return {"csv": path, "cases": len(imported["cases"]), "normalized": len(imported.get("normalized") or []), **({"hidden": report_note(imported)} if imported.get("hidden") else {}),
             **({"gaps": [{"source_requirement_id": _identifier(row["source_requirement_id"])} for row in imported["gaps"]], "outside": verdict_groups(imported)["outside"],
                 "new": [_identifier(item) for item in planned_gaps(root, str(attempts[-1]), imported)]} if "gaps" in imported else {}),  # new cases are written for the gaps the plan owns; an id that is no identifier is counted, not printed
             **({"judged": len(judged), "verdicts": {name: [{"row": row, "key": keys[row]} for row in rows] for name, rows in verdict_groups(imported).items()}} if judged else {})}
@@ -1580,7 +1580,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         summary = report["import"]
         lines += ["## Импорт кейсов", "", f"- CSV: {summary['csv']}; кейсов: {_dash(summary['cases'])}; нормализовано: "
                   f"{_dash(summary['normalized'])} ячеек кодом (пустая Test Data → «—», пустой Objective → Name)",
-                  *([_verdict_line(summary)] if summary.get("verdicts") else []),
+                  *([_verdict_line(summary)] if summary.get("verdicts") else []), *([f"- {summary['hidden']}"] if summary.get("hidden") else []),
                   *([f"- кейсов из CSV без изменений: {summary['cases']}, из них вне документов: {len(summary['outside'])}"
                      + (" (строки " + ", ".join(map(str, summary["outside"])) + ")" if summary["outside"] else "")
                      + f"; требований без кейса в CSV (новые кейсы под них пишет генератор): {len(summary['new'])}"

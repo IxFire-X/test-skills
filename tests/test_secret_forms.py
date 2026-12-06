@@ -146,11 +146,11 @@ def test_every_form_of_the_table_meets_its_rule() -> None:
 # every token in backticks of the section is an example, but for these words; some examples stand for a line of their own
 README_WORDS = {"scan", "SECRET_SUSPECTED", ".yml", ".properties", ".md", ".txt", ".bru", ".http", "password", "secret", "token", "pass",
                 "passphrase", "!", "?", "->", "→", "api_key", "access_token", "auth_token", ";", ",", "'", ":", ":+", "://", "--cases",
-                "scan --reference", "curl", "-u"}
+                "scan --reference", "--reference", "style.samples", "ready", "curl", "-u"}
 README_LINES = {"userPassword: …": f"userPassword: {P}", 'password = "…"': f'password = "{P}"',
                 **{key: f"{key} {V}" for key in ("passwd:", "passphrase:", "Passwort:")},
                 **{value: f"password: {value}" for value in ("$adminpass", '"$Adm1n.Pass$"', "<your password 123>", "#{S3cretPass99}", "{{…}}",
-                                                             "***", "${DB:Ab1!x}", "${DB_PASS}", "<your-password>")}}
+                                                             "***", "${DB:Ab1!x}", "${DB_PASS}", "<your-password>", "{user_password}")}}
 SUBSTITUTIONS = {"<пароль>", "${DB_PASSWORD}", "${ИМЯ}"}  # what the opening of the section advises: a document takes each
 DOCUMENT_PARTS = ("docs/a.md", "docs/a.txt", "docs/a.bru", "docs/a.http")
 HEADINGS = {"### Чего пакет не ловит": None, "В документах и файлах запросов": "documents", "В исходном коде": "source",

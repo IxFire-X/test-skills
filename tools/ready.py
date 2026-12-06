@@ -661,14 +661,14 @@ def _cases_row(project: Path, cases: str) -> tuple[dict[str, Any], str | None]:
     from tools.run_pipeline import HostStop, check_cases
 
     try:
-        rel, count = check_cases(project, cases)
+        rel, count, hidden = check_cases(project, cases)
     except (HostStop, CasesImportError) as refusal:
         from tools.fixes import human_for
 
         said = str(refusal) if isinstance(refusal, CasesImportError) else f"{refusal.code}: {refusal}"  # the message of a CasesImportError carries its code
         human = human_for(refusal.code, refusal.cause)
         return _row("cases", CASES, "STOP", f"{human} ({said})" if human else said, refusal.fix), None
-    return _row("cases", CASES, "OK", f"{rel}: кейсов {count} — scan --cases возьмёт их"), rel
+    return _row("cases", CASES, "OK", f"{rel}: кейсов {count} — scan --cases возьмёт их" + (f". {hidden}" if hidden else "")), rel
 
 
 def _self_review_scan(project: Path, docs: Sequence[str], profile: str, module: str | None, target: str | None = None, cases: str | None = None) -> str:

@@ -15,17 +15,19 @@ beside the imported ones (the skeleton of its batch lists it in ``write``, the n
 
 from __future__ import annotations
 
+import bisect
+import copy
 import hashlib
 import re
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
 from tools.output_guard import project_file
 from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
 from tools.run_store import project_of
-from tools.secret_rules import TITLE_WORD, quoted_line_rule, secret_rule, secret_value, text_word
+from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word
 
 IMPORT_MODEL_ID = "controller:cases-import"
 _FIXES = {code: FIXES[code] for code in (
@@ -83,9 +85,9 @@ _CELL_PROSE = re.compile(r"(?i)(?<![\w-])(?:(?P<key>" + _CELL_KEY + r")(?:[*_`]{
                          + _CELL_VALUE)
 
 
-def _other_forms(text: str, titled: bool) -> list[tuple[str, str]]:
-    """(key, value) of the cell by the two forms above.  A value of letters alone under a key with a prefix or a tail, or after a form of prose,
-    is a word; one of digits alone under a tail (``maxTokens: 4096``) or after a form of prose is a count."""
+def _other_forms(text: str, titled: bool) -> list[tuple[str, int, int]]:
+    """(key, start, end of the value) of the cell by the two forms above.  A value of letters alone under a key with a prefix or a tail, or after a form
+    of prose, is a word; one of digits alone under a tail (``maxTokens: 4096``) or after a form of prose is a count."""
     found = []
     for match in _CELL_WIDE.finditer(text):
         value, word = match.group("value"), match.group("word")
@@ -96,12 +98,27 @@ def _other_forms(text: str, titled: bool) -> list[tuple[str, str]]:
         else:  # the key itself, read only in quotes: judged as the key with no quotes
             passed = not match.group("quote") or titled and bool(TITLE_WORD.match(value))
         if not passed:
-            found.append((key.group(), value))
+            found.append((key.group(), *match.span("value")))
     for match in _CELL_PROSE.finditer(text):
         value = match.group("value")
         if not (text_word(value) or value.strip("().%").isdigit() or "://" in value):  # the last: an address, not a value
-            found.append((match.group("key") or match.group("phrase") or match.group("other"), value))
+            found.append((match.group("key") or match.group("phrase") or match.group("other"), *match.span("value")))
     return found
+
+
+HIDDEN = "<пароль>"  # what stands in the place of a value: the rules of the cells and of the files read it as no value (tests/test_secret_replace.py)
+_PARAMETER = re.compile(r"\{\w+\}")  # a parameter of Zephyr ({name}): a substitution of the case, in a cell no value and no refusal
+_PAIR = {'"': '"', "'": "'", "“": "”", "”": "”", "„": "“", "«": "»", "»": "»", "`": "`", "*": "*"}  # an opening quote and its closing one
+MIN_ELSEWHERE = 6  # the shortest value the second pass looks for in the other cells of the file (measured on the corpus: see the delivery note)
+
+
+def _cell_values(text: str, titled: bool) -> list[tuple[str, int, int]]:
+    """(key, start, end of the value) of each value of the forms of the cells: a plain password and ``_other_forms``.  A placeholder, a mention, a
+    parameter ``{name}`` and a value already hidden are none."""
+    plain = [(match.group("key"), *match.span("value")) for match in _CELL_PASSWORD.finditer(text)
+             if not (titled and TITLE_WORD.match(match.group("value")))]
+    return [(key, start, end) for key, start, end in plain + _other_forms(text, titled) if not _NOT_A_VALUE.match(text[start:end])
+            and not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*")) and secret_value(text[start:end].encode("utf-8"))]
 
 
 def password_cells(cases: list[dict[str, Any]]) -> list[str]:
@@ -109,16 +126,118 @@ def password_cells(cases: list[dict[str, Any]]) -> list[str]:
     A placeholder (``${VAR}``, ``<…>``, asterisks, «—») or a mention without a value («ввести пароль») is no secret; the
     value rule is ``secret_rules.secret_value``. Every cell with a text is read; outside the script a value in no quotes
     made of Cyrillic letters alone is a word of a title («Вход без password: отказ»): ``TITLE_WORD``.
-    ``_other_forms`` reads the wider keys and the forms of prose."""
+    ``_other_forms`` reads the wider keys and the forms of prose.  ``hide_passwords`` replaces what this finds, and more."""
     cells = [(*cell, False) for cell in _cells(cases, ("Precondition",))] + [(*cell, True) for cell in _beside_the_script(cases)]
     found: list[str] = []
     for row, column, text, titled in sorted(cells, key=lambda cell: cell[0]):
-        plain = [(match.group("key"), match.group("value")) for match in _CELL_PASSWORD.finditer(text or "")
-                 if not (titled and TITLE_WORD.match(match.group("value")))]
-        keys = [key for key, value in plain + _other_forms(text or "", titled) if not _NOT_A_VALUE.match(value) and secret_value(value.encode("utf-8"))]
+        keys = [key for key, _start, _end in _cell_values(text or "", titled)]
         if keys:
             found.append(f"строка {row}, колонка {column}: похоже на пароль (ключ «{keys[0]}»)")
     return found
+
+
+def _after(text: str, marks: dict[str, list[int]], pattern: str, end: int) -> int | None:
+    """The first place of ``pattern`` at or after ``end``; the places in a cell are found once (a cell is up to a megabyte and has a finding per word)."""
+    if pattern not in marks:
+        marks[pattern] = [match.start() for match in re.finditer(pattern, text)]
+    places = marks[pattern]
+    index = bisect.bisect_left(places, end)
+    return places[index] if index < len(places) else None
+
+
+def _whole(text: str, marks: dict[str, list[int]], start: int, end: int) -> tuple[int, int]:
+    """The span of the whole value a rule found at ``start:end``: without the quotes and marks around it, to the quote that pairs the one before it
+    (in the cell), else to the next blank — the rules read a value up to a ``,`` or a ``;`` and leave the tail (``Qwerty123,abc!``)."""
+    while start < end and text[start] in _PAIR:
+        start += 1
+    while end > start and text[end - 1] in _PAIR:
+        end -= 1
+    stop = _after(text, marks, re.escape(_PAIR[text[start - 1]]), end) if start and text[start - 1] in _PAIR else None
+    stop = _after(text, marks, r"\s", end) if stop is None else stop
+    return start, len(text) if stop is None else stop
+
+
+def _hide_cell(text: str, titled: bool) -> tuple[str, list[str]]:
+    """``text`` with each value the rules of the cells or of documents read as a password replaced by ``HIDDEN`` (two findings, or a pair that
+    overlap, are one), and the values it replaced."""
+    spans = [(start, end) for _key, start, end in _cell_values(text, titled)] + assigned_spans(text)
+    merged: list[list[int]] = []
+    marks: dict[str, list[int]] = {}
+    for start, end in sorted(_whole(text, marks, start, end) for start, end in spans if not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*"))):
+        if merged and start < merged[-1][1]:
+            merged[-1][1] = max(end, merged[-1][1])
+        else:
+            merged.append([start, end])
+    values = [text[start:end] for start, end in merged]
+    for start, end in reversed(merged):
+        text = text[:start] + HIDDEN + text[end:]
+    return text, values
+
+
+def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str]) -> list[dict[str, Any]]:
+    """A copy of the cases with each cell ``password_cells`` reads, but the Key, passed through ``fn(row, column, text, titled)``: the cells of the check
+    and of the replacement are the same.  A cell of a list (labels, components, …) is read as ``", ".join`` of it, as the check reads it."""
+    out = copy.deepcopy(cases)
+    for case in out:
+        row, management = case["row"], case["management"]
+        case["title"], case["objective"] = fn(row, "Name", case["title"], True), fn(row, "Objective", case["objective"], True)
+        case["preconditions"] = fn(row, "Precondition", case["preconditions"], False)
+        for field, value in list(management.items()):
+            column = _MANAGED_COLUMNS.get(field, field)
+            if field == "custom_fields":
+                management[field] = {name: fn(row, name, text, True) for name, text in value.items()}
+            elif isinstance(value, list) and value:
+                joined = fn(row, column, ", ".join(value), True)
+                management[field] = value if joined == ", ".join(value) else [item.strip() for item in joined.split(",") if item.strip()]
+            elif isinstance(value, str):
+                management[field] = fn(row, column, value, True)
+        for step in case["steps"]:
+            for column, field in (("Step", "action"), ("Test Data", "test_data"), ("Expected Result", "expected")):
+                step[field] = fn(step["row"], column, step[field], False)
+    return out
+
+
+def hide_passwords(cases: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[tuple[int, str]], list[str]]:
+    """``(the cases with every password of a cell replaced by HIDDEN, one place (row, column) per replacement, the values replaced)``.  A first pass
+    takes what the rules of the cells and of documents read in each cell; a second the same values in the other cells of the file, where no word
+    «пароль» stands (a value of ``MIN_ELSEWHERE`` signs or more, by one expression, its borders neither a letter nor a digit).  Done twice it
+    changes nothing: a replaced value is no value."""
+    places: list[tuple[int, str]] = []
+    values: list[str] = []
+
+    def first(row: int, column: str, text: str, titled: bool) -> str:
+        hidden, found = _hide_cell(text, titled)
+        places.extend([(row, column)] * len(found))
+        values.extend(found)
+        return hidden
+
+    hidden = _each(cases, first)
+    wide = sorted({value for value in values if len(value) >= MIN_ELSEWHERE}, key=len, reverse=True)
+    if wide:
+        again = re.compile(r"(?<![^\W_])(?:" + "|".join(map(re.escape, wide)) + r")(?![^\W_])")
+
+        def second(row: int, column: str, text: str, titled: bool) -> str:
+            text, count = again.subn(HIDDEN, text)
+            places.extend([(row, column)] * count)
+            return text
+
+        hidden = _each(hidden, second)
+    return hidden, sorted(places, key=lambda place: place[0]), values
+
+
+def hidden_note(places: list[tuple[int, str]]) -> str:
+    """The sentence of scan and ready about the values the package hid — the count, the first five cells by row and column, never a value; empty when none."""
+    cells = list(dict.fromkeys(places))
+    shown = "; ".join(f"строка {row}, колонка {column}" for row, column in cells[:5]) + (f"; и ещё {len(cells) - 5}" if len(cells) > 5 else "")
+    return (f"Скрыто значений, похожих на пароль: {len(places)} ({shown}). В прогоне и в выпущенных кейсах на их месте стоит {HIDDEN}; "
+            "ваш файл CSV не изменён.") if places else ""
+
+
+def report_note(imported: Mapping[str, Any]) -> str:
+    """The lines of the report about the values hidden in the CSV of the run (the skeleton's ``hidden``) — ``hidden_note`` and what to do on a
+    load into Zephyr; empty when nothing was hidden."""
+    note = hidden_note([(item["row"], item["column"]) for item in imported.get("hidden") or []])
+    return note + f" Если загружаете выпуск в Zephyr поверх старых кейсов, верните эти значения — иначе на их месте останется {HIDDEN}." if note else ""
 
 
 _MANAGED_COLUMNS = {"status": "Status", "folder": "Folder", "owner": "Owner", "estimated_time": "Estimated Time",
@@ -146,16 +265,30 @@ def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
     return None
 
 
-def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> None:
-    """A CSV the model would read (``--cases``; ``style.samples``, said by ``name``) with a secret is refused: ``IMPORT_CSV_SECRET``, by row and column, never the value."""
-    passwords = password_cells(cases)  # a plain password in a cell, by row and column, never the value
-    if passwords:
-        raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + "; ".join(passwords[:5]))
-    secret = secret_rule(project / rel, data, rel)  # the rule the inventory would leave the CSV out by
+def _left(data: bytes, values: list[str]) -> bytes:
+    """The bytes of the CSV as the rule of the file sees them once the values are hidden (a quote of a cell is doubled in the file) and the parameters
+    ``{name}`` are placeholders — what is still a secret then is no password of a cell."""
+    text = data.decode("utf-8-sig", "replace")
+    if values:
+        text = re.sub("|".join(re.escape(value.replace('"', '""')) for value in sorted(set(values), key=len, reverse=True)), HIDDEN, text)
+    return _PARAMETER.sub("<имя>", text).encode("utf-8")
+
+
+def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> tuple[list[dict[str, Any]], str]:
+    """A CSV the model would read (``--cases``, ``--reference``, ``style.samples``, said by ``name``): ``(the cases with the passwords of their cells replaced
+    by HIDDEN, the sentence ``hidden_note`` says of it)``.  Refused, ``IMPORT_CSV_SECRET`` by row and column and never the value, is what no replacement takes:
+    a Key that reads as a password, and any secret the rule of the file still finds in the text once the values are hidden — a signature of a
+    token, a private key, an address with a login and a password."""
+    hidden, places, values = hide_passwords(cases)
+    keys = [case["row"] for case in hidden if _cell_values(case["key"] or "", True) or assigned_spans(case["key"] or "")]  # the Key is never replaced
+    if keys:
+        raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: строка {keys[0]}, колонка Key: похоже на пароль")
+    secret = secret_rule(project / rel, _left(data, values), rel)  # the rule the inventory would leave the CSV out by
     if secret is not None:
-        cell = secret_cell(cases, secret[0])  # and the cell it is in, as for a password
+        cell = secret_cell(hidden, secret[0])
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + (f"{cell}: " if cell else "")
                                + f"правило секретов {secret[0]} ({secret[1]}) — файл не войдёт в опись")
+    return hidden, hidden_note(places)
 
 
 def _cells(cases: list[dict[str, Any]], case_columns: tuple[str, ...]) -> list[tuple[int, str, str]]:
@@ -166,8 +299,10 @@ def _cells(cases: list[dict[str, Any]], case_columns: tuple[str, ...]) -> list[t
     return sorted(cells, key=lambda cell: cell[0])
 
 
-def read_cases(data: bytes) -> list[dict[str, Any]]:
-    """The cases of the CSV; a v4 export of the package is refused by the one check of the reference and import readers (``require_human_csv``).
+def read_cases(data: bytes, hide: bool = True) -> list[dict[str, Any]]:
+    """The cases of the CSV with the passwords of their cells replaced (``hide_passwords``): the one reader of everything the package passes on;
+    ``hide=False`` is for the check of the file alone (``refuse_secrets``).  A v4 export of the package is refused by the one check of the reference
+    and import readers (``require_human_csv``).
 
     A cell no faithful answer could keep is refused by row — an empty Step or Expected Result, a service mark
     as the expected result (the canonical rule ``service_expected``); a CSV with no case at all (only the header, or no row with a Name) is
@@ -191,7 +326,7 @@ def read_cases(data: bytes) -> list[dict[str, Any]]:
                        for text in expectations if service_expected(_BLANKS.split(text)[0])]
     if errors:
         raise CasesImportError("ZEPHYR_CSV_ROWS", "; ".join(errors), "" if cases else "no-cases")
-    return cases
+    return hide_passwords(cases)[0] if hide else cases
 
 
 def source_requirements(path: str, data: bytes, cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -404,7 +539,7 @@ def imported_value(path: str, data: bytes, links: list[Mapping[str, Any]] | None
     «вне документов» requirement) and the skeleton names the ``gaps``; without links it is the skeleton of stage 1."""
     from tools.batch_assembly import with_digest
 
-    cases = read_cases(data)
+    cases, places, _values = hide_passwords(read_cases(data, hide=False))  # what the model and the files of the run get is hidden
     by_row = {link["row"]: link for link in links or []}
     rows = []
     normalized: list[dict[str, Any]] = []  # the cells code fills in one way only; the check compares with them
@@ -426,6 +561,7 @@ def imported_value(path: str, data: bytes, links: list[Mapping[str, Any]] | None
         })
     return with_digest({"schema_version": "1.0.0", "csv": path, "csv_digest": "sha256:" + hashlib.sha256(data).hexdigest(), "cases": rows,
                         **({"normalized": normalized} if normalized else {}),
+                        **({"hidden": [{"row": row, "column": column} for row, column in places]} if places else {}),  # where, never what: for the report
                         **({"gaps": gaps(requirements or [], links)} if links is not None else {})})
 
 
