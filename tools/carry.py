@@ -430,8 +430,10 @@ def _frozen_files(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     found: dict[str, list[Any]] = {}
     for row in (*inventory["files"], *inventory["exclusions"]):
         found.setdefault(str(row["project_path"]), []).append({key: value for key, value in row.items() if key != "opaque_id"})
-    selected = (str(event["artifact_digest"]) for event in state["events"]
-                if event.get("attempt_id") == attempt["attempt_id"] and event["event_type"] == "CONTEXT_SELECTED")
+    events = [event for event in state["events"] if event.get("attempt_id") == attempt["attempt_id"]]
+    first_request = min((event["seq"] for event in events if event["event_type"] == "MODEL_REQUESTED"), default=None)
+    selected = (str(event["artifact_digest"]) for event in events  # the scan publishes its receipts before the first model request; a receipt after it is evidence given to the reviewer, whose bytes the inventory row holds
+                if event["event_type"] == "CONTEXT_SELECTED" and (first_request is None or event["seq"] < first_request))
     for digest in dict.fromkeys(selected):
         receipt = read_context_selection(root, str(attempt["attempt_id"]), digest, live=live)
         for row in receipt["files"]:
