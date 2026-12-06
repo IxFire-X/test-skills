@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import sys
 from pathlib import Path
 
@@ -642,18 +643,27 @@ def cmd_finish(args: Any) -> int:
     return int(closed["exit_code"])
 
 
+def _moved_project_read(command: Any) -> Any:
+    """A moved project's run is read, never rewritten: the permission covers the block of the command, its final check of the journal too."""
+    @functools.wraps(command)
+    def wrapper(args: Any) -> int:
+        from tools.pilot_state import moved_project_allowed
+
+        with moved_project_allowed():
+            return command(args)
+    return wrapper
+
+
+@_moved_project_read
 @one_closure
 def cmd_report(args: Any) -> int:
     """Write the run report and the analyst questions; only reads the journal."""
     _refuse_run_of_full_delivery(args)
     from tools.run_report import GUARANTEE, write_report
 
-    from tools.pilot_state import moved_project_allowed
-
     project = Path(args.project).resolve()
-    with moved_project_allowed():  # a moved project's run is read, never rewritten
-        root, run, _state = _read_run_coordinate(project, args.run, allow_moved=True)
-        written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"])}
+    root, run, _state = _read_run_coordinate(project, args.run, allow_moved=True)
+    written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"])}
     _print(_with_moved_note({"status": "ok", "stage": "report", "run_id": run["manifest"]["run_id"], "report_md": written["report.md"],
                              "report_json": written["report.json"], "questions": written["questions-for-analyst.md"],
                              "guarantee": GUARANTEE, "warnings": []}, project, root))
