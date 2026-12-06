@@ -489,3 +489,15 @@ def test_ready_and_scan_refuse_a_repeated_key_in_cases(tmp_path: Path) -> None:
     report = ready.check(project, [], "cases-only-v1", cases="cases/zephyr.csv")
     [message] = [row["message"] for row in report["checks"] if row["id"] == "cases" and row["level"] == "STOP"]
     assert "строки 2 и 3: один Key «PC-T1» у двух кейсов" in message
+
+
+def test_a_repeated_key_that_reads_as_a_password_is_the_secret_refusal_and_never_quoted(tmp_path: Path) -> None:
+    from tools.cases_import import CasesImportError
+    from tools.run_pipeline import check_cases
+
+    project = _project(tmp_path, _keyed("password=Qwerty123!", "password=Qwerty123!").decode("utf-8"))
+    with pytest.raises(CasesImportError) as refused:
+        check_cases(project, "cases/zephyr.csv")
+    assert refused.value.code == "IMPORT_CSV_SECRET" and "Qwerty123" not in str(refused.value) + refused.value.fix
+    report = ready.check(project, [], "cases-only-v1", cases="cases/zephyr.csv")
+    assert "IMPORT_CSV_SECRET" in json.dumps(report, ensure_ascii=False) and "Qwerty123" not in json.dumps(report, ensure_ascii=False)
