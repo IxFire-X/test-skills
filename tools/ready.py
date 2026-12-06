@@ -767,9 +767,16 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
                     rows.append(context)  # a document with a stop row of its own is not said twice
             except (InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
                 from tools.fixes import fix_for
+                from tools.json_cli import error_code_prefix, error_fields
                 from tools.run_scan import inventory_invalid_detail
 
-                rows.append(_row("scan", CASES, "STOP", f"INVENTORY_INVALID: {inventory_invalid_detail(error)}", fix_for("INVENTORY_INVALID")))
+                if any(row["level"] == "STOP" and row["id"].startswith("docs:") for row in rows):
+                    pass  # the document has its stop row: not said twice
+                elif isinstance(error, ValueError) and error_code_prefix(str(error)):  # a refusal with its own code: the code and fix scan takes it by
+                    fields = error_fields(error)
+                    rows.append(_row("scan", CASES, "STOP", fields["message"].split("; fix: ")[0], fields.get("fix")))
+                else:
+                    rows.append(_row("scan", CASES, "STOP", f"INVENTORY_INVALID: {inventory_invalid_detail(error)}", fix_for("INVENTORY_INVALID")))
             except Exception as error:
                 rows.append(_row("scan", CASES, "STOP", f"скан не прошёл: {type(error).__name__}: {error}", "исправьте причину и повторите ready"))
             if profile == "local-pilot-v1" and ((selected.get("stack") or {}) if isinstance(selected.get("stack"), Mapping) else {}).get("language") == "documents":
