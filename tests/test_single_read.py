@@ -70,3 +70,53 @@ def test_a_manifest_changed_inside_a_command_is_refused_on_leaving_it(tmp_path: 
         at = bytes(data).index(b"sha256:") + len(b"sha256:")
         data[at] = ord("0") if data[at] != ord("0") else ord("1")
         path.write_bytes(bytes(data))  # no read after this one: only the check on leaving can meet it
+
+
+def test_one_prepare_of_an_import_runs_the_secret_scanner_once_and_reads_the_csv_twice_at_most(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import pathlib
+
+    from tests.test_secret_replace_run import _prepare, _scanned
+    from tools import cases_import
+
+    _project, root = _scanned(tmp_path, monkeypatch)
+    scanned, reads = [], []
+    refuse, read_bytes = cases_import.refuse_secrets, pathlib.Path.read_bytes
+    monkeypatch.setattr(cases_import, "refuse_secrets", lambda *args, **kwargs: scanned.append(1) or refuse(*args, **kwargs))
+    monkeypatch.setattr(pathlib.Path, "read_bytes", lambda self: reads.append(self.name) or read_bytes(self))
+    code, said = _prepare(root, capsys)
+    assert code == 0, said
+    assert len(scanned) == 1 and reads.count("zephyr.csv") <= 2, (len(scanned), reads.count("zephyr.csv"))  # the scan of the run, the bytes the command works on, the inventory's own read
+
+
+def test_the_requirements_file_reads_each_document_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import pathlib
+
+    from tests.test_requirements_file import DOC, _marked
+    from tools import pilot_state, requirements_file
+
+    root, _said = _marked(tmp_path, monkeypatch, capsys)
+    reads, read_bytes = [], pathlib.Path.read_bytes
+    monkeypatch.setattr(pathlib.Path, "read_bytes", lambda self: reads.append(self.as_posix()) or read_bytes(self))
+    with pilot_state.closure_cache():
+        assert requirements_file.write_requirements_file(root).get("requirements_file")
+    assert len([path for path in reads if path.endswith(DOC)]) == 1, reads
+
+
+def test_a_verdict_of_the_secret_scanner_is_kept_for_the_bytes_it_saw_and_only_in_the_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_project import csv_project, csv_row
+    from tools import cases_import, pilot_state
+
+    clean = (csv_project(tmp_path, csv_row(data="—")) / "cases" / "zephyr.csv").read_bytes()
+    (tmp_path / "other").mkdir()
+    secret = (csv_project(tmp_path / "other", csv_row(data="password: Qwerty123")) / "cases" / "zephyr.csv").read_bytes()
+    scanned, refuse = [], cases_import.refuse_secrets
+    monkeypatch.setattr(cases_import, "refuse_secrets", lambda *args, **kwargs: scanned.append(1) or refuse(*args, **kwargs))
+    project, rel = tmp_path, "cases/zephyr.csv"
+    with pilot_state.closure_cache():
+        cases_import.scanned_cases(project, rel, clean)
+        cases_import.scanned_cases(project, rel, clean)
+        assert len(scanned) == 1  # the same bytes: the verdict of the first scan
+        with pytest.raises(cases_import.CasesImportError):
+            cases_import.scanned_cases(project, rel, secret)  # other bytes under the same path: scanned, and stopped
+    cases_import.scanned_cases(project, rel, clean)
+    assert len(scanned) == 3  # nothing outlives the command
