@@ -158,12 +158,22 @@ def test_an_accepted_run_of_mode_b_keeps_its_first_line() -> None:
     assert _acceptance_lines(report)[2] == "**Кейсы: принято 74 из 74. Автотесты: прошли 5 из 5 методов. Прогон принят.**"
 
 
-def test_a_run_of_mode_b_that_is_still_open_is_not_called_accepted_in_the_first_line() -> None:
+@pytest.mark.parametrize(("profile", "counts"), [("local-pilot-v1", {"automation": False, "execution": None, "accepted": None}), ("cases-only-v1", {"automation": False, "execution": None, "accepted": None}), (None, {})],
+                         ids=["mode-b", "cases-only", "no-profile"])
+def test_a_run_that_is_still_open_says_it_is_not_finished_in_the_first_line(profile: str | None, counts: dict) -> None:
     from tools.run_report import _acceptance_lines
 
-    report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": "local-pilot-v1",
-              "counts": {"automation": False, "execution": None, "accepted": None}, "stops": {"reason_code": None}}
-    assert not _acceptance_lines(report)[2].startswith("**ПРИНЯТ:")
+    report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": profile,
+              "counts": counts, "stops": {"reason_code": None}}
+    assert _acceptance_lines(report)[2] == "**Прогон не завершён. Кейсы: принято 74 из 74.**"
+
+
+def test_a_closed_run_of_the_cases_only_keeps_its_accepted_first_line() -> None:
+    from tools.run_report import _acceptance_lines
+
+    report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": "cases-only-v1",
+              "counts": {"automation": False, "execution": "NOT_APPLICABLE", "accepted": True, "completion": "COMPLETE"}}
+    assert _acceptance_lines(report)[2] == "**ПРИНЯТ: 74 из 74 кейсов.**"
 
 
 def test_tests_that_were_written_but_not_run_keep_the_phrase_of_the_run_not_made() -> None:
