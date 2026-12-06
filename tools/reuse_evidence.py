@@ -3,6 +3,7 @@
 ``said`` is the refusal text of ``model_inputs._cases_refusal`` for a source whose review asked for files, or None when every file the review
 was given is in the frozen inventory of the new run with the fingerprint it had (``content_digest``; none — not the same).  The receipts it read are
 put on ``source["evidence_receipts"]``: the request of the reused review names them, so the new run tells what the review read without the source.
+In a carry the documents of the task its receipt of blocks names (``source["aside"]``) are not compared: the carry proves their blocks.
 A receipt of the source that does not read is the source invalid (``ReuseSourceInvalid``), as any other file of the source."""
 
 from __future__ import annotations

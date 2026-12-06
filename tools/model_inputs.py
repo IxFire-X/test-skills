@@ -719,7 +719,7 @@ def _marker_differences(project: Path, root: Path, state: Mapping[str, Any], att
 
 
 def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], family: str) -> str | None:
-    """The cases of the source accepted whole: not reworked, the review session completed without evidence, the set published, and the word of the generator not named
+    """The cases of the source accepted whole: not reworked, the review session completed (the files it read: ``reuse_evidence``), the set published, and the word of the generator not named
     by a reviewer that said fresh (the word of a new run is another one: the answer would look independent there).  For the review also: the new run holds the very
     same answers, plan and candidate — the one input of the request that cannot be compared whole is ``package_digest`` (it holds the path of the published set)."""
     run_id, sroot, satt = source["run_id"], source["root"], str(source["attempt"]["attempt_id"])
