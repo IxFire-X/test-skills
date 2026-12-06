@@ -228,7 +228,7 @@ def _requirement_files(project: Path, root: Path) -> list[Path]:
     """The documents a requirements digest stands for: ``--docs`` of the run's scan request (the baseline keeps only the
     digest of their projection, ``run_pipeline`` requirement) and, in an import with documents, the CSV whose cases the
     requirements step links (without documents that step is answered by code from the CSV)."""
-    from tools.cases_import import cases_path, docs_run
+    from tools.cases_import import docs_run, requirement_csv
     from tools.pilot_state import read_run
 
     request = read_run(root)["manifest"].get("scan_request") or {}
@@ -249,8 +249,7 @@ def _requirement_files(project: Path, root: Path) -> list[Path]:
                 headings[rel].append(heading)
     files = [root / "doc-sections" / view_name(item, headings[item]) if isinstance(item, str) else item for item in files]
     if docs_run(root):
-        csv = Path(str(cases_path(root)))
-        files.append(csv if csv.is_absolute() else project / csv)
+        files.append(requirement_csv(project, root))  # the CSV, or the view of its cases where a value is hidden
     return list(dict.fromkeys(files))
 
 

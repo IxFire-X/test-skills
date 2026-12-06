@@ -11,9 +11,10 @@ import pytest
 
 from tests.helpers_forge import write_sealed
 from tests.helpers_project import csv_project, csv_row
-from tests.helpers_run import csv_scan
+from tests.helpers_run import csv_scan, request_requirements
 from tests.test_secret_replace import V, _holders
 from tools import api
+from tools.pilot_state import derive_state
 from tools.project_inventory import read_inventory_receipt
 from tools.run_report import write_report
 
@@ -96,6 +97,7 @@ def test_a_run_with_documents_gives_the_model_a_view_of_the_cases_where_a_value_
     [view] = [path for path in files if path.parent.name == "doc-sections"]
     text = view.read_text(encoding="utf-8")
     assert V not in text and "<пароль>" in text and '"row":2' in text and V not in view.name
+    request_requirements(root, derive_state(root)["attempts"][-1]["attempt_id"])
     found = stage_inputs(root, "context-marker:requirements")
     assert view in [Path(row["path"]) for row in found["files"]] and not any(Path(row["path"]).suffix == ".csv" for row in found["files"]), found
     assert _holders(root) == []
