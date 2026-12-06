@@ -682,7 +682,8 @@ def check_preflight(project: Path, docs: Sequence[str], cases: str | None, refer
         scan_preflight(project, list(docs) or None, cases, reference)
     except (HostStop, SkillsrcError) as stop:
         human = human_for(stop.code, getattr(stop, "cause", ""))
-        return [_row("preflight", CASES, "STOP", f"{human} ({stop.code}: {stop})" if human else f"{stop.code}: {stop}", stop.fix)]
+        said = str(stop) if str(stop).startswith(stop.code) else f"{stop.code}: {stop}"  # the message of some refusals starts with its code
+        return [_row("preflight", CASES, "STOP", f"{human} ({said})" if human else said, stop.fix)]
     return []
 
 
