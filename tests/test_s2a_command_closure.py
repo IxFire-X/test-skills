@@ -103,3 +103,13 @@ def test_a_line_forged_during_a_refused_api_submit_gives_the_error_alone(tmp_pat
     forged = forge_after(monkeypatch, api, "_record_refusal", lambda args, *_rest: args.run_root)
     code, answer = _api([word.format(root=root) for word in _UNPREPARED], capsys)
     assert forged and code == 2 and answer["status"] == "error" and answer["code"] != "STAGE_NOT_PREPARED", answer
+
+
+def test_a_line_forged_during_a_refused_dry_run_leaves_one_line_of_dry_run_refusals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import api
+
+    root, _attempt_id, _digests = _marker_run(tmp_path)
+    forged = forge_after(monkeypatch, api, "_record_refusal", lambda args, *_rest: args.run_root)
+    code, answer = _api([*[word.format(root=root) for word in _UNPREPARED], "--dry-run"], capsys)
+    assert forged and code == 2 and answer["status"] == "error", answer
+    assert len((root / "dry-run-refusals.jsonl").read_text(encoding="utf-8").splitlines()) == 1
