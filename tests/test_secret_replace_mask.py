@@ -230,3 +230,13 @@ def test_the_section_of_readme_names_the_columns_the_reader_leaves_out_and_what_
     for words in ("в колонках, которые пакет не читает", "Test Script (Plain Text), Test Script (BDD)", "«Запрос curl» в Test Data", "ячейки строки без Name",
                   "ячейки правее заголовка", "не мешает этому", "остаётся в строке файла, которую пакет цитирует", "там не подстановка, а значение"):
         assert words in flat, words
+
+
+def test_the_block_of_a_request_the_package_writes_is_taken_and_stays_as_written(tmp_path: Path) -> None:
+    """A CSV of the package's own export (v6) carries ``{{name}}`` variables of Postman in the block: no secret in them, before and after the cell-wise judgment."""
+    block = (f"{REQUEST_HEAD}\ncurl -X POST '{{{{baseUrl}}}}/login' -H 'Authorization: Bearer {{{{token}}}}' -H 'Content-Type: application/json' "
+             "--data-raw '{\"username\":\"anna\",\"password\":\"{{password}}\"}'\n{{baseUrl}} — базовый URL; {{token}} — токен; {{password}} — пароль.")
+    rows = [[_NAME, STEP, DATA, EXPECTED], ["Вход", "Открыть", f"логин anna, пароль из {{password}}\n\n{block}", "Готово"]]
+    data = _delimited(rows)
+    assert refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))[1] == ""
+    assert cases_import.hidden_bytes(data) == data
