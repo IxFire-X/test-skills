@@ -59,3 +59,12 @@ def test_a_withheld_case_is_not_in_the_csv_of_the_import_and_the_others_are(tmp_
     assert [row[0] for row in whole[1:]] == ["PRJ-T1", "", "PRJ-T2"] and [(row[0], row[2]) for row in kept[1:]] == [("PRJ-T2", "шаг 1")]  # its step row goes with it
     assert kept[0] == whole[0] and kept[1][1] == "Второй"
     assert build_import_csv(bundle, document, template, automated_case_ids=set(), withheld=set()) == build_import_csv(bundle, document, template, automated_case_ids=set())  # nothing withheld: the bytes of before
+
+
+def test_an_obsolete_case_with_a_hidden_value_is_kept_out_of_the_import_but_not_called_unchanged() -> None:
+    imported = _imported(**{"PRJ-T1": "obsolete"})
+    assert cases_import.hidden_cases(imported)["withheld"] == [{"key": "PRJ-T1", "row": 2, "obsolete": True}]  # out of the CSV: a load would write the hidden value over the real one
+    lines = cases_import.report_lines(imported)
+    text = "\n".join(lines)
+    assert not any("неизменённые" in line and "PRJ-T1" in line for line in lines)  # its label «устарел» is the change that does not reach Zephyr
+    assert any("устарел" in line and "PRJ-T1 (строка 2)" in line and "вручную" in line for line in lines), text
