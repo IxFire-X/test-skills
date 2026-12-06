@@ -308,3 +308,68 @@ def test_a_cell_with_no_value_in_it_stands_byte_for_byte() -> None:
     taken = cases_import.hidden_bytes(data).decode()
     kept = [line for line in data.decode().split("\r\n") if line and W not in line]
     assert len(kept) == 3 and W not in taken and all(line in taken for line in kept), (taken, kept)
+
+
+@pytest.mark.parametrize("delimiter", [",", ";"])
+def test_a_value_with_the_delimiter_in_it_is_not_cut_out_across_the_border_of_two_cells(delimiter: str) -> None:
+    """Red on de6581fb: the same signs stand in another row without quotes, over the border of Test Data and Expected Result; the replacement of the text of the file joined
+    the two cells, the lines the package quotes no longer read as cases, and the quote of each record of the CSV was lost (``missing: unreadable``)."""
+    from tools.requirement_lines import requirement_source
+
+    value = f"Ab{delimiter}cd12!"
+    data = _raw(delimiter, HEAD4, ["Вход", "шаг", f'"password: ""{value}"""', "ок"], ["Второй", "шаг", "данные Ab", f"{value.split(delimiter, 1)[1]} вошёл"])
+    cases = read_cases(data, hide=False)
+    assert value in hide_passwords(cases)[2] and value.encode() in data  # the value is hidden in a cell; the same signs stand across the border of two cells
+    taken = cases_import.hidden_bytes(data)
+    assert _shape(taken, delimiter) == _shape(data, delimiter)
+    assert parse_zephyr_csv(taken) == hide_passwords(cases)[0]
+    source = requirement_source({"provenance": ["cases/zephyr.csv#строка 2"]}, {"cases/zephyr.csv": taken})
+    assert source["missing"] is None and source["text"] == "Вход", source
+
+
+def _random_csv(rnd: random.Random, delimiter: str, value: str) -> bytes:
+    """A CSV of cases whose first row hides ``value`` after the word «пароль»; the cells of the other rows hold its signs whole, broken at its delimiter over the border
+    of two cells, quoted, stuck to letters, with a quote and a line break next to them."""
+    head, _, tail = value.partition(delimiter)
+    pieces = [value, head, tail, "x", " ", "\n", '"', delimiter, "поле", "Ab", "cd12!", f"{value}{value}", f"({value})"]
+    first = ["Вход", "шаг", "пароль: " + value, "ок"]
+    rows = [HEAD4, first]
+    for number in range(rnd.randint(1, 6)):
+        cells = ["Случай %d" % number if rnd.random() < 0.7 else "", "шаг ок", "".join(rnd.choice(pieces) for _ in range(rnd.randint(0, 4))), "ок"]
+        if rnd.random() < 0.6:  # the value over the border of two cells
+            place = rnd.choice([1, 2])
+            cells[place] += " " + head
+            cells[place + 1] = tail + " " + cells[place + 1]
+        if rnd.random() < 0.3:
+            cells[3] += rnd.choice(pieces)
+        rows.append(cells)
+    stream = io.StringIO(newline="")
+    csv.writer(stream, delimiter=delimiter, lineterminator=rnd.choice(["\r\n", "\n"])).writerows(rows)
+    return stream.getvalue().encode("utf-8")
+
+
+@pytest.mark.parametrize("delimiter", [",", ";"])
+def test_the_lines_the_package_quotes_have_the_records_and_the_cells_of_the_file(delimiter: str) -> None:
+    """Whatever the cells hold, ``hidden_bytes`` has the number of records and of cells in each that the file has, and reads as cases."""
+    rnd, taken, hidden = random.Random(31), 0, 0
+    for _ in range(250):
+        value = rnd.choice([f"Ab{delimiter}cd12!", f"Zx{delimiter}Qw8{delimiter}vB9", f"Ab{delimiter}cd 12!"])
+        data = _random_csv(rnd, delimiter, value)
+        cases = read_cases(data, hide=False)
+        hidden += value in hide_passwords(cases)[2]
+        quoted = cases_import.hidden_bytes(data)
+        assert _shape(quoted, delimiter) == _shape(data, delimiter), (data, quoted)
+        read_cases(quoted, hide=False)
+        taken += 1
+    assert taken == 250 and hidden > 150, hidden  # the value of the first row is hidden in most of the files: the test looks at what the output step does with it
+
+
+def test_a_cell_of_a_column_the_reader_checks_and_the_header_are_no_place_for_a_replacement() -> None:
+    """Red on de6581fb: a value hidden in a cell that is the same word as the priority «Normal» or as a name of a column made the CSV unreadable as cases."""
+    for value in ("Normal", "Objective"):
+        data = _delimited([["Name", "Objective", "Priority", STEP, DATA, EXPECTED], ["Вход", "", "High", "шаг", f"password: {value}", "ок"], ["Второй", "", "Normal", "шаг", "—", "ок"]])
+        cases = read_cases(data, hide=False)
+        assert value in hide_passwords(cases)[2], value
+        taken = cases_import.hidden_bytes(data)
+        assert parse_zephyr_csv(taken) == hide_passwords(cases)[0]
+        assert taken.splitlines()[0] == data.splitlines()[0] and b"Normal" in taken.splitlines()[2]
