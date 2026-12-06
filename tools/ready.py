@@ -672,19 +672,34 @@ def _cases_row(project: Path, cases: str) -> tuple[dict[str, Any], str | None]:
     return _row("cases", CASES, "OK", f"{rel}: кейсов {count} — scan --cases возьмёт их" + (f". {hidden}" if hidden else "")), rel
 
 
-def _self_review_scan(project: Path, docs: Sequence[str], profile: str, module: str | None, target: str | None = None, cases: str | None = None) -> str:
+def check_preflight(project: Path, docs: Sequence[str], cases: str | None, reference: str | None) -> list[dict[str, Any]]:
+    """The refusals scan makes before it creates a run: the same function, its code, message and fix."""
+    from tools.fixes import human_for
+    from tools.run_pipeline import HostStop, scan_preflight
+    from tools.skillsrc_manifest import SkillsrcError
+
+    try:
+        scan_preflight(project, list(docs) or None, cases, reference)
+    except (HostStop, SkillsrcError) as stop:
+        human = human_for(stop.code, getattr(stop, "cause", ""))
+        return [_row("preflight", CASES, "STOP", f"{human} ({stop.code}: {stop})" if human else f"{stop.code}: {stop}", stop.fix)]
+    return []
+
+
+def _self_review_scan(project: Path, docs: Sequence[str], profile: str, module: str | None, target: str | None = None, cases: str | None = None,
+                      reference: str | None = None) -> str:
     """The full scan command of this very request plus the flag — an agent runs a fix verbatim (package python); every value
     through ``printed``."""
     from tools.run_pipeline import printed
 
     parts = [f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)}", *(f"--docs {printed(doc)}" for doc in docs),
              f"--profile {profile}", *([f"--module {printed(module)}"] if module else []), *([f"--target {printed(target)}"] if target else []),
-             *([f"--cases {printed(cases)}"] if cases else []), "--accept-self-review"]
+             *([f"--cases {printed(cases)}"] if cases else []), *([f"--reference {printed(reference)}"] if reference else []), "--accept-self-review"]
     return " ".join(parts)
 
 
 def check(project: Path, docs: Sequence[str], profile: str | None = None, module: str | None = None,
-          target: str | None = None, cases: str | None = None) -> dict[str, Any]:
+          target: str | None = None, cases: str | None = None, reference: str | None = None) -> dict[str, Any]:
     from tools import execution_gate
 
     project = Path(project).resolve()
@@ -712,7 +727,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     from tools.run_pipeline import HostStop, expand_docs
 
     try:
-        _self_review_scan(project, docs, profile, module, target, cases)  # the values every printed command of the run carries (the folders as typed)
+        _self_review_scan(project, docs, profile, module, target, cases, reference)  # the values every printed command of the run carries (the folders as typed)
         typed, docs = docs, expand_docs(project, list(docs))  # the files of a folder, as scan takes them
     except HostStop as stop:  # scan refuses the same request: said here, before anything else
         rows.append(_row("command", CASES, "STOP", f"{stop.code}: {stop}", stop.fix))
@@ -774,6 +789,8 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     else:  # PT2: the cases-only profile has no execution
         freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish: иначе status покажет дрейф (drift) "
                   "и предложит вернуть файлы или начать новый scan")
+    if deps["level"] == "OK" and not any(row["level"] == "STOP" and row["id"] != "pack" for row in rows):  # a stop of the request with a row of its own is not said again; the pack is no part of the request
+        rows.extend(check_preflight(project, docs, cases_rel, reference))
     rows.append(_row("run:freeze", CASES, "OK", freeze))
     if not any(row["id"] == "context:openspec" and row["level"] == "STOP" for row in rows):  # beside the stop of a MODIFIED the warning only confuses
         rows.extend(check_openspec_base(project, typed, paths, bool(cases), excludes))
@@ -788,7 +805,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
         # PT: the row is OK — there is nothing to fix; the scan with the SELF flag is data for the one case the human says yes to
         rows.append(_row("review:isolation", CASES, "OK", "ревьюер кейсов нужен в свежем контексте (отдельный субагент или вызов без истории генерации); если программа с моделью так не умеет — "
                          "спросите человека о прогоне с пометкой SELF; команду scan с флагом SELF (details.self_review_scan) — только после его «да»",
-                         None, {"self_review_scan": _self_review_scan(project, typed, profile, module, target, cases)}))
+                         None, {"self_review_scan": _self_review_scan(project, typed, profile, module, target, cases, reference)}))
     blocked = any(row["level"] == "STOP" and row["block"] == CASES for row in rows)
     return {"status": "BLOCKED" if blocked else "READY", "project": str(project), "profile": requested_profile, "checks": rows}
 
@@ -818,8 +835,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--module")
     parser.add_argument("--target", help="the narrowed context of scan --target, to preview before the scan")
     parser.add_argument("--cases", help="the Zephyr CSV of scan --cases: checked as scan checks it")
+    parser.add_argument("--reference", help="the Zephyr CSV of scan --reference: checked as scan checks it")
     args = parser.parse_args(argv)
-    report = check(Path(args.project), args.docs, args.profile, args.module, args.target, args.cases)
+    report = check(Path(args.project), args.docs, args.profile, args.module, args.target, args.cases, args.reference)
     print(json.dumps(report, ensure_ascii=False, sort_keys=True, default=str))
     print(_table(report), file=sys.stderr)
     return 0 if report["status"] == "READY" else 2

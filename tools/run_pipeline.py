@@ -33,7 +33,6 @@ from tools.project_inventory import (
 )
 from tools.run_scan import (  # what scan computes (C2); the command scan below prints it
     baseline_check as _baseline_check,
-    cases_scope_files as _cases_scope_files,
     check_cases,
     docs_entries as _docs_entries,
     durable_status as _durable_status,
@@ -49,8 +48,6 @@ from tools.run_scan import (  # what scan computes (C2); the command scan below 
     project_not_found,
     publish_context as _publish_context,
     read_skillsrc_binding as _read_skillsrc_binding,
-    reference_cases as _reference_cases,
-    style_samples as _style_samples,
     resolve_scan_module as _resolve_scan_module,
     run_in_progress as _run_in_progress,
     scan_command as _scan_command,
@@ -61,7 +58,7 @@ from tools.run_scan import (  # what scan computes (C2); the command scan below 
     scan_profile as _scan_profile,
     scan_request as _scan_request,
     scan_skill_pack_root as _scan_skill_pack_root,
-    skillsrc_preflight as _skillsrc_preflight,
+    scan_preflight,
     task_document_scope as _task_document_scope,
 )
 
@@ -232,11 +229,7 @@ def cmd_scan(args: Any) -> int:
     from tools.skillsrc_manifest import SkillsrcError
 
     try:
-        _skillsrc_preflight(Path(args.project).resolve())
-        entries = _docs_entries(Path(args.project).resolve(), getattr(args, "docs", None))
-        _cases_scope_files(entries, getattr(args, "cases", None))
-        _reference_cases(Path(args.project).resolve(), getattr(args, "reference", None))
-        _style_samples(Path(args.project).resolve())
+        scan_preflight(Path(args.project).resolve(), getattr(args, "docs", None), getattr(args, "cases", None), getattr(args, "reference", None))
     except HostStop as stop:
         _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix, **_cause_of(stop)})
         return 2

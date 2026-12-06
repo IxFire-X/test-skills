@@ -1021,6 +1021,15 @@ def _skillsrc_preflight(project: Path) -> None:
         load_skillsrc(path)
 
 
+def scan_preflight(project: Path, docs: list[str] | None, cases: str | None, reference: str | None) -> None:
+    """Every refusal of ``scan`` that comes before a run is created, in one place: ``scan`` and ``ready`` both call it, so ``ready`` stops where
+    ``scan`` stops.  Raises ``HostStop`` or ``SkillsrcError``; reads only."""
+    _skillsrc_preflight(project)
+    _cases_scope_files(_docs_entries(project, docs), cases)
+    _reference_cases(project, reference)
+    _style_samples(project)
+
+
 _SCHEMA_CAUSE = re.compile(r"schema validation failed: [a-z0-9.-]+\.schema\.json")
 
 
