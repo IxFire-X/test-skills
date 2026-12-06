@@ -115,3 +115,20 @@ def test_ready_writes_nothing_into_the_project(tmp_path: Path) -> None:
     before = tree()
     _check(project, ["docs/req.md"], cases="cases/zephyr.csv", reference="cases/zephyr.csv")
     assert tree() == before and not (project / ".pilot-runs").exists()
+
+
+def test_a_document_that_is_not_utf8_has_one_stop_row_and_no_inventory_row(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    (project / "docs" / "w.md").write_bytes("# Сумма\n\nСлучай\n".encode("cp1251"))
+    report = _check(project, ["docs/w.md"])
+    assert [row["id"] for row in _stops(report)] == ["docs:docs/w.md"]
+
+
+def test_a_coded_error_of_the_check_keeps_its_code_and_fix(tmp_path: Path, monkeypatch) -> None:
+    def refuse(*_args, **_kwargs):
+        raise ValueError("SOME_CODE: the text; fix: the fix of the code")
+
+    monkeypatch.setattr(ready, "check_context", refuse)
+    [row] = _stops(_check(csv_project(tmp_path), ["docs/req.md"]))
+    assert row["message"] == "SOME_CODE: the text" and row["fix"] == "the fix of the code"
+
