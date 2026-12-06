@@ -496,7 +496,7 @@ def refuse_repeated_keys(cases: list[dict[str, Any]]) -> None:
                 errors.append(f"строки {first_row[key]} и {case['row']}: один Key «{key}» у двух кейсов")
             first_row.setdefault(key, case["row"])
     if errors:
-        raise CasesImportError("ZEPHYR_CSV_ROWS", "; ".join(errors))
+        raise CasesImportError("ZEPHYR_CSV_ROWS", "; ".join(errors), "repeated-key")
 
 
 def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> tuple[list[dict[str, Any]], str]:
