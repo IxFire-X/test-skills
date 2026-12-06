@@ -28,7 +28,7 @@ from tools.fixes import FIXES, fix_for
 from tools.output_guard import project_file
 from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
 from tools.run_store import project_of
-from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word
+from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, token_signature_rule
 
 IMPORT_MODEL_ID = "controller:cases-import"
 _FIXES = {code: FIXES[code] for code in (
@@ -300,11 +300,12 @@ def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
 
 def _left(data: bytes, values: list[str]) -> bytes:
     """The bytes of the CSV as the rule of the file sees them once the values are hidden (a quote of a cell is doubled in the file) and the parameters
-    ``{name}`` are placeholders — what is still a secret then is no password of a cell."""
+    ``{name}`` are placeholders — what is still a secret then is no password of a cell.  A parameter softens the rule of «key — value» alone: one that
+    is a signature of a token (``{ghp_…}``) stays, and the rule of the file refuses it."""
     text = data.decode("utf-8-sig", "replace")
     if values:
         text = re.sub("|".join(re.escape(value.replace('"', '""')) for value in sorted(set(values), key=len, reverse=True)), HIDDEN, text)
-    return _PARAMETER.sub("<имя>", text).encode("utf-8")
+    return _PARAMETER.sub(lambda match: match.group() if token_signature_rule(match.group().encode("utf-8")) else "<имя>", text).encode("utf-8")
 
 
 def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> tuple[list[dict[str, Any]], str]:
