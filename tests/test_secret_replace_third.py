@@ -82,6 +82,22 @@ def test_the_tree_of_values_nested_in_each_other_dozens_deep_is_a_flat_row_not_a
     assert re.sub(cases_import._alternation(values), "#", "xx " + "a" * 599 + " yy") == "xx # yy"
 
 
+def test_the_tree_of_values_with_a_deep_chain_among_others_reads_what_the_flat_row_of_them_reads() -> None:
+    """Green before and after: a chain of values nested in each other (the length of a password at its edge) among many others — what the expression finds is the flat row's."""
+    import random
+    import re
+
+    rnd = random.Random(11)
+    for _ in range(60):
+        chain = ["Qw" + "x" * size for size in range(rnd.randint(30, 120))]
+        others = ["".join(rnd.choice("abQwx12") for _ in range(rnd.randint(2, 9))) for _ in range(rnd.randint(0, 40))]
+        values = set(chain[rnd.randint(0, 20):] + others)
+        text = " ".join(rnd.choice(chain + others + ["Qw", "xx", "zz"]) + rnd.choice(["", " ", "x", "1"]) for _ in range(80))
+        flat = "|".join(map(re.escape, sorted(values, key=len, reverse=True)))
+        for frame in ("%s", r"(?<![^\W_])(?:%s)(?![^\W_])"):
+            assert re.sub(frame % cases_import._alternation(values), "#", text) == re.sub(frame % flat, "#", text), (sorted(values, key=len)[:3], text)
+
+
 @pytest.mark.parametrize("secret", ["password: https://u:Secr3t9@stand.local", "password: hf_Qwerty123", "пароль: sk-Qwerty12345678901234"])
 def test_the_refusal_of_a_signature_inside_a_hidden_value_names_the_row_and_the_column(tmp_path: Path, secret: str) -> None:
     data = _csv(data=secret)
