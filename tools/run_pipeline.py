@@ -177,12 +177,16 @@ def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any) -> d
 def _window_rows(project: Path, module_root: Path, task_files: Sequence[Path], left_out: Sequence[str] = ()) -> list[tuple]:
     """What the inventory takes, stamped without a read: the module, its context roots, the files proved outside them, ``.skillsrc`` and the parent build files
     (a path, the time of the change, the size); the directories of ``left_out`` are not walked."""
-    from tools.project_inventory import parent_manifests, skillsrc_context
+    from tools.project_inventory import parent_manifests, skillsrc_context, skillsrc_include
+    from tools.scan_rules import directory_reason
 
     base, rows = project.resolve(), []
+    generated = [base / ".pilot-runs", *([pack] if (pack := _scan_skill_pack_root(project)) else [])]  # the run roots and the package: not the inventory's
+    # the folders the inventory leaves out by their names are not walked at all (an include of the module can bring them back: then all are)
+    left_by_name = None if skillsrc_include(project, module_root) else lambda directory, name: directory_reason(directory.resolve().relative_to(base).parts, name) is not None
     for root in (module_root, *skillsrc_context(project, module_root)):
         prefix = root.resolve().relative_to(base).as_posix()
-        rows += [(path if prefix == "." else f"{prefix}/{path}", *rest) for path, *rest in tree_stamp(root, [base / name for name in left_out])]
+        rows += [(path if prefix == "." else f"{prefix}/{path}", *rest) for path, *rest in tree_stamp(root, [*generated, *(base / name for name in left_out)], left_by_name)]
     for file in (*task_files, project / ".skillsrc", *parent_manifests(base, module_root.resolve())):
         stat = file.stat()
         rows.append((file.resolve().relative_to(base).as_posix(), stat.st_mtime_ns, stat.st_size))

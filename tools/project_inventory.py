@@ -17,7 +17,7 @@ import shutil
 import stat
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest
@@ -411,13 +411,13 @@ def inventory_cache():
         _INVENTORY_CACHE.reset(token)
 
 
-def tree_stamp(project_root: Path, skip: Iterable[Path]) -> tuple[tuple[str, int, int], ...]:
+def tree_stamp(project_root: Path, skip: Iterable[Path], prune: Callable[[Path, str], bool] | None = None) -> tuple[tuple[str, int, int], ...]:
     root = Path(project_root).resolve()
     skipped = {Path(path).resolve() for path in skip}
     stamp: list[tuple[str, int, int]] = []
     for current, directories, files in os.walk(root, followlinks=False):
         base = Path(current)
-        directories[:] = sorted(name for name in directories if name != ".git" and not _is_reparse(base / name) and (base / name).resolve() not in skipped)
+        directories[:] = sorted(name for name in directories if name != ".git" and not _is_reparse(base / name) and (base / name).resolve() not in skipped and not (prune and prune(base, name)))
         for name in sorted(files):
             try:
                 stat = (base / name).stat(follow_symlinks=False)

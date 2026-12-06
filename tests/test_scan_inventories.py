@@ -194,3 +194,12 @@ def test_a_file_the_inventory_read_and_left_out_changed_in_the_window_stops_the_
     _changed_in_the_window(project, monkeypatch, path, how)
     stop = _scan(project, monkeypatch, expect=2)
     assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+@pytest.mark.parametrize("folder", ["api/node_modules/pkg", "api/target/classes", "api/.idea"])
+def test_a_change_inside_a_folder_the_inventory_leaves_out_does_not_stop_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str) -> None:
+    project = _project(tmp_path)
+    (project / folder).mkdir(parents=True)
+    (project / folder / "x.txt").write_text("before\n", encoding="utf-8")
+    _changed_in_the_window(project, monkeypatch, f"{folder}/x.txt", "edit")
+    assert _scan(project, monkeypatch)["status"] == "ok"
