@@ -81,3 +81,21 @@ def test_a_plain_key_next_to_a_hidden_value_is_taken() -> None:
     data = _csv(_case(key="K-1", pre="пароль: " + VALUE), _case(key="K-2", name="Выход")).encode()
     assert refuse_secrets(Path("."), "c.csv", data, read_cases(data, hide=False))[1]
 
+
+def test_a_csv_changed_after_the_check_is_judged_by_the_bytes_the_run_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bad = _csv(_case(key="pass:" + VALUE))
+    project = csv_project(tmp_path, _csv(_case(key="K-1")))
+    check = run_pipeline.check_cases
+
+    def changed_after_the_check(path: Path, cases: str):
+        out = check(path, cases)
+        (path / cases).write_bytes(bad.encode("utf-8"))
+        return out
+
+    monkeypatch.setattr(run_pipeline, "check_cases", changed_after_the_check)
+    code, scan = csv_scan(project, monkeypatch, profile="cases-only-v1")
+    if code == 0:
+        from tools import api
+
+        api.main(["prepare", "--run-root", scan["run_root"], "--stage", "context-marker:requirements"])
+    assert _held(project / ".pilot-runs", VALUE) == [] and VALUE not in json.dumps(scan, ensure_ascii=False), (code, scan.get("reason"))
