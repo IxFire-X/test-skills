@@ -1346,7 +1346,7 @@ def _tests_clause(report: Mapping[str, Any]) -> str:
     groups = report.get("failure_groups") or []  # the causes are told when every failure has its text: a failure without it is no cause
     causes = f", причин: {len(groups)}" if groups and all(group["rule"] != "unknown" for group in groups) else ""
     tests = ("тесты не запустились (сборка или окружение)" if counts.get("execution") == "NOT_RUNNABLE" else
-             "результаты запуска не получены" if counts.get("execution") == "UNKNOWN" else  # closed without reports (the numbers of such a close are zeros) or no verdict
+             "результаты запуска не получены" if counts.get("execution") == "UNKNOWN" or (counts.get("execution") in {"PASS", "FAIL"} and not stats) else  # closed without reports (the numbers of such a close are zeros), no verdict or a receipt of the run that is lost
              f"прошли {stats['passed']} из {unit}" if counts.get("execution") == "PASS" and stats else
              f"упали {failed} из {unit}{causes}" if stats else "запуск не выполнен")
     return f"Автотесты: {tests}. Прогон {'принят' if counts.get('accepted') else 'не принят'}."
