@@ -126,3 +126,13 @@ def test_tests_that_did_not_start_are_said_so_in_the_first_line() -> None:
 
 def test_a_run_of_the_cases_only_keeps_its_first_line() -> None:
     assert _first_line(None, True, None, automation=False) == "**ПРИНЯТ: 76 из 76 кейсов.**"
+
+
+@pytest.mark.parametrize("code", ["AUTOMATION_NOT_MATERIALIZABLE", "AUTOMATION_REJECTED", "AUTOMATION_BLOCKED"])
+def test_a_run_whose_tests_were_not_taken_for_the_writing_says_so_in_the_first_line(code: str) -> None:
+    from tools.run_report import _acceptance_lines
+
+    report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified",
+              "counts": {"automation": False, "execution": "NOT_APPLICABLE", "accepted": False}, "stops": {"reason_code": code}}
+    assert _acceptance_lines(report)[2] == "**Кейсы: принято 74 из 74. Автотесты: запуск не выполнен. Прогон не принят.**"
+    assert _acceptance_lines({**report, "stops": {"reason_code": None}})[2] == "**ПРИНЯТ: 74 из 74 кейсов.**"
