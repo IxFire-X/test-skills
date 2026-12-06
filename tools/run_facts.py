@@ -463,7 +463,8 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: M
     (handoff/v08/golden-mode-b-gap.md: 13 of 17 runs of cases only of the campaign do not read their accepted set).
     «Another version» only when the run recorded the fingerprint of its package (``skill_pack_digest`` of the marker's request) and it is
     not this package's; the same fingerprint, or none, says that the receipts are not read and not why (a changed or a broken file).
-    Nothing when no such file is there, and nothing about the receipts of a moved project: ``PROJECT_MOVED`` says why (a receipt binds its folder).
+    A receipt the journal bound that no file carries any more is told the same way.
+    Nothing when no receipt was bound and no such file is there, and nothing about the receipts of a moved project: ``PROJECT_MOVED`` says why (a receipt binds its folder).
     The requirements answer binds no folder: when it does not read, a moved project is told too."""
     from tools import pilot_state as pilot
 
@@ -483,6 +484,7 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: M
         state = state if state is not None else pilot.derive_state(root)
     except (KeyError, OSError, TypeError, ValueError):  # a moved project, a journal that does not read: no answer to look for, the receipts above have their word
         state = {"events": []}
+    unread = unread or bool(pilot.lost_attempt_receipts(root, state, attempt_id))  # a receipt the journal bound and no file carries: a closed run says nothing else of it
     for row in state["events"]:
         if (row.get("attempt_id"), row["event_type"], row.get("stage_instance_id")) == (attempt_id, "MODEL_RESPONSE_RECEIVED", "context-marker:requirements"):
             try:

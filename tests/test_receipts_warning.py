@@ -57,10 +57,10 @@ def test_readable_receipts_are_no_line(run: tuple[Path, Path, str]) -> None:
     assert receipts_warning(*run) is None
 
 
-def test_no_receipt_file_is_no_line(run: tuple[Path, Path, str]) -> None:
+def test_a_receipt_the_journal_bound_and_no_file_carries_is_a_line(run: tuple[Path, Path, str]) -> None:
     project, root, attempt_id = run
     pilot_state.receipt_target(root, attempt_id, "execution-receipt").unlink()
-    assert receipts_warning(project, root, attempt_id) is None
+    assert receipts_warning(project, root, attempt_id) == "RECEIPTS_UNREADABLE"
 
 
 def test_a_moved_project_is_told_by_project_moved_alone(run: tuple[Path, Path, str], tmp_path: Path) -> None:
