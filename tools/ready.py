@@ -798,11 +798,11 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
                     rows.append(_row(f"execution:baseline:{blocker['file']}", EXECUTION, "WARN",
                                      f"{blocker['file']}: {blocker['reason']}; прогон пойдёт как cases-only-v1", blocker["fix"]))
     if profile == "local-pilot-v1":
-        freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish или ingest: иначе materialize и ingest "
-                  "остановятся на дрейфе и предложат вернуть файлы или начать новый scan")
+        freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish или ingest: иначе materialize закроет прогон, "
+                  "а ingest остановится на дрейфе; вернуть файлы или начать новый scan")
     else:  # PT2: the cases-only profile has no execution
-        freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish: иначе status покажет дрейф (drift) "
-                  "и предложит вернуть файлы или начать новый scan")
+        freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish: прогон идёт по снимку на момент scan, а изменённый файл "
+                  "контекста остановит шаг; чтобы учесть изменения, начните новый scan")
     if deps["level"] == "OK" and not any(row["level"] == "STOP" and row["id"] != "pack" for row in rows):  # a stop of the request with a row of its own is not said again; the pack is no part of the request
         rows.extend(check_preflight(project, docs, cases_rel, reference))
     rows.append(_row("run:freeze", CASES, "OK", freeze))

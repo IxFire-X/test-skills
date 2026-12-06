@@ -44,10 +44,16 @@ def state_of(stage_instance_id: str) -> str:
 # one fixed text for each cause of a way out — the state alone does not say which; a changed file of the project comes first (it also
 # breaks the evidence the status reads back)
 _RECOVERY = {
-    "files": "файлы проекта изменились после scan: верните их — тогда прогон продолжится; или начните новый прогон тем же scan с --new-run (drift.command)",
+    "files": "файлы проекта изменились после scan: верните их — тогда прогон продолжится, иначе materialize закроет его; или начните новый прогон тем же scan с --new-run (drift.command)",
     "run": "файлы прогона не прошли проверку (evidence_errors): они повреждены или изменились; продолжать нельзя — начните новый прогон тем же scan с --new-run",
     "unknown": "стадия не распознана: ничего не выполняй, покажи человеку этот вывод status",
 }
+
+
+def stops_on_drift(policy_profile: object) -> bool:
+    """The one rule of a project that changed after ``scan``: the files of mode B stop the run (``materialize`` closes it); a cases-only run goes on by the
+    snapshot, the change is a note (its files of the context are caught by ``CONTEXT_DRIFTED`` at the step).  What cannot be read stops, the stricter way."""
+    return str(policy_profile) != "cases-only-v1"
 
 
 def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:

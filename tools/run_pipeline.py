@@ -24,6 +24,7 @@ from tools.run_facts import (
     style_notes as _style_notes,
 )
 from tools.run_lock import JournalRefusal
+from tools.stages import stops_on_drift
 from tools.project_inventory import (
     ContextSelectionError,
     ContextStop,
@@ -122,13 +123,20 @@ def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, 
     return None
 
 
-def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[str], closing: bool = False) -> dict[str, Any]:
-    """The changed paths (never bytes) and the way out: the two of an open attempt, the one of an attempt that ``finish`` closes."""
+def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[str], closing: bool | str = False, stops: bool = True) -> dict[str, Any]:
+    """The changed paths (never bytes) and what the run does: stops (mode B) or goes on by the snapshot (cases-only); ``closing``: ``finish`` closes the run,
+    ``"gate"``: ``materialize`` has closed it."""
     request = manifest.get("scan_request")
     command = _scan_command(project, request, extra=("--new-run",)) if isinstance(request, Mapping) else None
     again = command or "scan с теми же --module, --docs, --profile и флагом --new-run"
-    fix = (("прогон закрыт, результат получен по снимку проекта на момент scan; чтобы учесть изменения, начните новый прогон: " + again) if closing else
-           ("верните эти файлы к состоянию на момент scan — тогда прогон продолжится; или начните новый прогон: " + again))
+    if closing:
+        fix = ("прогон закрыт: проект изменился после scan; чтобы учесть изменения, начните новый прогон: " if closing == "gate" else
+               "прогон закрыт: он шёл по снимку проекта на момент scan; чтобы учесть изменения, начните новый прогон: ")
+    elif stops:
+        fix = "верните эти файлы к состоянию на момент scan — тогда прогон продолжится, иначе materialize закроет его; или начните новый прогон: "
+    else:
+        fix = "прогон идёт по снимку проекта на момент scan; изменённый файл контекста остановит шаг; чтобы учесть изменения, начните новый прогон: "
+    fix += again
     return {"changed": list(changed), "fix": fix, **({"command": command} if command else {})}
 
 
@@ -184,11 +192,12 @@ def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attemp
 
         fields = error_fields(error, table=False)  # the fix of this place below is more exact than the table's
         return {"drift_check_error": {"code": fields["code"], "message": fields["message"][:500], "fix": fields.get("fix") or (
-            "сверка файлов с baseline не прошла — дрейф не проверен; повтори status; если ошибка остаётся, materialize и ingest остановятся "
-            "на той же сверке: начни новый прогон тем же scan с --new-run (команда — drift.command в status)")}}
+            "сверка файлов с baseline не прошла — дрейф не проверен; повтори status; если ошибка остаётся, "
+            + ("materialize и ingest остановятся на той же сверке: " if stops_on_drift(attempt.get("policy_profile")) else "")
+            + "начни новый прогон тем же scan с --new-run (команда — drift.command в status)")}}
     if result.get("status") == "UNCHANGED":
         return {}
-    return {"drift": _drift_report(project, manifest, result.get("changed") or [], closing)}
+    return {"drift": _drift_report(project, manifest, result.get("changed") or [], closing, stops_on_drift(attempt.get("policy_profile")))}
 
 
 def _scan_cases(project: Path, args: Any) -> int | None:
@@ -690,14 +699,25 @@ def cmd_status(args: Any) -> int:
     return 0
 
 
+def _left(root: Path) -> bool:
+    from tools.pilot_state import left_attempt
+
+    try:
+        return bool(left_attempt(root))
+    except (OSError, ValueError):
+        return False
+
+
 def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str, Any]:
     root, run, state = _read_run_coordinate(project, run_id, allow_moved=True)
     attempt = state["attempts"][-1] if state["attempts"] else None
     # the drift of the project is a fact of the run, so it makes the state; a closed or left run is not changed by it (tools.stages)
-    open_run = compare and attempt is not None and attempt.get("state") != "TERMINAL" and _moved_project_note(project, root) is None
+    open_run = compare and attempt is not None and attempt.get("state") != "TERMINAL" and _moved_project_note(project, root) is None and not _left(root)
     # in a moved project the baseline binds the folder name and path of the scan, so the comparison would report a
     # drift of no file at all; the PROJECT_MOVED note says that the check is not made here
-    result = _durable_status(project, root, stage="status", **(_status_drift(project, root, run["manifest"], attempt) if open_run else {}))
+    drift = _status_drift(project, root, run["manifest"], attempt) if open_run else {}
+    note = {} if stops_on_drift(attempt.get("policy_profile") if attempt else None) else {key: drift.pop(key) for key in ("drift",) if key in drift}  # cases-only: a note, no state
+    result = {**_durable_status(project, root, stage="status", **drift), **note}
     if attempt is not None:
         result.update(_review_notes_summary(root, str(attempt["attempt_id"])))
         result.update(_human_summary(project, root, str(attempt["attempt_id"]), run["manifest"], state))  # status writes nothing: its journal holds

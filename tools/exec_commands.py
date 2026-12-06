@@ -134,7 +134,7 @@ def _revalidate_execution_baseline(coordinates: Mapping[str, Any], request: Any)
                            "новый прогон (команда — в status: drift)") from error
         raise HostStop("BASELINE_INCOMPLETE", "execution baseline is unreadable or incomplete") from error
     if result.get("status") != "UNCHANGED":
-        report = _drift_report(project, coordinates["manifest"], result.get("changed") or [])
+        report = _drift_report(project, coordinates["manifest"], result.get("changed") or [], "gate")
         changed = ", ".join(report["changed"]) or "входы baseline"
         raise HostStop(str(result.get("reason_code") or "BASELINE_DRIFT"),
                        f"файлы проекта изменились после scan: {changed}; {report['fix']}", report["fix"])

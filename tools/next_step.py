@@ -25,7 +25,7 @@ def compares_project(run_root: Path) -> bool:
     """Whether the answer of a step compares the project with the baseline: only for an attempt of mode B (``materialize`` refuses a changed project
     for good).  A cases-only attempt is not stopped by it, so the inventory is not built; what cannot be read compares, as before."""
     try:
-        return str(derive_state(output_guard.existing_run(run_root)[1])["attempts"][-1]["policy_profile"]) != "cases-only-v1"
+        return stages.stops_on_drift(derive_state(output_guard.existing_run(run_root)[1])["attempts"][-1]["policy_profile"])
     except Exception:  # not readable: the stricter way
         return True
 

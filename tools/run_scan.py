@@ -868,7 +868,7 @@ def _abandoned(project: Path, root: Path, attempt: Mapping[str, Any]) -> str | N
     if result.get("status") == "UNCHANGED":
         return None
     changed = result.get("changed") or []
-    return f"дрейф: {len(changed)} файл(ов)" if changed else "сверка baseline не прошла"
+    return f"дрейф: {len(changed)} файл(ов); этот прогон остаётся открытым по своему снимку, новый начат по текущим файлам" if changed else "сверка baseline не прошла"
 
 
 def _run_in_progress(project: Path, root: Path, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
