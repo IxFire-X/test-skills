@@ -55,6 +55,15 @@ def _example() -> dict:
     return json.loads(EXAMPLE.read_text(encoding="utf-8"))
 
 
+def test_an_import_changes_no_expectation_text_of_a_human_case_by_any_class() -> None:
+    for n in range(40):  # the digest picks the variants: boundary and status rewrite the text of an expectation in some of them
+        document = _example()
+        document["test_cases"][0]["title"] += str(n)
+        work, rows = seed(document, {case["case_id"] for case in document["test_cases"]})
+        assert not [row for row in rows if row["field"] in ("expectation", "test_data")], n
+        assert [[exp["text"] for step in case["steps"] for exp in step["expectations"]] for case in work["test_cases"]] ==                [[exp["text"] for step in case["steps"] for exp in step["expectations"]] for case in document["test_cases"]], n
+
+
 def test_seed_is_deterministic_leaves_the_candidate_and_puts_the_removed_assertion_first() -> None:
     document = _example()
     before = json.dumps(document, sort_keys=True)
