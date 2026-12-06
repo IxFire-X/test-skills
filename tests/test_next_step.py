@@ -45,16 +45,6 @@ def test_a_prepare_without_a_model_id_says_what_the_report_misses(tmp_path: Path
     assert out["result"]["note"] == next_step.NO_MODEL_NOTE
 
 
-def test_a_submit_names_a_file_of_the_project_changed_after_the_scan(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = shared_generator_run(tmp_path)
-    call(capsys, "prepare", run["root"], run["stages"][0])
-    (run["project"] / "src" / "extra.py").write_text("extra = 3\n", encoding="utf-8")  # not a file of the context: only the comparison sees it
-    put(run["root"], run["stages"][0], run["values"][0])
-    code, out = call(capsys, "submit", run["root"], run["stages"][0])
-    assert code == 0 and out["result"]["state"] == "drift" and out["result"]["drift"]["changed"] == ["src/extra.py"]
-    assert out["result"]["waiting_for"] == "human" and "next_command" not in out["result"]
-
-
 def test_a_refusal_of_another_step_names_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
     code, out = call(capsys, "submit", run["root"], run["stages"][0])

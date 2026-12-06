@@ -1,7 +1,8 @@
 """What comes next, in the answer of ``prepare`` and ``submit`` and in their refusal (v0.9, B4): the agent goes on from the answer it holds instead of asking
 ``status`` between the steps.  A call that recorded an answer says it as ``status`` does, by the same function — the comparison of the project with the
-frozen inventory too, so a changed file is named no later than before.  A request just opened waits for the answer: ``submit`` of the same stage, nothing
-read of the project.  Only reads."""
+frozen inventory too, where the gates of the run close the attempt for good (mode B) and this answer is the last point to bring the files back;
+a cases-only run is not compared in the answer of a step: its files of the context are caught by ``CONTEXT_DRIFTED``, ``status`` and ``finish`` name
+the rest.  A request just opened waits for the answer: ``submit`` of the same stage, nothing read of the project.  Only reads."""
 
 from __future__ import annotations
 
@@ -16,18 +17,28 @@ from tools.run_journal import closure_cache, derive_state
 # what ``status`` says of the way on, as it says it
 _KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning")
 _RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNREADABLE:")  # warnings of ``status`` that no answer of a step carries
-NO_MODEL_NOTE = "без --model-id в отчёте у этого шага не будет модели; у следующих prepare называй --model-id <ID модели твоей сессии>"
+NO_MODEL_NOTE = ("без --model-id в отчёте у этого шага не будет модели; этот prepare не повторяй: запрос от повторного prepare не меняется; "
+                 "у следующих prepare называй --model-id <ID модели твоей сессии>")
+
+
+def compares_project(run_root: Path) -> bool:
+    """Whether the answer of a step compares the project with the baseline: only for an attempt of mode B (``materialize`` refuses a changed project
+    for good).  A cases-only attempt is not stopped by it, so the inventory is not built; what cannot be read compares, as before."""
+    try:
+        return str(derive_state(output_guard.existing_run(run_root)[1])["attempts"][-1]["policy_profile"]) != "cases-only-v1"
+    except Exception:  # not readable: the stricter way
+        return True
 
 
 def _as_status(run_root: Path, compare: bool = True) -> dict[str, Any]:
     """The next step as ``status`` says it; ``{}`` where that cannot be read — the answer of the step stands without it and the agent asks ``status``.
-    ``compare`` false: without the comparison of the project."""
+    ``compare`` false: without the comparison of the project; true: where ``compares_project`` says so."""
     try:
         from tools.run_pipeline import status_result  # up the layers: the command ``status`` computes it
 
         project, root = output_guard.existing_run(run_root)
         with closure_cache():  # the closure of the command when it has one: what it read is not read and checked again
-            found = status_result(project, root.name, compare)
+            found = status_result(project, root.name, compare and compares_project(run_root))
     except Exception:  # whatever fails here, an answer that was recorded stays a success and a refusal stays itself
         return {}
     warnings = [row for row in found.get("warnings") or [] if str(row).startswith(_RUN_WARNINGS)]
@@ -76,4 +87,5 @@ def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None
         step = found.get("next") or {}
         return None if (step.get("verb"), step.get("stage")) == (command, stage) else found.get("next_command")
 
-    return other(False) and other(True)  # the project is compared only where there is a command to name: a changed file takes it away, it never gives one
+    found = other(False)  # the project is compared only where there is a command to name: a changed file takes it away, it never gives one
+    return found and (other(True) if compares_project(run_root) else found)
