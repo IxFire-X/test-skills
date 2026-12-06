@@ -397,6 +397,9 @@ HUMAN: dict[str, str] = {
 RETRY_SPENT = "повтор стадии исчерпан: ответ уже подан с --transport-attempts 2, третьего вызова модели нет; "  # the start of a fix once the one retry is spent
 SPENT_HUMAN = ("Повтор уже был, а ответ модели всё равно не прошёл проверку: этот прогон дальше не пойдёт. "
                "Скажите агенту закрыть его и начать заново тем же запросом.")
+ABORT_LEAD = "закрой стадию без ответа одной командой: "  # the start of the fix after the retry of a stage of ``spent_abort`` is spent, after ``RETRY_SPENT``
+SPENT_ABORT_HUMAN = ("Повтор уже был, а ответ модели всё равно не прошёл проверку: эту стадию придётся закрыть без ответа. "
+                     "Скажите агенту выполнить названную команду: прогон на этом не обрывается, дальше его шаги назовёт status.")
 
 
 def spent_abandon(stage: str) -> str | None:
@@ -592,6 +595,8 @@ FAMILY_NAMES = {"FIX_ANSWER": "исправить ответ", "FOLLOW_NEXT": "�
 
 def envelope_human(code: object, fix: str = "", cause: str = "") -> str:
     """The tester's phrase of a refusal envelope: of a spent retry, of an answer the code built, of the code (of its ``cause``), else of its family."""
+    if fix.startswith(RETRY_SPENT + ABORT_LEAD):  # the stage ends without an answer, the run goes on
+        return SPENT_ABORT_HUMAN
     if fix.startswith(RETRY_SPENT):  # a spent retry says the same whatever the code
         return SPENT_HUMAN
     if fix == CODE_ANSWER_FIX:  # no repeat of a model mends it

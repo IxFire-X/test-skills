@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes
-from tools.fixes import CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, refused_answer, spent_abandon
+from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, abort_command, delete_field_fix, human_for, refused_answer, spent_abandon
 from tools.project_inventory import ContextSelectionError, freeze_context_receipt, validate_context_receipt_binding
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
@@ -495,6 +495,8 @@ def _spent_fix(run_root: Path, stage_instance_id: str) -> str:
     """The fix of a stage whose one retry is spent: one command that leaves the run (it prints the next one), or the general words where no command is promised."""
     from tools.run_pipeline import printed
 
+    if command := abort_command(run_root, stage_instance_id):  # the review and the rework end by their own abort, the run goes on
+        return RETRY_SPENT + ABORT_LEAD + command + " — выполни её; дальше следующий шаг назовёт status"
     cause = spent_abandon(stage_instance_id)
     if cause is None:
         return RETRY_SPENT + _RETRY_EXHAUSTED_FIX.removeprefix("fix: ")
