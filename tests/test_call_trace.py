@@ -254,3 +254,35 @@ def test_the_line_of_a_pipeline_command_has_the_digest_and_whether_it_named_the_
     [line] = _trace_of(root)
     assert isinstance(line["answer"], str) and len(line["answer"]) == 12 and line["next_given"] is True
     assert "SECRET-NEXT-TEXT" not in json.dumps(line)
+
+
+def test_the_digest_of_the_answer_is_twelve_hex_signs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import re
+
+    root = _real_run(tmp_path)
+    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
+    call_trace.run("api", _answering(root, {"status": "ok", "command": "status", "result": {"n": 1}}))
+    assert re.fullmatch("[0-9a-f]{12}", _trace_of(root)[0]["answer"])
+
+
+def test_a_refusal_that_names_the_next_command_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _real_run(tmp_path)
+    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setattr(sys, "argv", ["x", "prepare", "--project", str(tmp_path), "--run", root.name])
+    call_trace.run("api", _answering(root, {"status": "error", "code": "STAGE_UNKNOWN", "next": {"verb": "status"}}))
+    assert _trace_of(root)[0]["next_given"] is True
+
+
+def test_the_journals_are_the_different_ones_not_the_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _real_run(tmp_path)
+    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
+
+    def main() -> int:
+        pilot_state.derive_state(root)
+        pilot_state.derive_state(root)
+        return 0
+
+    call_trace.run("api", main)
+    assert (_trace_of(root)[0]["journal_full"], _trace_of(root)[0]["journals"]) == (2, 1)
