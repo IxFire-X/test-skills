@@ -119,3 +119,39 @@ def test_a_scan_without_a_change_in_the_window_still_passes_with_a_big_file(tmp_
     big = _big_file(project)
     scan = _scan(project, monkeypatch)
     assert scan["context_skipped"]["paths"] == [big], scan["context_skipped"]
+
+
+def _rebuilt_with_the_values_of_the_drift_check(project: Path, scan: dict) -> str:
+    """The inventory of the module built with what the freeze and the drift check take: the package root of the journal, the external files of the baseline."""
+    run_root = Path(scan["run_root"])
+    [path] = (run_root / "baselines").glob("*.json")
+    baseline = project_inventory.read_execution_baseline(project, run_root, path)
+    return project_inventory.build_inventory(
+        project, project / MODULE, skill_pack_root=run_journal._PACK_ROOT, generated_roots=(run_root.parent,),
+        proved_dependency_files=project_inventory.baseline_external_input_paths(project, baseline))["digest"]
+
+
+def test_the_values_of_the_scan_and_of_the_drift_check_give_one_digest_with_a_document_outside_the_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    seen = _digests(monkeypatch)
+    scan = _scan(project, monkeypatch)
+    assert _rebuilt_with_the_values_of_the_drift_check(project, scan) == seen[0]
+
+
+def test_the_values_of_the_scan_and_of_the_drift_check_give_one_digest_with_the_package_inside_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    pack = project / "pack"
+    (pack / "tools").mkdir(parents=True)
+    (pack / "tools" / "x.py").write_text("X = 1\n", encoding="utf-8")
+    monkeypatch.setattr(run_scan, "ROOT", pack)
+    monkeypatch.setattr(run_journal, "_PACK_ROOT", pack)
+    seen = _digests(monkeypatch)
+    scan = _scan(project, monkeypatch)
+    assert _rebuilt_with_the_values_of_the_drift_check(project, scan) == seen[0]
+
+
+def test_the_values_of_the_scan_and_of_the_drift_check_give_one_digest_with_the_package_outside_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    seen = _digests(monkeypatch)
+    scan = _scan(project, monkeypatch)
+    assert run_scan._scan_skill_pack_root(project) is None and _rebuilt_with_the_values_of_the_drift_check(project, scan) == seen[0]
