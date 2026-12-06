@@ -148,3 +148,45 @@ def test_a_document_changed_after_the_inventory_and_before_the_baseline_is_refus
     code, scan = _scan(project, monkeypatch, docs=[f"{DOCS}#{FUNCTIONAL}"])
     held = [path for path in (project / ".pilot-runs").rglob("*") if path.is_file() and PASSWORD.encode() in path.read_bytes()]
     assert code == 2 and held == [], (code, scan.get("reason"), [path.name for path in held])
+
+
+def _inventory_of(project: Path, digest: str | None = None) -> dict:
+    import hashlib
+
+    real = "sha256:" + hashlib.sha256((project / DOCS).read_bytes()).hexdigest()
+    return {"module": ".", "files": [{"project_path": ".skillsrc", "opaque_id": "a", "content_digest": real},
+                                     {"project_path": DOCS, "opaque_id": "b", "content_digest": digest or real, "size": 1}]}
+
+
+def test_the_section_views_are_not_written_for_a_document_that_is_not_the_one_the_inventory_binds(tmp_path: Path) -> None:
+    """Outside any closure (no remembered read to lean on): the writer itself compares the raw digest with the frozen inventory before the first view."""
+    from tools import run_scan
+
+    project = _project_with_sections(tmp_path)
+    inventory = _inventory_of(project)
+    (project / DOCS).write_text(SPEC + f"\npassword: {PASSWORD}\n", encoding="utf-8")  # changed after the inventory was frozen
+    run_root = project / ".pilot-runs" / "r"
+    run_root.mkdir(parents=True)
+    with pytest.raises(ValueError, match="does not bind"):
+        run_scan._write_section_views(project, run_root, [f"{DOCS}#{FUNCTIONAL}"], inventory)
+    assert not (run_root / "doc-sections").exists()
+
+
+def test_the_baseline_compares_the_documents_with_the_inventory_before_anything_is_frozen(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from tools import run_scan
+
+    project = _project_with_sections(tmp_path)
+    args = SimpleNamespace(docs=[DOCS], profile="cases-only-v1", target=None, cases=None)
+    with pytest.raises(ValueError, match="does not bind"):
+        run_scan._scan_execution_baseline(project, project, {"id": "m"}, _inventory_of(project, "sha256:" + "0" * 64), args)
+
+
+def test_the_task_document_scope_compares_the_documents_with_the_inventory(tmp_path: Path) -> None:
+    from tools import run_scan
+
+    project = _project_with_sections(tmp_path)
+    with pytest.raises(ValueError, match="does not bind"):
+        run_scan._task_document_scope(_inventory_of(project, "sha256:" + "0" * 64), project, [DOCS])
+    assert run_scan._task_document_scope(_inventory_of(project), project, [DOCS])[0] == ["b"]
