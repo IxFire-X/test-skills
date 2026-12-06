@@ -88,3 +88,16 @@ def test_the_refusal_of_a_signature_inside_a_hidden_value_names_the_row_and_the_
     with pytest.raises(CasesImportError) as refused:
         cases_import.refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))
     assert "строка 2, колонка Test Data" in str(refused.value) and secret.split(" ", 1)[1] not in str(refused.value), str(refused.value)
+
+
+def test_a_view_of_cases_that_hide_nothing_any_more_is_not_left_for_the_step_to_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.helpers_project import csv_row
+    from tests.test_secret_replace_review import _prepare, _requirement_files
+
+    project, root = _requirement_files(tmp_path, monkeypatch, f"password: {V}")
+    assert _prepare(root, capsys)[0] == 0
+    view = cases_import.cases_view(root)
+    assert view.is_file()
+    monkeypatch.setattr(cases_import, "run_csv", lambda _root, _attempt: ("cases/zephyr.csv", csv_row(data="—").encode("utf-8")))  # a child attempt: the CSV has no password now
+    cases_import.write_cases_view(project, root)
+    assert not view.exists() and cases_import.requirement_csv(project, root) == project / "cases" / "zephyr.csv"
