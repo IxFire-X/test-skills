@@ -115,3 +115,48 @@ def test_a_next_step_that_cannot_be_read_leaves_the_recorded_answer_a_success(tm
     monkeypatch.setattr(run_pipeline, "status_result", broken)
     code, out = call(capsys, "submit", run["root"], run["stages"][0])
     assert code == 0 and out["status"] == "ok" and not NEXT_KEYS & set(out["result"])
+
+
+def _compared(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """The comparisons of the project that are made: ``_status_drift`` is the one that builds the inventory."""
+    made: list[object] = []
+    real = run_pipeline._status_drift
+    monkeypatch.setattr(run_pipeline, "_status_drift", lambda *args: made.append(args) or real(*args))
+    return made
+
+
+def _submit_after_a_change(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> dict:
+    run = shared_generator_run(tmp_path)
+    call(capsys, "prepare", run["root"], run["stages"][0])
+    (run["project"] / "src" / "extra.py").write_text("extra = 3\n", encoding="utf-8")  # not a file of the context
+    put(run["root"], run["stages"][0], run["values"][0])
+    return run
+
+
+def test_a_cases_only_submit_builds_no_inventory_and_names_no_drift(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _submit_after_a_change(tmp_path, capsys)
+    made = _compared(monkeypatch)
+    code, out = call(capsys, "submit", run["root"], run["stages"][0])
+    assert code == 0 and not made and out["result"]["state"] != "drift" and "drift" not in out["result"]
+    assert out["result"]["next_command"] == _command("prepare", run["root"], run["stages"][1])
+    assert run_pipeline.status_result(run["project"], run["root"].name)["drift"]["changed"] == ["src/extra.py"]  # status still names it
+
+
+def test_a_mode_b_submit_still_stops_at_a_changed_project(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _submit_after_a_change(tmp_path, capsys)
+    real = next_step.derive_state
+
+    def mode_b(root: Path) -> dict:
+        state = real(root)
+        return {**state, "attempts": [*state["attempts"][:-1], {**state["attempts"][-1], "policy_profile": "local-pilot-v1"}]}
+
+    monkeypatch.setattr(next_step, "derive_state", mode_b)
+    made = _compared(monkeypatch)
+    code, out = call(capsys, "submit", run["root"], run["stages"][0])
+    assert code == 0 and len(made) == 1 and out["result"]["state"] == "drift" and out["result"]["waiting_for"] == "human"
+
+
+def test_the_texts_say_not_to_repeat_the_prepare_and_the_dry_run() -> None:
+    assert "этот prepare не повторяй" in next_step.NO_MODEL_NOTE
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
+    assert "once per answer: after a clean dry run, `submit` at once" in skill
