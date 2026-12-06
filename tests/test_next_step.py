@@ -133,17 +133,42 @@ def test_a_cases_only_submit_builds_no_inventory_and_names_no_drift(tmp_path: Pa
 
 
 def test_a_mode_b_submit_still_stops_at_a_changed_project(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _submit_after_a_change(tmp_path, capsys)
-    real = next_step.derive_state
+    from tests.helpers_mode_b import autotest_run, run_generator
 
-    def mode_b(root: Path) -> dict:
-        state = real(root)
-        return {**state, "attempts": [*state["attempts"][:-1], {**state["attempts"][-1], "policy_profile": "local-pilot-v1"}]}
-
-    monkeypatch.setattr(next_step, "derive_state", mode_b)
+    run = autotest_run(tmp_path)
+    (tmp_path / "late.txt").write_text("late\n", encoding="utf-8")  # not a file of the context
     made = _compared(monkeypatch)
-    code, out = call(capsys, "submit", run["root"], run["stages"][0])
+    code, out = run_generator(run)
     assert code == 0 and len(made) == 1 and out["result"]["state"] == "drift" and out["result"]["waiting_for"] == "human"
+
+
+def test_a_project_that_cannot_be_read_is_compared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert next_step.compares_project(tmp_path / "no-such-run")
+    monkeypatch.setattr(next_step.output_guard, "existing_run", lambda _root: (tmp_path, tmp_path))
+    for state in ({"attempts": []}, {"attempts": [{}]}):
+        monkeypatch.setattr(next_step, "derive_state", lambda _root, state=state: state)
+        assert next_step.compares_project(tmp_path)
+
+
+def test_a_cases_only_refusal_names_the_command_without_an_inventory(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_generator_run(tmp_path)
+    (run["project"] / "src" / "extra.py").write_text("extra = 3\n", encoding="utf-8")
+    made, reads = _compared(monkeypatch), []
+    real = run_pipeline.status_result
+    monkeypatch.setattr(run_pipeline, "status_result", lambda *args: reads.append(args) or real(*args))
+    code, out = call(capsys, "submit", run["root"], run["stages"][0])
+    assert code == 2 and out["code"] == "STAGE_NOT_PREPARED" and out["next"] == _command("prepare", run["root"], run["stages"][0]) and not made
+    assert len(reads) == 1  # the second reading, with the comparison, is only for mode B
+
+
+def test_a_mode_b_refusal_still_compares_the_project(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_mode_b import autotest_run
+
+    run = autotest_run(tmp_path)
+    (tmp_path / "late.txt").write_text("late\n", encoding="utf-8")
+    made = _compared(monkeypatch)
+    code, out = call(capsys, "submit", run["root"], "tc-to-autotest:r1")
+    assert code == 2 and len(made) == 1 and out["next"] is None  # a changed project takes the command away
 
 
 def test_the_texts_say_not_to_repeat_the_prepare_and_the_dry_run() -> None:
