@@ -485,6 +485,11 @@ def hidden_bytes(data: bytes) -> bytes:
     return data if quoted == data.decode("utf-8-sig") else quoted.encode("utf-8")
 
 
+def key_reads_as_password(key: str | None) -> bool:
+    """The rule of ``refuse_secrets`` for a Key: it reads as a password, so no message of the package may quote it."""
+    return bool(_cell_values(key or "", True) or assigned_spans(key or ""))
+
+
 def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> tuple[list[dict[str, Any]], str]:
     """A CSV the model would read (``--cases``, ``--reference``, ``style.samples``, said by ``name``): ``(the cases with the passwords of their cells replaced
     by HIDDEN, the sentence ``hidden_note`` says of it)``.  Refused, ``IMPORT_CSV_SECRET`` by row and column and never the value, is what no replacement takes:
@@ -492,7 +497,7 @@ def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, A
     secret the rule of «key — value» finds in the text the package passes on — the cells it takes with their passwords replaced, the rest of the file as written:
     a password beyond the cells the reader takes (Plain Text, BDD, the block of a request) is no cell's, the file is refused with it."""
     hidden, places, _values = hide_passwords(cases)
-    keys = [case["row"] for case in hidden if _cell_values(case["key"] or "", True) or assigned_spans(case["key"] or "")]  # the Key is never replaced
+    keys = [case["row"] for case in hidden if key_reads_as_password(case["key"])]  # the Key is never replaced
     if keys:
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: строка {keys[0]}, колонка Key: похоже на пароль")
     found = signature_rule(project / rel, data)  # a signature is judged on the raw text, before any replacement or parameter: neither a value hidden elsewhere nor {…} breaks it
@@ -530,7 +535,7 @@ def read_cases(data: bytes, hide: bool = True) -> list[dict[str, Any]]:
     errors: list[str] = [] if cases else ["в CSV нет ни одного кейса: нет строки с заполненным Name"]  # no case, no requirement of the run: refused here, before any run
     first_row: dict[str, int] = {}  # one Key — one case: a case a generator rewrote must not pass for a human one by a doubled Key
     for case in cases:
-        if key := (case["key"] or "").strip():
+        if (key := (case["key"] or "").strip()) and not key_reads_as_password(key):  # a Key of a secret is refused later, by the rule of secrets, without its value
             if key in first_row:
                 errors.append(f"строки {first_row[key]} и {case['row']}: один Key «{key}» у двух кейсов")
             first_row.setdefault(key, case["row"])
