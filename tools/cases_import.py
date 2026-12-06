@@ -321,11 +321,13 @@ def _beside_the_script(cases: list[dict[str, Any]]) -> list[tuple[int, str, str]
     return cells
 
 
-def secret_cell(cases: list[dict[str, Any]], rule_id: str) -> str | None:
-    """«строка N, колонка X» of the first cell the content rule ``rule_id`` of ``secret_rules`` finds, its quotes doubled as in the CSV — never the value."""
+def secret_cell(cases: list[dict[str, Any]], rule_id: str, signature: bool = False) -> str | None:
+    """«строка N, колонка X» of the first cell the content rule ``rule_id`` of ``secret_rules`` finds (``signature``: the rule of a signature, judged as
+    ``signature_rule`` judges the file), its quotes doubled as in the CSV — never the value."""
     cells = _cells(cases, ("Name", "Objective", "Precondition")) + _beside_the_script(cases)
     for row, column, text in sorted(cells, key=lambda cell: cell[0]):
-        if quoted_line_rule(".csv", (text or "").replace('"', '""')) == rule_id:
+        line = (text or "").replace('"', '""')
+        if (signature_rule(Path("cell.csv"), line.encode("utf-8", "replace")) if signature else quoted_line_rule(".csv", line)) == rule_id:
             return f"строка {row}, колонка {column}"
     return None
 
@@ -360,7 +362,7 @@ def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, A
     found = signature_rule(project / rel, data)  # a signature is judged on the raw text, before any replacement or parameter: neither a value hidden elsewhere nor {…} breaks it
     secret = (found, "token-signature") if found else secret_rule(project / rel, _left(data, values), rel)  # else the rule the inventory would leave the CSV out by
     if secret is not None:
-        cell = secret_cell(hidden, secret[0])
+        cell = secret_cell(cases if found else hidden, secret[0], bool(found))  # a signature is looked for in the cells as they are: a value hidden in one is no signature any more
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + (f"{cell}: " if cell else "")
                                + f"правило секретов {secret[0]} ({secret[1]}) — файл не войдёт в опись")
     return hidden, hidden_note(places)
