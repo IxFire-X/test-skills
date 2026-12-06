@@ -69,6 +69,8 @@ def _changed_in_the_window(project: Path, monkeypatch: pytest.MonkeyPatch, path:
         baseline = real(*args, **kwargs)
         if how == "delete":
             (project / path).unlink()
+        elif how == "text":
+            (project / path).write_text("now plain text\n", encoding="utf-8")
         else:
             (project / path).parent.mkdir(parents=True, exist_ok=True)
             with (project / path).open("a", encoding="utf-8") as handle:
@@ -176,6 +178,19 @@ def test_a_change_outside_what_the_inventory_takes_does_not_stop_the_scan(tmp_pa
 ])
 def test_a_parent_build_file_changed_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, how: str) -> None:
     project = _project(tmp_path)
+    _changed_in_the_window(project, monkeypatch, path, how)
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+@pytest.mark.parametrize(("path", "how"), [
+    ("api/src/main/resources/blob.dat", "text"),  # read by the inventory and left out as binary, then plain text
+    ("api/.env", "delete"),  # read by the inventory and left out as a suspected secret, then gone
+])
+def test_a_file_the_inventory_read_and_left_out_changed_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, how: str) -> None:
+    project = _project(tmp_path)
+    (project / path).parent.mkdir(parents=True, exist_ok=True)
+    (project / path).write_bytes(b"PASSWORD=hunter2hunter2\n" if path.endswith(".env") else b"\x00\x01\x02 binary")
     _changed_in_the_window(project, monkeypatch, path, how)
     stop = _scan(project, monkeypatch, expect=2)
     assert stop["reason"] == "INVENTORY_INVALID", stop
