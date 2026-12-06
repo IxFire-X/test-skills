@@ -8,12 +8,11 @@ from pathlib import Path
 import pytest
 
 from tests import test_profile_flows as flows
-from tests import test_review_two_commands as two_commands
 from tests.helpers_review import verdict_file
 from tests.test_carry_flow import DOCUMENT, _answered, _lines, _next_command, _plan_from, _prepare, _repeat, _stages, _submit
 from tests.test_pack_profile import copy_profile
-from tools import run_report
-from tools.pilot_state import read_attempt_receipt
+from tools import run_report, stage_steps
+from tools.pilot_state import read_attempt_receipt, read_reviewer_session_ledger
 
 
 def _reading(run: dict) -> str:
@@ -33,9 +32,19 @@ def pack(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def source(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     """Three requirements, a batch each, their cases accepted by a review that read the document."""
     run = flows._front(pack, tmp_path_factory.mktemp("carry-evidence-source"), "cases-only-v1", requirements=3)
+    real = flows._api
+
+    def reading_api(pack_: Path, command: str, *argv: str) -> tuple[int, dict]:
+        """``submit`` of the review: the verdict in the slot names the document as the evidence it read."""
+        if command == "submit" and "tc-reviewer:canonical" in argv:
+            slot = stage_steps.slot(Path(argv[argv.index("--run-root") + 1]), "tc-reviewer:canonical")
+            slot.write_text(json.dumps({**json.loads(slot.read_bytes()), "evidence": [DOCUMENT]}, ensure_ascii=False), encoding="utf-8")
+        return real(pack_, command, *argv)
+
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(two_commands, "_verdict", _reading)
+        patch.setattr(flows, "_api", reading_api)
         flows._cases_to_effective(pack, run)
+    assert any(row["event_type"] == "EVIDENCE_PROVIDED" for row in read_reviewer_session_ledger(run["run_root"], run["attempt_id"])["events"])
     return run
 
 
