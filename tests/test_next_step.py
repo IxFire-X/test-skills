@@ -172,6 +172,7 @@ def test_a_mode_b_refusal_still_compares_the_project(tmp_path: Path, capsys: pyt
 
 
 def test_the_texts_say_not_to_repeat_the_prepare_and_the_dry_run() -> None:
-    assert "этот prepare не повторяй" in next_step.NO_MODEL_NOTE
+    assert "не повторяй prepare ради --model-id: запрос от повторного prepare не меняется" in next_step.NO_MODEL_NOTE
+    assert "этот prepare не повторяй" not in next_step.NO_MODEL_NOTE
     skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
     assert "once per answer: after a clean dry run, `submit` at once" in skill
