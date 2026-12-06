@@ -87,7 +87,7 @@ At the end, once, `python -m tools.run_pipeline report --project <abs> --run <id
 
 The context is more than half full — after a step ask the human for `/clear` and «продолжай test-skills <run_id>»; then `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
 go on from `state` and `next` (`waiting_for: model` — the answer to the request from `pending_request_path`; `human` — wait); `recovery` — tell the human. Do not repeat what the journal confirms. `state: left` (`RUN_LEFT`) —
-`finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. an answer's `drift` — before `report` pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself. After `finish` with `next_run` — the command `next_run.command` as is.
+`finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. An answer's `drift` — before `report` pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself. After `finish` with `next_run` — the command `next_run.command` as is.
 
 ## Stop conditions
 

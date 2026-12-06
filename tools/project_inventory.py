@@ -17,7 +17,7 @@ import shutil
 import stat
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Iterator, Mapping
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest
@@ -427,6 +427,16 @@ def tree_stamp(project_root: Path, skip: Iterable[Path]) -> tuple[tuple[str, int
     return tuple(stamp)
 
 
+def parent_manifests(project_root: Path, module_root: Path) -> Iterator[Path]:
+    """The parent build files the inventory takes: of every folder above the module up to the project, the existing ones."""
+    ancestor = module_root.parent
+    while ancestor != project_root.parent:
+        yield from (ancestor / name for name in [".skillsrc", *sorted(_PARENT_BUILD_PATHS)] if (ancestor / name).is_file() and not _is_reparse(ancestor / name))
+        if ancestor == project_root:
+            break
+        ancestor = ancestor.parent
+
+
 def build_inventory(
     project_root: Path,
     module_root: Path,
@@ -638,34 +648,24 @@ def _build_inventory(
             "size": len(contents),
             "content_digest": "sha256:" + hashlib.sha256(contents).hexdigest(),
         })
-    # A nested module executes under its own root, but its parent build manifests
-    # can alter resolution and therefore belong to the same declared baseline.
-    ancestor = module_root.parent
-    while ancestor != project_root.parent:
-        for manifest_name in [".skillsrc", *sorted(_PARENT_BUILD_PATHS)]:
-            path = ancestor / manifest_name
-            if not path.is_file() or _is_reparse(path):
-                continue
-            project_path = _safe_rel(project_root, path)
-            if project_path is None or any(item["project_path"] == project_path for item in files):
-                continue
-            try:
-                contents = path.read_bytes()
-            except OSError as error:
-                raise InventoryError(f"required parent configuration is unreadable: {project_path}") from error
-            secret = _secret_rule(path, contents, project_path)
-            if secret is not None:
-                rule, label = secret
-                exclusions.append(_exclusion(project_path, "SECRET_SUSPECTED", rule, label))
-                continue
-            files.append({
-                "opaque_id": _opaque_id(project_identity, module, project_path), "project_path": project_path,
-                "kind": "config", "language": _language(path), "size": len(contents),
-                "content_digest": "sha256:" + hashlib.sha256(contents).hexdigest(),
-            })
-        if ancestor == project_root:
-            break
-        ancestor = ancestor.parent
+    # A nested module executes under its own root; its parent build manifests can alter resolution: the same declared baseline.
+    for path in parent_manifests(project_root, module_root):
+        project_path = _safe_rel(project_root, path)
+        if project_path is None or any(item["project_path"] == project_path for item in files):
+            continue
+        try:
+            contents = path.read_bytes()
+        except OSError as error:
+            raise InventoryError(f"required parent configuration is unreadable: {project_path}") from error
+        secret = _secret_rule(path, contents, project_path)
+        if secret is not None:
+            exclusions.append(_exclusion(project_path, "SECRET_SUSPECTED", *secret))
+            continue
+        files.append({
+            "opaque_id": _opaque_id(project_identity, module, project_path), "project_path": project_path,
+            "kind": "config", "language": _language(path), "size": len(contents),
+            "content_digest": "sha256:" + hashlib.sha256(contents).hexdigest(),
+        })
     files.sort(key=lambda item: item["project_path"])
     exclusions.sort(key=lambda item: (item["project_path"], item["reason_code"], item["scanner_rule_id"]))
     receipt: dict[str, Any] = {
