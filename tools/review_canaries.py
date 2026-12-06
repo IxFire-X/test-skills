@@ -380,9 +380,11 @@ def seed(document: Mapping[str, Any], human: Collection[str] = ()) -> tuple[dict
             if len(rows) >= wanted:
                 break
             for case in order:
-                if case["case_id"] in used or (cls in TEXT_CLASSES and case["case_id"] in human):
+                if case["case_id"] in used:
                     continue
                 options = _options(cls, case, digest) if cls in CLASSES else _text_options(cls, case, digest, texts, literals)
+                if case["case_id"] in human:  # the text of a person is not changed: only the options on the machine part stay
+                    options = [option for option in options if option[0]["field"] not in ("expectation", "test_data")]
                 if not options:
                     continue
                 row, apply = options[_rank(digest, case["case_id"], cls) % len(options)]
