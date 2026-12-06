@@ -203,8 +203,9 @@ def _hide_cell(text: str, titled: bool) -> tuple[str, list[str]]:
 
 
 def hide_text(text: str) -> str:
-    """One text — a cell of the CSV outside a script — with the passwords the rules read in it replaced by HIDDEN (what an error prints of a cell it names)."""
-    return _hide_cell(text, True)[0]
+    """One text — a cell of the CSV outside a script — with the passwords the rules read in it replaced by HIDDEN, a token a signature reads replaced whole (what an error prints
+    of a cell it names)."""
+    return HIDDEN if signature_rule(Path("cell.csv"), text.encode("utf-8", "replace")) else _hide_cell(text, True)[0]
 
 
 def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str], own: bool = False) -> list[dict[str, Any]]:
