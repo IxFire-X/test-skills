@@ -1204,11 +1204,24 @@ def finalize_durable_branch_attempt(run_root: Path, attempt_id: str, abandon: st
         return _finalize_durable_branch_attempt(run_root, attempt_id, abandon)
 
 
+def _abandon_not_needed(reason_code: str | None) -> FinalizationError:
+    """The refusal of ``--abandon`` where the attempt closes with another outcome (the closing the facts or the published file give) — one text."""
+    return FinalizationError(f"ABANDON_NOT_NEEDED: попытку закрывает finish без --abandon ({reason_code or 'COMPLETE'})",
+                             fix="python -m tools.run_pipeline finish --project <project> --run <run_id>")
+
+
 def _finalize_durable_branch_attempt(run_root: Path, attempt_id: str, abandon: str | None = None) -> Mapping[str, Any]:
     try:
         existing = pilot_state.read_terminal_result(run_root, attempt_id)
     except KeyError:
         existing = None
+    if existing is None and (published := pilot_state.read_closure_artifact_if_present(run_root, attempt_id, "terminal")) is not None:
+        # a finish cut after the terminal file was published: the published closure decides the outcome, not the flag of this command
+        code = published["result"].get("reason_code")
+        if abandon is not None and code != abandon:
+            raise _abandon_not_needed(code)
+        pilot_state.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
+        existing = pilot_state.read_terminal_result(run_root, attempt_id)
     if existing is not None:
         closed = finalize_attempt({"attempt_id": attempt_id}, None, project=Path(run_root), verification=str(existing.get("verification")),
                                   facts={}, run_root=run_root)
@@ -1299,8 +1312,7 @@ def _durable_branch_facts(run_root: Path, attempt_id: str, abandon: str | None =
                  "blocker_count": 0, "mixed_manual_traceable": False, "prior_stage_cause": cause}
         branch = {"attempt_id": attempt_id, "evidence": {}, "stage_causes": [cause]}
     if abandon is not None and facts["reason_code"] != abandon:
-        raise FinalizationError(f"ABANDON_NOT_NEEDED: попытку закрывает finish без --abandon ({facts['reason_code'] or 'COMPLETE'})",
-                                fix="python -m tools.run_pipeline finish --project <project> --run <run_id>")
+        raise _abandon_not_needed(facts["reason_code"])
     return attempt, branch, facts
 
 
