@@ -114,6 +114,19 @@ def test_the_review_view_names_no_new_cases_for_a_requirement_left_out_on_the_pa
     assert _import_gaps(run["root"], derive_state(run["root"]))[0] == []
 
 
+def test_the_cases_the_human_wrote_are_the_imported_ones_not_the_new_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_review_canaries import _candidate
+    from tools.review_view import _human_cases
+
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
+    run["run_root"] = run["root"]
+    assert _submit(run, _fragment(run))[0] == 0
+    document = _candidate(run)
+    ids = [case["case_id"] for case in document["test_cases"]]
+    assert _human_cases(run["root"], derive_state(run["root"]), document) == set(ids[:NEW])  # the case after them is the generator's
+    assert len(ids) == NEW + 1
+
+
 def _rework(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], number: int, links=LINKS, edit=None) -> tuple[int, dict]:
     """The review sends case ``number`` (1-based) back; the generator answers the rework with a new title (or ``edit(case)``): ``submit`` of ``tc-generator:rework-1``."""
     import copy

@@ -720,6 +720,17 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     return data, grouping, reference
 
 
+def _human_cases(root: Path, state: Mapping[str, Any], document: Mapping[str, Any]) -> set[str]:
+    """The cases of an import the human wrote (all but those the generator wrote for the gaps); none outside an import."""
+    from tools.cases_import import cases_path, is_new_case
+
+    if cases_path(root) is None:
+        return set()
+    gaps = _import_gaps(root, state)
+    return {case["case_id"] for case in document["test_cases"]
+            if not (gaps and is_new_case(case, document["source_to_canonical_mappings"], set(gaps[0])))}
+
+
 def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any]) -> dict[str, Any]:
     """The reviewer's view of the assembled candidate with canaries, its map and the receipt that binds both to the journal.
 
@@ -746,7 +757,7 @@ def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any])
     def seeding() -> tuple[dict[str, Any], bytes, bytes]:
         """What the seeding of the journal's candidate gives now: ``(receipt facts, view, map)`` — computed once."""
         if not seeded:
-            mutated, canaries = review_canaries.seed(document)
+            mutated, canaries = review_canaries.seed(document, human) if (human := _human_cases(root, state, document)) else review_canaries.seed(document)
             data, _grouping, _reference = _run_render(root, state, mutated, "review", basis=document)
             mapped = review_canaries.map_bytes(digest, canaries)
             seeded.append((review_canaries.receipt_facts(digest, data, mapped, review_canaries.counted(canaries)), data, mapped))

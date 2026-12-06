@@ -25,7 +25,7 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from tools.digests import digest_bytes as _digest_of, json_bytes as canonical_bytes
 
@@ -354,7 +354,7 @@ def canary_count(eligible: int) -> int:
     return max(0, min(MAX_CANARIES, max(MIN_CANARIES, math.isqrt(max(eligible, 1) - 1) + 1), eligible - 1))
 
 
-def seed(document: Mapping[str, Any]) -> tuple[dict[str, Any], "Seeded"]:
+def seed(document: Mapping[str, Any], human: Collection[str] = ()) -> tuple[dict[str, Any], "Seeded"]:
     """``(document for the view, rows)``.  The document of the view is a copy with ``canary_count`` cases mutated (one error a
     case), none of them in a parameter group; the argument is not changed.  With fewer than two such cases nothing is seeded (one
     case of one would be a view that is all control).  Each round takes the machine classes, then the text ones (steps without
@@ -380,7 +380,7 @@ def seed(document: Mapping[str, Any]) -> tuple[dict[str, Any], "Seeded"]:
             if len(rows) >= wanted:
                 break
             for case in order:
-                if case["case_id"] in used:
+                if case["case_id"] in used or (cls in TEXT_CLASSES and case["case_id"] in human):
                     continue
                 options = _options(cls, case, digest) if cls in CLASSES else _text_options(cls, case, digest, texts, literals)
                 if not options:
@@ -393,7 +393,7 @@ def seed(document: Mapping[str, Any]) -> tuple[dict[str, Any], "Seeded"]:
                 break
     for index, row in enumerate(rows, start=1):
         row["canary_id"] = f"CAN-{index}"
-    result = Seeded([*rows, *_twins(order, used, sum(row["class"] in TEXT_CLASSES for row in rows), digest)])
+    result = Seeded([*rows, *_twins([case for case in order if case["case_id"] not in human], used, sum(row["class"] in TEXT_CLASSES for row in rows), digest)])
     result.wanted = wanted
     return work, result
 
