@@ -122,9 +122,9 @@ def test_the_skeleton_names_the_hidden_cells_for_the_report_and_not_the_value() 
     imported = cases_import.imported_value("cases.csv", _csv(data=f"пароль: {V}", expected=f"Вернули {V}"))
     assert imported["hidden"] == [{"row": 2, "column": "Test Data"}, {"row": 2, "column": "Expected Result"}] and V not in _said(imported)
     assert "hidden" not in cases_import.imported_value("cases.csv", _csv())  # no password, the bytes of the skeleton as they were
-    note = cases_import.report_note(imported)
+    [note, *_rest] = cases_import.report_lines(imported)
     assert note.startswith("Скрыто значений, похожих на пароль: 2 (") and note.endswith("иначе на их месте останется <пароль>.")
-    assert "верните эти значения" in note and cases_import.report_note({}) == ""
+    assert "верните эти значения" in note and cases_import.report_lines({}) == []
 
 
 def test_a_reference_case_is_named_by_a_key_of_the_form_of_zephyr_or_by_its_row() -> None:

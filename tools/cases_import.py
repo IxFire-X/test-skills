@@ -234,11 +234,41 @@ def hidden_note(places: list[tuple[int, str]]) -> str:
             "ваш файл CSV не изменён.") if places else ""
 
 
-def report_note(imported: Mapping[str, Any]) -> str:
-    """The lines of the report about the values hidden in the CSV of the run (the skeleton's ``hidden``) — ``hidden_note`` and what to do on a
-    load into Zephyr; empty when nothing was hidden."""
+def hidden_cases(imported: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """The cases of the skeleton a value is hidden in, by what a load of the import into Zephyr (it updates an old case by its Key) would do to them: ``withheld`` —
+    unchanged, so the CSV of the import leaves them out (in Zephyr they stay as they were); ``check`` — rewritten, or with no Key to match: for the human to look at before the load."""
+    cells = {place["row"] for place in imported.get("hidden") or []}
+    groups: dict[str, list[dict[str, Any]]] = {"withheld": [], "check": []}
+    for case in imported.get("cases") or []:
+        if cells & {case["row"], *(step["row"] for step in case["steps"])}:
+            groups["check" if case.get("verdict") == "rewrite" or not case["key"] else "withheld"].append({"key": case["key"], "row": case["row"]})
+    return groups
+
+
+def run_hidden_cases(root: Path, attempt_id: str) -> dict[str, list[dict[str, Any]]]:
+    """``hidden_cases`` of the skeleton the attempt published; both groups empty for a run that is no import or hid nothing."""
+    from tools import pilot_state
+
+    try:
+        return hidden_cases(pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"])
+    except (KeyError, OSError, ValueError):
+        return hidden_cases({})
+
+
+def _named(cases: list[dict[str, Any]]) -> str:
+    from tools.reference_match import reference_label
+
+    return ", ".join(f"{label} (строка {case['row']})" if (label := reference_label(case)) == case["key"] else label for case in cases)
+
+
+def report_lines(imported: Mapping[str, Any]) -> list[str]:
+    """The lines of the report about the values hidden in the CSV of the run (the skeleton's ``hidden``): ``hidden_note`` and what to do on a load into Zephyr, the cases
+    the CSV of the import leaves out and those to check before the load, by Key and row (a Key not of the form of Zephyr is named by its row); empty when nothing was hidden."""
     note = hidden_note([(item["row"], item["column"]) for item in imported.get("hidden") or []])
-    return note + f" Если загружаете выпуск в Zephyr поверх старых кейсов, верните эти значения — иначе на их месте останется {HIDDEN}." if note else ""
+    groups = hidden_cases(imported)
+    return [f"{note} Если загружаете выпуск в Zephyr поверх старых кейсов, верните эти значения — иначе на их месте останется {HIDDEN}.",
+            *([f"В CSV для импорта по шаблону не положены неизменённые кейсы со скрытым значением (в Zephyr они остаются как были): {_named(groups['withheld'])}."] if groups["withheld"] else []),
+            *([f"Проверьте перед загрузкой: переписанные кейсы и кейсы без Key со скрытым значением — {_named(groups['check'])}."] if groups["check"] else [])] if note else []
 
 
 _MANAGED_COLUMNS = {"status": "Status", "folder": "Folder", "owner": "Owner", "estimated_time": "Estimated Time",

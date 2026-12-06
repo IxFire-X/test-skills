@@ -16,7 +16,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Collection, Mapping
 
 from tools import output_guard
 from tools.fixes import fix_for
@@ -117,19 +117,24 @@ def _automated(sample: str, automated: bool) -> str:
     return _in_form(sample.strip(), yes if automated else _YES_NO[yes])
 
 
-def build_import_csv(bundle_csv: bytes, document: Mapping[str, Any], template: Template, *, automated_case_ids: set[str]) -> bytes:
-    """Our bundle CSV, template-only columns appended, custom fields of each case's first row filled."""
+def build_import_csv(bundle_csv: bytes, document: Mapping[str, Any], template: Template, *, automated_case_ids: set[str], withheld: Collection[str] = ()) -> bytes:
+    """Our bundle CSV, template-only columns appended, custom fields of each case's first row filled; a case whose Key is in ``withheld`` (an unchanged case of the human a value
+    is hidden in: a load would put the placeholder over the value in Zephyr) is left out with its step rows."""
     rows = list(csv.reader(io.StringIO(bundle_csv.decode("utf-8-sig"), newline=""), delimiter=","))
     ours = rows[0]
     extra = [column for column in template.header if column not in ours]
     name = ours.index("Name")
     cases = iter(document["test_cases"])
     output = [ours + extra]
+    key, left_out = (ours.index("Key") if "Key" in ours else None), False
     for row in rows[1:]:
+        left_out = (key is not None and row[key] in withheld) if row[name] else left_out
         if not row[name]:
-            output.append(row + [""] * len(extra))
+            output += [] if left_out else [row + [""] * len(extra)]
             continue
         case = next(cases, None)  # none: a case of the human the review rejected, which the file carries after the accepted ones
+        if left_out:
+            continue
         automated = case is not None and case["case_id"] in automated_case_ids and not case.get("automation_blockers")
         filled = list(row)
         for index, column in enumerate(ours):
@@ -243,7 +248,10 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None
     if expected != cases_bytes:
         raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", f"{bundle_csv}: файл не соответствует документу рядом (.json); пересоберите bundle: submit --stage tc-reviewer:canonical")
-    data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated)
+    from tools.cases_import import run_hidden_cases
+
+    hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])
+    data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld={item["key"] for item in hidden["withheld"]})
     target = bundle_csv.with_name(base + ".zephyr-import.csv")
     _install(project, root, target, data)
     added = [column for column in template.header if column not in _HEADERS]
@@ -252,8 +260,9 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         "status": "ok", "output": str(target), "template_path": template.path, "template_digest": template.digest,
         "delimiter": template.delimiter, "columns_added": named, **({"columns_added_other": len(added) - len(named)} if len(added) > len(named) else {}),
         "rows": sum(1 for _ in csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), delimiter=template.delimiter)) - 1,
+        **({"withheld": hidden["withheld"]} if hidden["withheld"] else {}), **({"to_check": hidden["check"]} if hidden["check"] else {}),  # by Key and row, never a value
     }
-    record = {key: result[key] for key in ("output", "template_path", "template_digest", "columns_added", "columns_added_other", "rows") if key in result}
+    record = {key: result[key] for key in ("output", "template_path", "template_digest", "columns_added", "columns_added_other", "rows", "withheld", "to_check") if key in result}
     atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
                                         json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
     return result
