@@ -170,6 +170,11 @@ def test_the_review_view_of_an_import_says_the_human_text_is_not_judged() -> Non
     assert "не оценивай" in IMPORT_NOTE and "машинную часть" in IMPORT_NOTE
 
 
+def test_the_reviewer_import_text_names_the_line_the_view_really_has() -> None:
+    reviewer = (Path(__file__).resolve().parents[1] / "skills" / "tc-reviewer" / "modes" / "import.md").read_text(encoding="utf-8")
+    assert "«- Импорт:»" in reviewer and "начинается со строки" not in reviewer and f"- {IMPORT_NOTE}".startswith("- Импорт:")
+
+
 def test_the_skills_name_the_import_steps() -> None:
     root = Path(__file__).resolve().parents[1]
     generator = (root / "skills" / "tc-generator" / "modes" / "import.md").read_text(encoding="utf-8")  # W3.2: read only by a run with --cases
