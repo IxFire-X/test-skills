@@ -63,6 +63,27 @@ def test_the_manifest_pins_the_digest_of_the_bytes_only_when_the_csv_was_left_ou
     assert "cases_sha256" not in _manifest(plain)["scan_request"]
 
 
+def test_a_run_with_the_pin_of_the_csv_and_a_run_without_it_are_both_read_in_the_format_the_stack_holds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The key is optional in the manifest (``required`` of ``scan_request`` does not name it), so the format of the run folder stays: a run of an
+    earlier build of the format has no key and the plain run here has none; a run with a password in the CSV has it, and an earlier build never made
+    one (it refused that CSV at the scan)."""
+    from tools import run_store
+
+    schema = json.loads((Path(run_store.__file__).resolve().parents[1] / "schemas" / "run-manifest.schema.json").read_text(encoding="utf-8"))
+    assert "cases_sha256" not in schema["properties"]["scan_request"]["required"]
+    (tmp_path / "plain").mkdir()
+    _project, pinned = _scanned(tmp_path, monkeypatch)
+    _project, plain = _scanned(tmp_path / "plain", monkeypatch, data="—")
+    for root, has_the_key in ((pinned, True), (plain, False)):
+        manifest = run_store.read_run(root)["manifest"]
+        assert manifest["run_format"] == run_store.RUN_FORMAT == 2 and ("cases_sha256" in manifest["scan_request"]) is has_the_key
+    manifest = _manifest(plain)
+    run_store._validate_schema("run-manifest.schema.json", manifest)
+    run_store._validate_schema("run-manifest.schema.json", {**manifest, "scan_request": {**manifest["scan_request"], "cases_sha256": "sha256:" + "a" * 64}})
+    with pytest.raises(ValueError, match="schema validation failed"):
+        run_store._validate_schema("run-manifest.schema.json", {**manifest, "scan_request": {**manifest["scan_request"], "cases_sha256": "abc"}})
+
+
 def test_a_csv_changed_after_the_scan_is_refused_and_not_read_into_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project, root = _scanned(tmp_path, monkeypatch)
     (project / "cases" / "zephyr.csv").write_bytes(csv_row(data=BODY.replace(V, V + "9")).encode("utf-8"))
