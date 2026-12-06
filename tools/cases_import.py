@@ -721,17 +721,20 @@ def is_code_requirements(root: Path, attempt: Mapping[str, Any], value: Mapping[
 
 
 def requirement_csv(project: Path, root: Path) -> Path:
-    """The file the requirements step of an import with documents reads for its CSV: the CSV itself, or — where a value is hidden in it — the view of its parsed cases
-    (``row`` is the row of the CSV, a value is ``HIDDEN``) in ``<run>/doc-sections``, written again from the CSV when its bytes differ: the file of the user is no file of the step."""
+    """The file the requirements step of an import with documents reads for its CSV: the CSV itself, or — where a value is hidden in it, or the inventory left
+    it out — the view of its parsed cases (``row`` is the row of the CSV, a value is ``HIDDEN``) in ``<run>/doc-sections``, written again from the CSV when its
+    bytes differ: the file of the user is no file of the step.  The bytes are those ``run_csv`` binds (the inventory, or the pin of the manifest); a CSV changed
+    since the scan is refused, as at the submit."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
     from tools.doc_sections import view_name
+    from tools.pilot_state import derive_state
 
-    path = str(cases_path(root))
     try:
-        cases, places, _values = hide_passwords(read_cases(project_file(project, path).read_bytes(), hide=False))
+        path, data = run_csv(root, derive_state(root)["attempts"][-1])  # type: ignore[misc]  # a docs run has its CSV
     except OSError:
-        raise CasesImportError("IMPORT_CSV_CHANGED", path) from None
-    if not places:
+        raise CasesImportError("IMPORT_CSV_CHANGED", str(cases_path(root))) from None
+    cases, places, _values = hide_passwords(read_cases(data, hide=False))
+    if not places and pinned_digest(project, path, data) is None:
         return Path(path) if Path(path).is_absolute() else project / path
     target = root / "doc-sections" / view_name(path, "cases")
     view = json.dumps({"csv": path, "view": "cases", "note": f"a value that reads as a password is replaced by {HIDDEN}", "cases": cases}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")

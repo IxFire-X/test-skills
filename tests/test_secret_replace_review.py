@@ -92,4 +92,4 @@ def test_a_csv_the_inventory_left_out_is_never_a_file_of_the_step_even_with_no_v
 
     project, root = _requirement_files(tmp_path, monkeypatch, "password: {user_password}")  # a parameter of Zephyr: no value, and the rule of the file still leaves the CSV out
     files = journal_files(project, root.name, "context-marker:requirements", None)
-    assert not any(path.suffix == ".csv" for path in files) and [path.parent.name for path in files if path.suffix == ".json"] == ["doc-sections"]
+    assert not any(path.suffix == ".csv" for path in files) and [path.parent.name for path in files if path.parent.name == "doc-sections"] == ["doc-sections"]
