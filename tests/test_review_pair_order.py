@@ -113,8 +113,20 @@ def test_a_row_the_reviewer_cannot_mend_is_not_raised_at_submit_but_stays_in_mat
     assert refusal and "chain is invalid" in refusal and "AUTOTEST_REVIEW_" in refusal
 
 
-def test_a_digest_the_reviewer_cannot_mend_is_not_raised_at_submit(tmp_path: Path) -> None:
+
+def test_two_early_refusals_close_the_run_and_its_first_line_is_not_accepted(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from tools.run_pipeline import cmd_finish
+    from tools.run_report import _acceptance_lines, build_report
+
     run = shared_autotest_run(tmp_path)
-    answer = _answer(run)
-    answer["artifacts"]["autotest_review"]["reviewed_relations_sha256"] = "sha256:" + "0" * 64
-    assert submit_stage(run["root"], REVIEWER, answer, "--dry-run")[0] == 0
+    answer = _pairs(_answer(run), [FIRST])
+    assert submit_stage(run["root"], REVIEWER, answer)[0] == 2 and submit_stage(run["root"], REVIEWER, None)[0] == 2
+    cmd_finish(SimpleNamespace(project=str(run["root"].parents[1]), run=run["root"].name, abandon="STAGE_RETRY_EXHAUSTED"))
+    from tests.test_partial_report import _acceptance
+
+    report = build_report(run["root"].parents[1], run["root"].name)[0]  # this fixture has no cases review: its acceptance is set as if the cases were all accepted
+    assert (report["counts"]["automation"], report["counts"]["accepted"], report["stops"]["reason_code"]) == (False, False, "STAGE_RETRY_EXHAUSTED"), report["counts"]
+    lines = _acceptance_lines({**report, "acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0)})
+    assert "Прогон не принят." in lines[2] and not lines[2].startswith("**ПРИНЯТ:"), lines

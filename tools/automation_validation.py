@@ -463,9 +463,9 @@ def review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], ho
         rows.append(_diagnostic("AUTOTEST_REVIEW_AUTOMATION_DIGEST", "/artifacts/autotest_review/automation_sha256"))
     if reviewed["reviewed_files"] != expected_files:
         rows.append(_diagnostic("AUTOTEST_REVIEW_FILE_COVERAGE", "/artifacts/autotest_review/reviewed_files"))
-    pairs = [(row["file_id"], row["symbol_id"]) for row in reviewed["reviewed_symbol_pairs"]]  # the order guards nothing: the set is the guarantee, once each
+    pairs = [(row["file_id"], row["symbol_id"]) for row in reviewed["reviewed_symbol_pairs"]]  # the order guards nothing: the set is the guarantee
     wanted = {(row["file_id"], row["symbol_id"]) for row in expected_pairs}
-    if len(pairs) != len(expected_pairs) or len(set(pairs)) != len(pairs) or set(pairs) != wanted:
+    if len(pairs) != len(expected_pairs) or set(pairs) != wanted:  # the expected pairs are distinct (the artifact is checked above): the same length and the same set leave no repeat
         rows.append(_diagnostic("AUTOTEST_REVIEW_COVERAGE", "/artifacts/autotest_review/reviewed_symbol_pairs"))
     if reviewed["reviewed_relations_sha256"] != implementation_relations_sha256(artifact["artifacts"]["implementation_relations"]):
         rows.append(_diagnostic("AUTOTEST_REVIEW_RELATION_COVERAGE", "/artifacts/autotest_review/reviewed_relations_sha256"))
