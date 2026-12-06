@@ -200,8 +200,8 @@ def test_the_section_of_readme_says_what_the_package_does() -> None:
 
 
 def test_the_section_of_readme_names_what_a_cell_of_a_csv_is_left_with() -> None:
-    """The three edges the review of security named (finding 4): each is a line of «В CSV с кейсами», and the example of a line is checked as the others."""
+    """The edges the review of security named (finding 4) and the code a replacement may hide (the corpus): each is a line of «В CSV с кейсами»."""
     text = (ROOT / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
     cells = text.split("В CSV с кейсами:\n", 1)[1].split("\nИ там, и там:", 1)[0]
-    for words in ("короче 6 знаков", "только до пробела", "в одинарных фигурных скобках"):
+    for words in ("короче 6 знаков", "только до пробела", "в одинарных фигурных скобках", "не значение, а код"):
         assert words in " ".join(cells.split()), words
