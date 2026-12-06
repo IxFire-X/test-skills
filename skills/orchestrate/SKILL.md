@@ -68,7 +68,7 @@ the only repeat) and prints the receipt (`result.path`, `content_digest`, `outpu
 
 1. `prepare --stage tc-reviewer:canonical --model-id <reviewer model> --invocation-id <reviewer label> --fresh-context yes|no` prints `answer_slot`, `reviewer_view`, `for_human`. `yes` — the label is required
    and differs from the generator's label; `no` — after the human's consent to SELF (§1).
-2. `tc-reviewer` in a fresh invocation reads `reviewer_view` and writes into `answer_slot`; project files beyond the package — the top-level key `evidence: ["path", …]` (a key outside the answer schema: the code takes it out before the check).
+2. `tc-reviewer` in a fresh invocation reads `reviewer_view` and writes into `answer_slot`; project files beyond the package — the top-level key `evidence: ["path", …]` (a key outside the answer schema: the code takes it out before the check); a path is relative to the project root, with `/`, as in `inventory-view.json`.
    Do not read the canary map and do not show it to the reviewer; the role, canaries, budget — [review.md](references/review.md).
 3. `submit --stage tc-reviewer:canonical` puts the set into `<run>/published`. If the review cannot reach a verdict — `submit --abort REVIEW_CONTEXT_LIMIT` or `REVIEW_UNUSABLE`, then `finish`.
 
