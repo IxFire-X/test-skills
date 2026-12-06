@@ -240,3 +240,32 @@ def test_the_block_of_a_request_the_package_writes_is_taken_and_stays_as_written
     data = _delimited(rows)
     assert refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))[1] == ""
     assert cases_import.hidden_bytes(data) == data
+
+
+# ---- the lines the package quotes: a value hidden in a cell is hidden where it is repeated beyond the reader too (after the judgment, for the output only) ----
+
+W = "Ab1!xy9"  # seven signs: the rule of the file reads no value of seven signs under a key beyond the reader, the package hides it in a cell after the word «пароль»
+REPEATS = ["в логе {v} и всё", 'сказал "{v}"', "первая\n{v}\nтретья", "{v}", "{v}, {v}"]
+
+
+@pytest.mark.parametrize("place", OUTSIDE)
+@pytest.mark.parametrize("repeat", REPEATS)
+def test_a_value_hidden_in_a_cell_and_repeated_beyond_the_reader_is_not_in_the_lines_the_package_quotes(tmp_path: Path, place: str, repeat: str) -> None:
+    data = _file(place, repeat.format(v=W), W)
+    assert _level(tmp_path, data, W) == 1, "the CSV is taken (the rule reads no value of the repeat), the value must be nowhere in what goes on"
+    assert W.encode() not in cases_import.hidden_bytes(data)
+
+
+@pytest.mark.parametrize("place", OUTSIDE)
+@pytest.mark.parametrize("repeat", ["Q{v}9", "x{v}", "{v}z"])
+def test_a_value_stuck_to_a_letter_or_a_digit_beyond_the_reader_is_not_looked_for(tmp_path: Path, place: str, repeat: str) -> None:
+    """The border of the word, as in the second pass: README names it («склеенное с буквой или цифрой»)."""
+    data = _file(place, repeat.format(v=W), W)
+    assert _level(tmp_path, data, W) == 2
+
+
+@pytest.mark.parametrize("place", OUTSIDE)
+def test_a_value_of_five_signs_hidden_in_a_cell_stays_where_it_is_repeated_beyond_the_reader(tmp_path: Path, place: str) -> None:
+    """``MIN_ELSEWHERE``: a value shorter than six signs is not looked for elsewhere (README, «короче 6 знаков»)."""
+    data = _file(place, "в логе Ab1!x и всё", "Ab1!x")
+    assert _level(tmp_path, data, "Ab1!x") == 2
