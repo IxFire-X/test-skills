@@ -47,10 +47,10 @@ def test_a_line_of_the_v4_export_is_named_by_its_row_and_never_printed(call) -> 
 
 
 @pytest.mark.parametrize("call", [parse_zephyr_csv, read_cases])
-def test_a_header_that_is_a_row_of_data_is_named_by_its_place_and_never_printed(call) -> None:
+def test_a_header_that_is_a_row_of_data_is_printed_with_the_password_in_it_hidden(call) -> None:
     data = _rows(["Вход", f"password: {V}", STEP, DATA, EXPECTED], ["Вход", "x", "Открыть", "—", "Готово"])
     said = _said(call, data)
-    assert V not in said and "password" not in said and "колонк" in said, said
+    assert V not in said and "password: <пароль>" in said and "колонк" in said, said
 
 
 def test_a_wrong_priority_is_not_printed_by_a_scan_either(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

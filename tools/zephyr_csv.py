@@ -76,7 +76,11 @@ def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
     unknown = [cell for cell in header if cell not in _HEADERS]
     if unknown or "Name" not in header or _STEP not in header:
         missing = [name for name in ("Name", _STEP) if name not in header]
-        raise ZephyrCsvError("ZEPHYR_CSV_COLUMNS", "незнакомые колонки: " + ", ".join(unknown) if unknown else "нет колонок: " + ", ".join(missing))
+        if unknown:
+            from tools.cases_import import hide_text  # a header can be a row of data: a name is printed with a password in it hidden
+
+            raise ZephyrCsvError("ZEPHYR_CSV_COLUMNS", "незнакомые колонки: " + ", ".join(hide_text(cell) for cell in unknown))
+        raise ZephyrCsvError("ZEPHYR_CSV_COLUMNS", "нет колонок: " + ", ".join(missing))
     cases: list[dict[str, Any]] = []
     errors: list[str] = []
     for number, record in enumerate(records[1:], start=2):
@@ -86,7 +90,7 @@ def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
         if row["Name"].strip():
             priority = row.get("Priority", "")
             if priority and priority not in _PRIORITY:
-                errors.append(f"строка {number}: приоритет «{priority}» не из High/Normal/Low")
+                errors.append(f"строка {number}, колонка Priority: значение не из High/Normal/Low")
             cases.append({
                 "row": number, "key": row.get("Key", ""), "title": row["Name"], "objective": row.get("Objective", ""),
                 "preconditions": row.get("Precondition", ""), "priority": _PRIORITY.get(priority),
@@ -131,11 +135,10 @@ def own_v4_marker(cells: Iterable[str]) -> str | None:
 
 def require_human_csv(cases: Iterable[dict[str, Any]]) -> None:
     """Refuse a CSV of the package's v4 profile — its Test Data is the machine part, not the human data."""
-    rows = [(step["row"], str(step["test_data"]).split("\n", 1)[0]) for case in cases for step in case["steps"]
-            if own_v4_marker([step["test_data"]]) is not None]
+    rows = [step["row"] for case in cases for step in case["steps"] if own_v4_marker([step["test_data"]]) is not None]
     if rows:
         raise ZephyrCsvError(
             "IMPORT_CSV_V4",
             "это выгрузка пакета в профиле v4 — распознано по первой строке Test Data, она машинная ("
-            + "; ".join(f"строка {row}: «{line}»" for row, line in rows[:3]) + ")",
+            + "; ".join(f"строка {row}" for row in rows[:3]) + ")",
         )

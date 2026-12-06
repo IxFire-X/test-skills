@@ -177,6 +177,11 @@ def _hide_cell(text: str, titled: bool) -> tuple[str, list[str]]:
     return "".join(pieces) + text[cursor:], values
 
 
+def hide_text(text: str) -> str:
+    """One text — a cell of the CSV outside a script — with the passwords the rules read in it replaced by HIDDEN (what an error prints of a cell it names)."""
+    return _hide_cell(text, True)[0]
+
+
 def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str]) -> list[dict[str, Any]]:
     """A copy of the cases with each cell ``password_cells`` reads, but the Key, passed through ``fn(row, column, text, titled)``: the cells of the check
     and of the replacement are the same.  A cell of a list (labels, components, …) is passed element by element: the check reads it joined, and a value ends where its element does."""
