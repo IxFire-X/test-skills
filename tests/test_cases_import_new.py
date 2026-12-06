@@ -311,6 +311,7 @@ def _review_of(kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tu
     generator = {item for line in view.splitlines() if "написал генератор" in line for item in re.findall(r"TC-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", line)}
     ids = [case["case_id"] for case in document["test_cases"]]
     assert generator <= set(ids) and seen
+    run["view"] = view
     return ids, seen[-1][0], seen[-1][1], "\n".join(sorted(generator)), run
 
 
@@ -328,4 +329,23 @@ def test_an_import_with_no_machine_part_says_why_no_control_error_is_put(tmp_pat
     _ids, _human, rows, _named, run = _review_of("no-docs", tmp_path, monkeypatch)
     assert not rows
     assert review_canaries.summary(run["root"], run["attempt_id"])["note"] == (
-        "контрольные ошибки не поставлены: текст кейсов человека при импорте не меняется, а машинной части нет")
+        "контроль ревьюера не измерен: контрольной ошибке негде лечь — текст кейсов человека при импорте не меняется, а в остальном места для неё не нашлось")
+
+
+def test_the_summary_reads_the_manifest_only_for_an_import_with_no_control_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import cases_import, review_canaries
+
+    asked: list[int] = []
+    real = cases_import.cases_path
+    monkeypatch.setattr(cases_import, "cases_path", lambda root: (asked.append(1), real(root))[1])
+    _ids, _human, rows, _named, run = _review_of("docs", tmp_path, monkeypatch)
+    assert rows
+    asked.clear()
+    review_canaries.summary(run["root"], run["attempt_id"])
+    assert not asked  # control errors are put: the sign of an import is not needed
+
+
+def test_a_lost_receipt_says_so_in_the_view_and_does_not_say_there_is_no_generator_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    *_rest, run = _review_of("lost", tmp_path, monkeypatch)
+    assert "- Импорт: квитанция импорта не читается: какие кейсы написал генератор, определить нельзя" in run["view"]
+    assert "написал генератор, нет" not in run["view"]
