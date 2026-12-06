@@ -631,7 +631,7 @@ def cmd_finish(args: Any) -> int:
     if executed and attempt.get("state") != "TERMINAL":
         _refuse_unrecorded_drift(root, attempt_id)
     # the drift of the project before the closing: what ``status`` between the last submit and finish said; ingest compares an executed attempt itself
-    drift = {} if executed or attempt.get("state") == "TERMINAL" or _moved_project_note(project, root) is not None else _status_drift(project, root, run["manifest"], attempt)
+    drift = {} if executed or attempt.get("state") == "TERMINAL" else _status_drift(project, root, run["manifest"], attempt)
     try:
         closed = (finalize_durable_execution_attempt(root, attempt_id) if executed
                   else finalize_durable_branch_attempt(root, attempt_id, abandon))
