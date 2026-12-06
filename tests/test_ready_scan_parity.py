@@ -132,3 +132,9 @@ def test_a_coded_error_of_the_check_keeps_its_code_and_fix(tmp_path: Path, monke
     [row] = _stops(_check(csv_project(tmp_path), ["docs/req.md"]))
     assert row["message"] == "SOME_CODE: the text" and row["fix"] == "the fix of the code"
 
+
+def test_the_preflight_row_names_the_code_once(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    _with_samples(project, "cases/style.csv", csv_row(data="token ghp_" + "a1B2c3D4" * 5))
+    [row] = _stops(_check(project, ["docs/req.md"]))
+    assert row["message"].count("IMPORT_CSV_SECRET") == 1
