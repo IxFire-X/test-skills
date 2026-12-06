@@ -75,3 +75,20 @@ def test_a_reference_that_does_not_exist_is_a_stop(tmp_path: Path, capsys) -> No
     report = json.loads(capsys.readouterr().out.splitlines()[0])
     assert code == 2
     _the_stop(report, "SNAPSHOT_DOCS")
+
+
+def test_a_document_that_changes_under_the_check_is_the_inventory_stop_of_scan(tmp_path: Path, monkeypatch) -> None:
+    project = csv_project(tmp_path)
+    inventory_of = ready.check_scan
+
+    def then_the_document_changes(*args, **kwargs):
+        result = inventory_of(*args, **kwargs)
+        (project / "docs" / "req.md").write_text("# Сумма\n\nthe bytes of another moment\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(ready, "check_scan", then_the_document_changes)
+    from tools.fixes import fix_for
+
+    report = _check(project, ["docs/req.md"])
+    _the_stop(report, "INVENTORY_INVALID")
+    assert _stops(report)[0]["fix"] == fix_for("INVENTORY_INVALID") and "ValueError" not in _stops(report)[0]["message"]
