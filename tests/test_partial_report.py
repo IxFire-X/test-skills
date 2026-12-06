@@ -19,7 +19,7 @@ def _acceptance(**changes) -> dict:
 def _lines(acceptance: dict | None, canaries: dict | None = None, isolation: str = "verified") -> str:
     from tools.run_report import _acceptance_lines
 
-    return "\n".join(_acceptance_lines({"acceptance": acceptance, "review_canaries": canaries, "reviewer_isolation_state": isolation}))
+    return "\n".join(_acceptance_lines({"acceptance": acceptance, "review_canaries": canaries, "reviewer_isolation_state": isolation, "counts": {"completion": "COMPLETE"}}))
 
 
 def test_a_partial_acceptance_says_so_with_the_numbers_the_files_and_the_gaps() -> None:
@@ -77,7 +77,7 @@ def _first_line(execution: str | None, accepted: bool | None, stats: dict | None
     from tools.run_report import _acceptance_lines
 
     report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=76, generated=76, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified",
-              "counts": {"automation": automation, "execution": execution, "accepted": accepted}, "execution_stats": stats, "quarantine": [{}] * quarantine}
+              "counts": {"automation": automation, "execution": execution, "accepted": accepted, "completion": "COMPLETE"}, "execution_stats": stats, "quarantine": [{}] * quarantine}
     return _acceptance_lines(report)[2]
 
 
@@ -146,7 +146,7 @@ def test_a_run_of_the_cases_only_keeps_its_first_line_whatever_stopped_it(code: 
     from tools.run_report import _acceptance_lines
 
     report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": "cases-only-v1",
-              "counts": {"automation": False, "execution": "NOT_APPLICABLE", "accepted": False}, "stops": {"reason_code": code}}
+              "counts": {"automation": False, "execution": "NOT_APPLICABLE", "accepted": False, "completion": "COMPLETE"}, "stops": {"reason_code": code}}
     assert _acceptance_lines(report)[2] == "**ПРИНЯТ: 74 из 74 кейсов.**"
 
 

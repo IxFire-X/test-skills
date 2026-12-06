@@ -1336,7 +1336,6 @@ def _tests_clause(report: Mapping[str, Any]) -> str:
     if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
         if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return ""
         from tools.run_pipeline import SECOND_PASS
-
         why = SECOND_PASS.get(str((report.get("stops") or {}).get("reason_code")), "").partition(":")[0]
         return f"Автотесты: в проект не записаны{f' ({why})' if why else ''}. Прогон не принят."
     from tools.publish_test_case_bundle import plural
@@ -1391,7 +1390,8 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     left, tests = total - accepted, _tests_clause(report)  # the cases not in the set
     if acc["outcome"] == "ACCEPTED_WHOLE":
         after = f" ({rework['accepted']} — после доработки)" if rework and rework["accepted"] else ""
-        head = f"**Кейсы: принято {total} из {total}{after}. {tests}**" if tests else f"**ПРИНЯТ: {total} из {total} кейсов{after}.**"
+        done = (report.get("counts") or {}).get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
+        head = f"**Кейсы: принято {total} из {total}{after}. {tests}**" if tests else f"**ПРИНЯТ: {total} из {total} кейсов{after}.**" if done else f"**Прогон не завершён. Кейсы: принято {total} из {total}{after}.**"
     elif acc["outcome"] == "PARTIAL":
         state = rework["state"] if rework else ""
         words = {"reviewed": ("кейс не прошёл ревью после доработки и в набор не вошёл", "кейса не прошли ревью после доработки и в набор не вошли", "кейсов не прошли ревью после доработки и в набор не вошли")}.get(
