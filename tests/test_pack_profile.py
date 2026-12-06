@@ -363,6 +363,21 @@ def test_the_list_of_a_delivery_is_the_index_by_profile_and_never_an_untracked_f
         delivery_files(repo, "cases-only")
 
 
+def test_the_list_refuses_a_manifest_built_with_a_file_the_commit_does_not_carry(tmp_path: Path) -> None:
+    from tools.release_manifest import build_release_manifest, delivery_files
+
+    repo = copy_profile(tmp_path / "repo", "universal")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "x")
+    (repo / "tools" / "draft_probe.py").write_text("X = 1", encoding="utf-8")  # a file of the tree that is never added
+    (repo / "release" / "manifest.json").write_text(json.dumps(build_release_manifest(repo)), encoding="utf-8")
+    _git(repo, "add", "release/manifest.json")
+    _git(repo, "commit", "-q", "-m", "a manifest built on the tree")
+    with pytest.raises(ValueError, match="tools/draft_probe.py"):
+        delivery_files(repo, "universal")
+
+
 def test_the_list_refuses_an_archive_in_a_delivery(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from tools import release_manifest
 
