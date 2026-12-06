@@ -109,5 +109,5 @@ def test_the_section_of_readme_names_what_the_second_review_found() -> None:
     root = Path(__file__).resolve().parents[1]
     text = (root / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(text.split())
-    for words in ("`password: hf_Qwerty123`", "в той же ячейке", "склеенное с буквой или цифрой", "`password: string`"):
+    for words in ("`password: hf_Qwerty123`", "в той же ячейке", "склеенное с буквой или цифрой", "«password: string»"):
         assert words in flat, words
