@@ -750,7 +750,7 @@ def _scan_request(args: Any) -> dict[str, Any]:
         "disposition_policy": getattr(args, "disposition_policy", None),
         **({"no_pause": True} if getattr(args, "no_pause", False) else {}),  # a run without the pause after the marker
         **({"reference": str(args.reference)} if getattr(args, "reference", None) else {}),
-        **({"cases": str(cases)} if cases else {}),
+        **({"cases": str(cases)} if cases else {}), **({"cases_sha256": args.cases_sha256} if getattr(args, "cases_sha256", None) else {}),
     }
 
 
@@ -947,14 +947,14 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
     return {**result, "status": "DECLARED_INPUT_DRIFT", "changed": [vanished, *(result.get("changed") or [])]}
 
 
-def check_cases(project: Path, cases: str) -> tuple[str, int, str]:
-    """``(path in the project, number of cases, the sentence of the values hidden in them or "")`` of the Zephyr CSV of ``--cases`` — only reads; a refusal is ``HostStop`` or ``CasesImportError`` (scan and ready)."""
-    from tools.cases_import import read_cases, refuse_secrets
+def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
+    """``(path, number of cases, the sentence of the values hidden, the sha256 the manifest pins or None)`` of the CSV of ``--cases`` — only reads; a refusal is ``HostStop`` or ``CasesImportError``."""
+    from tools.cases_import import pinned_digest, read_cases, refuse_secrets
 
     [(rel, data)] = _input_files(project, [cases], "--cases",
                                  outside_fix="CSV кейсов должен лежать внутри проекта: укажите --cases путём от корня проекта")
     hidden, note = refuse_secrets(project, rel, data, read_cases(data, hide=False))
-    return rel, len(hidden), note
+    return rel, len(hidden), note, pinned_digest(project, rel, data)
 
 
 def _scan_profile(args: Any) -> None:

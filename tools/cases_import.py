@@ -592,7 +592,8 @@ def write_sources(imported: Mapping[str, Any], owned: list[str]) -> list[str]:
 
 
 def run_csv(root: Path, attempt: Mapping[str, Any]) -> tuple[str, bytes] | None:
-    """``(path, bytes)`` of the CSV of an import run, the bytes as the inventory of the attempt binds them; None otherwise."""
+    """``(path, bytes)`` of the CSV of an import run, the bytes as the inventory of the attempt binds them — or, for a CSV the inventory leaves out by a rule
+    of «key — value», as the manifest pins them (``scan_request.cases_sha256``); None for a run without ``--cases``."""
     from tools import pilot_state
     from tools.project_inventory import read_inventory_receipt
 
@@ -604,14 +605,37 @@ def run_csv(root: Path, attempt: Mapping[str, Any]) -> tuple[str, bytes] | None:
     inventory = read_inventory_receipt(project_of(root), root, root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
     row = next((item for item in inventory["files"] if item["project_path"] == path), None)  # bytes bound by the inventory
     secret = next((item for item in inventory.get("exclusions") or [] if item.get("project_path") == path and item.get("reason_code") == "SECRET_SUSPECTED"), None)
-    if row is None:  # nothing of the inventory binds the bytes: refused before anything is read
-        if secret is not None:  # left out by a secret rule — not a changed file
-            raise CasesImportError("IMPORT_CSV_SECRET", f"{path}: правило секретов {secret.get('rule_id')} — файл не вошёл в опись")
+    left_out = row is None and secret is not None  # no row: left out by a rule of the family «key — value» (the manifest pins its bytes) or a changed file
+    if row is None and not left_out:
         raise CasesImportError("IMPORT_CSV_CHANGED", path)
-    data = project_file(project_of(root), path).read_bytes()
-    if row["content_digest"] != "sha256:" + hashlib.sha256(data).hexdigest():
+    expected = _pinned(root, path, secret) if left_out else row["content_digest"]
+    data = project_file(project_of(root), path).read_bytes()  # read once: the digest and the parse are of these bytes
+    if expected != "sha256:" + hashlib.sha256(data).hexdigest():
         raise CasesImportError("IMPORT_CSV_CHANGED", path)
+    if left_out:  # the text after the replacement passes the rule of the file whole, else the file stays refused as before
+        refuse_secrets(project_of(root), path, data, read_cases(data, hide=False))
     return path, data
+
+
+KEY_VALUE_RULES = {"password-assignment-v1", "token-assignment-v1"}  # the rules of «key — value»: a CSV they leave out is read by its pinned bytes
+
+
+def pinned_digest(project: Path, rel: str, data: bytes) -> str | None:
+    """What ``scan_request.cases_sha256`` pins: the sha256 of the bytes of a CSV the inventory leaves out by a rule of «key — value»; None for any other CSV."""
+    found = secret_rule(project / rel, data, rel)
+    return "sha256:" + hashlib.sha256(data).hexdigest() if found is not None and found[0] in KEY_VALUE_RULES else None
+
+
+def _pinned(root: Path, path: str, secret: Mapping[str, Any]) -> str:
+    """The digest of the bytes of a CSV left out of the inventory.  Trusted when the manifest has it and the first event of the journal binds that manifest
+    (event ``RUN_CREATED``: its artifact is the manifest's own digest) — not a file the agent can rewrite; refused for a rule outside the family or no pin."""
+    from tools import pilot_state
+
+    manifest = _manifest(root)
+    pinned = (manifest.get("scan_request") or {}).get("cases_sha256")
+    if secret.get("scanner_rule_id") not in KEY_VALUE_RULES or not pinned or pilot_state.derive_state(root)["events"][0].get("artifact_digest") != manifest.get("digest"):
+        raise CasesImportError("IMPORT_CSV_SECRET", f"{path}: правило секретов {secret.get('scanner_rule_id')} — файл не вошёл в опись")
+    return str(pinned)
 
 
 def _manifest(root: Path) -> dict[str, Any]:

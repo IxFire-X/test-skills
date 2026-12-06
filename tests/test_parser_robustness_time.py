@@ -75,17 +75,34 @@ def run(): hide_passwords([case])
 """
 
 
-def test_the_replacement_on_a_megabyte_cell_with_one_value_in_every_line() -> None:  # the first pass finds one, the second takes 45 000 of the same
+def test_the_replacement_on_a_megabyte_cell_with_one_value_in_every_line() -> None:  # covers: _ASSIGNED, _PARAMETER, _whole; one finding, the second pass takes 45 000 of the same
     _time(_HIDE % '"password: Qwerty123 " + "и Qwerty123 в ответе. " * 45_000', 3.0)
 
 
-def test_the_replacement_on_a_megabyte_cell_of_a_hundred_values() -> None:  # the one expression of the second pass over a hundred values
+def test_the_replacement_on_a_megabyte_cell_of_a_hundred_values() -> None:  # covers: hide_passwords (the one expression of the second pass over a hundred values)
     _time(_HIDE % '"".join(f"password: Qwerty{n:04d} " for n in range(100)) + "Qwerty0042 и Qwerty0099 в ответе. " * 30_000', 3.0)
 
 
-def test_the_replacement_on_a_cell_of_findings_with_a_quote_that_never_closes() -> None:  # each finding looked for its closing quote to the end of the cell
+def test_the_replacement_on_a_cell_of_findings_with_a_quote_that_never_closes() -> None:  # covers: _whole; each finding looked for its closing quote to the end of the cell
     _time(_HIDE % '"password = “x " * 70_000', 3.0)
 
 
-def test_the_replacement_on_a_cell_of_findings_in_one_word_with_no_blank() -> None:  # each finding looked for the next blank to the end of the cell
+def test_the_replacement_on_a_cell_of_findings_in_one_word_with_no_blank() -> None:  # covers: _whole; each finding looked for the next blank to the end of the cell
     _time(_HIDE % '"password:" * 100_000', 3.0)
+
+
+def test_a_key_of_a_reference_case_that_is_one_long_word() -> None:  # covers: _ZEPHYR_KEY
+    _time("""
+from tools.reference_match import reference_label
+case = {"key": "A" * 131_072 + "-T", "row": 2}
+def run(): reference_label(case)
+""", 0.25)
+
+
+def test_the_hidden_values_taken_out_of_the_raw_text_of_a_file() -> None:  # covers: _left, _PARAMETER; the raw bytes of a megabyte with a value in every line
+    _time(r"""
+from tools.cases_import import _left
+data = ("password: Qwerty123, {name} ab" + chr(10)) * 40_000
+data = data.encode()
+def run(): _left(data, ["Qwerty123"])
+""", 3.0)

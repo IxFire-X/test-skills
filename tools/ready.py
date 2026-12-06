@@ -661,7 +661,7 @@ def _cases_row(project: Path, cases: str) -> tuple[dict[str, Any], str | None]:
     from tools.run_pipeline import HostStop, check_cases
 
     try:
-        rel, count, hidden = check_cases(project, cases)
+        rel, count, hidden, _pinned = check_cases(project, cases)
     except (HostStop, CasesImportError) as refusal:
         from tools.fixes import human_for
 

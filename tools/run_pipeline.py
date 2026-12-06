@@ -223,7 +223,7 @@ def _scan_cases(project: Path, args: Any) -> int | None:
     if not cases:
         return None
     try:
-        rel, args.cases_read, args.cases_hidden = check_cases(project, cases)
+        rel, args.cases_read, args.cases_hidden, args.cases_sha256 = check_cases(project, cases)
     except HostStop as stop:
         _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix, **_cause_of(stop)})
         return 2
