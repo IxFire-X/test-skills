@@ -86,3 +86,23 @@ def test_removing_the_old_test_and_a_new_scan_free_the_path(tmp_path: Path, monk
 def test_another_refusal_of_the_same_code_does_not_advise_a_new_path() -> None:
     """``MATERIALIZATION_CONFLICT`` has many causes: its fix is no row of the table, so none of them is told «name another path»."""
     assert "fix" not in error_fields(GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated file content digest does not bind UTF-8 source bytes"))
+
+
+def test_a_path_outside_the_test_root_is_refused_at_submit(tmp_path: Path) -> None:
+    run = _held_run(tmp_path)
+    prepare_stage(run["root"], GENERATOR)
+    put_in_slot(run["root"], GENERATOR, _answer(run, "sample2.py"))
+    before = _events(run["root"])
+    code, out = submit_stage(run["root"], GENERATOR, None)
+    assert code == 2 and "/artifacts/generated_files/0/path MATERIALIZATION_CONFLICT" in out["message"] and _events(run["root"]) == before, out
+
+
+def test_a_file_that_lies_in_the_test_root_outside_the_inventory_is_refused_at_submit(tmp_path: Path) -> None:
+    run = _held_run(tmp_path)
+    (tmp_path / "tests" / "build").mkdir()
+    (tmp_path / "tests" / "build" / "test_new.py").write_text("x = 1\n", encoding="utf-8")  # made after the scan: the frozen inventory does not hold it
+    prepare_stage(run["root"], GENERATOR)
+    put_in_slot(run["root"], GENERATOR, _answer(run, "tests/build/test_new.py"))
+    code, out = submit_stage(run["root"], GENERATOR, None)
+    assert code == 2 and "/artifacts/generated_files/0/path MATERIALIZATION_CONFLICT" in out["message"], out
+    assert (tmp_path / "tests" / "build" / "test_new.py").read_text(encoding="utf-8") == "x = 1\n"
