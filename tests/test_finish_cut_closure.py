@@ -97,3 +97,18 @@ def test_a_lost_receipt_of_a_closed_run_is_named_by_status_and_the_report(tmp_pa
     pilot_state.receipt_target(root, attempt_id, "effective-canonical").unlink()
     assert any(line.startswith("RECEIPTS_UNREADABLE") for line in _status_result(tmp_path, root.name)["warnings"])
     assert any("RECEIPTS_UNREADABLE" in str(warning) for warning in build_report(tmp_path, root.name)[0]["warnings"])
+
+
+@pytest.mark.slow
+def test_status_after_a_cut_materialize_names_materialize_not_a_new_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_mode_b import prepared_project
+    from tests.p4_flow import flow_args
+    from tools import exec_commands
+
+    project, root, attempt_id = prepared_project(tmp_path)
+    with monkeypatch.context() as patch:
+        _crash_event(patch, "ARTIFACT_PUBLISHED", "execution-inputs")
+        exec_commands.cmd_materialize(flow_args(project, root))  # the cut ends the command, with an answer or a raise
+    assert pilot_state.receipt_target(root, attempt_id, "execution-inputs").is_file() and not pilot_state.is_published(root, attempt_id, "execution-inputs")
+    status = _status_result(project, root.name)
+    assert status["next"]["verb"] == "materialize" and not status.get("evidence_errors"), status
