@@ -108,7 +108,7 @@ _NAME = "Name"
 _ROWS = [
     [_NAME, "Objective", "Labels", "Component", STEP, DATA, EXPECTED],
     ["Вход", "пароль: " + S, "a, password: Zx9!Qw8vB, b", "api", "Открыть", "логин anna password: " + S, "Готово"],
-    ["", "", "", "", "Второй", f"—\n\n{REQUEST_HEAD}\ncurl -d password={S}", "Готово"],
+    ["", "", "", "", "Второй", f"логин anna password: {S}\n\n{REQUEST_HEAD}\ncurl -X POST https://stand.local/login -H 'x: {{token}}'", "Готово"],
     ["Выход", "", "x", "", "Выйти", "token: Ab1!Cd2@Ef3", f"Строка 1\r\nсказал \"{S}\"\r\nСтрока 3"],
     ["Ещё", "", "", "", "Шаг", "'=1+1 secret: " + S, "Ок"],
 ]
@@ -121,6 +121,7 @@ def test_the_bytes_the_lines_are_quoted_from_read_as_the_hidden_cases(name: str,
     cases = read_cases(data, hide=False)
     taken = cases_import.hidden_bytes(data)
     assert S.encode() not in taken and parse_zephyr_csv(taken) == hide_passwords(cases)[0]
+    assert "curl -X POST https://stand.local/login -H 'x: {token}'".encode() in taken  # the block of a request stands as written, the parameter in it too
 
 
 def test_a_short_record_and_a_long_one_keep_their_cells() -> None:
@@ -128,3 +129,94 @@ def test_a_short_record_and_a_long_one_keep_their_cells() -> None:
     data = _delimited(rows)
     cases = read_cases(data, hide=False)
     assert parse_zephyr_csv(cases_import.hidden_bytes(data)) == hide_passwords(cases)[0]
+
+
+# ---- the one cut of the file into cells is the cut of ``csv.reader`` ----
+
+_CUTS = ["", "a", "a,b", "a,b\n", "a,b\r\n", "a,b\rc,d", "\n", "\r\n\r\n", "\n\r", ",", ",,", "a,", "a,\n", '"a"', '"a",b', '"a""b"', '"a"b', '"a"b"c', 'a"b,c', '"a\nb",c',
+         '"a\r\nb"\r\n', '"a', '"a,b', '"a""', '"a"""', '""', '"",x', 'x,""', ' "a",b', '"a" ,b', "a;b", '"a;b";c', '"a"\n"b"', "a,b\n\nc", '"a""b""c",d', "a\r\r\nb", '"', '""\n"']
+
+
+def _by_the_reader(text: str, delimiter: str) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+
+
+def _by_the_cut(text: str, delimiter: str) -> list[list[str]]:
+    return [[cases_import._decode(text[start:end]) for start, end in record] for record in cases_import._spans(text, delimiter)]
+
+
+@pytest.mark.parametrize("delimiter", [",", ";"])
+def test_the_cut_of_a_file_gives_the_cells_csv_reader_gives(delimiter: str) -> None:
+    for text in _CUTS:
+        assert _by_the_cut(text, delimiter) == _by_the_reader(text, delimiter), repr(text)
+
+
+@pytest.mark.parametrize("delimiter", [",", ";"])
+def test_the_cut_of_a_file_gives_the_cells_csv_reader_gives_on_a_random_text(delimiter: str) -> None:
+    import random
+
+    rnd = random.Random(11)
+    for _ in range(6000):
+        text = "".join(rnd.choice(['a', ',', ';', '"', '"', '\r', '\n', ' ']) for _ in range(rnd.randint(0, 14)))
+        assert _by_the_cut(text, delimiter) == _by_the_reader(text, delimiter), repr(text)
+
+
+def test_a_cut_that_is_not_the_cut_of_the_reader_is_a_refusal_not_a_guess(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = _delimited(_ROWS)
+    cases = read_cases(data, hide=False)
+    monkeypatch.setattr(cases_import, "_spans", lambda text, delimiter: [[(0, 0)]])
+    with pytest.raises(CasesImportError) as refused:
+        cases_import.hidden_bytes(data)
+    assert refused.value.code == "ZEPHYR_CSV_NOT_CSV", refused.value
+    with pytest.raises(CasesImportError) as refused:
+        refuse_secrets(Path("."), "cases.csv", data, cases)
+    assert refused.value.code == "ZEPHYR_CSV_NOT_CSV", refused.value
+
+
+# ---- the two texts: what goes on, and what the rule reads ----
+
+def test_the_parameters_are_placeholders_for_the_rule_in_the_cells_the_reader_takes_and_in_no_other_place() -> None:
+    rows = [[_NAME, "Objective", "Labels", STEP, DATA, EXPECTED, PLAIN],
+            ["Вход {a}", "цель {b}", "x, {c}", "Шаг {d}", f"данные {{e}}\n\n{REQUEST_HEAD}\ncurl {{f}}", "Готово {g}", "{h}"]]
+    data = _delimited(rows)
+    cleaned, judged = cases_import._masked(data, read_cases(data, hide=False), hide_passwords(read_cases(data, hide=False))[0])
+    assert cleaned == data.decode("utf-8") and "{a}" not in judged and "<имя>" in judged
+    assert all(f"{{{name}}}" not in judged for name in "abcdeg") and "curl {f}" in judged and "{h}" in judged
+
+
+def test_a_cell_the_reader_takes_is_put_whole_by_its_place_and_a_value_over_the_file_is_not_looked_for() -> None:
+    """The value hidden in one cell stands where it stands in another place the reader leaves out (it is judged there as written)."""
+    rows = [[_NAME, "Objective", STEP, DATA, EXPECTED, PLAIN],
+            ["Вход", "пароль: Zx9!Qw8vB", "Шаг", "—", "Готово", "в логе Zx9!Qw8vB и пароль: Zx9!Qw8vB"]]
+    data = _delimited(rows)
+    cleaned = cases_import._masked(data, read_cases(data, hide=False), hide_passwords(read_cases(data, hide=False))[0])[0]
+    assert cleaned.count("Zx9!Qw8vB") == 2 and "<пароль>" in cleaned and cleaned.splitlines()[1].endswith("Готово,в логе Zx9!Qw8vB и пароль: Zx9!Qw8vB")
+
+
+@pytest.mark.parametrize("place,column", [("Plain Text", PLAIN), ("BDD", BDD), ("row without Name", "Objective"), ("request block", DATA)])
+def test_the_refusal_of_a_secret_beyond_the_reader_names_its_row_and_column_and_never_the_value(tmp_path: Path, place: str, column: str) -> None:
+    data = _file(place, f"password={S}")
+    with pytest.raises(CasesImportError) as refused:
+        refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))
+    row = 3 if place == "row without Name" else 2
+    assert refused.value.code == "IMPORT_CSV_SECRET" and f"строка {row}, колонка {column}" in str(refused.value) and S not in str(refused.value), str(refused.value)
+
+
+def test_the_refusal_of_a_secret_in_a_cell_beyond_the_header_names_the_number_of_the_column(tmp_path: Path) -> None:
+    data = _file("cell beyond the header", f"password={S}")
+    with pytest.raises(CasesImportError) as refused:
+        refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))
+    assert "строка 3, колонка №9" in str(refused.value) and S not in str(refused.value), str(refused.value)
+
+
+def test_of_two_columns_of_one_name_the_reader_takes_the_last_and_the_first_is_judged_as_written(tmp_path: Path) -> None:
+    rows = [[_NAME, "Labels", STEP, DATA, EXPECTED, "Labels"], ["Вход", f"password={S}", "Открыть", "—", "Готово", "a, password: Zx9!Qw8vB"]]
+    data = _delimited(rows)
+    cases = read_cases(data, hide=False)
+    assert cases[0]["management"]["labels"] == ["a", "password: Zx9!Qw8vB"]  # the last column is the one the reader takes
+    with pytest.raises(CasesImportError) as refused:
+        refuse_secrets(tmp_path, "cases.csv", data, cases)
+    assert "строка 2, колонка Labels" in str(refused.value) and S not in str(refused.value), str(refused.value)
+    taken = _delimited([rows[0], ["Вход", "", "Открыть", "—", "Готово", "a, password: Zx9!Qw8vB"]])
+    cases = read_cases(taken, hide=False)
+    assert refuse_secrets(tmp_path, "cases.csv", taken, cases)[1] and "Zx9!Qw8vB" not in cases_import.hidden_bytes(taken).decode("utf-8")

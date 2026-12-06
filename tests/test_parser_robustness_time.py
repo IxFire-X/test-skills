@@ -99,16 +99,38 @@ def run(): reference_label(case)
 """, 0.25)
 
 
-def test_the_hidden_values_taken_out_of_the_raw_text_of_a_file() -> None:  # covers: _left, _hidden_text, _PARAMETER; the raw bytes of a megabyte with a value and a parameter in every line (a parameter is looked at for a signature)
+def test_the_cells_the_reader_takes_put_as_the_package_passes_them_on() -> None:  # covers: _masked, _spans, _decode, _rebuilt, _FIELDS, _QUOTED, _PARAMETER; a megabyte of 8-column rows, a value and a parameter in each
     _time(r"""
-from tools.cases_import import _left
-data = ("password: Qwerty123, {name} ab" + chr(10)) * 40_000
-data = data.encode()
-def run(): _left(data, ["Qwerty123"])
+import csv, io
+from tools.cases_import import _masked, hide_passwords, read_cases
+step = "Test Script (Step-by-Step) - "
+rows = [["Name", "Objective", "Labels", step + "Step", step + "Test Data", step + "Expected Result", "Test Script (Plain Text)", "Test Script (BDD)"]]
+for n in range(5_000):
+    rows.append([f"Кейс {n}", "цель {name}", "a, b, c", "Открыть", f"логин u{n} password: Qwerty{n}x {{name}}", "Готово", "строка " * 8, "дано " * 8])
+stream = io.StringIO(newline="")
+csv.writer(stream).writerows(rows)
+data = stream.getvalue().encode("utf-8")
+assert len(data) > 900_000
+cases = read_cases(data, hide=False)
+hidden = hide_passwords(cases)[0]
+def run(): _masked(data, cases, hidden)
 """, 3.0)
 
 
-def test_the_check_of_a_file_with_thousands_of_different_values() -> None:  # covers: hide_passwords, _hidden_text, _alternation; each value was a branch of the one expression: 1.5 MB took 4 s, 3 MB 13 s
+def test_the_cut_of_a_file_into_cells_in_one_pass() -> None:  # covers: _spans, _decode, _FIELDS, _QUOTED; 250 KB of quotes, of pairs of quotes, of delimiters, of line breaks, of an open quote
+    _time(r"""
+from tools.cases_import import _decode, _spans
+texts = ['"' * 250_000, '""' * 125_000, '"' + 'a"",' * 62_500, "," * 250_000, chr(13) * 250_000, (chr(13) + chr(10)) * 125_000, ';"' * 125_000, '"x' * 125_000]
+def run():
+    for delimiter in ",;":
+        for text in texts:
+            for cut in _spans(text, delimiter):
+                if cut:
+                    _decode(text[cut[0][0]:cut[0][1]])
+""", 3.0)
+
+
+def test_the_check_of_a_file_with_thousands_of_different_values() -> None:  # covers: hide_passwords, _masked, _alternation; each value was a branch of the one expression: 1.5 MB took 4 s, 3 MB 13 s
     _time(r"""
 import csv, io, random, string
 from pathlib import Path

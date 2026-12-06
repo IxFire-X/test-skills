@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import bisect
 import copy
+import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -27,7 +29,7 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
 from tools.output_guard import project_file
-from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
+from tools.zephyr_csv import STEP_COLUMNS, ZephyrCsvError, detect_delimiter, parse_zephyr_csv, require_human_csv, unformula
 from tools.run_store import project_of
 from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
 
@@ -207,10 +209,11 @@ def hide_text(text: str) -> str:
     return _hide_cell(text, True)[0]
 
 
-def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str]) -> list[dict[str, Any]]:
+def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str], own: bool = False) -> list[dict[str, Any]]:
     """A copy of the cases with each cell ``password_cells`` reads, but the Key, passed through ``fn(row, column, text, titled)``: the cells of the check
-    and of the replacement are the same.  A cell of a list (labels, components, …) is passed element by element: the check reads it joined, and a value ends where its element does."""
-    out = copy.deepcopy(cases)
+    and of the replacement are the same.  A cell of a list (labels, components, …) is passed element by element: the check reads it joined, and a value ends where its element does.
+    ``own``: the cases are the caller's own copy, or ``fn`` changes nothing — they are walked, not copied (a copy of a megabyte of cases is most of a pass)."""
+    out = cases if own else copy.deepcopy(cases)
     for case in out:
         row, management = case["row"], case["management"]
         case["title"], case["objective"] = fn(row, "Name", case["title"], True), fn(row, "Objective", case["objective"], True)
@@ -254,7 +257,7 @@ def hide_passwords(cases: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], l
             places.extend([(row, column)] * count)
             return text
 
-        hidden = _each(hidden, second)
+        hidden = _each(hidden, second, own=True)  # the copy of the first pass is ours
     return hidden, sorted(places, key=lambda place: place[0]), values
 
 
@@ -321,48 +324,155 @@ def _beside_the_script(cases: list[dict[str, Any]]) -> list[tuple[int, str, str]
     return cells
 
 
-def secret_cell(cases: list[dict[str, Any]], rule_id: str, signature: bool = False) -> str | None:
+def _raw_cells(data: bytes) -> list[tuple[int, str, str]]:
+    """(row, column, text) of every cell of the CSV as it stands, the ones beyond the header named by their number; only to name a place."""
+    text = data.decode("utf-8-sig", "replace")
+    try:
+        records = list(csv.reader(io.StringIO(text, newline=""), delimiter=detect_delimiter(text)))
+    except (ValueError, csv.Error):
+        return []
+    header = [cell.strip() for cell in records[0]] if records else []
+    return [(row, header[number] if number < len(header) else f"№{number + 1}", cell) for row, record in enumerate(records, start=1) for number, cell in enumerate(record)]
+
+
+def secret_cell(cases: list[dict[str, Any]], rule_id: str, signature: bool = False, data: bytes = b"") -> str | None:
     """«строка N, колонка X» of the first cell the content rule ``rule_id`` of ``secret_rules`` finds (``signature``: the rule of a signature, judged as
-    ``signature_rule`` judges the file), its quotes doubled as in the CSV — never the value."""
+    ``signature_rule`` judges the file), its quotes doubled as in the CSV — never the value.  The cells the reader takes first; then, of the ``data`` of the
+    CSV, any cell, the ones the reader leaves out (Plain Text, BDD, the block of a request, a row with no Name, a cell beyond the header) too."""
     cells = _cells(cases, ("Name", "Objective", "Precondition")) + _beside_the_script(cases)
-    for row, column, text in sorted(cells, key=lambda cell: cell[0]):
+    for row, column, text in sorted(cells, key=lambda cell: cell[0]) + (_raw_cells(data) if data else []):
         line = (text or "").replace('"', '""')
         if (signature_rule(Path("cell.csv"), line.encode("utf-8", "replace")) if signature else quoted_line_rule(".csv", line)) == rule_id:
             return f"строка {row}, колонка {column}"
     return None
 
 
-def _left(data: bytes, values: list[str]) -> bytes:
-    """The bytes of the CSV as the rule of «key — value» sees them once the values are hidden (a quote of a cell is doubled in the file) and the parameters
-    ``{name}`` are placeholders — what is still a secret then is no password of a cell.  The signatures are judged before, on the raw text (``refuse_secrets``)."""
-    return _PARAMETER.sub("<имя>", _hidden_text(data, values)).encode("utf-8")
+# a cell as csv.reader (the dialect of Excel) cuts it: a quoted part (a quote inside is doubled; an open quote runs to the end of the text), then what stands to
+# the next delimiter or line break as it is.  No nested quantifier over what its inner part may also match: one pass, no backtracking
+_FIELDS = {delimiter: re.compile(r'(?:"[^"]*(?:""[^"]*)*(?:"|\Z))?[^' + delimiter + r'\r\n]*') for delimiter in ",;"}
+_QUOTED = re.compile(r'"([^"]*(?:""[^"]*)*)(?:"|\Z)(.*)', re.S)
+_LISTS = frozenset(_MANAGED_COLUMNS[field] for field in ("components", "labels", "issues", "pages"))  # the cells ``_each`` passes element by element
 
 
-def _hidden_text(data: bytes, values: list[str]) -> str:
-    """The text of the CSV with each of ``values`` replaced by HIDDEN, where it stands (a quote of a cell is doubled in the file)."""
-    text = data.decode("utf-8-sig", "replace")
-    return re.sub(_alternation({value.replace('"', '""') for value in values}), HIDDEN, text) if values else text
+def _spans(text: str, delimiter: str) -> list[list[tuple[int, int]]]:
+    """The place (start, end) of each cell of each record of ``text``, a blank line a record of none — as ``csv.reader`` reads it (``_masked`` checks)."""
+    field, records, at, end = _FIELDS[delimiter], [], 0, len(text)
+    while at < end:
+        record, first = [], at
+        while True:
+            stop = field.match(text, at).end()
+            record.append((at, stop))
+            at = stop
+            if at < end and text[at] == delimiter:
+                at += 1
+            else:
+                break
+        records.append([] if record == [(first, first)] else record)
+        at += 2 if text.startswith("\r\n", at) else 1
+    return records
+
+
+def _decode(raw: str) -> str:
+    """The text of a cell from its place in the file: the quoted part without its quotes, the quote inside undoubled, then the rest as it stands."""
+    match = _QUOTED.match(raw) if raw.startswith('"') else None
+    return raw if match is None else match.group(1).replace('""', '"') + match.group(2)
+
+
+def _table(cases: list[dict[str, Any]]) -> dict[tuple[int, str], list[str]]:
+    """What ``_each`` passes: the texts of each cell (row, column) — a cell of a list, its elements."""
+    table: dict[tuple[int, str], list[str]] = {}
+
+    def note(row: int, column: str, text: str, _titled: bool) -> str:
+        table.setdefault((row, column), []).append(text)
+        return text
+
+    _each(cases, note, own=True)
+    return table
+
+
+def _rebuilt(whole: str, old: list[str], items: list[str], listed: bool) -> str:
+    """The text of a cell (``whole``) with its texts ``old`` (the elements of a list, or the text up to the block of a request) put as ``items``: the rest as it stands."""
+    if listed:
+        parts = whole.split(",")
+        pieces = iter(items)
+        if len(items) != sum(1 for part in parts if part.strip()):
+            raise _unreadable()
+        return ",".join(part.replace(part.strip(), next(pieces), 1) if part.strip() else part for part in parts)
+    if not whole.startswith(old[0]):
+        raise _unreadable()
+    return items[0] + whole[len(old[0]):]
+
+
+def _unreadable() -> CasesImportError:
+    return CasesImportError("ZEPHYR_CSV_NOT_CSV", "CSV режется на ячейки двумя способами по-разному — файл не принят")
+
+
+def _masked(data: bytes, cases: list[dict[str, Any]], hidden: list[dict[str, Any]]) -> tuple[str, str]:
+    """``(cleaned, judged)``: the text of the CSV with each cell the reader takes put as the package passes it on (``hidden``, the cases ``hide_passwords`` made of ``cases``),
+    and the same with the parameters ``{name}`` of those cells read as placeholders.  A cell of a replacement is replaced whole, by its place in the file — not by its value over
+    the file; all else (Key, Priority, Plain Text, BDD, the block of a request in Test Data, a cell of a row with no Name or beyond the header) stands as written.
+    ``judged`` is what the rule of «key — value» reads; ``cleaned`` is what goes on."""
+    text = data.decode("utf-8-sig")
+    try:
+        delimiter = detect_delimiter(text)
+        records = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    except (ValueError, csv.Error):
+        raise _unreadable() from None
+    spans = _spans(text, delimiter)  # the one cut of the file: it must give the cells ``csv.reader`` gives, or the file is not taken
+    if len(spans) != len(records) or any(len(cut) != len(record) or any(_decode(text[start:end]) != cell for (start, end), cell in zip(cut, record))
+                                         for cut, record in zip(spans, records)):
+        raise _unreadable()
+    index = {name.strip(): number for number, name in enumerate(records[0])}  # the last of two equal names, as the reader
+    after = _table(hidden)
+    edits: tuple[list[tuple[int, int, str]], list[tuple[int, int, str]]] = ([], [])
+    for (row, column), old in _table(cases).items():
+        new = after[(row, column)]
+        soft = [_PARAMETER.sub("<имя>", item) for item in new]
+        if new == old and soft == old:
+            continue
+        place = index.get(STEP_COLUMNS.get(column, column))
+        if place is None:
+            raise _unreadable()
+        start, end = spans[row - 1][place]
+        value = records[row - 1][place]
+        whole = unformula(value)
+        for found, items in zip(edits, (new, soft)):
+            if items != old:
+                body = value[:len(value) - len(whole)] + _rebuilt(whole, old, items, column in _LISTS)
+                found.append((start, end, '"' + body.replace('"', '""') + '"' if text[start] == '"' else body))
+    return tuple(_apply(text, found) for found in edits)  # type: ignore[return-value]
+
+
+def _apply(text: str, edits: list[tuple[int, int, str]]) -> str:
+    pieces, at = [], 0
+    for start, end, raw in sorted(edits):
+        pieces += [text[at:start], raw]
+        at = end
+    return "".join(pieces) + text[at:]
 
 
 def hidden_bytes(data: bytes) -> bytes:
-    """The CSV of cases as the package may quote its lines: the values read as passwords replaced by HIDDEN, the same bytes where there are none."""
-    values = hide_passwords(read_cases(data, hide=False))[2]
-    return _hidden_text(data, values).encode("utf-8") if values else data
+    """The CSV of cases as the package may quote its lines: each cell the reader takes as it passes it on (a password of it replaced by HIDDEN), the rest as written;
+    the same bytes where there is nothing to replace."""
+    cases = read_cases(data, hide=False)
+    cleaned = _masked(data, cases, hide_passwords(cases)[0])[0]
+    return data if cleaned == data.decode("utf-8-sig") else cleaned.encode("utf-8")
 
 
 def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> tuple[list[dict[str, Any]], str]:
     """A CSV the model would read (``--cases``, ``--reference``, ``style.samples``, said by ``name``): ``(the cases with the passwords of their cells replaced
     by HIDDEN, the sentence ``hidden_note`` says of it)``.  Refused, ``IMPORT_CSV_SECRET`` by row and column and never the value, is what no replacement takes:
-    a Key that reads as a password, and any secret the rule of the file still finds in the text once the values are hidden — a signature of a
-    token, a private key, an address with a login and a password."""
-    hidden, places, values = hide_passwords(cases)
+    a Key that reads as a password, a signature of a token, a private key or an address with a login and a password (judged on the raw text), and a
+    secret the rule of «key — value» finds in the text the package passes on — the cells it takes with their passwords replaced, the rest of the file as written:
+    a password beyond the cells the reader takes (Plain Text, BDD, the block of a request) is no cell's, the file is refused with it."""
+    hidden, places, _values = hide_passwords(cases)
     keys = [case["row"] for case in hidden if _cell_values(case["key"] or "", True) or assigned_spans(case["key"] or "")]  # the Key is never replaced
     if keys:
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: строка {keys[0]}, колонка Key: похоже на пароль")
     found = signature_rule(project / rel, data)  # a signature is judged on the raw text, before any replacement or parameter: neither a value hidden elsewhere nor {…} breaks it
-    secret = (found, "token-signature") if found else secret_rule(project / rel, _left(data, values), rel)  # else the rule the inventory would leave the CSV out by
+    secret = (found, "token-signature") if found else secret_rule(project / rel, _masked(data, cases, hidden)[1].encode("utf-8"), rel)  # else the rule the inventory would leave the CSV out by
     if secret is not None:
-        cell = secret_cell(cases if found else hidden, secret[0], bool(found))  # a signature is looked for in the cells as they are: a value hidden in one is no signature any more
+        cell = secret_cell(cases if found else hidden, secret[0], bool(found), data)  # a signature is looked for in the cells as they are: a value hidden in one is no signature any more
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: " + (f"{cell}: " if cell else "")
                                + f"правило секретов {secret[0]} ({secret[1]}) — файл не войдёт в опись")
     return hidden, hidden_note(places)

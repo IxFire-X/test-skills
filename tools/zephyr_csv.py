@@ -19,6 +19,7 @@ from tools.test_case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as 
 
 _STEP, _DATA, _EXPECTED = (
     "Test Script (Step-by-Step) - Step", "Test Script (Step-by-Step) - Test Data", "Test Script (Step-by-Step) - Expected Result")
+STEP_COLUMNS = {"Step": _STEP, "Test Data": _DATA, "Expected Result": _EXPECTED}  # the names the cases give the cells of a step, and the columns they stand in
 _PRIORITY = {"High": "HIGH", "Normal": "MEDIUM", "Low": "LOW"}
 assert set(_PRIORITY) == set(_PRIORITIES.values())
 
@@ -44,7 +45,7 @@ def detect_delimiter(text: str) -> str:
     return max(known, key=known.__getitem__)
 
 
-def _unformula(value: str) -> str:
+def unformula(value: str) -> str:
     """Undo ``_formula_safe``: the ``'`` before a formula start or before whitespace-only text with a line break."""
     if not value.startswith("'"):
         return value
@@ -86,7 +87,7 @@ def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
     for number, record in enumerate(records[1:], start=2):
         if not any(cell.strip() for cell in record):
             continue
-        row = {column: _unformula(record[index]) if index < len(record) else "" for index, column in enumerate(header)}
+        row = {column: unformula(record[index]) if index < len(record) else "" for index, column in enumerate(header)}
         if row["Name"].strip():
             priority = row.get("Priority", "")
             if priority and priority not in _PRIORITY:
