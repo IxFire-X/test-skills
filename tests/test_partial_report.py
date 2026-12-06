@@ -152,3 +152,11 @@ def test_an_accepted_run_of_mode_b_keeps_its_first_line() -> None:
     report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": "local-pilot-v1",
               "counts": {"automation": True, "execution": "PASS", "accepted": True}, "execution_stats": {"total": 5, "passed": 5, "failed": 0, "errors": 0}}
     assert _acceptance_lines(report)[2] == "**Кейсы: принято 74 из 74. Автотесты: прошли 5 из 5 методов. Прогон принят.**"
+
+
+def test_a_run_of_mode_b_that_is_still_open_keeps_its_first_line() -> None:
+    from tools.run_report import _acceptance_lines
+
+    report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": "local-pilot-v1",
+              "counts": {"automation": False, "execution": None, "accepted": None}, "stops": {"reason_code": None}}
+    assert _acceptance_lines(report)[2] == "**ПРИНЯТ: 74 из 74 кейсов.**"

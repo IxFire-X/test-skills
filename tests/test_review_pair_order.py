@@ -130,3 +130,53 @@ def test_two_early_refusals_close_the_run_and_its_first_line_is_not_accepted(tmp
     assert (report["counts"]["automation"], report["counts"]["accepted"], report["stops"]["reason_code"]) == (False, False, "STAGE_RETRY_EXHAUSTED"), report["counts"]
     lines = _acceptance_lines({**report, "acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0)})
     assert "Прогон не принят." in lines[2] and not lines[2].startswith("**ПРИНЯТ:"), lines
+
+
+def _files(answer: dict, files: list) -> dict:
+    answer["artifacts"]["autotest_review"]["reviewed_files"] = files
+    return answer
+
+
+def _file_rows(answer: dict) -> list:
+    return list(answer["artifacts"]["autotest_review"]["reviewed_files"])
+
+
+def test_the_same_files_in_another_order_are_taken_by_submit_and_by_materialize(tmp_path: Path) -> None:
+    run = shared_autotest_run(tmp_path)
+    answer = _answer(run)
+    _files(answer, _file_rows(answer)[::-1])
+    assert submit_stage(run["root"], REVIEWER, answer, "--dry-run")[0] == 0 and submit_stage(run["root"], REVIEWER, None)[0] == 0
+    assert generated_delta.materialization_refusal(run["root"], run["attempt"]) is None
+
+
+@pytest.mark.parametrize("spoil", [lambda rows: rows[:1], lambda rows: [*rows, {"file_id": "FILE-third", "content_digest": rows[0]["content_digest"]}], lambda rows: [*rows, rows[0]], lambda rows: []],
+                         ids=["missing", "extra", "twice", "empty"])
+@pytest.mark.parametrize("flags", [("--dry-run",), ()], ids=["dry-run", "submit"])
+def test_a_wrong_set_of_files_is_refused_at_submit_and_points_at_the_files(tmp_path: Path, spoil, flags: tuple) -> None:
+    run = shared_autotest_run(tmp_path)
+    answer = _answer(run)
+    _files(answer, spoil(_file_rows(answer)))
+    before = _events(run["root"])
+    code, out = submit_stage(run["root"], REVIEWER, answer, *flags)
+    assert code == 2 and "/artifacts/autotest_review/reviewed_files" in json.dumps(out) and _events(run["root"]) == before
+
+
+@pytest.mark.parametrize("spoil", [lambda rows: rows[:1], lambda rows: [*rows, {"file_id": "FILE-third", "content_digest": rows[0]["content_digest"]}], lambda rows: []], ids=["missing", "extra", "empty"])
+def test_a_wrong_set_of_files_is_the_refusal_of_the_chain_of_materialize(tmp_path: Path, spoil) -> None:
+    run = shared_autotest_run(tmp_path)
+    artifact = automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
+    add_second_file(artifact)
+    answer = review(run["document"], artifact, {"reviewer_invocation_id": "r", "generator_invocation_id": "g"}, "ПРИНЯТО", session_id="s")
+    _files(answer, spoil(_file_rows(answer)))
+    assert "AUTOTEST_REVIEW_FILE_COVERAGE" in {row["code"] for row in automation_validation.review_binding_rows(answer, artifact, run["document"], None)}
+
+
+def test_a_file_twice_is_refused_by_the_function_itself_without_the_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_autotest_run(tmp_path)
+    artifact = automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
+    add_second_file(artifact)
+    monkeypatch.setattr(automation_validation, "schema_diagnostics", lambda *_args, **_kwargs: [])
+    answer = review(run["document"], artifact, {"reviewer_invocation_id": "r", "generator_invocation_id": "g"}, "ПРИНЯТО", session_id="s")
+    rows = _file_rows(answer)
+    _files(answer, [rows[0], rows[0]])
+    assert "AUTOTEST_REVIEW_FILE_COVERAGE" in {row["code"] for row in automation_validation.review_binding_rows(answer, artifact, run["document"], None)}
