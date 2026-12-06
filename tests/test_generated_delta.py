@@ -956,3 +956,25 @@ def test_generated_delta_schema_rejects_dispositions_and_invalid_completion_shap
     partial_without_unwritten["facts"] = {"completion": "PARTIAL", "verification": "NOT_APPLICABLE", "reason_code": "MATERIALIZATION_INCOMPLETE", "accepted": False}
     with pytest.raises(ValidationError):
         Draft202012Validator(schema).validate(partial_without_unwritten)
+
+
+@pytest.mark.parametrize("path", ["sample2.py", "Tests/test_products.py"])
+def test_the_target_lock_refuses_a_path_outside_the_test_root_by_itself(tmp_path: Path, path: str):
+    with pytest.raises(GeneratedDeltaError, match="escapes selected native test root"):
+        generated_delta._target(tmp_path, "tests", path)
+
+
+def test_the_confined_write_refuses_a_target_outside_the_test_root_by_itself(tmp_path: Path):
+    from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root
+
+    (tmp_path / "tests").mkdir()
+    with pytest.raises(OutputConfinementError, match="below exact confined root"):
+        atomic_write_confined_bytes_at_root(tmp_path, tmp_path / "tests", tmp_path / "sample2.py", b"x")
+    assert not (tmp_path / "sample2.py").exists()
+
+
+def test_a_generated_path_outside_the_test_root_is_a_conflict_and_nothing_is_written(tmp_path: Path):
+    inputs = _inputs(tmp_path, mutate=lambda automation: automation["artifacts"]["generated_files"][0].__setitem__("path", "sample2.py"))
+    with pytest.raises(GeneratedDeltaError, match="escapes selected native test root") as refused:
+        _materialize(tmp_path, inputs)
+    assert refused.value.code == "MATERIALIZATION_CONFLICT" and not (tmp_path / "sample2.py").exists()
