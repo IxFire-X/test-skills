@@ -454,7 +454,6 @@ def test_a_cell_with_crlf_is_split_like_one_with_lf(cell: str, parts: list[str])
     assert split_expected(cell) == parts
 
 
-@pytest.mark.xfail(strict=True, reason="a Key twice in a CSV is not refused: a rewritten case with a doubled Key counts as a human one (ask the owner)")
 def test_a_csv_with_one_key_on_two_cases_is_refused() -> None:
     data = ("Key,Name,Objective,Test Script (Step-by-Step) - Step,Test Script (Step-by-Step) - Expected Result\r\n"
             "PC-T1,A,o,s,e\r\nPC-T1,B,p,t,f\r\n").encode("utf-8")
