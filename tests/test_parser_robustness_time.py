@@ -99,7 +99,7 @@ def run(): reference_label(case)
 """, 0.25)
 
 
-def test_the_hidden_values_taken_out_of_the_raw_text_of_a_file() -> None:  # covers: _left, _PARAMETER; the raw bytes of a megabyte with a value in every line
+def test_the_hidden_values_taken_out_of_the_raw_text_of_a_file() -> None:  # covers: _left, _hidden_text, _PARAMETER; the raw bytes of a megabyte with a value and a parameter in every line (a parameter is looked at for a signature)
     _time(r"""
 from tools.cases_import import _left
 data = ("password: Qwerty123, {name} ab" + chr(10)) * 40_000
