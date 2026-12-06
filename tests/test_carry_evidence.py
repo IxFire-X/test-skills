@@ -129,3 +129,10 @@ def test_a_source_of_another_package_whose_reviewer_read_the_document_is_still_r
     source = _accepted_with(tmp_path, monkeypatch, [PAGE])
     monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "sha256:" + "f" * 64)
     assert "пакет иной" in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]
+
+
+def test_the_second_check_of_the_package_refuses_a_source_read_whole_when_the_documents_are_apart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted_with(tmp_path, monkeypatch, [PAGE])
+    real = model_inputs.other_pack  # the first check (the source read by its receipts) passes; the second one, of the source read whole, is the one that holds here
+    monkeypatch.setattr(model_inputs, "other_pack", lambda found, *rest: "пакет иной" if "aside" in found else real(found, *rest))
+    assert "пакет иной" in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]
