@@ -452,10 +452,24 @@ def _apply(text: str, edits: list[tuple[int, int, str]]) -> str:
 
 
 def _quoted(cleaned: str, values: list[str]) -> str:
-    """``cleaned`` for the output only: each place of it a value the first pass hid (``MIN_ELSEWHERE`` signs or more, the borders neither a letter nor a digit) stands in,
-    in a cell of the reader or beyond it, is ``HIDDEN`` — one expression, a quote of the value also doubled as in the file.  Taken after the judgment: the rule never reads it."""
-    wide = {form for value in values if len(value) >= MIN_ELSEWHERE for form in (value, value.replace('"', '""'))}
-    return re.sub(r"(?<![^\W_])(?:" + _alternation(wide) + r")(?![^\W_])", HIDDEN, cleaned) if wide else cleaned
+    """``cleaned`` for the output only: in each cell of it — of the reader or beyond it, the header and the column Priority (the reader checks it) left out — each place a value
+    the first pass hid (``MIN_ELSEWHERE`` signs or more, the borders neither a letter nor a digit) stands in is ``HIDDEN``, one expression.  The value is looked for in the text
+    of a cell and put back in its record (a quote doubled as in the file): never across the border of two cells, so the cells, the records and the quotes of the file stay.
+    Taken after the judgment: the rule never reads it."""
+    wide = {value for value in values if len(value) >= MIN_ELSEWHERE}
+    if not wide:
+        return cleaned
+    word = re.compile(r"(?<![^\W_])(?:" + _alternation(wide) + r")(?![^\W_])")
+    records = _spans(cleaned, detect_delimiter(cleaned))
+    checked = {number for number, (start, end) in enumerate(records[0] if records else []) if _decode(cleaned[start:end]).strip() == "Priority"}
+    edits = []
+    for record in records[1:]:
+        for number, (start, end) in enumerate(record):
+            text = _decode(cleaned[start:end])
+            found = word.sub(HIDDEN, text) if number not in checked else text
+            if found != text:
+                edits.append((start, end, '"' + found.replace('"', '""') + '"' if cleaned[start] == '"' else found))
+    return _apply(cleaned, edits)
 
 
 def hidden_bytes(data: bytes) -> bytes:
