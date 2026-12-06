@@ -567,6 +567,8 @@ def cmd_finish(args: Any) -> int:
             refusal = detail if outcome == "AUTOMATION_NOT_MATERIALIZABLE" else None
         except (KeyError, OSError, TypeError, ValueError):
             refusal = None
+    # the drift of the project before the closing: what ``status`` between the last submit and finish said; ingest compares an executed attempt itself
+    drift = {} if executed or attempt.get("state") == "TERMINAL" or _moved_project_note(project, root) is not None else _status_drift(project, root, run["manifest"], attempt)
     abandon = getattr(args, "abandon", None)
     if abandon is not None and (executed or attempt.get("state") == "TERMINAL"):
         from tools import execution_gate
@@ -644,7 +646,7 @@ def cmd_finish(args: Any) -> int:
                       if isinstance(manifest.get("scan_request"), Mapping)
                       else "scan с теми же --module, --docs и --profile, что у этого прогона, и --accept-self-review")}
            if result.get("reason_code") == "INDEPENDENCE_UNVERIFIED" else {}),
-        **_next_run(project, manifest, result.get("reason_code")), **report_next(project, root),
+        **_next_run(project, manifest, result.get("reason_code")), **report_next(project, root), **drift,
     })
     return int(closed["exit_code"])
 
