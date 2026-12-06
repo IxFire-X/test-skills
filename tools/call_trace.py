@@ -26,6 +26,8 @@ _RUN_ID = re.compile(r"[0-9a-f]{32}")
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")  # a stage id as json_cli reads it: any other text of --stage is not kept
 _COUNTS: dict[str, int] = {}
 _SCANNED: list[str] = []  # the run a scan made: it is in no argument (run_pipeline notes it)
+_JOURNALS: set[str] = set()  # the journals one command read whole: the number is kept, never the path
+_ANSWER: dict[str, Any] = {}  # the digest of the answer and whether it named the next command: never its text
 
 
 def on() -> bool:
@@ -38,9 +40,33 @@ def note_run(run_id: Any) -> None:
         _SCANNED[:] = [str(run_id)]
 
 
+def note_answer(payload: Any) -> None:
+    """The answer a command prints: its 12-sign digest and whether it names the next command (``next_command`` or ``next``)."""
+    if on():
+        from tools.digests import json_digest
+
+        body = payload.get("result", payload) if isinstance(payload, dict) else None
+        _ANSWER.update(answer=json_digest(body)[7:19], next_given=isinstance(body, dict) and bool(body.get("next_command") or body.get("next")))
+
+
+def _seq(project: Path | None, run_id: str | None) -> int | None:
+    """The lines of the journal of the run (the length ``seq`` counts), read as bytes and never checked; None when there is no journal."""
+    from tools.confined_output import read_confined_bytes
+
+    if project is None or run_id is None or not _RUN_ID.fullmatch(run_id):
+        return None
+    root = project / ".pilot-runs" / run_id
+    with contextlib.suppress(Exception):
+        data = read_confined_bytes(project, root, root / "events.jsonl")
+        return None if data is None else data.count(b"\n")
+    return None
+
+
 def _counting(name: str, function: Callable[..., Any]) -> Callable[..., Any]:
     def counted(*args: Any, **kwargs: Any) -> Any:
         _COUNTS[name] = _COUNTS.get(name, 0) + 1
+        if name == "journal_full" and len(args) > 1:
+            _JOURNALS.add(str(args[1]))
         return function(*args, **kwargs)
     counted.__counted__ = True  # type: ignore[attr-defined]
     return counted
@@ -86,7 +112,7 @@ def _name(module: str, argv: list[str]) -> str:
     return " ".join([module, *([command] if command else []), *(["--dry-run"] if "--dry-run" in argv else [])])
 
 
-def _write(module: str, argv: list[str], code: int, ms: int) -> None:
+def _write(module: str, argv: list[str], code: int, ms: int, seq_before: int | None) -> None:
     from tools.clock import utc_now_z
     from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes
 
@@ -94,7 +120,8 @@ def _write(module: str, argv: list[str], code: int, ms: int) -> None:
     if project is None or run_id is None or not _RUN_ID.fullmatch(run_id):
         return
     row = {"command": _name(module, argv), "stage": stage if (stage := _value(argv, "--stage")) and _LABEL.fullmatch(stage) else None, "dry_run": "--dry-run" in argv, "rc": code, "ms": ms,
-           **{name: _COUNTS.get(name, 0) for name, _module, _attribute in COUNTED}, "at": utc_now_z()}
+           **{name: _COUNTS.get(name, 0) for name, _module, _attribute in COUNTED}, "seq_before": seq_before, "seq_after": _seq(project, run_id),
+           "answer": _ANSWER.get("answer"), "next_given": _ANSWER.get("next_given"), "journals": len(_JOURNALS), "at": utc_now_z()}
     confined, target = project / ".pilot-runs", project / ".pilot-runs" / ".trace" / f"{run_id}.jsonl"
     old = read_confined_bytes(project, confined, target) or b""
     atomic_write_confined_bytes_at_root(project, confined, target, old + json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
@@ -107,13 +134,18 @@ def run(module: str, main: Callable[[], int]) -> int:
     argv = sys.argv[1:]
     _count_calls()
     _COUNTS.clear()
+    _JOURNALS.clear()
+    _ANSWER.clear()
+    before = None
+    with contextlib.suppress(Exception):  # the measure never fails the command
+        before = _seq(*_where(argv))
     start = time.perf_counter()
     try:
         code = main()
     except SystemExit as stop:
         code = 0 if stop.code is None else stop.code if isinstance(stop.code, int) else 1  # as Python exits: None is success, a message is 1
     with contextlib.suppress(Exception):  # the trace is a measure: a line that cannot be written (a link in its place, a full disk) is skipped
-        _write(module, argv, int(code or 0), round((time.perf_counter() - start) * 1000))
+        _write(module, argv, int(code or 0), round((time.perf_counter() - start) * 1000), before)
     return code
 
 
