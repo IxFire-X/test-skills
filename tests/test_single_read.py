@@ -26,3 +26,47 @@ def test_a_section_view_is_never_written_from_bytes_the_inventory_did_not_bind(t
     code, scan = _scan(project, monkeypatch, docs=[f"{DOCS}#{FUNCTIONAL}"])
     held = [path for path in (project / ".pilot-runs").rglob("*") if path.is_file() and PASSWORD.encode() in path.read_bytes()]
     assert held == [], (code, scan.get("reason"), [path.name for path in held])
+
+
+def _generated(tmp_path: Path) -> Path:
+    from tests.test_review_requested import _generated_run
+
+    return Path(_generated_run(tmp_path)["run_root"])
+
+
+def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    from tools import run_store
+
+    seen: list[str] = []
+    original = run_store._read_artifact
+
+    def counted(project, root, target, name):
+        seen.append(name)
+        return original(project, root, target, name)
+
+    monkeypatch.setattr(run_store, "_read_artifact", counted)
+    return seen
+
+
+def test_the_manifest_of_a_run_is_read_once_in_a_command_and_once_on_leaving_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+
+    root = _generated(tmp_path)
+    seen = _count_reads(monkeypatch)
+    with pilot_state.closure_cache():
+        for _ in range(20):
+            pilot_state.read_run(root)
+    assert seen.count("run manifest") == 2 and seen.count("authorization receipt") == 2, seen
+
+
+def test_a_manifest_changed_inside_a_command_is_refused_on_leaving_it(tmp_path: Path) -> None:
+    from tools import pilot_state
+
+    root = _generated(tmp_path)
+    with pytest.raises(ValueError), pilot_state.closure_cache():
+        pilot_state.read_run(root)
+        path = root / "run-manifest.json"
+        data = bytearray(path.read_bytes())
+        at = bytes(data).index(b"sha256:") + len(b"sha256:")
+        data[at] = ord("0") if data[at] != ord("0") else ord("1")
+        path.write_bytes(bytes(data))  # no read after this one: only the check on leaving can meet it
