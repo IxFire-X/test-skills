@@ -183,3 +183,10 @@ def test_the_second_pass_looks_for_a_value_of_six_signs_and_not_for_one_of_five(
     five, six = "Ab1!x", "Ab1!xy"  # MIN_ELSEWHERE is 6: a value shorter than that is hidden beside its word alone
     assert _case(data=f"password: {five}", expected=f"Ответ {five}")["steps"][0]["expected"] == f"Ответ {five}"
     assert _case(data=f"password: {six}", expected=f"Ответ {six}")["steps"][0]["expected"] == "Ответ <пароль>"
+
+
+def test_the_refusal_of_a_case_with_no_steps_does_not_print_the_value_of_its_title() -> None:
+    data = _csv(Name=f"Вход password: {V}!", step="", data="", expected="")
+    with pytest.raises(Exception) as refused:
+        read_cases(data)
+    assert "нет шагов" in str(refused.value) and V not in str(refused.value) and "<пароль>" in str(refused.value)
