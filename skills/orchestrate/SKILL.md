@@ -16,9 +16,9 @@ You are the controller in a model-enabled CLI. Do not launch the model from Pyth
 artifacts; they do not run the build or tests. Cases go with the profile `cases-only-v1`; autotests (`local-pilot-v1`, mode B) are in the delivery of the profile `mode-b` (`doctor` names it): run them by `references/mode-b.md`; `cases-only` has none.
 Talk to the human in Russian. Say the texts in «…» word for word; codes, keys and commands stay as they are.
 
-Human request → mode: [requests.md](references/requests.md). This is a map of the stages. A command's arguments — `python -m tools.api <command> --help`; what to do next — `next_command` in the answer of `scan`, `prepare`, `submit`, `finish`, `ingest`: run it as is; a refusal names its command in `next`. `status` — only after `/clear`, after `--dry-run` or `--abort`, after a refusal where `next` is null, and when the answer has no `next`.
+Human request → mode: [requests.md](references/requests.md). A command's arguments — `python -m tools.api <command> --help`; what to do next — `next_command` of the answer (of a refusal — `next`); no `next` — `status`.
 Before work — `python -m tools.doctor --root <pack-root>`. Call tools with the package as cwd and an absolute `--project`; do not import the package's functions.
-`prepare` and `submit` — `python -m tools.api <command> --run-root <run> --stage <id>`; `scan`, `status`, `finish`, `report` — `python -m tools.run_pipeline <name>` (in full below). The answer is one line of JSON: `status: ok` and `result`,
+`prepare` and `submit` — `python -m tools.api <command> --run-root <run> --stage <id>`; `scan`, `status`, `finish`, `report` — `python -m tools.run_pipeline <name>`. The answer is one line of JSON: `status: ok` and `result`,
 `invalid` (code 1) or `error` (code 2: `code`, `message`, `fix`). You may write only to `<project>/.pilot-runs/`, `.skillsrc` and `<run>/published`.
 In `--model-id` write the actual model ID of your CLI. Do not create a clone, worktree, sandbox, dependency, CI/cron, commit, push or PR.
 
@@ -50,7 +50,7 @@ Module, `.skillsrc`, exclusions, `--docs path#Section`, a repeat of the marking 
 
 The cycle of each model stage: `python -m tools.api prepare --run-root <run> --stage <id>` prints `read` — the summary of the model's files `files_summary` with `list_path` (one size call
 per batch; the measure — `step_size`), `answer_slot` and `budget`; the model's answer goes as is into `answer_slot`; `python -m tools.api submit --run-root <run> --stage <id>` accepts it (`--dry-run` — checks only; `--transport-attempts 2` —
-the only repeat) and prints the receipt (`result.path`, `content_digest`, `output_bytes`, `warning`), not the body. `<id>` with the revision number (`…:r1`) is named by `next_command`. The stage's role — `skills/<role>/SKILL.md` (the contract and the answer schema are there): `context-marker`, `tc-generator`, `tc-reviewer`.
+the only repeat) and prints the receipt (`result.path`, `content_digest`, `output_bytes`, `warning`), not the body. `<id>` with the revision (`…:r1`) is in `next_command`. The stage's role — `skills/<role>/SKILL.md` (the contract and the answer schema are there): `context-marker`, `tc-generator`, `tc-reviewer`.
 
 1. **Marking.** `context-marker:baseline`, or in parts `:requirements`, then `:batch-NNN`. Digest — the `sha256` of the `list_path` line (not `digest`; `build_context` gives it too; the split — for OpenSpec). Import — [import.md](references/import.md). The output that accepted the marker names `requirements_file`: tell the human once «Что взято в требования — <путь>: строки из ваших документов.», at the pause next to the list of gaps. Do not retell the file, do not edit it, take nothing from it for your work; no `requirements_file` — say nothing.
 2. **Pause.** Gaps without an observation channel, an expected result or access — `state: scope_pause` (`scope_gaps`). `prepare --stage scope` prints the gaps and the answer forms.
@@ -73,7 +73,7 @@ the only repeat) and prints the receipt (`result.path`, `content_digest`, `outpu
 3. `submit --stage tc-reviewer:canonical` puts the set into `<run>/published`. If the review cannot reach a verdict — `submit --abort REVIEW_CONTEXT_LIMIT` or `REVIEW_UNUSABLE`, then `finish`.
 
 By the `outcome` of the `submit` answer (BLOCKING findings on the real cases decide it; a finding on a control error does not reject a case: «ТРЕБУЕТ ДОРАБОТКИ» with `ACCEPTED_WHOLE` is possible) tell the human: `ACCEPTED_WHOLE` — the set is accepted, `finish`. `PARTIAL` — accepted in part: the good cases are in the set, the rejected ones apart (`*.REJECTED-CASES.*`, do not import them into Zephyr);
-if `next_command` of the answer names `prepare tc-generator:rework-1` — one rework round (`tc-generator:rework-1`, then `tc-reviewer:rework-1`, `--fresh-context` as in the first, with `no` without a label), do not call `finish` before it; it does not work out —
+if `next` names `prepare tc-generator:rework-1` — one rework round (`tc-generator:rework-1`, then `tc-reviewer:rework-1`, `--fresh-context` as in the first, with `no` without a label), do not call `finish` before it; it does not work out —
 `submit --stage tc-generator:rework-1 --abort REWORK_UNUSABLE`: the set goes out without the rework, the run goes on. `REWORK` — rejected whole, `finish` closes the run without a CSV. Without host isolation evidence do not accept the branch (`independence_unverified`).
 
 ## 5. Closing and report
