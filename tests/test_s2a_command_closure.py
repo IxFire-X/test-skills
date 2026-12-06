@@ -84,3 +84,22 @@ def test_a_line_forged_during_an_api_submit_gives_the_error_alone(tmp_path: Path
     code, answer = _api(["submit", "--run-root", str(root), "--stage", "context-marker:baseline"], capsys)
     assert forged and code == 2 and answer["status"] == "error", answer
 
+
+_UNPREPARED = ["submit", "--run-root", "{root}", "--stage", "context-marker:baseline"]
+
+
+def test_a_refused_api_submit_checks_the_whole_journal_twice_the_first_and_the_final(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _attempt_id, _digests = _marker_run(tmp_path)
+    counts = _count_full_checks(monkeypatch)
+    code, answer = _api([word.format(root=root) for word in _UNPREPARED], capsys)
+    assert code == 2 and answer["code"] == "STAGE_NOT_PREPARED" and "next" in answer, answer
+    assert counts["full"] <= 2, counts  # 5 before: the refusal was recorded and its next step read outside the block
+
+
+def test_a_line_forged_during_a_refused_api_submit_gives_the_error_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import api
+
+    root, _attempt_id, _digests = _marker_run(tmp_path)
+    forged = forge_after(monkeypatch, api, "_record_refusal", lambda args, *_rest: args.run_root)
+    code, answer = _api([word.format(root=root) for word in _UNPREPARED], capsys)
+    assert forged and code == 2 and answer["status"] == "error" and answer["code"] != "STAGE_NOT_PREPARED", answer
