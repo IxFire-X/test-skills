@@ -95,6 +95,23 @@ def test_a_manual_set_gets_text_errors_and_as_many_twins_on_other_cases() -> Non
     assert rows.wanted == rc.canary_count(5)
 
 
+def test_an_import_puts_no_control_error_in_the_text_of_the_human_cases() -> None:
+    document = _manual_set()
+    _work, rows = rc.seed(document, {case["case_id"] for case in document["test_cases"]})
+    assert list(rows) == [] and rc.outcome(rows, {"artifacts": {}})["warning"] is None  # nothing to seed is not a weak review
+
+
+def test_an_import_still_seeds_the_new_case_of_the_generator() -> None:
+    document = _manual_set()
+    work, rows = rc.seed(document, {"TC-1", "TC-2", "TC-3", "TC-4"})
+    assert rows and {row["case_id"] for row in rows} == {"TC-5"}
+    assert [case for case in work["test_cases"] if case["case_id"] != "TC-5"] == [case for case in document["test_cases"] if case["case_id"] != "TC-5"]
+
+
+def test_no_human_cases_is_the_seeding_of_before() -> None:
+    assert rc.seed(_manual_set(), ()) == rc.seed(_manual_set())
+
+
 def test_the_same_candidate_gives_the_same_rows() -> None:
     assert rc.seed(_manual_set())[1] == rc.seed(_manual_set())[1]
 
