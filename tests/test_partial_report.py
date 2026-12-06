@@ -128,13 +128,17 @@ def test_a_run_of_the_cases_only_keeps_its_first_line() -> None:
     assert _first_line(None, True, None, automation=False) == "**ПРИНЯТ: 76 из 76 кейсов.**"
 
 
-@pytest.mark.parametrize("code", ["AUTOMATION_NOT_MATERIALIZABLE", "AUTOMATION_REJECTED", "AUTOMATION_BLOCKED", "STAGE_RETRY_EXHAUSTED", "MATERIALIZATION_INCOMPLETE", None])
-def test_a_run_that_expected_tests_and_is_not_accepted_says_the_tests_did_not_run_in_the_first_line(code: str | None) -> None:
+_NOT_WRITTEN = {"AUTOMATION_NOT_MATERIALIZABLE": " (принятую автоматизацию нельзя записать в проект)", "AUTOMATION_REJECTED": " (автоматизация отклонена ревью)", "AUTOMATION_BLOCKED": " (автоматизация заблокирована)",
+                "STAGE_RETRY_EXHAUSTED": " (стадия автоматизации исчерпала единственный повтор)", "MATERIALIZATION_INCOMPLETE": "", None: ""}
+
+
+@pytest.mark.parametrize("code", list(_NOT_WRITTEN))
+def test_a_run_that_expected_tests_and_is_not_accepted_says_the_tests_are_not_in_the_project_and_why(code: str | None) -> None:
     from tools.run_report import _acceptance_lines
 
     report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": "local-pilot-v1",
               "counts": {"automation": False, "execution": "NOT_APPLICABLE", "accepted": False}, "stops": {"reason_code": code}}
-    assert _acceptance_lines(report)[2] == "**Кейсы: принято 74 из 74. Автотесты: запуск не выполнен. Прогон не принят.**"
+    assert _acceptance_lines(report)[2] == f"**Кейсы: принято 74 из 74. Автотесты: в проект не записаны{_NOT_WRITTEN[code]}. Прогон не принят.**"
 
 
 @pytest.mark.parametrize("code", ["STAGE_RETRY_EXHAUSTED", None])
