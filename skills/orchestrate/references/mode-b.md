@@ -19,7 +19,7 @@ The same stages as in `SKILL.md`. A refusal of the review or an abort before the
 
 ## 3. Autotests
 
-The same cycle as for cases: `prepare --run-root <run> --stage <id>` → the answer into `answer_slot` → `submit`; then the `next_command` of the answer; `<id>` with the revision number (`tc-to-autotest:r1`) is named by `next_command`.
+The same cycle as for cases: `prepare --run-root <run> --stage <id>` → the answer into `answer_slot` → `submit`; then the `next_command` of the answer (`materialize` has none: it is named by `next` of the answer; no `next` — `status`); `<id>` with the revision number (`tc-to-autotest:r1`) is named by `next_command`.
 
 1. `prepare --stage tc-to-autotest:rN` prints `read`, `answer_slot`, `budget`; in `read` — `java_level` (the Java level of the module), `junit_params` (whether junit-jupiter-params is there for `param_group`) and `occupied_paths` (occupied paths — name new tests otherwise): pass them to the generator; `files` holds `pom.xml`/`build.gradle*` of the module (the basis `файл сборки`) and the file `окружение тестов` (the imports of the project's tests) — pass them to the generator and to the autotest reviewer. Into the slot — the full artifact: `source.document_id` and `source.revision` are written by the model — as in the view of the set from `read`;
    `source_digest`, `effective_bundle_receipt_digest`, `content_digest` and the predecessor's digest are put by `submit`. `submit --dry-run` checks the answer and its compatibility with the module's runner before writing; a refusal writes no answer and no journal event (only a line for the report) — fix the slot and repeat (`--transport-attempts 2` — the only repeat).

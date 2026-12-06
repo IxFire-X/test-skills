@@ -21,7 +21,7 @@ not rescan the project, create a run/attempt, or widen feature/module scope.
 
 ## Parts
 
-A module whose context does not fit one call is marked in parts (`status` names the step, `tools.api prepare` publishes it):
+A module whose context does not fit one call is marked in parts (`next_command` of the answer names the step, `tools.api prepare` publishes it):
 
 - `context-marker:requirements` — the documents of the run only, no code. Produce the complete normalized requirement
   set as below, with the one source `шаг требований — код не анализировался`. OpenSpec files alone (no `--cases`): code answers this step

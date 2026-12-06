@@ -1,6 +1,6 @@
 # Review of the rework (`tc-reviewer:rework-1`)
 
-`status` named this stage: the first review rejected part of the cases, the generator fixed them once. The second round is only about them; the cases accepted in the first round you do not see and do not change.
+`next_command` of the answer named this stage: the first review rejected part of the cases, the generator fixed them once. The second round is only about them; the cases accepted in the first round you do not see and do not change.
 
 ## The input
 The view `<sha>.rework-review-view.json` (the code builds it, do not change it): `candidate` — the reference for the report; `cases` — the reworked cases; `first_round` — the blocking findings of the first round for each; `requirements`, `capabilities` — what the cases rest on. Check: what the finding named is fixed, the case checks its requirements, there is no new defect.

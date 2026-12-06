@@ -2,7 +2,7 @@
 
 ## Import
 
-`scan --cases <csv>` without `--docs`: the step `context-marker:requirements` is answered by the code — `prepare --stage context-marker:requirements` (`status` names it; there is no slot,
+`scan --cases <csv>` without `--docs`: the step `context-marker:requirements` is answered by the code — `prepare --stage context-marker:requirements` (`next_command` of the answer names it; there is no slot,
 a repeat changes nothing); it publishes the case skeleton itself. The last input of a `tc-generator` batch is the skeleton of its cases only: the code puts it into the batch request.
 The human fields of the cases do not change.
 
