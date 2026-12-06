@@ -79,3 +79,17 @@ def test_a_context_file_edited_between_the_baseline_and_its_freeze_stops_the_sca
     _edited_in_the_window(project, monkeypatch, SOURCE)
     stop = _scan(project, monkeypatch, expect=2)
     assert stop["reason"] == "CONTEXT_SELECTION_INVALID" and stop["detail"] == "context digest drift", stop
+
+
+def test_a_file_of_the_inventory_outside_the_context_edited_in_the_window_is_named_by_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    big = "api/src/main/resources/big.json"  # too large for the context: in the inventory, never read by the context
+    (project / big).parent.mkdir(parents=True)
+    (project / big).write_text("x" * 400_000, encoding="utf-8")
+    _edited_in_the_window(project, monkeypatch, big)
+    scan = _scan(project, monkeypatch)
+    assert scan["context_skipped"]["paths"] == [big], scan["context_skipped"]
+    printed: list[dict] = []
+    monkeypatch.setattr(run_pipeline, "_print", printed.append)
+    assert run_pipeline.main(["status", "--project", str(project), "--run", scan["run_id"]]) == 0
+    assert printed[-1]["state"] == "drift" and printed[-1]["drift"]["changed"] == [big], printed[-1]
