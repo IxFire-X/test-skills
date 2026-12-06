@@ -6,7 +6,7 @@ For `GENERATED`, declare `source`, `automation_revision`, `predecessor_automatio
 
 The initial complete artifact is revision 1 and has null predecessor fields. One and only one corrected complete artifact may be revision 2: it binds both the revision-1 complete automation digest and the exact static-review digest that returned `AUTO_FIX_APPLIED` or `ТРЕБУЕТ ДОРАБОТКИ`. A correction is a complete artifact, never a patch or deletion-only delta. A third automation version is invalid. Runtime `FAIL` never permits regeneration.
 
-Generated source preserves every canonical literal and every input/output/assertion binding exactly. A source-proven non-secret helper/default with one безопасное детерминированное значение must already be a canonical literal, never a hidden fixture name. Do not substitute a similarly named literal, inferred route, response binding, or assertion expression.
+Generated source preserves every canonical literal, except the run-label token (a short suffix of letters stands in its place), and every input/output/assertion binding exactly. A source-proven non-secret helper/default with one безопасное детерминированное значение must already be a canonical literal, never a hidden fixture name. Do not substitute a similarly named literal, inferred route, response binding, or assertion expression.
 
 The generator must not recover request values from human `action`, `test_data`, Markdown, reviewer warnings, old revisions, or project helper defaults. Those fields are not automation input. A request-affecting value absent from selected canonical structured inputs is rework, not permission to infer it.
 

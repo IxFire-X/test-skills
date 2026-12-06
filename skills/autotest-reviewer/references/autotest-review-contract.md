@@ -4,7 +4,7 @@ The code validated the canonical JSON and the artifact relations, and the static
 
 Review atomic operation/assertion relation ownership, canonical physical order, and complete coverage. `reviewed_files` contains every declared `(file_id, content_digest)` in generated-file physical order; `reviewed_symbol_pairs` contains every distinct required pair exactly once in generated-symbol physical order; `reviewed_relations_sha256` identifies the complete physical relation array. Multiple pairs for a target are AND requirements. Verify exactly one manual disposition per manual step, canonical-blocker branches, no extra relation, and no missing assertion.
 
-Inspect each generated symbol for exact canonical input literals and input/output/assertion bindings. A literal or binding drift is rework even if declared relations, locators, and digests are internally consistent.
+Inspect each generated symbol for exact canonical input literals and input/output/assertion bindings. A literal or binding drift is rework even if declared relations, locators, and digests are internally consistent; the run-label token (`<метка прогона>`) is the exception: a short suffix of letters stands in its place, the token itself is `BLOCKING`.
 
 For shared helpers, follow calls from each declared test method to the actual operation
 and assertion; a helper call or relation alone is not coverage. Apply the readability
