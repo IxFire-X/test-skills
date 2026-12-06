@@ -136,6 +136,21 @@ def test_finish_closes_an_accepted_cases_only_attempt_like_the_manual_sequence(t
     assert again["idempotent"] is True and _axes(again) == _axes(output) and again_code == code
 
 
+def test_finish_names_a_file_of_the_project_changed_after_the_scan_and_closes_as_before(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Before ``submit`` named the drift in its answer, ``status`` between the last ``submit`` and ``finish`` did; ``finish`` closed the run either way."""
+    root, _attempt_id = _cases_only_effective(tmp_path)
+    (tmp_path / "late.txt").write_text("late\n", encoding="utf-8")
+    code, output = _finish(tmp_path, root, capsys)
+    assert output["status"] == "ok" and output["completion"] == "COMPLETE" and code == 1, output  # as on c0a608df: closed
+    assert output["drift"]["changed"] == ["late.txt"], output
+
+
+def test_finish_of_an_unchanged_project_names_no_drift(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _attempt_id = _cases_only_effective(tmp_path)
+    _code, output = _finish(tmp_path, root, capsys)
+    assert "drift" not in output and "drift_check_error" not in output, output
+
+
 def test_finish_closes_a_rework_branch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.test_reviewer_protocol import _bind_session, _completed, _session, _started, _verdict
 
