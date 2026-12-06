@@ -642,6 +642,7 @@ def cmd_finish(args: Any) -> int:
     return int(closed["exit_code"])
 
 
+@one_closure
 def cmd_report(args: Any) -> int:
     """Write the run report and the analyst questions; only reads the journal."""
     _refuse_run_of_full_delivery(args)
