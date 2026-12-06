@@ -36,6 +36,26 @@ def test_materialize_and_ingest_take_the_carriers_from_the_attempt(tmp_path: Pat
     assert read_terminal_result(run_root, attempt_id)["accepted"] is True
 
 
+def _report_command(project: Path, run_root: Path) -> str:
+    from tools.run_scan import next_command
+
+    return str(next_command(project, run_root, {"verb": "report"}))
+
+
+def test_finish_of_a_closed_attempt_names_the_report_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _attempt_id = _cases_only_effective(tmp_path)
+    _code, output = _finish(tmp_path, root, capsys)
+    assert output["next_command"] == _report_command(tmp_path, root), output
+
+
+def test_ingest_names_the_report_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.p4_flow import run_the_build
+
+    project, run_root, _attempt_id, _values = _project(tmp_path)
+    _code, output = run_the_build(project, run_root, capsys)
+    assert output["next_command"] == _report_command(project, run_root), output
+
+
 def test_the_commands_take_no_carrier_path_so_there_is_nothing_to_forge(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Formerly an explicit carrier of ``exec`` was checked against the attempt (and a forged one refused); materialize and ingest have no such
     argument: the six carriers come from the journal only, and the old flags of ``exec`` are read by nothing (it answers EXEC_REPLACED)."""
