@@ -626,7 +626,7 @@ def answer_over_canaries(canaries: Sequence[Mapping[str, Any]], answer: Mapping[
 
 # --- outcome (derived on demand from the journal; nothing is stored) -------------------------------
 
-def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, Any] | None) -> dict[str, Any]:
+def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, Any] | None, imported: bool = False) -> dict[str, Any]:
     if canaries is None:
         return {"status": "NOT_SEEDED", "seeded": None, "caught": None, "warning": "REVIEW_UNMEASURED",
                 "note": "ревью не измерено канарейками (прогон открыт до P7)"}
@@ -635,7 +635,9 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
     canaries = [row for row in canaries if row["class"] != TWIN]
     seeded = len(canaries)
     if seeded == 0:
-        return {"status": "NONE", "seeded": 0, "caught": 0, "warning": None, "note": "контроль ревьюера не измерен: ни одной контрольной ошибки не поставлено — в кандидате нечего мутировать"}
+        why = ("контрольные ошибки не поставлены: текст кейсов человека при импорте не меняется, а машинной части нет" if imported
+               else "контроль ревьюера не измерен: ни одной контрольной ошибки не поставлено — в кандидате нечего мутировать")
+        return {"status": "NONE", "seeded": 0, "caught": 0, "warning": None, "note": why}
     if answer is None:
         return {"status": "PENDING", "seeded": seeded, "caught": None, "warning": None, "note": "ответ ревьюера ещё не записан"}
     hits = hit_ids(canaries, answer)
@@ -699,8 +701,11 @@ def summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None = 
     """The outcome for the report and the status: never raises — and never silent: a map that does not match, or any failure to read
     the canaries of a run whose journal has them, is ``MISMATCH`` with the warning ``REVIEW_CANARY_MISMATCH``."""
     try:
+        from tools import pilot_state as pilot
+        from tools.cases_import import cases_path
+
         canaries = verify(run_root, attempt_id)
-        return outcome(canaries, answer if answer is not None else recorded_answer(run_root, attempt_id))
+        return outcome(canaries, answer if answer is not None else recorded_answer(run_root, attempt_id), cases_path(pilot._run_root(Path(run_root))[1]) is not None)
     except CanaryMismatch as error:
         note = str(error)
     except (OSError, KeyError, TypeError, ValueError) as error:
