@@ -217,26 +217,36 @@ def _record_refusal(args: argparse.Namespace, envelope: Mapping[str, Any], row_c
                    codes=codes, dry_run=dry_run, fix=envelope.get("fix"), rows=sum(isinstance(item, str) for item in (row_codes or codes)), answer=answer)  # row_codes: a code of every row, the shown ones too
 
 
+def _refusal(args: argparse.Namespace, error: Exception, dry_run: bool) -> dict[str, Any]:
+    """The refusal's own code and fix: the one envelope {status, code, message, fix, next}, recorded in ``<run>/refusals.jsonl`` with its event
+    when the command names its run (a dry run: a line of dry-run-refusals.jsonl, no event, no answer written) — before the next step is read:
+    a spent retry is in that line."""
+    envelope = {**error_envelope(error), "command": args.command,
+                **({"diagnostics": [dict(row) for row in error.diagnostics]} if hasattr(error, "diagnostics") else {})}
+    _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run)
+    if _says_next(args):
+        envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, envelope.get("code"))
+    return envelope
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):  # ``--help`` prints the Russian descriptions before any answer: UTF-8 like the answers, not the encoding of the pipe
         sys.stdout.reconfigure(encoding="utf-8")
     args = _parser().parse_args(argv)
     handler, _options, invalid = COMMANDS[args.command]
     dry_run = bool(getattr(args, "dry_run", False))
+    refusal = None
     try:
         _read_inputs(args)
         with closure_cache():  # the next step reads what the command read: the journal is checked once
-            result = _followed(args, handler(args))
-    except Exception as error:
-        # the refusal's own code and fix; the one envelope {status, code, message, fix, next}
-        envelope = {**error_envelope(error), "command": args.command,
-                    **({"diagnostics": [dict(row) for row in error.diagnostics]} if hasattr(error, "diagnostics") else {})}
-        # <run>/refusals.jsonl with its event, when the command names its run; a dry run: a line of dry-run-refusals.jsonl, no event, no answer written.
-        # Before the next step is read: a spent retry is in that line
-        _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run)
-        if _says_next(args):
-            envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, envelope.get("code"))
-        _print(envelope)
+            try:
+                result = _followed(args, handler(args))
+            except Exception as error:
+                refusal = _refusal(args, error, dry_run)  # in the block: the record and the next step read the journal that is checked once
+    except Exception as error:  # an input that does not read, or the final check of the block: outside it, as it always was
+        refusal = _refusal(args, error, dry_run)
+    if refusal is not None:
+        _print(refusal)  # after the final check of the block
         return 2
     status = "invalid" if invalid is not None and invalid(result) else "ok"
     payload: dict[str, Any] = {"status": status, "command": args.command}
