@@ -1333,8 +1333,8 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
 def _tests_clause(report: Mapping[str, Any]) -> str:
     """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
-    if not counts.get("automation"):
-        return ""
+    if not counts.get("automation") and (report.get("stops") or {}).get("reason_code") not in ("AUTOMATION_NOT_MATERIALIZABLE", "AUTOMATION_REJECTED", "AUTOMATION_BLOCKED"):
+        return ""  # a run without tests, but not the one whose tests were not taken: its line says «запуск не выполнен» below
     from tools.publish_test_case_bundle import plural
 
     failed = stats.get("failed", 0) + stats.get("errors", 0)
