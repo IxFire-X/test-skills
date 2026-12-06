@@ -51,7 +51,7 @@ provenance evidence, not generator conversation. Do not inspect generator dialog
    the canonical Expected and report it as an ordinary finding when you agree. Ask of `AT_NO_STATE_CHECK` whether the
    case's Expected says that nothing changed; of `AT_SELF_COMPUTED` whether the expected value is written down in the
    case or taken from the code under test.
-3. `reviewed_files` equals all declared `(file_id, content_digest)` values in physical order; `reviewed_symbol_pairs` equals all distinct required `(file_id, symbol_id)` pairs exactly once in generated-symbol physical order.
+3. `reviewed_files` equals all declared `(file_id, content_digest)` values, each once; `reviewed_symbol_pairs` equals all distinct required `(file_id, symbol_id)` pairs, each once; the order of both lists does not matter.
 4. One fresh role-isolated reviewer invocation serves each automation version. `prepare` makes and reads back the attempt-owned `automation-review-boundary-r1` or `-r2` before the review. A model statement or caller-supplied receipt is never sufficient. Return a static-review verdict (`schema_version` 5.0.0) bound to that exact automation digest. `AUTO_FIX_APPLIED` and `ТРЕБУЕТ ДОРАБОТКИ` each permit only one complete revision-2 regeneration and fresh second review (the agent may finish instead); neither authorizes the old artifact or regeneration after runtime `FAIL`.
 
 This is static review. It does not compile, execute, or claim a runtime result.
