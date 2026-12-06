@@ -26,6 +26,7 @@ ENTRY_POINTS = [
     ("tools.exec_commands", "cmd_ingest"),
     ("tools.run_pipeline", "cmd_scan"),
     ("tools.run_pipeline", "cmd_finish"),
+    ("tools.run_pipeline", "cmd_report"),
 ]
 
 

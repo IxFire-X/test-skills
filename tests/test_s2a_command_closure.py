@@ -36,6 +36,15 @@ def test_finish_checks_the_whole_journal_a_few_times_not_once_per_read(tmp_path:
     assert counts["full"] <= 4, counts  # 26 before the block, 2 after
 
 
+def test_report_checks_the_whole_journal_twice_the_first_and_the_final(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, attempt_id, report, request, _durable = trace._execution_facts(tmp_path)
+    trace._publish_execution(root, attempt_id, report, request=request)
+    assert main(["finish", "--project", str(tmp_path / "project"), "--run", root.name]) == 0
+    counts = _count_full_checks(monkeypatch)
+    assert main(["report", "--project", str(tmp_path / "project"), "--run", root.name]) == 0
+    assert counts["full"] <= 2, counts  # 3 before: the read outside the block, then the first and the final of write_report
+
+
 def test_api_prepare_and_submit_check_the_journal_in_one_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root, _attempt_id, _digests = _marker_run(tmp_path)
     counts = _count_full_checks(monkeypatch)
