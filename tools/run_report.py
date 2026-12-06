@@ -1333,8 +1333,12 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
 def _tests_clause(report: Mapping[str, Any]) -> str:
     """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
-    if not counts.get("automation") and (report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False):
-        return ""  # a run without tests by its profile, or one still open or accepted: a run that expected tests and was closed not accepted says «запуск не выполнен» below
+    if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
+        if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return ""
+        from tools.run_pipeline import SECOND_PASS
+
+        why = SECOND_PASS.get(str((report.get("stops") or {}).get("reason_code")), "").partition(":")[0]
+        return f"Автотесты: в проект не записаны{f' ({why})' if why else ''}. Прогон не принят."
     from tools.publish_test_case_bundle import plural
 
     failed = stats.get("failed", 0) + stats.get("errors", 0)

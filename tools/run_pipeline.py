@@ -145,6 +145,8 @@ _SECOND_PASS = {
     "REVIEW_UNUSABLE": "ревью кейсов не может закончиться вердиктом: следующий заход — новый scan того же запроса",
 }
 
+SECOND_PASS = _SECOND_PASS  # the public name: the first line of the report names the reason from it
+
 
 def _automation_split(root: Path, attempt_id: str) -> dict[str, Any]:
     """«автоматизировано N из M, вручную K» of a partial automation, for the human — not the whole set."""
