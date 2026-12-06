@@ -144,7 +144,8 @@ def test_every_form_of_the_table_meets_its_rule() -> None:
 
 # every token in backticks of the section is an example, but for these words; some examples stand for a line of their own
 README_WORDS = {"scan", "SECRET_SUSPECTED", ".yml", ".properties", ".md", ".txt", ".bru", ".http", "password", "secret", "token", "pass",
-                "passphrase", "!", "?", "->", "→"}
+                "passphrase", "!", "?", "->", "→", "api_key", "access_token", "auth_token", ";", ",", "'", ":", ":+", "://", "--cases",
+                "scan --reference", "curl", "-u"}
 README_LINES = {"userPassword: …": f"userPassword: {P}", 'password = "…"': f'password = "{P}"',
                 **{key: f"{key} {V}" for key in ("passwd:", "passphrase:", "Passwort:")},
                 **{value: f"password: {value}" for value in ("$adminpass", '"$Adm1n.Pass$"', "<your password 123>", "#{S3cretPass99}", "{{…}}",
