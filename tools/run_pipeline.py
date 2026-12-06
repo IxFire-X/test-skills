@@ -190,8 +190,8 @@ def _window_rows(project: Path, module_root: Path, task_files: Sequence[Path], l
 
 
 def _taken(rows: Sequence[tuple], left_out: Sequence[str]) -> list[tuple]:
-    """The rows without the paths the inventory left out (an IDE folder, build output) and what lies under them."""
-    return sorted(row for row in rows if not any(row[0] == name or row[0].startswith(name + "/") for name in left_out))
+    """The rows without what lies under the folders the inventory left out (an IDE folder, build output); a left-out file keeps its row."""
+    return sorted(row for row in rows if not any(row[0].startswith(name + "/") for name in left_out))
 
 
 def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attempt: Mapping[str, Any]) -> dict[str, Any]:
