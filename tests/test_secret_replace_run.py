@@ -11,10 +11,9 @@ import pytest
 
 from tests.helpers_forge import write_sealed
 from tests.helpers_project import csv_project, csv_row
-from tests.helpers_run import csv_scan, request_requirements
+from tests.helpers_run import csv_scan
 from tests.test_secret_replace import V, _holders
 from tools import api
-from tools.pilot_state import derive_state
 from tools.project_inventory import read_inventory_receipt
 from tools.run_report import write_report
 
@@ -88,16 +87,16 @@ def _with_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str) -> tu
     return project, Path(scan["run_root"])
 
 
-def test_a_run_with_documents_gives_the_model_a_view_of_the_cases_where_a_value_is_hidden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_with_documents_gives_the_model_a_view_of_the_cases_where_a_value_is_hidden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tools.step_size import journal_files, stage_inputs
 
     project, root = _with_docs(tmp_path, monkeypatch, BODY)
+    assert _prepare(root, capsys)[0] == 0  # the request makes the view, once, from the bytes the run binds
     files = journal_files(project, root.name, "context-marker:requirements", None)
     assert [path.relative_to(project).as_posix() for path in files if path.suffix == ".csv"] == []  # the file of the user is no file of the step
     [view] = [path for path in files if path.parent.name == "doc-sections"]
     text = view.read_text(encoding="utf-8")
     assert V not in text and "<пароль>" in text and '"row":2' in text and V not in view.name
-    request_requirements(root, derive_state(root)["attempts"][-1]["attempt_id"])
     found = stage_inputs(root, "context-marker:requirements")
     assert view in [Path(row["path"]) for row in found["files"]] and not any(Path(row["path"]).suffix == ".csv" for row in found["files"]), found
     assert _holders(root) == []
@@ -111,11 +110,10 @@ def test_without_a_hidden_value_the_step_reads_the_documents_and_the_csv_as_it_d
     assert not (root / "doc-sections").exists()
 
 
-def test_a_view_an_agent_changed_is_written_again_from_the_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools.step_size import journal_files
-
+def test_a_view_an_agent_changed_is_written_again_from_the_csv_at_the_next_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project, root = _with_docs(tmp_path, monkeypatch, BODY)
-    [view] = [path for path in journal_files(project, root.name, "context-marker:requirements", None) if path.parent.name == "doc-sections"]
+    assert _prepare(root, capsys)[0] == 0
+    [view] = list((root / "doc-sections").iterdir())
     view.write_text("changed by an agent", encoding="utf-8")
-    again = [path for path in journal_files(project, root.name, "context-marker:requirements", None) if path.parent.name == "doc-sections"]
-    assert again == [view] and "changed by an agent" not in view.read_text(encoding="utf-8") and V not in view.read_text(encoding="utf-8")
+    assert _prepare(root, capsys)[0] == 0
+    assert "changed by an agent" not in view.read_text(encoding="utf-8") and V not in view.read_text(encoding="utf-8")

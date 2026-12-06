@@ -75,21 +75,47 @@ def _requirement_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: st
     return tmp_path / "project", Path(scan["run_root"])
 
 
-@pytest.mark.parametrize("data", [f"password: {V}", "—"])
-def test_a_csv_changed_after_the_scan_is_no_file_of_the_requirements_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str) -> None:
-    from tools.cases_import import CasesImportError
-    from tools.step_size import journal_files
+def _prepare(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    from tools import api
 
+    capsys.readouterr()
+    code = api.main(["prepare", "--run-root", str(root), "--stage", "context-marker:requirements"])
+    return code, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("data", [f"password: {V}", "—"])
+def test_a_csv_changed_after_the_scan_is_refused_at_the_request_of_the_requirements_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], data: str) -> None:
     project, root = _requirement_files(tmp_path, monkeypatch, data)
     (project / "cases" / "zephyr.csv").write_bytes(csv_row(data=f"password: {V}9").encode("utf-8"))
-    with pytest.raises(CasesImportError) as refused:
-        journal_files(project, root.name, "context-marker:requirements", None)
-    assert refused.value.code == "IMPORT_CSV_CHANGED" and _holders(root, V + "9") == []  # no view of the new bytes
+    code, said = _prepare(root, capsys)
+    assert code != 0 and "IMPORT_CSV_CHANGED" in said and _holders(root, V + "9") == [] and not (root / "doc-sections").exists()  # no view of the new bytes
 
 
-def test_a_csv_the_inventory_left_out_is_never_a_file_of_the_step_even_with_no_value_to_hide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_csv_the_inventory_left_out_is_never_a_file_of_the_step_even_with_no_value_to_hide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tools.step_size import journal_files
 
     project, root = _requirement_files(tmp_path, monkeypatch, "password: {user_password}")  # a parameter of Zephyr: no value, and the rule of the file still leaves the CSV out
+    assert _prepare(root, capsys)[0] == 0
     files = journal_files(project, root.name, "context-marker:requirements", None)
     assert not any(path.suffix == ".csv" for path in files) and [path.parent.name for path in files if path.parent.name == "doc-sections"] == ["doc-sections"]
+
+
+def test_a_listing_of_the_files_of_the_step_writes_no_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.step_size import journal_files
+
+    project, root = _requirement_files(tmp_path, monkeypatch, f"password: {V}")
+    journal_files(project, root.name, "context-marker:requirements", None)
+    assert not (root / "doc-sections").exists()  # a measurement writes no view: the request does, once, from the bytes the run binds
+
+
+def test_the_report_of_a_run_reads_the_view_the_request_made_whatever_the_csv_is_now(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools.step_size import stage_inputs
+
+    project, root = _requirement_files(tmp_path, monkeypatch, f"password: {V}")
+    assert _prepare(root, capsys)[0] == 0
+    [view] = list((root / "doc-sections").iterdir())
+    kept = view.read_bytes()
+    (project / "cases" / "zephyr.csv").unlink()
+    found = stage_inputs(root, "context-marker:requirements", write_views=False)
+    assert view in [Path(row["path"]) for row in found["files"]] and view.read_bytes() == kept
+    assert [path.name for path in (root / "doc-sections").iterdir()] == [view.name]
