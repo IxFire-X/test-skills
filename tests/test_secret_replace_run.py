@@ -1,0 +1,80 @@
+"""A CSV of cases the inventory leaves out (its text reads as «key — value») still reaches the requirements step: ``run_csv`` reads its bytes once by the
+reader of the project, compares their sha256 with the one the manifest of the run pins (``scan_request.cases_sha256``, bound by the first event of the
+journal) and hides the values; the raw text never enters the inventory, the tree of the run or the input of a model."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.helpers_forge import write_sealed
+from tests.helpers_project import csv_project, csv_row
+from tests.helpers_run import csv_scan
+from tests.test_secret_replace import V, _holders
+from tools import api
+from tools.project_inventory import read_inventory_receipt
+from tools.run_report import write_report
+
+BODY = f"password: {V}"  # the rule of the file reads «key — value» in a cell, so the inventory leaves the CSV out
+
+
+def _scanned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str = BODY) -> tuple[Path, Path]:
+    project = csv_project(tmp_path, csv_row(data=data))
+    code, scan = csv_scan(project, monkeypatch)
+    assert code == 0, scan
+    return project, Path(scan["run_root"])
+
+
+def _prepare(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    capsys.readouterr()
+    code = api.main(["prepare", "--run-root", str(root), "--stage", "context-marker:requirements"])
+    return code, capsys.readouterr().out
+
+
+def _manifest(root: Path) -> dict:
+    return json.loads((root / "run-manifest.json").read_text(encoding="utf-8"))
+
+
+def test_the_inventory_leaves_the_csv_out_and_the_step_still_answers_with_the_value_hidden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, root = _scanned(tmp_path, monkeypatch)
+    [inventory] = [read_inventory_receipt(project, root, path) for path in (root / "inventories").glob("*.json")]
+    assert not any(row["project_path"] == "cases/zephyr.csv" for row in inventory["files"])
+    assert [row["reason_code"] for row in inventory["exclusions"] if row["project_path"] == "cases/zephyr.csv"] == ["SECRET_SUSPECTED"]
+    code, said = _prepare(root, capsys)
+    assert code == 0, said
+    assert _holders(root) == [] and V not in said
+
+
+def test_the_report_says_where_the_value_was_hidden_and_what_to_do_on_a_load_into_zephyr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, root = _scanned(tmp_path, monkeypatch)
+    assert _prepare(root, capsys)[0] == 0
+    write_report(project, root.name)
+    text = (root / "report.md").read_text(encoding="utf-8")
+    assert "Скрыто значений, похожих на пароль: 1 (строка 2, колонка Test Data)" in text and "верните эти значения" in text and V not in text
+
+
+def test_the_manifest_pins_the_digest_of_the_bytes_only_when_the_csv_was_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root = _scanned(tmp_path, monkeypatch)
+    assert _manifest(root)["scan_request"]["cases_sha256"] == "sha256:" + hashlib.sha256((project / "cases" / "zephyr.csv").read_bytes()).hexdigest()
+    (tmp_path / "plain").mkdir()
+    _project, plain = _scanned(tmp_path / "plain", monkeypatch, data="—")
+    assert "cases_sha256" not in _manifest(plain)["scan_request"]
+
+
+def test_a_csv_changed_after_the_scan_is_refused_and_not_read_into_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, root = _scanned(tmp_path, monkeypatch)
+    (project / "cases" / "zephyr.csv").write_bytes(csv_row(data=BODY.replace(V, V + "9")).encode("utf-8"))
+    code, said = _prepare(root, capsys)
+    assert code != 0 and "IMPORT_CSV_CHANGED" in said and _holders(root) == []
+
+
+def test_a_digest_swapped_in_the_manifest_is_refused_the_journal_binds_the_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, root = _scanned(tmp_path, monkeypatch)
+    changed = csv_row(data=BODY.replace(V, V + "9")).encode("utf-8")
+    (project / "cases" / "zephyr.csv").write_bytes(changed)
+    manifest = _manifest(root)
+    write_sealed(root / "run-manifest.json", manifest, scan_request={**manifest["scan_request"], "cases_sha256": "sha256:" + hashlib.sha256(changed).hexdigest()})
+    code, said = _prepare(root, capsys)
+    assert code != 0 and "IMPORT_CSV_CHANGED" not in said and V not in said and _holders(root) == []
