@@ -338,7 +338,9 @@ def _scan(args: Any) -> int:
         scope["parent_files"] = [item["project_path"] for item in inventory["files"] if prefix and item.get("origin") != "context" and not item["project_path"].startswith(prefix)]
         baseline = _scan_execution_baseline(project, module_root, module, inventory, args)
         left_out = [row["project_path"] for row in inventory["exclusions"]]  # what the inventory left out may change: IDE folders, build output
-        if _taken(_window_rows(project, module_root, task_files, left_out), left_out) != _taken(before, left_out):  # not rebuilt: stamped again
+        was, now = set(_taken(before, left_out)), set(_taken(_window_rows(project, module_root, task_files, left_out), left_out))
+        if was != now and (not {row[0] for row in was ^ now} <= set(left_out) or build_inventory(  # only a left-out file written (or gone): the second build, as c0a608df
+                project, module_root, skill_pack_root=pack, generated_roots=(project / ".pilot-runs",), proved_dependency_files=task_files)["digest"] != inventory["digest"]):
             raise ValueError("execution baseline does not bind the current inventory")
         frozen = freeze_phase_two_inputs(run_root, project, module_root, baseline, inventory)
         frozen_inventory = frozen["inventory"]
