@@ -73,6 +73,19 @@ def test_a_rewrite_keeps_its_trace(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert code == 2 and refused["code"] == "IMPORT_TRACE_CHANGED", refused
 
 
+def test_a_rewritten_case_is_no_human_case_for_the_control_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_review_canaries import _candidate
+    from tools.pilot_state import derive_state
+    from tools.review_view import _human_cases
+
+    run = _plan(tmp_path, monkeypatch)
+    run["run_root"] = run["root"]
+    assert _submit(run, _fragment(run))[0] == 0
+    document = _candidate(run)
+    ids = [case["case_id"] for case in document["test_cases"]]
+    assert _human_cases(run["root"], derive_state(run["root"]), document) == {ids[1]}  # not the rewrite (its text is the generator's), not the new case
+
+
 def test_the_review_may_fix_the_text_of_a_rewritten_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     code, answered = _autofix(_plan(tmp_path, monkeypatch), 1)
     assert code == 0, answered

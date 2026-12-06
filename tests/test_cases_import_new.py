@@ -127,6 +127,19 @@ def test_the_cases_the_human_wrote_are_the_imported_ones_not_the_new_case(tmp_pa
     assert len(ids) == NEW + 1
 
 
+def test_a_receipt_of_the_import_that_cannot_be_read_makes_no_case_a_human_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_review_canaries import _candidate
+    from tools import pilot_state
+    from tools.review_view import _human_cases
+
+    run = shared_docs_to_plan(tmp_path, monkeypatch)
+    run["run_root"] = run["root"]
+    assert _submit(run, _fragment(run))[0] == 0
+    document, state = _candidate(run), derive_state(run["root"])
+    monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: (_ for _ in ()).throw(OSError("lost")))
+    assert _human_cases(run["root"], state, document) == set()  # the seeding of a run without an import, not a silent switch-off
+
+
 def _rework(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], number: int, links=LINKS, edit=None) -> tuple[int, dict]:
     """The review sends case ``number`` (1-based) back; the generator answers the rework with a new title (or ``edit(case)``): ``submit`` of ``tc-generator:rework-1``."""
     import copy
