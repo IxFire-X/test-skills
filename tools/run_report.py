@@ -1388,16 +1388,16 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
         return _label_lines(report)  # no review (a set the review could not hold): the warning of the numbers still stands first
     total, accepted, removed, rework = acc["generated"], acc["accepted"], acc["removed"], acc.get("rework")
     left, tests = total - accepted, _tests_clause(report)  # the cases not in the set
+    done = (report.get("counts") or {}).get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
     if acc["outcome"] == "ACCEPTED_WHOLE":
         after = f" ({rework['accepted']} — после доработки)" if rework and rework["accepted"] else ""
-        done = (report.get("counts") or {}).get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
         head = f"**Кейсы: принято {total} из {total}{after}. {tests}**" if tests else f"**ПРИНЯТ: {total} из {total} кейсов{after}.**" if done else f"**Прогон не завершён. Кейсы: принято {total} из {total}{after}.**"
     elif acc["outcome"] == "PARTIAL":
         state = rework["state"] if rework else ""
         words = {"reviewed": ("кейс не прошёл ревью после доработки и в набор не вошёл", "кейса не прошли ревью после доработки и в набор не вошли", "кейсов не прошли ревью после доработки и в набор не вошли")}.get(
             state, ("кейс не дорабатывался", "кейса не дорабатывались", "кейсов не дорабатывались"))
         said = f"Доработка {left} {'кейса' if left % 10 == 1 and left % 100 != 11 else 'кейсов'} не завершена." if state == "unfinished" else f"{left} {plural(left, *words)}."
-        head = f"**ПРИНЯТ ЧАСТИЧНО: {accepted} из {total} кейсов.** {said} {tests}".rstrip()
+        head = ((f"**ПРИНЯТ ЧАСТИЧНО: {accepted} из {total} кейсов.**" if done else f"**Прогон не завершён. Кейсы: принято {accepted} из {total}.**") + f" {said} {tests}").rstrip()
     elif acc["reason"] == "OVER_SHARE":
         head = f"**ТРЕБУЕТ ДОРАБОТКИ:** отклонено {removed} из {total} кейсов — больше допустимого ({acc['share']} %)."
     else:
