@@ -932,8 +932,10 @@ def create_attempt(run_root: Path, identity: Mapping[str, Any], baseline: Mappin
     return attempt
 
 
-def freeze_phase_two_inputs(run_root: Path, project_root: Path, module_root: Path, baseline: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Publish and read back the inputs that an attempt may bind, before creation."""
+def freeze_phase_two_inputs(run_root: Path, project_root: Path, module_root: Path, baseline: Mapping[str, Any],
+                              inventory: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+    """Publish and read back the inputs that an attempt may bind, before creation.  ``inventory`` — the one the baseline was made of (scan
+    has it): taken as it is, the digest and the binding of the baseline are still checked against it; without it the inventory is built here."""
     from tools.project_inventory import (
         InventoryError,
         baseline_external_input_paths,
@@ -962,7 +964,7 @@ def freeze_phase_two_inputs(run_root: Path, project_root: Path, module_root: Pat
         raise ValueError("phase two inputs cannot change during an active attempt")
     try:
         # The run root is pipeline-owned generated state, never a project input.
-        inventory = build_inventory(
+        inventory = inventory if inventory is not None else build_inventory(
             project,
             module_root,
             skill_pack_root=_PACK_ROOT,

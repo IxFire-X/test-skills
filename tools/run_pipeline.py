@@ -306,7 +306,7 @@ def _scan(args: Any) -> int:
         prefix = "" if module_path == "." else module_path + "/"
         scope["parent_files"] = [item["project_path"] for item in inventory["files"] if prefix and item.get("origin") != "context" and not item["project_path"].startswith(prefix)]
         baseline = _scan_execution_baseline(project, module_root, module, inventory, args)
-        frozen = freeze_phase_two_inputs(run_root, project, module_root, baseline)
+        frozen = freeze_phase_two_inputs(run_root, project, module_root, baseline, inventory)
         frozen_inventory = frozen["inventory"]
         exclusion_receipt = frozen["exclusions"]
         task_ids, other_task_ids, context_summary, context_warnings = _task_document_scope(
