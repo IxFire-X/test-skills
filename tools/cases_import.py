@@ -771,9 +771,10 @@ def requirement_csv(project: Path, root: Path) -> Path:
 def write_cases_view(project: Path, root: Path) -> None:
     """At the request of the requirements step of an import with documents: where a value is hidden in the CSV, or the inventory left it out, the view of its
     parsed cases (``row`` is the row of the CSV, a value is ``HIDDEN``) is written in ``<run>/doc-sections`` from the bytes ``run_csv`` binds (the inventory,
-    or the pin of the manifest) — again when its bytes differ: the file of the user is no file of the step, and a view an agent changed is not trusted.
+    or the pin of the manifest) — again when its bytes differ: the file of the user is no file of the step, and a view an agent changed is not trusted; a view left
+    by an earlier attempt of a CSV that holds nothing to hide any more is removed.
     A CSV changed since the scan is refused here, before the step is asked."""
-    from tools.confined_output import atomic_write_confined_bytes_at_root
+    from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes, remove_confined_bytes_if_equal
     from tools.pilot_state import derive_state
 
     if not docs_run(root):
@@ -783,9 +784,12 @@ def write_cases_view(project: Path, root: Path) -> None:
     except OSError:
         raise CasesImportError("IMPORT_CSV_CHANGED", str(cases_path(root))) from None
     cases, places, _values = hide_passwords(read_cases(data, hide=False))
-    if not places and pinned_digest(project, path, data) is None:
-        return
     target = cases_view(root)
+    if not places and pinned_digest(project, path, data) is None:  # nothing to hide: the CSV is a file of the step, and a view an earlier attempt wrote is of an old CSV
+        stale = read_confined_bytes(project, root, target)
+        if stale is not None:
+            remove_confined_bytes_if_equal(project, root, target, stale)
+        return
     view = json.dumps({"csv": path, "view": "cases", "note": f"a value that reads as a password is replaced by {HIDDEN}", "cases": cases}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if not target.is_file() or target.read_bytes() != view:
         atomic_write_confined_bytes_at_root(project, root, target, view)
