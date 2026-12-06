@@ -26,6 +26,18 @@ STATS = {"total": 5, "passed": 5, "failed": 0, "errors": 0}
 FAILED = {"total": 5, "passed": 3, "failed": 2, "errors": 0}
 OPEN = {"automation": False, "execution": None, "accepted": None}
 
+
+def _reworked(state: str, outcome: str = "ACCEPTED_WHOLE", **changes) -> dict:
+    rework = {"state": state, "accepted": 2, "accepted_first": 63, "sent": 3, "independent": True}
+    return _acceptance(outcome, rework=rework, **changes)
+
+
+AFTER_REWORK = _reworked("reviewed")
+PARTIAL_2, PARTIAL_5 = _acceptance("PARTIAL", accepted=64, removed=2), _acceptance("PARTIAL", accepted=61, removed=5)
+PARTIAL_REVIEWED = _reworked("reviewed", "PARTIAL", accepted=65, removed=1)
+PARTIAL_UNFINISHED, PARTIAL_UNFINISHED_5 = _reworked("unfinished", "PARTIAL", accepted=65, removed=1), _reworked("unfinished", "PARTIAL", accepted=61, removed=5)
+PARTIAL_AUTOMATION = {"automation": True, "execution": "PASS", "accepted": False, "completion": "COMPLETE"}
+
 ACCEPTED, NO_TESTS = "**ПРИНЯТ: 66 из 66 кейсов.**", "**Кейсы: принято 66 из 66. Автотесты: в проект не записаны"
 TABLE = [  # (profile, acceptance, counts, stops, stats, first line)
     pytest.param(CASES_ONLY, WHOLE, CLOSED, None, None, ACCEPTED, id="cases-only/accepted"),
@@ -46,6 +58,16 @@ TABLE = [  # (profile, acceptance, counts, stops, stats, first line)
     pytest.param(MODE_B, WHOLE, NOT_WRITTEN, "STAGE_RETRY_EXHAUSTED", None,
                  NO_TESTS + " (стадия автоматизации исчерпала единственный повтор). Прогон не принят.**", id="mode-b/tests-not-written-with-reason"),
     pytest.param(MODE_B, WHOLE, NOT_WRITTEN, None, None, NO_TESTS + ". Прогон не принят.**", id="mode-b/tests-not-written-no-reason"),
+    pytest.param(CASES_ONLY, AFTER_REWORK, CLOSED, None, None, "**ПРИНЯТ: 66 из 66 кейсов (2 — после доработки).**", id="cases-only/accepted-after-rework"),
+    pytest.param(MODE_B, AFTER_REWORK, GREEN, None, STATS, "**Кейсы: принято 66 из 66 (2 — после доработки). Автотесты: прошли 5 из 5 методов. Прогон принят.**", id="mode-b/accepted-after-rework"),
+    pytest.param(CASES_ONLY, PARTIAL_REVIEWED, CLOSED, None, None, "**ПРИНЯТ ЧАСТИЧНО: 65 из 66 кейсов.** 1 кейс не прошёл ревью после доработки и в набор не вошёл.", id="cases-only/partial-reviewed"),
+    pytest.param(CASES_ONLY, PARTIAL_UNFINISHED, CLOSED, None, None, "**ПРИНЯТ ЧАСТИЧНО: 65 из 66 кейсов.** Доработка 1 кейса не завершена.", id="cases-only/partial-unfinished-one"),
+    pytest.param(CASES_ONLY, PARTIAL_UNFINISHED_5, CLOSED, None, None, "**ПРИНЯТ ЧАСТИЧНО: 61 из 66 кейсов.** Доработка 5 кейсов не завершена.", id="cases-only/partial-unfinished-five"),
+    pytest.param(CASES_ONLY, PARTIAL_2, CLOSED, None, None, "**ПРИНЯТ ЧАСТИЧНО: 64 из 66 кейсов.** 2 кейса не дорабатывались.", id="cases-only/partial-two"),
+    pytest.param(CASES_ONLY, PARTIAL_5, CLOSED, None, None, "**ПРИНЯТ ЧАСТИЧНО: 61 из 66 кейсов.** 5 кейсов не дорабатывались.", id="cases-only/partial-five"),
+    pytest.param(None, WHOLE, NOT_WRITTEN, "STAGE_RETRY_EXHAUSTED", None, ACCEPTED, id="no-profile/tests-not-written-says-nothing"),
+    pytest.param(MODE_B, WHOLE, PARTIAL_AUTOMATION, None, STATS, "**Кейсы: принято 66 из 66. Автотесты: прошли 5 из 5 методов. Прогон не принят.**", id="mode-b/tests-passed-run-not-accepted"),
+    pytest.param(MODE_B, WHOLE, {**GREEN, "execution": "PASS"}, None, None, "**Кейсы: принято 66 из 66. Автотесты: запуск не выполнен. Прогон принят.**", id="mode-b/passed-without-numbers"),
     pytest.param(MODE_B, WHOLE, RED, None, FAILED, "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов. Прогон не принят.**", id="mode-b/tests-failed"),
     pytest.param(MODE_B, WHOLE, {**RED, "execution": "NOT_RUNNABLE"}, None, None,
                  "**Кейсы: принято 66 из 66. Автотесты: тесты не запустились (сборка или окружение). Прогон не принят.**", id="mode-b/tests-not-runnable"),
@@ -65,3 +87,9 @@ def test_the_first_line_of_the_report_by_the_profile_and_the_state_of_the_run(pr
 
 def test_the_report_without_a_review_has_no_first_line() -> None:
     assert _acceptance_lines({"acceptance": None, "policy_profile": MODE_B, "counts": CLOSED}) == []
+
+
+def test_failed_tests_with_known_causes_say_how_many() -> None:
+    report = {"acceptance": WHOLE, "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": MODE_B, "counts": RED,
+              "stops": {"reason_code": None}, "execution_stats": FAILED, "quarantine": [{}] * 2, "failure_groups": [{"rule": "assertion", "count": 1}, {"rule": "other", "count": 1}]}
+    assert _acceptance_lines(report)[2] == "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов, причин: 2. Прогон не принят.**"
