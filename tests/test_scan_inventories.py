@@ -221,3 +221,26 @@ def test_a_file_of_a_context_root_changed_in_the_window_stops_the_scan(tmp_path:
     _changed_in_the_window(project, monkeypatch, "core/src/main/java/demo/core/Counter.java", "edit")
     stop = _scan(project, monkeypatch, expect=2)
     assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+def _left_out_file(project: Path, path: str) -> None:
+    (project / path).parent.mkdir(parents=True, exist_ok=True)
+    (project / path).write_bytes(b"PASSWORD=hunter2hunter2\n" if path.endswith(".env") else b"\x00\x01\x02 binary")
+
+
+@pytest.mark.parametrize("path", ["api/src/main/resources/blob.dat", "api/.env"])
+def test_a_left_out_file_changed_in_the_window_and_left_out_the_same_way_does_not_stop_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    project = _project(tmp_path)
+    _left_out_file(project, path)  # a binary file that stays binary, a secret file that stays one: an application writes it
+    _changed_in_the_window(project, monkeypatch, path, "edit")
+    seen = _digests(monkeypatch)
+    assert _scan(project, monkeypatch)["status"] == "ok"
+    assert len(seen) == 2, seen  # the second build only where the stamp of a left-out file changed
+
+
+def test_a_scan_without_a_change_in_the_window_builds_the_inventory_once_with_left_out_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _left_out_file(project, "api/src/main/resources/blob.dat")
+    seen = _digests(monkeypatch)
+    _scan(project, monkeypatch)
+    assert len(seen) == 1, seen
