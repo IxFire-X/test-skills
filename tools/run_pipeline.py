@@ -174,6 +174,26 @@ def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any) -> d
     return {"next_run": {"why": _SECOND_PASS[str(reason_code)], "command": _scan_command(project, request)}}
 
 
+def _window_rows(project: Path, module_root: Path, task_files: Sequence[Path], left_out: Sequence[str] = ()) -> list[tuple]:
+    """What the inventory takes, stamped without a read: the module, its context roots, the files proved outside them and ``.skillsrc``
+    (a path, the time of the change, the size); the directories of ``left_out`` are not walked."""
+    from tools.project_inventory import skillsrc_context
+
+    base, rows = project.resolve(), []
+    for root in (module_root, *skillsrc_context(project, module_root)):
+        prefix = root.resolve().relative_to(base).as_posix()
+        rows += [(path if prefix == "." else f"{prefix}/{path}", *rest) for path, *rest in tree_stamp(root, [base / name for name in left_out])]
+    for file in (*task_files, project / ".skillsrc"):
+        stat = file.stat()
+        rows.append((file.resolve().relative_to(base).as_posix(), stat.st_mtime_ns, stat.st_size))
+    return rows
+
+
+def _taken(rows: Sequence[tuple], left_out: Sequence[str]) -> list[tuple]:
+    """The rows without the paths the inventory left out (an IDE folder, build output) and what lies under them."""
+    return sorted(row for row in rows if not any(row[0] == name or row[0].startswith(name + "/") for name in left_out))
+
+
 def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attempt: Mapping[str, Any]) -> dict[str, Any]:
     """Status of an open attempt names the files changed since the scan — the same check as materialize/ingest."""
     module_root = project if attempt.get("module") == "." else project.joinpath(*str(attempt.get("module")).split("/"))
@@ -301,9 +321,8 @@ def _scan(args: Any) -> int:
             actor="controller",
             artifact_digest=module_selection_digest(project, module_path),
         )
+        before = _window_rows(project, module_root, task_files)  # the window of the scan: nothing the inventory takes changes before the freeze
         pack = _scan_skill_pack_root(project)
-        skip = (project / ".pilot-runs", *([pack] if pack else []))
-        stamp = tree_stamp(project, skip)  # the window of the scan: nothing of the project changes before the freeze
         inventory = build_inventory(
             project,
             module_root,
@@ -314,7 +333,8 @@ def _scan(args: Any) -> int:
         prefix = "" if module_path == "." else module_path + "/"
         scope["parent_files"] = [item["project_path"] for item in inventory["files"] if prefix and item.get("origin") != "context" and not item["project_path"].startswith(prefix)]
         baseline = _scan_execution_baseline(project, module_root, module, inventory, args)
-        if tree_stamp(project, skip) != stamp:  # the inventory is not rebuilt: the files are only stamped again
+        left_out = [row["project_path"] for row in inventory["exclusions"]]  # what the inventory left out may change: IDE folders, build output
+        if _taken(_window_rows(project, module_root, task_files, left_out), left_out) != _taken(before, left_out):  # not rebuilt: stamped again
             raise ValueError("execution baseline does not bind the current inventory")
         frozen = freeze_phase_two_inputs(run_root, project, module_root, baseline, inventory)
         frozen_inventory = frozen["inventory"]
