@@ -323,6 +323,10 @@ def _terminal_reviewer_evidence_with_state(
         and isolation.get("distinct_invocations") is True
         and isolation.get("role_policy") == "canonical-reviewer-v1"
     )
+    if verified:  # a reviewer who names the generator's control word saw its task: SELF, the same rule as the one of ``submit`` (``codeword_state`` is the one owner)
+        from tools.review_canaries import codeword_state, recorded_answer
+
+        verified = codeword_state(root, attempt_id, recorded_answer(root, attempt_id)) != "named"
     evidence = {
         "canonical_digest": boundary["canonical_branch_digest"],
         "digest": ledger["digest"],
