@@ -158,6 +158,14 @@ def test_finish_names_a_file_of_the_project_changed_after_the_scan_and_closes_as
     assert output["drift"]["changed"] == ["late.txt"], output
 
 
+def test_finish_does_not_promise_that_a_closed_run_goes_on(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _attempt_id = _cases_only_effective(tmp_path)
+    (tmp_path / "late.txt").write_text("late\n", encoding="utf-8")
+    _code, output = _finish(tmp_path, root, capsys)
+    fix = output["drift"]["fix"]
+    assert "продолжится" not in fix and "прогон закрыт" in fix and "новый прогон" in fix, fix
+
+
 def test_a_refused_finish_does_not_compare_the_project(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import run_pipeline
 

@@ -5,6 +5,7 @@ what lies under a left-out folder) does not. """
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -71,6 +72,14 @@ def _changed_in_the_window(project: Path, monkeypatch: pytest.MonkeyPatch, path:
         baseline = real(*args, **kwargs)
         if how == "delete":
             (project / path).unlink()
+        elif how == "rmtree":
+            shutil.rmtree(project / path)
+        elif how == "same-size":  # other bytes of the same size, the time of the change put back
+            target = project / path
+            before = target.stat()
+            data = target.read_bytes()
+            target.write_bytes(data[:-2] + (b"//" if data[-2:] != b"//" else b"/*"))
+            os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
         elif how == "text":
             (project / path).write_text("now plain text\n", encoding="utf-8")
         else:
@@ -95,6 +104,49 @@ def test_a_file_outside_the_context_changed_in_the_window_stops_the_scan(tmp_pat
     _changed_in_the_window(project, monkeypatch, _big_file(project), how)
     stop = _scan(project, monkeypatch, expect=2)
     assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+def test_a_same_size_rewrite_with_its_time_restored_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _changed_in_the_window(project, monkeypatch, SOURCE, "same-size")
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+def test_a_same_size_rewrite_with_its_time_restored_of_a_file_outside_the_context_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _changed_in_the_window(project, monkeypatch, _big_file(project), "same-size")
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+@pytest.mark.parametrize("how", ["edit", "rmtree"])
+@pytest.mark.parametrize("folder", ["api/node_modules/pkg", "api/target/classes", "api/.idea"])
+def test_a_folder_the_inventory_leaves_out_by_name_that_appears_or_goes_in_the_window_does_not_stop_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str, how: str) -> None:
+    project = _project(tmp_path)
+    if how == "rmtree":
+        (project / folder).mkdir(parents=True)
+        (project / folder / "x.txt").write_text("before\n", encoding="utf-8")
+    _changed_in_the_window(project, monkeypatch, folder if how == "rmtree" else f"{folder}/x.txt", how)
+    assert _scan(project, monkeypatch)["status"] == "ok"
+
+
+def test_the_second_build_of_a_scan_does_not_run_the_secret_scanner_again_on_bytes_it_passed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    runs: list[str] = []
+    real = project_inventory._secret_rule
+    monkeypatch.setattr(project_inventory, "_secret_rule", lambda path, contents, *rest: (runs.append(str(path)) if contents else None) or real(path, contents, *rest))
+    _scan(project, monkeypatch)
+    here = [str(project / name) for name in (SOURCE, "pom.xml")]  # a file of the module and a parent build file: each bytes once
+    assert [runs.count(path) for path in here] == [1, 1], sorted(runs)
+
+
+def test_a_scan_walks_the_project_only_by_the_inventory() -> None:
+    """The inventory is the one walk of a scan: no stamp of the tree and no walk of the project beside it."""
+    tools = Path(run_pipeline.__file__).parent
+    stamping = [path.name for path in sorted(tools.glob("*.py")) if "tree_stamp" in path.read_text(encoding="utf-8") and path.name != "project_inventory.py"]
+    walking = [word for word in ("os.walk", ".rglob(", "scandir", "iterdir") if word in Path(run_pipeline.__file__).read_text(encoding="utf-8")]
+    assert stamping == [] and walking == [], (stamping, walking)
 
 
 def test_a_file_added_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
