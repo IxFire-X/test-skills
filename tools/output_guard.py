@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import re
 import stat
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 OUT_CODE = "API_OUT_OUTSIDE_RUN"
 DIR_CODE = "OUTPUT_DIR_OUTSIDE_RUN"
@@ -44,6 +44,22 @@ def _plain(raw: str, *, relative: bool = False) -> bool:
     if not local_path_text(raw) or ".." in windows.parts:
         return False
     return not relative or not (windows.drive or windows.root or raw.startswith("/"))
+
+
+def project_relative_text(project: Path | str, raw: str) -> str | None:
+    """An absolute path that by its text lies inside *project*, as the relative path with ``/`` the inventory keys by; anything else
+    (relative, outside, other drive, UNC or device, ``..``, NUL) — ``None``.  The text only: nothing is opened, stat-ed or resolved
+    here (the root of the project is the caller's, not the agent's)."""
+    pure = PureWindowsPath if os.name == "nt" else PurePosixPath
+    if not _plain(raw) or not pure(raw).is_absolute():
+        return None
+    for base in dict.fromkeys((os.path.abspath(project), str(Path(project).resolve()))):
+        try:
+            relative = pure(raw).relative_to(pure(base)).as_posix()
+        except ValueError:
+            continue
+        return None if relative == "." else relative
+    return None
 
 
 def _inside(root: Path, candidate: Path) -> Path:

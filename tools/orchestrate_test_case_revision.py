@@ -15,7 +15,7 @@ from typing import Any, Literal, Mapping, Sequence
 
 from tools.canonical_document import CanonicalDocumentError, canonical_bytes, document_sha256, require_valid_canonical_document
 from tools.digests import json_digest
-from tools.output_guard import run_output_directory
+from tools.output_guard import project_relative_text, run_output_directory
 from tools.publish_test_case_bundle import Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, status_payloads, verify_bundle
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
                                       finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
@@ -887,7 +887,7 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     attempt = next(row for row in derive_state(Path(run_root))["attempts"] if row["attempt_id"] == attempt_id)
     inventory = read_inventory_receipt(project_of(run_root), Path(run_root), Path(run_root) / "inventories" / (package["inventory_digest"].removeprefix("sha256:") + ".json"))
     by_path = {item["project_path"]: item["opaque_id"] for item in inventory["files"]}
-    paths = sorted(set(project_paths))
+    paths = sorted({project_relative_text(project_of(run_root), path) or path for path in project_paths})
     unknown = [path for path in paths if path not in by_path]
     if not paths or unknown:
         raise ValueError(f"REVIEWER_EVIDENCE_PATH_UNKNOWN: not in the attempt inventory: {unknown}")
