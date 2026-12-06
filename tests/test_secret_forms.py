@@ -197,3 +197,11 @@ def test_the_section_of_readme_says_what_the_package_does() -> None:
         said = f"password: {line}" if token in SUBSTITUTIONS else line
         differ += [(part, token, where) for where, refused in _readme_wants(part, token, line) if (verdict(where, said) is not None) is not refused]
     assert differ == [], "part of the section, example, where it differs"
+
+
+def test_the_section_of_readme_names_what_a_cell_of_a_csv_is_left_with() -> None:
+    """The three edges the review of security named (finding 4): each is a line of «В CSV с кейсами», and the example of a line is checked as the others."""
+    text = (ROOT / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
+    cells = text.split("В CSV с кейсами:\n", 1)[1].split("\nИ там, и там:", 1)[0]
+    for words in ("короче 6 знаков", "только до пробела", "в одинарных фигурных скобках"):
+        assert words in " ".join(cells.split()), words
