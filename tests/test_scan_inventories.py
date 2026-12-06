@@ -61,19 +61,21 @@ def test_a_scan_builds_the_inventory_once_with_the_package_inside_the_project(tm
     assert len(seen) == 1, seen
 
 
-def test_a_file_edited_between_the_baseline_and_its_freeze_is_named_by_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    project = _project(tmp_path)
+def _edited_in_the_window(project: Path, monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    """``path`` gets a line right after the baseline is made: between the inventory of the scan and the freeze of the baseline."""
     real = run_pipeline._scan_execution_baseline
 
     def edited(*args, **kwargs):
         baseline = real(*args, **kwargs)
-        (project / SOURCE).write_text("package demo.api;\npublic class Greeter { int late; }\n", encoding="utf-8")
+        with (project / path).open("a", encoding="utf-8") as handle:
+            handle.write("\n<!-- late -->\n")
         return baseline
 
     monkeypatch.setattr(run_pipeline, "_scan_execution_baseline", edited)
-    scan = _scan(project, monkeypatch)
-    monkeypatch.setattr(run_pipeline, "_scan_execution_baseline", real)
-    printed: list[dict] = []
-    monkeypatch.setattr(run_pipeline, "_print", printed.append)
-    assert run_pipeline.main(["status", "--project", str(project), "--run", scan["run_id"]]) == 0
-    assert printed[-1]["state"] == "drift" and printed[-1]["drift"]["changed"] == [SOURCE], printed[-1]
+
+
+def test_a_context_file_edited_between_the_baseline_and_its_freeze_stops_the_scan_by_the_context_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _edited_in_the_window(project, monkeypatch, SOURCE)
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "CONTEXT_SELECTION_INVALID" and stop["detail"] == "context digest drift", stop
