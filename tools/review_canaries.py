@@ -705,7 +705,7 @@ def summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None = 
         from tools.cases_import import cases_path
 
         canaries = verify(run_root, attempt_id)
-        return outcome(canaries, answer if answer is not None else recorded_answer(run_root, attempt_id), cases_path(pilot._run_root(Path(run_root))[1]) is not None)
+        return outcome(canaries, answer if answer is not None else recorded_answer(run_root, attempt_id), cases_path(pilot.run_root_of(Path(run_root))[1]) is not None)
     except CanaryMismatch as error:
         note = str(error)
     except (OSError, KeyError, TypeError, ValueError) as error:
