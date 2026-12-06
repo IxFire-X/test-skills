@@ -1,5 +1,7 @@
-"""v0.9 calls: a ``scan`` builds the inventory of the module once; the file edited in the window between the baseline and its freeze is
-named later, by ``status``, as any other drift."""
+"""v0.9 calls: a ``scan`` builds the inventory of the module once.  A file the inventory takes or read and left out, a task document or a parent
+build file outside the module, a file of a context root — edited, added or deleted between the inventory and the freeze of the baseline stops
+the scan with INVENTORY_INVALID (as the second build of the inventory did); what the inventory does not take (an IDE folder, another module,
+what lies under a left-out folder) does not.  A file outside the context but in the inventory is named as a drift by ``status`` otherwise."""
 from __future__ import annotations
 
 import json
@@ -203,3 +205,19 @@ def test_a_change_inside_a_folder_the_inventory_leaves_out_does_not_stop_the_sca
     (project / folder / "x.txt").write_text("before\n", encoding="utf-8")
     _changed_in_the_window(project, monkeypatch, f"{folder}/x.txt", "edit")
     assert _scan(project, monkeypatch)["status"] == "ok"
+
+
+def test_a_task_document_outside_the_module_changed_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _changed_in_the_window(project, monkeypatch, DOC, "edit")
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+def test_a_file_of_a_context_root_changed_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    root = project / "core" / "src"
+    monkeypatch.setattr(project_inventory, "skillsrc_context", lambda *_args: (root,))  # a root of paths.context: read for the context, outside the module
+    _changed_in_the_window(project, monkeypatch, "core/src/main/java/demo/core/Counter.java", "edit")
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
