@@ -367,3 +367,19 @@ def test_the_label_of_an_obsolete_case_goes_to_the_bundle_and_to_the_import_file
     for header, rows in ((ours[0], ours[1:]), (theirs[0], theirs[1:])):
         labels = [dict(zip(header, row))["Labels"] for row in rows if dict(zip(header, row))["Name"]]
         assert labels[0] == "устарел" and not any(labels[1:])
+
+
+def test_the_command_reads_the_whole_journal_once_and_prints_what_the_function_returns(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+    from tools.zephyr_template_export import export_import_csv, main
+
+    project, run_root, bundle_csv = _cases_only_run(tmp_path, capsys)
+    result = export_import_csv(project, run_root.name, bundle_csv)  # the function without the block of the command: the bytes to compare with
+    target = Path(result["output"])
+    written = target.read_bytes()
+    reads = []
+    original = pilot_state._derive_state
+    monkeypatch.setattr(pilot_state, "_derive_state", lambda *args, **kwargs: (reads.append(1), original(*args, **kwargs))[1])
+    assert main(["--project", str(project), "--run", run_root.name, "--cases", str(bundle_csv)]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == result and target.read_bytes() == written
+    assert len(reads) <= 1, len(reads)
