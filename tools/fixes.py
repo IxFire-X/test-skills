@@ -413,6 +413,16 @@ def spent_abort(stage: str) -> str | None:
     return "REVIEW_UNUSABLE" if family == "tc-reviewer" else "REWORK_UNUSABLE" if family == "tc-generator" and name.startswith("rework-") else None
 
 
+def abort_command(run_root: object, stage: str) -> str | None:
+    """The command that ends ``stage`` without an answer once its retry is spent (the one table of ``spent_abort``); None where the stage has no abort."""
+    import sys
+
+    from tools.run_scan import printed
+
+    reason = spent_abort(stage)
+    return None if reason is None else f"{printed(sys.executable)} -m tools.api submit --run-root {printed(run_root)} --stage {printed(stage)}" + " --abort " + reason
+
+
 CLOSE_RUN_FIX = ("закрой прогон: `python -m tools.run_pipeline finish --project <проект> --run <id прогона> --abandon LEFT_BEFORE_REVIEW`, "
                  "затем тот же `scan` (простой scan начнёт новый прогон)")  # after a refused plan: the one command the run can be left by
 _ONE_CHANGE = ("один прогон — одно изменение OpenSpec: спроси человека, какое проверять; назови в --docs папку одного openspec/changes/<имя>/ и spec.md его областей "

@@ -1012,7 +1012,7 @@ def test_status_after_a_spent_review_retry_names_the_abort_not_submit(tmp_path: 
 def test_the_abort_after_a_spent_retry_is_the_next_command_of_status_and_of_prepare(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run, _out = _spent_review(tmp_path, capsys)
     status = _status(run["run_root"])
-    assert status["waiting_for"] == "agent" and status["next_command"].endswith("--stage tc-reviewer:canonical --abort REVIEW_UNUSABLE")
+    assert status["waiting_for"] == "agent" and "tools.api submit" in status["next_command"] and "tc-reviewer:canonical" in status["next_command"] and status["next_command"].endswith(" --abort REVIEW_UNUSABLE")
     prepared = _call(capsys, "prepare", run["run_root"], "tc-reviewer:canonical", "--invocation-id", "reviewer-subagent-1", "--fresh-context", "yes")[1]["result"]
     assert prepared["next_command"] == status["next_command"]
 
