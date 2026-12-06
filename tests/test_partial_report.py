@@ -182,3 +182,20 @@ def test_tests_that_were_written_but_not_run_keep_the_phrase_of_the_run_not_made
     report = {"acceptance": _acceptance(outcome="ACCEPTED_WHOLE", accepted=74, generated=74, removed=0), "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": "local-pilot-v1",
               "counts": {"automation": True, "execution": "NOT_APPLICABLE", "accepted": False}, "stops": {"reason_code": "MATERIALIZATION_INCOMPLETE"}}
     assert _acceptance_lines(report)[2] == "**Кейсы: принято 74 из 74. Автотесты: запуск не выполнен. Прогон не принят.**"
+
+
+def test_a_partial_acceptance_of_a_run_that_is_still_open_starts_with_not_finished_and_keeps_the_rest() -> None:
+    from tools.run_report import _acceptance_lines
+
+    report = {"acceptance": _acceptance(), "review_canaries": None, "reviewer_isolation_state": "verified", "counts": {}}
+    closed = _acceptance_lines({**report, "counts": {"completion": "COMPLETE"}})
+    opened = _acceptance_lines(report)
+    assert opened[2] == "**Прогон не завершён. Кейсы: принято 65 из 66.** 1 кейс не дорабатывался."
+    assert closed[2] == "**ПРИНЯТ ЧАСТИЧНО: 65 из 66 кейсов.** 1 кейс не дорабатывался." and opened[3:] == closed[3:]
+
+
+def test_the_rejection_of_a_run_that_is_still_open_keeps_its_line() -> None:
+    from tools.run_report import _acceptance_lines
+
+    report = {"acceptance": _acceptance(outcome="REWORK", reason="NO_CASES", accepted=0), "review_canaries": None, "reviewer_isolation_state": "verified", "counts": {}}
+    assert _acceptance_lines(report)[2].startswith("**ТРЕБУЕТ ДОРАБОТКИ:**")
