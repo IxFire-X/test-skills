@@ -25,7 +25,7 @@ from tools import api, context_marker_parts, exec_commands, ready
 from tools.automation_validation import automation_sha256
 from tools.batch_assembly import IMPORT_ANSWER_PER_HUMAN_BYTE, fill_fragment_mechanics, plan_batches
 from tools.batch_assembly import require_imported_human_fields, with_digest
-from tools.cases_import import imported_value, password_cells, read_cases, source_requirements, split_expected
+from tools.cases_import import imported_value, password_cells, read_cases, refuse_repeated_keys, source_requirements, split_expected
 from tools.pilot_state import append_event, derive_state, publish_model_request, publish_model_stage_artifact
 from tools.pilot_state import read_attempt_receipt, read_effective_canonical, read_model_request
 from tools.pilot_state import read_model_stage_artifact, read_terminal_result
@@ -458,7 +458,7 @@ def test_a_csv_with_one_key_on_two_cases_is_refused() -> None:
     data = ("Key,Name,Objective,Test Script (Step-by-Step) - Step,Test Script (Step-by-Step) - Expected Result\r\n"
             "PC-T1,A,o,s,e\r\nPC-T1,B,p,t,f\r\n").encode("utf-8")
     with pytest.raises(Exception):
-        read_cases(data)
+        refuse_repeated_keys(read_cases(data))
 
 
 def _keyed(*keys: str) -> bytes:
@@ -470,13 +470,13 @@ def test_every_repeat_of_a_key_is_refused_with_the_row_of_its_first_case() -> No
     from tools.cases_import import CasesImportError
 
     with pytest.raises(CasesImportError) as refused:
-        read_cases(_keyed("PC-T1", "PC-T1", "PC-T2", "PC-T1"))
+        refuse_repeated_keys(read_cases(_keyed("PC-T1", "PC-T1", "PC-T2", "PC-T1")))
     assert refused.value.code == "ZEPHYR_CSV_ROWS"
     assert str(refused.value).endswith("строки 2 и 3: один Key «PC-T1» у двух кейсов; строки 2 и 5: один Key «PC-T1» у двух кейсов")
 
 
 def test_cases_with_no_key_are_no_repeat_of_one() -> None:
-    assert len(read_cases(_keyed("", ""))) == 2
+    refuse_repeated_keys(read_cases(_keyed("", "")))
 
 
 def test_ready_and_scan_refuse_a_repeated_key_in_cases(tmp_path: Path) -> None:

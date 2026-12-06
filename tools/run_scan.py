@@ -981,11 +981,13 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
 
 def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
     """``(path, number of cases, the sentence of the values hidden, the sha256 the manifest pins or None)`` of the CSV of ``--cases`` — only reads; a refusal is ``HostStop`` or ``CasesImportError``."""
-    from tools.cases_import import pinned_digest, read_cases, refuse_secrets
+    from tools.cases_import import pinned_digest, read_cases, refuse_repeated_keys, refuse_secrets
 
     [(rel, data)] = _input_files(project, [cases], "--cases",
                                  outside_fix="CSV кейсов должен лежать внутри проекта: укажите --cases путём от корня проекта")
-    hidden, note = refuse_secrets(project, rel, data, read_cases(data, hide=False))
+    cases = read_cases(data, hide=False)
+    hidden, note = refuse_secrets(project, rel, data, cases)
+    refuse_repeated_keys(cases)  # after the rule of secrets: a Key that is a secret is refused there, never quoted here
     return rel, len(hidden), note, pinned_digest(project, rel, data)
 
 
