@@ -518,6 +518,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         refusal = refusal or other_code() or model_inputs.outcome_refusal(source, "plan")
         if refusal is None:
             source = model_inputs.run_source(project, run_id, wait=wait)  # the whole journal and every answer, strictly — after the refusals that need none
+            source["aside"] = {row["path"] for row in held["record"]["blocks"]["documents"]} if own.blocks() is not None else set()  # the blocks of these are proved above
             refusal = model_inputs.other_pack(source, "plan", pack) or model_inputs.cases_refusal(project, root, state, str(attempt["attempt_id"]), source, "plan")
         if refusal is not None:
             return {"reason": f"прогон {run_id}: {refusal}"}
