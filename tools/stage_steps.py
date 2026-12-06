@@ -289,6 +289,9 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
     attempt = pilot_state.derive_state(root)["attempts"][-1]
     document = pilot_state.read_effective_canonical(root, str(attempt["attempt_id"]))["document"]
     rows = execution_gate.load_mode_b("automation_validation").validate_automation_artifact(dict(value), dict(document))
+    if not rows:  # the token of the run label is no data of a test: a closed list (not every «<…>»: a generic type and «<пароль>» are text), the new answer only
+        rows = [{"path": f"/artifacts/generated_files/{index}/content", "code": "AUTOMATION_PLACEHOLDER_LITERAL"}
+                for index, file in enumerate(value["artifacts"]["generated_files"]) if any(literal in file["content"] for literal in PLACEHOLDER_LITERALS)]
     adapters = execution_gate.load_mode_b("execution_adapters")
     frozen = pilot_state.frozen_baseline(root, attempt)
     adapter = frozen["adapter_id"]
@@ -305,6 +308,7 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
     _refuse_rows(stage, rows)
 
 
+PLACEHOLDER_LITERALS = ("<метка прогона>",)  # the token of shared-data.md
 _MENDED_BY_REVIEWER = frozenset({"AUTOTEST_REVIEW_COVERAGE", "AUTOTEST_REVIEW_FILE_COVERAGE"})  # the two lists the reviewer writes itself; the digests are the code's, the boundary the host's
 
 

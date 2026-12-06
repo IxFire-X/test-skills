@@ -75,6 +75,7 @@ _MESSAGES = {
     "AUTOMATION_CORRECTION_PREDECESSOR": "corrected automation must bind the exact prior automation digest",
     "AUTOMATION_CORRECTION_REVIEW": "corrected automation must bind the exact prior review digest",
     "AUTOMATION_CORRECTION_VERDICT": "only AUTO_FIX_APPLIED or ТРЕБУЕТ ДОРАБОТКИ may authorize one corrected automation version",
+    "AUTOMATION_PLACEHOLDER_LITERAL": "the run-label token must not stand in the content of a generated file",
     "AUTOMATION_RUNTIME_FAIL_REGENERATION": "runtime FAIL never authorizes automation regeneration",
     "AUTOTEST_REVIEW_SOURCE": "Review source must match the selected effective document.",
     "AUTOTEST_REVIEW_AUTOMATION_DIGEST": "Review must bind the complete automation artifact.",
