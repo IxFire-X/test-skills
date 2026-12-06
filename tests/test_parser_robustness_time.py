@@ -187,3 +187,24 @@ text = stream.getvalue()
 def run():
     assert _quoted(text, values).count("<пароль>") == 40_000
 """, 4.0)
+
+
+def test_the_output_step_with_a_chain_of_values_nested_in_each_other_among_thousands() -> None:  # covers: _alternation, _quoted; 24 000 values and a chain of 45, each the head of the next (the length of a password at its edge): the whole set fell to a flat row, 7 s against 0.6 s
+    _time(r"""
+import csv, io, random, string
+from tools.cases_import import _quoted
+step = "Test Script (Step-by-Step) - "
+rnd = random.Random(1)
+rows = [["Name", step + "Step", step + "Test Data", step + "Expected Result"]]
+values = []
+for n in range(24_000):
+    value = "".join(rnd.choice(string.ascii_letters + string.digits) for _ in range(10)) + "A1"
+    values.append(value)
+    rows.append([f"Кейс {n}", "Открыть", f"логин u{n} password: {value}", f"Вошёл {value}"])
+stream = io.StringIO(newline="")
+csv.writer(stream).writerows(rows)
+text = stream.getvalue()
+chain = ["Qwerty" + "x" * size for size in range(45)]
+def run():
+    assert _quoted(text, values + chain).count("<пароль>") == 48_000
+""", 4.0)
