@@ -236,3 +236,21 @@ def test_the_flag_changes_neither_the_output_nor_the_files_of_the_run(tmp_path: 
         outputs.append(capfd.readouterr().out.encode("utf-8"))
         assert files() == start
     assert outputs[0] == outputs[1] and outputs[0].startswith(b'{"command":"status"')
+
+
+@pytest.mark.parametrize("command", ["status", "scan"])
+def test_the_line_of_a_pipeline_command_has_the_digest_and_whether_it_named_the_next_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str) -> None:
+    from tools import run_pipeline
+
+    root = _real_run(tmp_path)
+    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setattr(sys, "argv", ["x", command, "--project", str(tmp_path), "--run", root.name])
+
+    def main() -> int:
+        run_pipeline._print({"status": "ok", "next_command": "SECRET-NEXT-TEXT"})
+        return 0
+
+    call_trace.run("run_pipeline", main)
+    [line] = _trace_of(root)
+    assert isinstance(line["answer"], str) and len(line["answer"]) == 12 and line["next_given"] is True
+    assert "SECRET-NEXT-TEXT" not in json.dumps(line)
