@@ -12,6 +12,7 @@ from tools import cases_import, project_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN, PASSWORD, URL = "token-assignment-v1", "password-assignment-v1", "url-credentials-v1"
+GITHUB, AWS = "github-token-v1", "aws-key-v1"
 REPLACED = "replaced"  # a CSV of cases taken with the value hidden (<пароль>), by the rules of the cells or the rules of documents read in a cell
 PASSES = None
 P, V, Q = "P@ssw0rd!2024", "S3cretPass99", "Qwerty123!"  # invented
@@ -118,6 +119,9 @@ TABLE = [
     *_rows(REPLACED, "cell Objective", "Пароль — 12345678", "password -> 12345678", f"**password**: {V}", '{"userPassword": "qwertyuiop"}',
            "userPassword: qwertyui"),
     *_rows(URL, "cell Expected Result", f"https://admin:{P}@stand.example.ru/"),
+    # a cell: a signature of a token in a «{…}» is no parameter of Zephyr
+    *_rows(GITHUB, "cell Objective", "{ghp_A1b2C3d4E5f6G7h8I9j0}", "заголовок {ghp_A1b2C3d4E5f6G7h8I9j0}", "password: {ghp_A1b2C3d4E5f6G7h8I9j0}"),
+    *_rows(AWS, "cell Step", "ключ {AKIAABCDEFGHIJKLMNOP}"),
     # a cell: what stays
     *_rows(PASSES, "cell Name", "Вход без password: отказ", "Пароль: Секретик"),
     *_rows(PASSES, "cell Objective", "Пароль: Секретик", "tokenType: bearer", "maxTokens: 4096", "Пароль — обязательное поле",

@@ -145,8 +145,8 @@ def test_a_scan_takes_a_csv_with_a_password_and_says_where_it_hid_it(tmp_path: P
     assert V not in _said(scan)
 
 
-def _holders(root: Path) -> list[str]:
-    return [path.relative_to(root).as_posix() for path in sorted(root.rglob("*")) if path.is_file() and V.encode() in path.read_bytes()]
+def _holders(root: Path, value: str = V) -> list[str]:
+    return [path.relative_to(root).as_posix() for path in sorted(root.rglob("*")) if root.is_dir() and path.is_file() and value.encode() in path.read_bytes()]
 
 
 def test_the_style_samples_with_a_password_are_taken_and_the_value_reaches_no_file_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
