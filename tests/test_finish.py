@@ -48,6 +48,19 @@ def test_finish_of_a_closed_attempt_names_the_report_command(tmp_path: Path, cap
     assert output["next_command"] == _report_command(tmp_path, root), output
 
 
+def test_finish_of_a_closed_attempt_answers_without_the_command_when_it_cannot_be_printed(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_pipeline
+    from tools.run_scan import HostStop
+
+    def refused(*_args: object) -> str:
+        raise HostStop("COMMAND_NOT_PRINTABLE", "the path of the project cannot be printed as a command")
+
+    monkeypatch.setattr(run_pipeline, "next_command", refused)
+    root, _attempt_id = _cases_only_effective(tmp_path)
+    _code, output = _finish(tmp_path, root, capsys)
+    assert output["status"] == "ok" and "next_command" not in output, output
+
+
 def test_ingest_names_the_report_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.p4_flow import run_the_build
 
