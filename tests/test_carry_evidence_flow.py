@@ -12,6 +12,7 @@ from tests import test_review_two_commands as two_commands
 from tests.helpers_review import verdict_file
 from tests.test_carry_flow import DOCUMENT, _answered, _lines, _next_command, _plan_from, _prepare, _repeat, _stages, _submit
 from tests.test_pack_profile import copy_profile
+from tools import run_report
 from tools.pilot_state import read_attempt_receipt
 
 
@@ -52,6 +53,12 @@ def repeated(pack: Path, source: dict) -> dict:
 def test_a_repeat_whose_source_reviewer_read_the_document_carries_what_did_not_change(source: dict, repeated: dict) -> None:
     carried = read_attempt_receipt(repeated["run_root"], repeated["attempt_id"], "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
     assert carried["source"]["run_id"] == source["run_root"].name and carried["affected"] == ["SREQ-0002"]
+
+
+def test_the_report_of_a_repeat_whose_reviewer_read_the_document_says_what_was_carried(source: dict, repeated: dict) -> None:
+    """The commands after the review (``report``) do not prove the carry again: what the reviewer was given later is no input of it."""
+    report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
+    assert any(line.startswith("- Перенесено без переписывания: 2 из 3 кейсов") for line in run_report.render_markdown(report).splitlines())
 
 
 def test_a_repeat_of_a_repeat_carries_from_the_repeat_whose_reviewer_read_the_document(pack: Path, source: dict, repeated: dict) -> None:
