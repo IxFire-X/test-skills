@@ -47,6 +47,15 @@ def test_a_line_of_the_v4_export_is_named_by_its_row_and_never_printed(call) -> 
 
 
 @pytest.mark.parametrize("call", [parse_zephyr_csv, read_cases])
+@pytest.mark.parametrize("token", ["hf_Qwerty123", "ghp_" + "a1B2c3D4e5" * 4, "sk-Qwerty12345678901234"])
+def test_a_header_that_is_a_token_of_a_service_is_not_printed(call, token: str) -> None:
+    """Red on 47282d26 (security review of de6581fb, note 3): the name of an unknown column went through the rules of «key — value» only, and a token stood in the error as it was."""
+    data = _rows(["Name", STEP, DATA, EXPECTED, token], ["Вход", "Открыть", "—", "Готово", "x"])
+    said = _said(call, data)
+    assert token not in said and "незнакомые колонки" in said, said
+
+
+@pytest.mark.parametrize("call", [parse_zephyr_csv, read_cases])
 def test_a_header_that_is_a_row_of_data_is_printed_with_the_password_in_it_hidden(call) -> None:
     data = _rows(["Вход", f"password: {V}", STEP, DATA, EXPECTED], ["Вход", "x", "Открыть", "—", "Готово"])
     said = _said(call, data)
