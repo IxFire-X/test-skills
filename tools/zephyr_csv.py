@@ -111,9 +111,9 @@ def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
             data = re.split(r"\r?\n\r?\n" + re.escape(REQUEST_HEAD) + r"\r?\n", row.get(_DATA, ""), maxsplit=1)[0]  # v6, also with the CRLF of Excel: the block «Запрос curl …» goes, the human text stays
             cases[-1]["steps"].append({"row": number, "action": row[_STEP], "test_data": data, "expected": row.get(_EXPECTED, "")})
     if any(not case["steps"] for case in cases):
-        from tools.cases_import import hide_passwords  # a title is printed with a password of the CSV hidden, as every other thing the package passes on
+        from tools.cases_import import hide_passwords, hide_text  # a title is printed as every other thing the package passes on: a password of the CSV hidden, a token by its signature too
 
-        titles = {case["row"]: case["title"] for case in hide_passwords(cases)[0]}
+        titles = {case["row"]: hide_text(case["title"]) for case in hide_passwords(cases)[0]}
         errors += [f"строка {case['row']}: у кейса «{titles[case['row']]}» нет шагов" for case in cases if not case["steps"]]
     if errors:
         raise ZephyrCsvError("ZEPHYR_CSV_ROWS", "; ".join(errors))
