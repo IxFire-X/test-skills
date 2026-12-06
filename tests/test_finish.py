@@ -158,6 +158,18 @@ def test_finish_names_a_file_of_the_project_changed_after_the_scan_and_closes_as
     assert output["drift"]["changed"] == ["late.txt"], output
 
 
+def test_a_refused_finish_does_not_compare_the_project(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_pipeline
+
+    calls: list[int] = []
+    real = run_pipeline._status_drift
+    monkeypatch.setattr(run_pipeline, "_status_drift", lambda *args: calls.append(1) or real(*args))
+    root, _attempt_id = _cases_only_effective(tmp_path)
+    with pytest.raises(HostStop) as refused:
+        cmd_finish(SimpleNamespace(project=str(tmp_path), run=root.name, abandon="LEFT_BEFORE_REVIEW"))
+    assert refused.value.code == "ABANDON_NOT_NEEDED" and calls == []
+
+
 def test_finish_of_an_unchanged_project_names_no_drift(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root, _attempt_id = _cases_only_effective(tmp_path)
     _code, output = _finish(tmp_path, root, capsys)
