@@ -300,11 +300,11 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
         compatibility = execution_gate.load_mode_b("run_tests").validate_artifact_runner_compatibility(
             project_of(root) / str(attempt["module"]), language, document, value, materialized=False)
         rows = list(compatibility.diagnostics)
-    if not rows:  # a path of the project (the inventory of the run) is a refusal of ``materialize`` after two stages of the model: refused here, while the answer can be given again
-        held = execution_gate.load_mode_b("generated_delta").held_indexes(frozen, value["artifacts"]["generated_files"])
-        from tools.fixes import HELD_PATH_FIX
+    if not rows:  # a path that ``materialize`` refuses for good (held by the inventory, outside the test root, a file no run owns) is refused after two stages of the model: refused here, while the answer can be given again
+        refused = execution_gate.load_mode_b("generated_delta").path_refusals(project_of(root), project_of(root) / str(attempt["module"]), frozen, value["artifacts"]["generated_files"])
+        from tools.fixes import PATH_FIXES
 
-        rows = [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT", "fix": HELD_PATH_FIX} for index in held]
+        rows = [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT", "fix": PATH_FIXES[kind]} for index, kind in refused]
     _refuse_rows(stage, rows)
 
 

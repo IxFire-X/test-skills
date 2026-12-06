@@ -106,3 +106,14 @@ def test_a_file_that_lies_in_the_test_root_outside_the_inventory_is_refused_at_s
     code, out = submit_stage(run["root"], GENERATOR, None)
     assert code == 2 and "/artifacts/generated_files/0/path MATERIALIZATION_CONFLICT" in out["message"], out
     assert (tmp_path / "tests" / "build" / "test_new.py").read_text(encoding="utf-8") == "x = 1\n"
+
+
+def test_a_path_that_materialize_cannot_write_has_its_own_fix_and_a_held_one_keeps_its_own(tmp_path: Path) -> None:
+    from tools.fixes import HELD_PATH_FIX, UNWRITABLE_PATH_FIX
+
+    for name, path, own, other in (("a", "sample2.py", UNWRITABLE_PATH_FIX, HELD_PATH_FIX), ("b", None, HELD_PATH_FIX, UNWRITABLE_PATH_FIX)):
+        (tmp_path / name).mkdir()
+        run = _held_run(tmp_path / name)
+        prepare_stage(run["root"], GENERATOR)
+        fix = submit_stage(run["root"], GENERATOR, _answer(run, path))[1]["fix"]
+        assert own in fix and other not in fix

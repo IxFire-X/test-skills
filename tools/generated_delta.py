@@ -74,6 +74,30 @@ def _target(module: Path, test_root: str, path: str) -> Path:
     return module / raw
 
 
+def _checked_target(project: Path, module: Path, root: Path, test_root: str, path: str, owned: bool) -> tuple[Path, bytes | None]:
+    """The target of a generated path and the bytes that lie there, or the refusal ``materialize`` gives the path: outside the test root, or a file no run of the pipeline owns."""
+    target = _target(module, test_root, path)
+    existing = read_confined_bytes(project, root, target)
+    if existing is not None and not owned:
+        raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "existing file is not pipeline-owned")
+    return target, existing
+
+
+def path_refusals(project: Path, module: Path, frozen: Mapping[str, Any], generated: Sequence[Any]) -> list[tuple[int, str]]:
+    """The rows of the generated files whose path ``materialize`` refuses for good before it writes, with the kind: ``held`` (the frozen inventory holds it) or ``unwritable``
+    (outside the test root, or a file no run owns lies there).  The path refusals of ``submit`` of the generator and of the write are these: both take them from ``held_indexes`` and ``_checked_target``."""
+    test_root = str(frozen.get("test_root") or "")
+    refused = [(index, "held") for index in held_indexes(frozen, generated)]
+    for index, row in enumerate(generated):
+        if any(index == known for known, _kind in refused) or not isinstance(row, Mapping) or not isinstance(row.get("path"), str):
+            continue
+        try:
+            _checked_target(project, module, module / test_root, test_root, row["path"], False)
+        except (GeneratedDeltaError, OutputConfinementError):
+            refused.append((index, "unwritable"))
+    return sorted(refused)
+
+
 def _file_row(file_id: str, path: str, content: bytes, baseline: Mapping[str, Any], automation_digest: str, review_digest: str, materialization: str) -> dict[str, Any]:
     return {
         "file_id": file_id, "path": path,
@@ -329,7 +353,7 @@ def _plan_files(
             if path.casefold() in seen_paths:
                 raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated file set has a case-colliding path")
             seen_paths.add(path.casefold())
-            target = _target(module, test_root, path)
+            target, existing = _checked_target(project, module, root, test_root, path, ownership is not None)
             components = tuple(part.casefold() for part in target.relative_to(module).parts)
             if any(
                 components[:len(previous)] == previous or previous[:len(components)] == components
@@ -337,9 +361,6 @@ def _plan_files(
             ):
                 raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated file set has component-colliding paths")
             seen_components.append(components)
-            existing = read_confined_bytes(project, root, target)
-            if existing is not None and ownership is None:
-                raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "existing file is not pipeline-owned")
             if existing is not None and existing != content:
                 raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "existing owned file content conflicts")
             planned.append((file_id, path, content, target))

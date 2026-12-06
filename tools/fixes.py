@@ -341,6 +341,10 @@ FIXES: dict[str, str] = {
 HELD_PATH_FIX = ("путь файла уже занят в проекте (он есть в описи прогона, `materialize` его не запишет): в ответе назови другой путь и другое имя класса; "
                  "или человек убирает прежние тесты из проекта и делает `scan --new-run` (опись замораживает scan)")
 
+UNWRITABLE_PATH_FIX = ("путь файла `materialize` не запишет: он вне корня тестов модуля или на диске там уже лежит файл, которого нет в описи прогона: "
+                       "в ответе назови другой путь под корнем тестов и другое имя класса")
+PATH_FIXES = {"held": HELD_PATH_FIX, "unwritable": UNWRITABLE_PATH_FIX}  # by the kind ``generated_delta.path_refusals`` gives
+
 _SCHEMA_GENERIC = "приведи значение по пути path к схеме: что именно не так, сказано в message"
 
 
