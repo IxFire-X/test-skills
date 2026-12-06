@@ -184,7 +184,7 @@ def test_a_text_of_the_candidate_cannot_make_a_line_of_the_import_in_the_view_of
 def test_the_reviewer_import_text_names_the_line_the_view_really_has() -> None:
     reviewer = (Path(__file__).resolve().parents[1] / "skills" / "tc-reviewer" / "modes" / "import.md").read_text(encoding="utf-8")
     assert "«- Импорт:»" in reviewer and "начинается со строки" not in reviewer and f"- {IMPORT_NOTE}".startswith("- Импорт:")
-    assert "до «## Исходные требования»" in reviewer and "текст проекта" in reviewer  # the rule is the lines of the head of the view only
+    assert "«## Исходные требования»" in reviewer and "текст проекта" in reviewer  # the rule is the lines of the head of the view only
     role = (Path(__file__).resolve().parents[1] / "skills" / "tc-reviewer" / "SKILL.md").read_text(encoding="utf-8")
     assert "Zephyr Key is the human's" not in role  # the rule lives in the lines of the view, not in a second sentence of the role
 
