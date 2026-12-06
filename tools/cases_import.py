@@ -505,8 +505,10 @@ def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, A
     a Key that reads as a password, a signature of a token, a private key or an address with a login and a password (judged on the raw text), and a
     secret the rule of «key — value» finds in the text the package passes on — the cells it takes with their passwords replaced, the rest of the file as written:
     a password beyond the cells the reader takes (Plain Text, BDD, the block of a request) is no cell's, the file is refused with it."""
-    hidden, places, _values = hide_passwords(cases)
-    keys = [case["row"] for case in hidden if _cell_values(case["key"] or "", True) or assigned_spans(case["key"] or "")]  # the Key is never replaced
+    hidden, places, values = hide_passwords(cases)
+    wide = _elsewhere(values)
+    word = re.compile(r"(?<![^\W_])(?:" + _alternation(wide) + r")(?![^\W_])") if wide else None  # a Key is never replaced: one that says a value hidden in another cell is refused
+    keys = [case["row"] for case in hidden if _cell_values(case["key"] or "", True) or assigned_spans(case["key"] or "") or word and word.search(case["key"] or "")]
     if keys:
         raise CasesImportError("IMPORT_CSV_SECRET", f"{name}{rel}: строка {keys[0]}, колонка Key: похоже на пароль")
     found = signature_rule(project / rel, data)  # a signature is judged on the raw text, before any replacement or parameter: neither a value hidden elsewhere nor {…} breaks it
