@@ -148,6 +148,17 @@ def test_the_section_of_readme_names_what_the_second_review_found() -> None:
         assert words in flat, words
 
 
+def test_the_section_of_readme_names_what_the_third_round_of_the_reviews_left_over() -> None:
+    """The forms the package does not read (a key with a prefix after «is» and in a row of a table, a key with asterisks after it), a value with a delimiter in it torn across the
+    border of two cells where the package does not read, the value of a list cell read up to a comma, the name of an unknown column printed in an error (reviews of de6581fb and 54e915f7)."""
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(text.split())
+    for words in ("после «is» и в строке таблицы", "`userPassword is Qwerty7777`", "`| userPassword | Qwerty7777 |`", "`password** Qwerty7777`",
+                  "делит его на две ячейки", "`Qw,ab12!x`", "в колонках-списках", "до запятой", "имя незнакомой колонки", "голое значение без ключа"):
+        assert words in flat, words
+
+
 # ---- the rule of «key — value» judges the raw text: a value hidden in one cell must not blind it to a password under its key in a column the reader does not take ----
 
 REAL = "Qwerty7777"  # invented: a real password written under its key where the reader takes no cell
