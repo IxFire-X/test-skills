@@ -60,3 +60,24 @@ def test_missing_section_listing_is_as_before_without_a_secret() -> None:
         doc_sections.find_section("# Сумма\n\n## Возвраты\n", "Нет", "docs/req.md")
     assert "заголовки файла: # Сумма (строка 1); ## Возвраты (строка 3); fix:" in str(missing.value)
 
+
+def _key_csv() -> str:
+    return _csv(_case(key="K-1", pre="пароль: " + VALUE), _case(key=VALUE, name="Выход"))
+
+
+def test_a_key_that_is_a_value_hidden_in_another_cell_is_refused() -> None:
+    data = _key_csv().encode()
+    with pytest.raises(CasesImportError) as refused:
+        refuse_secrets(Path("."), "c.csv", data, read_cases(data, hide=False))
+    assert "IMPORT_CSV_SECRET" in refused.value.code and "строка 3, колонка Key" in str(refused.value) and VALUE not in str(refused.value)
+
+
+def test_a_key_that_is_a_value_hidden_in_another_cell_is_refused_on_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    code, scan = csv_scan(csv_project(tmp_path, _key_csv()), monkeypatch, profile="cases-only-v1")
+    assert code != 0 and scan.get("reason") == "IMPORT_CSV_SECRET" and VALUE not in json.dumps(scan, ensure_ascii=False)
+
+
+def test_a_plain_key_next_to_a_hidden_value_is_taken() -> None:
+    data = _csv(_case(key="K-1", pre="пароль: " + VALUE), _case(key="K-2", name="Выход")).encode()
+    assert refuse_secrets(Path("."), "c.csv", data, read_cases(data, hide=False))[1]
+
