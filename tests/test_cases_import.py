@@ -517,3 +517,10 @@ def test_a_secret_key_with_no_repeat_is_the_secret_refusal(tmp_path: Path, form:
     with pytest.raises(CasesImportError) as refused:
         check_cases(project, "cases/zephyr.csv")
     assert refused.value.code == "IMPORT_CSV_SECRET" and _SECRET_KEYS[form] not in str(refused.value)
+
+
+def test_the_scan_of_the_csv_for_a_run_refuses_a_repeated_key_too(tmp_path: Path) -> None:
+    from tools.cases_import import CasesImportError, scanned_cases
+
+    with pytest.raises(CasesImportError, match="один Key «PC-T1» у двух кейсов"):
+        scanned_cases(_project(tmp_path), "cases/zephyr.csv", _keyed("PC-T1", "PC-T1"))
