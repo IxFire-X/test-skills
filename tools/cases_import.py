@@ -231,6 +231,11 @@ def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str],
     return out
 
 
+def _elsewhere(values: Collection[str]) -> set[str]:
+    """The values looked for in the other cells: ``MIN_ELSEWHERE`` signs or more, and no piece of the placeholder (the word «пароль» as a value is not looked for inside ``<пароль>``)."""
+    return {value for value in values if len(value) >= MIN_ELSEWHERE and value not in HIDDEN}
+
+
 def hide_passwords(cases: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[tuple[int, str]], list[str]]:
     """``(the cases with every password of a cell replaced by HIDDEN, one place (row, column) per replacement, the values replaced)``.  A first pass
     takes what the rules of the cells and of documents read in each cell; a second the same values in the other cells of the file, where no word
@@ -246,7 +251,7 @@ def hide_passwords(cases: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], l
         return hidden
 
     hidden = _each(cases, first)
-    wide = sorted({value for value in values if len(value) >= MIN_ELSEWHERE}, key=len, reverse=True)
+    wide = sorted(_elsewhere(values), key=len, reverse=True)
     if wide:
         again = re.compile(r"(?<![^\W_])(?:" + _alternation(wide) + r")(?![^\W_])")
 
@@ -454,7 +459,7 @@ def _quoted(cleaned: str, values: list[str]) -> str:
     the first pass hid (``MIN_ELSEWHERE`` signs or more, the borders neither a letter nor a digit) stands in is ``HIDDEN``, one expression.  The value is looked for in the text
     of a cell and put back in its record (a quote doubled as in the file): never across the border of two cells, so the cells, the records and the quotes of the file stay.
     Taken after the judgment: the rule never reads it."""
-    wide = {value for value in values if len(value) >= MIN_ELSEWHERE}
+    wide = _elsewhere(values)
     if not wide:
         return cleaned
     word = re.compile(r"(?<![^\W_])(?:" + _alternation(wide) + r")(?![^\W_])")
