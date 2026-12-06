@@ -208,3 +208,12 @@ chain = ["Qwerty" + "x" * size for size in range(45)]
 def run():
     assert _quoted(text, values + chain).count("<пароль>") == 48_000
 """, 4.0)
+
+
+def test_the_denial_of_a_mark_of_an_unset_requirement_over_a_long_line() -> None:
+    _time(r"""
+from tools.scope_pause import _cuts
+text = "не " * 40_000 + "открытых вопросов нет. " * 20_000 + " " * 60_000 + "требует уточнения"
+def run():
+    assert _cuts(text)
+""", 1.0)
