@@ -37,6 +37,7 @@ from tools.run_store import (  # the files of a run, right below (П1 of the cut
     publish_artifact_value as _publish,
     read_artifact as _read_artifact,
     read_run,
+    read_run_boundary as _read_run_boundary,
     run_boundary as _run_boundary,
     run_root_is_unsafe,
     run_root_of as _run_root,
@@ -379,6 +380,8 @@ def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, 
     except _PublicationUnknown:
         raise
     except Exception:
+        for key in [key for key in (_CLOSURE_CACHE.get() or {}) if isinstance(key, tuple) and key[0] == "boundary" and key[2] == str(root)]:
+            del _CLOSURE_CACHE.get()[key]  # the run is taken back: no read of it outlives it
         for target, artifact in ((root / "run-manifest.json", manifest), (root / "run-authorization-receipt.json", receipt)):
             if artifact is not None:
                 try:
@@ -491,6 +494,10 @@ def closure_cache():
         for project, root in list(cache.get("journal_roots", {}).values()):
             if (root / "events.jsonl").exists():
                 _events_full(project, root)
+        # the manifest and the receipt every read of the block was handed: read again, they are the same bytes' meaning
+        for key in [key for key in cache if isinstance(key, tuple) and key[0] == "boundary"]:
+            if _read_run_boundary(Path(key[1]), Path(key[2])) != cache[key]:
+                raise ValueError("invalid run boundary")
     finally:
         _CLOSURE_CACHE.reset(token)
 

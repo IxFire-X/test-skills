@@ -8,6 +8,7 @@ Either delivery carries this module.  The bodies are the ones of ``pilot_state``
 from __future__ import annotations
 
 import contextvars
+import copy
 import hashlib
 import json
 import re
@@ -396,6 +397,18 @@ def _moved_refusal(project: Path, root: Path) -> ValueError | None:
 
 
 def _run_boundary(project: Path, root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The manifest and the receipt of a run, checked.  Inside one closure_cache() they are read and checked once for a run and handed on; the block reads them again
+    on leaving (``read_run_boundary``) and refuses a run whose files are not the ones the command worked on."""
+    cache = _CLOSURE_CACHE.get()
+    if cache is None:
+        return read_run_boundary(project, root)
+    key = ("boundary", str(project), str(root))
+    if key not in cache:
+        cache[key] = read_run_boundary(project, root)
+    return copy.deepcopy(cache[key])
+
+
+def read_run_boundary(project: Path, root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     manifest = _read_artifact(project, root, root / "run-manifest.json", "run manifest")
     receipt = _read_artifact(project, root, root / "run-authorization-receipt.json", "authorization receipt")
     if manifest.get("run_id") == root.name and manifest.get("project") != str(project) and not _moved_project_ok(project, root):
