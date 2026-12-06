@@ -172,3 +172,14 @@ def test_the_reference_with_a_password_is_taken_and_the_value_reaches_no_file_of
     assert code == 0 and any("Скрыто значений" in line for line in scan["warnings"]), scan
     root = project / ".pilot-runs" / scan["run_id"]
     assert V not in _said(scan) and _holders(root) == [] and pilot_state.read_reference_cases(root, pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
+
+
+def test_a_value_hidden_in_a_list_cell_takes_no_neighbour_with_it() -> None:
+    assert _case(Labels=f"password={V}!, smoke")["management"]["labels"] == ["password=<пароль>", "smoke"]  # the value ends where the element does
+    assert _case(Labels="smoke, password: Ab1!x, regress")["management"]["labels"] == ["smoke", "password: <пароль>", "regress"]
+
+
+def test_the_second_pass_looks_for_a_value_of_six_signs_and_not_for_one_of_five() -> None:
+    five, six = "Ab1!x", "Ab1!xy"  # MIN_ELSEWHERE is 6: a value shorter than that is hidden beside its word alone
+    assert _case(data=f"password: {five}", expected=f"Ответ {five}")["steps"][0]["expected"] == f"Ответ {five}"
+    assert _case(data=f"password: {six}", expected=f"Ответ {six}")["steps"][0]["expected"] == "Ответ <пароль>"
