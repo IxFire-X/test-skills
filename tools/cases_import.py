@@ -28,7 +28,7 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
-from tools.output_guard import project_file
+from tools.output_guard import bound_bytes
 from tools.zephyr_csv import STEP_COLUMNS, ZephyrCsvError, detect_delimiter, parse_zephyr_csv, require_human_csv, unformula
 from tools.run_store import project_of
 from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
@@ -822,12 +822,25 @@ def run_csv(root: Path, attempt: Mapping[str, Any]) -> tuple[str, bytes] | None:
     if row is None and not left_out:
         raise CasesImportError("IMPORT_CSV_CHANGED", path)
     expected = _pinned(root, path, secret) if left_out else row["content_digest"]
-    data = project_file(project_of(root), path).read_bytes()  # read once: the digest and the parse are of these bytes
-    if expected != "sha256:" + hashlib.sha256(data).hexdigest():
+    data = bound_bytes(project_of(root), path, expected)  # read once in a command: the digest and the parse are of these bytes
+    if data is None:
         raise CasesImportError("IMPORT_CSV_CHANGED", path)
     if left_out:  # the text after the replacement passes the rule of the file whole, else the file stays refused as before
-        refuse_secrets(project_of(root), path, data, read_cases(data, hide=False))
+        scanned_cases(project_of(root), path, data)
     return path, data
+
+
+def scanned_cases(project: Path, rel: str, data: bytes) -> None:
+    """``refuse_secrets`` on the file whole, once for the bytes in one command: the verdict is kept in the closure by their sha256, a refusal never."""
+    from tools.run_store import CLOSURE_CACHE
+
+    cache = CLOSURE_CACHE.get()
+    key = ("csv-secrets", str(project), rel, hashlib.sha256(data).hexdigest())
+    if cache is not None and key in cache:
+        return
+    refuse_secrets(project, rel, data, read_cases(data, hide=False))
+    if cache is not None:
+        cache[key] = True
 
 
 KEY_VALUE_RULES = {"password-assignment-v1", "token-assignment-v1"}  # the rules of «key — value»: a CSV they leave out is read by its pinned bytes

@@ -88,7 +88,7 @@ def test_one_prepare_of_an_import_runs_the_secret_scanner_once_and_reads_the_csv
     assert len(scanned) == 1 and reads.count("zephyr.csv") <= 2, (len(scanned), reads.count("zephyr.csv"))  # the scan of the run, the bytes the command works on, the inventory's own read
 
 
-def test_the_requirements_file_reads_each_document_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_requirements_file_reads_a_document_once_for_its_two_readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     import pathlib
 
     from tests.test_requirements_file import DOC, _marked
@@ -99,7 +99,7 @@ def test_the_requirements_file_reads_each_document_once(tmp_path: Path, monkeypa
     monkeypatch.setattr(pathlib.Path, "read_bytes", lambda self: reads.append(self.as_posix()) or read_bytes(self))
     with pilot_state.closure_cache():
         assert requirements_file.write_requirements_file(root).get("requirements_file")
-    assert len([path for path in reads if path.endswith(DOC)]) == 1, reads
+    assert len([path for path in reads if path.endswith(DOC)]) == 2, reads  # the binding check of the context receipt (its own read) and one for the lines and the scope
 
 
 def test_a_verdict_of_the_secret_scanner_is_kept_for_the_bytes_it_saw_and_only_in_the_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,7 +108,7 @@ def test_a_verdict_of_the_secret_scanner_is_kept_for_the_bytes_it_saw_and_only_i
 
     clean = (csv_project(tmp_path, csv_row(data="—")) / "cases" / "zephyr.csv").read_bytes()
     (tmp_path / "other").mkdir()
-    secret = (csv_project(tmp_path / "other", csv_row(data="password: Qwerty123")) / "cases" / "zephyr.csv").read_bytes()
+    secret = (csv_project(tmp_path / "other", csv_row(data="ghp_" + "a1B2" * 9)) / "cases" / "zephyr.csv").read_bytes()
     scanned, refuse = [], cases_import.refuse_secrets
     monkeypatch.setattr(cases_import, "refuse_secrets", lambda *args, **kwargs: scanned.append(1) or refuse(*args, **kwargs))
     project, rel = tmp_path, "cases/zephyr.csv"

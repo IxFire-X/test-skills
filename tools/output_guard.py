@@ -9,6 +9,7 @@ network is refused before anything opens it.  Nothing is created here.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import stat
@@ -119,6 +120,23 @@ def project_path(project: Path, value: str) -> Path:
 def project_file(project: Path, value: str) -> Path:
     """The file a ``project_path`` names: by its text, then inside the project with no link on the way."""
     return _inside(Path(project), Path(os.path.abspath(project_path(project, value))))
+
+
+def bound_bytes(project: Path, value: str, digest: str) -> bytes | None:
+    """The bytes of ``project_file(project, value)`` when their ``sha256:<hex>`` is *digest*, else None; a path that cannot be read raises as ``project_file`` and ``read_bytes`` do.
+    Inside one closure_cache() the bytes are read and compared once for a (path, digest) and handed on; a mismatch is never kept."""
+    from tools.run_store import CLOSURE_CACHE
+
+    cache = CLOSURE_CACHE.get()
+    key = ("bound", str(project), value, digest)
+    if cache is not None and key in cache:
+        return cache[key]
+    data = project_file(project, value).read_bytes()
+    if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+        return None
+    if cache is not None:
+        cache[key] = data
+    return data
 
 
 def input_file(value: str | Path, project: Path | None, *, base: Path | None = None) -> Path:

@@ -11,10 +11,9 @@ from typing import Any, Collection, Mapping, Sequence
 
 from tools.build_context import counted_labels, numbering_view
 from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
-from tools.digests import digest_bytes
 from tools.doc_sections import headings
 from tools.model_records import named_docs, read_context_selection
-from tools.output_guard import project_file
+from tools.output_guard import bound_bytes
 from tools.run_store import project_of
 from tools.scan_rules import is_source
 
@@ -95,10 +94,9 @@ def changed_document_lines(paths: Sequence[str]) -> list[str]:
 
 def _bound(project: Path, path: str, digest: str) -> bytes | None:
     try:
-        data = project_file(project, path).read_bytes()
+        return bound_bytes(project, path, digest)
     except (OSError, ValueError):
         return None
-    return data if digest_bytes(data) == digest else None
 
 
 def document_lines(data: bytes) -> list[str]:

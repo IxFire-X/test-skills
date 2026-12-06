@@ -93,7 +93,7 @@ def _label_found(project: Path, root: Path, attempt: Mapping[str, Any], receipts
 
 def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:
     """The plain documents ``--docs`` names (whole files), read where the receipts hold them, by the digest."""
-    from tools.output_guard import OutputRefused, project_file
+    from tools.output_guard import OutputRefused, bound_bytes
 
     named, texts = set(_named_docs(project, root)), {}
     for digest in receipts:
@@ -101,10 +101,10 @@ def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts
             path = item["project_path"].replace("\\", "/")
             if path in named:
                 try:
-                    raw = project_file(project, path).read_bytes()
+                    raw = bound_bytes(project, path, item["content_digest"])
                 except (OSError, OutputRefused):  # a document that is gone or is no plain file is no check here: its drift stops the plan stage (_context_documents)
                     continue
-                if "sha256:" + hashlib.sha256(raw).hexdigest() == item["content_digest"]:
+                if raw is not None:
                     texts[path] = raw.decode("utf-8", errors="replace")
     return texts
 
