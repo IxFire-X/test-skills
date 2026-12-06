@@ -528,7 +528,12 @@ def read_cases(data: bytes, hide: bool = True) -> list[dict[str, Any]]:
     except ZephyrCsvError as error:
         raise CasesImportError(error.code, str(error).split(": ", 1)[1]) from None
     errors: list[str] = [] if cases else ["в CSV нет ни одного кейса: нет строки с заполненным Name"]  # no case, no requirement of the run: refused here, before any run
+    first_row: dict[str, int] = {}  # one Key — one case: a case a generator rewrote must not pass for a human one by a doubled Key
     for case in cases:
+        if key := (case["key"] or "").strip():
+            if key in first_row:
+                errors.append(f"строки {first_row[key]} и {case['row']}: один Key «{key}» у двух кейсов")
+            first_row.setdefault(key, case["row"])
         for step in case["steps"]:
             if not step["action"].strip():
                 errors.append(f"строка {step['row']}: пустой Step")
