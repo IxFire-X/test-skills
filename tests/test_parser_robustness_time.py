@@ -106,3 +106,24 @@ data = ("password: Qwerty123, {name} ab" + chr(10)) * 40_000
 data = data.encode()
 def run(): _left(data, ["Qwerty123"])
 """, 3.0)
+
+
+def test_the_check_of_a_file_with_thousands_of_different_values() -> None:  # covers: hide_passwords, _hidden_text, _alternation; each value was a branch of the one expression: 1.5 MB took 4 s, 3 MB 13 s
+    _time(r"""
+import csv, io, random, string
+from pathlib import Path
+from tools.cases_import import hidden_bytes, read_cases, refuse_secrets
+step = "Test Script (Step-by-Step) - "
+rnd = random.Random(1)
+rows = [["Name", step + "Step", step + "Test Data", step + "Expected Result"]]
+for n in range(10_000):
+    value = "".join(rnd.choice(string.ascii_letters + string.digits) for _ in range(10)) + "A1"
+    rows.append([f"Кейс {n}", "Открыть", f"логин u{n} password: {value}", f"Вошёл {value}"])
+stream = io.StringIO(newline="")
+csv.writer(stream).writerows(rows)
+data = stream.getvalue().encode("utf-8")
+cases = read_cases(data, hide=False)
+def run():
+    refuse_secrets(Path("."), "c.csv", data, cases)
+    hidden_bytes(data)
+""", 3.0)
