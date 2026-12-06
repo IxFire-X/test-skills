@@ -121,3 +121,41 @@ def test_the_hint_of_a_check_that_failed_does_not_send_a_cases_only_run_to_mater
     monkeypatch.setattr(run_pipeline, "_baseline_check", broken)
     hint = _status(run["project"], run["root"])["drift_check_error"]["fix"]
     assert "materialize" not in hint and "ingest" not in hint, hint
+
+
+def test_scan_says_that_the_run_it_leaves_for_a_drift_stays_open(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_f3_scan_finish import _cut_scan, _pipeline, _runs, _scan_argv
+
+    project, _expected, _cut = _cut_scan(tmp_path, monkeypatch, capsys, nth=2)
+    [root] = _runs(project)
+    (project / "services" / "api" / "src" / "part0.py").write_text("VALUE_0 = 'changed'\n" * 40, encoding="utf-8")
+    _code, again = _pipeline(capsys, _scan_argv(project))
+    [row] = [row for row in again["abandoned_runs"] if root.name in row]
+    assert "дрейф" in row and "остаётся открытым" in row, row
+
+
+def test_ready_says_what_a_changed_file_does_in_each_mode(tmp_path: Path) -> None:
+    from tests.test_first_run import _python_project
+    from tools.ready import check
+
+    project = _python_project(tmp_path, runtime=False)
+    cases = next(row for row in check(project, [], "cases-only-v1", "nested")["checks"] if row["id"] == "run:freeze")["message"]
+    assert "по снимку" in cases and "status покажет дрейф" not in cases and "materialize" not in cases
+    pilot = next(row for row in check(project, [], "local-pilot-v1", "nested")["checks"] if row["id"] == "run:freeze")["message"]
+    assert "materialize закроет прогон" in pilot
+
+
+def test_the_recovery_of_a_mode_b_drift_says_that_materialize_closes_the_run(tmp_path: Path) -> None:
+    run = autotest_run(tmp_path)
+    (tmp_path / "late.txt").write_text("late\n", encoding="utf-8")
+    assert "materialize закроет" in _status(tmp_path, run["root"])["recovery"]
+
+
+def test_the_documents_say_that_a_cases_only_run_goes_on_by_the_snapshot() -> None:
+    root = Path(__file__).resolve().parents[1]
+    how = " ".join((root / "HOW-TO-USE.md").read_text(encoding="utf-8").split())
+    usage = " ".join((root / "USAGE.md").read_text(encoding="utf-8").split())
+    skill = " ".join((root / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "прогон идёт по снимку" in how and "верните их или начните новый прогон командой из `drift.fix`" not in how
+    assert "прогон идёт по снимку" in usage and "вернуть файлы или начать новый прогон." not in usage
+    assert "`drift` alone is no stop" in skill
