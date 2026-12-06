@@ -1,6 +1,7 @@
 """v0.9 fx4: a message that quotes the input and the CSV a run reads pass the one check of the text a person is shown; a value the scanner knows never reaches a refusal or the run."""
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import json
@@ -11,7 +12,7 @@ import pytest
 from tests.helpers_project import csv_project
 from tests.helpers_run import csv_scan
 from tools import doc_sections, run_pipeline
-from tools.cases_import import CasesImportError, read_cases, refuse_secrets
+from tools.cases_import import CasesImportError, read_cases, refuse_repeated_keys, refuse_secrets
 
 TOKEN = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2"  # a token by its signature, built in pieces
 VALUE = "Qw" + "erty" + "-9137x"  # a password a cell says by its word
@@ -94,8 +95,18 @@ def test_a_csv_changed_after_the_check_is_judged_by_the_bytes_the_run_reads(tmp_
 
     monkeypatch.setattr(run_pipeline, "check_cases", changed_after_the_check)
     code, scan = csv_scan(project, monkeypatch, profile="cases-only-v1")
-    if code == 0:
-        from tools import api
+    assert code == 0, scan.get("reason")  # the window is in the scan: it takes the file, the run refuses it
+    from tools import api
 
-        api.main(["prepare", "--run-root", scan["run_root"], "--stage", "context-marker:requirements"])
-    assert _held(project / ".pilot-runs", VALUE) == [] and VALUE not in json.dumps(scan, ensure_ascii=False), (code, scan.get("reason"))
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        prepared = api.main(["prepare", "--run-root", scan["run_root"], "--stage", "context-marker:requirements"])
+    assert prepared == 2 and "IMPORT_CSV_SECRET" in printed.getvalue() and VALUE not in printed.getvalue()
+    assert _held(project / ".pilot-runs", VALUE) == []
+
+
+def test_the_refusal_of_a_repeated_key_says_the_key_is_repeated() -> None:
+    data = _csv(_case(key="K-1"), _case(key="K-1", name="Выход")).encode()
+    with pytest.raises(CasesImportError) as refused:
+        refuse_repeated_keys(read_cases(data, hide=False))
+    assert refused.value.cause == "repeated-key" and "Key" in refused.value.fix and "заполните названные ячейки" not in refused.value.fix
