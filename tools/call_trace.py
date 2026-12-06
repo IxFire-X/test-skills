@@ -46,7 +46,8 @@ def note_answer(payload: Any) -> None:
         from tools.digests import json_digest
 
         body = payload.get("result", payload) if isinstance(payload, dict) else None
-        _ANSWER.update(answer=json_digest(body)[7:19], next_given=isinstance(body, dict) and bool(body.get("next_command") or body.get("next")))
+        with contextlib.suppress(Exception):  # the measure never fails the command
+            _ANSWER.update(answer=json_digest(body)[7:19], next_given=isinstance(body, dict) and bool(body.get("next_command") or body.get("next")))
 
 
 def _seq(project: Path | None, run_id: str | None) -> int | None:

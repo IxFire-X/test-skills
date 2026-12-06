@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable
 
+from tools import call_trace
 from tools.clock import utc_now_z
 from tools.fixes import RETRY_SPENT, envelope_human, family_of, fix_for
 
@@ -94,6 +95,7 @@ UNTOUCHED_RUN = ("CONCURRENT_WRITER", "JOURNAL_CORRUPT", "RUN_FORMAT_OLD")  # af
 def emit_json(payload: object, *, indent: int | None = None, sort_keys: bool = True, separators: tuple[str, str] | None = (",", ":")) -> None:
     """Print one JSON answer to stdout in UTF-8.  A reader that went away (``| head -c``: BrokenPipeError, on Windows EINVAL) is no
     fault of the command: stdout goes to the null device, so the flush at exit meets the pipe no more."""
+    call_trace.note_answer(payload)  # TRASSA_TRACE=1: the digest of the answer and whether it names the next command, never its text
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     try:

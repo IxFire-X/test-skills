@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from tools import call_trace, canonical_document, next_step, output_guard, stage_steps, step_size
+from tools import canonical_document, next_step, output_guard, stage_steps, step_size
 from tools.fixes import RETRY_SPENT, refused_answer
 from tools.json_cli import JsonArgumentParser, emit_json, error_envelope, record_refusal
 from tools.run_journal import closure_cache
@@ -203,7 +203,6 @@ def _parser() -> JsonArgumentParser:
 
 
 def _print(payload: Mapping[str, Any]) -> None:
-    call_trace.note_answer(payload)  # TRASSA_TRACE=1: the digest of the answer and whether it names the next command, never its text
     emit_json(payload)  # a reader that went away is no fault of the command: the refusal is still recorded and returned
 
 
@@ -261,4 +260,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from tools import call_trace
+
     raise SystemExit(call_trace.run("api", main))  # TRASSA_TRACE=1: the line of this command in the trace of its run
