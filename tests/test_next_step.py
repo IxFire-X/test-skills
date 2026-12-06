@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers_run import answer_batch, durable_status, shared_generator_run, stage_call as call, write_slot as put
+from tests.helpers_run import answer_batch, durable_status, shared_generator_run, shared_paused_run, stage_call as call, write_slot as put
 from tools import next_step, run_pipeline
 
 NEXT_KEYS = {"state", "waiting_for", "next", "next_command"}
@@ -176,3 +176,11 @@ def test_the_texts_say_not_to_repeat_the_prepare_and_the_dry_run() -> None:
     assert "этот prepare не повторяй" not in next_step.NO_MODEL_NOTE
     skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
     assert "once per answer: after a clean dry run, `submit` at once" in skill
+
+
+def test_prepare_of_the_plan_under_a_scope_pause_says_what_status_says(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, _attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
+    code, out = call(capsys, "prepare", root, "plan", "--model-id", "m1")
+    status = durable_status(root)
+    assert code == 0 and status["state"] == "scope_pause"
+    assert {key: out["result"][key] for key in ("state", "waiting_for", "next")} == {key: status[key] for key in ("state", "waiting_for", "next")}
