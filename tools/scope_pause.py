@@ -82,7 +82,7 @@ COMMON_MARKS = (r"уточнить", r"требует\s+уточнени\w*", r"
 _MARK = re.compile("|".join(FOUND_MARKS + COMMON_MARKS), re.IGNORECASE)
 _CUT = re.compile("|".join((r"требует\s+уточнени\w*", r"открыт\w+\s+вопрос\w*", r"под\s+вопросом", r"\b(?:TBD|TBC)\b",
                             r"(?:нужно|надо|необходимо|следует|требуется)\s+уточнить", r"уточнить\s+у\s")), re.IGNORECASE)  # the marks of a requirement whose expected result is not set (the others mark a detail of a set behaviour)
-_BEFORE, _AFTER = re.compile(r"(?<!\w)(?:не|нет|без)\s+\Z", re.IGNORECASE), re.compile(r"\s*(?:нет|закрыт\w*)(?!\w)", re.IGNORECASE)  # the denial next to a mark: «не требует уточнения», «открытых вопросов нет»
+_BEFORE, _AFTER = re.compile(r"(?<!\w)(?:не|нет|без)\s+\Z", re.IGNORECASE), re.compile(r"\s*(?:закрыт[ыао]?(?!\w)|нет\s*(?:[.,;:!?—-]|$))", re.IGNORECASE)  # the denial next to a mark: «не требует уточнения», «открытых вопросов нет»
 
 
 def _cuts(text: str) -> bool:
