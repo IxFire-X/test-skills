@@ -67,3 +67,29 @@ def test_a_mark_that_cites_a_line_of_the_csv_quotes_the_line_with_the_value_hidd
     source = requirement_source({"provenance": ["cases/zephyr.csv:2"]}, documents)
     assert V.encode() not in documents["cases/zephyr.csv"] and V not in json.dumps(source, ensure_ascii=False)
     assert "<пароль>" in source["text"]  # the line is cited, with the value hidden
+
+
+def _requirement_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str) -> tuple[Path, Path]:
+    code, scan = csv_scan(csv_project(tmp_path, csv_row(data=data)), monkeypatch, docs=["docs/req.md"])
+    assert code == 0, scan
+    return tmp_path / "project", Path(scan["run_root"])
+
+
+@pytest.mark.parametrize("data", [f"password: {V}", "—"])
+def test_a_csv_changed_after_the_scan_is_no_file_of_the_requirements_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str) -> None:
+    from tools.cases_import import CasesImportError
+    from tools.step_size import journal_files
+
+    project, root = _requirement_files(tmp_path, monkeypatch, data)
+    (project / "cases" / "zephyr.csv").write_bytes(csv_row(data=f"password: {V}9").encode("utf-8"))
+    with pytest.raises(CasesImportError) as refused:
+        journal_files(project, root.name, "context-marker:requirements", None)
+    assert refused.value.code == "IMPORT_CSV_CHANGED" and _holders(root, V + "9") == []  # no view of the new bytes
+
+
+def test_a_csv_the_inventory_left_out_is_never_a_file_of_the_step_even_with_no_value_to_hide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.step_size import journal_files
+
+    project, root = _requirement_files(tmp_path, monkeypatch, "password: {user_password}")  # a parameter of Zephyr: no value, and the rule of the file still leaves the CSV out
+    files = journal_files(project, root.name, "context-marker:requirements", None)
+    assert not any(path.suffix == ".csv" for path in files) and [path.parent.name for path in files if path.suffix == ".json"] == ["doc-sections"]
