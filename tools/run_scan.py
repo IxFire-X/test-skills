@@ -305,7 +305,22 @@ def _docs_entries(project: Path, docs: list[str] | None) -> list[dict[str, str]]
 
 
 def _docs_read(project: Path, docs: list[str] | None) -> tuple[list[dict[str, str]], dict[str, str]]:
-    """``(the entries of --docs, the sha256 of the raw bytes of each file by its path)`` — the second is what the inventory binds a document by."""
+    """``(the entries of --docs, the sha256 of the raw bytes of each file by its path)`` — the second is what the inventory binds a document by.
+    The files are read once for the same ``docs`` in one command (the closure keeps the result, never a refusal); each reader that holds an inventory
+    compares the raw digests with it (``_bound_docs``)."""
+    from tools.run_store import CLOSURE_CACHE
+
+    cache = CLOSURE_CACHE.get()
+    key = ("docs", str(project), tuple(docs or ()))
+    if cache is None:
+        return _read_docs(project, docs)
+    if key not in cache:
+        cache[key] = _read_docs(project, docs)
+    entries, raw = cache[key]
+    return [dict(row) for row in entries], dict(raw)
+
+
+def _read_docs(project: Path, docs: list[str] | None) -> tuple[list[dict[str, str]], dict[str, str]]:
     from tools.doc_sections import resolve_spec
 
     entries: list[dict[str, str]] = []
@@ -346,9 +361,10 @@ def _docs_read(project: Path, docs: list[str] | None) -> tuple[list[dict[str, st
 
 
 def _bound_docs(inventory: Mapping[str, Any], raw: Mapping[str, str]) -> None:
-    """Every document read for --docs is the file the inventory binds: the raw sha256 is the ``content_digest`` of its row — else the bytes are not those the secret scan saw."""
+    """Every document read for --docs that the inventory holds is the file it binds: the raw sha256 is the ``content_digest`` of its row — else the bytes are not those the
+    secret scan saw.  A document the inventory does not hold is no concern here: ``_task_document_scope`` stops the scan on it."""
     rows = {str(item["project_path"]): item for item in inventory.get("files", []) if isinstance(item, Mapping)}
-    if any(rel not in rows or rows[rel].get("content_digest") != digest for rel, digest in raw.items()):
+    if any(rel in rows and rows[rel].get("content_digest") != digest for rel, digest in raw.items()):
         raise ValueError("execution baseline does not bind the current inventory")
 
 
@@ -728,10 +744,12 @@ def _scan_execution_baseline(
             runtime_facts.update(interpreter_path=interpreter, wrapper_path=wrapper,
                 interpreter_identity=runtime_identity(module_root, interpreter) if interpreter is not None else None,
                 wrapper_identity=runtime_identity(module_root, wrapper) if wrapper is not None else None)
+    docs_read, docs_raw = _docs_read(project, getattr(args, "docs", None))
+    _bound_docs(inventory, docs_raw)  # the one read of the documents is of the bytes the inventory binds
     requirement = {
         "module_id": module.get("id"),
         "selected_target": getattr(args, "target", None),
-        "docs": _docs_projection(_docs_entries(project, getattr(args, "docs", None))),
+        "docs": _docs_projection(docs_read),
         # the CSV of --cases is the requirement document of an import; its bytes bind the requirement digest
         **({"cases": [{"path": rel, "sha256": _digest_bytes(data)} for rel, data in _input_files(project, [args.cases], "--cases")]}
            if getattr(args, "cases", None) else {}),
@@ -1207,7 +1225,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
             size = sum(int(item.get("size") or 0) for item in to_do)
             warnings.append(f"модели уйдут все документы из to_do — {len(to_do)} файл(ов), {size} байт; укажите --docs документа задачи")
         return [], set(), {"task_documents": [], "other_tasks_skipped": 0}, warnings
-    entries = _docs_entries(project, docs)
+    entries, raw = _docs_read(project, docs)
     task_paths = [row["path"] for row in entries]
     task_ids: list[str] = []
     for path in task_paths:
@@ -1216,6 +1234,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
             raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не входит в inventory выбранного модуля"
                            + _exclusion_note(inventory, path), task_doc_fix(path))
         task_ids.append(str(item["opaque_id"]))
+    _bound_docs(inventory, raw)
     others = {str(item["opaque_id"]) for item in to_do if str(item["project_path"]) not in task_paths}
     task_count = len(others)
     base = openspec_change_only(task_paths, list(by_path), bool(cases))
