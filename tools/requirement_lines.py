@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
 from tools.build_context import counted_labels, numbering_view
-from tools.cases_import import cases_path, read_cases, run_csv
+from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
 from tools.digests import digest_bytes
 from tools.doc_sections import headings
 from tools.model_records import named_docs, read_context_selection
@@ -30,7 +30,7 @@ CHANGED_LINE = "Документ {path} изменён после начала �
 def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, bytes | None]:
     """Path from the project root (forward slashes) -> the bytes of each document of the run: the files ``--docs`` names, the files under ``openspec/`` of the
     context receipts — of a run without ``--docs`` (the documents of ``to_do`` go to the model) every file of them that is no source code — and the CSV of
-    ``--cases``; ``None`` for one that changed or is gone since the run started.  No file of the disk makes it raise; ``state`` is the journal's own
+    ``--cases`` (a value read as a password hidden in it: its lines are quoted); ``None`` for one that changed or is gone since the run started.  No file of the disk makes it raise; ``state`` is the journal's own
     (``derive_state``)."""
     found: dict[str, bytes | None] = {}
     try:
@@ -51,7 +51,7 @@ def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict
                 found[path] = _bound(project, path, str(row["content_digest"]))
     if csv is not None:
         try:
-            found[csv.replace("\\", "/")] = run_csv(root, next(item for item in state["attempts"] if str(item["attempt_id"]) == attempt_id))[1]
+            found[csv.replace("\\", "/")] = hidden_bytes(run_csv(root, next(item for item in state["attempts"] if str(item["attempt_id"]) == attempt_id))[1])
         except _UNREAD:
             found[csv.replace("\\", "/")] = None
     return found

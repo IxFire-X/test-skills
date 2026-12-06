@@ -302,10 +302,19 @@ def _left(data: bytes, values: list[str]) -> bytes:
     """The bytes of the CSV as the rule of the file sees them once the values are hidden (a quote of a cell is doubled in the file) and the parameters
     ``{name}`` are placeholders — what is still a secret then is no password of a cell.  A parameter softens the rule of «key — value» alone: one that
     is a signature of a token (``{ghp_…}``) stays, and the rule of the file refuses it."""
+    return _PARAMETER.sub(lambda match: match.group() if token_signature_rule(match.group().encode("utf-8")) else "<имя>", _hidden_text(data, values)).encode("utf-8")
+
+
+def _hidden_text(data: bytes, values: list[str]) -> str:
+    """The text of the CSV with each of ``values`` replaced by HIDDEN, where it stands (a quote of a cell is doubled in the file)."""
     text = data.decode("utf-8-sig", "replace")
-    if values:
-        text = re.sub("|".join(re.escape(value.replace('"', '""')) for value in sorted(set(values), key=len, reverse=True)), HIDDEN, text)
-    return _PARAMETER.sub(lambda match: match.group() if token_signature_rule(match.group().encode("utf-8")) else "<имя>", text).encode("utf-8")
+    return re.sub("|".join(re.escape(value.replace('"', '""')) for value in sorted(set(values), key=len, reverse=True)), HIDDEN, text) if values else text
+
+
+def hidden_bytes(data: bytes) -> bytes:
+    """The CSV of cases as the package may quote its lines: the values read as passwords replaced by HIDDEN, the same bytes where there are none."""
+    values = hide_passwords(read_cases(data, hide=False))[2]
+    return _hidden_text(data, values).encode("utf-8") if values else data
 
 
 def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> tuple[list[dict[str, Any]], str]:
