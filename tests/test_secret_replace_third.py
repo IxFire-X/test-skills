@@ -80,3 +80,11 @@ def test_the_tree_of_values_nested_in_each_other_dozens_deep_is_a_flat_row_not_a
 
     values = ["a" * size for size in range(6, 600)]
     assert re.sub(cases_import._alternation(values), "#", "xx " + "a" * 599 + " yy") == "xx # yy"
+
+
+@pytest.mark.parametrize("secret", ["password: https://u:Secr3t9@stand.local", "password: hf_Qwerty123", "пароль: sk-Qwerty12345678901234"])
+def test_the_refusal_of_a_signature_inside_a_hidden_value_names_the_row_and_the_column(tmp_path: Path, secret: str) -> None:
+    data = _csv(data=secret)
+    with pytest.raises(CasesImportError) as refused:
+        cases_import.refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))
+    assert "строка 2, колонка Test Data" in str(refused.value) and secret.split(" ", 1)[1] not in str(refused.value), str(refused.value)
