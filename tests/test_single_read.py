@@ -120,3 +120,31 @@ def test_a_verdict_of_the_secret_scanner_is_kept_for_the_bytes_it_saw_and_only_i
             cases_import.scanned_cases(project, rel, secret)  # other bytes under the same path: scanned, and stopped
     cases_import.scanned_cases(project, rel, clean)
     assert len(scanned) == 3  # nothing outlives the command
+
+
+def test_a_scan_with_documents_reads_each_document_once_for_its_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_scan
+
+    project = _project_with_sections(tmp_path)
+    read, original = [], run_scan._input_files
+    monkeypatch.setattr(run_scan, "_input_files", lambda project, paths, flag, **kwargs: read.append((flag, tuple(paths))) or original(project, paths, flag, **kwargs))
+    code, scan = _scan(project, monkeypatch, docs=[DOCS])
+    assert code == 0, scan
+    assert read.count(("--docs", (DOCS,))) == 1, read
+
+
+def test_a_document_changed_after_the_inventory_and_before_the_baseline_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The one read of the documents of a command is compared with the inventory: a document written after the inventory stops the scan, and no file of the run holds the new line."""
+    from tools import run_pipeline
+
+    project = _project_with_sections(tmp_path)
+    baseline = run_pipeline._scan_execution_baseline
+
+    def changed_after_the_inventory(*args, **kwargs):
+        (project / DOCS).write_text(SPEC.replace("REQ-1 Оплата картой.", f"REQ-1 Оплата картой.\npassword: {PASSWORD}"), encoding="utf-8")
+        return baseline(*args, **kwargs)
+
+    monkeypatch.setattr(run_pipeline, "_scan_execution_baseline", changed_after_the_inventory)
+    code, scan = _scan(project, monkeypatch, docs=[f"{DOCS}#{FUNCTIONAL}"])
+    held = [path for path in (project / ".pilot-runs").rglob("*") if path.is_file() and PASSWORD.encode() in path.read_bytes()]
+    assert code == 2 and held == [], (code, scan.get("reason"), [path.name for path in held])
