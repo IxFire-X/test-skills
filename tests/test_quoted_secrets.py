@@ -148,13 +148,16 @@ def test_a_quoted_line_is_judged_as_the_inventory_judges_its_document(tmp_path: 
     assert secret_rules.secret_rule(tmp_path / "docs/a.md", KEYED.encode("utf-8"), "docs/a.md") is None
 
 
+def _hidden(tmp_path: Path, data: bytes) -> tuple[str, str]:
+    """(the cases the package goes on with, as text; the sentence it says of what it hid): the CSV is taken."""
+    cases, note = cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data, hide=False))
+    return repr(cases), note
+
+
 @pytest.mark.parametrize("column", ["Name", "Objective", "Labels"])
-def test_a_quoted_password_in_a_text_column_of_cases_is_refused_by_row_and_column(tmp_path: Path, column: str) -> None:
-    data = _cases_csv(column)
-    with pytest.raises(cases_import.CasesImportError) as refused:
-        cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
-    said = str(refused.value)
-    assert refused.value.code == "IMPORT_CSV_SECRET" and f"строка 2, колонка {column}:" in said and VALUE not in said, said
+def test_a_quoted_password_in_a_text_column_of_cases_is_hidden_by_row_and_column(tmp_path: Path, column: str) -> None:
+    cases, note = _hidden(tmp_path, _cases_csv(column))
+    assert f"строка 2, колонка {column})" in note and VALUE not in note and VALUE not in cases and "<пароль>" in cases, (cases, note)
 
 
 # what the narrow signature of tokens lets through in a cell outside the script: the text of the cell, the value it holds
@@ -186,42 +189,30 @@ NO_SECRET_CELLS = ("tokenType: bearer", "maxTokens: 4096", "Пароль — о�
 
 
 @pytest.mark.parametrize("form", list(CELLS))
-def test_a_password_in_the_objective_of_cases_is_refused(tmp_path: Path, form: str) -> None:
+def test_a_password_in_the_objective_of_cases_is_hidden(tmp_path: Path, form: str) -> None:
     text, value = CELLS[form]
-    data = _cases_csv("Objective", text)
-    with pytest.raises(cases_import.CasesImportError) as refused:
-        cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
-    said = str(refused.value)
-    assert "строка 2, колонка Objective: похоже на пароль" in said and value not in said, said
+    cases, note = _hidden(tmp_path, _cases_csv("Objective", text))
+    assert "(строка 2, колонка Objective)" in note and value not in note and value not in cases, (cases, note)
 
 
 def test_a_title_that_speaks_of_a_password_holds_no_secret(tmp_path: Path) -> None:
-    data = _cases_csv("Name", "Вход без password: отказ")
-    cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
+    assert _hidden(tmp_path, _cases_csv("Name", "Вход без password: отказ"))[1] == ""
 
 
-def test_a_short_password_in_the_body_of_test_data_is_refused_by_row_and_column(tmp_path: Path) -> None:
-    data = _cases_csv("Test Script (Step-by-Step) - Test Data", '{"password": "p4ss"}')
-    with pytest.raises(cases_import.CasesImportError) as refused:
-        cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
-    said = str(refused.value)
-    assert "строка 2, колонка Test Data: похоже на пароль" in said and "p4ss" not in said, said
+def test_a_short_password_in_the_body_of_test_data_is_hidden_by_row_and_column(tmp_path: Path) -> None:
+    cases, note = _hidden(tmp_path, _cases_csv("Test Script (Step-by-Step) - Test Data", '{"password": "p4ss"}'))
+    assert "(строка 2, колонка Test Data)" in note and "p4ss" not in note and "p4ss" not in cases, (cases, note)
 
 
 @pytest.mark.parametrize("text", ["Пароль — 12345678", "password -> 12345678", "**password**: S3cretPass99", '{"userPassword": "qwertyuiop"}'])
-def test_a_cell_only_the_rule_of_the_file_reads_is_named_by_row_and_column(tmp_path: Path, text: str) -> None:
-    data = _cases_csv("Objective", text)
-    with pytest.raises(cases_import.CasesImportError) as refused:
-        cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
-    said = str(refused.value)
-    assert "cases.csv: строка 2, колонка Objective: правило секретов token-assignment-v1" in said
-    assert not any(value in said for value in ("12345678", "S3cretPass99", "qwertyuiop")), said
+def test_a_cell_only_the_rule_of_the_file_reads_is_hidden_by_row_and_column(tmp_path: Path, text: str) -> None:
+    cases, note = _hidden(tmp_path, _cases_csv("Objective", text))
+    assert "(строка 2, колонка Objective)" in note and not any(value in note + cases for value in ("12345678", "S3cretPass99", "qwertyuiop")), (cases, note)
 
 
 @pytest.mark.parametrize("text", NO_SECRET_CELLS)
 def test_a_cell_that_only_speaks_of_a_password_holds_no_secret(tmp_path: Path, text: str) -> None:
-    data = _cases_csv("Objective", text)
-    cases_import.refuse_secrets(tmp_path, "cases.csv", data, cases_import.read_cases(data))
+    assert _hidden(tmp_path, _cases_csv("Objective", text))[1] == ""
 
 
 @pytest.mark.parametrize("own", ["labels", "custom_fields"])  # no CSV of today names a custom field so: its columns are six fixed names

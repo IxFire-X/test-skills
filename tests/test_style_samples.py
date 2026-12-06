@@ -83,8 +83,7 @@ def test_a_large_samples_file_is_refused_before_the_parse(tmp_path: Path, monkey
 
 
 @pytest.mark.parametrize(("data", "named"), [
-    ("логин anna пароль: Qwerty123", "похоже на пароль"),
-    ("https://tester:Secr3t9@stand.local/login", "url-credentials-v1"),
+    ("https://tester:Secr3t9@stand.local/login", "url-credentials-v1"),  # a password of a cell is hidden, not refused: tests/test_secret_replace.py
 ])
 def test_samples_with_a_secret_are_refused_before_one_is_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str, named: str) -> None:
     from tests.test_cases_import import _row
@@ -101,7 +100,7 @@ def test_samples_with_a_secret_are_refused_before_one_is_taken(tmp_path: Path, m
     assert code == 2 and refused["reason"] == "IMPORT_CSV_SECRET" and named in refused["detail"], refused
     assert refused["detail"].startswith(f"IMPORT_CSV_SECRET: style.samples {SAMPLES_PATH}: строка 2, колонка Test Data: "), refused
     said = json.dumps(refused, ensure_ascii=False)
-    assert "Qwerty123" not in said and "Secr3t9" not in said and "плейсхолдер" in refused["fix"] and "--cases" not in refused["fix"]
+    assert "Secr3t9" not in said and "плейсхолдер" in refused["fix"] and "--cases" not in refused["fix"]
     assert taken == [] and not (project / ".pilot-runs").exists()
 
 

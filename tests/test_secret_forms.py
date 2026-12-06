@@ -1,4 +1,5 @@
 """The forms a password is written in, one table: where it stands, what is written, and which rule catches it — or that it passes.
+In a cell of a CSV of cases the value is replaced and the file taken («replaced»).
 The second test reads the section of README about passwords and asks the package about every example in backticks."""
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from tools import cases_import, project_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN, PASSWORD, URL = "token-assignment-v1", "password-assignment-v1", "url-credentials-v1"
-CELL = "cell"  # a CSV of cases refused as «похоже на пароль», by the rules of the cells
+REPLACED = "replaced"  # a CSV of cases taken with the value hidden (<пароль>), by the rules of the cells or the rules of documents read in a cell
 PASSES = None
 P, V, Q = "P@ssw0rd!2024", "S3cretPass99", "Qwerty123!"  # invented
 BS = chr(92)  # a backslash by its code: no editor turns the escape after it into the character
@@ -29,16 +30,15 @@ def _csv(column: str, said: str) -> bytes:
 
 
 def verdict(where: str, said: str | bytes) -> str | None:
-    """``where``: the path of a file, or «cell <column>» of a CSV of cases.  What refuses it: the name of the rule, ``CELL``, or nothing."""
+    """``where``: the path of a file, or «cell <column>» of a CSV of cases.  What refuses it: the name of the rule; ``REPLACED`` for a cell taken with its value hidden; or nothing."""
     if where.startswith("cell "):
         data = _csv(where[5:], said)
         try:
-            cases_import.refuse_secrets(Path("C:/p"), "cases.csv", data, cases_import.read_cases(data))
+            _cases, note = cases_import.refuse_secrets(Path("C:/p"), "cases.csv", data, cases_import.read_cases(data, hide=False))
         except cases_import.CasesImportError as refused:
             assert refused.code == "IMPORT_CSV_SECRET", refused
-            named = re.search(r"правило секретов (\S+)", str(refused))
-            return named.group(1) if named else CELL
-        return PASSES
+            return re.search(r"правило секретов (\S+)", str(refused)).group(1)  # only a rule of the file refuses a cell now
+        return REPLACED if note else PASSES
     rule = project_inventory._secret_rule(Path("C:/p") / where, said if isinstance(said, bytes) else said.encode("utf-8"), where)
     return rule and rule[0]
 
@@ -104,18 +104,18 @@ TABLE = [
     *_rows(PASSES, "conf/application.yml", "password: ${DB_PASSWORD}", "password: ${ИМЯ}"),
     *_rows(PASSES, "conf/application.properties", "password=${DB_PASSWORD}", f"pass{BS}u0077ord={V}"),
     # a cell of a CSV of cases: a key and a value of any length
-    *_rows(CELL, "cell Objective", f"password: {P}", f"userPassword: {P}", f'пароль = "{V}"', f'password = "{P}"', f"password = “{P}”",
+    *_rows(REPLACED, "cell Objective", f"password: {P}", f"userPassword: {P}", f'пароль = "{V}"', f'password = "{P}"', f"password = “{P}”",
            f"password = «{P}»", f"пароль: {V}", f"pwd={V}", "password: Ab1!x", "password = «Тайна»", "password: Тайна77",
            "password: Тайна!Дом", "db_password: Ab1!x7", '{"password": "Ab1!x"}', f"password: <{P}>", f"passwd: {P}",
            f"password:\n{P}", f"логин/пароль: admin/{P}", "password: admin"),
-    *_rows(CELL, "cell Name", f'password = "{P}"', f"password: {P}"),
-    *_rows(CELL, "cell Step", '{"password": "Ab1!x"}', "Пароль: Секретик"),
-    *_rows(CELL, "cell Precondition", "Пароль: Секретик"),
-    *_rows(CELL, "cell Test Data", '{"userPassword": "Ab1!x7"}', f"userPassword: {P}", "password: p4ss"),
+    *_rows(REPLACED, "cell Name", f'password = "{P}"', f"password: {P}"),
+    *_rows(REPLACED, "cell Step", '{"password": "Ab1!x"}', "Пароль: Секретик"),
+    *_rows(REPLACED, "cell Precondition", "Пароль: Секретик"),
+    *_rows(REPLACED, "cell Test Data", '{"userPassword": "Ab1!x7"}', f"userPassword: {P}", "password: p4ss"),
     # a cell: what stands for «:» in prose, and the keys of cells alone
-    *_rows(CELL, "cell Objective", f"Пароль — {P}", f"password - {P}", f"password is {P}", f"pass: {P}", f"passphrase: {P}",
+    *_rows(REPLACED, "cell Objective", f"Пароль — {P}", f"password - {P}", f"password is {P}", f"pass: {P}", f"passphrase: {P}",
            f"пароль | {P}", f"Пароль пользователя: {P}", f"password: `{P}`"),
-    *_rows(TOKEN, "cell Objective", "Пароль — 12345678", "password -> 12345678", f"**password**: {V}", '{"userPassword": "qwertyuiop"}',
+    *_rows(REPLACED, "cell Objective", "Пароль — 12345678", "password -> 12345678", f"**password**: {V}", '{"userPassword": "qwertyuiop"}',
            "userPassword: qwertyui"),
     *_rows(URL, "cell Expected Result", f"https://admin:{P}@stand.example.ru/"),
     # a cell: what stays
@@ -125,6 +125,7 @@ TABLE = [
            "userPassword: qwerty", "userPassword: Секретик", "password2: 123456", "password2: 12345678", "password is (123456)",
            f"Пароль для входа в систему: {Q}", f"token для доступа: {P}", "Пароль пользователя: Ab://cd!12", f"Пароль (тестовый): {Q}",
            "password: <your-password>", "password: ${DB_PASS}", "password: ***"),
+    *_rows(PASSES, "cell Objective", "password: {user_password}", 'password = "{DB_PASSWORD}"', "password: <пароль>"),  # a parameter of Zephyr, a substitution
     *_rows(PASSES, "cell Objective", f"password{chr(0xFF1A)}{P}", f"pass{chr(0x200B)}word: {P}", f"p{chr(0x0430)}ssword: {P}"),
     # a cell: phrases that only speak of a password
     *_rows(PASSES, "cell Step", "Ввести пароль пользователя", "Ввести пароль и нажать Войти", "Пароль длиной не менее 8 символов",

@@ -370,28 +370,27 @@ def test_a_secret_in_the_objective_is_named_by_its_column(tmp_path: Path, monkey
     assert code == 2 and "строка 2, колонка Objective" in refused["detail"] and "Secr3t9" not in refused["detail"], refused
 
 
-# --- FaT-PW: a password as plain text in a cell of an import is refused on scan --------------------------------------
+# --- FaT-PW: a password as plain text in a cell of an import is hidden on scan (v0.9: replaced by <пароль>, the CSV is taken) ---------------------
 
 @pytest.mark.parametrize(("cells", "column"), [
     ({"data": "логин anna пароль: Qwerty123"}, "Test Data"),
     ({"step": "Войти с password=Qwerty123"}, "Step"),
     ({"expected": "Возвращён token: abc123def"}, "Expected Result"),
 ])
-def test_a_plain_password_in_a_cell_is_refused_on_scan_without_its_value(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cells: dict, column: str) -> None:
+def test_a_plain_password_in_a_cell_is_hidden_on_scan_without_its_value(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cells: dict, column: str) -> None:
     project = _project(tmp_path, _row(**cells))
-    code, refused = _scan(project, monkeypatch)
-    assert code == 2 and refused["reason"] == "IMPORT_CSV_SECRET", refused
-    assert "строка 2" in refused["detail"] and f"колонка {column}" in refused["detail"] and "похоже на пароль" in refused["detail"], refused
-    text = json.dumps(refused, ensure_ascii=False)
+    code, scan = _scan(project, monkeypatch)
+    assert code == 0, scan
+    assert any(line.startswith("Скрыто значений, похожих на пароль: 1 (строка 2, колонка " + column + ")") for line in scan["warnings"]), scan["warnings"]
+    text = json.dumps(scan, ensure_ascii=False)
     assert "Qwerty123" not in text and "abc123def" not in text
-    assert "плейсхолдер" in refused["fix"] and "переменн" not in refused["fix"]  # P8a-2: a placeholder, not a variable of the environment
 
 
-def test_a_password_in_the_preconditions_is_refused_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_password_in_the_preconditions_is_hidden_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     csv_text = HEADER + "\r\n" + "Вход,Проверить вход,\"Есть учётная запись, пароль: Qwerty123\",High,Открыть форму,—,Форма открыта\r\n"
-    code, refused = _scan(_project(tmp_path, csv_text), monkeypatch)
-    assert code == 2 and refused["reason"] == "IMPORT_CSV_SECRET" and "колонка Precondition" in refused["detail"], refused
-    assert "Qwerty123" not in json.dumps(refused, ensure_ascii=False)
+    code, scan = _scan(_project(tmp_path, csv_text), monkeypatch)
+    assert code == 0 and any("(строка 2, колонка Precondition)" in line for line in scan["warnings"]), scan
+    assert "Qwerty123" not in json.dumps(scan, ensure_ascii=False)
 
 
 @pytest.mark.parametrize("data", ["Ввести пароль", "password=${PWD}", "пароль: <пароль тестовой учётной записи>", "пароль: ***", "пароль: —"])
