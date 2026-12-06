@@ -29,6 +29,7 @@ from tools.project_inventory import (
     ContextStop,
     InventoryError,
     build_inventory,
+    tree_stamp,
 )
 from tools.run_scan import (  # what scan computes (C2); the command scan below prints it
     baseline_check as _baseline_check,
@@ -297,16 +298,21 @@ def _scan(args: Any) -> int:
             actor="controller",
             artifact_digest=module_selection_digest(project, module_path),
         )
+        pack = _scan_skill_pack_root(project)
+        skip = (project / ".pilot-runs", *([pack] if pack else []))
+        stamp = tree_stamp(project, skip)  # the window of the scan: nothing of the project changes before the freeze
         inventory = build_inventory(
             project,
             module_root,
-            skill_pack_root=_scan_skill_pack_root(project),
+            skill_pack_root=pack,
             generated_roots=(project / ".pilot-runs",),
             proved_dependency_files=task_files,
         )
         prefix = "" if module_path == "." else module_path + "/"
         scope["parent_files"] = [item["project_path"] for item in inventory["files"] if prefix and item.get("origin") != "context" and not item["project_path"].startswith(prefix)]
         baseline = _scan_execution_baseline(project, module_root, module, inventory, args)
+        if tree_stamp(project, skip) != stamp:  # the inventory is not rebuilt: the files are only stamped again
+            raise ValueError("execution baseline does not bind the current inventory")
         frozen = freeze_phase_two_inputs(run_root, project, module_root, baseline, inventory)
         frozen_inventory = frozen["inventory"]
         exclusion_receipt = frozen["exclusions"]

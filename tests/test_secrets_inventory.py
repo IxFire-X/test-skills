@@ -8,7 +8,7 @@ import pytest
 
 from tests.test_stage_steps import _junction
 from tests.test_two_repos import _declare, _stand
-from tools.project_inventory import InventoryError, _secret_rule, _tree_stamp, skillsrc_context
+from tools.project_inventory import InventoryError, _secret_rule, skillsrc_context, tree_stamp as _tree_stamp
 from tools.scan_rules import include_mode
 from tools.stack_catalog import confined_files
 

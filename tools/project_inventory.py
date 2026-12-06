@@ -411,7 +411,7 @@ def inventory_cache():
         _INVENTORY_CACHE.reset(token)
 
 
-def _tree_stamp(project_root: Path, skip: Iterable[Path]) -> tuple[tuple[str, int, int], ...]:
+def tree_stamp(project_root: Path, skip: Iterable[Path]) -> tuple[tuple[str, int, int], ...]:
     root = Path(project_root).resolve()
     skipped = {Path(path).resolve() for path in skip}
     stamp: list[tuple[str, int, int]] = []
@@ -448,7 +448,7 @@ def build_inventory(
                                 proved_dependency_files=proved_dependency_files, include=include, passed=passed)
     skip = (*generated_roots, *((skill_pack_root,) if skill_pack_root is not None else ()))
     key = (str(Path(project_root).resolve()), str(Path(module_root).resolve()), str(skill_pack_root), tuple(map(str, generated_roots)),
-           tuple(sorted(map(str, proved_dependency_files))), None if include is None else tuple(include), _tree_stamp(project_root, skip))
+           tuple(sorted(map(str, proved_dependency_files))), None if include is None else tuple(include), tree_stamp(project_root, skip))
     if key not in cache:
         cache[key] = _build_inventory(project_root, module_root, skill_pack_root=skill_pack_root, generated_roots=generated_roots,
                                       proved_dependency_files=proved_dependency_files, include=include, passed=passed)
