@@ -1023,3 +1023,18 @@ def test_the_stages_that_end_by_an_abort_are_no_abandon() -> None:
     rows = {stage: (spent_abandon(stage), spent_abort(stage)) for stage in ("tc-reviewer:canonical", "tc-reviewer:rework-1", "tc-generator:rework-1", "tc-generator:BATCH-1")}
     assert rows == {"tc-reviewer:canonical": (None, "REVIEW_UNUSABLE"), "tc-reviewer:rework-1": (None, "REVIEW_UNUSABLE"),
                     "tc-generator:rework-1": (None, "REWORK_UNUSABLE"), "tc-generator:BATCH-1": ("LEFT_BEFORE_REVIEW", None)}
+
+
+def test_the_second_refusal_of_a_review_names_the_abort_and_tells_the_human_the_stage_closes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools.fixes import SPENT_HUMAN
+
+    _run, out = _spent_review(tmp_path, capsys)
+    assert out["fix"].startswith(RETRY_SPENT) and " --abort REVIEW_UNUSABLE" in out["fix"] and "scan --new-run" not in out["fix"]
+    assert out["human"] != SPENT_HUMAN and "без ответа" in out["human"] and "не пойдёт" not in out["human"]
+
+
+def test_the_spent_fix_of_a_rework_names_its_abort_not_a_finish(tmp_path: Path) -> None:
+    from tools.model_steps import _spent_fix
+
+    fix = _spent_fix(tmp_path, "tc-generator:rework-1")
+    assert fix.startswith(RETRY_SPENT) and " --abort REWORK_UNUSABLE" in fix and "finish" not in fix
