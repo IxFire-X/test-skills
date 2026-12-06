@@ -66,7 +66,7 @@ def _acc(state: str, sent: int = 1, accepted: int = 0, outcome: str = "PARTIAL")
 def _lines(acc: dict) -> str:
     from tools.run_report import _acceptance_lines
 
-    return "\n".join(_acceptance_lines({"acceptance": acc, "reviewer_isolation_state": "verified", "review_canaries": {}}))
+    return "\n".join(_acceptance_lines({"acceptance": acc, "reviewer_isolation_state": "verified", "review_canaries": {}, "counts": {"completion": "COMPLETE"}}))
 
 
 def test_the_report_of_a_rework_nobody_reviewed_says_it_was_not_finished_and_has_the_two_rows() -> None:
