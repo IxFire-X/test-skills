@@ -425,10 +425,12 @@ def read_run_boundary(project: Path, root: Path) -> tuple[dict[str, Any], dict[s
     return manifest, receipt
 
 
-# inside one closure the same bytes are derived and validated once.  Keys are content digests — the
-# journal for the state, the receipt bytes and the journal's last digest for a validation — so every write of
-# the closure itself changes the key.  Every file is still read through read_confined_bytes each time; only the
-# successful validation is remembered, never an error.  Outside closure_cache() nothing is cached.
+# inside one closure the same bytes are derived and validated once.  Most keys are content digests — the journal for the state, the receipt bytes
+# and the journal's last digest for a validation, the sha256 of the bytes for a scanner verdict — so every write of the closure itself changes the key.
+# Three kinds are keyed by a path, not by a digest: ("boundary", project, root) the manifest and the receipt of a run, ("docs", project, docs) the --docs
+# files of a scan, ("bound", project, path, digest) the bytes of a path at a digest.  The first is read again on leaving the block (closure_cache) and must
+# be the same; the second is compared with the inventory by the raw sha256 of each file (run_scan._bound_docs); the third holds only bytes whose digest matched.
+# Only a successful read or validation is remembered, never an error.  Outside closure_cache() nothing is cached.
 _CLOSURE_CACHE: contextvars.ContextVar[dict[Any, Any] | None] = contextvars.ContextVar("pilot_closure_cache", default=None)
 
 
