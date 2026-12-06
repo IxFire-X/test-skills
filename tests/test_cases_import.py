@@ -459,3 +459,33 @@ def test_a_csv_with_one_key_on_two_cases_is_refused() -> None:
             "PC-T1,A,o,s,e\r\nPC-T1,B,p,t,f\r\n").encode("utf-8")
     with pytest.raises(Exception):
         read_cases(data)
+
+
+def _keyed(*keys: str) -> bytes:
+    head = "Key,Name,Objective,Test Script (Step-by-Step) - Step,Test Script (Step-by-Step) - Expected Result\r\n"
+    return (head + "".join(f"{key},Case {row},o,s,e\r\n" for row, key in enumerate(keys, 2))).encode("utf-8")
+
+
+def test_every_repeat_of_a_key_is_refused_with_the_row_of_its_first_case() -> None:
+    from tools.cases_import import CasesImportError
+
+    with pytest.raises(CasesImportError) as refused:
+        read_cases(_keyed("PC-T1", "PC-T1", "PC-T2", "PC-T1"))
+    assert refused.value.code == "ZEPHYR_CSV_ROWS"
+    assert str(refused.value).endswith("строки 2 и 3: один Key «PC-T1» у двух кейсов; строки 2 и 5: один Key «PC-T1» у двух кейсов")
+
+
+def test_cases_with_no_key_are_no_repeat_of_one() -> None:
+    assert len(read_cases(_keyed("", ""))) == 2
+
+
+def test_ready_and_scan_refuse_a_repeated_key_in_cases(tmp_path: Path) -> None:
+    from tools.cases_import import CasesImportError
+    from tools.run_pipeline import check_cases
+
+    project = _project(tmp_path, _keyed("PC-T1", "PC-T1").decode("utf-8"))
+    with pytest.raises(CasesImportError, match="строки 2 и 3: один Key «PC-T1» у двух кейсов"):
+        check_cases(project, "cases/zephyr.csv")
+    report = ready.check(project, [], "cases-only-v1", cases="cases/zephyr.csv")
+    [message] = [row["message"] for row in report["checks"] if row["id"] == "cases" and row["level"] == "STOP"]
+    assert "строки 2 и 3: один Key «PC-T1» у двух кейсов" in message
