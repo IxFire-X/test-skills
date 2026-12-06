@@ -93,7 +93,7 @@ def path_refusals(project: Path, module: Path, frozen: Mapping[str, Any], genera
             continue
         try:
             _checked_target(project, module, module / test_root, test_root, row["path"], False)
-        except (GeneratedDeltaError, OutputConfinementError):
+        except (GeneratedDeltaError, OutputConfinementError, OSError):  # a folder in the place of the file is a refusal too: ``materialize`` would stop on it
             refused.append((index, "unwritable"))
     return sorted(refused)
 
