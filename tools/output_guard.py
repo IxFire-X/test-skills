@@ -47,12 +47,14 @@ def _plain(raw: str, *, relative: bool = False) -> bool:
 
 
 def project_relative_text(project: Path | str, raw: str) -> str | None:
-    """An absolute path that by its text lies inside *project*, as the relative path with ``/`` the inventory keys by; anything else
-    (relative, outside, other drive, UNC or device, ``..``, NUL) — ``None``.  The text only: nothing is opened, stat-ed or resolved
+    """An absolute path that by its text lies inside *project*, or a relative one with a backslash on Windows, as the relative path with
+    ``/`` the inventory keys by; anything else (relative with ``/``, outside, other drive, UNC or device, ``..``, NUL) — ``None``.  The text only: nothing is opened, stat-ed or resolved
     here (the root of the project is the caller's, not the agent's)."""
     pure = PureWindowsPath if os.name == "nt" else PurePosixPath
-    if not _plain(raw) or not pure(raw).is_absolute():
+    if not _plain(raw):
         return None
+    if not pure(raw).is_absolute():  # a relative one: only with a backslash on Windows, and no root, drive or ``..`` — the same file of the inventory
+        return pure(raw).as_posix() if os.name == "nt" and "\\" in raw and _plain(raw, relative=True) else None
     for base in dict.fromkeys((os.path.abspath(project), str(Path(project).resolve()))):
         try:
             relative = pure(raw).relative_to(pure(base)).as_posix()
