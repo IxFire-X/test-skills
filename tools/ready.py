@@ -724,6 +724,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     rows.extend(check_docs(project, docs, cases))
     cases_row, cases_rel = _cases_row(project, cases) if cases else (None, None)  # the path scan takes; no context of the cases where the CSV stops
     rows.extend([cases_row] if cases_row else [])
+    from tools.project_inventory import InventoryError
     from tools.run_pipeline import HostStop, expand_docs
 
     try:
@@ -764,6 +765,11 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
                 context = check_context(project, selected, docs, inventory, target, cases_rel)
                 if not (context["id"] == "context:selection" and context["level"] == "STOP" and any(row["level"] == "STOP" and row["id"].startswith("docs:") for row in rows)):
                     rows.append(context)  # a document with a stop row of its own is not said twice
+            except (InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
+                from tools.fixes import fix_for
+                from tools.run_scan import inventory_invalid_detail
+
+                rows.append(_row("scan", CASES, "STOP", f"INVENTORY_INVALID: {inventory_invalid_detail(error)}", fix_for("INVENTORY_INVALID")))
             except Exception as error:
                 rows.append(_row("scan", CASES, "STOP", f"скан не прошёл: {type(error).__name__}: {error}", "исправьте причину и повторите ready"))
             if profile == "local-pilot-v1" and ((selected.get("stack") or {}) if isinstance(selected.get("stack"), Mapping) else {}).get("language") == "documents":
