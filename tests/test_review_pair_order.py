@@ -96,3 +96,25 @@ def test_the_refusal_of_a_chain_in_the_journal_names_the_code_and_the_pointer_on
     assert submit_stage(run["root"], REVIEWER, answer)[0] == 0
     refusal = generated_delta.materialization_refusal(run["root"], run["attempt"])
     assert "chain is invalid" in refusal and "AUTOTEST_REVIEW_COVERAGE /artifacts/autotest_review/reviewed_symbol_pairs" in refusal and str(tmp_path) not in refusal
+
+
+def test_a_wrong_pair_refusal_points_at_the_pairs(tmp_path: Path) -> None:
+    run = shared_autotest_run(tmp_path)
+    code, out = submit_stage(run["root"], REVIEWER, _pairs(_answer(run), [FIRST]), "--dry-run")
+    assert code == 2 and "/artifacts/autotest_review/reviewed_symbol_pairs AUTOTEST_REVIEW_COVERAGE" in json.dumps(out)
+
+
+def test_a_row_the_reviewer_cannot_mend_is_not_raised_at_submit_but_stays_in_materialize(tmp_path: Path) -> None:
+    run = shared_autotest_run(tmp_path)
+    answer = _answer(run)
+    answer["artifacts"]["autotest_review"]["reviewer_session_id"] = "another-session"
+    assert submit_stage(run["root"], REVIEWER, answer, "--dry-run")[0] == 0 and submit_stage(run["root"], REVIEWER, None)[0] == 0
+    refusal = generated_delta.materialization_refusal(run["root"], run["attempt"])
+    assert refusal and "chain is invalid" in refusal and "AUTOTEST_REVIEW_" in refusal
+
+
+def test_a_digest_the_reviewer_cannot_mend_is_not_raised_at_submit(tmp_path: Path) -> None:
+    run = shared_autotest_run(tmp_path)
+    answer = _answer(run)
+    answer["artifacts"]["autotest_review"]["reviewed_relations_sha256"] = "sha256:" + "0" * 64
+    assert submit_stage(run["root"], REVIEWER, answer, "--dry-run")[0] == 0
