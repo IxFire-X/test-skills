@@ -432,9 +432,10 @@ def test_a_run_whose_reviewer_was_given_a_file_proves_its_carry(tmp_path: Path, 
 
 def test_a_file_given_to_the_reviewer_and_changed_afterwards_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted(tmp_path, monkeypatch, evidence=["src/extra.py"])
-    run = _follow(source, reuse_marker=False)
     write(source["project"], "src/extra.py", "extra = 3\n")
-    assert "src/extra.py" in _found(source, run["run_root"].resolve())["reason"]
+    run_root, attempt_id = _new(source["project"])
+    _own_context(run_root, attempt_id, source["project"])
+    assert "src/extra.py" in _found(source, run_root)["reason"]
 
 
 def test_a_changed_file_of_the_code_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
