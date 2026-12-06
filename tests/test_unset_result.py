@@ -77,3 +77,9 @@ def test_a_line_of_the_document_that_two_requirements_were_taken_from_marks_neit
     assert labels._marker(tmp_path / "project", scan, 3, capsys)[0] == 0
     assert _plan(scan, capsys)[0] == 0
     assert "out_of_scope" not in _published_plan_of(Path(scan["run_root"]), scan["attempt_id"])
+
+
+@pytest.mark.parametrize("text", ["Платёж не требует уточнения адреса.", "Открытых вопросов нет.", "Нет открытого вопроса по оплате.", "Карточка без открытых вопросов.",
+                                  "Открытые вопросы закрыты, сумма берётся из счёта."])
+def test_a_denial_of_the_mark_does_not_cut_the_requirement(text: str) -> None:
+    assert scope_pause.cut_rows([dict(ROWS[0], text=text), ROWS[1]], set()) == []
