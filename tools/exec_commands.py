@@ -31,7 +31,7 @@ from tools.run_pipeline import (
     automation_split_fields as _automation_split,
     drift_report as _drift_report,
     print_payload as _print,
-    read_run_coordinate as _read_run_coordinate,
+    read_run_coordinate as _read_run_coordinate, report_next as _report_next,
 )
 from tools.run_scan import baseline_check as _baseline_check
 from tools.schema_validation import diagnostic
@@ -960,7 +960,7 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
         **_quarantine_summary(root, attempt_id),
         **_style_notes(Path(coordinates["manifest"]["project"]), root, attempt_id),
         **_report_mismatch(root, attempt_id), **_run_numbers(root, attempt_id),
-        **_automation_split(root, attempt_id),
+        **_automation_split(root, attempt_id), **_report_next(Path(coordinates["manifest"]["project"]), root),
         **stand_skip_note(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report, result.get("verification")),
     })
     return int(closed["exit_code"])

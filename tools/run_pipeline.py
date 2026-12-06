@@ -35,6 +35,7 @@ from tools.run_scan import (  # what scan computes (C2); the command scan below 
     check_cases,
     docs_entries as _docs_entries,
     durable_status as _durable_status,
+    next_command,
     expand_docs,
     HostStop,
     init_skillsrc_run as _init_skillsrc_run,
@@ -152,6 +153,12 @@ def _automation_split(root: Path, attempt_id: str) -> dict[str, Any]:
     except (KeyError, OSError, TypeError, ValueError):
         split = None
     return {"automation_split": split} if split else {}
+
+
+def report_next(project: Path, root: Path) -> dict[str, str]:
+    """A closed attempt leads to ``report``: its command to copy as it is, so that the agent needs no ``status`` to learn it."""
+    command = next_command(project, root, {"verb": "report"})
+    return {"next_command": command} if command else {}
 
 
 def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any) -> dict[str, Any]:
@@ -630,7 +637,7 @@ def cmd_finish(args: Any) -> int:
                       if isinstance(manifest.get("scan_request"), Mapping)
                       else "scan с теми же --module, --docs и --profile, что у этого прогона, и --accept-self-review")}
            if result.get("reason_code") == "INDEPENDENCE_UNVERIFIED" else {}),
-        **_next_run(project, manifest, result.get("reason_code")),
+        **_next_run(project, manifest, result.get("reason_code")), **report_next(project, root),
     })
     return int(closed["exit_code"])
 
