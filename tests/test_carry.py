@@ -22,7 +22,7 @@ from tools.fixes import CLOSE_RUN_FIX
 from tools.json_cli import spent_stages
 from tools.model_inputs import ModelReuseMismatch
 from tools.orchestrate_test_case_revision import journal_assembly
-from tools.pilot_state import derive_state, publish_bound, read_attempt_receipt, read_effective_canonical
+from tools.pilot_state import derive_state, publish_bound, publish_context_selection, read_attempt_receipt, read_effective_canonical
 
 
 def _requirement(number: int, text: str, mark: str = "docs/spec.md:7 — строка") -> dict[str, Any]:
@@ -303,14 +303,14 @@ def test_a_source_canon_that_does_not_hang_together_carries_nothing(cases: list[
     assert chosen["carried"] == [] and chosen["reason"].startswith("канон прогона-источника не разбирается")
 
 
-def _accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, blocks: bool = True) -> dict[str, Any]:
+def _accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, blocks: bool = True, evidence: list[str] | None = None) -> dict[str, Any]:
     """An accepted run of two requirements, one a line of ``PAGE`` — the documents of every run here are that page —, with its ``requirement-blocks``."""
     monkeypatch.setattr(carry, "run_documents", lambda *_run: {PAGE: "Оплата.\nВозврат.\n".encode()})
     rows = [{"source_requirement_id": item, "display_order": line, "text": text, "provenance": [f"{PAGE}:{line} — {text}"], "digest": letter_digest("a")}
             for line, (item, text) in enumerate([("SREQ-payment", "Оплата."), ("SREQ-refund", "Возврат.")], start=1)]
     run = build_generated_run(tmp_path, requirements=rows)
     stage_steps.prepare(run["run_root"], REVIEW, invocation_id="reviewer-subagent-1", fresh_context=True)
-    _select(run, _answer(run))
+    _select(run, {**_answer(run), **({"evidence": evidence} if evidence else {})})
     if blocks:
         carry.publish_blocks(run["run_root"])
     return run
@@ -408,6 +408,33 @@ def test_a_search_reads_the_files_of_the_run_that_carries_once(tmp_path: Path, m
     monkeypatch.setattr(model_inputs, "source_refusal", lambda *_source: None)  # the second earlier run, not accepted, is compared too
     assert carry.source_for_plan(run_root) is None
     assert (read.count(run_root), len(read)) == (1, 3)
+
+
+@pytest.mark.parametrize("file", ["src/evidence.py", "src/extra.py"], ids=["read-by-the-scan", "not-read-by-the-scan"])
+def test_a_source_whose_reviewer_was_given_a_file_carries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file: str) -> None:
+    source = _accepted(tmp_path, monkeypatch, evidence=[file])
+    assert "reason" not in _found(source, _follow(source, reuse_marker=False)["run_root"].resolve())
+
+
+def test_a_run_whose_reviewer_was_given_a_file_proves_its_carry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.project_inventory import read_execution_baseline, read_inventory_receipt, select_context_batches
+
+    source = _accepted(tmp_path, monkeypatch)
+    run = _carrying(source)
+    root = run["run_root"].resolve()
+    attempt = derive_state(root)["attempts"][-1]
+    baseline = read_execution_baseline(root.parent.parent, root, root / "baselines" / (attempt["baseline_digest"].removeprefix("sha256:") + ".json"))
+    inventory = read_inventory_receipt(root.parent.parent, root, root / "inventories" / (baseline["inventory_digest"].removeprefix("sha256:") + ".json"))
+    only = [row["opaque_id"] for row in inventory["files"] if row["project_path"] == "src/extra.py"]  # the receipt ``provide_reviewer_evidence`` publishes
+    publish_context_selection(root, run["attempt_id"], select_context_batches(inventory, source["project"].resolve(), only, byte_budget=4096)[0]["receipt"])
+    assert _proved(source, run) is not None
+
+
+def test_a_file_given_to_the_reviewer_and_changed_afterwards_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch, evidence=["src/extra.py"])
+    run = _follow(source, reuse_marker=False)
+    write(source["project"], "src/extra.py", "extra = 3\n")
+    assert "src/extra.py" in _found(source, run["run_root"].resolve())["reason"]
 
 
 def test_a_changed_file_of_the_code_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
