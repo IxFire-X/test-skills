@@ -81,7 +81,7 @@ def test_with_the_flag_a_command_leaves_one_line_of_ids_and_numbers(tmp_path: Pa
     assert _command(monkeypatch, tmp_path, "submit", "--stage", "tc-generator:BATCH-1", "--dry-run", main=lambda: 2) == 2
     [line] = _lines(tmp_path)
     assert {key: line[key] for key in line if key != "at"} == {"command": "api submit --dry-run", "stage": "tc-generator:BATCH-1", "dry_run": True, "rc": 2,
-                                                                 "ms": line["ms"], **COUNTERS}
+                                                                 "ms": line["ms"], **COUNTERS, "seq_before": None, "seq_after": None, "answer": None, "next_given": None, "journals": 0}
     assert str(tmp_path) not in json.dumps(line)
 
 
@@ -169,3 +169,70 @@ def test_an_exit_keeps_the_code_python_gives_it(tmp_path: Path, monkeypatch: pyt
 def test_a_stage_that_is_no_label_is_not_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _command(monkeypatch, tmp_path, "submit", "--stage", "текст агента с пробелами")
     assert _lines(tmp_path)[0]["stage"] is None
+
+
+def _real_run(tmp_path: Path) -> Path:
+    from tests.test_pilot_state import AUTHORIZATION
+
+    (tmp_path / ".pilot-runs").mkdir(exist_ok=True)
+    return Path(pilot_state.create_run(tmp_path, "cases-only-v1", AUTHORIZATION)["run_root"])
+
+
+def _answering(root: Path, payload: dict):
+    from tools import api
+
+    def main() -> int:
+        pilot_state.derive_state(root)
+        api._print(payload)
+        return 0
+    return main
+
+
+def _trace_of(root: Path) -> list[dict]:
+    path = root.parents[1] / ".pilot-runs" / ".trace" / f"{root.name}.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_the_line_names_the_journal_before_and_after_the_answer_and_the_journals_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _real_run(tmp_path)
+    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
+    call_trace.run("api", _answering(root, {"status": "ok", "command": "status", "result": {"next_command": "python -m tools.api status"}}))
+    [line] = _trace_of(root)
+    assert (line["seq_before"], line["seq_after"], line["journals"], line["next_given"]) == (1, 1, 1, True)
+    assert isinstance(line["answer"], str) and len(line["answer"]) == 12
+
+
+def test_a_command_that_does_not_name_what_comes_next_says_so_and_the_same_answer_has_the_same_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, rows = _real_run(tmp_path), []
+    monkeypatch.setenv(call_trace.FLAG, "1")
+    for _ in range(2):
+        monkeypatch.setattr(sys, "argv", ["x", "submit", "--dry-run", "--project", str(tmp_path), "--run", root.name])
+        call_trace.run("api", _answering(root, {"status": "ok", "command": "submit", "result": {"checked": True}}))
+    rows = _trace_of(root)
+    assert [row["next_given"] for row in rows] == [False, False] and rows[0]["answer"] == rows[1]["answer"]
+
+
+def test_the_trace_keeps_no_text_of_the_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _real_run(tmp_path)
+    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
+    call_trace.run("api", _answering(root, {"status": "ok", "command": "status", "result": {"note": "SECRET-TEXT-OF-THE-ANSWER", "next_command": "NEXT-TEXT"}}))
+    text = (root.parents[1] / ".pilot-runs" / ".trace" / f"{root.name}.jsonl").read_text(encoding="utf-8")
+    assert "SECRET-TEXT-OF-THE-ANSWER" not in text and "NEXT-TEXT" not in text and str(tmp_path) not in text
+
+
+def test_the_flag_changes_neither_the_output_nor_the_files_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
+    root, payload, outputs = _real_run(tmp_path), {"status": "ok", "command": "status", "result": {"next_command": "x", "n": 1}}, []
+
+    def files() -> dict[str, bytes]:
+        return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+    start = files()
+    for flag in (None, "1"):
+        monkeypatch.delenv(call_trace.FLAG, raising=False) if flag is None else monkeypatch.setenv(call_trace.FLAG, flag)
+        monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
+        call_trace.run("api", _answering(root, payload))
+        outputs.append(capfd.readouterr().out.encode("utf-8"))
+        assert files() == start
+    assert outputs[0] == outputs[1] and outputs[0].startswith(b'{"command":"status"')
