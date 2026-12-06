@@ -382,8 +382,6 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         ("disposition-receipt", CLOSURE), ("resume-validation", DRIFT),
     ):
         path = pilot._receipt_target(root, attempt_id, kind)
-        if kind == "rework-round" and not pilot.rework_round_bound(state, attempt_id):
-            continue  # a file the journal does not bind is no receipt and no damage (a cut submit leaves one: its repeat writes it again)
         if not path.exists():
             if kind == "effective-canonical":  # gone where the journal recorded an accepting verdict is a named loss, not «nothing yet»
                 try:
@@ -392,6 +390,8 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                     unreadable(str(path.relative_to(root)))
                     named_receipts += 1
             continue
+        if pilot.publication_in(state, attempt_id, kind) is None:
+            continue  # a file the journal does not publish is no receipt and no damage (a cut command leaves one: its repeat writes it again)
         try:
             receipt = pilot.read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")
             value, facts = receipt["record"], {}
@@ -421,7 +421,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             result["evidence_errors"].append({"code": "EVIDENCE_UNVERIFIED", "path": f"{root}: квитанция {digest} из журнала без файла"})
     for kind in ("pre_finalization_trace", "terminal"):
         path = root / "closure" / attempt_id / f"{kind}.json"
-        if not path.exists():
+        if not path.exists() or pilot.publication_in(state, attempt_id, kind) is None:  # a file without its publication: a cut finish, as above
             continue
         try:
             value = pilot._read_artifact(project, root, path, kind.replace("_", " "))
