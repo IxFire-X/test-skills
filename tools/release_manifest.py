@@ -8,6 +8,7 @@ cases does not carry it.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -63,16 +64,20 @@ def load_release_manifest(root: Path) -> dict[str, Any]:
 _COMMIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/~^-]{0,199}")
 
 
-def _git_paths(root: Path, commit: str | None) -> list[str]:
-    command = ["git", "-c", "core.fsmonitor=false", "-c", f"safe.directory={root.as_posix()}", "-C", str(root)]
-    command += ["ls-tree", "-r", "-z", "--name-only", commit] if commit else ["ls-files", "-z"]
+def _git_out(root: Path, *arguments: str) -> bytes:
+    command = ["git", "-c", "core.fsmonitor=false", "-c", f"safe.directory={root.as_posix()}", "-C", str(root), *arguments]
     try:
         done = subprocess.run(command, capture_output=True, check=False)
     except OSError as error:
         raise ValueError(f"git is not available: {error}") from error
     if done.returncode:
         raise ValueError("git failed: the delivery list is built from a Git checkout of the package (and an existing commit)")
-    return sorted(item.decode("utf-8") for item in done.stdout.split(b"\0") if item)
+    return done.stdout
+
+
+def _git_paths(root: Path, commit: str | None) -> list[str]:
+    out = _git_out(root, *(["ls-tree", "-r", "-z", "--name-only", commit] if commit else ["ls-files", "-z"]))
+    return sorted(item.decode("utf-8") for item in out.split(b"\0") if item)
 
 
 def delivery_files(root: Path, profile: str, commit: str | None = None) -> list[str]:
@@ -93,6 +98,10 @@ def delivery_files(root: Path, profile: str, commit: str | None = None) -> list[
             (registry if Path(path).suffix in RUNTIME_SUFFIXES and "__pycache__" not in path else stray).append(path)
     if stray:
         raise ValueError(f"tracked files of the registry roots that no pack may carry: {stray[:5]}")
+    if "release/manifest.json" in tracked:  # the manifest names exactly the files of the list: built on a tree with a file that is not tracked, it breaks at the receiver
+        named = [row["path"] for row in json.loads(_git_out(root, "show", f"{commit or ''}:release/manifest.json")).get("registry", [])]
+        if drift := sorted(set(pack_registry.profile_paths(registry, profile)) ^ set(pack_registry.profile_paths(named, profile))):
+            raise ValueError(f"the release manifest and the tracked files of the profile differ: {drift[:5]}")
     files = sorted({*pack_registry.profile_paths(registry, profile), *(path for path in DELIVERY_FILES if path in tracked)})
     archives = [path for path in files if path.lower().endswith(ARCHIVE_SUFFIXES)]
     if archives:
