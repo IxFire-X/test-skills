@@ -83,3 +83,8 @@ def test_a_line_of_the_document_that_two_requirements_were_taken_from_marks_neit
                                   "Открытые вопросы закрыты, сумма берётся из счёта."])
 def test_a_denial_of_the_mark_does_not_cut_the_requirement(text: str) -> None:
     assert scope_pause.cut_rows([dict(ROWS[0], text=text), ROWS[1]], set()) == []
+
+
+@pytest.mark.parametrize("text", ["Нет ответа на открытый вопрос.", "Открытый вопрос не закрыт.", "Открытый вопрос закрытия смены.", "Открытый вопрос нет ответа от заказчика."])
+def test_a_denial_that_is_no_denial_of_the_mark_still_cuts_the_requirement(text: str) -> None:
+    assert [row["source_requirement_id"] for row in scope_pause.cut_rows([dict(ROWS[0], text=text), ROWS[1]], set())] == ["SREQ-1"]
