@@ -85,3 +85,17 @@ def test_the_scan_row_warns_only_when_an_exclusion_is_suspicious(tmp_path: Path)
     assert check_scan(project, {"root": "."})[0]["level"] == "OK"
     _write(project, "config/credentials.txt", "x\n")  # a secret-looking name (secret-filename-v1) is left out: somebody should look
     assert check_scan(project, {"root": "."})[0]["level"] == "WARN"
+
+
+def test_ready_cases_without_docs_has_no_docs_stop(tmp_path: Path) -> None:
+    from tests.helpers_project import csv_project
+
+    project = csv_project(tmp_path)
+    report = check(project, [], profile="cases-only-v1", cases="cases/zephyr.csv")
+    assert not [row for row in report["checks"] if row["id"] == "docs" or row["level"] == "STOP"], report["checks"]
+
+
+def test_ready_without_cases_and_docs_keeps_the_docs_stop(tmp_path: Path) -> None:
+    report = check(_project(tmp_path), [], profile="cases-only-v1")
+    [row] = [row for row in report["checks"] if row["id"] == "docs"]
+    assert (row["level"], row["message"], row["fix"]) == ("STOP", "не указан ни один документ требований", "добавьте --docs <путь внутри проекта>")
