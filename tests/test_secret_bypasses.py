@@ -46,3 +46,17 @@ def test_no_steps_refusal_prints_an_ordinary_name_as_before() -> None:
         read_cases(data, hide=False)
     assert str(refused.value).endswith("строка 2: у кейса «Вход в систему» нет шагов")
 
+
+@pytest.mark.parametrize("title", ["Токен стенда " + TOKEN, "Доступ: password=" + VALUE])
+def test_missing_section_listing_does_not_print_a_heading_with_a_secret(title: str) -> None:
+    text = f"# Сумма\n\ntext\n\n## {title}\n\ntext\n"
+    with pytest.raises(doc_sections.SectionMissing) as missing:
+        doc_sections.find_section(text, "Нет такого", "docs/req.md")
+    assert TOKEN not in str(missing.value) and VALUE not in str(missing.value) and "# Сумма (строка 1)" in str(missing.value)
+
+
+def test_missing_section_listing_is_as_before_without_a_secret() -> None:
+    with pytest.raises(doc_sections.SectionMissing) as missing:
+        doc_sections.find_section("# Сумма\n\n## Возвраты\n", "Нет", "docs/req.md")
+    assert "заголовки файла: # Сумма (строка 1); ## Возвраты (строка 3); fix:" in str(missing.value)
+
