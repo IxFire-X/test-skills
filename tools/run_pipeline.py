@@ -590,8 +590,6 @@ def cmd_finish(args: Any) -> int:
             refusal = detail if outcome == "AUTOMATION_NOT_MATERIALIZABLE" else None
         except (KeyError, OSError, TypeError, ValueError):
             refusal = None
-    # the drift of the project before the closing: what ``status`` between the last submit and finish said; ingest compares an executed attempt itself
-    drift = {} if executed or attempt.get("state") == "TERMINAL" or _moved_project_note(project, root) is not None else _status_drift(project, root, run["manifest"], attempt)
     abandon = getattr(args, "abandon", None)
     if abandon is not None and (executed or attempt.get("state") == "TERMINAL"):
         from tools import execution_gate
@@ -628,6 +626,8 @@ def cmd_finish(args: Any) -> int:
             raise HostStop("FINISH_FACT_UNDETERMINED", f"закрыть доработку не удалось ({str(error).split(':', 1)[0][:80]})", _exact_fix(NEW_RUN_FIX, project, root, attempt_id)) from error
     if executed and attempt.get("state") != "TERMINAL":
         _refuse_unrecorded_drift(root, attempt_id)
+    # the drift of the project before the closing: what ``status`` between the last submit and finish said; ingest compares an executed attempt itself
+    drift = {} if executed or attempt.get("state") == "TERMINAL" or _moved_project_note(project, root) is not None else _status_drift(project, root, run["manifest"], attempt)
     try:
         closed = (finalize_durable_execution_attempt(root, attempt_id) if executed
                   else finalize_durable_branch_attempt(root, attempt_id, abandon))
