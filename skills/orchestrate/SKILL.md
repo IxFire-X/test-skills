@@ -35,8 +35,8 @@ one module `root` with the root `.` and `stack.language: documents`, `.skillsrc`
 
 Scope for OpenSpec — [openspec.md](references/openspec.md). Each gap goes into `warnings` in four parts: the requirement and its source; the missing condition;
 the blocked checks; the question. An undefined requirement stays in the set; a substantial gap forbids claiming the full scope. `python -m tools.run_pipeline scan --project <abs> --docs <path> [--docs …] --profile <profile> [--module <ID>]` creates the run (`run_id` is the last line of the output; do not write the run's files and events by hand).
-`SCAN_RUN_IN_PROGRESS` — go on by `fix`; `--new-run` — only at the human's request or if `fix` names it. An open run whose project files changed (drift) is not continued by `scan`: it starts a new one and names the old one in `abandoned_runs`.
-Do not search for documentation of outside dependencies yourself and do not save it into the project tree: take what the human gave; if it is not enough — one line to the human.
+`SCAN_RUN_IN_PROGRESS` — go on by `fix`; `--new-run` — only at the human's request or if `fix` names it. An open run with changed project files (drift) is not continued by `scan`: it starts a new one and names the old in `abandoned_runs`.
+Do not search for documentation of outside dependencies and do not save it into the project tree: take what the human gave; if it is not enough — one line to the human.
 
 `INDEPENDENT` review: a fresh context is required (a subagent or a call without the generation history). `SELF`: the same session, no new one is required, it is not called independent. `review:isolation` in `ready` hints whether the CLI has a subagent.
 If not — before the first review ask the human word for word: «Ревьюер будет работать в той же сессии, без свежего контекста. Принять такой прогон с пометкой SELF?». After an explicit «да» — `prepare` of the review with `--fresh-context no --accept-self-review`
@@ -85,9 +85,9 @@ At the end, once, `python -m tools.run_pipeline report --project <abs> --run <id
 
 ## Resume and drift
 
-The context is more than half full — after a finished step ask the human for `/clear` and «продолжай test-skills <run_id>»; then `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
+The context is more than half full — after a step ask the human for `/clear` and «продолжай test-skills <run_id>»; then `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
 go on from `state` and `next` (`waiting_for: model` — the answer to the request from `pending_request_path`; `human` — wait); `recovery` — tell the human. Do not repeat what the journal confirms. `state: left` (`RUN_LEFT`) —
-`finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. `status: drift` — pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself. After `finish` with `next_run` — the command `next_run.command` as is.
+`finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. an answer's `drift` — before `report` pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself. After `finish` with `next_run` — the command `next_run.command` as is.
 
 ## Stop conditions
 
