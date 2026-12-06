@@ -123,3 +123,9 @@ def test_the_scan_does_not_offer_the_cases_whose_reviewer_read_a_changed_documen
     whole = model_inputs.run_source(project, source["run_root"].name)
     flag = model_inputs._cases_rows(project, root, state, str(state["attempts"][-1]["attempt_id"]), whole, lambda stage: stage)[1]
     assert flag["cases"]["reused"] is False and f"«{PAGE}»" in flag["cases"]["reason"]
+
+
+def test_a_source_of_another_package_whose_reviewer_read_the_document_is_still_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted_with(tmp_path, monkeypatch, [PAGE])
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "sha256:" + "f" * 64)
+    assert "пакет иной" in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]
