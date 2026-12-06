@@ -119,3 +119,20 @@ def test_a_hostile_path_is_refused_by_its_text_before_the_disk_is_asked(tmp_path
     with recorded(monkeypatch) as calls:
         code, out = _submit(capsys, run, {**_answer(run), "evidence": [value]})
     assert code == 2 and out["code"] == REFUSED and calls == []
+
+
+# a relative path with a backslash on Windows: the same file of the inventory as the one with a slash
+@WINDOWS
+@pytest.mark.parametrize("value", ["src" + BS + "extra.py", "src" + BS + BS + "extra.py"], ids=["backslash", "doubled"])
+def test_a_relative_path_with_a_backslash_is_the_path_of_the_inventory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, value: str) -> None:
+    run, code = _give(tmp_path, monkeypatch, capsys, lambda p: [value])
+    assert code == 0 and _given(run) == 1
+
+
+@WINDOWS
+@pytest.mark.parametrize("value", [
+    ".." + BS + "outside.txt", "src" + BS + ".." + BS + "extra.py", "C:src" + BS + "extra.py", BS + "src" + BS + "extra.py",
+    BS * 2 + "?" + BS + "src" + BS + "extra.py", BS * 2 + "host-x" + BS + "share" + BS + "extra.py", "src" + BS + "EXTRA.py",
+], ids=["up", "up-inside", "drive", "root", "device", "share", "tail-case"])
+def test_a_relative_path_with_a_backslash_that_leaves_the_project_stays_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, value: str) -> None:
+    _refused(tmp_path, monkeypatch, capsys, value)
