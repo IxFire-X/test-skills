@@ -302,6 +302,27 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
         from tools.fixes import HELD_PATH_FIX
 
         rows = [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT", "fix": HELD_PATH_FIX} for index in held]
+    _refuse_rows(stage, rows)
+
+
+def _automation_review_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
+    """After every check of the answer of the reviewer, before its write (the dry run too): the very check of ``materialize`` (``review_binding_rows``) —
+    the files, the pairs, the digests and the boundary of the revision.  A refusal leaves the answer unwritten; the reviewer mends it in its own step."""
+    from tools import execution_gate
+
+    revision = int(stage.rpartition(":r")[2])
+    attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
+    generator = f"tc-to-autotest:r{revision}"
+    sent = _events(pilot_state.derive_state(root), attempt_id, generator, "MODEL_RESPONSE_RECEIVED")
+    artifact = pilot_state.read_model_stage_artifact(root, attempt_id, generator, str(sent[-1]["artifact_digest"]))["artifact"]
+    document = pilot_state.read_effective_canonical(root, attempt_id)["document"]
+    rows = execution_gate.load_mode_b("automation_validation").review_binding_rows(
+        dict(value), artifact, dict(document), boundary_of_revision(root, attempt_id, revision), run_root=root, attempt_id=attempt_id)
+    _refuse_rows(stage, rows)
+
+
+def _refuse_rows(stage: str, rows: list[dict[str, Any]]) -> None:
+    """The refusal of the rows of a check: three of them with the fix of each code, then the way out; nothing is written."""
     if rows:
         from tools.fixes import fix_for
 
@@ -377,7 +398,7 @@ STEPS: dict[str, tuple[Callable, Callable, Callable | None]] = {
     "tc-generator": (_generator_steps, _generator_accepted, _assemble),
     "tc-reviewer": (_reviewer_steps, _reviewer_accepted, _reviewer_check),
     "tc-to-autotest": (lambda root: _automation_steps(root, "tc-to-autotest"), lambda root, _stage: {}, lambda root, stage, value, _dry, _extra: _automation_check(root, stage, value)),
-    "autotest-reviewer": (lambda root: _automation_steps(root, "autotest-reviewer"), lambda root, _stage: {}, None),
+    "autotest-reviewer": (lambda root: _automation_steps(root, "autotest-reviewer"), lambda root, _stage: {}, lambda root, stage, value, _dry, _extra: _automation_review_check(root, stage, value)),
     "scope": (_scope_steps, lambda root, _stage: {}, None),
     "plan": (_plan_steps, lambda root, _stage: {}, None),
 }

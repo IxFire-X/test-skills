@@ -272,7 +272,8 @@ def _accepted_chain(
         review, automation, dict(canonical_document), host_isolation_receipt=boundaries[-1], run_root=run_root, attempt_id=attempt_id,
     ))
     if rows:
-        raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "accepted reviewed automation chain is invalid")
+        cause = "; ".join(list(dict.fromkeys(f"{row['code']} {row['path']}" for row in rows))[:3])  # codes and pointers only: no file content, no path of the project
+        raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", f"accepted reviewed automation chain is invalid: {cause}")
 
 
 def _read_durable_delta(run_root: Path, attempt_id: str, delta: Mapping[str, Any] | None = None) -> dict[str, Any]:

@@ -62,7 +62,7 @@ def test_a_wrong_set_of_pairs_is_the_refusal_of_the_chain_of_materialize(tmp_pat
     artifact = automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
     add_second_file(artifact)
     record = {"reviewer_invocation_id": "r", "generator_invocation_id": "g"}
-    for pairs in ([FIRST], [FIRST, SECOND, SECOND], []):
+    for pairs in ([FIRST], [FIRST, SECOND, {**SECOND, "symbol_id": "SYMBOL-third"}], []):
         rows = automation_validation.review_binding_rows(_pairs(review(run["document"], artifact, record, "ПРИНЯТО", session_id="s"), pairs), artifact, run["document"], None)
         assert "AUTOTEST_REVIEW_COVERAGE" in {row["code"] for row in rows}, pairs
 
@@ -85,3 +85,14 @@ def test_a_review_in_the_same_session_is_taken_at_submit(tmp_path: Path) -> None
 def test_a_review_in_the_same_session_with_the_pairs_in_order_is_taken_at_submit_as_before(tmp_path: Path) -> None:
     run = shared_autotest_run(tmp_path, self_review=True)
     assert submit_stage(run["root"], REVIEWER, _answer(run, "--fresh-context", "no"))[0] == 0 and generated_delta.materialization_refusal(run["root"], run["attempt"]) is None
+
+
+def test_the_refusal_of_a_chain_in_the_journal_names_the_code_and_the_pointer_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import stage_steps
+
+    run = shared_autotest_run(tmp_path)
+    answer = _pairs(_answer(run), [FIRST])
+    monkeypatch.setitem(stage_steps.STEPS, "autotest-reviewer", (*stage_steps.STEPS["autotest-reviewer"][:2], None))  # a journal of a build that never checked the pairs
+    assert submit_stage(run["root"], REVIEWER, answer)[0] == 0
+    refusal = generated_delta.materialization_refusal(run["root"], run["attempt"])
+    assert "chain is invalid" in refusal and "AUTOTEST_REVIEW_COVERAGE /artifacts/autotest_review/reviewed_symbol_pairs" in refusal and str(tmp_path) not in refusal

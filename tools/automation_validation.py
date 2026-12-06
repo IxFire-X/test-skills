@@ -80,7 +80,7 @@ _MESSAGES = {
     "AUTOTEST_REVIEW_AUTOMATION_DIGEST": "Review must bind the complete automation artifact.",
     "AUTOTEST_REVIEW_REVISION": "Review revision must match the reviewed automation version.",
     "AUTOTEST_REVIEW_FILE_COVERAGE": "Review must cover declared generated files in physical order.",
-    "AUTOTEST_REVIEW_COVERAGE": "Review must cover required symbol pairs in generated-symbol order.",
+    "AUTOTEST_REVIEW_COVERAGE": "Review must cover each required symbol pair once.",
     "AUTOTEST_REVIEW_RELATION_COVERAGE": "Review must bind the complete implementation relation array.",
     "AUTOTEST_REVIEW_VERDICT": "Only an accepted automation review authorizes execution.",
     "AUTOTEST_REVIEW_ISOLATION": "Accepted review requires verified controller isolation evidence.",
@@ -431,8 +431,8 @@ def required_symbol_pairs(artifact: Any, document: dict[str, Any]) -> set[tuple[
     return {(row["file_id"], row["symbol_id"]) for row in artifact["artifacts"]["implementation_relations"] if row["kind"] != "setup"}
 
 
-def _review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], host_isolation_receipt: Mapping[str, Any] | None, *, run_root: Path | None = None, attempt_id: str | None = None) -> list[dict[str, str]]:
-    """Validate one static review against immutable automation and host evidence."""
+def review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], host_isolation_receipt: Mapping[str, Any] | None, *, run_root: Path | None = None, attempt_id: str | None = None) -> list[dict[str, str]]:
+    """Validate one static review against immutable automation and host evidence (the one check of ``submit`` and of ``materialize``)."""
     version = classify_version(review)
     if version["code"] == "V2_1_BREAKING_CHANGE":
         return [_diagnostic_row("/schema_version", version["code"], version["message"])]
@@ -463,7 +463,9 @@ def _review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], h
         rows.append(_diagnostic("AUTOTEST_REVIEW_AUTOMATION_DIGEST", "/artifacts/autotest_review/automation_sha256"))
     if reviewed["reviewed_files"] != expected_files:
         rows.append(_diagnostic("AUTOTEST_REVIEW_FILE_COVERAGE", "/artifacts/autotest_review/reviewed_files"))
-    if reviewed["reviewed_symbol_pairs"] != expected_pairs:
+    pairs = [(row["file_id"], row["symbol_id"]) for row in reviewed["reviewed_symbol_pairs"]]  # the order guards nothing: the set is the guarantee, once each
+    wanted = {(row["file_id"], row["symbol_id"]) for row in expected_pairs}
+    if len(pairs) != len(expected_pairs) or len(set(pairs)) != len(pairs) or set(pairs) != wanted:
         rows.append(_diagnostic("AUTOTEST_REVIEW_COVERAGE", "/artifacts/autotest_review/reviewed_symbol_pairs"))
     if reviewed["reviewed_relations_sha256"] != implementation_relations_sha256(artifact["artifacts"]["implementation_relations"]):
         rows.append(_diagnostic("AUTOTEST_REVIEW_RELATION_COVERAGE", "/artifacts/autotest_review/reviewed_relations_sha256"))
@@ -523,7 +525,7 @@ def _review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], h
 
 def validate_accepted_autotest_review(review: Any, artifact: Any, document: dict[str, Any], *, host_isolation_receipt: Mapping[str, Any] | None = None, run_root: Path | None = None, attempt_id: str | None = None) -> list[dict[str, str]]:
     """Prove that one accepted static review covers exact automation and host evidence."""
-    rows = _review_binding_rows(review, artifact, document, host_isolation_receipt, run_root=run_root, attempt_id=attempt_id)
+    rows = review_binding_rows(review, artifact, document, host_isolation_receipt, run_root=run_root, attempt_id=attempt_id)
     if rows:
         return rows
     if review["artifacts"]["autotest_review"]["verdict"] != "ПРИНЯТО":
@@ -547,7 +549,7 @@ def validate_automation_revision_chain(versions: Sequence[Any], reviews: Sequenc
         artifact, review, receipt = versions[index], reviews[index], host_isolation_receipts[index]
         artifact_rows = validate_automation_artifact(artifact, document)
         rows.extend(artifact_rows)
-        review_rows = _review_binding_rows(review, artifact, document, receipt, run_root=run_root, attempt_id=attempt_id)
+        review_rows = review_binding_rows(review, artifact, document, receipt, run_root=run_root, attempt_id=attempt_id)
         rows.extend(review_rows)
         if not isinstance(artifact, Mapping) or not isinstance(review, Mapping) or not isinstance(artifact.get("artifacts"), Mapping) or not isinstance(review.get("artifacts"), Mapping) or not isinstance(review["artifacts"].get("autotest_review"), Mapping):
             continue
