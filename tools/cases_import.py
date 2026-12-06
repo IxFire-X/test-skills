@@ -179,7 +179,7 @@ def _hide_cell(text: str, titled: bool) -> tuple[str, list[str]]:
 
 def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str]) -> list[dict[str, Any]]:
     """A copy of the cases with each cell ``password_cells`` reads, but the Key, passed through ``fn(row, column, text, titled)``: the cells of the check
-    and of the replacement are the same.  A cell of a list (labels, components, …) is read as ``", ".join`` of it, as the check reads it."""
+    and of the replacement are the same.  A cell of a list (labels, components, …) is passed element by element: the check reads it joined, and a value ends where its element does."""
     out = copy.deepcopy(cases)
     for case in out:
         row, management = case["row"], case["management"]
@@ -189,9 +189,9 @@ def _each(cases: list[dict[str, Any]], fn: Callable[[int, str, str, bool], str])
             column = _MANAGED_COLUMNS.get(field, field)
             if field == "custom_fields":
                 management[field] = {name: fn(row, name, text, True) for name, text in value.items()}
-            elif isinstance(value, list) and value:
-                joined = fn(row, column, ", ".join(value), True)
-                management[field] = value if joined == ", ".join(value) else [item.strip() for item in joined.split(",") if item.strip()]
+            elif isinstance(value, list) and value:  # an element on its own: a value ends where the element does, and takes no neighbour with it
+                pieces = [fn(row, column, item, True) for item in value]
+                management[field] = value if pieces == value else [piece.strip() for piece in pieces if piece.strip()]
             elif isinstance(value, str):
                 management[field] = fn(row, column, value, True)
         for step in case["steps"]:
