@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -270,3 +271,40 @@ def test_a_value_of_five_signs_hidden_in_a_cell_stays_where_it_is_repeated_beyon
     """``MIN_ELSEWHERE``: a value shorter than six signs is not looked for elsewhere (README, «короче 6 знаков»)."""
     data = _file(place, "в логе Ab1!x и всё", "Ab1!x")
     assert _level(tmp_path, data, "Ab1!x") == 2
+
+
+# ---- the output step works by cell: a value is replaced inside a cell, in the record of that cell, and never across the border of two (code review of de6581fb, 1) ----
+
+HEAD4 = ["Name", STEP, DATA, EXPECTED]
+
+
+def _raw(delimiter: str, *records: list[str]) -> bytes:
+    """The text of a CSV written by hand: the cells of a record joined by ``delimiter`` as they are given (a cell with a delimiter in it is quoted by the caller)."""
+    return ("\r\n".join(delimiter.join(record) for record in records) + "\r\n").encode("utf-8")
+
+
+def _shape(data: bytes, delimiter: str) -> list[int]:
+    """The number of cells of each record of the CSV as ``csv.reader`` reads it."""
+    return [len(record) for record in csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), delimiter=delimiter)]
+
+
+@pytest.mark.parametrize("delimiter", [",", ";"])
+def test_a_value_with_the_delimiter_in_it_is_replaced_where_it_stands_whole_in_a_quoted_cell(delimiter: str) -> None:
+    """Green before and after: the delimiter is inside the quotes of the cell, the value is one piece of one cell."""
+    value = f"Ab{delimiter}cd12!"
+    data = _raw(delimiter, HEAD4, ["Вход", "шаг", f'"password: ""{value}"""', "ок"], ["Второй", "шаг", f'"данные {value} вошёл"', "ок"])
+    cases = read_cases(data, hide=False)
+    assert value in hide_passwords(cases)[2]
+    taken = cases_import.hidden_bytes(data)
+    assert value.encode() not in taken and parse_zephyr_csv(taken) == hide_passwords(cases)[0]
+    assert _shape(taken, delimiter) == _shape(data, delimiter)
+
+
+def test_a_cell_with_no_value_in_it_stands_byte_for_byte() -> None:
+    """Green before and after: only a cell a value is replaced in changes; the quotes, the doubled quotes, the line breaks, the formula sign of the others stay."""
+    rows = [HEAD4, ["Вход", "шаг", f"password: {W}", "ок"], ["Один", "шаг", f"в логе {W} и всё", "ок"],
+            ["Два", "'=1+1 «шаг»", 'сказал "да"', "Строка 1\nСтрока 2"], ["Три", "шаг", "—", "ок"]]
+    data = _delimited(rows)
+    taken = cases_import.hidden_bytes(data).decode()
+    kept = [line for line in data.decode().split("\r\n") if line and W not in line]
+    assert len(kept) == 3 and W not in taken and all(line in taken for line in kept), (taken, kept)
