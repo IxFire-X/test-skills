@@ -404,7 +404,7 @@ def test_a_copy_of_the_response_code_in_the_body_is_not_removed_as_a_control_err
 
 
 def test_fifteen_canaries_are_bound_by_the_receipt_and_read_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def many(document):
+    def many(document, human=()):
         work, rows = _fake_seed(document)
         return work, [{**rows[n % 2], "canary_id": f"CAN-{n + 1}"} for n in range(15)]
 
