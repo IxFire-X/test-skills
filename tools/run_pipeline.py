@@ -159,7 +159,10 @@ def _automation_split(root: Path, attempt_id: str) -> dict[str, Any]:
 
 def report_next(project: Path, root: Path) -> dict[str, str]:
     """A closed attempt leads to ``report``: its command to copy as it is, so that the agent needs no ``status`` to learn it."""
-    command = next_command(project, root, {"verb": "report"})
+    try:
+        command = next_command(project, root, {"verb": "report"})
+    except HostStop:  # a path no shell takes as it is: the answer of the closed attempt goes without it, ``status`` names the step
+        return {}
     return {"next_command": command} if command else {}
 
 
