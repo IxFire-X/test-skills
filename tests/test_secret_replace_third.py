@@ -98,6 +98,16 @@ def test_the_tree_of_values_with_a_deep_chain_among_others_reads_what_the_flat_r
             assert re.sub(frame % cases_import._alternation(values), "#", text) == re.sub(frame % flat, "#", text), (sorted(values, key=len)[:3], text)
 
 
+def test_a_value_that_is_the_word_of_the_placeholder_is_not_looked_for_inside_the_placeholder() -> None:
+    """Red on 54e915f7 (security review of de6581fb, note 6): the value «пароль» after the word «пароль» was a value of six signs, and the second pass and the output step
+    replaced the word inside the ``<пароль>`` they had just put there: ``<<пароль>>`` and, in the lines the package quotes, ``<<<пароль>>>``."""
+    data = _rows(["Name", STEP, DATA, EXPECTED], ["Вход", "Открыть", "пароль: пароль", "Ввести пароль и войти"])
+    hidden = cases_import.hide_passwords(read_cases(data, hide=False))[0]
+    step = hidden[0]["steps"][0]
+    assert step["test_data"] == "пароль: <пароль>" and step["expected"] == "Ввести пароль и войти", step
+    assert b"<<" not in cases_import.hidden_bytes(data)
+
+
 @pytest.mark.parametrize("secret", ["password: https://u:Secr3t9@stand.local", "password: hf_Qwerty123", "пароль: sk-Qwerty12345678901234"])
 def test_the_refusal_of_a_signature_inside_a_hidden_value_names_the_row_and_the_column(tmp_path: Path, secret: str) -> None:
     data = _csv(data=secret)
