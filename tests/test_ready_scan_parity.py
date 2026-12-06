@@ -92,3 +92,26 @@ def test_a_document_that_changes_under_the_check_is_the_inventory_stop_of_scan(t
     report = _check(project, ["docs/req.md"])
     _the_stop(report, "INVENTORY_INVALID")
     assert _stops(report)[0]["fix"] == fix_for("INVENTORY_INVALID") and "ValueError" not in _stops(report)[0]["message"]
+
+
+def test_the_self_review_command_carries_the_reference(tmp_path: Path) -> None:
+    report = _check(csv_project(tmp_path), ["docs/req.md"], reference="cases/zephyr.csv")
+    row = next(row for row in report["checks"] if row["id"] == "review:isolation")
+    assert '--reference "cases/zephyr.csv"' in row["details"]["self_review_scan"]
+
+
+def test_a_reference_no_shell_takes_as_it_is_is_a_stop_of_the_command(tmp_path: Path) -> None:
+    report = _check(csv_project(tmp_path), ["docs/req.md"], reference="cases/a`b.csv")
+    assert [row["id"] for row in _stops(report)] == ["command"]
+
+
+def test_ready_writes_nothing_into_the_project(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    _with_samples(project, "cases/missing.csv")
+
+    def tree() -> dict[str, bytes]:
+        return {path.relative_to(project).as_posix(): path.read_bytes() for path in sorted(project.rglob("*")) if path.is_file()}
+
+    before = tree()
+    _check(project, ["docs/req.md"], cases="cases/zephyr.csv", reference="cases/zephyr.csv")
+    assert tree() == before and not (project / ".pilot-runs").exists()
