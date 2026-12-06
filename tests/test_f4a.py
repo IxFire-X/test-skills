@@ -117,3 +117,8 @@ def test_the_generator_role_is_not_over_its_base() -> None:
     role = ROOT / "skills" / "tc-generator"
     total = (role / "SKILL.md").stat().st_size + sum(path.stat().st_size for path in (role / "references").glob("*.md"))
     assert total <= GENERATOR_ROLE_BYTES_LIMIT, total
+
+
+def test_the_skill_puts_the_report_before_the_next_run_after_a_finish() -> None:
+    phrase = _flat(SKILL).split("After `finish` with `next_run`", 1)[1].split(" as is", 1)[0]
+    assert "`report`" in phrase and phrase.index("`report`") < phrase.index("`next_run.command`")
