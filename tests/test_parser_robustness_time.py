@@ -148,3 +148,22 @@ cases = read_cases(data, hide=False)
 def run():
     refuse_secrets(Path("."), "c.csv", data, cases)
 """, 3.0)
+
+
+def test_the_lines_of_a_file_with_thousands_of_different_values() -> None:  # covers: hidden_bytes, _quoted, _alternation; the output step looks for each value hidden in a cell in the whole text: thousands of them are one tree, not a branch each
+    _time(r"""
+import csv, io, random, string
+from pathlib import Path
+from tools.cases_import import hidden_bytes
+step = "Test Script (Step-by-Step) - "
+rnd = random.Random(1)
+rows = [["Name", step + "Step", step + "Test Data", step + "Expected Result"]]
+for n in range(8_000):
+    value = "".join(rnd.choice(string.ascii_letters + string.digits) for _ in range(10)) + "A1"
+    rows.append([f"Кейс {n}", "Открыть", f"логин u{n} password: {value}", f"Вошёл {value}"])
+stream = io.StringIO(newline="")
+csv.writer(stream).writerows(rows)
+data = stream.getvalue().encode("utf-8")
+def run():
+    hidden_bytes(data)
+""", 4.0)

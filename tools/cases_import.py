@@ -451,12 +451,20 @@ def _apply(text: str, edits: list[tuple[int, int, str]]) -> str:
     return "".join(pieces) + text[at:]
 
 
+def _quoted(cleaned: str, values: list[str]) -> str:
+    """``cleaned`` for the output only: each place of it a value the first pass hid (``MIN_ELSEWHERE`` signs or more, the borders neither a letter nor a digit) stands in,
+    in a cell of the reader or beyond it, is ``HIDDEN`` — one expression, a quote of the value also doubled as in the file.  Taken after the judgment: the rule never reads it."""
+    wide = {form for value in values if len(value) >= MIN_ELSEWHERE for form in (value, value.replace('"', '""'))}
+    return re.sub(r"(?<![^\W_])(?:" + _alternation(wide) + r")(?![^\W_])", HIDDEN, cleaned) if wide else cleaned
+
+
 def hidden_bytes(data: bytes) -> bytes:
-    """The CSV of cases as the package may quote its lines: each cell the reader takes as it passes it on (a password of it replaced by HIDDEN), the rest as written;
-    the same bytes where there is nothing to replace."""
+    """The CSV of cases as the package may quote its lines: each cell the reader takes as it passes it on (a password of it replaced by HIDDEN), the rest as written,
+    and the values hidden in a cell hidden where they stand elsewhere as a word (``_quoted``); the same bytes where there is nothing to replace."""
     cases = read_cases(data, hide=False)
-    cleaned = _masked(data, cases, hide_passwords(cases)[0])[0]
-    return data if cleaned == data.decode("utf-8-sig") else cleaned.encode("utf-8")
+    hidden, _places, values = hide_passwords(cases)
+    quoted = _quoted(_masked(data, cases, hidden)[0], values)
+    return data if quoted == data.decode("utf-8-sig") else quoted.encode("utf-8")
 
 
 def refuse_secrets(project: Path, rel: str, data: bytes, cases: list[dict[str, Any]], name: str = "") -> tuple[list[dict[str, Any]], str]:
