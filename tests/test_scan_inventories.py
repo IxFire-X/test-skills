@@ -1,7 +1,7 @@
 """v0.9 calls: a ``scan`` builds the inventory of the module once.  A file the inventory takes or read and left out, a task document or a parent
 build file outside the module, a file of a context root — edited, added or deleted between the inventory and the freeze of the baseline stops
 the scan with INVENTORY_INVALID (as the second build of the inventory did); what the inventory does not take (an IDE folder, another module,
-what lies under a left-out folder) does not.  A file outside the context but in the inventory is named as a drift by ``status`` otherwise."""
+what lies under a left-out folder) does not. """
 from __future__ import annotations
 
 import json
