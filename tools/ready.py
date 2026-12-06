@@ -497,13 +497,12 @@ def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str],
         if stop.code == "SOURCE_TARGET_INVALID":  # the scan would stop on the same --target
             return _row("context:target", CASES, "STOP", f"{stop.code}: --target {target}: {stop}",
                         "укажите --target путём внутри модуля (от его корня), который существует")
-        if stop.code == "OPENSPEC_SOURCE_CONFLICT":  # scan stops on it: the code and the exact fix, and no READY
-            from tools.fixes import human_for
+        from tools.fixes import human_for
 
-            human = human_for(stop.code, stop.cause)  # the phrase of the cause first, the old text after it
-            return _row("context:openspec", CASES, "STOP", f"{human} ({stop.code}: {stop})" if human else f"{stop.code}: {stop}", stop.fix)
-        # a task document problem is the task-documents check's row
-        return _row("context:selection", CASES, "WARN", f"контекст не посчитан: {stop.code}", stop.fix)
+        human = human_for(stop.code, stop.cause)  # the phrase of the cause first, the old text after it
+        # scan stops on every stop of the preview: its code and its exact fix, and no READY
+        return _row("context:openspec" if stop.code == "OPENSPEC_SOURCE_CONFLICT" else "context:selection", CASES, "STOP",
+                    f"{human} ({stop.code}: {stop})" if human else f"{stop.code}: {stop}", stop.fix)
     summary = skipped_summary(skipped)
     reasons = ", ".join(f"{code} {value['files']} ({value['bytes']} Б)" for code, value in summary["by_reason"].items())
     message = (f"модели не пойдут {summary['files']} файлов, {summary['bytes']} Б: {reasons}" if summary["files"]
@@ -747,7 +746,9 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
 
                 excludes = skillsrc_exclude(project, (project / str(selected.get("root") or ".")).resolve())
                 check_task_documents(rows, project, docs, inventory)
-                rows.append(check_context(project, selected, docs, inventory, target, cases_rel))
+                context = check_context(project, selected, docs, inventory, target, cases_rel)
+                if not (context["id"] == "context:selection" and context["level"] == "STOP" and any(row["level"] == "STOP" and row["id"].startswith("docs:") for row in rows)):
+                    rows.append(context)  # a document with a stop row of its own is not said twice
             except Exception as error:
                 rows.append(_row("scan", CASES, "STOP", f"скан не прошёл: {type(error).__name__}: {error}", "исправьте причину и повторите ready"))
             if profile == "local-pilot-v1" and ((selected.get("stack") or {}) if isinstance(selected.get("stack"), Mapping) else {}).get("language") == "documents":

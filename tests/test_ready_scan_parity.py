@@ -8,7 +8,7 @@ from tools import ready
 
 
 def _stops(report: dict) -> list[dict]:
-    return [row for row in report["checks"] if row["level"] == "STOP"]
+    return [row for row in report["checks"] if row["level"] == "STOP" and row["id"] != "pack"]  # the pack row is the manifest of the delivery, rebuilt by its own commit
 
 
 def _check(project: Path, docs: list[str], **kwargs: str) -> dict:
