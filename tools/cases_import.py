@@ -720,27 +720,41 @@ def is_code_requirements(root: Path, attempt: Mapping[str, Any], value: Mapping[
     return found is not None and dict(value) == requirements_artifact(*found)
 
 
-def requirement_csv(project: Path, root: Path) -> Path:
-    """The file the requirements step of an import with documents reads for its CSV: the CSV itself, or — where a value is hidden in it, or the inventory left
-    it out — the view of its parsed cases (``row`` is the row of the CSV, a value is ``HIDDEN``) in ``<run>/doc-sections``, written again from the CSV when its
-    bytes differ: the file of the user is no file of the step.  The bytes are those ``run_csv`` binds (the inventory, or the pin of the manifest); a CSV changed
-    since the scan is refused, as at the submit."""
-    from tools.confined_output import atomic_write_confined_bytes_at_root
+def cases_view(root: Path) -> Path:
+    """Where the view of the cases of an import with documents stands: ``<run>/doc-sections/<name>``."""
     from tools.doc_sections import view_name
+
+    return Path(root) / "doc-sections" / view_name(str(cases_path(root)), "cases")
+
+
+def requirement_csv(project: Path, root: Path) -> Path:
+    """The file the requirements step of an import with documents reads for its CSV, as it is listed: the view ``write_cases_view`` made, else the CSV itself.
+    A listing — a measurement, the report of a closed run — never reads the CSV and never writes."""
+    path = str(cases_path(root))
+    return cases_view(root) if cases_view(root).is_file() else Path(path) if Path(path).is_absolute() else project / path
+
+
+def write_cases_view(project: Path, root: Path) -> None:
+    """At the request of the requirements step of an import with documents: where a value is hidden in the CSV, or the inventory left it out, the view of its
+    parsed cases (``row`` is the row of the CSV, a value is ``HIDDEN``) is written in ``<run>/doc-sections`` from the bytes ``run_csv`` binds (the inventory,
+    or the pin of the manifest) — again when its bytes differ: the file of the user is no file of the step, and a view an agent changed is not trusted.
+    A CSV changed since the scan is refused here, before the step is asked."""
+    from tools.confined_output import atomic_write_confined_bytes_at_root
     from tools.pilot_state import derive_state
 
+    if not docs_run(root):
+        return
     try:
         path, data = run_csv(root, derive_state(root)["attempts"][-1])  # type: ignore[misc]  # a docs run has its CSV
     except OSError:
         raise CasesImportError("IMPORT_CSV_CHANGED", str(cases_path(root))) from None
     cases, places, _values = hide_passwords(read_cases(data, hide=False))
     if not places and pinned_digest(project, path, data) is None:
-        return Path(path) if Path(path).is_absolute() else project / path
-    target = root / "doc-sections" / view_name(path, "cases")
+        return
+    target = cases_view(root)
     view = json.dumps({"csv": path, "view": "cases", "note": f"a value that reads as a password is replaced by {HIDDEN}", "cases": cases}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if not target.is_file() or target.read_bytes() != view:
         atomic_write_confined_bytes_at_root(project, root, target, view)
-    return target
 
 
 def docs_run(root: Path) -> bool:

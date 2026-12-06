@@ -617,6 +617,8 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         check_consent()
     if accept_self_review:
         pilot_state.grant_self_review(root, attempt_id)  # before the review it belongs to; a repeat writes nothing
+    if stage == "context-marker:requirements" and reuse_from is None:  # the view of the cases of an import with documents: once, from the bytes the run binds; a CSV changed since the scan is refused before the step is asked
+        cases_import.write_cases_view(project, root)
     opened = step["open"](model_id, invocation_id, fresh_context, **({"reuse_from": reuse_from} if reuse_from else {})) if "open" in step else {}  # the session is opened (its request is a part of that) or recognised again
     state = pilot_state.derive_state(root) if opened else state
     requested = _events(state, attempt_id, stage, "MODEL_REQUESTED")
