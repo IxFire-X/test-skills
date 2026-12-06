@@ -516,9 +516,14 @@ def _cells(number: int) -> str:
 
 
 IMPORT_NOTE = ("Импорт: название, цель, предусловия, действие, данные и ожидаемый результат кейсов взяты из CSV человека"
-               " дословно, код сверил их байт в байт. Их текст не оценивай и вердикт из-за него не снижай — замечание к нему только"
+               " дословно, код сверил их байт в байт (кроме кейсов, которые названы ниже как написанные генератором). Их текст не оценивай и вердикт из-за него не снижай — замечание к нему только"
                " для человека. Проверяй машинную часть против этого текста: операция соответствует действию, входы — данным шага,"
                " каждое утверждение — ожидаемому результату; невыводимое из текста должно быть manual или blocked.")
+
+
+GENERATOR_LINE = ("- Импорт: текст кейсов {ids} написал генератор (новые кейсы для пробелов и переписанные по вердикту rewrite) — его оценивай"
+                  " и правь как обычно; приоритет и поля Zephyr у переписанных — человека")
+GENERATOR_NONE = "- Импорт: кейсов, текст которых написал генератор, нет — текст всех кейсов взят из CSV человека"
 
 
 def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping[str, str | None] | None = None,
@@ -526,14 +531,16 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
            reference: Iterable[Mapping[str, Any]] | None = None, *, imported: bool = False, normalized: int = 0,
            context: str | None = None, import_gaps: tuple[list[str], list[str]] | None = None,
            basis: Mapping[str, Any] | None = None, moved: Iterable[tuple[str, str, str]] = (),
-           style: Mapping[str, Sequence[str]] | None = None) -> bytes:
+           style: Mapping[str, Sequence[str]] | None = None, human: Collection[str] | None = None) -> bytes:
     """The deterministic view of a valid canonical document: ``review`` for the reviewer, ``autotest`` for the
     automation generator. With the requirement *groups* (and *batches*) the review view adds ``CV_NO_END_TO_END``;
     without them the bytes are the same as before. With the map of *existing* project tests the hints add
     ``CV_EXISTING_TEST`` and the map itself; without a map (or with an empty one) the bytes are the same as before.
     With the *reference* cases of ``scan --reference`` it adds ``CV_REFERENCE``; without them the bytes are the same.
     *basis* is the real candidate when *document* is its copy with canaries (``tools.review_canaries.seed``): the header, the
-    digest and every hint of the code are the real candidate's, only the cases show the control errors."""
+    digest and every hint of the code are the real candidate's, only the cases show the control errors.
+    *human* — the cases of an import whose text a person wrote (``tools.review_view._human_cases``, the set ``seed`` takes too): with *imported*
+    a line names the other cases, the generator's, whose text is judged as always; without it no line (the bytes of before)."""
     from tools.canonical_document import document_sha256, require_valid_canonical_document
 
     if profile not in PROFILES:
@@ -546,10 +553,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     for mapping in document["source_to_canonical_mappings"]:
         for requirement_id in mapping["canonical_requirement_ids"]:
             sources.setdefault(requirement_id, []).append(mapping["source_requirement_id"])
-    from tools.cases_import import is_new_case
-
-    new = [case["case_id"] for case in real["test_cases"]
-           if import_gaps and is_new_case(case, real["source_to_canonical_mappings"], set(import_gaps[0]))]  # the cases the generator wrote for the gaps
+    written = [case["case_id"] for case in real["test_cases"] if human is not None and case["case_id"] not in human]  # the text of these the generator wrote
     hints = data_mismatches(real)
     path_hint = _end_to_end_lines(None if groups is None else end_to_end_hint(real, groups, batches))
     path_hint += _existing_lines(real, existing or {})
@@ -563,12 +567,12 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
         " и выходов шага проверяешь ты: та ли capability и тот ли action, те ли метод, путь и значения, что в действии,"
         " данных и требовании. Длинный литерал урезан с пометкой «…(+N симв.)» — полное значение в JSON кандидата у того же шага.",
         *(["- " + IMPORT_NOTE] if imported else []),  # one line, the view of other runs keeps its bytes
+        *([GENERATOR_LINE.format(ids=", ".join(written)) if written else GENERATOR_NONE] if imported and human is not None else []),
         *([f"- {context[:1].upper()}{context[1:]}."] if context else []),  # one line with more than one context batch
         *([f"- Импорт: нормализовано: {_cells(normalized)} кодом (пустая Test Data → «—», пустой Objective → Name);"
            " сверка человеческих полей идёт с ними"] if imported and normalized else []),
         *([f"- Импорт с документами: требований без кейса в CSV (для них написаны новые кейсы) — {_ids(import_gaps[0]) or 'нет'}; кейсов вне документов (SREQ-CSV-) — "
-           f"{_ids(import_gaps[1]) or 'нет'}; это вопросы аналитику, на вердикт не влияют"
-           + (f"; новые кейсы ({', '.join(new)}) написал генератор, а не человек — их текст оценивай и правь как обычно" if new else "")]
+           f"{_ids(import_gaps[1]) or 'нет'}; это вопросы аналитику, на вердикт не влияют"]
           if import_gaps else []),
         "- reviewed_case_ids по порядку: " + ", ".join(case["case_id"] for case in document["test_cases"]), "",
         "## Исходные требования", "",
@@ -589,7 +593,10 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
             lines += _group_lines(groups[case["case_id"]], actions)
         elif case["case_id"] not in folded:
             lines += ["", f"### {case['case_id']} {case['title']}", *_case_lines(case, actions)]
-    return ("\n".join(lines) + "\n").encode("utf-8")
+    head, found, body = ("\n".join(lines) + "\n").partition("\n## Исходные требования\n")
+    # a line of the import is the code's, in the head: a text with a line break in the body (a requirement, a case) is not to make one
+    body = "\n".join(" " + line if line.startswith("- Импорт") else line for line in body.split("\n"))
+    return (head + found + body).encode("utf-8")
 
 
 def _case_lines(case: Mapping[str, Any], actions: Mapping[str, str]) -> list[str]:
@@ -686,9 +693,10 @@ def _normalized(root: Path, state: Mapping[str, Any]) -> int:
 
 
 def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any], profile: str,
-                basis: Mapping[str, Any] | None = None) -> tuple[bytes, Any, Any]:
+                basis: Mapping[str, Any] | None = None, human: Collection[str] | None = None) -> tuple[bytes, Any, Any]:
     """``(bytes, grouping, reference)``: the view of *document* with the hints of the run.  *basis* — the real candidate when
-    *document* is its copy with canaries (the hints of the code are the real candidate's)."""
+    *document* is its copy with canaries (the hints of the code are the real candidate's).  *human* — the set of ``_human_cases`` the seeding took
+    (the view names the other cases as the generator's); not given, it is counted here."""
     from tools.cases_import import cases_path
     from tools.pilot_state import read_reference_cases
 
@@ -715,14 +723,16 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     imported = review and cases_path(root) is not None
     data = render(document, profile, *(grouping or (None, None)), existing=existing,
                   reference=None if reference is None else reference["cases"],
-                  imported=imported, normalized=_normalized(root, state) if imported else 0,
+                  imported=imported, human=(_human_cases(root, state, real) if human is None else human) if imported else None,
+                  normalized=_normalized(root, state) if imported else 0,
                   context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style)
     return data, grouping, reference
 
 
 def _human_cases(root: Path, state: Mapping[str, Any], document: Mapping[str, Any]) -> set[str]:
     """The cases of an import whose text a person wrote: not the new cases of the generator, not the rewritten ones (their text is the
-    generator's); none outside an import and none when the receipt of the import is not read (then the seeding is the one of a run without it)."""
+    generator's); none outside an import; every case when the receipt of the import is not read (the view says «do not judge the text», so no
+    control error goes there).  The one set the seeding takes and the view names the other cases by: ``render(human=…)``."""
     from tools.cases_import import cases_path, is_new_case, is_rewritten, planned_gaps
     from tools.pilot_state import read_attempt_receipt
 
@@ -732,7 +742,7 @@ def _human_cases(root: Path, state: Mapping[str, Any], document: Mapping[str, An
         attempt_id = str(state["attempts"][-1]["attempt_id"])
         imported = read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (KeyError, IndexError, OSError, ValueError):
-        return set()
+        return {case["case_id"] for case in document["test_cases"]}
     gaps = set(planned_gaps(root, attempt_id, imported)) if "gaps" in imported else set()
     mappings, cases = document["source_to_canonical_mappings"], document["test_cases"]
     return {case["case_id"] for case in cases if not (gaps and is_new_case(case, mappings, gaps)) and not is_rewritten(case, mappings, imported, cases)}
@@ -764,8 +774,9 @@ def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any])
     def seeding() -> tuple[dict[str, Any], bytes, bytes]:
         """What the seeding of the journal's candidate gives now: ``(receipt facts, view, map)`` — computed once."""
         if not seeded:
-            mutated, canaries = review_canaries.seed(document, human) if (human := _human_cases(root, state, document)) else review_canaries.seed(document)
-            data, _grouping, _reference = _run_render(root, state, mutated, "review", basis=document)
+            human = _human_cases(root, state, document)
+            mutated, canaries = review_canaries.seed(document, human)
+            data, _grouping, _reference = _run_render(root, state, mutated, "review", basis=document, human=human)
             mapped = review_canaries.map_bytes(digest, canaries)
             seeded.append((review_canaries.receipt_facts(digest, data, mapped, review_canaries.counted(canaries)), data, mapped))
         return seeded[0]
