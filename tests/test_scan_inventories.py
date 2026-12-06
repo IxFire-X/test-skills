@@ -167,3 +167,15 @@ def test_a_change_outside_what_the_inventory_takes_does_not_stop_the_scan(tmp_pa
     project = _project(tmp_path)
     _changed_in_the_window(project, monkeypatch, path, how)
     assert _scan(project, monkeypatch)["status"] == "ok"
+
+
+@pytest.mark.parametrize(("path", "how"), [
+    ("pom.xml", "edit"),  # the parent build file of the module: in the inventory as a parent file
+    ("pom.xml", "delete"),
+    ("settings.gradle", "edit"),  # a parent build file that was not there: the inventory would take it
+])
+def test_a_parent_build_file_changed_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, how: str) -> None:
+    project = _project(tmp_path)
+    _changed_in_the_window(project, monkeypatch, path, how)
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
