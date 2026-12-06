@@ -118,11 +118,12 @@ MIN_ELSEWHERE = 6  # the shortest value the second pass looks for in the other c
 
 def _alternation(values: Collection[str]) -> str:
     """One expression for any of ``values``, the longest first, as a tree of their signs: a place of the text costs a step for each sign it shares with a
-    value and not one for each value (a file holds thousands of different ones).  A run of signs the values of a branch share is one literal.  Values
-    nested in each other dozens of levels deep are a flat row."""
+    value and not one for each value (a file holds thousands of different ones).  A run of signs the values of a branch share is one literal.  The rest of
+    a branch of values nested in each other dozens of levels deep is a flat row; the other branches stay a tree."""
     def tree(words: list[str], depth: int = 0) -> str:  # distinct strings, "" among them: the value may end here
         if depth > 40:  # the compiler of expressions takes groups nested a few dozen deep
-            raise RecursionError
+            row = "|".join(map(re.escape, sorted(filter(None, words), key=len, reverse=True)))
+            return f"(?:{row})?" if row and "" in words else f"(?:{row})" if row else ""
         groups: dict[str, list[str]] = {}
         for word in words:
             if word:
@@ -134,10 +135,7 @@ def _alternation(values: Collection[str]) -> str:
         body = branches[0] if len(branches) == 1 else "(?:" + "|".join(branches) + ")" if branches else ""
         return f"(?:{body})?" if "" in words and body else body  # a value that goes on is tried first
 
-    try:
-        return tree(sorted(set(filter(None, values)))) or "(?!)"
-    except RecursionError:
-        return "|".join(map(re.escape, sorted(set(values), key=len, reverse=True)))
+    return tree(sorted(set(filter(None, values)))) or "(?!)"
 
 
 def _cell_values(text: str, titled: bool) -> list[tuple[str, int, int]]:
