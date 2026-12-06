@@ -642,7 +642,7 @@ def _build_inventory(
             contents = candidate.read_bytes()
         except OSError as error:
             raise InventoryError("NOT_RUNNABLE/BASELINE_INCOMPLETE: local dependency is unreadable") from error
-        if b"\0" in contents[:8192] or _secret_rule(candidate, contents) is not None:
+        if b"\0" in contents[:8192] or (passed.get(lexical_path) != digest_bytes(contents) and _secret_rule(candidate, contents) is not None):  # these bytes passed
             raise InventoryError("NOT_RUNNABLE/BASELINE_INCOMPLETE: local dependency is unsafe")
         if any(item["project_path"] == lexical_path for item in files):
             raise InventoryError("proved local dependency duplicates an inventory input")

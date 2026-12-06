@@ -145,7 +145,7 @@ def test_the_second_build_of_a_scan_does_not_run_the_secret_scanner_again_on_byt
     monkeypatch.setattr(project_inventory, "_secret_rule", lambda path, contents, *rest: (runs.append(str(path)) if contents else None) or real(path, contents, *rest))
     _scan(project, monkeypatch)
     here = [str(project / name) for name in (SOURCE, "pom.xml")]  # a file of the module and a parent build file: each bytes once
-    assert [runs.count(path) for path in here] == [1, 1], sorted(runs)
+    assert [runs.count(path) for path in here] == [1, 1] and runs.count(str(project / DOC)) <= 2, sorted(runs)  # the task document: the check of the request, the inventory
 
 
 def test_a_scan_walks_the_project_only_by_the_inventory() -> None:
