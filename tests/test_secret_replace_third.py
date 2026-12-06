@@ -111,3 +111,72 @@ def test_the_section_of_readme_names_what_the_second_review_found() -> None:
     flat = " ".join(text.split())
     for words in ("`password: hf_Qwerty123`", "в той же ячейке", "склеенное с буквой или цифрой", "«password: string»"):
         assert words in flat, words
+
+
+# ---- the rule of «key — value» judges the raw text: a value hidden in one cell must not blind it to a password under its key in a column the reader does not take ----
+
+REAL = "Qwerty7777"  # invented: a real password written under its key where the reader takes no cell
+PLAIN, BDD = "Test Script (Plain Text)", "Test Script (BDD)"
+
+
+def _blocker(hidden: str, placement: str) -> bytes:
+    """Row 2: a value the reader hides (``hidden``, itself a part of the key «password»); the real password under that key in a column outside the reader."""
+    from tools.test_case_projections import REQUEST_HEAD
+
+    data = f"пароль: {hidden}"
+    if placement == "curl":  # the block of a request after the head: the reader cuts it off the cell
+        data += f"\n\n{REQUEST_HEAD}\ncurl -X POST https://stand.local/login -d password={REAL}"
+    header = ["Name", STEP, DATA, EXPECTED, *([PLAIN] if placement == "plain" else [BDD] if placement == "bdd" else [])]
+    first = ["Вход", "Открыть", data, "Готово", *([""] if placement in ("plain", "bdd") else [])]
+    return _rows(header, first, *([["", "", "", "", f"password={REAL}" if placement == "plain" else f"password: {REAL}"]] if placement in ("plain", "bdd") else []))
+
+
+def _findings(data: bytes) -> list[str]:
+    """What the rules of «key — value» read in the raw cells of every column of the CSV, the columns the reader leaves out as well: one value for each finding."""
+    from tools import secret_rules
+    from tools.zephyr_csv import detect_delimiter
+
+    text = data.decode("utf-8-sig")
+    cells = [cell for record in csv.reader(io.StringIO(text, newline=""), delimiter=detect_delimiter(text)) for cell in record]
+    return [cell[start:end] for cell in cells for start, end in sorted(set(secret_rules.assigned_spans(cell)))]  # the rules read one place more than once
+
+
+def _leaks(data: bytes) -> list[str]:
+    """The values of ``_findings`` the bytes the lines of the CSV are quoted from (``hidden_bytes``) still hold where they stood: a replacement takes out each finding
+    where it stands, so the text holds as many places of a value as the raw text, less the findings that had it.  (By place and not by the string alone: a word of a
+    text may be the same as a value.)"""
+    from collections import Counter
+
+    raw, taken = data.decode("utf-8-sig"), cases_import.hidden_bytes(data).decode("utf-8-sig")
+    return sorted(value for value, found in Counter(_findings(data)).items() if taken.count(value) > raw.count(value) - found)
+
+
+@pytest.mark.parametrize("placement", ["plain", "bdd", "curl"])
+@pytest.mark.parametrize("hidden", ["password", "pass", "word", "s"])
+def test_a_value_hidden_in_one_cell_does_not_hide_the_key_of_a_real_password_from_the_rule_of_the_file(tmp_path: Path, hidden: str, placement: str) -> None:
+    data = _blocker(hidden, placement)
+    assert REAL in _findings(data)  # the oracle sees the real password
+    try:
+        cases_import.refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))
+    except CasesImportError as refused:
+        assert refused.code == "IMPORT_CSV_SECRET" and REAL not in str(refused)
+    else:
+        pytest.fail(f"the CSV with a real password under a key in {placement} is taken (a value «{hidden}» hidden elsewhere); it reaches the bytes of the lines: {_leaks(data)}")
+
+
+@pytest.mark.parametrize("placement", ["plain", "bdd", "curl"])
+def test_the_csv_of_the_review_is_refused_on_every_path_and_the_password_reaches_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, placement: str) -> None:
+    from tests.test_secret_replace_review import _refused_on_every_path
+
+    _refused_on_every_path(tmp_path, monkeypatch, _blocker("password", placement).decode("utf-8"), REAL, "token-assignment-v1")
+
+
+@pytest.mark.parametrize("hidden", ["password", "pass", "word", "s", "Qwerty123", "Ab1!xyzw"])
+@pytest.mark.parametrize("placement", ["plain", "bdd", "curl"])
+def test_a_csv_the_check_takes_carries_no_value_of_the_rule_of_the_file_into_what_goes_on(tmp_path: Path, hidden: str, placement: str) -> None:
+    data = _blocker(hidden, placement)
+    try:
+        cases_import.refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))
+    except CasesImportError:
+        return
+    assert _leaks(data) == []
