@@ -301,6 +301,11 @@ def expand_docs(project: Path, docs: list[str] | None) -> list[str]:
 
 
 def _docs_entries(project: Path, docs: list[str] | None) -> list[dict[str, str]]:
+    return _docs_read(project, docs)[0]
+
+
+def _docs_read(project: Path, docs: list[str] | None) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """``(the entries of --docs, the sha256 of the raw bytes of each file by its path)`` — the second is what the inventory binds a document by."""
     from tools.doc_sections import resolve_spec
 
     entries: list[dict[str, str]] = []
@@ -337,7 +342,14 @@ def _docs_entries(project: Path, docs: list[str] | None) -> list[dict[str, str]]
 
     if len(named := sorted(openspec_selected_changes([row["path"] for row in entries]))) > 1:  # one change per run; before any run exists
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "в --docs названы файлы нескольких живых изменений OpenSpec: " + ", ".join(named), cause="several-changes")
-    return entries
+    return entries, {rel: _digest_bytes(data) for rel, data in files}
+
+
+def _bound_docs(inventory: Mapping[str, Any], raw: Mapping[str, str]) -> None:
+    """Every document read for --docs is the file the inventory binds: the raw sha256 is the ``content_digest`` of its row — else the bytes are not those the secret scan saw."""
+    rows = {str(item["project_path"]): item for item in inventory.get("files", []) if isinstance(item, Mapping)}
+    if any(rel not in rows or rows[rel].get("content_digest") != digest for rel, digest in raw.items()):
+        raise ValueError("execution baseline does not bind the current inventory")
 
 
 def _cases_scope_files(entries: list[dict[str, str]], cases: str | None) -> None:
@@ -613,14 +625,16 @@ def context_preview(inventory: Mapping[str, Any], project: Path, module_root: Pa
     return kept, skipped, budget, templates
 
 
-def _write_section_views(project: Path, run_root: Path, docs: list[str] | None) -> list[dict[str, str]]:
+def _write_section_views(project: Path, run_root: Path, docs: list[str] | None, inventory: Mapping[str, Any]) -> list[dict[str, str]]:
     """``<run>/doc-sections/<name>.md`` — the view of each ``path#Section`` (the lines of the section at their source
     numbers); the rows tell the agent which file the model reads instead of the document."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
     from tools.doc_sections import SECTION_JOIN, view_name
 
     rows = []
-    for entry in _docs_entries(project, docs):
+    entries, raw = _docs_read(project, docs)
+    _bound_docs(inventory, raw)  # before the first view is written: a document changed since the freeze never reaches the run folder
+    for entry in entries:
         if "section" not in entry:
             continue
         name = view_name(entry["path"], entry["section"].split(SECTION_JOIN))
@@ -1017,7 +1031,7 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
     # the task document of --docs always goes to the model; the other tasks of to_do do not.
     selected_ids = [opaque for opaque in selected_ids if opaque not in other_task_ids]
     selected_ids += [opaque for opaque in task_ids if opaque not in selected_ids]
-    context_summary["document_sections"] = _write_section_views(project, run_root, getattr(args, "docs", None))
+    context_summary["document_sections"] = _write_section_views(project, run_root, getattr(args, "docs", None), frozen_inventory)
     by_id = {str(item["opaque_id"]): str(item["project_path"]) for item in frozen_inventory["files"]}
     reference = _reference_cases(project, getattr(args, "reference", None))
     samples = _style_samples(project)  # the form of the team's cases: a receipt, an input of the generator, never context
