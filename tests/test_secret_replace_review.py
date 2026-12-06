@@ -119,3 +119,47 @@ def test_the_report_of_a_run_reads_the_view_the_request_made_whatever_the_csv_is
     found = stage_inputs(root, "context-marker:requirements", write_views=False)
     assert view in [Path(row["path"]) for row in found["files"]] and view.read_bytes() == kept
     assert [path.name for path in (root / "doc-sections").iterdir()] == [view.name]
+
+
+AWS = "AKIA" + "ABCDEFGHIJKLMNO1"  # invented: the shape of a key of AWS, with a «1» in it
+
+
+def _two_rows(first: str, second: str) -> str:
+    from tests.helpers_project import HEADER, ROW
+
+    return HEADER + chr(13) + chr(10) + "".join(ROW.format(objective="Проверить", step="Шаг", data=data, expected="Готово") for data in (first, second))
+
+
+def _refused_on_every_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, secret: str, rule: str) -> None:
+    """``--cases``, ``style.samples`` and ``--reference`` all take the one check: the CSV is refused at the scan, by the rule, and the secret reaches no file."""
+    from tests.test_first_run import _python_project
+    from tests.test_scan_guard import _scan
+    from tests.test_style_samples import SAMPLES_PATH, _with_style
+
+    code, scan = csv_scan(csv_project(tmp_path / "cases", text), monkeypatch)
+    assert code != 0 and rule in _said(scan) and secret not in _said(scan), scan
+    project = _python_project(tmp_path / "other", runtime=False)
+    _with_style(project)
+    (project / SAMPLES_PATH).write_bytes(text.encode("utf-8"))
+    code, scan = _scan(project, monkeypatch)
+    assert code != 0 and rule in _said(scan) and secret not in _said(scan), scan
+    (project / SAMPLES_PATH).unlink()
+    (project / "services/api/docs/reference.csv").write_bytes(text.encode("utf-8"))
+    code, scan = _scan(project, monkeypatch, reference="services/api/docs/reference.csv")
+    assert code != 0 and rule in _said(scan) and secret not in _said(scan), scan
+    assert _holders(tmp_path, secret) == []
+
+
+def test_a_short_value_hidden_in_one_cell_does_not_hide_a_key_of_aws_in_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _refused_on_every_path(tmp_path, monkeypatch, _two_rows("pwd: 1", f"ключ {AWS}"), AWS, "aws-key-v1")
+
+
+def test_an_address_with_a_login_and_a_password_under_a_key_is_refused_at_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _refused_on_every_path(tmp_path, monkeypatch, csv_row(data="password: https://u:Secr3t9@stand.local"), "Secr3t9", "url-credentials-v1")
+
+
+@pytest.mark.parametrize("data", [f"password: {V}", f"логин anna пароль: {V}", '{"password": "Ab1!x"}'])
+def test_what_the_scan_took_the_run_does_not_refuse_by_the_rule_of_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], data: str) -> None:
+    project, root = _requirement_files(tmp_path, monkeypatch, data)  # scan took it (a docs run: the step reads the view)
+    code, said = _prepare(root, capsys)
+    assert code == 0 and "IMPORT_CSV_SECRET" not in said, said
