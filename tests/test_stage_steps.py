@@ -987,3 +987,16 @@ def test_a_host_label_never_makes_a_step_a_code_step(tmp_path: Path, monkeypatch
     report, _warnings = build_report(run["root"].parent.parent, run["root"].name)
     assert [call["by"] for call in report["model_calls"] if call["stage"] == stage] == ["model"]
     assert len(sizes.read_bytes().splitlines()) == measured + 1
+
+
+def test_status_after_a_spent_review_retry_names_the_abort_not_submit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.helpers_review import canary_answer, opened_review
+
+    run = opened_review(tmp_path)
+    answer = canary_answer(run)
+    answer["artifacts"]["validation_report"]["candidate"]["document_sha256"] = "sha256:" + "0" * 64
+    for extra in ((), ("--transport-attempts", "2")):
+        _put(run["run_root"], "tc-reviewer:canonical", answer)
+        assert _call(capsys, "submit", run["run_root"], "tc-reviewer:canonical", *extra)[0] == 2
+    status = _status(run["run_root"])
+    assert status["next"]["verb"] != "submit" and "--abort REVIEW_UNUSABLE" in status["recovery"]
