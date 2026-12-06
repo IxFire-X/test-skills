@@ -126,7 +126,7 @@ def autofix_file(run: dict) -> str:
 
 # ---- from tests/test_review_canaries.py ----------------------------------------------------------
 
-def fake_seed(document):
+def fake_seed(document, human=()):
     """Two canaries on the fixture candidate: a boundary in the expectation text of case 1, a removed assertion of case 2."""
     work = copy.deepcopy(dict(document))
     first, second = work["test_cases"][0], work["test_cases"][1]
