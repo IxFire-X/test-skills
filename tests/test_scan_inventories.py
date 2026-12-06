@@ -70,6 +70,7 @@ def _changed_in_the_window(project: Path, monkeypatch: pytest.MonkeyPatch, path:
         if how == "delete":
             (project / path).unlink()
         else:
+            (project / path).parent.mkdir(parents=True, exist_ok=True)
             with (project / path).open("a", encoding="utf-8") as handle:
                 handle.write("\n<!-- late -->\n")
         return baseline
@@ -155,3 +156,14 @@ def test_the_values_of_the_scan_and_of_the_drift_check_give_one_digest_with_the_
     seen = _digests(monkeypatch)
     scan = _scan(project, monkeypatch)
     assert run_scan._scan_skill_pack_root(project) is None and _rebuilt_with_the_values_of_the_drift_check(project, scan) == seen[0]
+
+
+@pytest.mark.parametrize(("path", "how"), [
+    (".idea/workspace.xml", "edit"),  # the IDE of the human, outside the module
+    ("core/src/main/java/demo/core/Counter.java", "edit"),  # another module
+    ("core/pom.xml", "delete"),
+])
+def test_a_change_outside_what_the_inventory_takes_does_not_stop_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, how: str) -> None:
+    project = _project(tmp_path)
+    _changed_in_the_window(project, monkeypatch, path, how)
+    assert _scan(project, monkeypatch)["status"] == "ok"
