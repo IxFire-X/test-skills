@@ -276,8 +276,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", required=True)
     parser.add_argument("--cases", required=True, help="the published bundle .zephyr-scale.csv")
     args = parser.parse_args(argv)
+    from tools.pilot_state import closure_cache
+
     try:
-        result = export_import_csv(Path(args.project), args.run, Path(args.cases))
+        with closure_cache():  # the journal is checked once for the command, as for its neighbours
+            result = export_import_csv(Path(args.project), args.run, Path(args.cases))
     except ZephyrTemplateError as error:
         print(json.dumps({"status": "error", "code": error.code, "hint": error.hint}, ensure_ascii=False))
         return 2
