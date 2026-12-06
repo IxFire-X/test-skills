@@ -19,9 +19,10 @@ import bisect
 import copy
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
@@ -111,6 +112,30 @@ HIDDEN = "<пароль>"  # what stands in the place of a value: the rules of t
 _PARAMETER = re.compile(r"\{\w+\}")  # a parameter of Zephyr ({name}): a substitution of the case, in a cell no value and no refusal
 _PAIR = {'"': '"', "'": "'", "“": "”", "”": "”", "„": "“", "«": "»", "»": "»", "`": "`", "*": "*"}  # an opening quote and its closing one
 MIN_ELSEWHERE = 6  # the shortest value the second pass looks for in the other cells of the file (measured on the corpus: see the delivery note)
+
+
+def _alternation(values: Collection[str]) -> str:
+    """One expression for any of ``values``, the longest first, as a tree of their signs: a place of the text costs a step for each sign it shares with a
+    value and not one for each value (a file holds thousands of different ones).  A run of signs the values of a branch share is one literal.  Values
+    nested in each other dozens of levels deep are a flat row."""
+    def tree(words: list[str], depth: int = 0) -> str:  # distinct strings, "" among them: the value may end here
+        if depth > 40:  # the compiler of expressions takes groups nested a few dozen deep
+            raise RecursionError
+        groups: dict[str, list[str]] = {}
+        for word in words:
+            if word:
+                groups.setdefault(word[0], []).append(word)
+        branches = []
+        for group in groups.values():
+            shared = group[0] if len(group) == 1 else os.path.commonprefix(group)
+            branches.append(re.escape(shared) + tree([word[len(shared):] for word in group], depth + 1))
+        body = branches[0] if len(branches) == 1 else "(?:" + "|".join(branches) + ")" if branches else ""
+        return f"(?:{body})?" if "" in words and body else body  # a value that goes on is tried first
+
+    try:
+        return tree(sorted(set(filter(None, values)))) or "(?!)"
+    except RecursionError:
+        return "|".join(map(re.escape, sorted(set(values), key=len, reverse=True)))
 
 
 def _cell_values(text: str, titled: bool) -> list[tuple[str, int, int]]:
@@ -222,7 +247,7 @@ def hide_passwords(cases: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], l
     hidden = _each(cases, first)
     wide = sorted({value for value in values if len(value) >= MIN_ELSEWHERE}, key=len, reverse=True)
     if wide:
-        again = re.compile(r"(?<![^\W_])(?:" + "|".join(map(re.escape, wide)) + r")(?![^\W_])")
+        again = re.compile(r"(?<![^\W_])(?:" + _alternation(wide) + r")(?![^\W_])")
 
         def second(row: int, column: str, text: str, titled: bool) -> str:
             text, count = again.subn(HIDDEN, text)
@@ -314,7 +339,7 @@ def _left(data: bytes, values: list[str]) -> bytes:
 def _hidden_text(data: bytes, values: list[str]) -> str:
     """The text of the CSV with each of ``values`` replaced by HIDDEN, where it stands (a quote of a cell is doubled in the file)."""
     text = data.decode("utf-8-sig", "replace")
-    return re.sub("|".join(re.escape(value.replace('"', '""')) for value in sorted(set(values), key=len, reverse=True)), HIDDEN, text) if values else text
+    return re.sub(_alternation({value.replace('"', '""') for value in values}), HIDDEN, text) if values else text
 
 
 def hidden_bytes(data: bytes) -> bytes:

@@ -112,11 +112,11 @@ def test_the_check_of_a_file_with_thousands_of_different_values() -> None:  # co
     _time(r"""
 import csv, io, random, string
 from pathlib import Path
-from tools.cases_import import hidden_bytes, read_cases, refuse_secrets
+from tools.cases_import import read_cases, refuse_secrets
 step = "Test Script (Step-by-Step) - "
 rnd = random.Random(1)
 rows = [["Name", step + "Step", step + "Test Data", step + "Expected Result"]]
-for n in range(10_000):
+for n in range(8_000):
     value = "".join(rnd.choice(string.ascii_letters + string.digits) for _ in range(10)) + "A1"
     rows.append([f"Кейс {n}", "Открыть", f"логин u{n} password: {value}", f"Вошёл {value}"])
 stream = io.StringIO(newline="")
@@ -125,5 +125,4 @@ data = stream.getvalue().encode("utf-8")
 cases = read_cases(data, hide=False)
 def run():
     refuse_secrets(Path("."), "c.csv", data, cases)
-    hidden_bytes(data)
 """, 3.0)

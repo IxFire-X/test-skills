@@ -60,3 +60,23 @@ def test_a_wrong_priority_is_not_printed_by_a_scan_either(tmp_path: Path, monkey
     text = HEADER + "\r\n" + f"Вход,Проверить,,password: {V},Открыть,—,Готово\r\n"
     code, scan = csv_scan(csv_project(tmp_path, text), monkeypatch)
     assert code != 0 and V not in str(scan), scan
+
+
+def test_the_tree_of_values_reads_what_the_flat_row_of_them_reads() -> None:
+    import random
+    import re
+
+    rnd = random.Random(7)
+    for _ in range(300):
+        values = {"".join(rnd.choice("abc1") for _ in range(rnd.randint(1, 6))) for _ in range(rnd.randint(1, 12))}
+        text = "".join(rnd.choice("abc1 ") for _ in range(rnd.randint(0, 60)))
+        flat = "|".join(map(re.escape, sorted(values, key=len, reverse=True)))
+        for frame in ("%s", r"(?<![^\W_])(?:%s)(?![^\W_])"):  # as a value is looked for elsewhere in the file, and as it is cut out of the raw text
+            assert re.sub(frame % cases_import._alternation(values), "#", text) == re.sub(frame % flat, "#", text), (values, text)
+
+
+def test_the_tree_of_values_nested_in_each_other_dozens_deep_is_a_flat_row_not_a_traceback() -> None:
+    import re
+
+    values = ["a" * size for size in range(6, 600)]
+    assert re.sub(cases_import._alternation(values), "#", "xx " + "a" * 599 + " yy") == "xx # yy"
