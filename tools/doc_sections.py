@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import bisect
 import re
+from pathlib import PurePosixPath
 from typing import NamedTuple, Sequence
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -81,7 +82,11 @@ def find_section(text: str, heading: str, path: str = "") -> Section:
                     last = later_line - 1
                     break
             return Section(title, level, line, last)
-    listing = "; ".join(f"{'#' * level} {title} (строка {line})" for line, level, title in rows) or "заголовков нет"
+    from tools.secret_rules import quoted_line_rule  # a title is shown as every line quoted from a document is: the one check of the text a person is shown
+
+    suffix = PurePosixPath(path).suffix or ".md"
+    listing = "; ".join(f"{'#' * level} {'(заголовок не показан)' if quoted_line_rule(suffix, title) else title} (строка {line})"
+                        for line, level, title in rows) or "заголовков нет"
     raise SectionMissing(f"TASK_DOC_SECTION_MISSING: в {path or 'файле'} нет заголовка «{wanted}»; заголовки файла: {listing}; "
                          "fix: --docs путь#Заголовок — точный текст заголовка без # (регистр важен)")
 
