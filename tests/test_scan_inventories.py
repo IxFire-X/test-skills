@@ -61,35 +61,61 @@ def test_a_scan_builds_the_inventory_once_with_the_package_inside_the_project(tm
     assert len(seen) == 1, seen
 
 
-def _edited_in_the_window(project: Path, monkeypatch: pytest.MonkeyPatch, path: str) -> None:
-    """``path`` gets a line right after the baseline is made: between the inventory of the scan and the freeze of the baseline."""
+def _changed_in_the_window(project: Path, monkeypatch: pytest.MonkeyPatch, path: str, how: str) -> None:
+    """``path`` is edited, added or deleted right after the baseline is made: between the inventory of the scan and the freeze of the baseline."""
     real = run_pipeline._scan_execution_baseline
 
-    def edited(*args, **kwargs):
+    def changed(*args, **kwargs):
         baseline = real(*args, **kwargs)
-        with (project / path).open("a", encoding="utf-8") as handle:
-            handle.write("\n<!-- late -->\n")
+        if how == "delete":
+            (project / path).unlink()
+        else:
+            with (project / path).open("a", encoding="utf-8") as handle:
+                handle.write("\n<!-- late -->\n")
         return baseline
 
-    monkeypatch.setattr(run_pipeline, "_scan_execution_baseline", edited)
+    monkeypatch.setattr(run_pipeline, "_scan_execution_baseline", changed)
 
 
-def test_a_context_file_edited_between_the_baseline_and_its_freeze_stops_the_scan_by_the_context_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    project = _project(tmp_path)
-    _edited_in_the_window(project, monkeypatch, SOURCE)
-    stop = _scan(project, monkeypatch, expect=2)
-    assert stop["reason"] == "CONTEXT_SELECTION_INVALID" and stop["detail"] == "context digest drift", stop
-
-
-def test_a_file_of_the_inventory_outside_the_context_edited_in_the_window_is_named_by_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    project = _project(tmp_path)
+def _big_file(project: Path) -> str:
     big = "api/src/main/resources/big.json"  # too large for the context: in the inventory, never read by the context
     (project / big).parent.mkdir(parents=True)
     (project / big).write_text("x" * 400_000, encoding="utf-8")
-    _edited_in_the_window(project, monkeypatch, big)
+    return big
+
+
+@pytest.mark.parametrize("how", ["edit", "delete"])
+def test_a_file_outside_the_context_changed_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str) -> None:
+    project = _project(tmp_path)
+    _changed_in_the_window(project, monkeypatch, _big_file(project), how)
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+def test_a_file_added_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    added = "api/src/main/java/demo/api/Late.java"
+    real = run_pipeline._scan_execution_baseline
+
+    def adding(*args, **kwargs):
+        baseline = real(*args, **kwargs)
+        (project / added).write_text("package demo.api;\nclass Late {}\n", encoding="utf-8")
+        return baseline
+
+    monkeypatch.setattr(run_pipeline, "_scan_execution_baseline", adding)
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+def test_a_context_file_edited_in_the_window_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _changed_in_the_window(project, monkeypatch, SOURCE, "edit")
+    stop = _scan(project, monkeypatch, expect=2)
+    assert stop["reason"] == "INVENTORY_INVALID", stop
+
+
+def test_a_scan_without_a_change_in_the_window_still_passes_with_a_big_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    big = _big_file(project)
     scan = _scan(project, monkeypatch)
     assert scan["context_skipped"]["paths"] == [big], scan["context_skipped"]
-    printed: list[dict] = []
-    monkeypatch.setattr(run_pipeline, "_print", printed.append)
-    assert run_pipeline.main(["status", "--project", str(project), "--run", scan["run_id"]]) == 0
-    assert printed[-1]["state"] == "drift" and printed[-1]["drift"]["changed"] == [big], printed[-1]
