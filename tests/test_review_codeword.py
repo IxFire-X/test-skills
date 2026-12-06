@@ -120,3 +120,15 @@ def test_the_reviewer_answer_schema_takes_codeword_seen_and_the_request_schema_t
     assert schema_diagnostics(answer, schema, root) == []
     assert schema_diagnostics({**answer, "codeword_seen": "слово"}, schema, root) == []
     assert schema_diagnostics({**answer, "codeword_seen": 5}, schema, root) != []
+
+
+def test_a_named_word_in_a_run_that_admits_self_is_self_in_the_record_and_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_report import build_report, render_markdown
+
+    words = _with_words(monkeypatch)
+    run = _generated_run(tmp_path, self_review=True)
+    _open(run, monkeypatch, fresh=True)
+    _select(run, _answer(run, codeword=next(iter(words.values()))))
+    report = build_report(run["project"], run["run_root"].name)[0]
+    assert report["reviewer_isolation_state"] != "verified"
+    assert "независимое (INDEPENDENT)" not in render_markdown(report)
