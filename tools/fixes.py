@@ -398,7 +398,15 @@ SPENT_HUMAN = ("Повтор уже был, а ответ модели всё р
 def spent_abandon(stage: str) -> str | None:
     """The cause that leaves the run when the retry of ``stage`` is spent: before the review of the cases the run is left, the automation is abandoned; None — no command is promised."""
     family = stage.split(":", 1)[0]
+    if spent_abort(stage):  # a session of the review and the rework end by ``submit --abort``, not by ``finish``
+        return None
     return "STAGE_RETRY_EXHAUSTED" if family in ("tc-to-autotest", "autotest-reviewer") else "LEFT_BEFORE_REVIEW" if family in ("context-marker", "tc-generator", "plan") else None
+
+
+def spent_abort(stage: str) -> str | None:
+    """The reason of ``submit --abort`` that ends ``stage`` once its retry is spent (the review and the rework end without an answer, the run goes on); None — the stage has no abort."""
+    family, _, name = stage.partition(":")
+    return "REVIEW_UNUSABLE" if family == "tc-reviewer" else "REWORK_UNUSABLE" if family == "tc-generator" and name.startswith("rework-") else None
 
 
 CLOSE_RUN_FIX = ("закрой прогон: `python -m tools.run_pipeline finish --project <проект> --run <id прогона> --abandon LEFT_BEFORE_REVIEW`, "

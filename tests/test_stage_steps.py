@@ -1000,3 +1000,11 @@ def test_status_after_a_spent_review_retry_names_the_abort_not_submit(tmp_path: 
         assert _call(capsys, "submit", run["run_root"], "tc-reviewer:canonical", *extra)[0] == 2
     status = _status(run["run_root"])
     assert status["next"]["verb"] != "submit" and "--abort REVIEW_UNUSABLE" in status["recovery"]
+
+
+def test_the_stages_that_end_by_an_abort_are_no_abandon() -> None:
+    from tools.fixes import spent_abandon, spent_abort
+
+    rows = {stage: (spent_abandon(stage), spent_abort(stage)) for stage in ("tc-reviewer:canonical", "tc-reviewer:rework-1", "tc-generator:rework-1", "tc-generator:BATCH-1")}
+    assert rows == {"tc-reviewer:canonical": (None, "REVIEW_UNUSABLE"), "tc-reviewer:rework-1": (None, "REVIEW_UNUSABLE"),
+                    "tc-generator:rework-1": (None, "REWORK_UNUSABLE"), "tc-generator:BATCH-1": ("LEFT_BEFORE_REVIEW", None)}

@@ -14,7 +14,7 @@ from typing import Any, Callable, Mapping
 from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
-from tools.fixes import CLOSE_RUN_FIX, human_for, refused_answer, spent_abandon
+from tools.fixes import CLOSE_RUN_FIX, human_for, refused_answer, spent_abandon, spent_abort
 from tools.json_cli import error_fields, spent_stages
 from tools.model_inputs import ModelReuseMismatch
 from tools.project_inventory import read_inventory_receipt
@@ -744,6 +744,11 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     if asked and step["stage"] in spent_stages(root, attempt_id) and (cause := spent_abandon(step["stage"])):  # the one retry was refused: submit again is no way on, the run is closed
         return {"next": {"verb": "finish", "stage": None}, "abandon": cause, "waiting_for": "agent",
                 "recovery": f"повтор стадии {step['stage']} исчерпан, третьего вызова модели нет: закрой прогон командой next_command (finish --abandon {cause}) и выполни команду нового scan, которую она напечатает"}
+    if asked and step["stage"] in spent_stages(root, attempt_id) and (reason := spent_abort(step["stage"])):  # the way out is the abort of the stage, which ``next`` cannot carry: the recovery names it
+        from tools.run_scan import next_command
+
+        return {"next": {"verb": None, "stage": None}, "waiting_for": "agent",
+                "recovery": f"повтор стадии {step['stage']} исчерпан, третьего вызова модели нет: закрой стадию без ответа командой {next_command(project_of(root), root, {'verb': 'submit', 'stage': step['stage']})}" + " --abort " + reason + ", дальше следующий шаг назовёт status"}
     verb = "submit" if asked or not pending or ("direct" in step and slot(root, step["stage"]).is_file()) else "prepare"
     model = asked is not None and "by_code" not in step  # a request of the code asks no model
     return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent",
