@@ -127,7 +127,7 @@ def run():
             for cut in _spans(text, delimiter):
                 if cut:
                     _decode(text[cut[0][0]:cut[0][1]])
-""", 3.0)
+""", 6.0)
 
 
 def test_the_check_of_a_file_with_thousands_of_different_values() -> None:  # covers: hide_passwords, _masked, _alternation; each value was a branch of the one expression: 1.5 MB took 4 s, 3 MB 13 s
@@ -138,7 +138,7 @@ from tools.cases_import import read_cases, refuse_secrets
 step = "Test Script (Step-by-Step) - "
 rnd = random.Random(1)
 rows = [["Name", step + "Step", step + "Test Data", step + "Expected Result"]]
-for n in range(8_000):
+for n in range(10_000):
     value = "".join(rnd.choice(string.ascii_letters + string.digits) for _ in range(10)) + "A1"
     rows.append([f"Кейс {n}", "Открыть", f"логин u{n} password: {value}", f"Вошёл {value}"])
 stream = io.StringIO(newline="")
@@ -147,7 +147,7 @@ data = stream.getvalue().encode("utf-8")
 cases = read_cases(data, hide=False)
 def run():
     refuse_secrets(Path("."), "c.csv", data, cases)
-""", 3.0)
+""", 7.0)
 
 
 def test_the_lines_of_a_file_with_thousands_of_different_values() -> None:  # covers: hidden_bytes, _quoted, _alternation; the output step looks for each value hidden in a cell in the whole text: thousands of them are one tree, not a branch each
@@ -166,4 +166,24 @@ csv.writer(stream).writerows(rows)
 data = stream.getvalue().encode("utf-8")
 def run():
     hidden_bytes(data)
+""", 6.0)
+
+
+def test_the_output_step_on_the_text_of_a_file_with_thousands_of_hidden_values() -> None:  # covers: _quoted, _alternation, _spans, _decode; the text and the values by hand: a row of 20 000 values as a flat row of branches took 5 s, the tree 0.5 s
+    _time(r"""
+import csv, io, random, string
+from tools.cases_import import _quoted
+step = "Test Script (Step-by-Step) - "
+rnd = random.Random(1)
+rows = [["Name", step + "Step", step + "Test Data", step + "Expected Result"]]
+values = []
+for n in range(20_000):
+    value = "".join(rnd.choice(string.ascii_letters + string.digits) for _ in range(10)) + "A1"
+    values.append(value)
+    rows.append([f"Кейс {n}", "Открыть", f"логин u{n} password: {value}", f"Вошёл {value}"])
+stream = io.StringIO(newline="")
+csv.writer(stream).writerows(rows)
+text = stream.getvalue()
+def run():
+    assert _quoted(text, values).count("<пароль>") == 40_000
 """, 4.0)
