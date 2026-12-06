@@ -101,3 +101,13 @@ def test_a_view_of_cases_that_hide_nothing_any_more_is_not_left_for_the_step_to_
     monkeypatch.setattr(cases_import, "run_csv", lambda _root, _attempt: ("cases/zephyr.csv", csv_row(data="—").encode("utf-8")))  # a child attempt: the CSV has no password now
     cases_import.write_cases_view(project, root)
     assert not view.exists() and cases_import.requirement_csv(project, root) == project / "cases" / "zephyr.csv"
+
+
+def test_the_section_of_readme_names_what_the_second_review_found() -> None:
+    """A token of a service as a password is refused, not hidden (a signature outranks a key); a short value stays in its own cell too; a value of six signs and more
+    stuck to a letter or a digit is not found; a plain word that stood as the value under the word of a password is hidden as well."""
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(text.split())
+    for words in ("`password: hf_Qwerty123`", "в той же ячейке", "склеенное с буквой или цифрой", "`password: string`"):
+        assert words in flat, words
