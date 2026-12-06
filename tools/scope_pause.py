@@ -82,6 +82,14 @@ COMMON_MARKS = (r"уточнить", r"требует\s+уточнени\w*", r"
 _MARK = re.compile("|".join(FOUND_MARKS + COMMON_MARKS), re.IGNORECASE)
 _CUT = re.compile("|".join((r"требует\s+уточнени\w*", r"открыт\w+\s+вопрос\w*", r"под\s+вопросом", r"\b(?:TBD|TBC)\b",
                             r"(?:нужно|надо|необходимо|следует|требуется)\s+уточнить", r"уточнить\s+у\s")), re.IGNORECASE)  # the marks of a requirement whose expected result is not set (the others mark a detail of a set behaviour)
+_BEFORE, _AFTER = re.compile(r"(?<!\w)(?:не|нет|без)\s+\Z", re.IGNORECASE), re.compile(r"\s*(?:нет|закрыт\w*)(?!\w)", re.IGNORECASE)  # the denial next to a mark: «не требует уточнения», «открытых вопросов нет»
+
+
+def _cuts(text: str) -> bool:
+    """The text carries a mark of ``_CUT`` that nothing denies right before or after it."""
+    return any(not _BEFORE.search(text, max(0, found.start() - 8), found.start()) and not _AFTER.match(text, found.end()) for found in _CUT.finditer(text))
+
+
 UNCLEAR_REASON = "ожидаемый результат не задан (в документе помечено неясным)"
 
 
@@ -109,7 +117,7 @@ def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
 def unset_ids(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None) -> set[str]:
     """The requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
     lines = doc_lines(requirements, texts or {})
-    return {str(row["source_requirement_id"]) for row in requirements if any(_CUT.search(part) for part in (str(row.get("text") or ""), lines.get(str(row["source_requirement_id"]), "")))}
+    return {str(row["source_requirement_id"]) for row in requirements if any(_cuts(part) for part in (str(row.get("text") or ""), lines.get(str(row["source_requirement_id"]), "")))}
 
 
 def cut_rows(requirements: Sequence[Mapping[str, Any]], left: set[str], imported: Mapping[str, Any] | None = None, texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
