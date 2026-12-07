@@ -64,7 +64,7 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
         if stage in spent_stages(root, attempt_id):  # the one retry was refused: ``status`` names the way out
             return after_submit(run_root, result)
         step = {"verb": "submit", "stage": stage}
-        if stage == "plan" and (said := _as_status(run_root, False)) and said.get("next") != step:  # a pause of the scope: ``status`` names the step, the answer does not make one up
+        if stage == "plan" and (said := _as_status(run_root, False)).get("state") == "scope_pause":  # a pause of the scope: ``status`` names the step, the answer does not make one up
             return {**result, **said}
         found: dict[str, Any] = {"state": stages.state_of(stage), "waiting_for": "model", "next": step}
         from tools.run_scan import next_command  # up the layers
