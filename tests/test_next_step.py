@@ -184,3 +184,13 @@ def test_prepare_of_the_plan_under_a_scope_pause_says_what_status_says(tmp_path:
     status = durable_status(root)
     assert code == 0 and status["state"] == "scope_pause"
     assert {key: out["result"][key] for key in ("state", "waiting_for", "next")} == {key: status[key] for key in ("state", "waiting_for", "next")}
+
+
+def test_prepare_of_the_plan_without_a_pause_says_submit_of_the_plan(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.helpers_run import paused_run, record_scope
+
+    root, attempt_id, *_ = paused_run(tmp_path)
+    record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)
+    code, out = call(capsys, "prepare", root, "plan", "--model-id", "m1")
+    assert code == 0 and out["result"]["next"] == {"verb": "submit", "stage": "plan"}, out["result"]["next"]
+    assert out["result"]["next_command"].find(" submit ") > 0, out["result"]["next_command"]

@@ -82,16 +82,40 @@ def _materialize_cell(mode: str, tmp_path: Path, capsys: pytest.CaptureFixture[s
     return {**_of_status(_status(project, root)), "text": json.dumps(refused, ensure_ascii=False), "unchanged": None}
 
 
-PLACES = {"status": _status_cell, "submit": _submit_cell, "finish": _finish_cell, "left": _left_cell, "materialize": _materialize_cell}
+def _context_cell(mode: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> dict:
+    run = shared_generator_run(tmp_path)
+    next(path for path in (run["project"] / "src").rglob("*.py")).write_text("x = 1\n", encoding="utf-8")
+    found = _status(run["project"], run["root"])
+    return {**_of_status(found), "text": found["drift"]["fix"] + " | " + found.get("recovery", ""), "unchanged": None}
+
+
+def _ingest_cell(mode: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> dict:
+    from tests.helpers_mode_b import prepared_project
+    from tools import exec_commands
+
+    project, root, _attempt = prepared_project(tmp_path)
+    args = SimpleNamespace(project=str(project), run=root.name, module="python-pytest", language=None, target=None, reports=None, no_reports=False, reason=None, restore=False)
+    assert exec_commands.cmd_materialize(args) == 0
+    (project / "late.txt").write_text("late\n", encoding="utf-8")
+    capsys.readouterr()
+    exec_commands.cmd_ingest(args)
+    refused = json.loads(capsys.readouterr().out)
+    assert refused["code"] == "INGEST_REQUEST_CHANGED", refused
+    return {**_of_status(_status(project, root)), "text": refused["message"], "unchanged": None}
+
+
+PLACES = {"context": _context_cell, "ingest": _ingest_cell, "status": _status_cell, "submit": _submit_cell, "finish": _finish_cell, "left": _left_cell, "materialize": _materialize_cell}
 # place, mode -> (state, waiting_for, next verb, text that must be in the answer, text that must not)
 CELLS = [
     ("status", "cases-only", ("generator", "agent", "prepare"), ["по снимку"], ["продолжится"]),
-    ("status", "mode-b", ("drift", "human", "scan"), ["продолжится", "materialize закроет"], ["по снимку"]),
+    ("status", "mode-b", ("drift", "human", "scan"), ["тогда прогон продолжится; пока они изменены, первый materialize закроет прогон, а ingest после materialize откажет"], ["по снимку"]),
     ("submit", "cases-only", ("generator", "agent", "prepare"), [], ["drift"]),
-    ("submit", "mode-b", ("drift", "human", "scan"), ["продолжится", "materialize закроет"], []),
+    ("submit", "mode-b", ("drift", "human", "scan"), ["тогда прогон продолжится; пока они изменены, первый materialize закроет прогон, а ingest после materialize откажет"], []),
     ("finish", "cases-only", ("closed", None, None), [CLOSED], ["продолжится", "результат получен"]),
     ("finish", "mode-b", ("closed", None, None), [CLOSED], ["продолжится", "результат получен"]),
     ("left", "cases-only", ("left", "agent", "scan"), [], ["продолжится", "снимку"]),
+    ("context", "cases-only", ("drift", "human", "scan"), ["верните эти файлы к состоянию на момент scan — тогда прогон продолжится", "файлы проекта изменились"], ["по снимку", "повреждены"]),
+    ("ingest", "mode-b", ("drift", "human", "scan"), ["файлы проекта изменились после scan", "первый materialize закроет прогон"], ["прогон закрыт: проект"]),
     ("materialize", "mode-b", ("done", "agent", "report"), ["прогон закрыт: проект изменился после scan", "начните новый прогон"], ["продолжится"]),
 ]
 
@@ -138,17 +162,26 @@ def test_ready_says_what_a_changed_file_does_in_each_mode(tmp_path: Path) -> Non
     from tests.test_first_run import _python_project
     from tools.ready import check
 
-    project = _python_project(tmp_path, runtime=False)
+    project = _python_project(tmp_path, runtime=True)
     cases = next(row for row in check(project, [], "cases-only-v1", "nested")["checks"] if row["id"] == "run:freeze")["message"]
     assert "по снимку" in cases and "status покажет дрейф" not in cases and "materialize" not in cases
     pilot = next(row for row in check(project, [], "local-pilot-v1", "nested")["checks"] if row["id"] == "run:freeze")["message"]
     assert "materialize закроет прогон" in pilot
 
 
+def test_ready_says_the_snapshot_when_the_pilot_request_goes_as_cases_only(tmp_path: Path) -> None:
+    from tests.test_first_run import _python_project
+    from tools.ready import check
+
+    rows = check(_python_project(tmp_path, runtime=False), [], "local-pilot-v1", "nested")["checks"]  # no build: the row says the run goes as cases-only
+    assert any("пойдёт как cases-only-v1" in row["message"] for row in rows)
+    assert "materialize" not in next(row for row in rows if row["id"] == "run:freeze")["message"]
+
+
 def test_the_recovery_of_a_mode_b_drift_says_that_materialize_closes_the_run(tmp_path: Path) -> None:
     run = autotest_run(tmp_path)
     (tmp_path / "late.txt").write_text("late\n", encoding="utf-8")
-    assert "materialize закроет" in _status(tmp_path, run["root"])["recovery"]
+    assert "первый materialize закроет прогон" in _status(tmp_path, run["root"])["recovery"]
 
 
 def test_the_documents_say_that_a_cases_only_run_goes_on_by_the_snapshot() -> None:
@@ -158,4 +191,4 @@ def test_the_documents_say_that_a_cases_only_run_goes_on_by_the_snapshot() -> No
     skill = " ".join((root / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8").split())
     assert "прогон идёт по снимку" in how and "верните их или начните новый прогон командой из `drift.fix`" not in how
     assert "прогон идёт по снимку" in usage and "вернуть файлы или начать новый прогон." not in usage
-    assert "`drift` alone is no stop" in skill
+    assert "`drift` alone is no stop" in skill and "baseline drift named by a refusal or by `state: drift`" in skill
