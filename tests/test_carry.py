@@ -504,7 +504,7 @@ def test_a_receipt_of_style_samples_of_the_source_that_does_not_read_carries_not
     _samples(source, CSV)
     run = _follow(source, reuse_marker=False)
     held = source["run_root"] / "receipts" / f"{source['attempt_id']}.style-samples.json"
-    held.unlink() if damage == "gone" else held.write_bytes(b"{not json" if damage == "not json" else held.read_bytes().replace(b"Name", b"Nome", 1))
+    held.unlink() if damage == "gone" else held.write_bytes(b"{not json" if damage == "not json" else held.read_bytes().replace(b"cases", b"cazes", 1))
     with pytest.raises(model_inputs.ReuseSourceInvalid, match="style-samples"):
         _found(source, run["run_root"])
 
