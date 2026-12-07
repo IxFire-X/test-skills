@@ -388,7 +388,7 @@ def _closed_request(project: Path, coordinates: Mapping[str, Any], args: Any, ca
     try:
         execution_root, language, module = _attempt_module(project, coordinates, args)
         coordinates = {**coordinates, "module": module}
-        request, _compatibility = build_closed_execution_request(execution_root, language, module, carriers["document"], carriers["automation"])
+        request, _compatibility = build_closed_execution_request(execution_root, language, module, carriers["document"], carriers["automation"], project)
     except HostStop as error:
         raise _NotBuilt(error.code, str(error)) from error
     except (ValueError, TypeError, OSError) as error:
@@ -1130,7 +1130,7 @@ def cmd_ingest(args: Any) -> int:
     if problem is not None:
         return _ingest_refusal(attempt_id, problem, "в отчёте нет слова напечатанной команды" if problem.endswith("MISSING") else "в отчёте слово другого запуска",
                                f"отчёт получен не командой из materialize этой попытки; {again}. Команда: {command_text}")
-    compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"])
+    compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
     source = carriers["automation"]["artifacts"]["source"]
     problems = report_set_problems(snapshots, compatibility, source, language)
     if problems:

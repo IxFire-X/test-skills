@@ -298,7 +298,7 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
     language = "python" if adapter == adapters.PYTEST else "java" if adapter in {adapters.MAVEN, adapters.SYSTEM_MAVEN, adapters.GRADLE} else None
     if not rows and language is not None:
         compatibility = execution_gate.load_mode_b("run_tests").validate_artifact_runner_compatibility(
-            project_of(root) / str(attempt["module"]), language, document, value, materialized=False)
+            project_of(root) / str(attempt["module"]), language, document, value, materialized=False, project_root=project_of(root))
         rows = list(compatibility.diagnostics)
     if not rows:  # a path that ``materialize`` refuses for good (held by the inventory, outside the test root, a file no run owns) is refused after two stages of the model: refused here, while the answer can be given again
         refused = execution_gate.load_mode_b("generated_delta").path_refusals(project_of(root), project_of(root) / str(attempt["module"]), frozen, value["artifacts"]["generated_files"])

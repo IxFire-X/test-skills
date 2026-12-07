@@ -113,7 +113,7 @@ def ingest_reports(request: Any, authorization_receipt: Mapping[str, Any], canon
     )
     if review_rows:
         return not_runnable(review_rows)
-    compatibility = validate_artifact_runner_compatibility(scope[1], language, canonical_document, automation_artifact)
+    compatibility = validate_artifact_runner_compatibility(scope[1], language, canonical_document, automation_artifact, project_root=scope[0])
     if compatibility.status != "READY":
         return not_runnable(compatibility.diagnostics)
     expected_selectors = {

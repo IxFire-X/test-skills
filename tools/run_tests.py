@@ -245,12 +245,23 @@ def python_test_ids(body: Sequence[ast.stmt], prefix: str = "") -> set[str]:
     return found
 
 
-def _pytest_names_custom(project: Path) -> bool:
-    """Whether a setting of pytest in the module folder or the three above it names its own ``python_functions`` / ``python_classes``, or cannot be read: the default names then judge nothing."""
-    for folder in [project, *project.resolve().parents][:4]:
+def _pytest_names_custom(module: Path, project_root: Path | None = None) -> bool:
+    """Whether a setting of pytest in the module folder, or in the three above it up to the root of the project (never above it: as ``parent_manifests``),
+    names its own ``python_functions`` / ``python_classes``, or cannot be read: the default names then judge nothing.  A link is no setting (the inventory drops it);
+    a root the caller does not tell leaves the module folder alone."""
+    from tools.project_inventory import _is_reparse
+
+    module = module.resolve()
+    root = project_root.resolve() if project_root is not None else module
+    folders = [module]
+    for ancestor in module.parents if root in module.parents else ():
+        folders.append(ancestor)
+        if ancestor == root or len(folders) == 4:
+            break
+    for folder in folders:
         for name in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"):
             try:
-                if (folder / name).is_file():
+                if (folder / name).is_file() and not _is_reparse(folder / name):
                     with open(folder / name, "rb") as handle:
                         data = handle.read(RUNNER_INPUT_MAX_BYTES)
                     if b"python_functions" in data or b"python_classes" in data or len(data) == RUNNER_INPUT_MAX_BYTES:
@@ -656,19 +667,20 @@ def _runner_input_size(project: Path, automation_artifact: Mapping[str, Any], ma
                  "— меньше кейсов на прогон (scan с более узким --target) или кейсы по нескольким файлам меньшего размера")
 
 
-def _is_helper(language: str, source: Any, locator: Mapping[str, Any], node: str, project: Path) -> bool:
+def _is_helper(language: str, source: Any, locator: Mapping[str, Any], node: str, project: Path, project_root: Path | None = None) -> bool:
     """Whether the code shows a pair found in the file to be something the runner does not collect; a doubt is no evidence."""
     if language == "java":
         return _java_is_helper(source, locator)
-    return node not in python_test_ids(source.body) and not _pytest_names_custom(project)
+    return node not in python_test_ids(source.body) and not _pytest_names_custom(project, project_root)
 
 
-def validate_artifact_runner_compatibility(project: Path, language: Literal["python", "java"], document: Mapping[str, Any], automation_artifact: Mapping[str, Any], *, materialized: bool = True) -> RunnerCompatibility:
+def validate_artifact_runner_compatibility(project: Path, language: Literal["python", "java"], document: Mapping[str, Any], automation_artifact: Mapping[str, Any], *, materialized: bool = True, project_root: Path | None = None) -> RunnerCompatibility:
     """Check inline proposals before review, or exact on-disk bytes before execution.
 
     ``materialized=False`` never reads or writes generated files and proves only
     static compatibility. Execution callers keep the default on-disk verification.
     Source parsing is shared and bounded to this invocation, once per file.
+    ``project_root``: the settings of pytest are read up to it and no further (``_pytest_names_custom``).
     """
     from tools.automation_validation import AutomationArtifactError, required_symbol_pairs
     from tools.canonical_document import validate_canonical_document
@@ -725,7 +737,7 @@ def validate_artifact_runner_compatibility(project: Path, language: Literal["pyt
         node = None if symbol is None or source is None else (_python_node(source, symbol["locator"]) if language == "python" else _java_node(source, symbol["locator"]))
         if node is None:
             diagnostics.append(_diag(f"/artifacts/generated_symbols/{index}/locator", "RUNNER_LOCATOR", "Generated locator is absent or ambiguous.")); continue
-        if _is_helper(language, source, symbol["locator"], node, project):  # what ``ingest`` would refuse at the reports (a helper bound by a step is run by no one), ``submit`` refuses
+        if _is_helper(language, source, symbol["locator"], node, project, project_root):  # what ``ingest`` would refuse at the reports (a helper bound by a step is run by no one), ``submit`` refuses
             diagnostics.append(_diag(f"/artifacts/generated_symbols/{index}", "RUNNER_NOT_A_TEST", f"{node} — помощник, а не тест: runner его не соберёт, отчёта по нему не будет; "
                                      "в связях, кроме setup, — только тестовые методы; шаг свяжи с тестом, который его выполняет; помощника подготовки оставь символом и свяжи как setup"))
         bindings[pair] = {"path": file, "relative_path": file_map[pair[0]]["path"], "locator": symbol["locator"], "node": node}
@@ -1558,6 +1570,7 @@ def build_closed_execution_request(
     module: Mapping[str, Any],
     canonical_document: Mapping[str, Any],
     automation_artifact: Mapping[str, Any],
+    project_root: Path | None = None,
 ) -> tuple[Any, RunnerCompatibility]:
     """Bind one reviewed artifact to the selected module's closed adapter request.
 
@@ -1582,7 +1595,7 @@ def build_closed_execution_request(
             [_diag("/.skillsrc/test/adapter_id", "RUNNER_ADAPTER", "Selected module has no compatible closed adapter.")],
         )
     compatibility = validate_artifact_runner_compatibility(
-        execution_root.resolve(), language, canonical_document, automation_artifact
+        execution_root.resolve(), language, canonical_document, automation_artifact, project_root=project_root
     )
     if compatibility.status != "READY":
         raise RunnerInputError("RUNNER_COMPATIBILITY", compatibility.diagnostics)
