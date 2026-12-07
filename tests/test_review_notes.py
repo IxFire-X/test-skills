@@ -272,7 +272,9 @@ def test_a_note_on_a_control_error_reaches_nobody(caught_with_notes: dict) -> No
 
 LEAK = "ПРОБА-УТЕЧКА"
 ON_PLACE = {"expectation and another case": lambda place, other, f: [f("WARNING", [place["expectation_id"], other["case_id"]], f"{LEAK} граница 6 и кейс рядом.")],
-            "step of a removed check": lambda place, other, f: [f("WARNING", [other["step_id"]], f"{LEAK} нет проверки delta = 1.")]}
+            "step of a removed check": lambda place, other, f: [f("WARNING", [other["step_id"]], f"{LEAK} нет проверки delta = 1.")],
+            "step of a removed check named in the evidence with a colon": lambda place, other, f: [
+                {**f("WARNING", [other["case_id"]], f"{LEAK} нет проверки."), "evidence": [f"{other['case_id']} / {other['step_id']}: delta = 1"]}]}
 
 
 @pytest.mark.parametrize("name", list(ON_PLACE))

@@ -241,7 +241,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
         return empty  # the review sent real cases back: the set is not accepted as it stands
     # a note to the person is dropped when it names the place of a control error by an ID (the strict rule is for refusing a case: a doubt there refuses, here it would let the text through)
-    marked = lambda row: any(review_canaries.finding_hits(item, {**row, "related_ids": [value for value in row.get("related_ids") or [] if value != item["case_id"]]})
+    marked = lambda row: any(review_canaries.note_names_place(item, {**row, "related_ids": [value for value in row.get("related_ids") or [] if value != item["case_id"]]})
                              for item in canaries if item["class"] != review_canaries.TWIN)
     findings = [row for row in rows if row.get("severity") in _NOTE_SEVERITIES and not marked(row)]
     if not findings:

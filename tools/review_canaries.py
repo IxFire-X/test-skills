@@ -507,7 +507,12 @@ def _names(marker: str, text: str) -> bool:
 
 
 def _has_id(text: str, identifier: str) -> bool:
-    """An ID named whole in a text (STEP-S1 is not in STEP-S10): the boundary of the strict rule (``named_ids``) — an ID goes on through word characters, dots, colons and dashes up to a word character, so a «.» or «:» that ends it is its boundary."""
+    """An ID named whole in a text (STEP-S1 is not in STEP-S10): the narrow boundary, for the count of the caught — an ID that a dot or a colon follows is not counted (a doubt there is no catch)."""
+    return re.search(rf"(?<![A-Za-z0-9_.:-]){re.escape(identifier)}(?![A-Za-z0-9_.:-])", text) is not None
+
+
+def _has_id_ending(text: str, identifier: str) -> bool:
+    """An ID named whole in a text by the boundary of the strict rule (``named_ids``), for the filter of the notes to a person — an ID goes on through word characters, dots, colons and dashes up to a word character, so a «.» or «:» that ends it is its boundary (a doubt there hides the note)."""
     return re.search(rf"(?<![\w.:-]){re.escape(identifier)}(?![\w.:-]*\w)", text) is not None
 
 
@@ -536,7 +541,20 @@ def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, stric
             named_ids = set(re.findall(r"(?<![\w.:-])(?:STEP|EXP|ASSERT)-[\w.:-]*\w", text))  # a finding to the step is the canary's when it names the canary's expectation or assertion, and no other one
             return bool(ids & place) or (str(canary["step_id"]) in ids and bool(named_ids & place) and named_ids <= specific)
         return bool(ids & specific) and named
-    if ids & specific or any(_has_id(text, item) for item in specific):
+    return _loose_hit(canary, ids, specific, text, named, _has_id)
+
+
+def note_names_place(canary: Mapping[str, Any], finding: Mapping[str, Any]) -> bool:
+    """The filter of the notes to a person: the loose rule of ``finding_hits`` with the wide boundary of an ID (a «.» or a «:» that ends
+    it does not make it another ID), so a note that names the place of a control error stays from the person's eyes."""
+    ids = {str(item) for item in finding.get("related_ids") or []}
+    text = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
+    specific = {str(canary[key]) for key in ("step_id", "expectation_id", "assertion_id") if canary.get(key)} | {str(item) for item in canary.get("place_ids") or []}
+    return _loose_hit(canary, ids, specific, text, any(_names(marker, text) for marker in canary.get("markers") or []), _has_id_ending)
+
+
+def _loose_hit(canary: Mapping[str, Any], ids: set[str], specific: set[str], text: str, named: bool, has_id) -> bool:
+    if ids & specific or any(has_id(text, item) for item in specific):
         return True
     return canary["case_id"] in ids and named
 

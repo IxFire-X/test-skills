@@ -692,13 +692,19 @@ def test_ids_are_compared_whole_s1_is_not_s10() -> None:
 
 
 @pytest.mark.parametrize("text", ["STEP-S1: называется 6.", "Ошибка в STEP-S1. Значение 6.", "(STEP-S1), 6", "STEP-S1; 6", "«STEP-S1»: 6", "STEP-S1:"])
-def test_an_id_followed_by_a_colon_or_a_dot_that_ends_it_is_named_whole(text: str) -> None:
+def test_an_id_followed_by_a_colon_or_a_dot_that_ends_it_is_named_whole_in_the_filter_of_the_notes(text: str) -> None:
     finding = {"severity": "WARNING", "code": "X", "message": text, "evidence": [], "related_ids": []}
-    assert finding_hits(_canary(), finding)
+    assert review_canaries.note_names_place(_canary(), finding)
 
 
 @pytest.mark.parametrize("text", ["STEP-S10: 6", "STEP-S1-1: 6", "STEP-S1.2 6", "STEP-S1:2 6", "xSTEP-S1: 6", "STEP-S1_a: 6", "шагSTEP-S1: 6", "STEP-S1а: 6"])
 def test_an_id_that_goes_on_is_another_id_whatever_stands_after_it(text: str) -> None:
+    finding = {"severity": "WARNING", "code": "X", "message": text, "evidence": [], "related_ids": []}
+    assert not review_canaries.note_names_place(_canary(), finding)
+
+
+@pytest.mark.parametrize("text", ["STEP-S10: 6", "STEP-S1-1: 6", "STEP-S1.2 6", "STEP-S1:2 6", "xSTEP-S1: 6", "STEP-S1_a: 6", "STEP-S1: 6", "STEP-S1. 6", "STEP-S1:"])
+def test_an_id_that_a_word_character_a_dot_or_a_colon_follows_is_no_catch_in_the_count(text: str) -> None:
     finding = {"severity": "WARNING", "code": "X", "message": text, "evidence": [], "related_ids": []}
     assert not finding_hits(_canary(), finding)
 
