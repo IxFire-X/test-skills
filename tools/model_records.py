@@ -8,7 +8,6 @@ the cut).
 """
 from __future__ import annotations
 
-import contextvars
 import copy
 import hashlib
 import json
@@ -20,6 +19,7 @@ from typing import Any, Iterator, Mapping, Sequence
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import digest_bytes
 from tools.project_inventory import ContextSelectionError, validate_context_receipt_binding
+from tools.run_store import AS_RECORDED as _AS_RECORDED, read_mode
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CANDIDATE_STAGES,
@@ -471,7 +471,7 @@ def _read_model_stage_artifact_with_state(
     """Inside one closure a stage answer is read and checked once — its bytes are content-addressed and its request and
     predecessors are earlier events of an append-only journal, so a second read of the same digest checks the same things."""
     kept = _CLOSURE_CACHE.get()
-    key = ("stage-artifact", str(root), attempt_id, stage_instance_id, content_digest)
+    key = ("stage-artifact", str(root), attempt_id, stage_instance_id, content_digest, read_mode(root))
     if kept is not None and key in kept:
         return copy.deepcopy(kept[key])
     result = _read_model_stage_artifact_checked(project, root, state, attempt_id, stage_instance_id, content_digest)
@@ -547,8 +547,7 @@ def _read_model_stage_artifact_checked(
     }
 
 
-# the runs read as they were recorded (``as_recorded``): the sources of a carry
-_AS_RECORDED: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("pilot_as_recorded", default=frozenset())
+# the runs read as they were recorded (``as_recorded``): the sources of a carry; the mode lives in the run store, whose cache keys hold it
 
 
 @contextmanager
@@ -563,9 +562,7 @@ def as_recorded(run_root: Path) -> Iterator[None]:
         _AS_RECORDED.reset(token)
 
 
-def _read_as_recorded(run_root: Path) -> bool:
-    held = _AS_RECORDED.get()
-    return bool(held) and str(Path(run_root).resolve()) in held
+_read_as_recorded = read_mode
 
 
 def read_context_selection(run_root: Path, attempt_id: str, receipt_digest: str, *, live: bool = True) -> Mapping[str, Any]:

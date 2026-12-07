@@ -433,6 +433,15 @@ def read_run_boundary(project: Path, root: Path) -> tuple[dict[str, Any], dict[s
 # Only a successful read or validation is remembered, never an error.  Outside closure_cache() nothing is cached.
 _CLOSURE_CACHE: contextvars.ContextVar[dict[Any, Any] | None] = contextvars.ContextVar("pilot_closure_cache", default=None)
 
+# the runs read as they were recorded (``model_records.as_recorded``).  A check that depends on the mode is remembered under a key that holds it
+# (``read_mode(root)``): what the cache keeps is good for the read that makes the same check.  The one owner of the mode is here.
+AS_RECORDED: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("pilot_as_recorded", default=frozenset())
+
+
+def read_mode(run_root: Path) -> bool:
+    held = AS_RECORDED.get()
+    return bool(held) and str(Path(run_root).resolve()) in held
+
 
 def read_run(run_root: Path) -> Mapping[str, Any]:
     project, root = _run_root(run_root)

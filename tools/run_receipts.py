@@ -23,6 +23,7 @@ from tools.digests import json_digest
 from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
     CLOSURE_CACHE as _CLOSURE_CACHE,
     DIGEST as _DIGEST,
+    read_mode,
     canonical_bytes as _canonical_bytes,
     check_sealed_value as _check_sealed,
     parse_json_bytes as _parse_json_bytes,
@@ -205,7 +206,7 @@ def _read_attempt_receipt_with_state(
     cache = _CLOSURE_CACHE.get()
     key = None
     if cache is not None and kind not in _UNCACHED_RECEIPT_KINDS and state["events"]:
-        key = ("receipt", str(target), kind, attempt_id, hashlib.sha256(_canonical_bytes(receipt)).hexdigest(), state["events"][-1]["digest"])
+        key = ("receipt", str(target), kind, attempt_id, hashlib.sha256(_canonical_bytes(receipt)).hexdigest(), state["events"][-1]["digest"], read_mode(root))
     if key is None or key not in cache:
         _validate_factual_receipt(project, root, attempt, kind, receipt, state)
         if key is not None:
