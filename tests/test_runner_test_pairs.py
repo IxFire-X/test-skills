@@ -107,6 +107,14 @@ def test_a_setting_above_the_project_is_no_setting_of_it(tmp_path: Path) -> None
     assert result.status == "NOT_RUNNABLE" and [row["code"] for row in result.diagnostics] == ["RUNNER_NOT_A_TEST"]
 
 
+def test_a_setting_further_than_three_folders_above_the_module_is_not_read(tmp_path: Path) -> None:
+    module = tmp_path / "a" / "b" / "c" / "d"
+    module.mkdir(parents=True)
+    assert _own(tmp_path, _CHECKS, _CHECK_X, _function("check_x"), module, project_root=tmp_path).status == "NOT_RUNNABLE"
+    (tmp_path / "pytest.ini").unlink()
+    assert _own(tmp_path / "a", _CHECKS, _CHECK_X, _function("check_x"), module, project_root=tmp_path).status == "READY"
+
+
 def test_a_setting_in_the_root_of_the_project_is_read(tmp_path: Path) -> None:
     project, module = _scope(tmp_path)
     (project / "pytest.ini").write_text(_CHECKS, encoding="utf-8")
