@@ -700,8 +700,8 @@ def _scan_execution_baseline(
         raise InventoryError("execution baseline lacks .skillsrc")
     module_path = str(inventory.get("module"))
     prefix = "" if module_path == "." else module_path.rstrip("/") + "/"
-    # a task document outside the module is a proved dependency file of the baseline, not a parent build manifest
-    outside_docs = {row["path"] for row in _docs_entries(project, getattr(args, "docs", None))} if prefix else set()
+    # a file the flags name (a task document, the CSV of cases) outside the module is a proved dependency file of the baseline, not a parent build manifest
+    outside_docs = set(_flag_files(project, getattr(args, "docs", None), getattr(args, "cases", None))) if prefix else set()
     dependency_ids = [
         str(item["opaque_id"]) for item in files
         if isinstance(item, Mapping) and item.get("origin") != "context" and item.get("project_path") in outside_docs
@@ -1198,15 +1198,22 @@ def _under_to_do(project_path: str) -> bool:
     return "to_do" in project_path.split("/")[:-1]
 
 
-def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None) -> list[Path]:
-    """The task documents of --docs that lie in the project outside the module (the root of a multi-module project):
-    they join the inventory as parent files, bound by its digest, and are read as documents only.  One the rules of the
-    inventory leave out stops the scan with its rule."""
+def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> list[str]:
+    """The files the flags of the scan name — the documents of --docs, the CSV of --cases: the one list of what joins the inventory from outside the module."""
+    named = [row["path"] for row in _docs_entries(project, docs)]
+    return [*named, *([cases] if cases and cases not in named else [])]
+
+
+def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None, cases: str | None = None) -> list[Path]:
+    """The files the flags of the scan name (--docs, --cases) that lie in the project outside the module (the root of a multi-module project):
+    they join the inventory as parent files, bound by its digest, and are read as documents only.  A document the rules of the
+    inventory leave out stops the scan with its rule; the CSV of --cases they leave out (a secret) stays out, as in a module: the manifest pins its bytes."""
     from tools.project_inventory import outside_task_documents
 
-    files, problems = outside_task_documents(project, module_root, [row["path"] for row in _docs_entries(project, docs)],
-                                             skill_pack_root=_scan_skill_pack_root(project))
+    files, problems = outside_task_documents(project, module_root, _flag_files(project, docs, cases), skill_pack_root=_scan_skill_pack_root(project))
     for path, problem in problems.items():
+        if path == cases and path not in [row["path"] for row in _docs_entries(project, docs)]:
+            continue
         raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem}", task_doc_fix(path))
     return files
 
