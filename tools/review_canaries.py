@@ -516,6 +516,11 @@ def _has_id_ending(text: str, identifier: str) -> bool:
     return re.search(rf"(?<![\w.:-]){re.escape(identifier)}(?![\w.:-]*\w)", text) is not None
 
 
+def _has_id_either(text: str, identifier: str) -> bool:
+    """For the filter of the notes to a person: an ID that either boundary sees, the narrow one or the wide one, is named (a doubt hides the note)."""
+    return _has_id(text, identifier) or _has_id_ending(text, identifier)
+
+
 _BY_PLACE = frozenset({"assertion_removed", TWIN, *TEXT_CLASSES})
 
 
@@ -545,12 +550,12 @@ def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, stric
 
 
 def note_names_place(canary: Mapping[str, Any], finding: Mapping[str, Any]) -> bool:
-    """The filter of the notes to a person: the loose rule of ``finding_hits`` with the wide boundary of an ID (a «.» or a «:» that ends
-    it does not make it another ID), so a note that names the place of a control error stays from the person's eyes."""
+    """The filter of the notes to a person: the loose rule of ``finding_hits`` with an ID seen by the narrow or the wide boundary (a «.» or a «:» that ends
+    it does not make it another ID; a unicode letter glued to it neither), so a note that names the place of a control error stays from the person's eyes."""
     ids = {str(item) for item in finding.get("related_ids") or []}
     text = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
     specific = {str(canary[key]) for key in ("step_id", "expectation_id", "assertion_id") if canary.get(key)} | {str(item) for item in canary.get("place_ids") or []}
-    return _loose_hit(canary, ids, specific, text, any(_names(marker, text) for marker in canary.get("markers") or []), _has_id_ending)
+    return _loose_hit(canary, ids, specific, text, any(_names(marker, text) for marker in canary.get("markers") or []), _has_id_either)
 
 
 def _loose_hit(canary: Mapping[str, Any], ids: set[str], specific: set[str], text: str, named: bool, has_id) -> bool:

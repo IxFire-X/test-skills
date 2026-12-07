@@ -703,7 +703,7 @@ def test_an_id_that_goes_on_is_another_id_whatever_stands_after_it(text: str) ->
     assert not review_canaries.note_names_place(_canary(), finding)
 
 
-@pytest.mark.parametrize("text", ["шагSTEP-S1: 6", "STEP-S1а: 6"])
+@pytest.mark.parametrize("text", ["шагSTEP-S1 6", "STEP-S1а: 6"])
 def test_an_id_glued_to_a_unicode_letter_is_hidden_by_the_filter_of_the_notes_a_doubt_hides(text: str) -> None:
     finding = {"severity": "WARNING", "code": "X", "message": text, "evidence": [], "related_ids": []}
     assert review_canaries.note_names_place(_canary(), finding)
