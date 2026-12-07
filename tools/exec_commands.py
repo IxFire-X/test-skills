@@ -20,6 +20,7 @@ from tools.json_cli import one_closure as _one_closure
 from tools.run_scan import HostStop, command_token
 from tools.run_tests import (
     ProcessOutcome,
+    python_test_ids,
     process_evidence_row as _core_process_row,
     report_digest_evidence as _report_digest_evidence,
     report_snapshots as _report_snapshots,
@@ -496,16 +497,8 @@ _LINE_LIMIT = 6000
 
 def _python_tests(text: str) -> set[str]:
     """The pytest node ids (default collection) a generated file holds; empty when it does not parse."""
-    def walk(body: Sequence[ast.stmt], prefix: str) -> set[str]:
-        found: set[str] = set()
-        for node in body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
-                found.add(prefix + node.name)
-            elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-                found |= walk(node.body, f"{prefix}{node.name}::")
-        return found
     try:
-        return walk(ast.parse(text).body, "")
+        return python_test_ids(ast.parse(text).body)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return set()
 

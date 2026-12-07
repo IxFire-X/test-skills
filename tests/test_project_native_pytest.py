@@ -42,7 +42,7 @@ def test_inline_runner_review_precedes_materialization(tmp_path: Path) -> None:
 def test_inline_java_review_resolves_only_direct_class_methods(tmp_path: Path) -> None:
     document = automated_document()
     artifact = automation(document)
-    content = "package sample;\nclass ProductsTest { void products() {} class Nested { void hidden() {} } }\n"
+    content = "package sample;\nclass ProductsTest { @Test void products() {} class Nested { @Test void hidden() {} } }\n"
     artifact["artifacts"]["generated_files"][0].update(
         path="src/test/java/sample/ProductsTest.java", language="java", framework="junit5",
         content=content, content_digest="sha256:" + hashlib.sha256(content.encode()).hexdigest(),

@@ -12,6 +12,7 @@ import json
 import re
 from bisect import bisect_left
 from functools import lru_cache
+from itertools import takewhile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -230,6 +231,50 @@ _CLASS_DISPLAY_NAME_FIX = (
 def _java_display_name(text: str) -> bool:
     """Whether the file carries, outside comments and strings, an annotation that renames a class or a method in the report."""
     return _CLASS_DISPLAY_ANNOTATION.search(_mask_java_noncode(text)) is not None
+
+
+def python_test_ids(body: Sequence[ast.stmt], prefix: str = "") -> set[str]:
+    """The pytest node ids of a parsed file by the default collection (``test*`` functions, ``Test*`` classes, and the classes of a ``*TestCase`` base under any name):
+    the one owner of what a generated Python test is (``exec_commands`` selects by it)."""
+    found: set[str] = set()
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+            found.add(prefix + node.name)
+        elif isinstance(node, ast.ClassDef) and (node.name.startswith("Test") or any((getattr(base, "id", None) or getattr(base, "attr", "")).endswith("TestCase") for base in node.bases)):
+            found |= python_test_ids(node.body, f"{prefix}{node.name}::")
+    return found
+
+
+def _pytest_names_custom(project: Path) -> bool:
+    """Whether a setting of pytest in the module folder or the three above it names its own ``python_functions`` / ``python_classes``, or cannot be read: the default names then judge nothing."""
+    for folder in [project, *project.resolve().parents][:4]:
+        for name in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"):
+            try:
+                if (folder / name).is_file():
+                    with open(folder / name, "rb") as handle:
+                        data = handle.read(RUNNER_INPUT_MAX_BYTES)
+                    if b"python_functions" in data or b"python_classes" in data or len(data) == RUNNER_INPUT_MAX_BYTES:
+                        return True
+            except OSError:
+                return True
+    return False
+
+
+# the annotations that say a method is no test: a method with only these (or none) is a helper; a method with any other (``@OwnerTest`` is a test of its own kind) is left to the runner
+_NOT_TEST_ANNOTATIONS = frozenset({"Override", "SuppressWarnings", "Deprecated", "SafeVarargs"})
+
+
+def _java_is_helper(parsed: tuple[str, str], locator: Mapping[str, Any]) -> bool:
+    """Whether the code shows the method of the locator to be a helper: its header, read back from the declaration ``_java_node`` accepted over the parentheses of an
+    annotation (``@CsvSource({…})``) to the end of the member before it, has no annotation, or only ones no runner collects by (``Before*``, ``After*``, ``_NOT_TEST_ANNOTATIONS``)."""
+    body = parsed[1]
+    start = [at for at in _declaration_starts(body, locator["method_name"]) if _declared_after_type(body, at)][0]  # the declaration ``_java_node`` accepted
+    depth, at = 0, start
+    while at > 0 and not (depth <= 0 and body[at - 1] in ";{}"):
+        depth += {")": 1, "(": -1}.get(body[at - 1], 0)
+        at -= 1
+    names = ["".join(takewhile(lambda char: char.isalnum() or char in "_$.", piece.strip())).rpartition(".")[2] for piece in body[at:start].split("@")[1:]]
+    return all(name in _NOT_TEST_ANNOTATIONS or name.startswith(("Before", "After")) for name in names)
 
 
 def _java_node(parsed: tuple[str, str], locator: Mapping[str, Any]) -> str | None:
@@ -611,6 +656,13 @@ def _runner_input_size(project: Path, automation_artifact: Mapping[str, Any], ma
                  "— меньше кейсов на прогон (scan с более узким --target) или кейсы по нескольким файлам меньшего размера")
 
 
+def _is_helper(language: str, source: Any, locator: Mapping[str, Any], node: str, project: Path) -> bool:
+    """Whether the code shows a pair found in the file to be something the runner does not collect; a doubt is no evidence."""
+    if language == "java":
+        return _java_is_helper(source, locator)
+    return node not in python_test_ids(source.body) and not _pytest_names_custom(project)
+
+
 def validate_artifact_runner_compatibility(project: Path, language: Literal["python", "java"], document: Mapping[str, Any], automation_artifact: Mapping[str, Any], *, materialized: bool = True) -> RunnerCompatibility:
     """Check inline proposals before review, or exact on-disk bytes before execution.
 
@@ -673,6 +725,9 @@ def validate_artifact_runner_compatibility(project: Path, language: Literal["pyt
         node = None if symbol is None or source is None else (_python_node(source, symbol["locator"]) if language == "python" else _java_node(source, symbol["locator"]))
         if node is None:
             diagnostics.append(_diag(f"/artifacts/generated_symbols/{index}/locator", "RUNNER_LOCATOR", "Generated locator is absent or ambiguous.")); continue
+        if _is_helper(language, source, symbol["locator"], node, project):  # what ``ingest`` would refuse at the reports (a helper bound by a step is run by no one), ``submit`` refuses
+            diagnostics.append(_diag(f"/artifacts/generated_symbols/{index}", "RUNNER_NOT_A_TEST", f"{node} — помощник, а не тест: runner его не соберёт, отчёта по нему не будет; "
+                                     "в связях, кроме setup, — только тестовые методы; шаг свяжи с тестом, который его выполняет; помощника подготовки оставь символом и свяжи как setup"))
         bindings[pair] = {"path": file, "relative_path": file_map[pair[0]]["path"], "locator": symbol["locator"], "node": node}
     if language == "java":
         from tools.discover_project import junit_params_available
