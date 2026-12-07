@@ -281,6 +281,8 @@ def context_root_problem(project_root: Path, module_root: Path, relative: str) -
     current = project
     for part in raw.parts:
         current /= part
+        if not os.path.lexists(current):
+            return f"{relative}: нет такого каталога"
         if _is_reparse(current):
             return f"{relative}: симлинк или reparse-точка"
     if not current.is_dir():
@@ -1218,6 +1220,8 @@ def baseline_external_input_paths(project_root: Path, baseline: Mapping[str, Any
         project_path = str(item["project_path"])
         if Path(project_path).name == ".skillsrc" or not prefix or project_path.startswith(prefix) or project_path.startswith(context):
             continue
+        if not os.path.lexists(Path(project_root) / Path(project_path)):
+            continue  # gone since the baseline: the build does not take it, the comparison names it as removed
         result.append(Path(project_root) / Path(project_path))
     return result
 
