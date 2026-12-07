@@ -131,3 +131,28 @@ def test_the_phrase_of_an_unwritable_path_names_every_cause_of_the_refusal() -> 
     from tools.fixes import UNWRITABLE_PATH_FIX
 
     assert all(word in UNWRITABLE_PATH_FIX for word in ("вне корня тестов", "ссылк", "папк", "файл"))
+
+
+def _fix_of(tmp_path: Path, path: str) -> str:
+    run = _held_run(tmp_path)
+    prepare_stage(run["root"], GENERATOR)
+    return submit_stage(run["root"], GENERATOR, _answer(run, path))[1]["fix"]
+
+
+def test_a_path_outside_the_test_root_is_refused_with_the_root_and_the_form_of_the_path(tmp_path: Path) -> None:
+    fix = _fix_of(tmp_path, "sample2.py")
+    assert "`tests/`" in fix and "от каталога модуля" in fix and "sample2.py" not in fix
+
+
+def test_a_folder_in_the_place_of_the_path_is_not_told_as_outside_the_root(tmp_path: Path) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "sub.py").mkdir()
+    fix = _fix_of(tmp_path, "tests/sub.py")
+    assert "вне корня" not in fix and "`tests/`" in fix
+
+
+def test_the_refusal_tells_a_path_outside_the_test_root_from_a_path_that_cannot_be_written(tmp_path: Path) -> None:
+    (tmp_path / "tests" / "sub.py").mkdir(parents=True)
+    frozen = {"test_root": "tests", "inputs": [], "module": "."}
+    refused = generated_delta.path_refusals(tmp_path, tmp_path, frozen, [{"path": "sample2.py"}, {"path": "tests/sub.py"}, {"path": "tests/new.py"}])
+    assert refused == [(0, "outside"), (1, "unwritable")]

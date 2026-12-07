@@ -53,3 +53,8 @@ def test_a_free_sentence_of_disagreement_reaches_the_analyst_as_other_and_makes_
     marker = {"warnings": [sentence], "artifacts": {"analytics_documentation": {"requirements": [{"source_requirement_id": "SREQ-0003", "text": "x"}]}}}
     assert gap_rows(marker) == []
     assert "## Прочее\n\n- " + sentence in analyst_questions(marker["warnings"])
+
+
+def test_the_sample_and_the_contract_of_the_generator_start_a_path_with_the_test_root_of_the_module_directory() -> None:
+    assert '"path":"<test_root>/<' in _text("skills/tc-to-autotest/references/artifact-sample.md")
+    assert "from the module directory, starting with `test_root/`" in _text("skills/tc-to-autotest/references/automation-output-contract.md")
