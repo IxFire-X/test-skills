@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers_project import junction
+from tests.helpers_project import junction, nested_project
+from tests.helpers_run import csv_scan
 from tests.test_cases_import import CSV, _project, _scan
 
 CSV_PATH = "cases/zephyr.csv"
@@ -133,3 +134,46 @@ def test_ready_gives_the_context_the_path_of_the_cases_that_the_check_of_the_csv
 
 def test_ready_has_no_cases_in_the_context_when_the_check_of_the_csv_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _context_cases_of_ready(_project(tmp_path), monkeypatch, "cases/missing.csv") == [None]
+
+
+def _nested_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """A nested module, the CSV of cases in ``cases/`` of the project root, outside the module."""
+    from tests.test_scan_exclusions import _write
+
+    project, module = nested_project(tmp_path)
+    _write(module, "src/app.py", "X = 1\n")
+    (project / "cases").mkdir()
+    (project / CSV_PATH).write_bytes(CSV.encode("utf-8"))
+    code, scan = csv_scan(project, monkeypatch, module="nested")
+    assert code == 0, scan
+    return project, Path(scan["run_root"])
+
+
+def test_a_csv_outside_a_nested_module_is_read_by_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+    from tools.cases_import import run_csv
+
+    _project_root, root = _nested_scan(tmp_path, monkeypatch)
+    found = run_csv(root, pilot_state.derive_state(root)["attempts"][-1])
+    assert found is not None and found[0] == CSV_PATH and found[1] == CSV.encode("utf-8")
+
+
+def test_a_csv_outside_a_nested_module_changed_after_the_scan_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+    from tools.cases_import import CasesImportError, run_csv
+
+    project, root = _nested_scan(tmp_path, monkeypatch)
+    attempt = pilot_state.derive_state(root)["attempts"][-1]
+    assert run_csv(root, attempt) is not None  # the refusal below is of the change, not of the place
+    (project / CSV_PATH).write_bytes((CSV + "\n").encode("utf-8"))
+    with pytest.raises(CasesImportError) as refused:
+        run_csv(root, attempt)
+    assert refused.value.code == "IMPORT_CSV_CHANGED"
+
+
+def test_a_csv_outside_a_nested_module_is_no_context_of_a_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _project_root, root = _nested_scan(tmp_path, monkeypatch)
+    from tools import pilot_state
+
+    attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
+    assert CSV_PATH not in _context_paths(root, attempt_id)
