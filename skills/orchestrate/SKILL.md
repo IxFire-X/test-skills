@@ -92,4 +92,4 @@ go on from `state` and `next` (`waiting_for: model` — the answer to the reques
 ## Stop conditions
 
 Stop without a guess: invalid/unsupported version, ambiguous module, unsafe path, required invention, unavailable tool/model, schema/semantic/provenance failure, secret exposure,
-baseline drift, stale digest/readback, unproved reviewer isolation, going beyond the authorized scope. Keep the factual partial evidence; do not pass `implemented_unverified` off as verified readiness.
+baseline drift named by a refusal or by `state: drift`, stale digest/readback, unproved reviewer isolation, going beyond the authorized scope. Keep the factual partial evidence; do not pass `implemented_unverified` off as verified readiness.

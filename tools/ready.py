@@ -797,7 +797,9 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
                 for blocker in _baseline_blockers(project, selected):
                     rows.append(_row(f"execution:baseline:{blocker['file']}", EXECUTION, "WARN",
                                      f"{blocker['file']}: {blocker['reason']}; прогон пойдёт как cases-only-v1", blocker["fix"]))
-    if profile == "local-pilot-v1":
+    from tools.stages import stops_on_drift
+
+    if profile == "local-pilot-v1" and stops_on_drift("cases-only-v1" if any("пойдёт как cases-only-v1" in row["message"] for row in rows) else profile):  # the mode the run goes in
         freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish или ingest: иначе materialize закроет прогон, "
                   "а ingest остановится на дрейфе; вернуть файлы или начать новый scan")
     else:  # PT2: the cases-only profile has no execution

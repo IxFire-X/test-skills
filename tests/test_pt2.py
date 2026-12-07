@@ -110,7 +110,8 @@ def test_ready_says_finish_in_the_cases_only_row_and_ingest_where_it_exists(tmp_
     project = _python_project(tmp_path, runtime=False)
     cases = next(row for row in check(project, [], "cases-only-v1", "nested")["checks"] if row["id"] == "run:freeze")["message"]
     assert "до finish:" in cases and "ingest" not in cases and "materialize" not in cases
-    pilot = next(row for row in check(project, [], "local-pilot-v1", "nested")["checks"] if row["id"] == "run:freeze")["message"]
+    ready = _python_project(tmp_path / "ready", runtime=True)  # a pilot request with a build goes as mode B; without it, as cases-only (the row says so)
+    pilot = next(row for row in check(ready, [], "local-pilot-v1", "nested")["checks"] if row["id"] == "run:freeze")["message"]
     assert "до finish или ingest" in pilot
 
 
