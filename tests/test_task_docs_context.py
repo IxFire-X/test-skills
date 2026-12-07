@@ -109,3 +109,46 @@ def test_without_docs_the_selection_is_unchanged_and_warns_about_to_do(tmp_path:
     assert {"services/api/docs/to_do/T1/spec.md", "services/api/docs/to_do/T2/spec.md"} <= context
     warning = next(item for item in scan["warnings"] if "to_do" in str(item))
     assert "3 файл" in str(warning) and "--docs" in str(warning)
+
+
+def _outside_doc_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
+    project, module = _project(tmp_path)
+    _write(module, "src/app.py", "X = 1\n")
+    _write(project, "docs/to_do/T1/spec.md", "Задача 1.\n")
+    scan = _scan(project, monkeypatch, ["docs/to_do/T1/spec.md"])
+    return project, Path(scan["run_root"]), project / "docs/to_do/T1/spec.md"
+
+
+def test_a_task_document_outside_the_module_deleted_after_the_scan_is_named_as_changed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root, doc = _outside_doc_run(tmp_path, monkeypatch)
+    doc.unlink()
+    status = run_pipeline.status_result(project, root.name)
+    assert status["drift"]["changed"] == ["docs/to_do/T1/spec.md"] and "drift_check_error" not in status
+
+
+def test_a_task_document_outside_the_module_replaced_by_a_link_still_stops_as_a_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_project import junction
+
+    project, root, doc = _outside_doc_run(tmp_path, monkeypatch)
+    folder = doc.parent
+    folder.rename(tmp_path / "moved")
+    junction(folder, tmp_path / "moved")
+    assert "reparse" in json.dumps(run_pipeline.status_result(project, root.name)["drift_check_error"])
+
+
+def test_a_context_root_that_is_gone_is_not_called_a_link(tmp_path: Path) -> None:
+    from tools.project_inventory import context_root_problem
+
+    project, module = _project(tmp_path)
+    assert context_root_problem(project, module, "shared") == "shared: нет такого каталога"
+
+
+def test_a_context_root_that_is_a_link_is_still_called_a_link(tmp_path: Path) -> None:
+    from tests.helpers_project import junction
+    from tools.project_inventory import context_root_problem
+
+    project, module = _project(tmp_path)
+    (tmp_path / "elsewhere").mkdir()
+    junction(project / "shared", tmp_path / "elsewhere")
+    assert context_root_problem(project, module, "shared") == "shared: симлинк или reparse-точка"
+
