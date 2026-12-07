@@ -16,7 +16,7 @@ from tests.test_pack_profile import copy_profile
 from tools import carry, run_report, stage_steps
 from tools.batch_assembly import with_digest
 from tools.orchestrate_test_case_revision import journal_assembly
-from tools.pilot_state import (derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
+from tools.pilot_state import (as_recorded, closure_cache, derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
                                read_effective_canonical, read_model_request)
 from tools.review_canaries import nonce_digest
 
@@ -255,3 +255,13 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     line = (f"- Перенесено без переписывания: 2 из 3 кейсов — их требования и относящиеся к ним строки документов не изменились (прогон {source['run_root'].name[:8]}, "
             "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")
     assert line in run_report.render_markdown(report).splitlines()
+
+
+def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pack: Path, source: dict) -> None:
+    root, attempt_id = _all_carried(pack, source)
+    (source["project"] / DOCUMENT).write_text("# Требования\n\n" + "\n".join(_lines(1)) + "\n", encoding="utf-8")
+    with closure_cache():
+        with as_recorded(root):
+            journal_assembly(root, attempt_id)
+        with pytest.raises(ValueError):
+            journal_assembly(root, attempt_id)
