@@ -21,40 +21,39 @@ from tools.cases_import import refuse_secrets
 from tools.style_samples import select
 from tools.zephyr_csv import parse_zephyr_csv
 
-TOKEN = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2"  # a token by its signature, a password by its word: built in pieces
-VALUE = "Qw" + "erty" + "-9137x"
+TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x"  # a token by its signature, a password by its word: built in pieces
 ROOT = Path(__file__).resolve().parent.parent
 OWNERS = {"hide_text", "quoted_line_rule", "hide_passwords"}
 SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template_export cases_scope openspec_scope style_samples "
          "reference_match requirement_lines").split()
 B, S, R, T = "test_secret_bypasses::", "test_secret_replace_third::", "test_cases_import::", "test_message_registry::"
-# (kind, "module:function,function", the owner a closed row calls, the tests that hold it, why).  Kinds: closed — through the owner; upstream — the text
+# (kind, "module:function,function", the owner a closed row calls, the tests that hold it, why, the number of its quoting interpolations).  Kinds: closed — through the owner; upstream — the text
 # of a file the inventory or ``refuse_secrets`` judged first; id — numbers, digests, codes, closed words, paths; carrier — the error class; pattern — no message; debt — v0.10.
 ROWS = (
-    ("closed", "zephyr_csv:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells"),
-    ("closed", "doc_sections:find_section", "quoted_line_rule", (B + "test_missing_section_listing_does_not_print_a_heading_with_a_secret",), "headings of a missing section"),
-    ("closed", "requirements_file:_cell", "quoted_line_rule", ("test_requirements_file::test_a_line_the_inventory_would_call_a_secret_is_not_shown",), "lines quoted in requirements.md"),
-    ("closed", "cases_import:refuse_secrets,password_cells", "hide_passwords", (B + "test_a_key_that_is_a_value_hidden_in_another_cell_is_refused",), "row and column, never the value"),
-    ("closed", "cases_import:refuse_repeated_keys,report_lines,_named", "", (R + "test_a_repeated_key_that_is_a_secret_is_the_secret_refusal_and_never_quoted",), "Key, in its form of a Key, after refuse_secrets"),
-    ("upstream", "style_samples:select,hint_lines,_within", "", (T + "test_a_long_sample_is_named_by_a_title_with_the_password_hidden",), "cases after refuse_secrets"),
-    ("upstream", "openspec_scope:_regression,_regression_line,lines,summary_tail,question", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "names of a scanned document"),
-    ("upstream", "doc_sections:view", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "headings of a scanned document"),
-    ("upstream", "requirement_lines:_block", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "lines of a scanned document"),
-    ("id", "cases_import:read_cases", "", (), "words of the closed set _SERVICE_EXPECTED"),
-    ("id", "cases_import:slice_value,_pinned,import_requirements", "", (), "digest, rule id, attempt id"),
-    ("id", "requirements_file:_render,_row,_where", "", (), "requirement ids, table layout, numbers"),
-    ("id", "requirement_lines:changed_document_lines", "", (), "a path (see debt: file names)"),
-    ("id", "zephyr_template_export:export_import_csv", "", (), "a path of the package"),
-    ("carrier", "cases_import:__init__", "", (), "code and detail are judged where raised"),
-    ("carrier", "zephyr_csv:__init__", "", (), "code and detail are judged where raised"),
-    ("carrier", "zephyr_template_export:__init__", "", (), "code and detail are judged where raised"),
-    ("pattern", "cases_import:_alternation,_masked,_quoted,hide_passwords,tree", "", (), "builds a regex or a view, no message"),
-    ("debt", "cases_import:_verdict_errors,require_case_links", "", (), "v0.10: ids of the model answer returned in IMPORT_CASE_LINKS (answers are not scanned)"),
-    ("debt", "requirements_file:write_requirements_file", "", (), "v0.10: the text of an exception of the render in requirements_file_error"),
-    ("debt", "*:Key", "", (), "v0.10: a password under six characters is no secret; as a Key it is printed by the repeat of a Key"),
-    ("debt", "*:file names", "", (), "v0.10: a token in the name of a CSV or a document is printed with its path"),
-    ("debt", "*:clean replaced by clean", "", (), "v0.10: a CSV replaced by a CSV without a secret between check and read"),
-    ("debt", "*:zephyr template", "", (), "v0.10: the template of the Zephyr export is not scanned, its column names are printed"),
+    ("closed", "zephyr_csv:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells", 4),
+    ("closed", "doc_sections:find_section", "quoted_line_rule", (B + "test_missing_section_listing_does_not_print_a_heading_with_a_secret",), "headings of a missing section", 6),
+    ("closed", "requirements_file:_cell", "quoted_line_rule", ("test_requirements_file::test_a_line_the_inventory_would_call_a_secret_is_not_shown",), "lines quoted in requirements.md", 0),
+    ("closed", "cases_import:refuse_secrets,password_cells", "hide_passwords", (B + "test_a_key_that_is_a_value_hidden_in_another_cell_is_refused",), "row and column, never the value", 8),
+    ("closed", "cases_import:refuse_repeated_keys,report_lines,_named", "", (R + "test_a_repeated_key_that_is_a_secret_is_the_secret_refusal_and_never_quoted",), "Key, in its form of a Key, after refuse_secrets", 7),
+    ("upstream", "style_samples:select,hint_lines,_within", "", (T + "test_a_long_sample_is_named_by_a_title_with_the_password_hidden",), "cases after refuse_secrets", 6),
+    ("upstream", "openspec_scope:_regression,_regression_line,lines,summary_tail,question", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "names of a scanned document", 30),
+    ("upstream", "doc_sections:view", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "headings of a scanned document", 5),
+    ("upstream", "requirement_lines:_block", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "lines of a scanned document", 2),
+    ("id", "cases_import:read_cases", "", (), "words of the closed set _SERVICE_EXPECTED", 1),
+    ("id", "cases_import:slice_value,_pinned,import_requirements", "", (), "digest, rule id, attempt id", 3),
+    ("id", "requirements_file:_render,_row,_where", "", (), "requirement ids, table layout, numbers", 5),
+    ("id", "requirement_lines:changed_document_lines", "", (), "a path (see debt: file names)", 2),
+    ("id", "zephyr_template_export:export_import_csv", "", (), "a path of the package", 1),
+    ("carrier", "cases_import:__init__", "", (), "code and detail are judged where raised", 1),
+    ("carrier", "zephyr_csv:__init__", "", (), "code and detail are judged where raised", 1),
+    ("carrier", "zephyr_template_export:__init__", "", (), "code and detail are judged where raised", 1),
+    ("pattern", "cases_import:_alternation,_masked,_quoted,hide_passwords,tree", "", (), "builds a regex or a view, no message", 6),
+    ("debt", "cases_import:_verdict_errors,require_case_links", "", (), "v0.10: ids of the model answer returned in IMPORT_CASE_LINKS (answers are not scanned)", 8),
+    ("debt", "requirements_file:write_requirements_file", "", (), "v0.10: the text of an exception of the render in requirements_file_error", 2),
+    ("debt", "*:Key", "", (), "v0.10: a password under six characters is no secret; as a Key it is printed by the repeat of a Key", None),
+    ("debt", "*:file names", "", (), "v0.10: a token in the name of a CSV or a document is printed with its path", None),
+    ("debt", "*:clean replaced by clean", "", (), "v0.10: a CSV replaced by a CSV without a secret between check and read", None),
+    ("debt", "*:zephyr template", "", (), "v0.10: the template of the Zephyr export is not scanned, its column names are printed", None),
 )
 
 
@@ -94,7 +93,6 @@ def _safe(e: ast.AST) -> bool:
 
 
 def _quoting(node: ast.AST) -> list[str]:
-    """The interpolations of a function (f-string, ``.format``, ``"…" + x``) that are not safe."""
     out = []
     for item in _own(node):
         if isinstance(item, ast.FormattedValue):
@@ -130,8 +128,14 @@ def test_no_row_names_a_function_that_is_gone() -> None:
     assert gone == []
 
 
+def test_a_row_holds_the_number_of_quoting_interpolations_it_was_written_for() -> None:
+    """A new ``f"…{text}"`` in a function that has a row is a new message: through the owner, then the number here changes with it."""
+    now = {where: sum(len(_quoting(_defs(ROOT / "tools" / f"{where.split(':')[0]}.py")[name])) for name in where.split(":")[1].split(",")) for _k, where, *_ in ROWS if where[0] != "*"}
+    assert now == {where: n for _k, where, *_, n in ROWS if where[0] != "*"}
+
+
 def test_a_closed_row_calls_its_owner() -> None:
-    for kind, where, owner, _tests, _why in ROWS:
+    for kind, where, owner, *_ in ROWS:
         if kind == "closed" and owner:
             module, names = where.split(":")
             calls = {n.func.id for name in names.split(",") for n in ast.walk(_defs(ROOT / "tools" / f"{module}.py")[name]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
@@ -139,11 +143,11 @@ def test_a_closed_row_calls_its_owner() -> None:
 
 
 def test_a_debt_names_its_version() -> None:
-    assert all("v0.10" in why for kind, _where, _owner, _tests, why in ROWS if kind == "debt")
+    assert all("v0.10" in why for kind, _where, _owner, _tests, why, _n in ROWS if kind == "debt")
 
 
 def _tests() -> list[str]:
-    return sorted({ref for _kind, _where, _owner, tests, _why in ROWS for ref in tests})
+    return sorted({ref for _kind, _where, _owner, tests, *_ in ROWS for ref in tests})
 
 
 def test_the_tests_a_row_names_exist() -> None:
