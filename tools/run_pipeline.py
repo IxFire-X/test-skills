@@ -301,7 +301,7 @@ def _scan(args: Any) -> int:
         module_root, module = _resolve_scan_module(project, getattr(args, "module", None), skillsrc_document)
         module_path = module_root.resolve().relative_to(project).as_posix() or "."
         scope["module"] = module_path
-        task_files = _outside_task_files(project, module_root, getattr(args, "docs", None))
+        task_files = _outside_task_files(project, module_root, getattr(args, "docs", None), getattr(args, "cases", None))
         append_event(
             run_root,
             "MODULE_SELECTED",

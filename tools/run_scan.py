@@ -1204,7 +1204,7 @@ def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> lis
     return [*named, *([cases] if cases and cases not in named else [])]
 
 
-def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None, cases: str | None = None) -> list[Path]:
+def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> list[Path]:
     """The files the flags of the scan name (--docs, --cases) that lie in the project outside the module (the root of a multi-module project):
     they join the inventory as parent files, bound by its digest, and are read as documents only.  A document the rules of the
     inventory leave out stops the scan with its rule; the CSV of --cases they leave out (a secret) stays out, as in a module: the manifest pins its bytes."""
