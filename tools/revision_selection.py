@@ -366,7 +366,7 @@ def coverage_gaps(document: dict[str, Any]) -> list[str]:
     return [document["requirements"][index]["requirement_id"] for index in uncovered_requirements(document["requirements"], document["test_cases"])]
 
 
-def _owners(document: dict[str, Any]) -> dict[str, str]:
+def case_owners(document: dict[str, Any]) -> dict[str, str]:
     """case, step, expectation and assertion IDs (document-global) -> the case that owns them."""
     owners: dict[str, str] = {}
     for case in document["test_cases"]:
@@ -384,7 +384,7 @@ def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequ
     blocking findings name, canary findings excepted, and the cases of a group that is left with one variant."""
     from tools.review_canaries import canary_finding
 
-    owners, rejected, said = _owners(candidate), set(), {}
+    owners, rejected, said = case_owners(candidate), set(), {}
     if not any(item.get("severity") == "BLOCKING" for item in report.get("findings") or []):
         return "NO_BLOCKING", [], [], {}  # sent back with nothing that blocks: the schema forbids it, and the code does not lean on that
     for finding in report.get("findings") or []:
@@ -479,7 +479,7 @@ def finding_code(value: Any) -> str:
 def rework_request(candidate: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
     """What the generator of the rework reads: the rejected cases as the reviewer saw them (r1) and the blocking findings that rejected each (code, text,
     the ids of that case) — a function of r1 and the outcome.  The texts are the reviewer's: a view is data, each finding cut at ``REWORK_TEXT_MAX``."""
-    owners = _owners(candidate)
+    owners = case_owners(candidate)
     return {"view": REWORK_VIEW, "cases": [case for case in candidate["test_cases"] if case["case_id"] in outcome["rejected"]],
             "capabilities": candidate["operation_capabilities"],  # every one: a case that lacked a read step needs the capability of one it did not name (R6, TC-B1-011)
             "findings": {case_id: [{"code": finding_code(finding.get("code")), "message": str(finding.get("message"))[:REWORK_TEXT_MAX],
@@ -554,7 +554,7 @@ def _second_round(report: dict[str, Any], r3: dict[str, Any], reworked: set[str]
     rejects them all; one that names only other cases is ``ignored`` (what the first round accepted the second cannot reject)."""
     if report.get("verdict") == "ПРИНЯТО":
         return set(), {}, 0
-    owners, rejected, said, ignored = _owners(r3), set(), {}, 0
+    owners, rejected, said, ignored = case_owners(r3), set(), {}, 0
     blocking = [finding for finding in report.get("findings") or [] if finding.get("severity") == "BLOCKING"]
     for finding in blocking:
         related = [item for item in finding.get("related_ids") or [] if item in owners]

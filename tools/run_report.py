@@ -38,7 +38,6 @@ SEPARATOR = " — "
 _REVIEWS = {"cases": ("tc-reviewer:", "validation_report", "Замечания ревью", "Ревью приняло кейсы; это мелочи, кейсы код не менял."),
             "autotests": ("autotest-reviewer:", "autotest_review", "Замечания ревью автотестов",
                           "Ревью приняло автотесты; это мелочи, автотесты код не менял.")}
-_NOTE_VERDICTS = frozenset({"ПРИНЯТО", "AUTO_FIX_APPLIED"})
 _NOTE_SEVERITIES = ("WARNING", "INFO")
 _SAFE_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,39}$")
 _ROLES = ("context-marker", "tc-generator", "tc-reviewer", "tc-to-autotest", "autotest-reviewer")
@@ -206,13 +205,15 @@ def _automation_ids(root: Path, attempt_id: str, stage: str, before: int) -> set
 
 
 def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict[str, Any]:
-    """The WARNING/INFO findings of the accepted review (``cases`` or the newest ``autotests``); only reads the journal.
+    """The WARNING/INFO findings of the review that selected the set (``cases`` or the newest ``autotests``), those of a control error
+    (``canary_finding``) excepted; the word of the verdict does not decide, a blocking finding of a real case silences them.  Only reads the journal.
 
     ``items`` may leave the workplace: a code only when it is an identifier, related IDs only those of the effective
     document, and for the autotest review also of the reviewed automation (the others are counted).  ``texts`` keep the model text for the analyst questions only.  ``path`` is the
     journal-bound reviewer answer.  The code never changes a case or recomputes the verdict.
     """
-    from tools import pilot_state as pilot
+    from tools import pilot_state as pilot, review_canaries
+    from tools.revision_selection import case_owners
 
     root = Path(run_root)
     empty: dict[str, Any] = {"count": 0, "path": None, "items": [], "texts": []}
@@ -225,15 +226,23 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     try:
         publication = pilot.read_model_stage_artifact(root, attempt_id, stage, str(responses[-1]["artifact_digest"]))
         report = publication["artifact"]["artifacts"][key]
-        findings = [row for row in report.get("findings") or [] if row.get("severity") in _NOTE_SEVERITIES]
-    except (AttributeError, KeyError, OSError, TypeError, ValueError):
-        return empty
-    if report.get("verdict") not in _NOTE_VERDICTS or not findings:
+        rows = report.get("findings") or []
+        if not any(row.get("severity") in _NOTE_SEVERITIES for row in rows):
+            return empty  # nothing to tell: nothing is read
+        canaries = (review_canaries.verify(root, attempt_id) or []) if review == "cases" else []
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):  # CanaryMismatch too: the control errors unknown, nothing is told
         return empty
     try:
-        known = _document_ids(pilot.read_effective_canonical(root, attempt_id)["document"])
+        document = pilot.read_effective_canonical(root, attempt_id)["document"]
+        known, owners = _document_ids(document), case_owners(document)
     except (KeyError, OSError, TypeError, ValueError):
-        known = set()  # no effective document yet: no ID is confirmed, all are counted as dropped
+        known, owners = set(), {}  # no effective document yet: no ID is confirmed, all are counted as dropped
+    own = {id(row): review_canaries.canary_finding(canaries, row, {owners[value] for value in row.get("related_ids") or [] if value in owners}) for row in rows}
+    if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
+        return empty  # the review sent real cases back: the set is not accepted as it stands
+    findings = [row for row in rows if row.get("severity") in _NOTE_SEVERITIES and not own[id(row)]]
+    if not findings:
+        return empty
     if review == "autotests":
         known |= _automation_ids(root, attempt_id, stage.replace("autotest-reviewer:", "tc-to-autotest:"), responses[-1]["seq"])
     items, texts = [], []
