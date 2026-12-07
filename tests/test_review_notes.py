@@ -223,7 +223,7 @@ def test_autotest_notes_reach_the_report_the_questions_and_status(tmp_path: Path
 REAL, CONTROL = "Единицы веса в кейсе названы неточно.", "Контрольная ошибка названа в ожидании: граница 6."
 
 
-def _reviewed(tmp_path: Path, blocking_real: bool) -> dict:
+def _reviewed(tmp_path: Path, blocking_real: bool, extra=lambda place, other, finding: ()) -> dict:
     from tests.helpers_review import canary_answer, fake_seed, finding, submit_review
     from tests.helpers_run import generated_run
     from tools import review_canaries, stage_steps
@@ -235,7 +235,7 @@ def _reviewed(tmp_path: Path, blocking_real: bool) -> dict:
     place, other = review_canaries.verify(run["run_root"], run["attempt_id"])
     where = [place["case_id"], place["step_id"], place["expectation_id"]]
     findings = [finding("BLOCKING", where, CONTROL), finding("WARNING", [other["case_id"]], REAL), finding("INFO", [other["case_id"]], REAL),
-                finding("WARNING", where, CONTROL)] + ([finding("BLOCKING", [other["case_id"]], REAL)] if blocking_real else [])
+                finding("WARNING", where, CONTROL)] + ([finding("BLOCKING", [other["case_id"]], REAL)] if blocking_real else []) + list(extra(place, other, finding))
     submit_review(run, canary_answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=findings))
     return run
 
@@ -268,3 +268,18 @@ def test_a_note_on_a_control_error_reaches_nobody(caught_with_notes: dict) -> No
     write_report(run_root.parents[1], run_root.name)
     for name in ("report.json", "report.md", "questions-for-analyst.md"):
         assert CONTROL not in (run_root / name).read_text(encoding="utf-8")
+
+
+LEAK = "ПРОБА-УТЕЧКА"
+ON_PLACE = {"expectation and another case": lambda place, other, f: [f("WARNING", [place["expectation_id"], other["case_id"]], f"{LEAK} граница 6 и кейс рядом.")],
+            "step of a removed check": lambda place, other, f: [f("WARNING", [other["step_id"]], f"{LEAK} нет проверки delta = 1.")]}
+
+
+@pytest.mark.parametrize("name", list(ON_PLACE))
+def test_a_note_naming_the_place_of_a_control_error_reaches_nobody(tmp_path: Path, name: str) -> None:
+    run = _reviewed(tmp_path, False, ON_PLACE[name])
+    run_root = run["run_root"]
+    write_report(run_root.parents[1], run_root.name)
+    assert review_notes(run_root, run["attempt_id"])["count"] == 2
+    for file in ("report.json", "report.md", "questions-for-analyst.md"):
+        assert LEAK not in (run_root / file).read_text(encoding="utf-8")
