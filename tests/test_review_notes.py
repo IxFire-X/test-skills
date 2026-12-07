@@ -283,3 +283,18 @@ def test_a_note_naming_the_place_of_a_control_error_reaches_nobody(tmp_path: Pat
     assert review_notes(run_root, run["attempt_id"])["count"] == 2
     for file in ("report.json", "report.md", "questions-for-analyst.md"):
         assert LEAK not in (run_root / file).read_text(encoding="utf-8")
+
+
+def test_the_review_of_a_rework_blocking_on_the_place_of_a_first_round_control_error_gives_no_notes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_rework_review import REVIEW, _answer, _open, _ready
+    from tests.test_rework_stage import _finding as rework_finding, _ids, _put
+    from tests.test_stage_steps import _call
+
+    run = _ready(tmp_path, monkeypatch, capsys)
+    one, two = _ids(run)
+    _open(run, capsys)
+    _put(run["run_root"], REVIEW, _answer(run, "ТРЕБУЕТ ДОРАБОТКИ", rework_finding("BLOCKING", [one["steps"][0]["expectations"][0]["expectation_id"]], "Ожидание называет 6, а требование 5.", code="STILL"),
+                                          rework_finding("WARNING", [one["case_id"]], "Формулировка."), rework_finding("WARNING", [two["case_id"]], "Формулировка.")))
+    _call(capsys, "submit", run["run_root"], REVIEW)
+    assert review_notes(run["run_root"], run["attempt_id"])["count"] == 0
