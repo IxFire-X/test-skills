@@ -84,12 +84,17 @@ def _checked_target(project: Path, module: Path, root: Path, test_root: str, pat
 
 
 def path_refusals(project: Path, module: Path, frozen: Mapping[str, Any], generated: Sequence[Any]) -> list[tuple[int, str]]:
-    """The rows of the generated files whose path ``materialize`` refuses for good before it writes, with the kind: ``held`` (the frozen inventory holds it) or ``unwritable``
-    (outside the test root, or a file no run owns lies there).  The path refusals of ``submit`` of the generator and of the write are these: both take them from ``held_indexes`` and ``_checked_target``."""
+    """The rows of the generated files whose path ``materialize`` refuses for good before it writes, with the kind: ``held`` (the frozen inventory holds it), ``outside`` (not
+    below the test root of the module) or ``unwritable`` (a link, a folder or a file no run owns lies there).  The path refusals of ``submit`` of the generator and of the write are these: both take them from ``held_indexes`` and ``_checked_target``."""
     test_root = str(frozen.get("test_root") or "")
     refused = [(index, "held") for index in held_indexes(frozen, generated)]
     for index, row in enumerate(generated):
         if any(index == known for known, _kind in refused) or not isinstance(row, Mapping) or not isinstance(row.get("path"), str):
+            continue
+        try:
+            _target(module, test_root, row["path"])
+        except GeneratedDeltaError:
+            refused.append((index, "outside"))
             continue
         try:
             _checked_target(project, module, module / test_root, test_root, row["path"], False)

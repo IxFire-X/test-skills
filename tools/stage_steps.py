@@ -304,7 +304,7 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
         refused = execution_gate.load_mode_b("generated_delta").path_refusals(project_of(root), project_of(root) / str(attempt["module"]), frozen, value["artifacts"]["generated_files"])
         from tools.fixes import PATH_FIXES
 
-        rows = [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT", "fix": PATH_FIXES[kind]} for index, kind in refused]
+        rows = [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT", "fix": PATH_FIXES[kind].replace("{root}", str(frozen["test_root"]).rstrip("/"))} for index, kind in refused]
     _refuse_rows(stage, rows)
 
 

@@ -109,14 +109,14 @@ def test_a_file_that_lies_in_the_test_root_outside_the_inventory_is_refused_at_s
 
 
 def test_a_path_that_materialize_cannot_write_has_its_own_fix_and_a_held_one_keeps_its_own(tmp_path: Path) -> None:
-    from tools.fixes import HELD_PATH_FIX, UNWRITABLE_PATH_FIX
+    from tools.fixes import HELD_PATH_FIX, OUTSIDE_PATH_FIX, UNWRITABLE_PATH_FIX
 
-    for name, path, own, other in (("a", "sample2.py", UNWRITABLE_PATH_FIX, HELD_PATH_FIX), ("b", None, HELD_PATH_FIX, UNWRITABLE_PATH_FIX)):
+    for name, path, own, others in (("a", "sample2.py", OUTSIDE_PATH_FIX, (HELD_PATH_FIX, UNWRITABLE_PATH_FIX)), ("b", None, HELD_PATH_FIX, (OUTSIDE_PATH_FIX, UNWRITABLE_PATH_FIX))):
         (tmp_path / name).mkdir()
         run = _held_run(tmp_path / name)
         prepare_stage(run["root"], GENERATOR)
         fix = submit_stage(run["root"], GENERATOR, _answer(run, path))[1]["fix"]
-        assert own in fix and other not in fix
+        assert own.replace("{root}", "tests") in fix and not any(other.replace("{root}", "tests") in fix for other in others)
 
 
 def test_a_folder_in_the_place_of_the_path_is_refused_at_submit_as_an_answer_to_mend(tmp_path: Path) -> None:
@@ -127,14 +127,15 @@ def test_a_folder_in_the_place_of_the_path_is_refused_at_submit_as_an_answer_to_
     assert code == 2 and out["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and "/artifacts/generated_files/0/path MATERIALIZATION_CONFLICT" in out["message"], out
 
 
-def test_the_phrase_of_an_unwritable_path_names_every_cause_of_the_refusal() -> None:
-    from tools.fixes import UNWRITABLE_PATH_FIX
+def test_the_phrases_of_an_unwritable_path_name_every_cause_of_the_refusal() -> None:
+    from tools.fixes import OUTSIDE_PATH_FIX, UNWRITABLE_PATH_FIX
 
-    assert all(word in UNWRITABLE_PATH_FIX for word in ("вне корня тестов", "ссылк", "папк", "файл"))
+    assert "вне корня тестов" in OUTSIDE_PATH_FIX and all(word in UNWRITABLE_PATH_FIX for word in ("ссылк", "папк", "файл"))
 
 
 def _fix_of(tmp_path: Path, path: str) -> str:
     run = _held_run(tmp_path)
+    (tmp_path / "tests" / "sub.py").mkdir()  # a folder in the place of ``tests/sub.py``
     prepare_stage(run["root"], GENERATOR)
     return submit_stage(run["root"], GENERATOR, _answer(run, path))[1]["fix"]
 
@@ -145,8 +146,6 @@ def test_a_path_outside_the_test_root_is_refused_with_the_root_and_the_form_of_t
 
 
 def test_a_folder_in_the_place_of_the_path_is_not_told_as_outside_the_root(tmp_path: Path) -> None:
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "sub.py").mkdir()
     fix = _fix_of(tmp_path, "tests/sub.py")
     assert "вне корня" not in fix and "`tests/`" in fix
 

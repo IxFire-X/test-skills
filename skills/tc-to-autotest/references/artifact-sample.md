@@ -5,7 +5,7 @@
 ```json
 {"schema_version":"5.0.0","stage":"tc-to-autotest","warnings":[],"artifacts":{"automation_status":"GENERATED","automation_revision":1,"predecessor_automation_sha256":null,"correction_review_sha256":null,
 "source":{"document_id":"<TCDOC-…>","revision":1},
-"generated_files":[{"file_id":"FILE-1","path":"<путь класса по FQN под корнем тестов модуля>","language":"java","framework":"junit5","content":"<текст класса>"}],
+"generated_files":[{"file_id":"FILE-1","path":"<test_root>/<путь класса по FQN>","language":"java","framework":"junit5","content":"<текст класса>"}],
 "generated_symbols":[{"file_id":"FILE-1","symbol_id":"SYMBOL-001","locator":{"kind":"java_class_method","class_fqn":"<FQN>","method_name":"<метод>"}}],
 "implementation_relations":[
 {"kind":"operation","case_id":"TC-B1-001","step_id":"STEP-B1-001-01","file_id":"FILE-1","symbol_id":"SYMBOL-001"},
