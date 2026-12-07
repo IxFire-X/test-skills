@@ -507,8 +507,8 @@ def _names(marker: str, text: str) -> bool:
 
 
 def _has_id(text: str, identifier: str) -> bool:
-    """An ID named whole in a text (STEP-S1 is not in STEP-S10)."""
-    return re.search(rf"(?<![A-Za-z0-9_.:-]){re.escape(identifier)}(?![A-Za-z0-9_.:-])", text) is not None
+    """An ID named whole in a text (STEP-S1 is not in STEP-S10): the boundary of the strict rule (``named_ids``) — an ID goes on through word characters, dots, colons and dashes up to a word character, so a «.» or «:» that ends it is its boundary."""
+    return re.search(rf"(?<![\w.:-]){re.escape(identifier)}(?![\w.:-]*\w)", text) is not None
 
 
 _BY_PLACE = frozenset({"assertion_removed", TWIN, *TEXT_CLASSES})
