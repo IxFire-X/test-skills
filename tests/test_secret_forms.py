@@ -205,3 +205,11 @@ def test_the_section_of_readme_names_what_a_cell_of_a_csv_is_left_with() -> None
     cells = text.split("В CSV с кейсами:\n", 1)[1].split("\nИ там, и там:", 1)[0]
     for words in ("короче 6 знаков", "только до пробела", "в одинарных фигурных скобках", "не значение, а код"):
         assert words in " ".join(cells.split()), words
+
+
+def test_the_section_of_readme_says_the_zephyr_template_is_not_checked_for_passwords() -> None:
+    """The promise «the package removes such a value from what it writes» has one exception, the template of the Zephyr export: its values and column names go to the import CSV as they are."""
+    text = (ROOT / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(text.split())
+    for words in ("Исключение — шаблон выгрузки Zephyr", "переносит в CSV для импорта как есть", "на пароли не проверяет"):
+        assert words in flat, words
