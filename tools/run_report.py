@@ -229,7 +229,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
         rows = report.get("findings") or []
         if not any(row.get("severity") in _NOTE_SEVERITIES for row in rows):
             return empty  # nothing to tell: nothing is read
-        canaries = (review_canaries.verify(root, attempt_id) or []) if review == "cases" else []
+        canaries = (review_canaries.verify(root, attempt_id) or []) if stage == "tc-reviewer:canonical" else []  # only the review that saw them: the rework review has none
     except (AttributeError, KeyError, OSError, TypeError, ValueError):  # CanaryMismatch too: the control errors unknown, nothing is told
         return empty
     try:
