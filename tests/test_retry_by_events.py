@@ -141,3 +141,16 @@ def test_a_refusal_with_no_advice_of_a_retry_counts_all_the_same(tmp_path: Path,
 
 def test_no_code_outside_the_answer_family_advises_the_retry() -> None:
     assert [code for code, fix in fixes.FIXES.items() if "--transport-attempts 2" in str(fix) and fixes.family_of(code) != "FIX_ANSWER"] == []
+
+
+def test_a_check_with_the_flag_never_says_the_retry_is_spent(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Only a record spends the retry: the refusal of ``--dry-run --transport-attempts 2`` is no advice to close the run, the answer given after it can still be the retry."""
+    run = shared_generator_run(tmp_path)
+    root, stage = run["root"], run["stages"][0]
+    assert stage_call(capsys, "prepare", root, stage)[0] == 0
+    write_slot(root, stage, BAD)
+    assert stage_call(capsys, "submit", root, stage, "--dry-run")[0] == 2
+    code, out = stage_call(capsys, "submit", root, stage, "--dry-run", "--transport-attempts", "2")
+    assert code == 2 and not out["fix"].startswith(RETRY_SPENT), out
+    write_slot(root, stage, run["values"][0])
+    assert stage_call(capsys, "submit", root, stage, "--transport-attempts", "2")[0] == 0

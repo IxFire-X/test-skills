@@ -591,8 +591,16 @@ def test_status_after_a_refused_retry_names_the_closing_command_not_submit(tmp_p
 
 def test_a_dry_run_of_the_retry_leaves_no_trace_and_status_still_names_submit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run, code, out = _spent_retry(tmp_path, capsys, "--dry-run")
-    assert code == 2 and "--abandon LEFT_BEFORE_REVIEW" in out["fix"]  # the refusal says it, the journal does not count a dry run
+    assert code == 2 and "--abandon LEFT_BEFORE_REVIEW" not in out["fix"]  # the journal does not count a dry run, so the refusal does not say the retry is spent
     assert _status(run["root"])["next"]["verb"] == "submit"
+
+
+@pytest.mark.parametrize("flag", [(), ("--transport-attempts", "2")])
+def test_a_dry_run_after_the_spent_retry_says_it_is_spent_with_the_flag_and_without(tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: tuple) -> None:
+    """The journal spent the retry (a real refused answer given with the flag): a check says so, whatever flag it comes with."""
+    run, _code, _out = _spent_retry(tmp_path, capsys)
+    code, out = _call(capsys, "submit", run["root"], run["stages"][0], "--dry-run", *flag)
+    assert code == 2 and "--abandon LEFT_BEFORE_REVIEW" in out["fix"], out
 
 
 def test_the_last_batch_assembles_the_candidate_the_review_reads(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
