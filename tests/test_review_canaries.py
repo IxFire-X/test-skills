@@ -703,6 +703,14 @@ def test_an_id_that_goes_on_is_another_id_whatever_stands_after_it(text: str) ->
     assert not finding_hits(_canary(), finding)
 
 
+def test_a_reference_to_the_place_of_a_removed_check_as_a_model_in_a_note_about_another_case_is_no_catch() -> None:
+    canary = _canary(**{"class": "assertion_removed", "case_id": "TC-B1-019", "step_id": "STEP-B1-019-02", "expectation_id": "EXP-B1-019-02-1"})
+    note = {"severity": "BLOCKING", "code": "ASSERTION_DOES_NOT_COVER_EXPECTED", "message": "Проверка не покрывает ожидание.",
+            "evidence": ["TC-B1-019 / STEP-B1-019-02: там petTypeName = cat проверяется"], "related_ids": ["TC-B1-020"]}
+    answer = {"artifacts": {"validation_report": {"findings": [note]}}}
+    assert review_canaries.hit_ids([canary], answer) == {}
+
+
 def test_a_strict_hit_needs_the_id_in_related_ids_and_the_value_in_the_text() -> None:
     about_else = {"severity": "BLOCKING", "code": "X", "message": "Нет кейса на требование.", "evidence": ["REQ"], "related_ids": ["STEP-S1"]}
     assert finding_hits(_canary(), about_else) and not finding_hits(_canary(), about_else, strict=True)  # statistics only
