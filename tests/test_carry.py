@@ -496,3 +496,15 @@ def test_the_same_samples_of_style_in_both_runs_carry_as_before(tmp_path: Path, 
     for each in (source, run):
         _samples(each, CSV)
     assert "reason" not in _found(source, run["run_root"])
+
+
+@pytest.mark.parametrize("damage", ["gone", "not json", "a byte changed"])
+def test_a_receipt_of_style_samples_of_the_source_that_does_not_read_carries_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    _samples(source, CSV)
+    run = _follow(source, reuse_marker=False)
+    held = source["run_root"] / "receipts" / f"{source['attempt_id']}.style-samples.json"
+    held.unlink() if damage == "gone" else held.write_bytes(b"{not json" if damage == "not json" else held.read_bytes().replace(b"Name", b"Nome", 1))
+    with pytest.raises(model_inputs.ReuseSourceInvalid, match="style-samples"):
+        _found(source, run["run_root"])
+
