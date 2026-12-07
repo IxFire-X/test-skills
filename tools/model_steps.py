@@ -531,7 +531,10 @@ def publish_model_stage_artifact(
         return _publish_model_stage_artifact(run_root, attempt_id, stage_instance_id, artifact, transport_attempts=transport_attempts,
                                              raw_bytes=raw_bytes, dry_run=dry_run, before_write=before_write)
     except Exception as error:
-        if transport_attempts == 2:
+        from tools.json_cli import spent_stages
+
+        # the journal spends the retry: a check says it is spent when a record did, with the flag and without; an answer given with the flag is the retry
+        if stage_instance_id in spent_stages(run_root, attempt_id) if dry_run else transport_attempts == 2:
             say_retry_spent(run_root, attempt_id, stage_instance_id, error, transport_attempts)
         raise
 
