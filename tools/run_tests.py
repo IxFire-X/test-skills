@@ -572,7 +572,7 @@ def _param_group_diagnostics(document: Mapping[str, Any], automation_artifact: M
         locator = symbol["locator"] if symbol else {}
         rows = _param_group_rows(text, str(locator.get("method_name"))) if text is not None and locator.get("kind") == "java_class_method" else None
         if rows != case_ids:
-            found = "строки не литералы или не тот вид" if rows is None else f"строки {rows}"
+            found = "строки не литералы или не тот вид" if rows is None else f"строк {len(rows)}"
             diagnostics.append(_diag(pointer, "RUNNER_PARAM_ROWS", f"{group['group_id']}: {found}, ожидаются {case_ids}; {_PARAM_ROWS_FIX}"))
             continue
         rows_by_pair[pair] = tuple(case_ids)

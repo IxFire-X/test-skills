@@ -333,7 +333,7 @@ def _refuse_rows(stage: str, rows: list[dict[str, Any]]) -> None:
     if rows:
         from tools.fixes import fix_for
 
-        own = "; ".join(dict.fromkeys(text for row in rows[:3] if (text := row.get("fix") or fix_for(row["code"]))))  # what the code of each refusal asks, before the general way out
+        own = "; ".join(dict.fromkeys(text for row in rows[:3] if (text := row.get("fix") or fix_for(row["code"]) or row.get("message"))))  # what the code of each refusal asks, before the general way out
         raise pilot_state.ModelStageArtifactInvalid(
             f"invalid model stage artifact: {stage}: " + "; ".join(f"{row['path'] or '/'} {row['code']}" for row in rows[:3]) + (f" and {len(rows) - 3} more" if len(rows) > 3 else "")
             + "; fix: " + (own + "; " if own else "") + "исправь ответ в слоте по этим строкам и повтори submit (--dry-run проверяет, ничего не записывая); ничего не записано, "
