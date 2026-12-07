@@ -104,10 +104,11 @@ def test_a_runner_refusal_keeps_the_identifier_of_the_code_and_no_literal_of_the
 
 def test_a_path_a_message_would_carry_never_stands_in_the_line(tmp_path: Path) -> None:
     root = _run(tmp_path)
-    where = str(tmp_path / "src" / "ProductsTest.java")
-    record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", "tc-to-autotest:r1", dry_run=True, fix=f"count — помощник, а не тест: {where}; {where.replace(chr(92), '/')}")
+    inside, outside = tmp_path / "src" / "ProductsTest.java", tmp_path.parent / "elsewhere-7731" / "Other.java"
+    paths = [str(inside), str(inside).replace(chr(92), "/"), str(outside), str(outside).replace(chr(92), "/")]
+    record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", "tc-to-autotest:r1", dry_run=True, fix="count — помощник, а не тест: " + "; ".join(paths))
     kept = (root / "dry-run-refusals.jsonl").read_text(encoding="utf-8")
-    assert "count" in kept and not _leaks(kept, str(tmp_path), str(tmp_path).replace("\\", "/")), kept
+    assert "count" in kept and not _leaks(kept, str(tmp_path), str(tmp_path).replace("\\", "/"), "elsewhere-7731", "Other.java"), kept
 
 
 def test_a_java_api_level_refusal_keeps_no_literal_of_the_answer_and_no_path(tmp_path: Path) -> None:
