@@ -691,6 +691,18 @@ def test_ids_are_compared_whole_s1_is_not_s10() -> None:
     assert finding_hits(_canary(), own) and finding_hits(_canary(), own, strict=True)
 
 
+@pytest.mark.parametrize("text", ["STEP-S1: называется 6.", "Ошибка в STEP-S1. Значение 6.", "(STEP-S1), 6", "STEP-S1; 6", "«STEP-S1»: 6", "STEP-S1:"])
+def test_an_id_followed_by_a_colon_or_a_dot_that_ends_it_is_named_whole(text: str) -> None:
+    finding = {"severity": "WARNING", "code": "X", "message": text, "evidence": [], "related_ids": []}
+    assert finding_hits(_canary(), finding)
+
+
+@pytest.mark.parametrize("text", ["STEP-S10: 6", "STEP-S1-1: 6", "STEP-S1.2 6", "STEP-S1:2 6", "xSTEP-S1: 6", "STEP-S1_a: 6"])
+def test_an_id_that_goes_on_is_another_id_whatever_stands_after_it(text: str) -> None:
+    finding = {"severity": "WARNING", "code": "X", "message": text, "evidence": [], "related_ids": []}
+    assert not finding_hits(_canary(), finding)
+
+
 def test_a_strict_hit_needs_the_id_in_related_ids_and_the_value_in_the_text() -> None:
     about_else = {"severity": "BLOCKING", "code": "X", "message": "Нет кейса на требование.", "evidence": ["REQ"], "related_ids": ["STEP-S1"]}
     assert finding_hits(_canary(), about_else) and not finding_hits(_canary(), about_else, strict=True)  # statistics only
