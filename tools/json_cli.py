@@ -162,7 +162,7 @@ def _path_or_pointer(match: re.Match[str]) -> str:
 
 def _scrubbed_fix(text: object, *roots: tuple[str, str]) -> str | None:
     """The fix of a refusal as a line of a dry run keeps it: the roots of the run and of the project named ``<run>`` and ``<project>`` (both slashes), any
-    other absolute path ``<path>``, at most ``_FIX_LIMIT`` characters.  What stays is the words of the code, the pointers into the answer and the identifiers the code of the check found in the generated code (the name of a method that is no test: without it the agent cannot tell which to mend) — never the values of the answer, never a path:
+    other absolute path ``<path>``, at most ``_FIX_LIMIT`` characters.  What stays is the words of the code, the pointers into the answer and the identifiers the code of the check found in the generated code (the name of a method that is no test: without it the agent cannot tell which to mend) — never the values of the answer, never an absolute path or the root of the project or of the run; the relative path of a generated file the answer named may stand (the digest and the portability refusals name it):
     the ``retry_prompt`` a schema refusal carries quotes them («пришло …»), so it is cut off; a test puts a value into an answer and looks for it in the file."""
     if not isinstance(text, str) or not text.strip():
         return None
@@ -189,7 +189,7 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
     """One line ``{at, command, code, stage, batch}`` in ``<run>/refusals.jsonl`` for a refusal envelope (status error or
     invalid) of a command that names its run; the run report counts the file.  No content, no paths, no messages — the code
     of the refusal, the codes of its rows (``codes``, and ``rows``: how many diagnostics) and where in the run it was met; the line of a dry run also
-    holds the fix (``_scrubbed_fix``: the words of the code and an identifier found in the generated code, no path, no literal of the answer), because the host cuts the text the agent reads and
+    holds the fix (``_scrubbed_fix``: the words of the code and an identifier found in the generated code, no absolute path, no root of the project or of the run, no literal of the code; the relative path of a generated file the answer named may stand), because the host cuts the text the agent reads and
     no other place keeps it (campaign v0.8, R4); without a known run nothing is written; a line that cannot be written
     never changes the refusal the agent gets. The line goes with a ``COMMAND_REFUSED`` event of the journal whose digest is the sha256 of
     the line's bytes — the report counts the events, the line only carries the detail.  Both under the lock of the run (2 s at most: a run
