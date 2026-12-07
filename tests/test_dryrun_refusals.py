@@ -116,3 +116,22 @@ def test_a_java_api_level_refusal_keeps_no_literal_of_the_answer_and_no_path(tmp
     _root, kept = _runner_fix(tmp_path, "java", _java_holding(f'  @Test void t() {{ List.of({_HOLDS}); }}'), {"kind": "java_class_method", "class_fqn": "sample.ProductsTest", "method_name": "t"})
     assert "RUNNER_API_LEVEL" in json.loads(kept)["codes"] and "List.of" in json.loads(kept)["fix"], kept
     assert not _leaks(kept, _LITERAL, _NUMBER, _OUTSIDE, str(tmp_path), str(tmp_path).replace("\\", "/")), kept
+
+
+def test_a_digest_refusal_names_the_relative_path_of_the_file_of_the_answer_and_no_absolute_path(tmp_path: Path) -> None:
+    from tests.helpers_canon import automated_document
+    from tests.helpers_mode_b import automation
+    from tools.automation_validation import validate_automation_artifact
+    from tools.stage_steps import _refuse_rows
+
+    document = automated_document()
+    artifact = automation(document)
+    artifact["artifacts"]["generated_files"][0].update(path="tests/test_named_in_answer.py", language="python", framework="pytest", content="def test_a():\n    pass\n", content_digest="sha256:" + "0" * 64)
+    rows = validate_automation_artifact(artifact, document)
+    assert "AUTOMATION_CONTENT_DIGEST" in [row["code"] for row in rows], rows
+    with pytest.raises(Exception) as caught:
+        _refuse_rows("tc-to-autotest:r1", rows)
+    root = _run(tmp_path)
+    record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", "tc-to-autotest:r1", dry_run=True, fix=f"{caught.value} (run {root}, project {tmp_path})", codes=[row["code"] for row in rows])
+    kept = (root / "dry-run-refusals.jsonl").read_text(encoding="utf-8")
+    assert "tests/test_named_in_answer.py" in json.loads(kept)["fix"] and not _leaks(kept, str(root), str(root).replace("\\", "/"), str(tmp_path), str(tmp_path).replace("\\", "/")), kept
