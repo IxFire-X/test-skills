@@ -177,3 +177,17 @@ def test_a_csv_outside_a_nested_module_is_no_context_of_a_model(tmp_path: Path, 
 
     attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
     assert CSV_PATH not in _context_paths(root, attempt_id)
+
+
+def test_a_csv_outside_a_nested_module_with_a_value_like_a_password_still_passes_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_project import csv_row
+    from tests.test_scan_exclusions import _write
+    from tests.test_secret_replace import V
+
+    project, module = nested_project(tmp_path)
+    _write(module, "src/app.py", "X = 1\n")
+    (project / "cases").mkdir()
+    (project / CSV_PATH).write_bytes(csv_row(data=f"password: {V}").encode("utf-8"))  # the rule of the file says «key — value»: the inventory leaves such a CSV out, as in a module
+    code, scan = csv_scan(project, monkeypatch, module="nested")
+    assert code == 0, scan.get("detail")
+
