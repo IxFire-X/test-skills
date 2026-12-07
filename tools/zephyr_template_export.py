@@ -3,7 +3,7 @@
 ``python -m tools.zephyr_template_export --project <abs> --run <id> --cases <bundle .zephyr-scale.csv>`` reads
 ``.skillsrc`` ``projection.zephyr.template`` and writes ``<doc>.r<N>.zephyr-import.csv`` next to the bundle.  The
 bundle and its receipt never change.  Run it once, after the attempt is closed (``ingest`` or ``finish``): only then
-is «Автоматизирован» known.  The template's values stay in that CSV; the run keeps only the template path and digest.
+is «Автоматизирован» known.  The template's values stay in that CSV and its column names in the command output and ``zephyr-import.json``; none of it is checked for secrets.
 """
 
 from __future__ import annotations
