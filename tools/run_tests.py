@@ -249,7 +249,7 @@ def _pytest_names_custom(module: Path, project_root: Path | None = None) -> bool
     """Whether a setting of pytest in the module folder, or in the three above it up to the root of the project (never above it: as ``parent_manifests``),
     names its own ``python_functions`` / ``python_classes``, or cannot be read: the default names then judge nothing.  A link is no setting (the inventory drops it);
     a root the caller does not tell leaves the module folder alone."""
-    from tools.project_inventory import _is_reparse
+    from tools.confined_output import is_reparse
 
     module = module.resolve()
     root = project_root.resolve() if project_root is not None else module
@@ -261,7 +261,7 @@ def _pytest_names_custom(module: Path, project_root: Path | None = None) -> bool
     for folder in folders:
         for name in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"):
             try:
-                if (folder / name).is_file() and not _is_reparse(folder / name):
+                if (folder / name).is_file() and not is_reparse(folder / name):
                     with open(folder / name, "rb") as handle:
                         data = handle.read(RUNNER_INPUT_MAX_BYTES)
                     if b"python_functions" in data or b"python_classes" in data or len(data) == RUNNER_INPUT_MAX_BYTES:
