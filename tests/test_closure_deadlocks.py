@@ -169,8 +169,8 @@ def test_d_an_interrupted_ingest_is_finished_by_ingest(tmp_path: Path, capsys: p
     assert closed["status"] == "ok" and closed["verdict"] == "UNKNOWN" and closed["finalization"] == "complete", closed
 
 
-def test_e_drift_after_scan_names_both_ways_out(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Not changed by FaT-RL: materialize names the changed files, how to restore them, or a new scan."""
+def test_e_drift_after_scan_closes_the_run_and_names_the_new_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """materialize of a changed project names the changed files, says the run is closed and names the one way out: a new run (``scan --new-run``)."""
     from tests.test_finish import _project
 
     project, run_root, _attempt_id, _values = _project(tmp_path)
@@ -179,4 +179,5 @@ def test_e_drift_after_scan_names_both_ways_out(tmp_path: Path, capsys: pytest.C
     code, refused = _run(capsys, "materialize", project, run_root)
     assert code == 2 and refused["status"] == "error", refused
     text = json.dumps(refused, ensure_ascii=False)
-    assert "scan" in text and ("вер" in text or "restore" in text), refused
+    assert source.relative_to(project).as_posix() in text and "прогон закрыт" in text and "scan" in text and "--new-run" in text, refused
+    assert "верните" not in text and "restore" not in text and "продолжится" not in text, refused
