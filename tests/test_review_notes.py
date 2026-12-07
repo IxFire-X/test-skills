@@ -216,3 +216,55 @@ def test_autotest_notes_reach_the_report_the_questions_and_status(tmp_path: Path
         assert MESSAGE not in text and "FILE-not-generated" not in text
     questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
     assert "## Замечания ревью автотестов" in questions and MESSAGE in questions
+
+
+# --- a review that caught the control errors says ТРЕБУЕТ ДОРАБОТКИ and is accepted whole: its notes still reach the person ---------
+
+REAL, CONTROL = "Единицы веса в кейсе названы неточно.", "Контрольная ошибка названа в ожидании: граница 6."
+
+
+def _reviewed(tmp_path: Path, blocking_real: bool) -> dict:
+    from tests.helpers_review import canary_answer, fake_seed, finding, submit_review
+    from tests.helpers_run import generated_run
+    from tools import review_canaries, stage_steps
+
+    run = generated_run(tmp_path)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(review_canaries, "seed", fake_seed)
+        stage_steps.prepare(run["run_root"], "tc-reviewer:canonical", invocation_id="reviewer-subagent-1", fresh_context=True)
+    place, other = review_canaries.verify(run["run_root"], run["attempt_id"])
+    where = [place["case_id"], place["step_id"], place["expectation_id"]]
+    findings = [finding("BLOCKING", where, CONTROL), finding("WARNING", [other["case_id"]], REAL), finding("INFO", [other["case_id"]], REAL),
+                finding("WARNING", where, CONTROL)] + ([finding("BLOCKING", [other["case_id"]], REAL)] if blocking_real else [])
+    submit_review(run, canary_answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=findings))
+    return run
+
+
+@pytest.fixture(scope="module")
+def caught_with_notes(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    return _reviewed(tmp_path_factory.mktemp("caught-notes"), False)
+
+
+def test_notes_are_silent_when_a_real_case_is_blocked(tmp_path: Path) -> None:
+    run = _reviewed(tmp_path, True)
+    assert review_notes(run["run_root"], run["attempt_id"])["count"] == 0
+
+
+def test_notes_of_a_set_accepted_over_control_errors_are_counted(caught_with_notes: dict) -> None:
+    run = caught_with_notes
+    assert review_notes(run["run_root"], run["attempt_id"])["count"] == 2
+
+
+def test_notes_of_a_set_accepted_over_control_errors_reach_the_report(caught_with_notes: dict) -> None:
+    run_root = caught_with_notes["run_root"]
+    write_report(run_root.parents[1], run_root.name)
+    assert json.loads((run_root / "report.json").read_text(encoding="utf-8"))["review_notes"]["count"] == 2
+    assert REAL in (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
+    assert "## Замечания ревью" in (run_root / "report.md").read_text(encoding="utf-8")
+
+
+def test_a_note_on_a_control_error_reaches_nobody(caught_with_notes: dict) -> None:
+    run_root = caught_with_notes["run_root"]
+    write_report(run_root.parents[1], run_root.name)
+    for name in ("report.json", "report.md", "questions-for-analyst.md"):
+        assert CONTROL not in (run_root / name).read_text(encoding="utf-8")
