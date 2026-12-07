@@ -508,7 +508,12 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         satt = str(source["attempt"]["attempt_id"])
 
         def other_samples() -> str | None:  # an input of the generator beside the code: the receipt of the style samples, as a request names it
-            mine, theirs = ((model_inputs.read_style_samples(at, str(of["attempt_id"])) or {}).get("digest") for at, of in ((root, attempt), (source["root"], source["attempt"])))
+            def digest(name: str, at: Path, held: Mapping[str, Any], of: Mapping[str, Any]) -> Any:  # a receipt the journal names is read strictly, as the prints of the documents are
+                if pilot_state.publication_in(held, str(of["attempt_id"]), "style-samples") is None:
+                    return None
+                return model_inputs.strict_read(name, "style-samples", lambda: pilot_state.read_attempt_receipt(at, str(of["attempt_id"]), "style-samples", "ARTIFACT_PUBLISHED")["record"]["style_samples"]["digest"])
+
+            mine, theirs = digest(root.name, root, state, attempt), digest(run_id, source["root"], source["state"], source["attempt"])
             return None if mine == theirs else "входы иные: образцы стиля (.skillsrc style.samples)"
 
         refusal = model_inputs.source_refusal(source, str(attempt.get("module")), "plan")
