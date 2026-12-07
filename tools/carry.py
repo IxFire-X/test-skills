@@ -506,6 +506,11 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
             return f"код не тот, что у источника: {', '.join(changed[:_NAMED])}{more}" if changed else None
 
         satt = str(source["attempt"]["attempt_id"])
+
+        def other_samples() -> str | None:  # an input of the generator beside the code: the receipt of the style samples, as a request names it
+            mine, theirs = ((model_inputs.read_style_samples(at, str(of["attempt_id"])) or {}).get("digest") for at, of in ((root, attempt), (source["root"], source["attempt"])))
+            return None if mine == theirs else "входы иные: образцы стиля (.skillsrc style.samples)"
+
         refusal = model_inputs.source_refusal(source, str(attempt.get("module")), "plan")
         refusal = refusal or ("кейсы прогона с --cases не переносятся" if _csv_given(source["root"]) else None)
         refusal = refusal or model_inputs.other_pack(source, "plan", pack)
@@ -515,7 +520,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
             held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
             if (mine := own.blocks()) is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
                 return {"reason": outside}  # as the choice would say after the source was read whole
-        refusal = refusal or other_code() or model_inputs.outcome_refusal(source, "plan")
+        refusal = refusal or other_code() or other_samples() or model_inputs.outcome_refusal(source, "plan")
         if refusal is None:
             source = model_inputs.run_source(project, run_id, wait=wait)  # the whole journal and every answer, strictly — after the refusals that need none
             source["aside"] = {row["path"] for row in held["record"]["blocks"]["documents"]} if own.blocks() is not None else set()  # the blocks of these are proved above
