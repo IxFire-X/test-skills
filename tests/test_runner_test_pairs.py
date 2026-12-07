@@ -173,3 +173,9 @@ def test_a_setting_that_cannot_be_read_is_no_evidence(tmp_path: Path, monkeypatc
 
     monkeypatch.setattr(run_tests, "open", locked, raising=False)
     assert _own(tmp_path, "[pytest]\n", "def check_x():\n    pass\n", _function("check_x")).status == "READY"
+
+
+def test_a_module_written_with_a_dotdot_segment_is_the_folder_it_names(tmp_path: Path) -> None:
+    project, module = _scope(tmp_path)
+    (project / "pytest.ini").write_text(_CHECKS, encoding="utf-8")
+    assert _check(module / ".." / "module", "python", _CHECK_X, _function("check_x"), project_root=project.resolve()).status == "READY"
