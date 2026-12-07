@@ -44,7 +44,7 @@ def state_of(stage_instance_id: str) -> str:
 # one fixed text for each cause of a way out — the state alone does not say which; a changed file of the project comes first (it also
 # breaks the evidence the status reads back)
 _RECOVERY = {
-    "files": "файлы проекта изменились после scan: верните их — тогда прогон продолжится, иначе materialize закроет его; или начните новый прогон тем же scan с --new-run (drift.command)",
+    "files": "файлы проекта изменились после scan: верните их — тогда прогон продолжится; пока они изменены, первый materialize закроет прогон, а ingest после materialize откажет; или начните новый прогон тем же scan с --new-run (drift.command)",
     "run": "файлы прогона не прошли проверку (evidence_errors): они повреждены или изменились; продолжать нельзя — начните новый прогон тем же scan с --new-run",
     "unknown": "стадия не распознана: ничего не выполняй, покажи человеку этот вывод status",
 }
@@ -68,7 +68,7 @@ def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:
         state, verb = "left", "scan"
     elif step is None:
         state, verb = "done", "report"
-    elif facts.get("stop_reason") == "EVIDENCE_UNVERIFIED" or facts.get("drift") or tuple(step) == DRIFT:
+    elif facts.get("stop_reason") == "EVIDENCE_UNVERIFIED" or (facts.get("drift") and stops_on_drift(facts.get("policy_profile"))) or tuple(step) == DRIFT:
         state, verb, recovery = "drift", "scan", _RECOVERY["files" if facts.get("drift") else "run"]
     elif facts.get("scan_cut"):
         state, verb = SCAN

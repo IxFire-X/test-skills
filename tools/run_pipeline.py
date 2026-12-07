@@ -123,7 +123,7 @@ def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, 
     return None
 
 
-def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[str], closing: bool | str = False, stops: bool = True) -> dict[str, Any]:
+def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[str], closing: bool | str = False, stops: bool | str = True) -> dict[str, Any]:
     """The changed paths (never bytes) and what the run does: stops (mode B) or goes on by the snapshot (cases-only); ``closing``: ``finish`` closes the run,
     ``"gate"``: ``materialize`` has closed it."""
     request = manifest.get("scan_request")
@@ -132,8 +132,10 @@ def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[
     if closing:
         fix = ("прогон закрыт: проект изменился после scan; чтобы учесть изменения, начните новый прогон: " if closing == "gate" else
                "прогон закрыт: он шёл по снимку проекта на момент scan; чтобы учесть изменения, начните новый прогон: ")
+    elif stops == "files":  # a cases-only run stopped by a file of its context
+        fix = "верните эти файлы к состоянию на момент scan — тогда прогон продолжится; или начните новый прогон: "
     elif stops:
-        fix = "верните эти файлы к состоянию на момент scan — тогда прогон продолжится, иначе materialize закроет его; или начните новый прогон: "
+        fix = "верните эти файлы к состоянию на момент scan — тогда прогон продолжится; пока они изменены, первый materialize закроет прогон, а ingest после materialize откажет; или начните новый прогон: "
     else:
         fix = "прогон идёт по снимку проекта на момент scan; изменённый файл контекста остановит шаг; чтобы учесть изменения, начните новый прогон: "
     fix += again
@@ -716,8 +718,9 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     # in a moved project the baseline binds the folder name and path of the scan, so the comparison would report a
     # drift of no file at all; the PROJECT_MOVED note says that the check is not made here
     drift = _status_drift(project, root, run["manifest"], attempt) if open_run else {}
-    note = {} if stops_on_drift(attempt.get("policy_profile") if attempt else None) else {key: drift.pop(key) for key in ("drift",) if key in drift}  # cases-only: a note, no state
-    result = {**_durable_status(project, root, stage="status", **drift), **note}
+    result = _durable_status(project, root, stage="status", **drift)  # next_action: only mode B stops on a drift of its own; a cases-only run stops on a file of its context
+    if result["state"] == "drift" and "drift" in result and not stops_on_drift(result.get("policy_profile")):
+        result["drift"] = _drift_report(project, run["manifest"], result["drift"]["changed"], stops="files")
     if attempt is not None:
         result.update(_review_notes_summary(root, str(attempt["attempt_id"])))
         result.update(_human_summary(project, root, str(attempt["attempt_id"]), run["manifest"], state))  # status writes nothing: its journal holds
