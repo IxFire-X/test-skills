@@ -31,14 +31,12 @@ def _cut_abandon(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch
     return root
 
 
-@pytest.mark.slow
 def test_a_plain_finish_closes_what_a_cut_abandon_published(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     root = _cut_abandon(tmp_path, capsys, monkeypatch)
     code, closed = _cli(capsys, tmp_path, root)
     assert code != 2 and closed["status"] == "ok" and closed["reason_code"] == ABANDON, closed
 
 
-@pytest.mark.slow
 def test_another_abandon_code_is_refused_by_the_published_one(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     root = _cut_abandon(tmp_path, capsys, monkeypatch)
     code, refused = _cli(capsys, tmp_path, root, "--abandon", "ASSEMBLY_INVALID")
@@ -46,7 +44,6 @@ def test_another_abandon_code_is_refused_by_the_published_one(tmp_path: Path, ca
     assert not any(row["event_type"] == "ATTEMPT_TERMINAL" for row in pilot_state.derive_state(root)["events"])
 
 
-@pytest.mark.slow
 def test_a_changed_published_terminal_file_is_not_closed_by_finish(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     root = _cut_abandon(tmp_path, capsys, monkeypatch)
     terminal = next(root.glob("closure/*/terminal.json"))
@@ -99,7 +96,6 @@ def test_a_lost_receipt_of_a_closed_run_is_named_by_status_and_the_report(tmp_pa
     assert any("RECEIPTS_UNREADABLE" in str(warning) for warning in build_report(tmp_path, root.name)[0]["warnings"])
 
 
-@pytest.mark.slow
 def test_status_after_a_cut_materialize_names_materialize_not_a_new_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.helpers_mode_b import prepared_project
     from tests.p4_flow import flow_args
