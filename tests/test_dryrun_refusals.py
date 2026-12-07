@@ -57,3 +57,48 @@ def test_a_report_without_dry_run_refusals_has_no_such_key(tmp_path: Path) -> No
     root = _run(tmp_path)
     record_refusal(root, "submit", "INVALID_ARGUMENT")
     assert "dry_run" not in refusals(root)
+
+
+# --- the promise of the line (security review, wave 3, N2): an identifier of the code may stand, a path and a literal of the answer never ---------
+
+_LITERAL, _NUMBER, _OUTSIDE = "LIT-VALUE-7731", "424217", "C:/Users/ivan/secret-project/x.py"
+_HOLDS = f'"{_LITERAL}", {_NUMBER}, "{_OUTSIDE}"'
+
+
+def _runner_fix(tmp_path: Path, language: str, content: str, locator: dict) -> tuple[Path, str]:
+    from tests.test_runner_test_pairs import _check
+    from tools.stage_steps import _refuse_rows
+
+    result = _check(tmp_path, language, content, locator)
+    assert result.status == "NOT_RUNNABLE" and result.diagnostics, result
+    with pytest.raises(Exception) as caught:
+        _refuse_rows("tc-to-autotest:r1", list(result.diagnostics))
+    root = _run(tmp_path)
+    record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", "tc-to-autotest:r1", dry_run=True, fix=str(caught.value), codes=[row["code"] for row in result.diagnostics])
+    return root, (root / "dry-run-refusals.jsonl").read_text(encoding="utf-8")
+
+
+def _java_holding(body: str) -> str:
+    return "package sample;\nimport org.junit.jupiter.api.*;\nimport java.util.*;\nclass ProductsTest {\n" + body + "\n}\n"
+
+
+_RUNNER_REFUSALS = [
+    ("python", f"def test_products():\n    assert price == {_NUMBER}\n\n\ndef tidy_up():\n    return [{_HOLDS}]\n", {"kind": "python_module_function", "function_name": "tidy_up"}, "tidy_up"),
+    ("java", _java_holding(f"  @Test void t() {{ count(); }}\n  private static int count() {{ return {_NUMBER}; }}\n  String s = {_HOLDS.split(',')[0]};"),
+     {"kind": "java_class_method", "class_fqn": "sample.ProductsTest", "method_name": "count"}, "count"),
+]
+
+
+@pytest.mark.parametrize(("language", "content", "locator", "name"), _RUNNER_REFUSALS)
+def test_a_runner_refusal_keeps_the_identifier_of_the_code_and_no_literal_of_the_answer(tmp_path: Path, language: str, content: str, locator: dict, name: str) -> None:
+    _root, kept = _runner_fix(tmp_path, language, content, locator)
+    row = json.loads(kept)
+    assert row["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and "RUNNER_NOT_A_TEST" in row["codes"] and name in row["fix"], kept
+    assert not any(leak in kept for leak in (_LITERAL, _NUMBER, _OUTSIDE, str(tmp_path), str(tmp_path).replace("\\", "/"))), kept
+
+
+def test_a_java_api_level_refusal_keeps_no_literal_of_the_answer_and_no_path(tmp_path: Path) -> None:
+    (tmp_path / "pom.xml").write_text("<project><properties><maven.compiler.release>8</maven.compiler.release></properties></project>", encoding="utf-8")
+    _root, kept = _runner_fix(tmp_path, "java", _java_holding(f'  @Test void t() {{ List.of({_HOLDS}); }}'), {"kind": "java_class_method", "class_fqn": "sample.ProductsTest", "method_name": "t"})
+    assert "RUNNER_API_LEVEL" in json.loads(kept)["codes"] and "List.of" in json.loads(kept)["fix"], kept
+    assert not any(leak in kept for leak in (_LITERAL, _NUMBER, _OUTSIDE, str(tmp_path), str(tmp_path).replace("\\", "/"))), kept
