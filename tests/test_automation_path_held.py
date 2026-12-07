@@ -143,6 +143,7 @@ def _fix_of(tmp_path: Path, path: str) -> str:
 def test_a_path_outside_the_test_root_is_refused_with_the_root_and_the_form_of_the_path(tmp_path: Path) -> None:
     fix = _fix_of(tmp_path, "sample2.py")
     assert "`tests/`" in fix and "от каталога модуля" in fix and "sample2.py" not in fix
+    assert "FQN" not in fix and "класса" not in fix  # the form is told for any stack: a pytest module has no class path
 
 
 def test_a_folder_in_the_place_of_the_path_is_not_told_as_outside_the_root(tmp_path: Path) -> None:
