@@ -1207,7 +1207,8 @@ def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> lis
 def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> list[Path]:
     """The files the flags of the scan name (--docs, --cases) that lie in the project outside the module (the root of a multi-module project):
     they join the inventory as parent files, bound by its digest, and are read as documents only.  A document the rules of the
-    inventory leave out stops the scan with its rule; the CSV of --cases they leave out (a secret) stays out, as in a module: the manifest pins its bytes."""
+    inventory leave out stops the scan with its rule; a CSV of --cases they leave out (a secret, an excluded folder) is not stopped here and stays out of the inventory:
+    the step that reads it then refuses it as changed (IMPORT_CSV_CHANGED)."""
     from tools.project_inventory import outside_task_documents
 
     files, problems = outside_task_documents(project, module_root, _flag_files(project, docs, cases), skill_pack_root=_scan_skill_pack_root(project))
