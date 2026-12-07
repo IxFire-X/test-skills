@@ -265,3 +265,20 @@ def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pac
             journal_assembly(root, attempt_id)
         with pytest.raises(ValueError):
             journal_assembly(root, attempt_id)
+
+
+def test_a_receipt_read_as_recorded_is_checked_live_again_in_the_same_closure(source: dict) -> None:
+    root, attempt_id = source["run_root"], source["attempt_id"]
+    kind = next(str(event["kind"]) for event in derive_state(root)["events"] if str(event.get("kind") or "").startswith("prior-capabilities-"))
+    first = read_context_selection(root, attempt_id, published_plan_of(root, attempt_id)["batches"][0]["context_receipt_digest"], live=False)
+    changed = source["project"] / first["files"][0]["project_path"]
+    original = changed.read_bytes()
+    changed.write_bytes(original + b"\n# changed\n")
+    try:
+        with closure_cache():
+            with as_recorded(root):
+                read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
+            with pytest.raises(ValueError):
+                read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
+    finally:
+        changed.write_bytes(original)
