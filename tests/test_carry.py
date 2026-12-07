@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from tests.helpers_canon import letter_digest
-from tests.helpers_project import python_project, write
+from tests.helpers_project import CSV, python_project, write
 from tests.helpers_run import DOCS, build_generated_run, published_plan_of, scan_nested, stage_call, submit_plan, write_slot
 from tests.test_requirements_file import DOC, _marked
 from tests.test_review_canaries import _answer, _select
@@ -472,3 +472,27 @@ def test_without_docs_an_edited_document_is_a_difference_of_the_code(tmp_path: P
     """A run without ``--docs`` takes as its documents every file of its context that is no source code, and P2 compares each of them: the rest of such a
     file (``requirement-blocks``) never keeps a carry that P2 would let through."""
     assert _differences_after(tmp_path, monkeypatch, DOCS, "Пользователь видит список и пустое состояние.\n", docs=None) == [DOCS]
+
+
+def _samples(run: dict[str, Any], text: str) -> None:
+    """The style samples of ``.skillsrc`` — ``text`` is the CSV of the team's cases — published for the attempt of *run*."""
+    from tools.style_samples import select
+    from tools.zephyr_csv import parse_zephyr_csv
+
+    data = text.encode("utf-8")
+    model_inputs.publish_style_samples(run["run_root"].resolve(), run["attempt_id"], "qa/style.csv", data, select(parse_zephyr_csv(data), "qa/style.csv")[0])
+
+
+def test_samples_of_style_only_in_the_new_run_carry_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    run = _follow(source, reuse_marker=False)
+    _samples(run, CSV)
+    assert "образцы стиля" in _found(source, run["run_root"])["reason"]
+
+
+def test_the_same_samples_of_style_in_both_runs_carry_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    run = _follow(source, reuse_marker=False)
+    for each in (source, run):
+        _samples(each, CSV)
+    assert "reason" not in _found(source, run["run_root"])
