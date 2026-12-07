@@ -121,6 +121,12 @@ def test_a_setting_in_the_root_of_the_project_is_read(tmp_path: Path) -> None:
     assert _check(module, "python", _CHECK_X, _function("check_x"), project_root=project).status == "READY"
 
 
+def test_the_root_of_the_project_is_the_folder_it_names_whatever_the_way_it_is_written(tmp_path: Path) -> None:
+    project, module = _scope(tmp_path)
+    (project / "pytest.ini").write_text(_CHECKS, encoding="utf-8")
+    assert _check(module, "python", _CHECK_X, _function("check_x"), project_root=project / "service" / "..").status == "READY"
+
+
 def test_a_setting_the_project_is_not_told_is_read_in_the_module_folder_only(tmp_path: Path) -> None:
     project, module = _scope(tmp_path)
     (project / "pytest.ini").write_text(_CHECKS, encoding="utf-8")
