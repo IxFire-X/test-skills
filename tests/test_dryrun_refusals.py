@@ -65,6 +65,11 @@ _LITERAL, _NUMBER, _OUTSIDE = "LIT-VALUE-7731", "424217", "C:/Users/ivan/secret-
 _HOLDS = f'"{_LITERAL}", {_NUMBER}, "{_OUTSIDE}"'
 
 
+def _leaks(kept: str, *words: str) -> bool:
+    """Whether a word stands in the line as the JSON of it or as the text it decodes to (a Windows path is doubled in the JSON)."""
+    return any(word in kept or word in json.loads(kept).get("fix", "") for word in words)
+
+
 def _runner_fix(tmp_path: Path, language: str, content: str, locator: dict) -> tuple[Path, str]:
     from tests.test_runner_test_pairs import _check
     from tools.stage_steps import _refuse_rows
@@ -94,11 +99,19 @@ def test_a_runner_refusal_keeps_the_identifier_of_the_code_and_no_literal_of_the
     _root, kept = _runner_fix(tmp_path, language, content, locator)
     row = json.loads(kept)
     assert row["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and "RUNNER_NOT_A_TEST" in row["codes"] and name in row["fix"], kept
-    assert not any(leak in kept for leak in (_LITERAL, _NUMBER, _OUTSIDE, str(tmp_path), str(tmp_path).replace("\\", "/"))), kept
+    assert not _leaks(kept, _LITERAL, _NUMBER, _OUTSIDE, str(tmp_path), str(tmp_path).replace("\\", "/")), kept
+
+
+def test_a_path_a_message_would_carry_never_stands_in_the_line(tmp_path: Path) -> None:
+    root = _run(tmp_path)
+    where = str(tmp_path / "src" / "ProductsTest.java")
+    record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", "tc-to-autotest:r1", dry_run=True, fix=f"count — помощник, а не тест: {where}; {where.replace(chr(92), '/')}")
+    kept = (root / "dry-run-refusals.jsonl").read_text(encoding="utf-8")
+    assert "count" in kept and not _leaks(kept, str(tmp_path), str(tmp_path).replace("\\", "/")), kept
 
 
 def test_a_java_api_level_refusal_keeps_no_literal_of_the_answer_and_no_path(tmp_path: Path) -> None:
     (tmp_path / "pom.xml").write_text("<project><properties><maven.compiler.release>8</maven.compiler.release></properties></project>", encoding="utf-8")
     _root, kept = _runner_fix(tmp_path, "java", _java_holding(f'  @Test void t() {{ List.of({_HOLDS}); }}'), {"kind": "java_class_method", "class_fqn": "sample.ProductsTest", "method_name": "t"})
     assert "RUNNER_API_LEVEL" in json.loads(kept)["codes"] and "List.of" in json.loads(kept)["fix"], kept
-    assert not any(leak in kept for leak in (_LITERAL, _NUMBER, _OUTSIDE, str(tmp_path), str(tmp_path).replace("\\", "/"))), kept
+    assert not _leaks(kept, _LITERAL, _NUMBER, _OUTSIDE, str(tmp_path), str(tmp_path).replace("\\", "/")), kept
