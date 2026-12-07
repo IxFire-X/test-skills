@@ -119,7 +119,7 @@ def _validated_execution_coordinates(project: Path, run_id: str) -> dict[str, An
     return {"run_root": root, "manifest": manifest, "authorization": authorization, "attempt": attempt, "module_root": module_root}
 
 
-def _revalidate_execution_baseline(coordinates: Mapping[str, Any], request: Any) -> None:
+def _revalidate_execution_baseline(coordinates: Mapping[str, Any], request: Any, closes: bool = False) -> None:
     """Reject any non-delta baseline drift before the execution-start gate; the stop names the changed paths."""
     from tools.project_inventory import InventoryError
 
@@ -134,7 +134,7 @@ def _revalidate_execution_baseline(coordinates: Mapping[str, Any], request: Any)
                            "новый прогон (команда — в status: drift)") from error
         raise HostStop("BASELINE_INCOMPLETE", "execution baseline is unreadable or incomplete") from error
     if result.get("status") != "UNCHANGED":
-        report = _drift_report(project, coordinates["manifest"], result.get("changed") or [], "gate")
+        report = _drift_report(project, coordinates["manifest"], result.get("changed") or [], "gate" if closes else False)
         changed = ", ".join(report["changed"]) or "входы baseline"
         raise HostStop(str(result.get("reason_code") or "BASELINE_DRIFT"),
                        f"файлы проекта изменились после scan: {changed}; {report['fix']}", report["fix"])
@@ -380,7 +380,7 @@ def _durable_carriers(coordinates: Mapping[str, Any]) -> dict[str, Any]:
             "authorization": coordinates["authorization"], "isolation": isolation, "delta": delta}
 
 
-def _closed_request(project: Path, coordinates: Mapping[str, Any], args: Any, carriers: Mapping[str, Any]) -> tuple[Any, str, dict[str, Any], Path]:
+def _closed_request(project: Path, coordinates: Mapping[str, Any], args: Any, carriers: Mapping[str, Any], closes: bool = False) -> tuple[Any, str, dict[str, Any], Path]:
     """The closed request of the attempt, admitted before anything is written or run."""
     from tools.run_tests import build_closed_execution_request, validate_execution_eligibility
 
@@ -393,7 +393,7 @@ def _closed_request(project: Path, coordinates: Mapping[str, Any], args: Any, ca
     except (ValueError, TypeError, OSError) as error:
         raise _NotBuilt(getattr(error, "code", "RUNNER_INPUT"), str(error)) from error
     try:
-        _revalidate_execution_baseline(coordinates, request)
+        _revalidate_execution_baseline(coordinates, request, closes)
         eligibility = validate_execution_eligibility(
             request, carriers["authorization"], carriers["automation"], carriers["review"], generated_delta_receipt=carriers["delta"],
             run_root=Path(coordinates["run_root"]), attempt_id=str(coordinates["attempt"]["attempt_id"]),
@@ -808,7 +808,7 @@ def cmd_materialize(args: Any) -> int:
         _print({"status": "error", "stage": "materialize", "reason": getattr(error, "code", "RUNNER_INPUT"), "message": str(error), "attempt_id": attempt_id})
         return 2
     try:
-        request, language, coordinates, execution_root = _closed_request(project, coordinates, args, carriers)
+        request, language, coordinates, execution_root = _closed_request(project, coordinates, args, carriers, closes=True)  # materialize: a changed project closes the run
     except _NotBuilt as error:
         return _reject_prestart_execution(coordinates, error.code, error.message, request=error.request,
                                           automation_artifact=carriers["automation"], autotest_review=carriers["review"])
