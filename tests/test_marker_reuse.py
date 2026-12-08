@@ -353,3 +353,37 @@ def test_a_first_run_has_no_earlier_run_to_say_anything_about(tmp_path: Path, mo
     monkeypatch.setattr(carry, "_csv_given", lambda root: True)
     run_root, attempt_id, _inputs = _fresh(tmp_path)
     assert pilot_state.marker_reuse_suggestion(run_root, attempt_id) == {"run_id": None, "reason": "нет прошлого прогона с разметкой"}
+
+
+def _suggestion_after_pack_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_pack: bool) -> dict:
+    """A source of the same project, a new run whose inputs differ (a file added), and — when ``new_pack`` — a package other than the source's."""
+    source_root, _attempt = _source(tmp_path)
+    run_root, attempt_id, _inputs = _fresh(tmp_path, changed=True)
+    if new_pack:
+        monkeypatch.setattr(pilot_state, "skill_pack_digest", lambda: "sha256:" + "e" * 64)
+    reuse = marker_reuse_suggestion(run_root, attempt_id)
+    assert reuse["run_id"] is None and reuse["source_run_id"] == source_root.name
+    return reuse
+
+
+def test_a_changed_package_is_the_first_reason_of_the_scan_whatever_else_changed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    reason = _suggestion_after_pack_change(tmp_path, monkeypatch, new_pack=True)["reason"]
+    assert reason.startswith("пакет обновлён: у прогона ") and "сейчас eeeeeeee;" in reason and "ничего не берётся" in reason, reason
+    assert "входы иные" not in reason.splitlines()[0]
+
+
+def _cases_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_pack: bool) -> str:
+    from tools.model_inputs import _cases_rows, _run_source
+
+    source_root, _attempt = _source(tmp_path)
+    run_root, attempt_id, _inputs = _fresh(tmp_path, changed=True)
+    source = _run_source(tmp_path, source_root.name, whole=False)
+    if new_pack:
+        monkeypatch.setattr(pilot_state, "skill_pack_digest", lambda: "sha256:" + "e" * 64)
+    rows, said = _cases_rows(tmp_path, run_root, derive_state(run_root), attempt_id, source, lambda stage: stage)
+    assert rows == []
+    return said["cases"]["reason"]
+
+
+def test_a_changed_package_is_the_first_reason_of_the_cases_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _cases_reason(tmp_path, monkeypatch, new_pack=True).startswith("пакет обновлён: у прогона ")
