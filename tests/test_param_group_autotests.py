@@ -146,6 +146,12 @@ def test_rows_must_be_the_group_in_display_order(document, order: list, why: str
     assert "Arguments.of" in rows[0]["message"] and "display_order" in rows[0]["message"]
 
 
+def test_a_computed_label_in_a_row_is_refused_and_the_refusal_says_where_the_label_goes(document) -> None:
+    provider = _provider(*(f'Arguments.of("{case_id}", "Reg" + RUN + "A{index}")' for index, case_id in enumerate(IDS)))
+    rows, _ = _diagnose(document, {case_id: PAIR for case_id in IDS}, _class(METHOD, provider))
+    assert [row["code"] for row in rows] == ["RUNNER_PARAM_ROWS"] and "метку прогона" in rows[0]["message"]
+
+
 def test_a_group_on_several_methods_is_refused_while_junit_params_is_there(document) -> None:
     pairs = {case_id: (PAIR[0], f"SYMBOL-{index}") for index, case_id in enumerate(IDS)}
     rows, _ = _diagnose(document, pairs, _class(METHOD, VALID))
