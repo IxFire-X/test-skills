@@ -1,0 +1,34 @@
+"""The replacement of a password in a CSV of cases changes the password and nothing else: a structure of data (a JSON array or object) after the key
+``password`` is the message of a field's check, no value, and is not looked for in the other cells."""
+from __future__ import annotations
+
+import csv
+import io
+
+from tools.cases_import import read_cases
+
+STEP, DATA, EXPECTED = (f"Test Script (Step-by-Step) - {name}" for name in ("Step", "Test Data", "Expected Result"))
+HEADER = ["Key", "Name", "Objective", "Labels", STEP, DATA, EXPECTED]
+
+
+def _steps(data: str, expected: str) -> tuple[str, str]:
+    stream = io.StringIO(newline="")
+    csv.writer(stream).writerows([HEADER, ["", "Поле", "", "", "Отправить", data, expected]])
+    step = read_cases(stream.getvalue().encode("utf-8"))[0]["steps"][0]
+    return step["test_data"], step["expected"]
+
+
+def test_an_array_of_messages_under_password_is_no_value_and_not_looked_for_elsewhere() -> None:
+    data, expected = '{"password": ["Unknown field."]}', '{"extra": ["Unknown field."]}'
+    assert _steps(data, expected) == (data, expected)
+
+
+def test_an_object_under_password_is_no_value() -> None:
+    data, expected = '{"password": {"error": "Too short"}}', 'error: "Too short" for the field'
+    assert _steps(data, expected) == (data, expected)
+
+
+def test_a_plain_array_after_the_key_is_no_value() -> None:
+    data, expected = 'password: ["Unknown field."]', 'extra: ["Unknown field."]'
+    assert _steps(data, expected) == (data, expected)
+
