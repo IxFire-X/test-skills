@@ -87,3 +87,10 @@ def test_a_finding_that_may_be_about_a_canary_and_rejects_a_case_is_told_in_one_
     line = "- кейс отправлен в доработку по замечанию, которое могло относиться к контрольной ошибке: замечаний 1"
     assert result["doubtful"] == 1 and line in _canary_lines({"review_canaries": {"status": "ALL_CAUGHT", "seeded": 1, "caught": 1, "note": "n", **result}})
     assert "doubtful" not in outcome([], {"artifacts": {"validation_report": {"findings": [finding]}}})
+
+
+def test_the_rows_of_a_read_map_carry_its_version() -> None:
+    from tools.review_canaries import map_rows
+
+    row = _canary(r1_document(), 4, "7771")
+    assert [map_rows({"schema_version": version, "canaries": [row]}).map_version for version in ("1.1.0", "1.2.0")] == ["1.1.0", "1.2.0"]

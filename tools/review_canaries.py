@@ -476,6 +476,11 @@ def _read_canaries(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
     if schema_diagnostics(value, schema, schema.parents[1]) or value.get("candidate_digest") != candidate \
             or len(value["canaries"]) != record["canary_count"]:
         raise _mismatch("карта канареек не соответствует схеме или кандидату")
+    return map_rows(value)
+
+
+def map_rows(value: Mapping[str, Any]) -> Seeded:
+    """The rows of a map that was read: the version of the map rides with them (the selection of the rejected cases reads a map of 1.1.0 by the old rule)."""
     rows = Seeded([*value["canaries"], *(value.get("twins") or [])])  # twins ride along: an edit of one is dropped (its old is no text of the canon), a BLOCKING on one rejects its case
     rows.wanted = value.get("wanted")
     rows.map_version = str(value["schema_version"])
