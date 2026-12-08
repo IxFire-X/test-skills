@@ -100,6 +100,14 @@ def test_a_run_whose_test_failed_in_the_setup_closes_and_the_report_names_the_se
     assert [row["ref"] for row in report["quarantine"]] == ["SETUP-batch-a-001-01"]
     assert "(SETUP-batch-a-001-01, error)" in text
 
+def test_a_run_whose_setup_failed_is_closed_whole_by_the_finalization(tmp_path: Path) -> None:
+    from tools.finalize_attempt import finalize_durable_execution_attempt
+
+    run_root, attempt_id, _delta = fail_execution(tmp_path, content=THREE_FUNCTIONS, message=SETUP_FAILURE, kind="error")
+    closed = finalize_durable_execution_attempt(run_root, attempt_id)
+    assert closed["result"]["verification"] == "FAIL"
+    assert [row["ref"] for row in build_report(tmp_path, run_root.name)[0]["quarantine"]] == ["SETUP-batch-a-001-01"]
+
 
 def test_a_record_that_breaks_its_schema_is_not_called_an_uncertain_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import tools.quarantine as quarantine
