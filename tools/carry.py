@@ -481,6 +481,11 @@ def _csv_given(root: Path) -> bool:
     return bool((read_run(root)["manifest"].get("scan_request") or {}).get("cases"))
 
 
+def cases_never_carried(root: Path, attempt: Mapping[str, Any]) -> bool:
+    """A run that takes no cases from an earlier run, whatever changed: one with autotests, or one with the cases of a file (``--cases``)."""
+    return attempt["policy_profile"] != "cases-only-v1" or _csv_given(root)
+
+
 def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, own: _Own,
                 wait: float | None = None) -> dict[str, Any]:
     """The run *run_id* as the source of a carry into this run, every condition on it checked, reads only — those of a reuse of a plan, the code of the
@@ -565,7 +570,7 @@ def source_for_plan(run_root: Path) -> str | None:
         project, state = project_of(root), pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
         runs = [path for path in (project / ".pilot-runs").iterdir() if path.name != root.name and (path / "events.jsonl").is_file()]
-        if not runs or attempt["policy_profile"] != "cases-only-v1" or _csv_given(root):
+        if not runs or cases_never_carried(root, attempt):
             return None  # no earlier run, or nothing is carried into such a run: nothing more is read
         inputs = model_inputs.plan_inputs(root, str(attempt["attempt_id"]), state)
         wanted = in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]})

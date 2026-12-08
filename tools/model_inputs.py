@@ -553,6 +553,7 @@ ACCEPTED_REVIEW = frozenset({"ПРИНЯТО", "AUTO_FIX_APPLIED"})
 
 
 _REUSE_FREE = "нет прошлого прогона с разметкой"
+_CASES_NEVER_CARRIED = "в прогон с автотестами или с --cases кейсы не переносятся: после правки документа кейсы и автотесты пишутся заново"
 
 
 def skill_pack_digest() -> str | None:
@@ -1001,7 +1002,10 @@ def _marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None =
         except HostStop:
             first_refusal = first_refusal or {"run_id": None, "source_run_id": path.name, "reason": "путь файла ответа источника нельзя записать в команде"}
             continue
-    return first_refusal or {"run_id": None, "reason": _REUSE_FREE}
+    from tools.carry import cases_never_carried
+
+    return {**(first_refusal or {"run_id": None, "reason": _REUSE_FREE}),
+            **({"cases": {"reused": False, "reason": _CASES_NEVER_CARRIED}} if runs and cases_never_carried(root, attempt) else {})}  # said by the scan: no other search is made for it
 
 
 class ModelResponseDigestMismatch(ValueError):
