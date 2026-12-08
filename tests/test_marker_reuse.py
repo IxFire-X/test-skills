@@ -297,3 +297,16 @@ def test_the_scan_searches_the_earlier_runs_once_for_its_suggestion_and_its_next
     monkeypatch.setattr(pilot_state, "marker_reuse_suggestion", lambda *args: calls.append(args) or real(*args))
     code, payload = _scan(_python_project(tmp_path, runtime=False), monkeypatch)
     assert code == 0 and payload["next_command"] and len(calls) == 1
+
+
+def test_a_plan_has_no_flag_where_the_suggestion_offers_the_marker_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_scan import next_command
+
+    run_root, attempt_id, inputs = _fresh(tmp_path)
+    module = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)["module"]
+    source_id = _parts_source(tmp_path, monkeypatch, inputs, module, "m", 1)
+    monkeypatch.setattr(pilot_state, "_marker_base", lambda source: inputs)
+    monkeypatch.setattr(pilot_state, "_cases_rows", lambda *args: ([], {"cases": {"reused": False, "reason": "ревью не приняло набор"}}))
+    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source_id
+    assert (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "context-marker:batch-001"}) or "").endswith(f" --reuse-from {source_id}")
+    assert "--reuse-from" not in (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "plan"}) or "")
