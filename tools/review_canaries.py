@@ -104,12 +104,12 @@ def _int_literal(assertion: Mapping[str, Any]) -> int | None:
     return None
 
 
-_OUTCOME_NAMES = frozenset({"raised", "error_type", "exception_type"})
+_OUTCOME_NAMES = frozenset({"raised", "error", "errortype", "exceptiontype", "exceptionclass"})  # compared without the case and the «_»
 
 
 def _outcome(assertion: Mapping[str, Any]) -> bool:
     """A check of how the step ended (an error raised or not, its class), not of a value it produced."""
-    return str((assertion.get("actual") or {}).get("name") or "") in _OUTCOME_NAMES
+    return str((assertion.get("actual") or {}).get("name") or "").replace("_", "").lower() in _OUTCOME_NAMES
 
 
 def _copy_of_code(assertion: Mapping[str, Any]) -> bool:
