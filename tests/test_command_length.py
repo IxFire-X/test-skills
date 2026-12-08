@@ -23,19 +23,19 @@ CLASS = "io.github.demo.requirements.RealApiRequirementsTest"
 LONG = "tcB1_{:03d}_registrationReturnsUserWithTokenAndTheRestOfAVeryLongName"
 
 
-def _java_artifacts(classes: dict[str, int], *, nested: str = "", helpers: int = 0) -> dict:
-    """``classes``: the tests of each class; ``helpers``: setup helpers (``given*``, no @Test) added to every class, each with a ``setup`` relation only."""
+def _java_artifacts(classes: dict[str, int], *, nested: str = "", helpers: int = 0, tagged: bool = False, name: str = "given{}") -> dict:
+    """``classes``: the tests of each class; ``helpers``: setup helpers (``given*``, no @Test unless ``tagged``) added to every class, each with a ``setup`` relation only."""
     files, symbols, relations = [], [], []
     for index, (fqn, count) in enumerate(classes.items(), 1):
         body = "".join(f"@Test void {LONG.format(n)}() {{}}\n" for n in range(count))
-        inner = {"": "", "helper": "private static final class Step { int n; }\n", "tests": "@Nested class Inner { @Test void x() {} }\n"}[nested]
-        prepare = "".join(f"void given{n}() {{}}\n" for n in range(helpers))
+        inner = {"": "", "helper": "private static final class Step { int n; }\n", "tests": "@Nested class Inner { @Test void x() {} }\n", "undeclared": "@Test void extra() {}\n"}[nested]
+        prepare = "".join(("@Test " if tagged else "") + f"void {name.format(n)}() {{}}\n" for n in range(helpers))
         files.append({"file_id": f"FILE-{index}", "path": fqn.replace(".", "/") + ".java",
                       "content": f"package x;\npublic class {fqn.rsplit('.', 1)[1]} {{\n{prepare}{body}{inner}}}\n"})
         symbols += [{"file_id": f"FILE-{index}", "symbol_id": f"S-{index}-{n}",
                      "locator": {"kind": "java_class_method", "class_fqn": fqn, "method_name": LONG.format(n)}} for n in range(count)]
         symbols += [{"file_id": f"FILE-{index}", "symbol_id": f"H-{index}-{n}",
-                     "locator": {"kind": "java_class_method", "class_fqn": fqn, "method_name": f"given{n}"}} for n in range(helpers)]
+                     "locator": {"kind": "java_class_method", "class_fqn": fqn, "method_name": name.format(n)}} for n in range(helpers)]
         relations += [{"kind": "operation", "file_id": f"FILE-{index}", "symbol_id": f"S-{index}-{n}"} for n in range(count)]
         relations += [{"kind": "setup", "file_id": f"FILE-{index}", "symbol_id": f"H-{index}-{n}"} for n in range(helpers)]
     return {"generated_files": files, "generated_symbols": symbols, "implementation_relations": relations}
@@ -171,3 +171,52 @@ def test_submit_refuses_a_class_with_an_unselected_test_over_the_limit_with_the_
 def test_submit_passes_a_short_command() -> None:
     artifacts = _java_artifacts({CLASS: 3})
     assert _row(artifacts, _selectors(artifacts)) is None
+
+
+def test_a_setup_helper_with_a_test_annotation_is_run_by_the_class_so_the_class_is_not_listed() -> None:
+    artifacts = _java_artifacts({CLASS: 64}, helpers=8, tagged=True)  # givenN carries @Test: a run of the class would run it as a test
+    request = _request(MAVEN, _selectors(artifacts), "/p/mvnw")
+    with pytest.raises(HostStop) as refused:
+        _fit(request, artifacts)
+    assert refused.value.code == "COMMAND_NOT_PRINTABLE"
+    assert _row(artifacts, _selectors(artifacts))["code"] == "RUNNER_COMMAND_TOO_LONG"
+
+
+def test_a_test_method_that_is_no_symbol_is_run_by_the_class_so_the_class_is_not_listed() -> None:
+    artifacts = _java_artifacts({CLASS: 64}, nested="undeclared")
+    assert _row(artifacts, _selectors(artifacts))["code"] == "RUNNER_COMMAND_TOO_LONG"
+
+
+def test_each_file_is_parsed_once_for_all_its_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_tests
+
+    artifacts = _java_artifacts({CLASS: 64}, helpers=8)
+    real, parsed = run_tests._java_class, []
+    monkeypatch.setattr(run_tests, "_java_class", lambda path, text: (parsed.append(path), real(path, text))[1])
+    exec_commands._by_class(_request(MAVEN, _selectors(artifacts), "/p/mvnw"), artifacts)
+    assert len(parsed) == 1
+
+
+def test_a_test_method_with_a_dollar_in_its_name_is_refused_at_submit_with_the_advice_to_rename() -> None:
+    artifacts = _java_artifacts({CLASS: 3}, helpers=1, name="owner$IsListed{}")
+    request = _request(MAVEN, (CLASS + "#owner$IsListed0",), "/p/mvnw")
+    row = exec_commands.command_too_long_row(PROJECT, Path("/p"), ".", request, artifacts)
+    assert row["code"] == "RUNNER_COMMAND_NOT_PRINTABLE" and "$" in row["fix"] and "переимен" in row["fix"] and "не записан" in row["fix"]
+
+
+def test_an_unprintable_path_of_the_launcher_is_refused_at_submit_with_the_advice_about_the_path() -> None:
+    artifacts = _java_artifacts({CLASS: 3})
+    row = exec_commands.command_too_long_row(PROJECT, Path("/p"), ".", _request(MAVEN, _selectors(artifacts), "/tools/m$v/mvn"), artifacts)
+    assert row["code"] == "RUNNER_COMMAND_NOT_PRINTABLE" and "$" in row["fix"] and "путь" in row["fix"] and "не записан" in row["fix"]
+
+
+def test_the_advice_of_a_too_long_command_names_the_unit_of_the_adapter() -> None:
+    java = _row(_java_artifacts({CLASS: 64}, nested="undeclared"), _selectors(_java_artifacts({CLASS: 64})))
+    path = "tests/test_generated_requirements_of_the_service.py"
+    names = [f"test_a_long_scenario_name_number_{n:03d}_for_the_listing_of_pytest_node_ids" for n in range(110)]
+    artifacts = {"generated_files": [{"file_id": "F", "path": path, "content": "".join(f"def {name}():\n    pass\n" for name in names) + "def test_extra():\n    pass\n"}],
+                 "generated_symbols": [], "implementation_relations": []}
+    request = _request(PYTEST, tuple(f"{path}::{name}" for name in names), "/p/.venv/bin/python")
+    python = exec_commands.command_too_long_row(PROJECT, Path("/p"), ".", request, artifacts)
+    assert "@Test" in java["fix"] and "вложенных классов" in java["fix"]
+    assert "test_" in python["fix"] and "@Test" not in python["fix"] and "вложенных" not in python["fix"]
