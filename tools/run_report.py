@@ -257,7 +257,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
         known, owners = _document_ids(document), case_owners(document)
     except (KeyError, OSError, TypeError, ValueError):
         known, owners = set(), {}  # no effective document yet: no ID is confirmed, all are counted as dropped
-    own = {id(row): review_canaries.canary_finding(canaries, row, {owners[value] for value in row.get("related_ids") or [] if value in owners}) for row in rows}
+    own = _own_by_canaries(canaries, rows, owners)
     if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
         return empty  # the review sent real cases back: the set is not accepted as it stands
     # a note to the person is dropped when it names the place of a control error by an ID (the strict rule is for refusing a case: a doubt there refuses, here it would let the text through)
@@ -1362,6 +1362,16 @@ def _tmp_lines(report: Mapping[str, Any]) -> list[str]:
             f"убрать можно командой `{tmp['remove_command']}`" + (f" (в cmd: `{tmp['remove_command_cmd']}`)" if tmp.get("remove_command_cmd") else "") + ".", ""]
 
 
+def _own_by_canaries(canaries: Sequence[Any], rows: Sequence[Mapping[str, Any]], owners: Mapping[str, str]) -> dict[int, bool]:
+    """Which findings are a canary's by the rule of the selection.  The cases a finding names are those of the effective document (*owners*; a rejected
+    case is gone from it, and with no document yet there is none) and every ``TC-`` ID it names whole — as the report of the canaries counts them —
+    so a real case named by its bare ID still makes the finding a real one."""
+    from tools import review_canaries
+
+    return {id(row): review_canaries.canary_finding(canaries, row, {owners[value] for value in row.get("related_ids") or [] if value in owners}
+                                                    | {str(value) for value in row.get("related_ids") or [] if str(value).startswith("TC-")}) for row in rows}
+
+
 def _canary_lines(report: Mapping[str, Any]) -> list[str]:
     """The canaries of the reviewer's view and the control word — numbers and the honest note, never the map itself."""
     canaries, codeword = report.get("review_canaries"), report.get("review_codeword")
@@ -1380,7 +1390,8 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
     if canaries and canaries.get("blocking"):
         lines.append(f"- блокирующих замечаний ревьюера к контрольным ошибкам: {canaries['blocking']} — они кейсы не отклоняют (отклоняют только замечания к настоящим кейсам)")
     if canaries and canaries.get("doubtful"):
-        lines.append(f"- кейс отправлен в доработку по замечанию, которое могло относиться к контрольной ошибке: замечаний {canaries['doubtful']}")
+        sent = ((report.get("acceptance") or {}).get("rework") or {}).get("state", "not_started") != "not_started"  # the rework took the case, or it only left the set
+        lines.append(f"- кейс {'отправлен в доработку' if sent else 'убран из набора'} по замечанию, которое могло относиться к контрольной ошибке: замечаний {canaries['doubtful']}")
     if report.get("review_model"):
         lines.append(f"- модель ревьюера (по названию из запроса): {report['review_model']}")
     if codeword:
