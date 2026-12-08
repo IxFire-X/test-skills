@@ -91,6 +91,7 @@ _NOT_A_CAUSE = frozenset({"MultipleFailuresError", "AssertionFailedError", "Asse
 _HEAD = re.compile(r"[(_]\d+ failures?[)_]$")  # the head of several failures that names no check, as the report wrote it or as a note
 _LABEL = re.compile(r"^(?:\[[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)\s*")  # the label of the check: the mark has it, the cause is what follows
 _PLACE = re.compile(r" at [\w.$<>]+\S*$")  # the place of the check, not its cause
+_CODE = re.compile(r"(?<![\d.])[1-5]\d\d(?![\d.])")  # a code of an answer in the text of a setup: two setups with another code are two causes
 _DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 _LITERAL = re.compile(r""""[^"]*"|'[^']*'|<[^<>]*>""")  # a literal as AssertJ ("…"), pytest ('…') and JUnit (<…>) write it
 CAUSE_LIMIT = 80
@@ -193,8 +194,9 @@ def failure_groups(rows: Sequence[Mapping[str, Any]], texts: Mapping[tuple[str, 
         whole = texts.get((str(row.get("file")), str(row.get("method"))))
         if str(row.get("ref")) in setups:
             # a setup that failed in the same words is one cause whatever its id: the id is cut out of the text; no text, no merge
-            rule, key, expected = failure_cause(str(row.get("kind") or ""), _SETUP_REF.sub("", str(row.get("message") or "") if whole is None else whole), whole is not None)
-            rule, key = ("setup", str(row.get("ref"))) if rule == "unknown" else ("setup", f"{rule}|{key}|{expected or ''}")
+            text = _SETUP_REF.sub("", str(row.get("message") or "") if whole is None else whole)
+            rule, key, expected = failure_cause(str(row.get("kind") or ""), text, whole is not None)
+            rule, key = ("setup", str(row.get("ref"))) if rule == "unknown" else ("setup", f"{rule}|{key}|{expected or ''}|{','.join(sorted(set(_CODE.findall(text))))}")
         else:
             rule, key, expected = failure_cause(str(row.get("kind") or ""), str(row.get("message") or "") if whole is None else whole,
                                                 whole is not None, checks.get(str(row.get("ref"))))
