@@ -23,16 +23,22 @@ CLASS = "io.github.demo.requirements.RealApiRequirementsTest"
 LONG = "tcB1_{:03d}_registrationReturnsUserWithTokenAndTheRestOfAVeryLongName"
 
 
-def _java_artifacts(classes: dict[str, int], *, nested: str = "") -> dict:
-    files, symbols = [], []
+def _java_artifacts(classes: dict[str, int], *, nested: str = "", helpers: int = 0) -> dict:
+    """``classes``: the tests of each class; ``helpers``: setup helpers (``given*``, no @Test) added to every class, each with a ``setup`` relation only."""
+    files, symbols, relations = [], [], []
     for index, (fqn, count) in enumerate(classes.items(), 1):
         body = "".join(f"@Test void {LONG.format(n)}() {{}}\n" for n in range(count))
         inner = {"": "", "helper": "private static final class Step { int n; }\n", "tests": "@Nested class Inner { @Test void x() {} }\n"}[nested]
+        prepare = "".join(f"void given{n}() {{}}\n" for n in range(helpers))
         files.append({"file_id": f"FILE-{index}", "path": fqn.replace(".", "/") + ".java",
-                      "content": f"package x;\npublic class {fqn.rsplit('.', 1)[1]} {{\n{body}{inner}}}\n"})
+                      "content": f"package x;\npublic class {fqn.rsplit('.', 1)[1]} {{\n{prepare}{body}{inner}}}\n"})
         symbols += [{"file_id": f"FILE-{index}", "symbol_id": f"S-{index}-{n}",
                      "locator": {"kind": "java_class_method", "class_fqn": fqn, "method_name": LONG.format(n)}} for n in range(count)]
-    return {"generated_files": files, "generated_symbols": symbols}
+        symbols += [{"file_id": f"FILE-{index}", "symbol_id": f"H-{index}-{n}",
+                     "locator": {"kind": "java_class_method", "class_fqn": fqn, "method_name": f"given{n}"}} for n in range(helpers)]
+        relations += [{"kind": "operation", "file_id": f"FILE-{index}", "symbol_id": f"S-{index}-{n}"} for n in range(count)]
+        relations += [{"kind": "setup", "file_id": f"FILE-{index}", "symbol_id": f"H-{index}-{n}"} for n in range(helpers)]
+    return {"generated_files": files, "generated_symbols": symbols, "implementation_relations": relations}
 
 
 def _request(adapter: str, selectors: tuple[str, ...], executable: str) -> ExecutionRequest:
@@ -41,7 +47,9 @@ def _request(adapter: str, selectors: tuple[str, ...], executable: str) -> Execu
 
 
 def _selectors(artifacts: dict) -> tuple[str, ...]:
-    rows = [row["locator"] for row in artifacts["generated_symbols"]]
+    """The selected tests: what ``required_symbol_pairs`` gives - a symbol with a relation other than ``setup``."""
+    tests = {(row["file_id"], row["symbol_id"]) for row in artifacts["implementation_relations"] if row["kind"] != "setup"}
+    rows = [row["locator"] for row in artifacts["generated_symbols"] if (row["file_id"], row["symbol_id"]) in tests]
     return tuple(f"{loc['class_fqn']}#{loc['method_name']}" for loc in rows)
 
 
@@ -80,6 +88,21 @@ def test_a_class_with_some_of_its_tests_unselected_is_not_shortened_and_is_refus
         _fit(request, artifacts)
     assert refused.value.code == "COMMAND_NOT_PRINTABLE" and str(exec_commands._LINE_LIMIT) in str(refused.value) and "знак" in str(refused.value)
     assert refused.value.fix and "materialize" in refused.value.fix
+
+
+def test_a_class_with_setup_helpers_is_listed_by_class() -> None:
+    artifacts = _java_artifacts({CLASS: 64}, helpers=8)  # the shape of the PQ1 run ed05cf1a: 64 tests and 8 given* helpers
+    request = _request(MAVEN, _selectors(artifacts), "/p/mvnw")
+    assert len(_selectors(artifacts)) == 64
+    assert len(exec_commands.printed_forms(PROJECT, ".", exec_commands._human_command(PROJECT, Path("/p"), ".", request, {"value": "x"})[1])[0]) > exec_commands._LINE_LIMIT
+    assert f"-Dtest={CLASS}" in _fit(request, artifacts)
+
+
+def test_a_class_with_setup_helpers_and_an_unselected_test_is_not_listed_by_class() -> None:
+    artifacts = _java_artifacts({CLASS: 64}, helpers=8)
+    with pytest.raises(HostStop) as refused:
+        _fit(_request(MAVEN, _selectors(artifacts)[:-1], "/p/mvnw"), artifacts)  # one real test is not selected: the class would run it
+    assert refused.value.code == "COMMAND_NOT_PRINTABLE"
 
 
 def test_a_class_with_a_helper_class_inside_is_still_listed_by_class() -> None:
