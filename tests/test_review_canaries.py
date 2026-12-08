@@ -871,3 +871,10 @@ def test_two_checks_of_the_outcome_alone_still_lose_one() -> None:
     case = _outcome_and_value_case(1)
     case["steps"][0]["expectations"][0]["assertions"][1]["actual"]["name"] = "error_type"  # no value left in the line: either can go
     assert len(_options("state_check_removed", case, "sha256:" + "0" * 64)) == 1
+
+
+@pytest.mark.parametrize("outcome", ["error", "exceptionClass", "exception_class", "ErrorType"])
+def test_other_names_of_the_outcome_are_not_removed_while_a_check_of_the_value_stays(outcome: str) -> None:
+    for number in range(12):
+        [(row, _apply)] = _options("state_check_removed", _outcome_and_value_case(number, outcome), f"sha256:{number:064x}")
+        assert row["assertion_id"] == f"ASSERT-{number}-result" and row["mutated"] == f'{outcome} = "none"'
