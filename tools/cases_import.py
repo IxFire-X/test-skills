@@ -111,6 +111,7 @@ def _other_forms(text: str, titled: bool) -> list[tuple[str, int, int]]:
 
 
 HIDDEN = "<пароль>"  # what stands in the place of a value: the rules of the cells and of the files read it as no value (tests/test_secret_replace.py)
+_STRUCTURE = re.compile(r"""[\[{]\s*(?:["'\[{\]}]|\w+["']\s*:)""")  # a JSON array or object opens here: the messages of a field's check (``{"password": ["Unknown field."]}``), no password
 _PARAMETER = re.compile(r"\{\w+\}")  # a parameter of Zephyr ({name}): a substitution of the case, in a cell no value and no refusal
 _PAIR = {'"': '"', "'": "'", "“": "”", "”": "”", "„": "“", "«": "»", "»": "»", "`": "`", "*": "*"}  # an opening quote and its closing one
 MIN_ELSEWHERE = 6  # the shortest value the second pass looks for in the other cells of the file (measured on the corpus: see the delivery note)
@@ -144,7 +145,7 @@ def _cell_values(text: str, titled: bool) -> list[tuple[str, int, int]]:
     plain = [(match.group("key"), *match.span("value")) for match in _CELL_PASSWORD.finditer(text)
              if not (titled and TITLE_WORD.match(match.group("value")))]
     return [(key, start, end) for key, start, end in plain + _other_forms(text, titled) if not _NOT_A_VALUE.match(text[start:end])
-            and not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*")) and secret_value(text[start:end].encode("utf-8"))]
+            and not _STRUCTURE.match(text, start) and not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*")) and secret_value(text[start:end].encode("utf-8"))]
 
 
 def password_cells(cases: list[dict[str, Any]]) -> list[str]:
