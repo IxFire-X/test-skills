@@ -144,18 +144,18 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         bare = result["next"] is table
     for gone in ("next_step", "after_marker", "last_confirmed_stage"):  # the state says it
         result.pop(gone, None)
-    if not bare and (command := next_command(project, Path(run_root), result["next"], result.get("abandon"))):
+    if not bare and (command := next_command(project, Path(run_root), result["next"], result.get("abandon"), result.get("reuse"))):
         result["next_command"] = command
     return result
 
 
-def next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon: str | None = None) -> str | None:
-    """The command of ``next`` to copy as it is: prepare and submit live in ``tools.api``, finish and report in ``tools.run_pipeline``."""
+def next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon: str | None = None, reuse: Mapping[str, Any] | None = None) -> str | None:
+    """The command of ``next`` to copy as it is: prepare and submit live in ``tools.api``, finish and report in ``tools.run_pipeline``.  *reuse*: the suggestion the scan made."""
     verb, stage = step.get("verb"), step.get("stage")
     if verb in ("prepare", "submit") and stage:
         from tools.carry import reuse_flag
 
-        return f"{printed(sys.executable)} -m tools.api {verb} --run-root {printed(run_root)} --stage {printed(stage)}" + reuse_flag(run_root, verb, stage)
+        return f"{printed(sys.executable)} -m tools.api {verb} --run-root {printed(run_root)} --stage {printed(stage)}" + reuse_flag(run_root, verb, stage, reuse)
     if verb in ("finish", "report"):
         return f"{printed(sys.executable)} -m tools.run_pipeline {verb} --project {printed(project)} --run {printed(run_root.name)}" + (f" --abandon {abandon}" if abandon and verb == "finish" else "")
     return None

@@ -577,11 +577,19 @@ def source_for_plan(run_root: Path) -> str | None:
     return None
 
 
-def reuse_flag(run_root: Path, verb: str, stage: str) -> str:
-    """What ``next`` adds to its command: after the marking, the run the plan carries cases from (:func:`source_for_plan`)."""
+def reuse_flag(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> str:
+    """What ``next`` adds to its command: ``--reuse-from`` of the run the suggestion of the scan (``marker_reuse_suggestion``) offers for *stage*, and for the
+    plan, where it offers none, the run the plan carries cases from (:func:`source_for_plan`).  *offer*: the suggestion where the caller has it.  No source, no flag."""
+    from tools import pilot_state
     from tools.run_scan import command_token
 
-    found = source_for_plan(run_root) if (verb, stage) == ("prepare", "plan") else None
+    found = None
+    if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
+        with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
+            suggestion = offer if offer is not None else pilot_state.marker_reuse_suggestion(
+                run_root, str(pilot_state.derive_state(run_root)["attempts"][-1]["attempt_id"]))
+            found = suggestion.get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in suggestion.get("stages") or []) else None
+        found = found or (source_for_plan(run_root) if stage == "plan" else None)
     return f" --reuse-from {command_token(found)}" if found else ""
 
 
