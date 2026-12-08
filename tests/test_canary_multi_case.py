@@ -85,7 +85,8 @@ def test_a_finding_that_may_be_about_a_canary_and_rejects_a_case_is_told_in_one_
     finding = _finding("BLOCKING", [_ids(document, 4)["exp"], _ids(document, 9)["exp"]], "Названо 7771.")
     result = outcome([_canary(document, 4, "7771")], {"artifacts": {"validation_report": {"findings": [finding]}}})
     line = "- кейс отправлен в доработку по замечанию, которое могло относиться к контрольной ошибке: замечаний 1"
-    assert result["doubtful"] == 1 and line in _canary_lines({"review_canaries": {"status": "ALL_CAUGHT", "seeded": 1, "caught": 1, "note": "n", **result}})
+    report = {"review_canaries": {"status": "ALL_CAUGHT", "seeded": 1, "caught": 1, "note": "n", **result}, "acceptance": {"rework": {"state": "reviewed"}}}
+    assert result["doubtful"] == 1 and line in _canary_lines(report)
 
 
 def test_the_rows_of_a_read_map_carry_its_version() -> None:
@@ -134,3 +135,30 @@ def test_a_finding_on_a_real_case_alone_is_no_doubt_about_a_canary() -> None:
     document = r1_document()
     canaries, _ = _two(document)
     assert "doubtful" not in outcome(canaries, _answer(_finding("BLOCKING", [_ids(document, 9)["case"]], "Настоящее.")))
+
+
+def test_the_notes_read_a_finding_on_two_canaries_and_a_real_case_named_by_its_bare_id_as_a_real_one() -> None:
+    """The gate of the notes knows the cases of the effective document only: a rejected case is gone from it (or there is no document yet)."""
+    from tools.run_report import _own_by_canaries
+
+    document = r1_document()
+    canaries, _ = _two(document)
+    finding = _finding("BLOCKING", [_ids(document, 4)["case"], _ids(document, 4)["exp"], _ids(document, 38)["case"], _ids(document, 38)["exp"], _ids(document, 9)["case"]],
+                       "Названо 7771 и 8882.")
+    assert _own_by_canaries(canaries, [finding], {}) == {id(finding): False}
+    assert _own_by_canaries(canaries, [_finding("BLOCKING", [_ids(document, 4)["exp"], _ids(document, 38)["exp"]], "Названо 7771 и 8882.")], {}) != {}
+
+
+def _doubt_lines(rework: dict | None) -> str:
+    from tools.run_report import _canary_lines
+
+    base = {"status": "ALL_CAUGHT", "seeded": 1, "caught": 1, "note": "n", "doubtful": 2}
+    return "\n".join(_canary_lines({"review_canaries": base, "acceptance": {"rework": rework}}))
+
+
+def test_a_doubtful_rejection_says_the_case_went_to_the_rework_only_when_it_did() -> None:
+    sent = "- кейс отправлен в доработку по замечанию, которое могло относиться к контрольной ошибке: замечаний 2"
+    removed = "- кейс убран из набора по замечанию, которое могло относиться к контрольной ошибке: замечаний 2"
+    assert (sent in _doubt_lines({"state": "reviewed"}), removed in _doubt_lines({"state": "reviewed"})) == (True, False)
+    for rework in (None, {"state": "not_started"}):
+        assert (sent in _doubt_lines(rework), removed in _doubt_lines(rework)) == (False, True)
