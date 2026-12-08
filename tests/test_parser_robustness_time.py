@@ -217,3 +217,7 @@ text = "не " * 40_000 + "открытых вопросов нет. " * 20_000 
 def run():
     assert _cuts(text)
 """, 1.0)
+
+
+def test_the_replacement_on_a_cell_of_arrays_under_password() -> None:  # covers: _ARRAY_STRING, _STRUCTURE, _CODE, _ARRAY_OPEN; 60 000 arrays, a string with escapes and a code in each
+    _time(_HIDE % '\'{"password": ["ab\\\\"c1", "x"], "password": ["required"], "password": [ "\\\\\\\\ " \' * 20_000', 3.0)
