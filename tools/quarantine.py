@@ -27,8 +27,8 @@ _PYTHON_LINE = re.compile(r'^\s*(?:@pytest\.mark\.test_skills_finding  # ' + re.
 _SAFE = re.compile(r"[^A-Za-z0-9 ._:/#@=+-]")
 
 
-_ASSERT_REF = re.compile(r"ASSERT-[A-Za-z0-9_.:-]+")
-_SETUP_REF = re.compile(r"\bSETUP-[A-Za-z0-9_.:-]+")  # canonical 1.2.0: the setup helper throws SetupFailed with the id of its setup
+_ASSERT_REF = re.compile(r"ASSERT-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # a ref ends on a letter, a digit or «_»: the «:» or «.» after the id is not its part
+_SETUP_REF = re.compile(r"\bSETUP-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # canonical 1.2.0: the setup helper throws SetupFailed with the id of its setup
 NOTE_LIMIT = 120
 _SEVERAL = re.compile(r"\(\d+ failures?\)$")  # the head of several failures: JUnit assertAll and AssertJ soft assertions end it with «(N failures)»
 _EXCEPTION_CLASS = re.compile(r"^[\w.$]+(?:Error|Exception): ")
