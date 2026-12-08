@@ -24,6 +24,7 @@ from tools.automation_validation import (
 from tools.canonical_document import validate_canonical_document
 from tools.digests import digest_bytes, json_bytes as _bytes
 from tools.pilot_state import ReceiptFileUnbound, closure_cached as _closure_cached
+from tools.schema_validation import ReceiptSchemaError
 
 
 class GeneratedDeltaError(ValueError):
@@ -39,6 +40,8 @@ def _or_conflict(message: str, *also: type[Exception]) -> Iterator[None]:
         yield
     except ReceiptFileUnbound:
         raise
+    except ReceiptSchemaError as error:  # the record the code wrote is wrong: its own name, not an uncertain publication
+        raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", str(error)) from error
     except (ValueError, OSError, *also) as error:
         raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", message) from error
 

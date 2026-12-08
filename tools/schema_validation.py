@@ -25,6 +25,10 @@ class StrictJsonError(ValueError):
     """Raised when JSON bytes are not one strict, complete JSON value."""
 
 
+class ReceiptSchemaError(ValueError):
+    """A record of a receipt fails the schema of its kind: the record is wrong, not its publication uncertain."""
+
+
 class SchemaRegistryError(ValueError):
     """Raised when a schema is not a repository-local schema resource."""
 

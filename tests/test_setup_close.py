@@ -58,3 +58,12 @@ def test_a_record_that_breaks_its_schema_is_not_called_an_uncertain_publication(
     with pytest.raises(FinalizationError) as error:
         decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
     assert "uncertain" not in str(error.value) and "schema" in str(error.value)
+
+
+def test_the_mark_in_the_test_file_keeps_the_ref_of_the_setup() -> None:
+    from tools.quarantine import failure_note, quarantine
+
+    ref, message = failure_note(SETUP_FAILURE)
+    source = "def test_a():\n    assert True\n"
+    marked = quarantine("tests/test_x.py", source, [({"kind": "python_module_function", "function_name": "test_a"}, ref, message)])
+    assert f"  # test-skills finding: SETUP-batch-a-001-01 {message}" in marked and ref == "SETUP-batch-a-001-01"

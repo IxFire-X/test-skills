@@ -17,7 +17,7 @@ from tools import execution_gate
 from tools.confined_output import create_confined_bytes_exclusive, read_confined_bytes
 from tools.digests import json_digest
 from tools.secret_rules import URL_CREDENTIALS_TEXT, token_signature_rule
-from tools.schema_validation import schema_diagnostics
+from tools.schema_validation import ReceiptSchemaError, schema_diagnostics
 from tools.pilot_state import (  # noqa: F401  (a name per line of the journal this module reads)
     DIGEST as _DIGEST,
     PACK_ROOT as _PACK_ROOT,
@@ -750,7 +750,9 @@ def _check_dispositions(project: Path, root: Path, attempt: Mapping[str, Any], k
             file_ids.add(row["file_id"])
             folded_paths.add(path.casefold())
     expected_payload = _sealed({key: value for key, value in payload.items() if key != "digest"})
-    if schema_diagnostics(dict(payload), _SCHEMA_ROOT / "disposition-receipt.schema.json", _PACK_ROOT) or invalid_file or expected_payload != payload:
+    if schema_diagnostics(dict(payload), _SCHEMA_ROOT / "disposition-receipt.schema.json", _PACK_ROOT):
+        raise ReceiptSchemaError(f"invalid {kind} receipt: the record fails its schema")
+    if invalid_file or expected_payload != payload:
         raise ValueError(f"invalid {kind} receipt")
     delta = _phase5_generated_delta(project, root, state, attempt)
     expected_rows = _phase5_disposition_rows(delta)
