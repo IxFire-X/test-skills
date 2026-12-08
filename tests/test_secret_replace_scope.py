@@ -77,3 +77,17 @@ def test_a_string_that_starts_with_signs_of_a_structure_is_a_value() -> None:
     assert _steps('{"password": "[]Qw1!"}', "Форма принята")[0] == '{"password": "<пароль>"}'
     assert _steps('{"password": "{}Qw1!"}', "Форма принята")[0] == '{"password": "<пароль>"}'
     assert _steps("pwd=[]Qw1!", "Форма принята")[0] == "pwd=<пароль>"
+
+
+def test_single_quotes_of_an_array_hold_a_value_found_elsewhere() -> None:
+    assert _steps("password: ['abc123XY']", "в ответе abc123XY виден") == ("password: ['<пароль>']", "в ответе <пароль> виден")
+    assert _steps("{'password': ['abc123XY']}", "Форма принята")[0] == "{'password': ['<пароль>']}"
+
+
+def test_a_blank_after_the_bracket_of_an_array_does_not_hide_its_value() -> None:
+    assert _steps('{"password": [ "abc123XY" ]}', "Форма принята")[0] == '{"password": [ "<пароль>" ]}'
+
+
+def test_empty_brackets_and_braces_under_password_are_no_value() -> None:
+    for data in ('{"password": []}', '{"password": {}}'):
+        assert _steps(data, "Форма принята")[0] == data
