@@ -50,7 +50,7 @@ Module, `.skillsrc`, exclusions, `--docs path#Section`, a repeat of the marking 
 
 The cycle of each model stage: `python -m tools.api prepare --run-root <run> --stage <id>` prints `read` — the summary of the model's files `files_summary` with `list_path` (one size call
 per batch; the measure — `step_size`), `answer_slot` and `budget`; the model's answer goes as is into `answer_slot`; `python -m tools.api submit --run-root <run> --stage <id>` accepts it (`--dry-run` — checks only, once per answer: after a clean dry run, `submit` at once, a second dry run changes nothing; `--transport-attempts 2` —
-the only repeat) and prints the receipt (`result.path`, `content_digest`, `output_bytes`, `warning`), not the body. `<id>` with the revision (`…:r1`) is in `next_command`. The stage's role — `skills/<role>/SKILL.md` (the contract and the answer schema are there): `context-marker`, `tc-generator`, `tc-reviewer`.
+the only repeat) and prints the receipt (`result.path`, `content_digest`, `output_bytes`, `warning`), not the body. `<id>` with the revision (`…:r1`) is in `next_command`. Give `--model-id` of your model already at the first model step (`context-marker:requirements`), `next_command` has none. The stage's role — `skills/<role>/SKILL.md` (the contract and the answer schema are there): `context-marker`, `tc-generator`, `tc-reviewer`.
 
 1. **Marking.** `context-marker:baseline`, or in parts `:requirements`, then `:batch-NNN`. Digest — the `sha256` of the `list_path` line (not `digest`; `build_context` gives it too; the split — for OpenSpec). Import — [import.md](references/import.md). The output that accepted the marker names `requirements_file`: tell the human once «Что взято в требования — <путь>: строки из ваших документов.», at the pause next to the list of gaps. Do not retell the file, do not edit it, take nothing from it for your work; no `requirements_file` — say nothing.
 2. **Pause.** Gaps without an observation channel, an expected result or access — `state: scope_pause` (`scope_gaps`). `prepare --stage scope` prints the gaps and the answer forms.
@@ -85,7 +85,7 @@ At the end, once, `python -m tools.run_pipeline report --project <abs> --run <id
 
 ## Resume and drift
 
-The context is more than half full — after a step ask the human for `/clear` and «продолжай test-skills <run_id>»; then `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
+The sum of `budget.bytes` (a field of the `prepare`/`status` output) over the model steps this session has already answered is more than 250 000 — before your next step ask the human for `/clear` and «продолжай test-skills <run_id>»; then `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
 go on from `state` and `next` (`waiting_for: model` — the answer to the request from `pending_request_path`; `human` — wait); `recovery` — tell the human. Do not repeat what the journal confirms. `state: left` (`RUN_LEFT`) —
 `finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. An answer's `drift` — before `report` pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself; `drift` alone is no stop, the run goes on by `state` and `waiting_for` (a cases-only run goes on by the snapshot). After `finish` with `next_run` — first `report` by `next_command`, then the command `next_run.command` as is.
 
