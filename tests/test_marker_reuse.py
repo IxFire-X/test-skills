@@ -275,3 +275,17 @@ def test_the_next_command_has_the_flag_only_for_a_stage_the_suggestion_offers_wi
     assert "--reuse-from" not in command("prepare", "context-marker:requirements")  # offered by code: the command of the offer has no flag
     assert "--reuse-from" not in command("prepare", "context-marker:batch-009")  # not in the offer
     assert "--reuse-from" not in command("submit", "context-marker:batch-001")  # the reuse is a prepare
+
+
+def test_the_next_command_takes_the_offer_it_is_given_and_reads_no_other_for_a_stage_that_is_never_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_scan import next_command
+
+    run_root, _attempt_id, _inputs = _fresh(tmp_path)
+
+    def never(*_args: object) -> dict:
+        raise AssertionError("the suggestion was searched again")
+
+    monkeypatch.setattr(pilot_state, "marker_reuse_suggestion", never)
+    offer = {"run_id": "a" * 32, "stages": [{"stage": "plan", "command": "x"}]}
+    assert (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "plan"}, None, offer) or "").endswith(" --reuse-from " + "a" * 32)  # the scan has its offer: no second search
+    assert "--reuse-from" not in (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "tc-generator:rework-2"}) or "")  # a stage no reuse takes: no search at all
