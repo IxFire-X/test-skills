@@ -321,3 +321,27 @@ def test_a_request_of_the_code_is_neither_a_stage_taken_nor_done_anew(tmp_path: 
     monkeypatch.setattr(pilot_state, "_marker_base", lambda source: inputs)
     pilot_state.publish_model_request(run_root, attempt_id, "context-marker:requirements", model_id="controller:cases-import", invocation_id="code", input_digests=inputs[:2])
     assert (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "context-marker:batch-001"}) or "").endswith(f" --reuse-from {source_id}")
+
+
+CASES_NOT_CARRIED = "в прогон с автотестами или с --cases кейсы не переносятся: после правки документа кейсы и автотесты пишутся заново"
+
+
+def test_a_repeat_with_nothing_offered_says_why_the_cases_are_not_carried_where_they_never_are(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import carry
+
+    _source(tmp_path)
+    run_root, attempt_id, _inputs = _fresh(tmp_path, changed=True)
+    plain = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    assert plain["run_id"] is None and "cases" not in plain  # a run of cases only: the cases may be carried, the search says nothing more
+    monkeypatch.setattr(carry, "_csv_given", lambda root: True)  # the cases of a file: the profile of the autotests answers the same way
+    said = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    assert said["run_id"] is None and said["cases"] == {"reused": False, "reason": CASES_NOT_CARRIED}, said
+
+
+def test_a_repeat_of_a_run_with_autotests_says_why_the_cases_are_not_carried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _source(tmp_path)
+    run_root, attempt_id, _inputs = _fresh(tmp_path, changed=True)
+    real = pilot_state._attempt_of
+    monkeypatch.setattr(pilot_state, "_attempt_of", lambda *args: {**real(*args), "policy_profile": "local-pilot-v1"})  # the profile of mode B
+    said = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    assert said["run_id"] is None and said["cases"] == {"reused": False, "reason": CASES_NOT_CARRIED}, said
