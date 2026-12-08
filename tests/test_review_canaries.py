@@ -850,3 +850,24 @@ def test_a_whole_successor_document_is_refused_when_errors_are_seeded_and_the_re
                                   "fix: дай исправления правками artifacts.successor_edits (SKILL tc-reviewer, AUTO_FIX), целый документ убери; "
                                   "отдай ответ единственным повтором стадии (--transport-attempts 2), ничего не записано")  # approved 27.11
     assert review_canaries.answer_over_canaries([], answer, {}) is None  # no errors seeded: the document goes on to its own checks
+
+
+def _outcome_and_value_case(number: int, outcome: str = "raised") -> dict:
+    def assertion(name: str, value: object) -> dict:
+        return {"assertion_id": f"ASSERT-{number}-{name}", "operator": "equals", "actual": {"kind": "project_result", "name": name}, "expected": {"kind": "literal", "value": value}}
+
+    exp = {"expectation_id": f"EXP-{number}", "text": "Без ошибки; результат записан.", "assertions": [assertion(outcome, "none"), assertion("result", {"email": "a@b.c"})]}
+    return {"case_id": f"TC-{number}", "steps": [{"step_id": f"STEP-{number}", "expectations": [exp]}]}
+
+
+@pytest.mark.parametrize("outcome", ["raised", "error_type", "exception_type"])
+def test_a_check_of_the_outcome_is_not_removed_while_a_check_of_the_value_stays(outcome: str) -> None:
+    for number in range(12):  # the digest picks the removed line by a rank: every case, not the lucky half
+        [(row, _apply)] = _options("state_check_removed", _outcome_and_value_case(number, outcome), f"sha256:{number:064x}")
+        assert row["assertion_id"] == f"ASSERT-{number}-result" and row["mutated"] == f'{outcome} = "none"'
+
+
+def test_two_checks_of_the_outcome_alone_still_lose_one() -> None:
+    case = _outcome_and_value_case(1)
+    case["steps"][0]["expectations"][0]["assertions"][1]["actual"]["name"] = "error_type"  # no value left in the line: either can go
+    assert len(_options("state_check_removed", case, "sha256:" + "0" * 64)) == 1
