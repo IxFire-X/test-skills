@@ -613,7 +613,7 @@ def reuse_flag(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] |
             suggestion = offer
             if suggestion is None and _has_earlier_runs(run_root):
                 attempt_id, asked, source = _taken_from(run_root)
-                suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, source) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+                suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id)
             found = (suggestion or {}).get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in (suggestion or {}).get("stages") or []) else None
         found = found or (source_for_plan(run_root) if stage == "plan" else None)
     return f" --reuse-from {command_token(found)}" if found else ""
