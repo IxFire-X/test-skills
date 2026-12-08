@@ -438,7 +438,9 @@ def _java_api_level_diagnostics(pointer: str, text: str, level: Mapping[str, Any
 _PARAM_ROWS_FIX = ("группа param_group — один @ParameterizedTest(name = \"[{index}] {0}\") со строками-литералами в том же классе: "
                    "@MethodSource провайдер `static Stream<Arguments> rows() { return Stream.of(Arguments.of(\"<case ID>\", …), …); }` "
                    "или @CsvSource({\"<case ID>, …\", …}); первый аргумент строки — case ID, строки — все кейсы группы по display_order; "
-                   "без вычислений, циклов, внешних вызовов, @CsvFileSource/@ValueSource/@ArgumentsSource и провайдера в другом классе")
+                   "без вычислений, циклов, внешних вызовов, @CsvFileSource/@ValueSource/@ArgumentsSource и провайдера в другом классе; "
+                   "метку прогона в строку не пиши ни вычислением, ни постоянными буквами — части значения до и после неё литералами в строке, "
+                   "склейка с полем метки класса в теле теста")
 _PARAMS_UNAVAILABLE_FIX = ("в зависимостях тестов модуля нет junit-jupiter-params (junit-jupiter, spring-boot-starter-test): "
                            "сделай по методу @Test на каждый кейс группы; зависимость пакет не добавляет")
 _PARAM_TEST_NAME = re.compile(r'@\s*(?:org\s*\.\s*junit\s*\.\s*jupiter\s*\.\s*params\s*\.\s*)?ParameterizedTest\s*\(\s*name\s*=\s*"\[\{index\}\] \{0\}"\s*\)')
