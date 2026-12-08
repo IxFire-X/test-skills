@@ -289,3 +289,11 @@ def test_the_next_command_takes_the_offer_it_is_given_and_reads_no_other_for_a_s
     offer = {"run_id": "a" * 32, "stages": [{"stage": "plan", "command": "x"}]}
     assert (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "plan"}, None, offer) or "").endswith(" --reuse-from " + "a" * 32)  # the scan has its offer: no second search
     assert "--reuse-from" not in (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "tc-generator:rework-2"}) or "")  # a stage no reuse takes: no search at all
+
+
+def test_the_scan_searches_the_earlier_runs_once_for_its_suggestion_and_its_next_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    real = pilot_state.marker_reuse_suggestion
+    monkeypatch.setattr(pilot_state, "marker_reuse_suggestion", lambda *args: calls.append(args) or real(*args))
+    code, payload = _scan(_python_project(tmp_path, runtime=False), monkeypatch)
+    assert code == 0 and payload["next_command"] and len(calls) == 1
