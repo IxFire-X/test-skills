@@ -310,3 +310,14 @@ def test_a_plan_has_no_flag_where_the_suggestion_offers_the_marker_only(tmp_path
     assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source_id
     assert (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "context-marker:batch-001"}) or "").endswith(f" --reuse-from {source_id}")
     assert "--reuse-from" not in (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "plan"}) or "")
+
+
+def test_a_request_of_the_code_is_neither_a_stage_taken_nor_done_anew(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_scan import next_command
+
+    run_root, attempt_id, inputs = _fresh(tmp_path)
+    module = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)["module"]
+    source_id = _parts_source(tmp_path, monkeypatch, inputs, module, "controller:cases-import", 2)
+    monkeypatch.setattr(pilot_state, "_marker_base", lambda source: inputs)
+    pilot_state.publish_model_request(run_root, attempt_id, "context-marker:requirements", model_id="controller:cases-import", invocation_id="code", input_digests=inputs[:2])
+    assert (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "context-marker:batch-001"}) or "").endswith(f" --reuse-from {source_id}")
