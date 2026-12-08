@@ -36,3 +36,7 @@ def test_a_plain_array_after_the_key_is_no_value() -> None:
 
 def test_a_string_value_and_the_same_value_elsewhere_are_both_replaced() -> None:
     assert _steps('{"password": "s3cr3t!"}', "Ответ содержит s3cr3t! в тексте") == ('{"password": "<пароль>"}', "Ответ содержит <пароль> в тексте")
+
+
+def test_a_password_in_brackets_that_is_no_structure_is_replaced_too() -> None:
+    assert _steps("password: [abc123XY]", "в ответе [abc123XY] виден") == ("password: <пароль>", "в ответе <пароль> виден")
