@@ -17,3 +17,16 @@ def test_a_finding_on_two_canaries_in_two_ordinary_cases_rejects_neither() -> No
     document = r1_document()
     canaries, finding = _two(document)
     assert _outcome(document, [finding, *_real(document, 1)], canaries)["rejected"] == ["TC-B1-001"]
+
+
+def test_a_finding_on_a_canary_and_a_real_gap_rejects_both() -> None:
+    document = r1_document()
+    canaries = [_canary(document, 4, "7771")]
+    finding = _finding("BLOCKING", [_ids(document, 4)["exp"], _ids(document, 9)["exp"]], "Названо 7771.")
+    assert _outcome(document, [finding], canaries)["rejected"] == ["TC-B1-004", "TC-B1-009"]
+
+
+def test_a_finding_that_does_not_name_the_marker_of_one_of_its_canaries_rejects_both() -> None:
+    document = r1_document()
+    canaries, finding = _two(document, named_38=False)
+    assert _outcome(document, [finding], canaries)["rejected"] == ["TC-B1-004", "TC-B1-038"]
