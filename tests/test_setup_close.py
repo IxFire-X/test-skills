@@ -40,6 +40,35 @@ def test_the_schema_takes_the_ref_of_a_setup_and_no_wider_form(name: str) -> Non
     assert not any(pattern.fullmatch(ref) for ref in ("SETUP-", "SETUP", "SETUP-a b", "XSETUP-a", "setup-a", "SETUP-a\n", "SETUPS-a-1"))
 
 
+def _engine_takes(name: str, ref: str) -> bool:
+    """The verdict of the engine of the schemas (not Python re) on the ref in the pattern of the schema."""
+    from tools.schema_engine import Draft202012Validator
+
+    pattern = _ref_pattern(name).pattern
+    return not list(Draft202012Validator({"type": "string", "pattern": pattern}).iter_errors(ref))
+
+
+@pytest.mark.parametrize("name", ["disposition-receipt.schema.json", "pre-finalization-trace.schema.json"])
+@pytest.mark.parametrize("ref", ["SETUP-a/b", "SETUP-ä", "SETUP-", "SETUP-a:", "SETUP-:", "SETUP-a.", "ASSERT-1:", "ASSERT-", "SETUP-a-"])
+def test_the_engine_of_the_schemas_refuses_a_ref_that_is_not_a_form_of_the_code(name: str, ref: str) -> None:
+    assert not _engine_takes(name, ref)
+
+
+@pytest.mark.parametrize("name", ["disposition-receipt.schema.json", "pre-finalization-trace.schema.json"])
+def test_the_engine_of_the_schemas_takes_the_refs_of_the_code(name: str) -> None:
+    assert all(_engine_takes(name, ref) for ref in ("FAIL", "SETUP-batch-a-001-01", "SETUP-a.b:c_1", "ASSERT-B1-1-1", "ASSERT-a_"))
+
+
+@pytest.mark.parametrize("name", ["disposition-receipt.schema.json", "pre-finalization-trace.schema.json"])
+def test_the_ref_of_the_schema_is_the_form_of_the_code(name: str) -> None:
+    from tools.quarantine import _ASSERT_REF, _SETUP_REF
+
+    def form(compiled: re.Pattern[str]) -> str:
+        return compiled.pattern.removeprefix("\\b")  # the schema pattern is anchored: no boundary
+
+    assert _ref_pattern(name).pattern == f"^(FAIL|{form(_ASSERT_REF)}|{form(_SETUP_REF)})$"
+
+
 def test_a_run_whose_test_failed_in_the_setup_closes_and_the_report_names_the_setup(tmp_path: Path) -> None:
     run_root, attempt_id, delta = fail_execution(tmp_path, content=THREE_FUNCTIONS, message=SETUP_FAILURE, kind="error")
     with closure_cache():
