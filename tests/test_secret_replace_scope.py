@@ -91,3 +91,7 @@ def test_a_blank_after_the_bracket_of_an_array_does_not_hide_its_value() -> None
 def test_empty_brackets_and_braces_under_password_are_no_value() -> None:
     for data in ('{"password": []}', '{"password": {}}'):
         assert _steps(data, "Форма принята")[0] == data
+
+
+def test_a_quoted_string_that_opens_like_a_structure_is_a_value() -> None:
+    assert _steps('{"password": "[{Qw1!"}', "Форма принята")[0] == '{"password": "<пароль>"}'
