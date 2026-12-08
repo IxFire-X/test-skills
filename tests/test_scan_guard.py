@@ -216,3 +216,14 @@ def test_a_file_with_a_cyrillic_name_is_no_drift_after_the_scan(tmp_path: Path, 
     assert code == 0, scan
     status = _status(project, scan["run_id"], monkeypatch)
     assert "drift" not in status and "drift_check_error" not in status, status
+
+
+def test_a_target_is_a_path_from_the_root_of_the_module_and_the_advice_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.fixes import fix_for
+
+    project = _python_project(tmp_path, runtime=False)
+    code, refused = _scan(project, monkeypatch, target="services/api/src/app.py")  # from the root of the project: the module is nested
+    assert code == 2 and refused["reason"] == "SOURCE_TARGET_INVALID", refused
+    code, taken = _scan(project, monkeypatch, target="src/app.py")  # from the root of the module (run_scan: module_root / target)
+    assert code == 0, taken
+    assert "относительно корня модуля" in fix_for("SOURCE_TARGET_INVALID") and "корня проекта" not in fix_for("SOURCE_TARGET_INVALID")
