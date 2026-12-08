@@ -86,7 +86,6 @@ def test_a_finding_that_may_be_about_a_canary_and_rejects_a_case_is_told_in_one_
     result = outcome([_canary(document, 4, "7771")], {"artifacts": {"validation_report": {"findings": [finding]}}})
     line = "- кейс отправлен в доработку по замечанию, которое могло относиться к контрольной ошибке: замечаний 1"
     assert result["doubtful"] == 1 and line in _canary_lines({"review_canaries": {"status": "ALL_CAUGHT", "seeded": 1, "caught": 1, "note": "n", **result}})
-    assert "doubtful" not in outcome([], {"artifacts": {"validation_report": {"findings": [finding]}}})
 
 
 def test_the_rows_of_a_read_map_carry_its_version() -> None:
@@ -94,3 +93,44 @@ def test_the_rows_of_a_read_map_carry_its_version() -> None:
 
     row = _canary(r1_document(), 4, "7771")
     assert [map_rows({"schema_version": version, "canaries": [row]}).map_version for version in ("1.1.0", "1.2.0")] == ["1.1.0", "1.2.0"]
+
+
+def _answer(*findings: dict) -> dict:
+    return {"artifacts": {"validation_report": {"findings": list(findings)}}}
+
+
+def test_a_finding_on_a_canary_and_the_place_of_a_twin_rejects_both_cases() -> None:
+    from tools.revision_selection import review_outcome
+    from tests.test_partial_acceptance import _report
+
+    document = r1_document()
+    twin = {**_canary(document, 26, "x"), "class": "twin", "canary_id": "TW-1"}
+    finding = _finding("BLOCKING", [_ids(document, 4)["exp"], _ids(document, 26)["exp"]], "Названо 7771.")
+    outcome = review_outcome(document, _report(document, finding), [_canary(document, 4, "7771"), twin], 100)
+    assert outcome["rejected"] == ["TC-B1-004", "TC-B1-026"]
+
+
+def test_an_id_of_a_real_expectation_in_a_finding_on_two_canaries_keeps_it_from_the_canaries() -> None:
+    from tools.review_canaries import outcome
+
+    document = r1_document()
+    canaries, _ = _two(document)
+    finding = _finding("BLOCKING", [_ids(document, 4)["exp"], _ids(document, 38)["exp"], _ids(document, 9)["exp"]], "Названо 7771 и 8882.")
+    result = outcome(canaries, _answer(finding))
+    assert (result["blocking"], result.get("doubtful")) == (0, 1)
+
+
+def test_a_real_case_named_by_its_bare_id_beside_two_canaries_is_rejected_with_them() -> None:
+    document = r1_document()
+    canaries, _ = _two(document)
+    ids = [_ids(document, 4)["case"], _ids(document, 4)["exp"], _ids(document, 38)["case"], _ids(document, 38)["exp"], _ids(document, 9)["case"]]
+    finding = _finding("BLOCKING", ids, "Названо 7771 и 8882.")
+    assert _outcome(document, [finding], canaries, share=100)["rejected"] == ["TC-B1-004", "TC-B1-009", "TC-B1-038"]
+
+
+def test_a_finding_on_a_real_case_alone_is_no_doubt_about_a_canary() -> None:
+    from tools.review_canaries import outcome
+
+    document = r1_document()
+    canaries, _ = _two(document)
+    assert "doubtful" not in outcome(canaries, _answer(_finding("BLOCKING", [_ids(document, 9)["case"]], "Настоящее.")))
