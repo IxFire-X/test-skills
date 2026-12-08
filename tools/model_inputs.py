@@ -788,6 +788,16 @@ def _other_pack(source: Mapping[str, Any], stage: str, pack: str | None) -> str 
     return None if pack is not None and have == pack else f"пакет иной: у источника skill_pack_digest {have or 'не записан (прогон до FaT-CR)'}, здесь {pack or 'не прочитан'}"
 
 
+def _pack_updated(source: Mapping[str, Any], stages: Sequence[str], pack: str | None) -> str | None:
+    """The hint of the scan when the package has changed since the source: said first, before the inputs — the source's own record read already, nothing read anew."""
+    short = lambda digest: str(digest).removeprefix("sha256:")[:8]  # noqa: E731
+    for stage in stages:
+        have = (source["stages"].get(stage) or ({},))[0].get("skill_pack_digest") or source.get("pack")
+        if have and pack and have != pack:
+            return f"пакет обновлён: у прогона {source['run_id']} пакет {short(have)}, сейчас {short(pack)}; из прошлых прогонов на другом пакете ничего не берётся"
+    return None
+
+
 def _checked_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], stage: str, run_id: str) -> tuple[dict[str, Any], str]:
     """The source of ``stage`` with every condition on it checked — reads only, so the caller writes nothing to the new run before they all hold."""
     family = reuse_family(stage)
@@ -886,9 +896,11 @@ def _marker_base(source: Mapping[str, Any]) -> list[str]:
 def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], command: Callable[[str], str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The rows the scan adds for the cases of the source — the plan, the batches in the order of the source, the review, the autotests — or why they are not offered."""
     attempt = _attempt_of(state, attempt_id)
+    stages = source["stages"]
+    asked = ["plan", *(stage for stage in stages if reuse_family(stage) == "batch"), "tc-reviewer:canonical", *([_REWORK_STAGE, _REWORK_REVIEW_STAGE] if _REWORK_REVIEW_STAGE in stages else [])]
     try:
-        changed = _input_differences(source, root, attempt)  # the cases ask the baseline too: the .skillsrc, the profile, the module
-        reason = "входы иные: " + ", ".join(row["input"] for row in changed) if changed else _outcome_refusal(source, "plan") or _cases_refusal(project, root, state, attempt_id, source, "plan")
+        changed = [] if (reason := _pack_updated(source, asked, skill_pack_digest())) else _input_differences(source, root, attempt)  # the package first; the cases ask the baseline too: the .skillsrc, the profile, the module
+        reason = reason or ("входы иные: " + ", ".join(row["input"] for row in changed) if changed else _outcome_refusal(source, "plan") or _cases_refusal(project, root, state, attempt_id, source, "plan"))
     except ReuseSourceInvalid as error:
         reason = str(error)
     if reason is not None:
@@ -965,13 +977,14 @@ def _marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None =
         except (ValueError, OSError, KeyError, TypeError, StopIteration):
             continue
         differences = []
+        model_stages = [stage for stage in sorted(source["stages"], key=_marker_stage_order)
+                        if reuse_family(stage) == "marker" and not str(source["stages"][stage][0].get("model_id") or "").startswith("controller:")]
+        refusal = refusal or _pack_updated(source, model_stages or ["context-marker:baseline"], pack)  # the package first: a changed package is the reason, whatever else changed
         if refusal is None:
             try:  # the same decision as ``prepare --reuse-from``: the project by its composition, a receipt of the source that does not read is a refusal with its name
                 differences = _marker_differences(project, root, state, attempt, source, current, _marker_base(source))
             except ReuseSourceInvalid as error:
                 refusal = str(error)
-        model_stages = [stage for stage in sorted(source["stages"], key=_marker_stage_order)
-                        if reuse_family(stage) == "marker" and not str(source["stages"][stage][0].get("model_id") or "").startswith("controller:")]
         if refusal is None and differences:
             refusal = "входы иные"
         refusal = refusal or next((why for stage in model_stages or ["context-marker:baseline"] if (why := _other_pack(source, stage, pack))), None)  # the package of each stage, as ``prepare`` asks
