@@ -504,7 +504,7 @@ def _python_tests(text: str) -> set[str]:
 
 
 def _by_class(request: Any, artifacts: Mapping[str, Any]) -> tuple[str, ...]:
-    """The selectors with each class (pytest: file) written once where every test it holds is selected — the same tests.  A Java file whose nested or second
+    """The selectors with each class (pytest: file) written once where every test it holds is selected — the same tests; a setup helper is no test.  A Java file whose nested or second
     class holds a test is never listed by class: such a test is no generated symbol, and the class would run it too."""
     from tools.execution_adapters import PYTEST
     from tools.run_tests import java_class_holds_its_tests
@@ -516,10 +516,11 @@ def _by_class(request: Any, artifacts: Mapping[str, Any]) -> tuple[str, ...]:
         for row in files.values():
             whole[row["path"]] = {f"{row['path']}::{node}" for node in _python_tests(row["content"])}
     else:
+        tests = {(row["file_id"], row["symbol_id"]) for row in artifacts["implementation_relations"] if row["kind"] != "setup"}  # as ``required_symbol_pairs``: a setup helper (``given*``) is no test
         for row in artifacts["generated_symbols"]:
             locator = row["locator"]
             source = files[row["file_id"]]
-            if java_class_holds_its_tests(Path(source["path"]), source["content"]):
+            if (row["file_id"], row["symbol_id"]) in tests and java_class_holds_its_tests(Path(source["path"]), source["content"]):
                 whole.setdefault(locator["class_fqn"], set()).add(f"{locator['class_fqn']}#{locator['method_name']}")
     group = lambda selector: selector.partition("::" if pytest_run else "#")[0]  # noqa: E731
     chosen: dict[str, set[str]] = {}
