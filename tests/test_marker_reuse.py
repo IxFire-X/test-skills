@@ -345,3 +345,11 @@ def test_a_repeat_of_a_run_with_autotests_says_why_the_cases_are_not_carried(tmp
     monkeypatch.setattr(pilot_state, "_attempt_of", lambda *args: {**real(*args), "policy_profile": "local-pilot-v1"})  # the profile of mode B
     said = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
     assert said["run_id"] is None and said["cases"] == {"reused": False, "reason": CASES_NOT_CARRIED}, said
+
+
+def test_a_first_run_has_no_earlier_run_to_say_anything_about(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import carry
+
+    monkeypatch.setattr(carry, "_csv_given", lambda root: True)
+    run_root, attempt_id, _inputs = _fresh(tmp_path)
+    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id) == {"run_id": None, "reason": "нет прошлого прогона с разметкой"}
