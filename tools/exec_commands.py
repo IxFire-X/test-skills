@@ -530,9 +530,9 @@ def _by_class(request: Any, artifacts: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(listed))
 
 
-def _fit_command(project: Path, module_root: Path, module_relative: str, request: Any, challenge: Mapping[str, Any],
-                 artifacts: Mapping[str, Any]) -> tuple[str, list[str]]:
-    """``_human_command`` that fits the limit in both printed forms: by class where the same tests stay selected, else ``COMMAND_NOT_PRINTABLE``."""
+def _fitted(project: Path, module_root: Path, module_relative: str, request: Any, challenge: Mapping[str, Any],
+            artifacts: Mapping[str, Any]) -> tuple[str, list[str], int]:
+    """The command a human runs, by class where the plain one is over the limit and the same tests stay selected; and the length of its longer printed form."""
     from tools.execution_adapters import command_for
 
     longest = lambda working, command: max(len(form) for form in printed_forms(project, working, command))  # noqa: E731
@@ -541,12 +541,34 @@ def _fit_command(project: Path, module_root: Path, module_relative: str, request
         selectors = _by_class(request, artifacts)
         _reports, argv = command_for(request.adapter_id, request.executable, request.build_profile, selectors)
         working, command = _human_command(project, module_root, module_relative, dataclasses.replace(request, selectors=selectors, argv=argv), challenge)
-    if (length := longest(working, command)) > _LINE_LIMIT:
+    return working, command, longest(working, command)
+
+
+def _fit_command(project: Path, module_root: Path, module_relative: str, request: Any, challenge: Mapping[str, Any],
+                 artifacts: Mapping[str, Any]) -> tuple[str, list[str]]:
+    """``_human_command`` that fits the limit in both printed forms: by class where the same tests stay selected, else ``COMMAND_NOT_PRINTABLE``."""
+    working, command, length = _fitted(project, module_root, module_relative, request, challenge, artifacts)
+    if length > _LINE_LIMIT:
         raise HostStop("COMMAND_NOT_PRINTABLE", f"команда запуска тестов — {length} знаков, предел {_LINE_LIMIT}: cmd.exe и .bat/.cmd сборщика длиннее не принимают, "
                        "а перечислить тесты по классам нельзя (выбраны не все тесты класса или в классе есть вложенный класс)",
                        "повтор materialize даст тот же отказ: тесты уже в проекте, команда не напечатана. Выход — новый прогон (scan с теми же --module, --docs, --profile "
                        "и флагом --new-run) с более узкой областью (--target) или проект в каталоге с более коротким путём")
     return working, command
+
+
+def command_too_long_row(project: Path, module_root: Path, module_relative: str, request: Any, artifacts: Mapping[str, Any]) -> dict[str, str] | None:
+    """The row of ``submit`` (``RUNNER_COMMAND_TOO_LONG``) when the command ``materialize`` would print for this automation is over the limit in a printed form, else None.
+    The same code as ``materialize`` (``_fitted``), run before anything is written into the project; a command that cannot be built or printed at all is left to ``materialize``."""
+    try:
+        _working, _command, length = _fitted(project, module_root, module_relative, request, _challenge(request, "0" * 16), artifacts)
+    except (HostStop, KeyError, TypeError, ValueError, OSError):
+        return None
+    if length <= _LINE_LIMIT:
+        return None
+    return {"path": "/artifacts/generated_files", "code": "RUNNER_COMMAND_TOO_LONG",
+            "message": f"команда запуска этих тестов — {length} знаков, предел {_LINE_LIMIT}",
+            "fix": f"команда запуска этих тестов — {length} знаков, предел {_LINE_LIMIT}: cmd.exe не принимает длиннее; сократи автоматизацию — меньше классов (файлов с тестами), "
+                   "без вложенных классов с тестами, без тестов, не связанных с кейсами; помощников подготовки оставь методами без @Test и свяжи как setup"}
 
 
 def command_text(tokens: Sequence[str]) -> str:
