@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_mode_b import THREE_FUNCTIONS, fail_execution
-from tools.finalize_attempt import decide_dispositions
+from tools.finalize_attempt import FinalizationError, decide_dispositions
 from tools.pilot_state import closure_cache
 from tools.run_report import build_report, render_markdown
 
@@ -48,3 +48,13 @@ def test_a_run_whose_test_failed_in_the_setup_closes_and_the_report_names_the_se
         text = render_markdown(report)
     assert [row["ref"] for row in report["quarantine"]] == ["SETUP-batch-a-001-01"]
     assert "(SETUP-batch-a-001-01, error)" in text
+
+
+def test_a_record_that_breaks_its_schema_is_not_called_an_uncertain_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import tools.quarantine as quarantine
+
+    monkeypatch.setattr(quarantine, "failure_note", lambda _message: ("NOT A REF", "boom"))
+    run_root, attempt_id, delta = fail_execution(tmp_path, content=THREE_FUNCTIONS, message="boom")
+    with pytest.raises(FinalizationError) as error:
+        decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
+    assert "uncertain" not in str(error.value) and "schema" in str(error.value)
