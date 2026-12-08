@@ -111,8 +111,10 @@ def _other_forms(text: str, titled: bool) -> list[tuple[str, int, int]]:
 
 
 HIDDEN = "<пароль>"  # what stands in the place of a value: the rules of the cells and of the files read it as no value (tests/test_secret_replace.py)
-_STRUCTURE = re.compile(r"""[\[{]\s*(?:["'\[{\]}]|\w+["']\s*:)""")  # a JSON array or object opens here: the messages of a field's check (``{"password": ["Unknown field."]}``), no password
-_ARRAY_STRING = re.compile(r"""\[\s*(?P<quote>["'])(?P<value>[^"'\s]+)(?P=quote)""")  # the first string of an array, read whole to its quote: without a blank it is the value, with one a message
+_STRUCTURE = re.compile(r"""[\[{]\s*(?:["'\[{]|[\]}](?![^\s,;\]}]))""")  # a JSON array or object opens here: the messages of a field's check (``{"password": ["Unknown field."]}``), no password
+_ARRAY_STRING = re.compile(r"""\[\s*(?P<quote>["'])(?P<value>(?:\\.|(?!(?P=quote))[^\s\\])+)(?P=quote)""")  # the first string of an array, read whole to its own closing quote (an escaped sign is of the string): without a blank it is the value, with one a message
+_CODE = re.compile(r"[^\W\d]+(?:[_.-][^\W\d]+)*")  # a code of an error («required», «too_short»): letters joined by ``_ . -``
+_ARRAY_OPEN = re.compile(r"""\[\s*["']\Z""")  # what stands before the first string of an array
 _PARAMETER = re.compile(r"\{\w+\}")  # a parameter of Zephyr ({name}): a substitution of the case, in a cell no value and no refusal
 _PAIR = {'"': '"', "'": "'", "“": "”", "”": "”", "„": "“", "«": "»", "»": "»", "`": "`", "*": "*"}  # an opening quote and its closing one
 MIN_ELSEWHERE = 6  # the shortest value the second pass looks for in the other cells of the file (measured on the corpus: see the delivery note)
@@ -150,7 +152,7 @@ def _cell_values(text: str, titled: bool) -> list[tuple[str, int, int]]:
         array = _ARRAY_STRING.match(text, start)
         found.append((key, *array.span("value")) if array else (key, start, end))  # ["abc"] is the value abc; ["Unknown field."] stays a structure below
     return [(key, start, end) for key, start, end in found if not _NOT_A_VALUE.match(text[start:end])
-            and not _STRUCTURE.match(text, start) and not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*")) and secret_value(text[start:end].encode("utf-8"))]
+            and (text[start - 1:start] in _PAIR or not _STRUCTURE.match(text, start)) and not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*")) and secret_value(text[start:end].encode("utf-8"))]
 
 
 def password_cells(cases: list[dict[str, Any]]) -> list[str]:
@@ -189,9 +191,10 @@ def _whole(text: str, marks: dict[str, list[int]], start: int, end: int) -> tupl
     return start, len(text) if stop is None else stop
 
 
-def _hide_cell(text: str, titled: bool) -> tuple[str, list[str]]:
+def _hide_cell(text: str, titled: bool) -> tuple[str, list[str], list[str]]:
     """``text`` with each value the rules of the cells or of documents read as a password replaced by ``HIDDEN`` (two findings, or a pair that
-    overlap, are one), and the values it replaced."""
+    overlap, are one), the values it replaced, and of them the values to look for in the other cells: not a code of an error in an array
+    (``["required"]``), replaced in its own cell and a word of the others."""
     spans = [(start, end) for _key, start, end in _cell_values(text, titled)] + assigned_spans(text)
     merged: list[list[int]] = []
     marks: dict[str, list[int]] = {}
@@ -201,11 +204,12 @@ def _hide_cell(text: str, titled: bool) -> tuple[str, list[str]]:
         else:
             merged.append([start, end])
     values = [text[start:end] for start, end in merged]
+    searched = [text[start:end] for start, end in merged if not (_CODE.fullmatch(text, start, end) and _ARRAY_OPEN.search(text, max(0, start - 32), start))]
     pieces, cursor = [], 0  # one join: a cell of a megabyte has a finding per word, and a slice of the whole text for each of them is quadratic
     for start, end in merged:
         pieces += [text[cursor:start], HIDDEN]
         cursor = end
-    return "".join(pieces) + text[cursor:], values
+    return "".join(pieces) + text[cursor:], values, searched
 
 
 def hide_text(text: str) -> str:
@@ -252,9 +256,9 @@ def hide_passwords(cases: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], l
     values: list[str] = []
 
     def first(row: int, column: str, text: str, titled: bool) -> str:
-        hidden, found = _hide_cell(text, titled)
+        hidden, found, searched = _hide_cell(text, titled)
         places.extend([(row, column)] * len(found))
-        values.extend(found)
+        values.extend(searched)
         return hidden
 
     hidden = _each(cases, first)
