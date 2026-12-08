@@ -30,3 +30,39 @@ def test_a_finding_that_does_not_name_the_marker_of_one_of_its_canaries_rejects_
     document = r1_document()
     canaries, finding = _two(document, named_38=False)
     assert _outcome(document, [finding], canaries)["rejected"] == ["TC-B1-004", "TC-B1-038"]
+
+
+def _map(canaries: list[dict], version: str):
+    from tools.review_canaries import Seeded
+
+    rows = Seeded(canaries)
+    rows.map_version = version
+    return rows
+
+
+def test_a_run_with_an_older_map_keeps_the_old_decision() -> None:
+    document = r1_document()
+    canaries, finding = _two(document)
+    outcome = _outcome(document, [finding, *_real(document, 1)], _map(canaries, "1.1.0"))
+    assert outcome["rejected"] == ["TC-B1-001", "TC-B1-004", "TC-B1-038"]
+
+
+def test_the_binding_of_the_effective_document_follows_the_version_of_the_map() -> None:
+    from tools.revision_selection import partial_is_bound, subtract
+    from tests.test_partial_acceptance import _report
+
+    document = r1_document()
+    canaries, finding = _two(document)
+    report = _report(document, finding, *_real(document, 1))
+    new, old = subtract(document, ["TC-B1-001"]), subtract(document, ["TC-B1-001", "TC-B1-004", "TC-B1-038"])
+    assert [partial_is_bound(document, report, _map(canaries, "1.2.0"), item) for item in (new, old)] == [True, False]
+    assert [partial_is_bound(document, report, _map(canaries, "1.1.0"), item) for item in (new, old)] == [False, True]
+
+
+def test_the_report_counts_a_finding_on_two_canaries_as_one_that_rejects_no_case() -> None:
+    from tools.review_canaries import outcome
+
+    document = r1_document()
+    canaries, finding = _two(document)
+    answer = {"artifacts": {"validation_report": {"findings": [finding, *_real(document, 1)]}}}
+    assert outcome(canaries, answer)["blocking"] == 1
