@@ -186,18 +186,22 @@ def failure_groups(rows: Sequence[Mapping[str, Any]], texts: Mapping[tuple[str, 
     ``{"cause", "rule", "count", "methods"}``.  A status groups by the actual code, whatever was expected («all answered 403» is one
     cause).  The text of a method comes from *texts* (``failure_texts``); without it the note decides by the code and the class only.
     *checks* (``status_checks``): whether the check of the label reads a status, the same for a text and a note.  *setups* (``setup_lines``):
-    a failure whose ref is a setup of the canon is the cause «подготовка не удалась», apart from the checks."""
+    a failure whose ref is a setup of the canon is the cause «подготовка не удалась», apart from the checks; setups that failed in the same words (the text without their ids) are one group."""
     texts, checks, setups = texts or {}, checks or {}, setups or {}
     groups: dict[tuple[str, str], dict[str, Any]] = {}
     for row in rows:
         whole = texts.get((str(row.get("file")), str(row.get("method"))))
         if str(row.get("ref")) in setups:
-            rule, key, expected = "setup", str(row.get("ref")), None
+            # a setup that failed in the same words is one cause whatever its id: the id is cut out of the text; no text, no merge
+            rule, key, expected = failure_cause(str(row.get("kind") or ""), _SETUP_REF.sub("", str(row.get("message") or "") if whole is None else whole), whole is not None)
+            rule, key = ("setup", str(row.get("ref"))) if rule == "unknown" else ("setup", f"{rule}|{key}|{expected or ''}")
         else:
             rule, key, expected = failure_cause(str(row.get("kind") or ""), str(row.get("message") or "") if whole is None else whole,
                                                 whole is not None, checks.get(str(row.get("ref"))))
-        group = groups.setdefault((rule, key), {"rule": rule, "key": key, "expected": collections.Counter(), "methods": []})
+        group = groups.setdefault((rule, key), {"rule": rule, "key": key, "expected": collections.Counter(), "methods": [], "setups": []})
         group["methods"].append(str(row.get("method")))
+        if rule == "setup" and str(row.get("ref")) not in group["setups"]:
+            group["setups"].append(str(row.get("ref")))
         if expected:
             group["expected"][expected] += 1
     found = []
@@ -206,7 +210,8 @@ def failure_groups(rows: Sequence[Mapping[str, Any]], texts: Mapping[tuple[str, 
         cause = {"status": f"ответ {group['key']} вместо ожидаемого {expected}", "exception": f"исключение {group['key']}",
                  "text": group["key"]}.get(group["rule"], UNKNOWN_CAUSE)
         if group["rule"] == "setup":
-            cause = SETUP_CAUSE.format(setup_id=group["key"], line=setups[group["key"]], count=len(group["methods"]))
+            lines = list(dict.fromkeys(setups[item] for item in group["setups"]))
+            cause = SETUP_CAUSE.format(setup_id=", ".join(group["setups"]), line="»; «".join(lines), count=len(group["methods"]))
         found.append({"cause": cause, "rule": group["rule"], "count": len(group["methods"]), "methods": group["methods"]})
     return sorted(found, key=lambda group: -group["count"])  # stable: among equal groups the first seen stays first
 
