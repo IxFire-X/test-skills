@@ -146,3 +146,28 @@ def test_materialize_refuses_a_command_that_cannot_be_listed_shorter(tmp_path: P
     assert code == 2 and refused["status"] == "error" and refused["reason"] == "COMMAND_NOT_PRINTABLE", refused
     with pytest.raises((KeyError, ValueError, OSError)):  # nothing was printed: no command receipt
         read_attempt_receipt(run_root, attempt_id, "materialization-command", "ARTIFACT_PUBLISHED")
+
+
+# --- the check at submit: the command the artifact would print, measured before anything is written into the project ---
+
+def _row(artifacts: dict, selectors: tuple[str, ...]) -> dict | None:
+    request = _request(MAVEN, selectors, "/p/mvnw")
+    return exec_commands.command_too_long_row(PROJECT, Path("/p"), ".", request, artifacts)
+
+
+def test_submit_passes_the_class_with_setup_helpers_of_the_pq1_run() -> None:
+    artifacts = _java_artifacts({CLASS: 64}, helpers=8)  # ed05cf1a: 64 tests and 8 given* helpers; by methods 7 000+ characters, by the class a few hundred
+    assert _row(artifacts, _selectors(artifacts)) is None
+
+
+def test_submit_refuses_a_class_with_an_unselected_test_over_the_limit_with_the_numbers() -> None:
+    artifacts = _java_artifacts({CLASS: 64}, helpers=8)
+    row = _row(artifacts, _selectors(artifacts)[:-1])
+    assert row["code"] == "RUNNER_COMMAND_TOO_LONG" and str(exec_commands._LINE_LIMIT) in row["message"] and "знак" in row["message"]
+    length = int(row["message"].split("— ")[1].split(" знак")[0])
+    assert length > exec_commands._LINE_LIMIT and "fix:" not in row["fix"] and "меньше классов" in row["fix"] and "вложенных классов" in row["fix"]
+
+
+def test_submit_passes_a_short_command() -> None:
+    artifacts = _java_artifacts({CLASS: 3})
+    assert _row(artifacts, _selectors(artifacts)) is None
