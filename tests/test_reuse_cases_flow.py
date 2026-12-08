@@ -228,3 +228,39 @@ def test_a_repeat_by_the_next_command_alone_calls_no_model_for_what_the_scan_off
         command = out["result"].get("next_command", "")
     assert done == offered, (done, offered)
     assert _report(pack, scanned, source["project"])["counts"]["model_calls"] == 0
+
+
+# ---- the source is the journal's, not a new search ----------------------------------------------------------------------------------------------
+
+def test_after_the_first_stage_taken_the_next_command_names_its_source_and_searches_no_run_again(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+    from tools.run_scan import next_command
+
+    for _ in range(2):  # K >= 2 earlier runs besides the source
+        _scan(pack, source["project"])
+    scanned = _scan(pack, source["project"])
+    offered, root = scanned["reuse"]["run_id"], Path(scanned["run_root"])
+    assert _step(pack, scanned, "context-marker:baseline", "--reuse-from", offered)[0] == 0
+    asked: list[object] = []
+    real = pilot_state.marker_reuse_suggestion
+    monkeypatch.setattr(pilot_state, "marker_reuse_suggestion", lambda *args, **kwargs: asked.append(kwargs.get("only")) or real(*args, **kwargs))
+    command = next_command(source["project"], root, {"verb": "prepare", "stage": "plan"})
+    assert command and _flag(command) == offered and set(asked) <= {offered}, (command, asked)  # the one run the journal names, never all of them
+
+
+def test_a_stage_done_anew_hands_no_flag_to_the_stages_after_it(pack: Path, source: dict) -> None:
+    from tools.pilot_state import read_model_stage_artifact
+
+    scanned = _scan(pack, source["project"])
+    offered = scanned["reuse"]["run_id"]
+    code, prepared = _step(pack, scanned, "context-marker:baseline")  # the marker the ordinary way
+    assert code == 0, prepared
+    marker = read_model_stage_artifact(source["run_root"], source["attempt_id"], "context-marker:baseline", source["marker_digest"])["artifact"]
+    Path(prepared["result"]["answer_slot"]).write_text(json.dumps(marker, ensure_ascii=False), encoding="utf-8")
+    assert flows._api(pack, "submit", "--run-root", scanned["run_root"], "--stage", "context-marker:baseline")[0] == 0
+    code, planned = _step(pack, scanned, "plan", "--reuse-from", offered)
+    assert code == 0, planned
+    command = planned["result"]["next_command"]
+    assert "tc-generator:" in command and _flag(command) is None, command
+    code, asked = flows._api(pack, *_command_args(command))  # the command as it is printed: a slot for the model, no refusal
+    assert code == 0 and "answer_slot" in asked["result"], asked
