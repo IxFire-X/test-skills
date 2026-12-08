@@ -56,4 +56,4 @@ def test_a_message_with_a_blank_in_an_array_stays_and_so_does_a_second_message_a
 
 
 def test_a_short_value_in_brackets_that_only_the_cell_rule_reads_is_replaced() -> None:
-    assert _steps("pwd=[abc]", "ok") == ("pwd=<пароль>", "ok")
+    assert _steps("pwd=[abc]", "Форма принята") == ("pwd=<пароль>", "Форма принята")
