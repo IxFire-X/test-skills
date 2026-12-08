@@ -186,3 +186,32 @@ def test_a_self_source_stays_self_to_the_report(pack: Path, self_source: dict) -
     report = _report(pack, scanned, self_source["project"])
     assert "SELF" in report["review"] and "ревью из прогона " + self_source["run_root"].name[:8] in report["review"]
     assert report["reviewer_isolation_state"] != "verified"
+
+
+# ---- next_command carries the reuse the scan offers ---------------------------------------------------------------------------------------
+
+def _command_args(command: str) -> list[str]:
+    """The arguments of a printed ``python -m tools.api ...`` command, as a shell would hand them over (the quotes of a path go)."""
+    import re
+
+    return [token.strip('"') for token in re.findall(r'"[^"]*"|\S+', command.partition(" -m tools.api ")[2])]
+
+
+def _flag(command: str) -> str | None:
+    args = _command_args(command)
+    return args[args.index("--reuse-from") + 1] if "--reuse-from" in args else None
+
+
+def test_the_next_command_of_every_stage_the_scan_offers_names_the_source_of_the_offer(pack: Path, source: dict) -> None:
+    scanned = _scan(pack, source["project"])
+    offered = [row["stage"] for row in scanned["reuse"]["stages"]]
+    source_id = source["run_root"].name
+    seen, command = [], scanned.get("next_command", "")
+    while command and (args := _command_args(command)) and args[args.index("--stage") + 1] in offered:
+        stage = args[args.index("--stage") + 1]
+        assert _flag(command) == source_id, (stage, command)
+        seen.append(stage)
+        code, out = _step(pack, scanned, stage, "--reuse-from", source_id)
+        assert code == 0 and out["result"]["answered"] is True, (stage, out)
+        command = out["result"].get("next_command", "")
+    assert seen == offered, (seen, offered)
