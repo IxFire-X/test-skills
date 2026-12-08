@@ -205,7 +205,7 @@ def _flag(command: str) -> str | None:
 def test_the_next_command_of_every_stage_the_scan_offers_names_the_source_of_the_offer(pack: Path, source: dict) -> None:
     scanned = _scan(pack, source["project"])
     offered = [row["stage"] for row in scanned["reuse"]["stages"]]
-    source_id = source["run_root"].name
+    source_id = scanned["reuse"]["run_id"]  # the newest run the project offers: earlier tests of the module left runs of their own
     seen, command = [], scanned.get("next_command", "")
     while command and (args := _command_args(command)) and args[args.index("--stage") + 1] in offered:
         stage = args[args.index("--stage") + 1]
