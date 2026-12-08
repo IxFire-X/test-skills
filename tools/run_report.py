@@ -204,6 +204,22 @@ def _automation_ids(root: Path, attempt_id: str, stage: str, before: int) -> set
         return set()
 
 
+def _without_controls(row: dict[str, Any], controls: Sequence[Mapping[str, Any]], owners: Mapping[str, str]) -> dict[str, Any] | None:
+    """A note that names the place of a control error but also a real case (an ID of a case that holds no control error) is a true question
+    to the person: it is kept, with the control cases and places cut from its IDs and its text.  None when it names no real case.  The count
+    of the caught control errors is not here: a doubt about the ID there is no catch, here the note is hidden unless a real case is named."""
+    control_cases = {str(item["case_id"]) for item in controls}
+    places = control_cases | {str(item[key]) for item in controls for key in ("step_id", "expectation_id", "assertion_id") if item.get(key)} | {
+        str(value) for item in controls for value in item.get("place_ids") or []}
+    related = [str(value) for value in row.get("related_ids") or []]
+    if not any(value in owners and owners[value] not in control_cases for value in related):
+        return None
+    text = str(row.get("message", ""))
+    for value in sorted(places, key=len, reverse=True):
+        text = re.sub(rf"(?<![\w.:-]){re.escape(value)}(?![\w-]|[.:]\w)", "другой кейс", text)
+    return {**row, "message": text, "related_ids": [value for value in related if value not in places and owners.get(value) not in control_cases]}
+
+
 def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict[str, Any]:
     """The WARNING/INFO findings of the review that selected the set (``cases`` or the newest ``autotests``), those of a control error
     (``canary_finding``) excepted; the word of the verdict does not decide, a blocking finding of a real case silences them.  Only reads the journal.
@@ -241,9 +257,10 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
         return empty  # the review sent real cases back: the set is not accepted as it stands
     # a note to the person is dropped when it names the place of a control error by an ID (the strict rule is for refusing a case: a doubt there refuses, here it would let the text through)
-    marked = lambda row: any(review_canaries.note_names_place(item, {**row, "related_ids": [value for value in row.get("related_ids") or [] if value != item["case_id"]]})
-                             for item in canaries if item["class"] != review_canaries.TWIN)
-    findings = [row for row in rows if row.get("severity") in _NOTE_SEVERITIES and not marked(row)]
+    controls = [item for item in canaries if item["class"] != review_canaries.TWIN]
+    marked = lambda row: any(review_canaries.note_names_place(item, {**row, "related_ids": [value for value in row.get("related_ids") or [] if value != item["case_id"]]}) for item in controls)
+    findings = [row if not marked(row) else _without_controls(row, controls, owners) for row in rows if row.get("severity") in _NOTE_SEVERITIES]
+    findings = [row for row in findings if row is not None]  # a note that names no real case but a control error is left out
     if not findings:
         return empty
     if review == "autotests":
