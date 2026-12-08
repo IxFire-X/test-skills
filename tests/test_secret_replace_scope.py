@@ -53,3 +53,7 @@ def test_the_same_in_an_array_after_a_plain_key() -> None:
 def test_a_message_with_a_blank_in_an_array_stays_and_so_does_a_second_message_after_a_value() -> None:
     data, expected = '{"password": ["Unknown field.", "Too short"]}', 'extra: ["Unknown field."]'
     assert _steps(data, expected) == (data, expected)
+
+
+def test_a_short_value_in_brackets_that_only_the_cell_rule_reads_is_replaced() -> None:
+    assert _steps("pwd=[abc]", "ok") == ("pwd=<пароль>", "ok")
