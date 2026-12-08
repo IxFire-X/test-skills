@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "schemas/review-canaries.schema.json",
-  "description": "P7: the map of the control errors (canaries) that code put into the reviewer's view of a candidate. A signal of the quality of the review, not a protection: the map lies in <run>/review-views/ next to the view. 1.1.0 (v0.8): text errors of steps without machine checks, tied to the requirement (R&D-13); `twins` — harmless rewordings, a BLOCKING on one is a false alarm; `wanted` — how many errors the size of the set asked for.",
+  "description": "P7: the map of the control errors (canaries) that code put into the reviewer's view of a candidate. A signal of the quality of the review, not a protection: the map lies in <run>/review-views/ next to the view. 1.2.0 (fx21): the same rows; the selection of the rejected cases reads a finding by case (a finding on several canaries rejects none of them), older maps are read by the old rule. 1.1.0 (v0.8): text errors of steps without machine checks, tied to the requirement (R&D-13); `twins` — harmless rewordings, a BLOCKING on one is a false alarm; `wanted` — how many errors the size of the set asked for.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "candidate_digest", "canaries"],
   "properties": {
-    "schema_version": {"enum": ["1.0.0", "1.1.0"]},
+    "schema_version": {"enum": ["1.0.0", "1.1.0", "1.2.0"]},
     "candidate_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "canaries": {
       "type": "array",

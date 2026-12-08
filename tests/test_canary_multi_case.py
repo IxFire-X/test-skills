@@ -66,3 +66,24 @@ def test_the_report_counts_a_finding_on_two_canaries_as_one_that_rejects_no_case
     canaries, finding = _two(document)
     answer = {"artifacts": {"validation_report": {"findings": [finding, *_real(document, 1)]}}}
     assert outcome(canaries, answer)["blocking"] == 1
+
+
+def test_the_report_of_a_run_with_an_older_map_counts_by_the_old_rule() -> None:
+    from tools.review_canaries import outcome
+
+    document = r1_document()
+    canaries, finding = _two(document)
+    result = outcome(_map(canaries, "1.1.0"), {"artifacts": {"validation_report": {"findings": [finding]}}})
+    assert (result["blocking"], result.get("doubtful")) == (0, 1)
+
+
+def test_a_finding_that_may_be_about_a_canary_and_rejects_a_case_is_told_in_one_line() -> None:
+    from tools.review_canaries import outcome
+    from tools.run_report import _canary_lines
+
+    document = r1_document()
+    finding = _finding("BLOCKING", [_ids(document, 4)["exp"], _ids(document, 9)["exp"]], "Названо 7771.")
+    result = outcome([_canary(document, 4, "7771")], {"artifacts": {"validation_report": {"findings": [finding]}}})
+    line = "- кейс отправлен в доработку по замечанию, которое могло относиться к контрольной ошибке: замечаний 1"
+    assert result["doubtful"] == 1 and line in _canary_lines({"review_canaries": {"status": "ALL_CAUGHT", "seeded": 1, "caught": 1, "note": "n", **result}})
+    assert "doubtful" not in outcome([], {"artifacts": {"validation_report": {"findings": [finding]}}})

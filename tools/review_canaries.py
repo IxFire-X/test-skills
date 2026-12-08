@@ -41,7 +41,8 @@ TWIN = "twin"  # a harmless rewording (two parts around «; » swapped): a BLOCK
 CLASS_NAMES = {"assertion_removed": "убрана строка проверок", "boundary": "сдвинута граница", "status": "изменён статус", "state_check_removed": "убран пункт проверок",
                "outcome": "перевёрнут исход", "state": "убрана проверка состояния", "literal": "текст в кавычках из требования",
                "number": "число из требования", "data": "данные шага из требования"}
-MAP_VERSION = "1.1.0"
+MAP_VERSION = "1.2.0"  # 1.2.0 (fx21): the selection of the rejected cases decides by case (``canary_finding``); a run with a map of 1.0.0 / 1.1.0 is read by the old rule
+BY_CASE_FROM = (1, 2, 0)
 # every number that sets how many errors are put and how many misses are tolerated is here: ⌈√n⌉ errors, from MIN to MAX (never all the cases);
 # a review is UNRELIABLE when fewer than 1/THIRD of them are caught and WEAK when more than (N−1)//THIRD are missed
 MIN_CANARIES, MAX_CANARIES, THIRD = 3, 15, 3
@@ -408,6 +409,7 @@ def seed(document: Mapping[str, Any], human: Collection[str] = ()) -> tuple[dict
         row["canary_id"] = f"CAN-{index}"
     result = Seeded([*rows, *_twins([case for case in order if case["case_id"] not in human], used, sum(row["class"] in TEXT_CLASSES for row in rows), digest)])
     result.wanted = wanted
+    result.map_version = MAP_VERSION
     return work, result
 
 
@@ -476,6 +478,7 @@ def _read_canaries(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
         raise _mismatch("карта канареек не соответствует схеме или кандидату")
     rows = Seeded([*value["canaries"], *(value.get("twins") or [])])  # twins ride along: an edit of one is dropped (its old is no text of the canon), a BLOCKING on one rejects its case
     rows.wanted = value.get("wanted")
+    rows.map_version = str(value["schema_version"])
     return rows
 
 
@@ -623,11 +626,45 @@ def hit_ids(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) ->
     return found
 
 
-def canary_finding(canaries: Sequence[Mapping[str, Any]], finding: Mapping[str, Any], cases: set[str]) -> bool:
+def _by_case(canaries: Sequence[Mapping[str, Any]]) -> bool:
+    """The rule of the selection by case belongs to the map 1.2.0 and later; a list without a version is the current one."""
+    try:
+        return tuple(int(part) for part in str(getattr(canaries, "map_version", MAP_VERSION)).split(".")) >= BY_CASE_FROM
+    except ValueError:
+        return False
+
+
+def _canary_owners(canaries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """The places the canaries name (case, step, expectation, assertion, the places of a text error) -> the case of the canary."""
+    owners: dict[str, str] = {}
+    for row in canaries:
+        for key in ("case_id", "step_id", "expectation_id", "assertion_id"):
+            if row.get(key):
+                owners[str(row[key])] = str(row["case_id"])
+        owners.update({str(item): str(row["case_id"]) for item in row.get("place_ids") or []})
+    return owners
+
+
+def canary_finding(canaries: Sequence[Mapping[str, Any]], finding: Mapping[str, Any], cases: set[str], owners: Mapping[str, str] | None = None) -> bool:
     """A finding is a canary's when it stands on a control error's place by the strict rule and names no case but the error's own.
     A twin is no error — the case's own meaning, its parts swapped: a BLOCKING on it is a false alarm or a real defect of the original
-    text, and it rejects the case as any finding does (the report counts these)."""
-    return any(row["class"] != TWIN and finding_hits(row, finding, strict=True) and cases <= {row["case_id"]} for row in canaries)
+    text, and it rejects the case as any finding does (the report counts these).
+    With a map of 1.2.0 the decision is by case: a finding that names several cases is a canary's too when every named case stands on the
+    place of its own canary by the same strict rule, read over the IDs of that case alone (*owners*: ID -> its case; what it does not
+    know is kept, so an ID of a real step or expectation still refuses).  One part off its canary — a case with none, a marker not named —
+    and the finding is no canary's: all the cases it names are rejected, as before.  An older map is read by the old rule."""
+    if any(row["class"] != TWIN and finding_hits(row, finding, strict=True) and cases <= {row["case_id"]} for row in canaries):
+        return True
+    if not _by_case(canaries):
+        return False
+    known = {**_canary_owners(canaries), **(owners or {})}
+    ids = [str(item) for item in finding.get("related_ids") or []]
+    named = set(cases) | {known[item] for item in ids if item in known}
+    if len(named) < 2:
+        return False
+    rows = [row for row in canaries if row["class"] != TWIN]
+    return all(any(row["case_id"] == case and finding_hits(row, {**finding, "related_ids": [item for item in ids if known.get(item, case) == case]}, strict=True) for row in rows)
+               for case in named)
 
 
 def canary_only_fix(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> bool:
@@ -666,7 +703,9 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
                 "note": "ревью не измерено канарейками (прогон открыт до P7)"}
     wanted = getattr(canaries, "wanted", None)
     twins = [row for row in canaries if row["class"] == TWIN]
-    canaries = [row for row in canaries if row["class"] != TWIN]
+    version = getattr(canaries, "map_version", MAP_VERSION)
+    canaries = Seeded(row for row in canaries if row["class"] != TWIN)
+    canaries.map_version = version
     seeded = len(canaries)
     if seeded == 0:
         why = ("контроль ревьюера не измерен: контрольной ошибке негде лечь — текст кейсов человека при импорте не меняется, а в остальном места для неё не нашлось"
@@ -704,6 +743,10 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
     blocking = sum(1 for item in findings  # the blocking findings that reject no case: they stand on a canary
                    if isinstance(item, Mapping) and item.get("severity") == "BLOCKING"
                    and canary_finding(canaries, item, {str(i) for i in item.get("related_ids") or [] if str(i).startswith("TC-")}))
+    doubtful = sum(1 for item in findings  # the blocking findings that reject a case and may be about a canary: the strict rule did not know them, the loose one sees a place (a doubt rejects)
+                   if isinstance(item, Mapping) and item.get("severity") == "BLOCKING"
+                   and not canary_finding(canaries, item, {str(i) for i in item.get("related_ids") or [] if str(i).startswith("TC-")})
+                   and any(finding_hits(row, item) for row in canaries))
     texts = sum(1 for row in canaries if row["class"] in TEXT_CLASSES)
     alarms = sum(1 for row in twins if _blocking_on(row, findings))
     notes = [note]
@@ -714,7 +757,7 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
                      "как по обычной находке: это ложная тревога ревьюера или настоящий дефект исходного текста")
     if texts and wanted is not None and seeded < wanted:
         notes.append(f"в ручных кейсах мало мест, привязанных к требованию: контрольных ошибок {seeded} из {wanted} по размеру набора")
-    return {"status": status, "seeded": seeded, "caught": len(hits), "missed_classes": classes, "by_class": by_class, "hits": hits, "blocking": blocking, "warning": warning,
+    return {"status": status, "seeded": seeded, "caught": len(hits), "missed_classes": classes, "by_class": by_class, "hits": hits, "blocking": blocking, "warning": warning, **({"doubtful": doubtful} if doubtful else {}),
             **({"twins": {"seeded": len(twins), "blocking": alarms}} if twins else {}), **({"wanted": wanted} if texts and wanted is not None else {}),
             "note": "; ".join([*notes, NOTE])}
 

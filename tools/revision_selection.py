@@ -391,7 +391,7 @@ def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequ
         if finding.get("severity") != "BLOCKING":
             continue
         named = {owners[item] for item in finding.get("related_ids") or [] if item in owners}
-        if canary_finding(canaries, finding, named):
+        if canary_finding(canaries, finding, named, owners):
             continue
         if not named:
             return "NO_CASES", [], [], {}
