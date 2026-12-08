@@ -211,6 +211,10 @@ def _without_controls(row: dict[str, Any], controls: Sequence[Mapping[str, Any]]
     control_cases = {str(item["case_id"]) for item in controls}
     places = control_cases | {str(item[key]) for item in controls for key in ("step_id", "expectation_id", "assertion_id") if item.get(key)} | {
         str(value) for item in controls for value in item.get("place_ids") or []}
+    from tools import review_canaries
+
+    if any(review_canaries.finding_hits(item, row) for item in controls):
+        return None  # the count took it as a catch: the note is about the control error, a real question cannot be that too
     related = [str(value) for value in row.get("related_ids") or []]
     if not any(value in owners and owners[value] not in control_cases for value in related):
         return None
