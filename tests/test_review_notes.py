@@ -223,21 +223,29 @@ def test_autotest_notes_reach_the_report_the_questions_and_status(tmp_path: Path
 REAL, CONTROL = "Единицы веса в кейсе названы неточно.", "Контрольная ошибка названа в ожидании: граница 6."
 
 
-def _reviewed(tmp_path: Path, blocking_real: bool, extra=lambda place, other, finding: ()) -> dict:
+def _reviewed(tmp_path: Path, blocking_real: bool, extra=lambda place, other, finding: (), only_first: bool = False) -> dict:
     from tests.helpers_review import canary_answer, fake_seed, finding, submit_review
     from tests.helpers_run import generated_run
     from tools import review_canaries, stage_steps
 
     run = generated_run(tmp_path)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(review_canaries, "seed", fake_seed)
+        patch.setattr(review_canaries, "seed", (lambda document, human=(): (lambda work, rows: (work, rows[:1]))(*fake_seed(document))) if only_first else fake_seed)
         stage_steps.prepare(run["run_root"], "tc-reviewer:canonical", invocation_id="reviewer-subagent-1", fresh_context=True)
-    place, other = review_canaries.verify(run["run_root"], run["attempt_id"])
+    place, other = (review_canaries.verify(run["run_root"], run["attempt_id"]) * 2)[:2]
+    if only_first:  # the second case is an ordinary one: no control error in it
+        other = {**other, "case_id": canary_cases(run)[1], "step_id": None, "expectation_id": None}
     where = [place["case_id"], place["step_id"], place["expectation_id"]]
     findings = [finding("BLOCKING", where, CONTROL), finding("WARNING", [other["case_id"]], REAL), finding("INFO", [other["case_id"]], REAL),
                 finding("WARNING", where, CONTROL)] + ([finding("BLOCKING", [other["case_id"]], REAL)] if blocking_real else []) + list(extra(place, other, finding))
     submit_review(run, canary_answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=findings))
     return run
+
+
+def canary_cases(run: dict) -> list[str]:
+    from tests.helpers_review import first_two_cases
+
+    return [case["case_id"] for case in first_two_cases(run)]
 
 
 @pytest.fixture(scope="module")
@@ -300,3 +308,32 @@ def test_the_review_of_a_rework_blocking_on_the_place_of_a_first_round_control_e
                                           rework_finding("WARNING", [one["case_id"]], "Формулировка."), rework_finding("WARNING", [two["case_id"]], "Формулировка.")))
     _call(capsys, "submit", run["run_root"], REVIEW)
     assert review_notes(run["run_root"], run["attempt_id"])["count"] == 0
+
+
+def test_a_note_naming_a_real_case_stays_with_the_place_of_a_control_error_left_out(tmp_path: Path) -> None:
+    def both(place, other, f):
+        text = f"{LEAK} {place['case_id']} и {other['case_id']} считают дату по-разному."
+        return [{**f("WARNING", [other["case_id"], place["case_id"]], text), "evidence": [f"{place['expectation_id']}: дата без смещения"]}]
+
+    run = _reviewed(tmp_path, False, both, only_first=True)
+    run_root, place = run["run_root"], review_canaries_place(run)
+    write_report(run_root.parents[1], run_root.name)
+    questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
+    ordinary = canary_cases(run)[1]
+    assert LEAK in questions and f"{ordinary} считают" in questions
+    for file in ("report.json", "report.md", "questions-for-analyst.md"):
+        text = (run_root / file).read_text(encoding="utf-8")
+        assert place["case_id"] not in text and place["expectation_id"] not in text, file
+
+
+def review_canaries_place(run: dict) -> dict:
+    from tools import review_canaries
+
+    return review_canaries.verify(run["run_root"], run["attempt_id"])[0]
+
+
+def test_a_note_naming_only_control_cases_still_reaches_nobody(tmp_path: Path) -> None:
+    run = _reviewed(tmp_path, False, lambda place, other, f: [{**f("WARNING", [place["case_id"]], f"{LEAK} граница 6."), "evidence": [f"{place['expectation_id']}: граница"]}], only_first=True)
+    run_root = run["run_root"]
+    write_report(run_root.parents[1], run_root.name)
+    assert LEAK not in (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
