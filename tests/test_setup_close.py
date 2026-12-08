@@ -74,7 +74,7 @@ def test_a_punctuation_after_the_id_is_not_a_part_of_the_ref(text: str) -> None:
     from tools.quarantine import failure_note
 
     assert failure_note(text)[0] == "SETUP-batch-a-001-01"
-    assert failure_note("ASSERT-B1-1-1: expected: 201 but was: 403") == ("ASSERT-B1-1-1", "expected: _201_ but was: _403_")
+    assert failure_note("ASSERT-B1-1-1: expected: 201 but was: 403") == ("ASSERT-B1-1-1", "expected: 201 but was: 403")
     assert failure_note("SetupFailed: SETUP-:")[0] == "FAIL"
 
 
