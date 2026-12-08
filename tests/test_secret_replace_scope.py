@@ -40,3 +40,16 @@ def test_a_string_value_and_the_same_value_elsewhere_are_both_replaced() -> None
 
 def test_a_password_in_brackets_that_is_no_structure_is_replaced_too() -> None:
     assert _steps("password: [abc123XY]", "в ответе [abc123XY] виден") == ("password: <пароль>", "в ответе <пароль> виден")
+
+
+def test_a_string_without_blanks_in_an_array_under_password_is_the_value_and_is_looked_for_elsewhere() -> None:
+    assert _steps('{"password": ["abc123XY"]}', "Ответ содержит abc123XY в тексте") == ('{"password": ["<пароль>"]}', "Ответ содержит <пароль> в тексте")
+
+
+def test_the_same_in_an_array_after_a_plain_key() -> None:
+    assert _steps('password: ["abc123XY"]', "в ответе abc123XY виден") == ('password: ["<пароль>"]', "в ответе <пароль> виден")
+
+
+def test_a_message_with_a_blank_in_an_array_stays_and_so_does_a_second_message_after_a_value() -> None:
+    data, expected = '{"password": ["Unknown field.", "Too short"]}', 'extra: ["Unknown field."]'
+    assert _steps(data, expected) == (data, expected)
