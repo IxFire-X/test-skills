@@ -32,3 +32,7 @@ def test_a_plain_array_after_the_key_is_no_value() -> None:
     data, expected = 'password: ["Unknown field."]', 'extra: ["Unknown field."]'
     assert _steps(data, expected) == (data, expected)
 
+
+
+def test_a_string_value_and_the_same_value_elsewhere_are_both_replaced() -> None:
+    assert _steps('{"password": "s3cr3t!"}', "Ответ содержит s3cr3t! в тексте") == ('{"password": "<пароль>"}', "Ответ содержит <пароль> в тексте")
