@@ -577,18 +577,44 @@ def source_for_plan(run_root: Path) -> str | None:
     return None
 
 
+def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
+    """The attempt of the run and where it took its stages from, by its own journal: whether a model stage was asked, the run of the newest such request, None for
+    an ordinary one.  A request of the code (an import, a carried batch) is no stage taken or done anew."""
+    from tools import pilot_state
+
+    state = pilot_state.derive_state(run_root)
+    attempt_id = str(state["attempts"][-1]["attempt_id"])
+    asked = [row for row in state["events"] if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_REQUESTED"]
+    for row in reversed(asked):
+        request = pilot_state.read_model_request(run_root, attempt_id, str(row["stage_instance_id"]), str(row["artifact_digest"]))
+        if not str(request.get("model_id") or "").startswith("controller:"):
+            reuse = request.get("reuse")
+            return attempt_id, True, str(reuse["run_id"]) if isinstance(reuse, Mapping) else None
+    return attempt_id, False, None
+
+
+def _has_earlier_runs(run_root: Path) -> bool:
+    from tools.run_store import project_of
+
+    return any(path.name != run_root.name and (path / "events.jsonl").is_file() for path in (project_of(run_root) / ".pilot-runs").iterdir())
+
+
 def reuse_flag(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> str:
     """What ``next`` adds to its command: ``--reuse-from`` of the run the suggestion of the scan (``marker_reuse_suggestion``) offers for *stage*, and for the
-    plan, where it offers none, the run the plan carries cases from (:func:`source_for_plan`).  *offer*: the suggestion where the caller has it.  No source, no flag."""
+    plan, where it offers none, the run the plan carries cases from (:func:`source_for_plan`).  Only the scan searches the earlier runs (its suggestion is
+    *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
+    anew takes no flag on.  Before any model stage was asked the search is the scan's again.  No source, no flag."""
     from tools import pilot_state
     from tools.run_scan import command_token
 
     found = None
     if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
         with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
-            suggestion = offer if offer is not None else pilot_state.marker_reuse_suggestion(
-                run_root, str(pilot_state.derive_state(run_root)["attempts"][-1]["attempt_id"]))
-            found = suggestion.get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in suggestion.get("stages") or []) else None
+            suggestion = offer
+            if suggestion is None and _has_earlier_runs(run_root):
+                attempt_id, asked, source = _taken_from(run_root)
+                suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, source) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+            found = (suggestion or {}).get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in (suggestion or {}).get("stages") or []) else None
         found = found or (source_for_plan(run_root) if stage == "plan" else None)
     return f" --reuse-from {command_token(found)}" if found else ""
 

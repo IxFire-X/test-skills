@@ -663,7 +663,15 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         pilot_state.grant_self_review(root, attempt_id)  # before the review it belongs to; a repeat writes nothing
     if stage == "context-marker:requirements" and reuse_from is None:  # the view of the cases of an import with documents: once, from the bytes the run binds; a CSV changed since the scan is refused before the step is asked
         cases_import.write_cases_view(project, root)
-    opened = step["open"](model_id, invocation_id, fresh_context, **({"reuse_from": reuse_from} if reuse_from else {})) if "open" in step else {}  # the session is opened (its request is a part of that) or recognised again
+    try:
+        opened = step["open"](model_id, invocation_id, fresh_context, **({"reuse_from": reuse_from} if reuse_from else {})) if "open" in step else {}  # the session is opened (its request is a part of that) or recognised again
+    except pilot_state.IndependenceUnverified as refused:
+        if reuse_from is None:
+            raise
+        raise pilot_state.IndependenceUnverified(  # the advice of the ordinary step (--fresh-context) does not go with a reuse: the statement of the session is the source's
+            f"INDEPENDENCE_UNVERIFIED: ревью источника {reuse_from} сделано в той же сессии (SELF), а этот прогон не принял SELF; fix: только если человек согласен "
+            f"на ревью в той же сессии, повтори prepare --stage {stage} --reuse-from {reuse_from} --accept-self-review; иначе ревью делается заново — prepare "
+            "без --reuse-from, ревьюер отдельным субагентом и --fresh-context yes") from refused
     state = pilot_state.derive_state(root) if opened else state
     requested = _events(state, attempt_id, stage, "MODEL_REQUESTED")
     prior = step["before"]() if "before" in step else None  # the capabilities of the earlier batches: published once, the same value again changes nothing — and the agent sees them in each call

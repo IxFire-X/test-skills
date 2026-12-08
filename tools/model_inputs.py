@@ -937,12 +937,13 @@ def _changed_files(project: Path, root: Path, attempt: Mapping[str, Any], source
     return (": в проекте " + ("изменились файлы — " if found.keys() & {"added", "removed", "changed"} else "") + "; ".join(said)) if said else "", found or None
 
 
-def marker_reuse_suggestion(run_root: Path, attempt_id: str) -> dict[str, Any]:
+def marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None = None) -> dict[str, Any]:
+    """The suggestion of the earlier runs of the project; *only*: of that one run alone (the run this run has taken its stages from)."""
     with closure_cache():  # the journals of the earlier runs are read many times: once each
-        return _marker_reuse_suggestion(run_root, attempt_id)
+        return _marker_reuse_suggestion(run_root, attempt_id, only)
 
 
-def _marker_reuse_suggestion(run_root: Path, attempt_id: str) -> dict[str, Any]:
+def _marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None = None) -> dict[str, Any]:
     """An earlier run of the project whose context marker — and, when its review accepted the cases whole, the plan, the batches and the review — this attempt may reuse,
     with the commands — or why not.
 
@@ -955,7 +956,7 @@ def _marker_reuse_suggestion(run_root: Path, attempt_id: str) -> dict[str, Any]:
     current = _marker_inputs(root, state, attempt)
     pack = skill_pack_digest()
     first_refusal: dict[str, Any] | None = None
-    runs = [path for path in (project / ".pilot-runs").iterdir() if path.name != root.name and (path / "events.jsonl").is_file()]
+    runs = [path for path in (project / ".pilot-runs").iterdir() if path.name != root.name and (path / "events.jsonl").is_file() and only in (None, path.name)]
     for path in sorted(runs, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True):
         try:
             source = _run_source(project, path.name, whole=False, wait=1.0)  # a busy run is not offered this time
