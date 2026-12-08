@@ -69,6 +69,28 @@ def test_the_ref_of_the_schema_is_the_form_of_the_code(name: str) -> None:
     assert _ref_pattern(name).pattern == f"^(FAIL|{form(_ASSERT_REF)}|{form(_SETUP_REF)})$"
 
 
+@pytest.mark.parametrize("text", ["SetupFailed: SETUP-batch-a-001-01: POST /products answered 500", "SetupFailed: SETUP-batch-a-001-01. POST /products answered 500"])
+def test_a_punctuation_after_the_id_is_not_a_part_of_the_ref(text: str) -> None:
+    from tools.quarantine import failure_note
+
+    assert failure_note(text)[0] == "SETUP-batch-a-001-01"
+    assert failure_note("ASSERT-B1-1-1: expected: 201 but was: 403") == ("ASSERT-B1-1-1", "expected: _201_ but was: _403_")
+    assert failure_note("SetupFailed: SETUP-:")[0] == "FAIL"
+
+
+def test_a_run_whose_setup_failed_with_a_colon_after_the_id_names_the_cause_of_the_setup(tmp_path: Path) -> None:
+    from tests.test_setup_mode_b import setup_document
+    from tools.quarantine import failure_groups, setup_lines
+
+    run_root, attempt_id, delta = fail_execution(tmp_path, content=THREE_FUNCTIONS, message="SetupFailed: SETUP-batch-a-001-01: POST /products answered 500", kind="error")
+    with closure_cache():
+        decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
+        report = build_report(tmp_path, run_root.name)[0]
+    groups = failure_groups(report["quarantine"], setups=setup_lines(setup_document()))
+    assert [row["ref"] for row in report["quarantine"]] == ["SETUP-batch-a-001-01"]
+    assert [group["cause"].split(":")[0] for group in groups] == ["Подготовка не удалась"]
+
+
 def test_a_run_whose_test_failed_in_the_setup_closes_and_the_report_names_the_setup(tmp_path: Path) -> None:
     run_root, attempt_id, delta = fail_execution(tmp_path, content=THREE_FUNCTIONS, message=SETUP_FAILURE, kind="error")
     with closure_cache():
