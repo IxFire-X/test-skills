@@ -42,6 +42,7 @@ SPECIFIC = {
     ("ready.py", "profile"): "a choice of the parser (cases-only-v1 | local-pilot-v1)",
     ("finalize_attempt.py", "code"): "an abandon code of a closed table",
     ("model_inputs.py", "run_id"): "read as a run by _checked_source on the lines above: _run_source takes no name but 32 hex",
+    ("stage_steps.py", "reuse_from"): "the source of a reuse, read as a run by check_reuse before the review is opened: _run_source takes no name but 32 hex",
     ("model_steps.py", "cause"): "an abandon code of the closed table of spent_abandon",
     ("stage_steps.py", "cause"): "an abandon code of the closed table of spent_abandon",
     ("run_scan.py", "abandon"): "an abandon code of the closed table of spent_abandon, from the status of a stage",
