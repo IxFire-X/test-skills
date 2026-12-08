@@ -645,19 +645,19 @@ def _canary_owners(canaries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     return owners
 
 
-def canary_finding(canaries: Sequence[Mapping[str, Any]], finding: Mapping[str, Any], cases: set[str], owners: Mapping[str, str] | None = None) -> bool:
+def canary_finding(canaries: Sequence[Mapping[str, Any]], finding: Mapping[str, Any], cases: set[str]) -> bool:
     """A finding is a canary's when it stands on a control error's place by the strict rule and names no case but the error's own.
     A twin is no error — the case's own meaning, its parts swapped: a BLOCKING on it is a false alarm or a real defect of the original
     text, and it rejects the case as any finding does (the report counts these).
     With a map of 1.2.0 the decision is by case: a finding that names several cases is a canary's too when every named case stands on the
-    place of its own canary by the same strict rule, read over the IDs of that case alone (*owners*: ID -> its case; what it does not
-    know is kept, so an ID of a real step or expectation still refuses).  One part off its canary — a case with none, a marker not named —
+    place of its own canary by the same strict rule, read over the IDs of that case alone (an ID the canaries do not know is kept in
+    every part, so an ID of a real step or expectation still refuses).  One part off its canary — a case with none, a marker not named —
     and the finding is no canary's: all the cases it names are rejected, as before.  An older map is read by the old rule."""
     if any(row["class"] != TWIN and finding_hits(row, finding, strict=True) and cases <= {row["case_id"]} for row in canaries):
         return True
     if not _by_case(canaries):
         return False
-    known = {**_canary_owners(canaries), **(owners or {})}
+    known = _canary_owners(canaries)
     ids = [str(item) for item in finding.get("related_ids") or []]
     named = set(cases) | {known[item] for item in ids if item in known}
     if len(named) < 2:
