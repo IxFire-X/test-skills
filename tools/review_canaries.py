@@ -104,6 +104,14 @@ def _int_literal(assertion: Mapping[str, Any]) -> int | None:
     return None
 
 
+_OUTCOME_NAMES = frozenset({"raised", "error_type", "exception_type"})
+
+
+def _outcome(assertion: Mapping[str, Any]) -> bool:
+    """A check of how the step ended (an error raised or not, its class), not of a value it produced."""
+    return str((assertion.get("actual") or {}).get("name") or "") in _OUTCOME_NAMES
+
+
 def _copy_of_code(assertion: Mapping[str, Any]) -> bool:
     actual = assertion.get("actual") or {}
     return actual.get("kind") == "http_body" and actual.get("pointer") == "/status"
@@ -153,6 +161,9 @@ def _options(cls: str, case: dict[str, Any], digest: str) -> list[tuple[dict[str
                 # the code of the response is checked by a line of its own: its copy in the body (`/status`) is no error a reviewer can see (R&D-01)
                 removable = [item for item in assertions if (item.get("actual") or {}).get("kind") != "http_status"
                              and not (_copy_of_code(item) and _int_literal(item) in shown)]
+                if any(not _outcome(item) for item in removable):
+                    # the outcome (raised, the class of an error) beside a value that stays is a check the others cover: a reviewer is right to be silent, the case is no worse (a canary is a true gap only)
+                    removable = [item for item in removable if not _outcome(item)]
                 if removable:
                     gone = removable[_rank(digest, case["case_id"], exp["expectation_id"]) % len(removable)]
                     kept = [item for item in assertions if item is not gone]
