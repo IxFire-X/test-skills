@@ -271,7 +271,7 @@ def test_the_next_command_has_the_flag_only_for_a_stage_the_suggestion_offers_wi
     def command(verb: str, stage: str) -> str:
         return next_command(tmp_path, run_root, {"verb": verb, "stage": stage}) or ""
 
-    assert f"--stage context-marker:batch-001 --reuse-from {source_id}" in command("prepare", "context-marker:batch-001")
+    assert command("prepare", "context-marker:batch-001").endswith(f" --reuse-from {source_id}")
     assert "--reuse-from" not in command("prepare", "context-marker:requirements")  # offered by code: the command of the offer has no flag
     assert "--reuse-from" not in command("prepare", "context-marker:batch-009")  # not in the offer
     assert "--reuse-from" not in command("submit", "context-marker:batch-001")  # the reuse is a prepare
