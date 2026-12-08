@@ -1,0 +1,50 @@
+"""fx15: a run whose setup failed closes.  One principle: every record the code writes passes its own schema, and a schema error is named as one."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from tests.helpers_mode_b import THREE_FUNCTIONS, fail_execution
+from tools.finalize_attempt import decide_dispositions
+from tools.pilot_state import closure_cache
+from tools.run_report import build_report, render_markdown
+
+SCHEMAS = Path(__file__).resolve().parent.parent / "schemas"
+SETUP_FAILURE = "SetupFailed: SETUP-batch-a-001-01 POST /products answered 500"
+
+
+def _ref_pattern(name: str) -> re.Pattern[str]:
+    found: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            found.extend(value for key, value in node.items() if key == "pattern" and isinstance(value, str) and value.startswith("^(FAIL|"))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(json.loads((SCHEMAS / name).read_text(encoding="utf-8")))
+    assert len(found) == 1
+    return re.compile(found[0])
+
+
+@pytest.mark.parametrize("name", ["disposition-receipt.schema.json", "pre-finalization-trace.schema.json"])
+def test_the_schema_takes_the_ref_of_a_setup_and_no_wider_form(name: str) -> None:
+    pattern = _ref_pattern(name)
+    assert all(pattern.fullmatch(ref) for ref in ("FAIL", "ASSERT-a.b:1", "SETUP-batch-a-001-01", "SETUP-a.b:c_1"))
+    assert not any(pattern.fullmatch(ref) for ref in ("SETUP-", "SETUP", "SETUP-a b", "XSETUP-a", "setup-a", "SETUP-a\n", "SETUPS-a-1"))
+
+
+def test_a_run_whose_test_failed_in_the_setup_closes_and_the_report_names_the_setup(tmp_path: Path) -> None:
+    run_root, attempt_id, delta = fail_execution(tmp_path, content=THREE_FUNCTIONS, message=SETUP_FAILURE, kind="error")
+    with closure_cache():
+        decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
+        report = build_report(tmp_path, run_root.name)[0]
+        text = render_markdown(report)
+    assert [row["ref"] for row in report["quarantine"]] == ["SETUP-batch-a-001-01"]
+    assert "(SETUP-batch-a-001-01, error)" in text
