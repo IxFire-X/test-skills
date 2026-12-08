@@ -473,3 +473,14 @@ def test_the_scan_offers_the_review_that_read_files_the_new_run_holds(tmp_path: 
 def test_the_fix_of_a_changed_reused_answer_names_the_command_the_agent_has() -> None:
     assert "--reuse-from" in FIXES["MODEL_REUSE_MISMATCH"] and "--artifact" not in FIXES["MODEL_REUSE_MISMATCH"]
     assert "REUSE_SOURCE_INVALID" in FIXES and "prepare без --reuse-from" in FIXES["REUSE_SOURCE_INVALID"]
+
+
+def test_the_advice_of_the_refusal_of_a_self_source_is_the_command_that_passes(self_accepted: dict) -> None:
+    run = _follow(self_accepted)
+    for stage in run["stages"]:
+        _reuse(run, stage)
+    with pytest.raises(pilot_state.IndependenceUnverified) as refused:
+        _reuse(run, REVIEW)
+    advice = refused.value.args[0].partition("fix:")[2]
+    assert f"--reuse-from {run['source']} --accept-self-review" in advice and "--fresh-context no" not in advice, advice
+    assert _reuse(run, REVIEW, accept_self_review=True)["model_call"] is False  # after the «yes» of the human: that command
