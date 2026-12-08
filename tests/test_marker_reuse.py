@@ -372,6 +372,11 @@ def test_a_changed_package_is_the_first_reason_of_the_scan_whatever_else_changed
     assert "входы иные" not in reason.splitlines()[0]
 
 
+def test_the_same_package_and_a_changed_input_keeps_the_reason_about_the_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    reason = _suggestion_after_pack_change(tmp_path, monkeypatch, new_pack=False)["reason"]
+    assert reason.startswith("входы иные") and "пакет" not in reason.splitlines()[0], reason
+
+
 def _cases_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_pack: bool) -> str:
     from tools.model_inputs import _cases_rows, _run_source
 
@@ -387,3 +392,7 @@ def _cases_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_pack: 
 
 def test_a_changed_package_is_the_first_reason_of_the_cases_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _cases_reason(tmp_path, monkeypatch, new_pack=True).startswith("пакет обновлён: у прогона ")
+
+
+def test_the_same_package_and_changed_inputs_keep_the_reason_of_the_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _cases_reason(tmp_path, monkeypatch, new_pack=False).startswith("входы иные")
