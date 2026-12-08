@@ -258,3 +258,20 @@ def test_a_source_whose_requirements_were_made_by_code_starts_with_that_step(tmp
     assert first == {"stage": "context-marker:requirements", "by": "code",
                      "command": f'python -m tools.api prepare --run-root "{run_root}" --stage context-marker:requirements'}
     assert [row["stage"] for row in rest] == ["context-marker:batch-001", "context-marker:batch-002"]
+
+
+def test_the_next_command_has_the_flag_only_for_a_stage_the_suggestion_offers_with_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_scan import next_command
+
+    run_root, attempt_id, inputs = _fresh(tmp_path)
+    module = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)["module"]
+    source_id = _parts_source(tmp_path, monkeypatch, inputs, module, "controller:cases-import", 2)
+    monkeypatch.setattr(pilot_state, "_marker_base", lambda source: inputs)
+
+    def command(verb: str, stage: str) -> str:
+        return next_command(tmp_path, run_root, {"verb": verb, "stage": stage}) or ""
+
+    assert f"--stage context-marker:batch-001 --reuse-from {source_id}" in command("prepare", "context-marker:batch-001")
+    assert "--reuse-from" not in command("prepare", "context-marker:requirements")  # offered by code: the command of the offer has no flag
+    assert "--reuse-from" not in command("prepare", "context-marker:batch-009")  # not in the offer
+    assert "--reuse-from" not in command("submit", "context-marker:batch-001")  # the reuse is a prepare
