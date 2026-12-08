@@ -252,7 +252,10 @@ FIXES: dict[str, str] = {
     "AUTOMATION_RELATION_ORDER": "строки implementation_relations — в порядке документа кейсов: по кейсу, внутри кейса сначала строки подготовки (setup) по её порядку, затем по шагу, у шага строка операции (operation) раньше строк проверок (assertion), затем по ожиданию и по проверке, при равенстве по file_id и symbol_id",
     "AUTOTEST_REVIEW_COVERAGE": "reviewed_symbol_pairs — каждая пара (file_id, symbol_id) из generated_symbols, у которой есть строка implementation_relations, ровно один раз: ни пропущенной, ни лишней, ни повтора; порядок не важен",
     "AUTOTEST_REVIEW_FILE_COVERAGE": "reviewed_files — каждый файл из generated_files (file_id и его content_digest) ровно один раз: ни пропущенного, ни лишнего, ни повтора; порядок не важен",
-    "RUNNER_COMMAND_TOO_LONG": "команда запуска тестов длиннее предела строки (длина и предел — в строке отказа): сократи автоматизацию — меньше классов (файлов с тестами), без вложенных классов с тестами, без тестов, не связанных с кейсами; помощников подготовки оставь методами без @Test и свяжи как setup",
+    "RUNNER_COMMAND_TOO_LONG": "команда запуска тестов длиннее предела строки (длина и предел — в строке отказа): Java — меньше классов, без вложенных классов с тестами, без методов с @Test, не связанных с кейсами, помощник подготовки без @Test; "
+                               "pytest — меньше файлов с тестами, без функций и методов test_*, не связанных с кейсами, помощник подготовки без префикса test_",
+    "RUNNER_COMMAND_NOT_PRINTABLE": "в имени метода или класса теста (или в пути проекта и сборщика) есть символ, который cmd.exe, PowerShell или sh прочтут как подстановку: переименуй метод или класс (буквы, цифры, _; без $) и повтори submit; "
+                                    "путь переименовывает или переносит человек",
     "AUTOMATION_PLACEHOLDER_LITERAL": "в content файла стоит токен метки прогона буквально: замени его суффиксом из букв, посчитанным один раз на запуск класса (длина поля канона держится); в комментарии пиши без угловых скобок",
     "STAGE_NO_PLAN": "в журнале есть запрос пачки, а плана пачек в прогоне нет (прогон начат версией без опубликованного плана): покажи это человеку; прогон не продолжается — новый прогон тем же scan с --new-run",
     "SCOPE_MARKER_UNREADABLE": "ответ разметки есть в журнале, но его файл не читается или изменён (контекст дрейфовал): покажи это человеку; прогон не продолжается — новый прогон тем же scan с --new-run",
@@ -519,7 +522,7 @@ _FAMILY_CODES = {
         REVIEW_SUCCESSOR_DOCUMENT REVIEWER_EVIDENCE_DUPLICATE REVIEWER_EVIDENCE_PATH_UNKNOWN REWORK_ANSWER_FORM REWORK_CASE_IDENTITY REWORK_CASE_SET
         REWORK_FOREIGN_CASE_CHANGED REWORK_INVALID REWORK_REVIEW_FIX REWORK_REVIEW_CASES
         REWORK_REVIEW_CANDIDATE REWORK_FINAL_INVALID SETUP_PRECONDITION_UNKNOWN AUTOMATION_MISSING_SETUP_COVERAGE AUTOMATION_ORPHAN_FILE
-        AUTOMATION_RELATION_ORDER AUTOMATION_SETUP_ASSERTED AUTOMATION_PLACEHOLDER_LITERAL RUNNER_COMMAND_TOO_LONG AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE V2_1_BREAKING_CHANGE STAGE_REVISION""",
+        AUTOMATION_RELATION_ORDER AUTOMATION_SETUP_ASSERTED AUTOMATION_PLACEHOLDER_LITERAL RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE V2_1_BREAKING_CHANGE STAGE_REVISION""",
     "FOLLOW_NEXT": """STAGE_UNKNOWN STAGE_WAITS STAGE_NOT_PREPARED STAGE_NO_ABORT STAGE_NO_ATTEMPT MODEL_REQUEST_INVALID MODEL_REQUEST_DUPLICATE MODEL_REQUEST_OUT_OF_ORDER
         MODEL_STAGE_ANSWERED MODEL_STAGE_NOT_REQUESTED MODEL_INPUTS_MISMATCH MODEL_REUSE_REFUSED MODEL_REUSE_MISMATCH INVALID_ARGUMENT INPUT_INVALID
         API_OUT_OUTSIDE_RUN INPUT_OUTSIDE_PROJECT EXECUTION_COORDINATES MODULE_MISMATCH FINISH_FACT_UNDETERMINED ABANDON_CODE_INVALID ABANDON_NOT_NEEDED

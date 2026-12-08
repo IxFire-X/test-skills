@@ -301,7 +301,7 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
             project_of(root) / str(attempt["module"]), language, document, value, materialized=False, project_root=project_of(root))
         rows = list(compatibility.diagnostics)
         if not rows and (commands := execution_gate.load("exec_commands")) is not None:  # the command ``materialize`` would print, before anything is written: too long, the model redoes the answer
-            rows = _command_length_rows(commands, root, attempt, frozen, document, value)
+            rows = _command_length_rows(commands, root, attempt, document, value)
     if not rows:  # a path that ``materialize`` refuses for good (held by the inventory, outside the test root, a file no run owns) is refused after two stages of the model: refused here, while the answer can be given again
         refused = execution_gate.load_mode_b("generated_delta").path_refusals(project_of(root), project_of(root) / str(attempt["module"]), frozen, value["artifacts"]["generated_files"])
         from tools.fixes import PATH_FIXES
@@ -310,13 +310,14 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
     _refuse_rows(stage, rows)
 
 
-def _command_length_rows(commands: Any, root: Path, attempt: Mapping[str, Any], frozen: Mapping[str, Any], document: Mapping[str, Any], value: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """``RUNNER_COMMAND_TOO_LONG`` for an automation whose printed command is over the limit (``exec_commands.command_too_long_row``); the request is the one ``materialize`` rebuilds."""
+def _command_length_rows(commands: Any, root: Path, attempt: Mapping[str, Any], document: Mapping[str, Any], value: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The row of an automation whose command cannot be printed - too long or unprintable (``exec_commands.command_too_long_row``).  The request is the one ``ingest`` rebuilds from the baseline,
+    bound to the one ``materialize`` closes by its digest; a launcher not there yet counts by its shortest name, so the length is a lower bound."""
     project = project_of(root)
     module_root = (project / str(attempt["module"])).resolve()
     coordinates = {"run_root": root, "attempt": attempt, "module_root": str(module_root), "manifest": {"project": str(project)}}
     try:
-        request, _language = commands._durable_request(coordinates, {"automation": value, "document": document})
+        request, _language = commands._durable_request(coordinates, {"automation": value, "document": document}, lower_bound=True)
     except (commands.HostStop, KeyError, TypeError, ValueError, OSError):  # a request that cannot be rebuilt here is ``materialize``'s refusal, never a reason to refuse the answer
         return []
     row = commands.command_too_long_row(project, module_root, str(attempt["module"]), request, value["artifacts"])

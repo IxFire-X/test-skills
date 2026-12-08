@@ -8,6 +8,7 @@ import ast
 import dataclasses
 import hashlib
 import os
+import re
 import stat
 import sys
 import xml.etree.ElementTree as ET
@@ -408,12 +409,13 @@ def _closed_request(project: Path, coordinates: Mapping[str, Any], args: Any, ca
     return request, language, coordinates, execution_root
 
 
-def _durable_request(coordinates: Mapping[str, Any], carriers: Mapping[str, Any]) -> tuple[Any, str]:
+def _durable_request(coordinates: Mapping[str, Any], carriers: Mapping[str, Any], lower_bound: bool = False) -> tuple[Any, str]:
     """The closed request of the attempt from what the journal and the baseline say, without a look at the test files — for the statement of
-    a human who ran nothing, which must not depend on files the human may have touched."""
+    a human who ran nothing, which must not depend on files the human may have touched.  ``lower_bound`` (the check at ``submit``): a launcher that is not
+    there yet is the shortest name of its kind, so that the length of the command is a lower bound, never a reason to skip the check."""
     from tools.automation_validation import required_symbol_pairs
-    from tools.execution_adapters import ExecutionRequest, PYTEST, SYSTEM_MAVEN, command_for
-    from tools.project_inventory import module_runtime_path, read_execution_baseline, system_maven_path
+    from tools.execution_adapters import ExecutionRequest, GRADLE, PYTEST, SYSTEM_MAVEN, command_for
+    from tools.project_inventory import RuntimeUnavailableError, module_runtime_path, read_execution_baseline, system_maven_path
 
     root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]
     module_root = Path(coordinates["module_root"]).resolve()
@@ -433,7 +435,12 @@ def _durable_request(coordinates: Mapping[str, Any], carriers: Mapping[str, Any]
                 selectors.append(f"{locator['class_fqn']}#{locator['method_name']}")
         adapter_id = baseline["adapter_id"]
         runtime_path = Path(baseline["interpreter_path"] if adapter_id == PYTEST else baseline["executable_path"] if adapter_id == SYSTEM_MAVEN else baseline["wrapper_path"])
-        executable = str(system_maven_path(str(runtime_path)) if adapter_id == SYSTEM_MAVEN else module_runtime_path(module_root, runtime_path.as_posix()))
+        try:
+            executable = str(system_maven_path(str(runtime_path)) if adapter_id == SYSTEM_MAVEN else module_runtime_path(module_root, runtime_path.as_posix()))
+        except RuntimeUnavailableError:
+            if not lower_bound:
+                raise
+            executable = {SYSTEM_MAVEN: "mvn", GRADLE: str(module_root / "gradlew"), PYTEST: str(module_root / "python")}.get(adapter_id, str(module_root / "mvnw"))
         profile = str(baseline["build_profile"])
         typed = tuple(sorted((str(key), str(value)) for key, value in baseline["adapter_parameters"].items()))
         reports, argv = command_for(adapter_id, executable, profile, selectors)
@@ -504,10 +511,10 @@ def _python_tests(text: str) -> set[str]:
 
 
 def _by_class(request: Any, artifacts: Mapping[str, Any]) -> tuple[str, ...]:
-    """The selectors with each class (pytest: file) written once where every test it holds is selected — the same tests; a setup helper is no test.  A Java file whose nested or second
-    class holds a test is never listed by class: such a test is no generated symbol, and the class would run it too."""
+    """The selectors with each class (pytest: file) written once where every test it holds is selected — the same tests.  A Java class is listed by class only where the count of
+    its test annotations equals the count of the selected methods: a helper with ``@Test``, a test no symbol names or a test in a nested class would be run by the class too."""
     from tools.execution_adapters import PYTEST
-    from tools.run_tests import java_class_holds_its_tests
+    from tools.run_tests import java_class_test_count
 
     pytest_run = request.adapter_id == PYTEST
     files = {row["file_id"]: row for row in artifacts["generated_files"]}
@@ -517,11 +524,17 @@ def _by_class(request: Any, artifacts: Mapping[str, Any]) -> tuple[str, ...]:
             whole[row["path"]] = {f"{row['path']}::{node}" for node in _python_tests(row["content"])}
     else:
         tests = {(row["file_id"], row["symbol_id"]) for row in artifacts["implementation_relations"] if row["kind"] != "setup"}  # as ``required_symbol_pairs``: a setup helper (``given*``) is no test
+        selected: dict[str, tuple[str, set[str]]] = {}  # the class -> its file and its selected methods
         for row in artifacts["generated_symbols"]:
-            locator = row["locator"]
-            source = files[row["file_id"]]
-            if (row["file_id"], row["symbol_id"]) in tests and java_class_holds_its_tests(Path(source["path"]), source["content"]):
-                whole.setdefault(locator["class_fqn"], set()).add(f"{locator['class_fqn']}#{locator['method_name']}")
+            if (row["file_id"], row["symbol_id"]) in tests:
+                locator = row["locator"]
+                selected.setdefault(locator["class_fqn"], (row["file_id"], set()))[1].add(f"{locator['class_fqn']}#{locator['method_name']}")
+        counted: dict[str, int | None] = {}  # the test annotations of a file, parsed once; what the code of the class runs, not what the answer declares
+        for fqn, (file_id, methods) in selected.items():
+            if file_id not in counted:
+                counted[file_id] = java_class_test_count(Path(files[file_id]["path"]), files[file_id]["content"])
+            if counted[file_id] == len(methods):
+                whole[fqn] = methods
     group = lambda selector: selector.partition("::" if pytest_run else "#")[0]  # noqa: E731
     chosen: dict[str, set[str]] = {}
     for selector in request.selectors:
@@ -556,19 +569,50 @@ def _fit_command(project: Path, module_root: Path, module_relative: str, request
     return working, command
 
 
+_NOT_WRITTEN = "тесты ещё не записаны в проект"
+_TOO_LONG_JAVA = ("сократи автоматизацию — меньше классов (файлов с тестами), без вложенных классов с тестами, без методов с @Test, не связанных с кейсами; "
+                  "помощника подготовки оставь методом без @Test и свяжи как setup")
+_TOO_LONG_PYTEST = ("сократи автоматизацию — меньше файлов с тестами, без функций и методов test_*, не связанных с кейсами; "
+                    "помощника подготовки назови без префикса test_ и свяжи как setup")
+
+
+def _unprintable_name(request: Any) -> str | None:
+    """The characters of a selector (a class or a method of a test) that no shell takes as they are, else None."""
+    for selector in request.selectors:
+        for part in re.split("#|::", selector):
+            try:
+                command_token(part)
+            except HostStop as stop:
+                found = re.search(r"символ\(ы\) (.*?): ", str(stop))
+                return found.group(1) if found else "?"
+    return None
+
+
 def command_too_long_row(project: Path, module_root: Path, module_relative: str, request: Any, artifacts: Mapping[str, Any]) -> dict[str, str] | None:
-    """The row of ``submit`` (``RUNNER_COMMAND_TOO_LONG``) when the command ``materialize`` would print for this automation is over the limit in a printed form, else None.
-    The same code as ``materialize`` (``_fitted``), run before anything is written into the project; a command that cannot be built or printed at all is left to ``materialize``."""
+    """The row of ``submit`` when the command ``materialize`` would print for this automation cannot be printed, else None: ``RUNNER_COMMAND_TOO_LONG`` over the limit in a printed form,
+    ``RUNNER_COMMAND_NOT_PRINTABLE`` where a name or a path holds a character no shell takes (the very refusal of ``materialize``, before anything is written into the project)."""
+    from tools.execution_adapters import PYTEST
+
     try:
         _working, _command, length = _fitted(project, module_root, module_relative, request, _challenge(request, "0" * 16), artifacts)
-    except (HostStop, KeyError, TypeError, ValueError, OSError):
+    except HostStop as stop:
+        if stop.code != "COMMAND_NOT_PRINTABLE":
+            return None
+        if (shown := _unprintable_name(request)) is not None:
+            return {"path": "/artifacts/generated_symbols", "code": "RUNNER_COMMAND_NOT_PRINTABLE", "message": f"в имени метода или класса теста есть символ(ы) {shown}",
+                    "fix": f"в имени метода или класса теста есть символ(ы) {shown}: cmd.exe, PowerShell или sh прочтут их как подстановку; переименуй так, чтобы в имени были только буквы, цифры и _ "
+                           f"(без $), и повтори submit; {_NOT_WRITTEN}"}
+        return {"path": "/artifacts/generated_files", "code": "RUNNER_COMMAND_NOT_PRINTABLE", "message": str(stop),
+                "fix": f"{stop}; путь проекта или сборщика входит в команду запуска: человек переименовывает или переносит проект (или mvn, обёртку, интерпретатор) в каталог без этих символов "
+                       f"и повторяет submit; {_NOT_WRITTEN}"}
+    except (KeyError, TypeError, ValueError, OSError):
         return None
     if length <= _LINE_LIMIT:
         return None
     return {"path": "/artifacts/generated_files", "code": "RUNNER_COMMAND_TOO_LONG",
             "message": f"команда запуска этих тестов — {length} знаков, предел {_LINE_LIMIT}",
-            "fix": f"команда запуска этих тестов — {length} знаков, предел {_LINE_LIMIT}: cmd.exe не принимает длиннее; сократи автоматизацию — меньше классов (файлов с тестами), "
-                   "без вложенных классов с тестами, без тестов, не связанных с кейсами; помощников подготовки оставь методами без @Test и свяжи как setup"}
+            "fix": f"команда запуска этих тестов — {length} знаков, предел {_LINE_LIMIT}: cmd.exe не принимает длиннее; "
+                   + (_TOO_LONG_PYTEST if request.adapter_id == PYTEST else _TOO_LONG_JAVA)}
 
 
 def command_text(tokens: Sequence[str]) -> str:

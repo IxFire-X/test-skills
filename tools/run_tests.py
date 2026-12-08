@@ -200,11 +200,19 @@ def _java_class(path: Path, text: str) -> tuple[str, str] | None:
 _JAVA_TEST = re.compile(r"@\s*(?:[\w$]+\s*\.\s*)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate|Nested)\b")
 
 
-def java_class_holds_its_tests(path: Path, text: str) -> bool:
-    """Whether every test annotation of the file is in the body of its class: no nested or second class holds a test, so a run of the class runs
-    exactly the methods that are generated symbols (the nested classes are blanked in ``_java_class``, so their tests are never symbols)."""
+def java_class_test_count(path: Path, text: str) -> int | None:
+    """The number of test annotations in the body of the class of the file, or None when the class is not found or a nested or second class holds a test
+    (the nested classes are blanked in ``_java_class``, so their tests are never symbols).  The text is parsed once."""
     parsed = _java_class(path, text)
-    return parsed is not None and len(_JAVA_TEST.findall(_mask_java_noncode(text))) == len(_JAVA_TEST.findall(parsed[1]))
+    if parsed is None:
+        return None
+    inside = len(_JAVA_TEST.findall(parsed[1]))
+    return inside if len(_JAVA_TEST.findall(_mask_java_noncode(text))) == inside else None
+
+
+def java_class_holds_its_tests(path: Path, text: str) -> bool:
+    """Whether every test annotation of the file is in the body of its class: no nested or second class holds a test."""
+    return java_class_test_count(path, text) is not None
 
 
 def _brace_pairs(text: str) -> dict[int, int]:
