@@ -337,3 +337,13 @@ def test_a_note_naming_only_control_cases_still_reaches_nobody(tmp_path: Path) -
     run_root = run["run_root"]
     write_report(run_root.parents[1], run_root.name)
     assert LEAK not in (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
+
+
+def test_a_note_that_describes_the_control_error_beside_a_real_case_reaches_nobody(tmp_path: Path) -> None:
+    def both(place, other, f):
+        return [f("WARNING", [place["case_id"], other["case_id"]], f"{LEAK} {place['case_id']}: в ожидании граница 6, а {other['case_id']} — 5.")]
+
+    run = _reviewed(tmp_path, False, both, only_first=True)
+    run_root = run["run_root"]
+    write_report(run_root.parents[1], run_root.name)
+    assert LEAK not in (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
