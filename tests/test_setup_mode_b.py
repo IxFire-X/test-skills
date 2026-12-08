@@ -117,3 +117,15 @@ def test_setups_that_failed_differently_stay_apart() -> None:
 def test_setups_without_a_failure_text_are_not_merged() -> None:
     rows, _texts = _setup_rows(("SETUP-1", ""), ("SETUP-2", ""))
     assert [group["count"] for group in failure_groups(rows, setups={"SETUP-1": "a", "SETUP-2": "a"})] == [1, 1]
+
+
+def test_setups_with_one_class_in_the_body_and_other_codes_stay_apart() -> None:
+    body = 'SetupFailed: {}: HTTP {} {{"title":"DataIntegrityViolationException"}}'
+    rows, texts = _setup_rows(("SETUP-1", body.format("SETUP-1", 404)), ("SETUP-2", body.format("SETUP-2", 500)))
+    assert [group["count"] for group in failure_groups(rows, texts, setups={"SETUP-1": "a", "SETUP-2": "b"})] == [1, 1]
+
+
+def test_setups_of_one_group_name_all_their_preconditions() -> None:
+    rows, texts = _setup_rows(*((ref, f"SetupFailed: {ref}: POST /visits ответил 404") for ref in ("SETUP-1", "SETUP-2")))
+    [group] = failure_groups(rows, texts, setups={"SETUP-1": "A", "SETUP-2": "B"})
+    assert "«A»; «B»" in group["cause"]
