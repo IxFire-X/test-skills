@@ -215,3 +215,16 @@ def test_the_next_command_of_every_stage_the_scan_offers_names_the_source_of_the
         assert code == 0 and out["result"]["answered"] is True, (stage, out)
         command = out["result"].get("next_command", "")
     assert seen == offered, (seen, offered)
+
+
+def test_a_repeat_by_the_next_command_alone_calls_no_model_for_what_the_scan_offered(pack: Path, source: dict) -> None:
+    scanned = _scan(pack, source["project"])
+    offered = [row["stage"] for row in scanned["reuse"]["stages"]]
+    done, command = [], scanned.get("next_command", "")
+    while command and (args := _command_args(command)) and args[args.index("--stage") + 1] in offered:
+        code, out = flows._api(pack, *args)  # the command as it is printed: no flag of the agent's own
+        assert code == 0 and out["result"].get("answered") is True and out["result"].get("model_call") is False, (command, out)
+        done.append(args[args.index("--stage") + 1])
+        command = out["result"].get("next_command", "")
+    assert done == offered, (done, offered)
+    assert _report(pack, scanned, source["project"])["counts"]["model_calls"] == 0
