@@ -7,6 +7,7 @@ import difflib
 import hashlib
 import json
 import re
+import sys
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -828,6 +829,8 @@ def build_context(
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):  # the envelope carries the text of the requirements: UTF-8 like every answer, not the code page of the console (cp1251 has no «→»)
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = JsonArgumentParser(description="Build a context-marker envelope from docs and sources.")
     parser.add_argument("--project", required=True)
     parser.add_argument("--docs", action="append", default=[])
