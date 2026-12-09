@@ -308,7 +308,7 @@ def test_level(project: Path, root: Path, attempt: Mapping[str, Any] | None) -> 
         return {"value": None, "source": "unconfirmed", "module": None}
     module = next((item for item in modules if item.get("root") == attempt.get("module")), None)
     found = None if module is None else module_test_level(module)
-    return None if found is None else {"value": found[0], "source": found[1], "module": module.get("id"), "service_url_env": module.get("service_url_env")}
+    return None if found is None else {"value": found[0], "source": found[1], "module": module.get("id"), **({"service_url_env": env} if (env := module.get("service_url_env")) else {})}
 
 
 def _test_level_line(level: Mapping[str, Any]) -> str:
@@ -1465,7 +1465,7 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     if one:
         lines += [f"**Одна причина у {one['count']} из {len(report['quarantine'])} упавших автотестов: {escape_inline(one['cause'])}.** Похоже, это одно расхождение, "
                   f"а не {one['count']} дефектов — разберите её первой: сверьте, что отвечает приложение, что написано в документе и что проверяет тест."
-                  + (f" Автотесты ходят в стенд: {address}." if (address := _stand_address(report)) else ""), ""]
+                  + (f" Автотесты ходят в стенд: {address}." if (address := _stand_address(report)) and not (report.get("execution_stats") or {}).get("passed") else ""), ""]
     elif (address := _stand_address(report)) and (stats := report.get("execution_stats") or {}).get("total") and stats.get("failed", 0) + stats.get("errors", 0) >= stats["total"]:
         lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}.", ""]
     if report.get("quarantine"):
