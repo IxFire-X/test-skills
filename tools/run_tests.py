@@ -210,11 +210,6 @@ def java_class_test_count(path: Path, text: str) -> int | None:
     return inside if len(_JAVA_TEST.findall(_mask_java_noncode(text))) == inside else None
 
 
-def java_class_holds_its_tests(path: Path, text: str) -> bool:
-    """Whether every test annotation of the file is in the body of its class: no nested or second class holds a test."""
-    return java_class_test_count(path, text) is not None
-
-
 def _brace_pairs(text: str) -> dict[int, int]:
     """Position of every ``{`` of *text* with the position of the ``}`` that closes it; a brace never closed has no entry."""
     pairs: dict[int, int] = {}
