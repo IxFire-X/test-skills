@@ -319,6 +319,9 @@ def _modules(project: Path, selected: str | None = None) -> list[dict[str, Any]]
     return proposed_modules(project, selected)
 
 
+run_modules = _modules  # the modules of a run as ready and scan see them (public name for run_scan)
+
+
 def proposed_modules(project: Path, selected: str | None = None, known_only: bool = False) -> list[dict[str, Any]]:
     """The modules the first scan would write into a missing .skillsrc; ``known_only``: none when ``selected`` is no module of the project."""
     from tools.discover_project import discover_project

@@ -525,6 +525,8 @@ def _names(marker: str, text: str) -> bool:
     return marker in text
 
 
+names_marker = _names  # public name of the marker rule, for the note filter of run_report
+
 def _has_id(text: str, identifier: str) -> bool:
     """An ID named whole in a text (STEP-S1 is not in STEP-S10): the narrow boundary, for the count of the caught — an ID that a dot or a colon follows is not counted (a doubt there is no catch)."""
     return re.search(rf"(?<![A-Za-z0-9_.:-]){re.escape(identifier)}(?![A-Za-z0-9_.:-])", text) is not None

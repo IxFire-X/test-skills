@@ -480,11 +480,11 @@ def _docs_projection(snapshot: list[dict[str, str]]) -> list[dict[str, str]]:
 def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
     """``{"reason", "fix"}`` when the module of a local-pilot request cannot be built and tested by the package."""
     from tools.init_skillsrc import InitError, NeedsInput
-    from tools.ready import _modules, execution_facts, select_module
+    from tools.ready import execution_facts, run_modules, select_module
     from tools.skillsrc_manifest import SkillsrcError
 
     try:
-        modules = _modules(project, getattr(args, "module", None))  # the one answer of `ready`: the module the file lacks is added
+        modules = run_modules(project, getattr(args, "module", None))  # the one answer of `ready`: the module the file lacks is added
     except (NeedsInput, InitError, SkillsrcError, OSError, ValueError, KeyError, TypeError):
         return None  # .skillsrc and discovery problems are reported by the scan itself
     module, _problem = select_module(modules, getattr(args, "module", None))

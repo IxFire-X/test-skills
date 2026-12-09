@@ -224,7 +224,7 @@ def _without_controls(row: dict[str, Any], controls: Sequence[Mapping[str, Any]]
     for value in sorted(places, key=len, reverse=True):
         text = re.sub(rf"(?<![\w.:-]){re.escape(value)}(?![\w-]|[.:]\w)", "другой кейс", text)
     # a doubt hides the note: the value of a control error beside the place it names, or an ID of a place the cut did not see (``EXP-…:STEP-…``)
-    if any(review_canaries.note_names_place(item, row) and any(review_canaries._names(str(marker), text) for marker in item.get("markers") or []) for item in controls):
+    if any(review_canaries.note_names_place(item, row) and any(review_canaries.names_marker(str(marker), text) for marker in item.get("markers") or []) for item in controls):
         return None
     if any(value in text for value in places):
         return None
