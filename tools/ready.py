@@ -313,20 +313,26 @@ def _modules(project: Path, selected: str | None = None) -> list[dict[str, Any]]
         if module_absent(document, selected):  # the module of the task the file lacks: the one scan adds
             from tools.module_ids import select  # read only for a module the file lacks
 
-            chosen = select(proposed_modules(project, selected), str(selected))
+            chosen = select(proposed_modules(project, selected, known_only=True), str(selected))
             written += [chosen] if chosen is not None else []
         return written
     return proposed_modules(project, selected)
 
 
-def proposed_modules(project: Path, selected: str | None = None) -> list[dict[str, Any]]:
-    """The modules the first scan would write into a missing .skillsrc."""
+def proposed_modules(project: Path, selected: str | None = None, known_only: bool = False) -> list[dict[str, Any]]:
+    """The modules the first scan would write into a missing .skillsrc; ``known_only``: none when ``selected`` is no module of the project."""
     from tools.discover_project import discover_project
     from tools.init_skillsrc import compile_skillsrc, not_selected_defaults, omit_foreign_open
     from tools.skillsrc_manifest import normalize_skillsrc
 
     root = Path(project).resolve()
-    discovery, _omitted = omit_foreign_open(discover_project(root), selected)  # a module outside the task with a question is not written
+    discovery = discover_project(root)
+    if known_only and selected is not None:
+        from tools.module_ids import select  # read only for a named module
+
+        if select(discovery.get("modules", []), selected) is None:  # a name the project does not know: no question about the others, select_module says so
+            return []
+    discovery, _omitted = omit_foreign_open(discovery, selected)  # a module outside the task with a question is not written
     return list(normalize_skillsrc(compile_skillsrc(discovery, not_selected_defaults(discovery, selected)[0], root))["modules"])
 
 
@@ -790,7 +796,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
             module_row, selected = (None, None) if no_module else check_module(project, module)
         except Exception as error:
             said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if type(error).__name__ == "NeedsInput" else f".skillsrc не читается: {type(error).__name__}: {error}"
-            module_row, selected = _row("module", CASES, "STOP", said, _init_command(project)), None
+            module_row, selected = _row("module", CASES, "STOP", said, _init_command(project, module)), None
         rows.extend([module_row] if module_row else [])
         if selected is not None and (shared_row := check_shared_data(selected)) is not None:
             rows.append(shared_row)

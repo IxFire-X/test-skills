@@ -828,6 +828,23 @@ def omit_foreign_open(discovery: Mapping[str, Any], selected_module: str | None,
                            if not (isinstance(question, Mapping) and str(question.get("field", "")).split(".")[1:2] and str(question["field"]).split(".")[1] in omitted)]}, omitted)
 
 
+def _open_runs(root: Path) -> list[str]:
+    """Names of the runs of ``root`` whose scan selected the context and whose last attempt is not closed."""
+    from tools.pilot_state import derive_state  # read only when a module is added to a file
+
+    found: list[str] = []
+    runs = root / ".pilot-runs"
+    for folder in sorted(path for path in runs.iterdir() if path.is_dir()) if runs.is_dir() else []:
+        try:
+            state = derive_state(folder)
+            attempt = state["attempts"][-1]
+            if attempt.get("state") != "TERMINAL" and any(event["event_type"] == "CONTEXT_SELECTED" and event.get("attempt_id") == attempt["attempt_id"] for event in state["events"]):
+                found.append(folder.name)
+        except Exception:  # a run that cannot be read is no open run to name
+            continue
+    return found
+
+
 def module_absent(document: Mapping[str, Any] | None, selected_module: str | None) -> bool:
     """True when ``document`` (a loaded .skillsrc) is of the v3 form and has no module ``selected_module``: the module is added, the file is not replaced."""
     from tools.module_ids import select  # read only when a module is named
@@ -941,6 +958,9 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         extra = [key for key in answers if key not in known and not str(key).startswith(("replace:", "remove:", "migrate-"))]
         if extra:
             return _receipt("error", root, False, modules, [], ["answer_unknown"], fingerprint, _input_exit_code("answer_unknown"))
+        if selected_module is not None:  # what a later step closes by itself is not asked: the one runner of a module outside the task, the value the file has
+            closed = {**not_selected_defaults(working_discovery, selected_module)[0], **_existing_discovery_answers(existing, working_discovery, {})}
+            questions = [question for question in questions if question.get("id") not in closed] or questions
         return _receipt("needs_input", root, False, modules, questions, [], fingerprint) | ({"_appended": appended} if appended else {})
     defaults, default_notes = not_selected_defaults(working_discovery, selected_module)
     notes.extend(note for key, note in zip(defaults, default_notes) if key not in answers)
@@ -976,6 +996,9 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         return _receipt("error", root, False, modules, [], [error.code], fingerprint, _input_exit_code(error.code))
     if appended is not None and isinstance(existing, Mapping) and isinstance(existing.get("modules"), list):
         document = {**existing, "modules": [*existing["modules"], *proposed["modules"]]}  # the written modules are not touched
+        if open_runs := _open_runs(root):  # .skillsrc is in the baseline of a run: the write is a drift of the runs that wait
+            notes.append(f"OPEN_RUN: в .skillsrc дописывается модуль {appended}; открытый прогон {', '.join(open_runs)} увидит это как drift (изменился .skillsrc) — "
+                         "закончите его (finish) до записи или начните новый прогон после")
         try:
             actual_modules = normalize_skillsrc(document)["modules"]
         except (SkillsrcError, TypeError, ValueError, KeyError) as error:

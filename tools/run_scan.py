@@ -530,6 +530,7 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     from tools.pilot_state import create_lowered_run, create_run
     from tools.skillsrc_manifest import skillsrc_review_self as _skillsrc_review_self
 
+    binding = None
     if (project / ".skillsrc").is_file():
         binding = _read_skillsrc_binding(project / ".skillsrc")[0]  # an input that is refused is refused before the run exists — no orphan run without MODULE_SELECTED
     profile = getattr(args, "profile", PROFILE_LOCAL_PILOT)
