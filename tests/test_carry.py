@@ -250,7 +250,39 @@ def test_where_no_group_has_its_lines_confirmed_the_reason_says_so() -> None:
 
 def test_with_over_half_of_the_requirements_affected_the_reason_says_so() -> None:
     changed = TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11").replace("по фамилии", "по имени")
-    assert _chosen(changed)["reason"] == "затронуто больше половины требований"
+    assert _chosen(changed)["reason"] == ("изменено требований: 2; кейсы прошлого прогона связывают с ними ещё 0 из 3 — "
+                                          "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+
+
+def test_the_reason_counts_the_requirements_the_cases_tie_to_the_changed_ones() -> None:
+    rows, blocks = _read(TEXT_OF_PAGE)
+    source = {**_document(["", "", ""], [(1, 2, 3)]), "source_requirements": rows}  # one case checks all three
+    chosen = carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11")))
+    assert chosen["reason"] == ("изменено требований: 1; кейсы прошлого прогона связывают с ними ещё 2 из 3 — "
+                                "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+
+
+def _wide(changed: str = "") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Ten requirements, the first of them said as *changed* adds: the shape of a document with a section of rules common to every operation."""
+    return _read("# Документ\n\n" + "".join(f"FR-{n}. Правило {n}{changed if n == 1 else ''}.\n\n" for n in range(1, 11)))
+
+
+def test_the_rule_of_the_groups_and_its_limit_are_what_they_were() -> None:
+    from tools.carry import MOST_AFFECTED
+
+    rows, blocks = _wide()
+    source = {**_document([""] * 10, [tuple(range(1, 9)), (9,), (10,)]), "source_requirements": rows}  # one case checks the first eight
+    assert MOST_AFFECTED == 0.5
+    assert [(len(sources), len(cases)) for sources, cases in tied_groups(source)] == [(8, 1), (1, 1), (1, 1)]
+    chosen = carry_choice(source, blocks, *_wide(" и ещё"))
+    assert chosen["carried"] == [] and len(chosen["affected"]) == 10  # eight of ten are tied to the one changed: over half, nothing is carried
+    assert carry_choice(source, blocks, *_wide())["affected"] == []  # nothing changed: all is carried
+
+
+def test_the_reason_of_a_document_with_common_rules_says_how_many_the_cases_tie() -> None:
+    rows, blocks = _wide()
+    source = {**_document([""] * 10, [tuple(range(1, 9)), (9,), (10,)]), "source_requirements": rows}
+    assert "изменено требований: 1; кейсы прошлого прогона связывают с ними ещё 7 из 10" in carry_choice(source, blocks, *_wide(" и ещё"))["reason"]
 
 
 def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
@@ -508,3 +540,18 @@ def test_a_receipt_of_style_samples_of_the_source_that_does_not_read_carries_not
     with pytest.raises(model_inputs.ReuseSourceInvalid, match="style-samples"):
         _found(source, run["run_root"])
 
+
+
+def test_no_earlier_run_says_nothing_and_a_run_that_never_carries_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
+    monkeypatch.setattr(carry, "cases_never_carried", lambda *_run: True)
+    assert carry.plan_source(run_root) == (None, "в прогон с автотестами или с --cases кейсы не переносятся")
+    assert carry.source_for_plan(run_root) is None
+
+
+def test_a_source_that_does_not_carry_gives_its_reason_to_the_plan_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch, blocks=False)
+    run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
+    found, reason = carry.plan_source(run_root)
+    assert found is None and "requirement-blocks" in str(reason)

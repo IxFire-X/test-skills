@@ -249,6 +249,26 @@ def test_next_names_the_ordinary_plan_where_no_run_gives_a_carry(pack: Path, sou
     assert "--reuse-from" not in command, command
 
 
+def test_next_says_why_the_plan_is_written_anew_where_the_groups_do_not_carry(pack: Path, source: dict) -> None:
+    root = _repeat(pack, source, _lines(1, 2))[0]
+    status = flows._status(pack, source["project"], root.name, "generator", "prepare")
+    assert "--reuse-from" not in status["next_command"]
+    assert status["carry_reason"] == ("изменено требований: 2; кейсы прошлого прогона связывают с ними ещё 0 из 3 — "
+                                      "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+
+
+def test_next_says_nothing_of_the_carry_where_the_plan_carries(pack: Path, source: dict) -> None:
+    root = _repeat(pack, source, _lines(2))[0]
+    status = flows._status(pack, source["project"], root.name, "generator", "prepare")
+    assert " --reuse-from " in status["next_command"] and "carry_reason" not in status
+
+
+def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path, source: dict) -> None:
+    root = _repeat(pack, source, _lines(2), title="Требования, редакция 4")[0]
+    status = flows._status(pack, source["project"], root.name, "generator", "prepare")
+    assert status["carry_reason"] == f"изменены строки вне блоков требований: {DOCUMENT}", status
+
+
 def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: dict) -> None:
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")  # as the repeat read it: later tests changed it
     report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
