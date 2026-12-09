@@ -8,6 +8,7 @@ from typing import Any, Mapping
 
 from tools.json_cli import JsonArgumentParser
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.stages import ROLES
 
 
 MARKER = "Generated from `contracts/pipeline.json`. Do not edit manually."
@@ -18,7 +19,7 @@ DURABILITY = ("A run recovers after the process of a command is cut off: the jou
               "loss are not promised.")
 POLICY_ORDER = (PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT)
 ADAPTER_ORDER = ("pytest:selected-symbols-v1", "maven-wrapper:selected-symbols-v1", "maven:selected-symbols-v1", "gradle-wrapper:selected-symbols-v1")
-STAGE_ORDER = ("orchestrate", "context-marker", "tc-generator", "tc-reviewer", "tc-to-autotest", "autotest-reviewer")
+STAGE_ORDER = ("orchestrate", *ROLES)
 
 
 def _table(rows: list[Mapping[str, Any]], columns: list[tuple[str, str]]) -> list[str]:

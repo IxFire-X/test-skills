@@ -12,10 +12,11 @@ from typing import Any, Mapping
 from tools import pilot_state
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.schema_engine import Draft202012Validator
+from tools.stages import ROLES
 from tools.json_cli import JsonArgumentParser
 
 
-CORE_SKILLS = ["context-marker", "tc-generator", "tc-reviewer", "tc-to-autotest", "autotest-reviewer", "orchestrate"]
+CORE_SKILLS = [*ROLES, "orchestrate"]
 SKILL_PATHS = {
     "context-marker": "skills/context-marker/SKILL.md",
     "tc-generator": "skills/tc-generator/SKILL.md",

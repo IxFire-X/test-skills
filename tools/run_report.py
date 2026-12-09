@@ -26,6 +26,7 @@ from tools.report_canon import canon_lines, canon_numbers
 from tools.requirement_lines import changed_document_lines, changed_documents
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE
 from tools.run_store import project_of
+from tools.stages import ROLES
 
 GUARANTEE = ("без кода, текста спеки и ответов модели; из кейсов — только строка предусловия, если её подготовка не удалась; "
              "есть пути тестовых файлов, имена методов, коды "
@@ -40,7 +41,7 @@ _REVIEWS = {"cases": ("tc-reviewer:", "validation_report", "Замечания �
                           "Ревью приняло автотесты; это мелочи, автотесты код не менял.")}
 _NOTE_SEVERITIES = ("WARNING", "INFO")
 _SAFE_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,39}$")
-_ROLES = ("context-marker", "tc-generator", "tc-reviewer", "tc-to-autotest", "autotest-reviewer")
+_ROLES = ROLES
 _PART_NOTE = re.compile(r"часть \d+ — код для .+? не найден")  # the note of a marker part whose batch has no code of a requirement: no question
 
 
