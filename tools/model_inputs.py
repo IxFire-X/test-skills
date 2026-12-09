@@ -19,6 +19,7 @@ from typing import Any, Callable, Mapping, Sequence
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import CLOSE_RUN_FIX, REVIEW_CHAIN
+from tools.names import PROFILE_LOCAL_PILOT
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     DIGEST as _DIGEST,
@@ -1231,7 +1232,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
 
     named = _named_sections(project, root)  # the plan knows the requirements of the marker, whatever the document is: their number is the estimate (``ready`` has the numbers of the document only)
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
-    texts, automation, openspec = _named_texts(project, root, attempt, receipts), attempt.get("policy_profile") == "local-pilot-v1", any(path.startswith("openspec/") for path in named)
+    texts, automation, openspec = _named_texts(project, root, attempt, receipts), attempt.get("policy_profile") == PROFILE_LOCAL_PILOT, any(path.startswith("openspec/") for path in named)
     size = (csv_import_size(count) if not request.get("docs") and request.get("cases") else  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
             large_document(project, texts, named, automation, count, openspec))
     bloat = None

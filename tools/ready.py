@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools.json_cli import JsonArgumentParser
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 
 PACK = Path(__file__).resolve().parents[1]
 CASES, EXECUTION = "cases", "execution"
@@ -780,11 +781,11 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
                     rows.append(_row("scan", CASES, "STOP", f"INVENTORY_INVALID: {inventory_invalid_detail(error)}", fix_for("INVENTORY_INVALID")))
             except Exception as error:
                 rows.append(_row("scan", CASES, "STOP", f"скан не прошёл: {type(error).__name__}: {error}", "исправьте причину и повторите ready"))
-            if profile == "local-pilot-v1" and ((selected.get("stack") or {}) if isinstance(selected.get("stack"), Mapping) else {}).get("language") == "documents":
+            if profile == PROFILE_LOCAL_PILOT and ((selected.get("stack") or {}) if isinstance(selected.get("stack"), Mapping) else {}).get("language") == "documents":
                 # the same refusal as scan — nothing to build, local-pilot is not lowered here
                 rows.append(_row("execution:build", CASES, "STOP", "в проекте только документы, сборки и тестов нет: local-pilot-v1 недоступен",
                                  "ready и scan с --profile cases-only-v1 — кейсы по документам без автотестов"))
-            elif profile == "local-pilot-v1":
+            elif profile == PROFILE_LOCAL_PILOT:
                 facts = execution_facts(project, selected)
                 rows.append(_row("execution:build", EXECUTION, "OK" if facts["ready"] else "WARN",
                                  "сборка и тесты модуля готовы" if facts["ready"] else
@@ -799,7 +800,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
                                      f"{blocker['file']}: {blocker['reason']}; прогон пойдёт как cases-only-v1", blocker["fix"]))
     from tools.stages import stops_on_drift
 
-    if profile == "local-pilot-v1" and stops_on_drift("cases-only-v1" if any("пойдёт как cases-only-v1" in row["message"] for row in rows) else profile):  # the mode the run goes in
+    if profile == PROFILE_LOCAL_PILOT and stops_on_drift(PROFILE_CASES_ONLY if any("пойдёт как cases-only-v1" in row["message"] for row in rows) else profile):  # the mode the run goes in
         freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish или ingest: иначе materialize закроет прогон, "
                   "а ingest остановится на дрейфе; вернуть файлы или начать новый scan")
     else:  # PT2: the cases-only profile has no execution
@@ -810,7 +811,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     rows.append(_row("run:freeze", CASES, "OK", freeze))
     if not any(row["id"] == "context:openspec" and row["level"] == "STOP" for row in rows):  # beside the stop of a MODIFIED the warning only confuses
         rows.extend(check_openspec_base(project, typed, paths, bool(cases), excludes))
-    rows.extend(check_size(project, typed, profile == "local-pilot-v1" and any(row["id"] == "execution:build" and row["level"] == "OK" for row in rows)))
+    rows.extend(check_size(project, typed, profile == PROFILE_LOCAL_PILOT and any(row["id"] == "execution:build" and row["level"] == "OK" for row in rows)))
     # a hint, never a STOP — whether the CLI opens a fresh reviewer is known only to the agent.
     from tools.skillsrc_manifest import skillsrc_review_self
 
@@ -846,7 +847,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = JsonArgumentParser(description="Readiness of a project for a run: every problem at once, with fixes.")
     parser.add_argument("--project", required=True)
     parser.add_argument("--docs", action="append", default=[])
-    parser.add_argument("--profile", choices=("cases-only-v1", "local-pilot-v1"), default=None,
+    parser.add_argument("--profile", choices=(PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT), default=None,
                         help="P8a-1: default is what this package can do — local-pilot-v1 with its execution files, else cases-only-v1")
     parser.add_argument("--module")
     parser.add_argument("--target", help="the narrowed context of scan --target, to preview before the scan")

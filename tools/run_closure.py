@@ -15,6 +15,7 @@ from typing import Any, Mapping
 
 from tools import execution_gate
 from tools.confined_output import OutputConfinementError, read_confined_bytes
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CLOSURE_KINDS as _CLOSURE_KINDS,
     DIGEST as _DIGEST,
@@ -376,7 +377,7 @@ def _validate_accepted_terminal_closure(
     ):
         raise ValueError("accepted terminal result contradicts canonical coverage")
     profile = result.get("policy_profile")
-    if profile == "cases-only-v1":
+    if profile == PROFILE_CASES_ONLY:
         if (
             any(applicability.get(key) != "NOT_APPLICABLE" for key in ("materialization", "execution", "dispositions"))
             or execution.get("verification") != "NOT_APPLICABLE"
@@ -392,7 +393,7 @@ def _validate_accepted_terminal_closure(
         ):
             raise ValueError("accepted cases-only result contradicts pre-finalization evidence")
         return
-    if profile != "local-pilot-v1":
+    if profile != PROFILE_LOCAL_PILOT:
         raise ValueError("accepted terminal result has unknown policy profile")
     try:
         projected = _execution_trace(root, attempt_id, state)

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from tools import pilot_state
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.schema_engine import Draft202012Validator
 from tools.json_cli import JsonArgumentParser
 
@@ -42,14 +43,14 @@ ARTIFACT_ROWS = [
     ("release_manifest",8,"IMPLEMENTED"),
 ]
 ADAPTERS = ["pytest:selected-symbols-v1", "maven-wrapper:selected-symbols-v1", "maven:selected-symbols-v1", "gradle-wrapper:selected-symbols-v1"]
-POLICIES = ["cases-only-v1", "local-pilot-v1"]
+POLICIES = [PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT]
 STAGE_ROWS = [
     {"stage": "orchestrate", "role": "controller", "role_policy": "orchestrate-v1", "cardinality": "once", "profiles": POLICIES},
     {"stage": "context-marker", "role": "generator", "role_policy": "context-marker-v1", "cardinality": "once", "profiles": POLICIES},
     {"stage": "tc-generator", "role": "generator", "role_policy": "tc-generator-v1", "cardinality": "per_batch", "profiles": POLICIES},
     {"stage": "tc-reviewer", "role": "canonical-reviewer", "role_policy": "canonical-reviewer-v1", "cardinality": "once_per_canonical_branch", "profiles": POLICIES},
-    {"stage": "tc-to-autotest", "role": "automation-generator", "role_policy": "tc-to-autotest-v1", "cardinality": "per_automation_revision", "profiles": ["local-pilot-v1"]},
-    {"stage": "autotest-reviewer", "role": "automation-reviewer", "role_policy": "autotest-static-reviewer-v1", "cardinality": "per_automation_revision", "profiles": ["local-pilot-v1"]},
+    {"stage": "tc-to-autotest", "role": "automation-generator", "role_policy": "tc-to-autotest-v1", "cardinality": "per_automation_revision", "profiles": [PROFILE_LOCAL_PILOT]},
+    {"stage": "autotest-reviewer", "role": "automation-reviewer", "role_policy": "autotest-static-reviewer-v1", "cardinality": "per_automation_revision", "profiles": [PROFILE_LOCAL_PILOT]},
 ]
 PROJECTION_ROWS = [
     {"id": "zephyr-scale-step-row-24-v6", "format": "csv", "mode": "default", "tenant_status": "N_A"},
@@ -102,7 +103,7 @@ EXPECTED_GLOBAL_CONSTRAINTS = [
 EXPECTED_REVIEWER_SESSION = {"session_count": "one", "evidence_pairs": {"minimum": 0, "maximum": "bounded"}, "successful_verdicts": 1, "pre_verdict_abort": {"terminal": True, "verdicts": 0}, "forbidden": ["per_batch_reviewers", "hierarchical_reviewers", "multiple_authoritative_reviewers"]}
 EXPECTED_PHYSICAL_LIFECYCLE = ["MATERIALIZATION", "EXECUTION", "EXECUTION_TRACE", "RETAIN_OR_CLEANUP_DECISION", "DISPOSITION_RECEIPTS", "PRE_FINALIZATION_TRACE", "FINALIZATION_VERIFICATION", "FINALIZATION_RECEIPT_READ_BACK", "TERMINAL_RESULT", "DERIVED_TERMINAL_TRACE", "TERMINAL_EVENT"]
 EXPECTED_RESULT_TUPLES = {"complete_fail": {"attempt_state": "TERMINAL", "completion": "COMPLETE", "verification": "FAIL", "accepted": False}, "execution_unknown": {"attempt_state": "TERMINAL", "completion": "PARTIAL", "verification": "UNKNOWN", "reason_code": "EXECUTION_UNKNOWN", "accepted": False}, "pre_execution_rework": {"attempt_state": "TERMINAL", "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "reason_code": "REWORK", "accepted": False}, "early_fatal": {"attempt_state": "TERMINAL", "completion": "FATAL", "coverage": None, "accepted": False}, "review_context_limit": {"attempt_state": "TERMINAL", "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "reason_code": "REVIEW_CONTEXT_LIMIT", "accepted": False}, "invalid_finalization": {"attempt_state": "TERMINAL", "accepted": False, "reason_code": "FINALIZATION_INVALID", "verification": "PRESERVED", "coverage": "PRESERVED"}, "partial_automation": {"attempt_state": "TERMINAL", "completion": "PARTIAL", "verification": "PASS", "reason_code": "AUTOMATION_PARTIAL", "accepted": False}}
-EXPECTED_ACCEPTANCE = {"cases-only-v1": ["coverage_full_mixed_or_manual_only", "verification_not_applicable", "canonical_schema_semantic_provenance_valid", "successful_full_document_authoritative_review", "exactly_one_authoritative_verdict", "reviewer_isolation_verified_or_self_admitted", "no_unresolved_blocker", "branch_valid_trace", "finalization_valid", "materialization_not_applicable", "execution_not_applicable", "draft_artifact_only_not_accepted"], "local-pilot-v1": ["accepted_canonical", "accepted_automation", "complete_generated_delta_materialization", "authoritative_exact_target_pass", "valid_trace", "every_required_generated_file_retained", "finalization_valid", "reviewer_isolation_verified_or_self_admitted", "no_unresolved_blocker", "mixed_manual_coverage_traceable"]}
+EXPECTED_ACCEPTANCE = {PROFILE_CASES_ONLY: ["coverage_full_mixed_or_manual_only", "verification_not_applicable", "canonical_schema_semantic_provenance_valid", "successful_full_document_authoritative_review", "exactly_one_authoritative_verdict", "reviewer_isolation_verified_or_self_admitted", "no_unresolved_blocker", "branch_valid_trace", "finalization_valid", "materialization_not_applicable", "execution_not_applicable", "draft_artifact_only_not_accepted"], PROFILE_LOCAL_PILOT: ["accepted_canonical", "accepted_automation", "complete_generated_delta_materialization", "authoritative_exact_target_pass", "valid_trace", "every_required_generated_file_retained", "finalization_valid", "reviewer_isolation_verified_or_self_admitted", "no_unresolved_blocker", "mixed_manual_coverage_traceable"]}
 EXPECTED_EXIT_PRIORITY = [{"when": "controller_error_without_trustworthy_attempt_result", "code": 2}, {"when": "waiting_for_input_or_model", "code": 3}, {"when": "valid_terminal_cases_only_v1", "code": 1}, {"when": "accepted_terminal", "code": 0}, {"when": "unknown_not_runnable_fatal_invalid_closure_or_unreliable_evidence", "code": 2}, {"when": "other_trustworthy_terminal_unaccepted", "code": 1}]
 
 
@@ -352,7 +353,7 @@ def _validate_published_artifacts(contract: Mapping[str, Any], root: Path, error
         module, _, name = writer.partition(":")
         found = _tools_source(root, module)
         if found is None:
-            if set(row.get("profiles", [])) != {"local-pilot-v1"}:
+            if set(row.get("profiles", [])) != {PROFILE_LOCAL_PILOT}:
                 errors.append(f"{label}: writer module {module} is not in the pack")
             continue
         text, tree = found

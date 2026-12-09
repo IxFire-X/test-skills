@@ -18,11 +18,13 @@ import importlib.util
 from types import ModuleType
 from typing import Any
 
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+
 EXEC_MODULES = ("exec_commands", "exec_runner")
 MODE_B_MODULES = ("run_tests", "generated_delta", "automation_validation", "execution_adapters", "autotest_hints", "trace_check",
                   "build_trace_document", "quarantine", "code_slices", "automation_text", "execution_journal")
-LOCAL_PILOT = "local-pilot-v1"
-CASES_ONLY = "cases-only-v1"
+LOCAL_PILOT = PROFILE_LOCAL_PILOT
+CASES_ONLY = PROFILE_CASES_ONLY
 NOT_OFFERED = "в этой поставке нет файлов исполнения (tools/exec_*.py): local-pilot-v1 она не предлагает"
 
 

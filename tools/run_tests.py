@@ -20,6 +20,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Mapping, Sequence
 
+from tools.names import PROFILE_LOCAL_PILOT
 from tools.skillsrc_manifest import (
     SkillsrcError,
     load_skillsrc,
@@ -1436,7 +1437,7 @@ def _authorization_allows_execution(receipt: Any, run_root: Path | None) -> bool
     encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
     if not (
         digest == "sha256:" + hashlib.sha256(encoded).hexdigest()
-        and value["policy_profile"] == "local-pilot-v1"
+        and value["policy_profile"] == PROFILE_LOCAL_PILOT
         and value["execution_requested"] is True
     ):
         return False

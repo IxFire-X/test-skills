@@ -14,6 +14,7 @@ from typing import Any, Mapping, Sequence
 from tools import call_trace, execution_gate
 from tools.fixes import envelope_human, family_of, fix_for
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.run_facts import (
     human_summary,
     quarantine_summary as _quarantine_summary,
@@ -752,7 +753,7 @@ def build_parser() -> JsonArgumentParser:
     shared = argparse_parent()
     sub = parser.add_subparsers(dest="command", required=True)
     scan_parser = sub.add_parser("scan", parents=[shared])
-    scan_parser.add_argument("--profile", choices=("local-pilot-v1", "cases-only-v1"), default=None,
+    scan_parser.add_argument("--profile", choices=(PROFILE_LOCAL_PILOT, PROFILE_CASES_ONLY), default=None,
                              help="P8a-1: default is what this package can do — local-pilot-v1 with its execution files, else cases-only-v1.")
     scan_parser.add_argument("--cases", help="FaT-IMP: a Zephyr CSV of ready test cases inside the project; autotests from them, without --docs")
     scan_parser.add_argument("--accept-self-review", action="store_true",

@@ -16,6 +16,7 @@ from typing import Any, Mapping
 from tools import execution_gate
 from tools.confined_output import create_confined_bytes_exclusive, read_confined_bytes
 from tools.digests import json_digest
+from tools.names import PROFILE_LOCAL_PILOT
 from tools.secret_rules import URL_CREDENTIALS_TEXT, token_signature_rule
 from tools.schema_validation import ReceiptSchemaError, schema_diagnostics
 from tools.pilot_state import (  # noqa: F401  (a name per line of the journal this module reads)
@@ -887,7 +888,7 @@ def claim_execution_start(run_root: Path, attempt_id: str, request_digest: str) 
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
     if attempt is None or attempt["state"] == "TERMINAL":
         raise ValueError("invalid execution attempt")
-    if attempt["policy_profile"] != "local-pilot-v1" or authorization.get("execution_requested") is not True:
+    if attempt["policy_profile"] != PROFILE_LOCAL_PILOT or authorization.get("execution_requested") is not True:
         raise ValueError("execution authorization is invalid")
     if any(event["event_type"] == "EXECUTION_STARTED" and event.get("attempt_id") == attempt_id for event in state["events"]):
         raise ValueError("execution already started")
@@ -948,7 +949,7 @@ def execution_trace_of(run_root: Path, attempt_id: str, supplied: tuple[Mapping[
     project, root = _run_root(run_root)
     state = derive_state(root) if state is None else state  # the closure checks hand over the state they derived
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
-    if attempt is None or attempt.get("policy_profile") != "local-pilot-v1":
+    if attempt is None or attempt.get("policy_profile") != PROFILE_LOCAL_PILOT:
         raise ValueError("invalid execution trace attempt")
     try:
         effective = _read_effective_canonical_with_state(project, root, state, attempt_id)
@@ -1057,7 +1058,7 @@ def open_automation_review_boundary(run_root: Path, attempt_id: str, facts: Mapp
         # is the first materialization boundary, before a final delta can exist.
         if _receipt_target(_run_root(run_root)[1], attempt_id, "materialization-ownership").exists():  # the file decides, not its publication: a cut materialize leaves it without one
             raise ValueError("automation revision two is forbidden after materialization")
-        if attempt["policy_profile"] != "local-pilot-v1" or run["authorization"].get("execution_requested") is not True:
+        if attempt["policy_profile"] != PROFILE_LOCAL_PILOT or run["authorization"].get("execution_requested") is not True:
             raise ValueError("automation review boundary lacks local execution authorization")
     kind = f"automation-review-boundary-r{revision}"
     published = publish_bound(run_root, attempt_id, kind, facts)

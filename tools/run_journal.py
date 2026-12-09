@@ -20,6 +20,7 @@ from typing import Any, Mapping, Sequence
 from tools import run_lock
 from tools.clock import parse_z, utc_now_z
 from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root, create_confined_directory_exclusive, ensure_project_child_directory, read_confined_bytes, remove_confined_bytes_if_equal
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.project_inventory import read_inventory_receipt
 from tools.run_store import (  # the files of a run, right below (П1 of the cut of v0.8)
     CLOSURE_CACHE as _CLOSURE_CACHE,
@@ -330,13 +331,13 @@ def create_run(project: Path, policy_profile: str, authorization: Mapping[str, A
 def create_scan_run(project: Path, policy_profile: str, authorization: Mapping[str, Any], scan_request: Mapping[str, Any],
                     skipped: Mapping[str, str] | None = None) -> Mapping[str, Any]:
     """The run of a scan — its flags as given go to the manifest (``scan_request``); lowered when ``skipped``."""
-    downgrade = None if skipped is None else {"requested_policy_profile": "local-pilot-v1", **skipped}
-    return _create_run(project, "cases-only-v1" if skipped is not None else policy_profile, authorization, downgrade, scan_request)
+    downgrade = None if skipped is None else {"requested_policy_profile": PROFILE_LOCAL_PILOT, **skipped}
+    return _create_run(project, PROFILE_CASES_ONLY if skipped is not None else policy_profile, authorization, downgrade, scan_request)
 
 
 def create_lowered_run(project: Path, authorization: Mapping[str, Any], skipped: Mapping[str, str]) -> Mapping[str, Any]:
     """A local-pilot request whose build is not ready runs as cases-only-v1; the manifest keeps both profiles."""
-    return _create_run(project, "cases-only-v1", authorization, {"requested_policy_profile": "local-pilot-v1", **skipped})
+    return _create_run(project, PROFILE_CASES_ONLY, authorization, {"requested_policy_profile": PROFILE_LOCAL_PILOT, **skipped})
 
 
 def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, Any], downgrade: Mapping[str, Any] | None,
@@ -741,7 +742,7 @@ def request_review(run_root: Path, attempt_id: str, stage_instance_id: str, cand
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
     if attempt is None or attempt["state"] == "TERMINAL":
         raise ValueError("REVIEW_ATTEMPT_INVALID: no open attempt " + str(attempt_id))
-    if attempt["policy_profile"] == "cases-only-v1" and stage_instance_id.startswith("autotest-reviewer:"):
+    if attempt["policy_profile"] == PROFILE_CASES_ONLY and stage_instance_id.startswith("autotest-reviewer:"):
         raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage_instance_id} is a stage of the automation, and this run is cases-only-v1; fix: прогон только кейсов — "
                          "автотесты строит новый прогон local-pilot-v1 (scan без --profile cases-only-v1) в поставке с режимом Б")
     events = [event for event in state["events"] if event.get("attempt_id") == attempt_id]

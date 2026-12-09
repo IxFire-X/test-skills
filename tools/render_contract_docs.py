@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from tools.json_cli import JsonArgumentParser
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 
 
 MARKER = "Generated from `contracts/pipeline.json`. Do not edit manually."
@@ -15,7 +16,7 @@ RESULT_AXIS_ORDER = ("attempt_state", "completion", "verification", "coverage", 
 DURABILITY = ("A run recovers after the process of a command is cut off: the journal is replaced whole, so it is the old one or the new one, "
               "and a journal head one event behind it is finished by the next command that writes. A crash of the operating system and a power "
               "loss are not promised.")
-POLICY_ORDER = ("cases-only-v1", "local-pilot-v1")
+POLICY_ORDER = (PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT)
 ADAPTER_ORDER = ("pytest:selected-symbols-v1", "maven-wrapper:selected-symbols-v1", "maven:selected-symbols-v1", "gradle-wrapper:selected-symbols-v1")
 STAGE_ORDER = ("orchestrate", "context-marker", "tc-generator", "tc-reviewer", "tc-to-autotest", "autotest-reviewer")
 

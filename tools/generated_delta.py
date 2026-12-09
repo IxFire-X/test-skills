@@ -23,6 +23,7 @@ from tools.automation_validation import (
 )
 from tools.canonical_document import validate_canonical_document
 from tools.digests import digest_bytes, json_bytes as _bytes
+from tools.names import PROFILE_LOCAL_PILOT
 from tools.pilot_state import ReceiptFileUnbound, closure_cached as _closure_cached
 from tools.schema_validation import ReceiptSchemaError
 
@@ -221,11 +222,11 @@ def _frozen_attempt(
 
         run = read_run(run_root)
         manifest = run["manifest"]
-        if Path(str(manifest["project"])).resolve() != project or manifest.get("policy_profile") != "local-pilot-v1" or run["authorization"].get("execution_requested") is not True:
+        if Path(str(manifest["project"])).resolve() != project or manifest.get("policy_profile") != PROFILE_LOCAL_PILOT or run["authorization"].get("execution_requested") is not True:
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "local-pilot execution authorization is absent")
         state = derive_state(run_root)
         attempt = next((row for row in state["attempts"] if row["attempt_id"] == attempt_id), None)
-        if attempt is None or attempt["state"] == "TERMINAL" or attempt.get("policy_profile") != "local-pilot-v1":
+        if attempt is None or attempt["state"] == "TERMINAL" or attempt.get("policy_profile") != PROFILE_LOCAL_PILOT:
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "attempt is not active local-pilot state")
         if attempt.get("module") != _module_name(project, module) or attempt.get("baseline_digest") != baseline.get("digest"):
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "attempt identity or baseline binding is invalid")

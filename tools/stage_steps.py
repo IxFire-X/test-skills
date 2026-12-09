@@ -17,6 +17,7 @@ from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, human_for, refused_answer, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, spent_stages
 from tools.model_inputs import ModelReuseMismatch
+from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
@@ -253,7 +254,7 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
     state = pilot_state.derive_state(root)
     attempt = state["attempts"][-1]
     attempt_id = str(attempt["attempt_id"])
-    if attempt["policy_profile"] == "cases-only-v1" or "document" not in pilot_state.effective_canonical_or_reason(root, attempt_id):  # «not yet» is a list without steps; a canon the journal accepted and the disk lost is its refusal
+    if attempt["policy_profile"] == PROFILE_CASES_ONLY or "document" not in pilot_state.effective_canonical_or_reason(root, attempt_id):  # «not yet» is a list without steps; a canon the journal accepted and the disk lost is its refusal
         return []
     _outcome, waits = finalize_attempt.automation_next(root, attempt_id)
     steps: list[dict[str, Any]] = []
@@ -454,7 +455,7 @@ def _locate(run_root: Path, stage: str) -> tuple[Path, Path, Mapping[str, Any], 
     row = STEPS.get(stage.split(":", 1)[0])
     if stage.split(":", 1)[0] in ("tc-generator", "tc-reviewer") and (refusal := _no_plan(root, state, str(state["attempts"][-1]["attempt_id"]))):
         raise ValueError(refusal)
-    if stage.split(":", 1)[0] in ("tc-to-autotest", "autotest-reviewer") and state["attempts"][-1]["policy_profile"] == "cases-only-v1":
+    if stage.split(":", 1)[0] in ("tc-to-autotest", "autotest-reviewer") and state["attempts"][-1]["policy_profile"] == PROFILE_CASES_ONLY:
         raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage} is a stage of the automation, and this run is cases-only-v1; fix: прогон только кейсов — "
                          "автотесты строит новый прогон local-pilot-v1 (scan без --profile cases-only-v1) в поставке с режимом Б")
     steps = row[0](root) if row else []

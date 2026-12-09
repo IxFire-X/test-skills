@@ -14,6 +14,7 @@ from typing import Any, Callable, Mapping
 from tools import execution_gate, pilot_state
 from tools.canonical_document import blocker_count as canonical_blocker_count
 from tools.digests import digest_bytes
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.pilot_state import closure_cached as _closure_cached
 
 
@@ -196,7 +197,7 @@ def build_pre_finalization_trace(branch: Mapping[str, Any], dispositions: Mappin
     if not _valid_digest(dispositions) or dispositions.get("stage") != "dispositions":
         raise FinalizationError("disposition receipt does not verify")
     profile = branch.get("policy_profile")
-    if profile not in {"cases-only-v1", "local-pilot-v1"}:
+    if profile not in {PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT}:
         raise FinalizationError("unknown policy profile")
     canonical = branch.get("canonical_digest")
     effective = branch.get("effective_canonical_digest")
@@ -238,7 +239,7 @@ def build_pre_finalization_trace(branch: Mapping[str, Any], dispositions: Mappin
     if not isinstance(rows, list):
         raise FinalizationError("disposition receipt file set is invalid")
     evidence = dict(branch.get("evidence", {}))
-    if profile == "cases-only-v1":
+    if profile == PROFILE_CASES_ONLY:
         evidence.setdefault("materialization", "NOT_APPLICABLE")
         evidence.setdefault("execution", "NOT_APPLICABLE")
         evidence.setdefault("dispositions", "NOT_APPLICABLE")
@@ -262,7 +263,7 @@ def build_pre_finalization_trace(branch: Mapping[str, Any], dispositions: Mappin
         or not resume_validation_digest.startswith("sha256:")
     ):
         raise FinalizationError("resume validation binding is invalid")
-    if profile == "cases-only-v1" or not rows or execution.get("verification") == "NOT_APPLICABLE":
+    if profile == PROFILE_CASES_ONLY or not rows or execution.get("verification") == "NOT_APPLICABLE":
         execution_trace = dict(pilot_state.NO_EXECUTION_TRACE)
     else:
         required_trace_keys = set(pilot_state.NO_EXECUTION_TRACE)
@@ -389,12 +390,12 @@ def verify_finalization(inputs: Mapping[str, Any], pre_trace: Mapping[str, Any])
             errors.append("EXECUTION_TRACE_BINDING_MISSING")
         if not isinstance(evidence, Mapping):
             errors.append("APPLICABILITY_MISSING")
-        elif profile == "cases-only-v1":
+        elif profile == PROFILE_CASES_ONLY:
             if any(evidence.get(key) != "NOT_APPLICABLE" for key in ("materialization", "execution", "dispositions")) or rows or pre_trace.get("generated_delta_digest") is not None or pre_trace.get("disposition_receipt_digest") is not None or pre_trace.get("disposition_verification") is not None:
                 errors.append("CASES_ONLY_APPLICABILITY_INVALID")
             if execution_trace != pilot_state.NO_EXECUTION_TRACE:
                 errors.append("CASES_ONLY_TRACE_APPLICABILITY_INVALID")
-        elif profile == "local-pilot-v1":
+        elif profile == PROFILE_LOCAL_PILOT:
             applicability = tuple(evidence.get(key) for key in ("materialization", "execution", "dispositions"))
             if applicability == ("NOT_APPLICABLE", "NOT_APPLICABLE", "NOT_APPLICABLE"):
                 if rows or pre_trace.get("generated_delta_digest") is not None or pre_trace.get("disposition_receipt_digest") is not None or pre_trace.get("disposition_verification") is not None:
@@ -444,7 +445,7 @@ def publish_terminal_result(finalization_receipt: Mapping[str, Any], facts: Mapp
     if "accepted" in facts:
         raise FinalizationError("accepted is policy-derived and cannot be supplied")
     profile = facts.get("policy_profile")
-    if profile not in {"cases-only-v1", "local-pilot-v1"}:
+    if profile not in {PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT}:
         raise FinalizationError("terminal facts lack policy profile")
     if any(
         finalization_receipt.get(key) != facts.get(key)
@@ -710,7 +711,7 @@ def finalize_attempt(
         )
     if delta is not None and run_root is None:
         raise FinalizationError("generated-delta closure requires a durable attempt")
-    if delta is None and branch.get("policy_profile") == "local-pilot-v1" and not (
+    if delta is None and branch.get("policy_profile") == PROFILE_LOCAL_PILOT and not (
         verification == "NOT_APPLICABLE"
         and facts.get("materialization_applicability") == "NOT_APPLICABLE"
         and facts.get("execution_applicability") == "NOT_APPLICABLE"
@@ -776,7 +777,7 @@ def finalize_attempt(
         receipt = publish("finalization_receipt", receipt)
         if read is not None:
             receipt = read("finalization_receipt", str(receipt["digest"]))
-    if facts.get("policy_profile") == "local-pilot-v1" and provisional is not None:
+    if facts.get("policy_profile") == PROFILE_LOCAL_PILOT and provisional is not None:
         rows = _files(provisional)
         materialized = sum(row.get("materialization") == "MATERIALIZED" for row in rows)
         retained = sum(row.get("disposition") == "RETAINED" for row in rows)
@@ -840,7 +841,7 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str, until_p
     try:
         state = pilot_state.derive_state(run_root)
         attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
-        if attempt.get("policy_profile") != "local-pilot-v1":
+        if attempt.get("policy_profile") != PROFILE_LOCAL_PILOT:
             raise ValueError("public execution closure requires local-pilot-v1")
         reviewer = pilot_state.terminal_reviewer_evidence(
             run_root, attempt_id,
@@ -1157,7 +1158,7 @@ def finish_refusal(run_root: Path, attempt_id: str, abandon: str | None = None) 
         raise FinalizationError("EVIDENCE_UNVERIFIED: журнал связывает квитанцию попытки, а файла нет — решение по файлам прогона не принимается", fix=NEW_RUN_FIX)
     if not _rework_waits(run_root, attempt_id):
         return
-    if next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)["policy_profile"] == "cases-only-v1":
+    if next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)["policy_profile"] == PROFILE_CASES_ONLY:
         if abandon is not None:
             raise FinalizationError("ABANDON_NOT_NEEDED: попытку закрывает finish без --abandon (доработка будет закрыта как незавершённая)",
                                     fix="python -m tools.run_pipeline finish --project <project> --run <run_id>")
@@ -1283,7 +1284,7 @@ def _durable_branch_facts(run_root: Path, attempt_id: str, abandon: str | None =
     }
     if effective is not None:
         coverage, blockers = _coverage_and_blockers(effective["document"])
-        if profile == "cases-only-v1":
+        if profile == PROFILE_CASES_ONLY:
             partial = _partial_acceptance(run_root, attempt_id, effective)
             cause = "PARTIAL_ACCEPTED" if partial else "CANONICAL_COMPLETE"
             facts = {**base, "completion": "PARTIAL" if partial else "COMPLETE", "verification": "NOT_APPLICABLE", "coverage": coverage,

@@ -22,6 +22,7 @@ from typing import Any, NamedTuple
 from tools.canonical_document import canonical_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings
+from tools.names import PROFILE_CASES_ONLY
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents
 from tools.schema_validation import schema_diagnostics
 
@@ -483,7 +484,7 @@ def _csv_given(root: Path) -> bool:
 
 def cases_never_carried(root: Path, attempt: Mapping[str, Any]) -> bool:
     """A run that takes no cases from an earlier run, whatever changed: one with autotests, or one with the cases of a file (``--cases``)."""
-    return attempt["policy_profile"] != "cases-only-v1" or _csv_given(root)
+    return attempt["policy_profile"] != PROFILE_CASES_ONLY or _csv_given(root)
 
 
 def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, own: _Own,
@@ -499,7 +500,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
 
     if run_id == root.name:
         raise model_inputs.ModelReuseRefused("MODEL_REUSE_REFUSED: тот же прогон — переиспользуется только прошлый прогон")
-    if attempt["policy_profile"] != "cases-only-v1" or _csv_given(root):
+    if attempt["policy_profile"] != PROFILE_CASES_ONLY or _csv_given(root):
         return {"reason": "в прогон с автотестами или с --cases кейсы не переносятся"}
     with pilot_state.as_recorded(Path(project) / ".pilot-runs" / run_id):  # its documents may have changed: the files of the code are compared apart (``code_differences``)
         source = model_inputs.run_source(project, run_id, whole=False, wait=wait)

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from tools.names import PROFILE_CASES_ONLY
 
 STAND_CASES_RULE = ("уровень автотестов — стенд: HTTP-шаг берёт адрес из переменной окружения {name} — base_url_source "
                     "{{kind: environment, name: {name}}}; другое имя submit отклонит (STAND_URL_NAME)")
@@ -62,7 +63,7 @@ def module_stand(project: Path, root: Path, attempt: Mapping[str, Any]) -> dict[
     from tools.execution_gate import execution_available
     from tools.skillsrc_manifest import module_test_level
 
-    if not execution_available() or attempt.get("policy_profile") == "cases-only-v1":
+    if not execution_available() or attempt.get("policy_profile") == PROFILE_CASES_ONLY:
         return None
     module = _frozen_module(project, root, attempt)
     if module is None or (module_test_level(module) or ("",))[0] != "stand" or not module.get("service_url_env"):
@@ -89,7 +90,7 @@ def drift_warning(project: Path, root: Path, attempt: Mapping[str, Any]) -> str 
     from tools.pilot_state import frozen_skillsrc_matches
     from tools.skillsrc_manifest import module_test_level
 
-    if not execution_available() or attempt.get("policy_profile") == "cases-only-v1" or frozen_skillsrc_matches(project, root, attempt) is not False:
+    if not execution_available() or attempt.get("policy_profile") == PROFILE_CASES_ONLY or frozen_skillsrc_matches(project, root, attempt) is not False:
         return None
     module = _live_module(project, attempt)
     if module is None or ((module_test_level(module) or ("",))[0] != "stand" and not module.get("service_url_env")):

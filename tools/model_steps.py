@@ -17,6 +17,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes
 from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, abort_command, delete_field_fix, human_for, refused_answer, spent_abandon
+from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import ContextSelectionError, freeze_context_receipt, validate_context_receipt_binding
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
@@ -251,7 +252,7 @@ def publish_model_request(
         (item for item in state["attempts"] if item["attempt_id"] == attempt_id), None,
     )
     stage = stage_instance_id.split(":", 1)[0]
-    if attempt is not None and attempt["policy_profile"] == "cases-only-v1" and stage in {"tc-to-autotest", "autotest-reviewer"}:
+    if attempt is not None and attempt["policy_profile"] == PROFILE_CASES_ONLY and stage in {"tc-to-autotest", "autotest-reviewer"}:
         raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage_instance_id} is a stage of the automation, and this run is cases-only-v1; fix: прогон только кейсов — "
                          "автотесты строит новый прогон local-pilot-v1 (scan без --profile cases-only-v1) в поставке с режимом Б")
     declaration = _MODEL_STAGE_REGISTRY.get(stage)

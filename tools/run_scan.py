@@ -20,6 +20,7 @@ from tools.confined_output import is_reparse as _is_reparse, read_confined_bytes
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.existing_tests import own_tests
 from tools.fixes import fix_for
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.run_facts import durable_status_facts as _durable_status_facts
 from tools.run_store import earlier_run_note
 from tools.project_inventory import (
@@ -501,7 +502,7 @@ def _baseline_blockers(project: Path, module: Mapping[str, Any]) -> list[dict[st
         inventory = build_inventory(root, module_root, skill_pack_root=_scan_skill_pack_root(root), generated_roots=(root / ".pilot-runs",))
     except (InventoryError, OSError, ValueError):
         return []  # the scan itself reports an inventory problem
-    return baseline_blockers(root, inventory, module, "local-pilot-v1")
+    return baseline_blockers(root, inventory, module, PROFILE_LOCAL_PILOT)
 
 
 def _scan_disposition_policy(project: Path, args: Any) -> str | None:
@@ -525,13 +526,13 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
 
     if (project / ".skillsrc").is_file():
         _read_skillsrc_binding(project / ".skillsrc")  # an input that is refused is refused before the run exists — no orphan run without MODULE_SELECTED
-    profile = getattr(args, "profile", "local-pilot-v1")
-    skipped = _execution_skipped(project, args) if profile == "local-pilot-v1" else None
+    profile = getattr(args, "profile", PROFILE_LOCAL_PILOT)
+    skipped = _execution_skipped(project, args) if profile == PROFILE_LOCAL_PILOT else None
     if skipped is not None:
         # no build facts — the cases still run; the run says it is cases-only and what to fix for execution.
-        profile = "cases-only-v1"
+        profile = PROFILE_CASES_ONLY
         args.profile = profile
-    authorization = {"request_id": f"scan-{uuid.uuid4().hex[:12]}", "execution_requested": profile == "local-pilot-v1"}
+    authorization = {"request_id": f"scan-{uuid.uuid4().hex[:12]}", "execution_requested": profile == PROFILE_LOCAL_PILOT}
     if getattr(args, "accept_self_review", False) or _skillsrc_review_self(project):  # the flag, or .skillsrc review.self: true
         authorization["accept_self_review"] = True
     if _scan_disposition_policy(project, args) == "cleanup":
@@ -727,9 +728,9 @@ def _scan_execution_baseline(
         and item.get("opaque_id") not in dependency_ids
         and item.get("opaque_id") not in context_ids
     ]
-    policy_profile = getattr(args, "profile", "local-pilot-v1")
+    policy_profile = getattr(args, "profile", PROFILE_LOCAL_PILOT)
     runtime_facts: dict[str, Any] = {}
-    if policy_profile == "local-pilot-v1":
+    if policy_profile == PROFILE_LOCAL_PILOT:
         test = module.get("test")
         if not isinstance(test, Mapping):
             raise InventoryError("selected module test configuration is invalid")
@@ -777,7 +778,7 @@ def _scan_request(args: Any) -> dict[str, Any]:
     cases = getattr(args, "cases", None)
     return {
         "module": getattr(args, "module", None), "docs": [str(doc) for doc in (getattr(args, "docs", None) or [])],
-        "target": getattr(args, "target", None), "profile": getattr(args, "profile", "local-pilot-v1"),
+        "target": getattr(args, "target", None), "profile": getattr(args, "profile", PROFILE_LOCAL_PILOT),
         "accept_self_review": bool(getattr(args, "accept_self_review", False)),
         "disposition_policy": getattr(args, "disposition_policy", None),
         **({"no_pause": True} if getattr(args, "no_pause", False) else {}),  # a run without the pause after the marker
@@ -906,7 +907,7 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
     parts += [f"--docs {printed(doc)}" for doc in request.get("docs") or []]
     if request.get("target"):
         parts.append(f"--target {printed(request['target'])}")
-    parts.append(f"--profile {command_token(request.get('profile') or 'local-pilot-v1')}")
+    parts.append(f"--profile {command_token(request.get('profile') or PROFILE_LOCAL_PILOT)}")
     if request.get("accept_self_review"):
         parts.append("--accept-self-review")
     if request.get("no_pause"):
@@ -951,17 +952,17 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
     current["digest"] = json_digest(body)
     if request is not None:
         # materialize/ingest: always against local-pilot-v1 with the runtime identity — never the baseline's own profile
-        policy, adapter_id, build_profile, parameters = "local-pilot-v1", request.adapter_id, request.build_profile, dict(request.typed_parameters)
+        policy, adapter_id, build_profile, parameters = PROFILE_LOCAL_PILOT, request.adapter_id, request.build_profile, dict(request.typed_parameters)
         executable = request.executable if request.adapter_id == "maven:selected-symbols-v1" else None
     else:
         # status: the baseline's own profile, so that a cases-only attempt also names its changed files
         policy, adapter_id, build_profile = str(baseline.get("policy_profile")), baseline.get("adapter_id"), baseline.get("build_profile")
-        parameters = baseline.get("adapter_parameters") if policy == "local-pilot-v1" else None
+        parameters = baseline.get("adapter_parameters") if policy == PROFILE_LOCAL_PILOT else None
         executable = baseline.get("executable_path") if adapter_id == "maven:selected-symbols-v1" else None
     runtime = executable or str(baseline.get("interpreter_path") or baseline.get("wrapper_path"))
     vanished = None
     try:
-        identity = runtime_identity(module_root, runtime, adapter_id=baseline.get("adapter_id")) if policy == "local-pilot-v1" else None
+        identity = runtime_identity(module_root, runtime, adapter_id=baseline.get("adapter_id")) if policy == PROFILE_LOCAL_PILOT else None
     except (OSError, ValueError):
         if request is not None:
             raise

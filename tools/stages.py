@@ -4,6 +4,7 @@ Pure: a dict of facts in, a dict out — no read, no write, no path, no flag.  T
 from __future__ import annotations
 
 from typing import Any, Mapping
+from tools.names import PROFILE_CASES_ONLY
 
 STAGES = ("scan", "marker", "scope_pause", "generator", "review", "automation", "automation_review", "materialize", "human_run",
           "closure", "done", "drift", "left", "unknown")
@@ -54,7 +55,7 @@ _RECOVERY = {
 def stops_on_drift(policy_profile: object) -> bool:
     """The one rule of a project that changed after ``scan``: the files of mode B stop the run (``materialize`` closes it); a cases-only run goes on by the
     snapshot, the change is a note (its files of the context are caught by ``CONTEXT_DRIFTED`` at the step).  What cannot be read stops, the stricter way."""
-    return str(policy_profile) != "cases-only-v1"
+    return str(policy_profile) != PROFILE_CASES_ONLY
 
 
 def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:

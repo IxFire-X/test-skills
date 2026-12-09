@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from tools.digests import digest_bytes
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.schema_engine import Draft202012Validator, FormatChecker
 
 from tools import run_lock
@@ -27,7 +28,7 @@ from tools.schema_validation import _json_validation_key
 
 
 RUN_FORMAT = 2  # of a run folder, in its manifest: raised once a release when a schema of a run changes (tests/test_run_format.py holds them)
-_PROFILES = {"cases-only-v1", "local-pilot-v1"}
+_PROFILES = {PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT}
 _AUTH_KEYS = {"request_id", "execution_requested", "host_id", "accept_self_review", "disposition_policy"}
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 _LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -300,7 +301,7 @@ def _validate_authorization(policy_profile: str, authorization: Mapping[str, Any
     if "disposition_policy" in authorization and authorization["disposition_policy"] != "cleanup":
         raise ValueError("unsafe authorization")
     requested = authorization["execution_requested"]
-    if (policy_profile == "cases-only-v1" and requested) or (policy_profile == "local-pilot-v1" and not requested):
+    if (policy_profile == PROFILE_CASES_ONLY and requested) or (policy_profile == PROFILE_LOCAL_PILOT and not requested):
         raise ValueError("authorization policy mismatch")
     return dict(authorization)
 
@@ -507,10 +508,10 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
         reviewer_valid = e["reviewer_pre_verdict_abort"] and e["authoritative_verdict_count"] == 0 and e["authoritative_verdict"] is None
     if not reviewer_valid:
         raise ValueError("invalid reviewer terminal invariant")
-    if policy_profile == "cases-only-v1":
+    if policy_profile == PROFILE_CASES_ONLY:
         if facts["verification"] != "NOT_APPLICABLE" or (e["materialization_applicability"], e["execution_applicability"]) != ("NOT_APPLICABLE", "NOT_APPLICABLE") or e["automation_accepted"] or e["generated_required_count"] != 0 or e["generated_materialized_count"] != 0 or e["generated_retained_count"] != 0 or e["exact_target_pass"]:
             raise ValueError("invalid cases-only applicability facts")
-    elif policy_profile == "local-pilot-v1" and (e["materialization_applicability"], e["execution_applicability"]) == ("NOT_APPLICABLE", "NOT_APPLICABLE"):
+    elif policy_profile == PROFILE_LOCAL_PILOT and (e["materialization_applicability"], e["execution_applicability"]) == ("NOT_APPLICABLE", "NOT_APPLICABLE"):
         if (
             facts["completion"] not in {"PARTIAL", "FATAL"}
             or facts["verification"] != "NOT_APPLICABLE"
@@ -542,7 +543,7 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
                                          or e["authoritative_verdict_count"] != 1 or e["reviewer_pre_verdict_abort"]):
         raise ValueError("invalid result reason tuple")
     # the automated subset passed, the cases with blockers stayed manual
-    if reason == "AUTOMATION_PARTIAL" and (policy_profile != "local-pilot-v1" or facts["completion"] != "PARTIAL"
+    if reason == "AUTOMATION_PARTIAL" and (policy_profile != PROFILE_LOCAL_PILOT or facts["completion"] != "PARTIAL"
                                            or facts["verification"] != "PASS" or e["blocker_count"] == 0):
         raise ValueError("invalid result reason tuple")
     if reason == "REVIEW_CONTEXT_LIMIT" and (
@@ -560,7 +561,7 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
     # otherwise a resealed contradictory REQUIRED execution tuple could mask
     # the partial state behind FINALIZATION_INVALID.
     partial_materialization = (
-        policy_profile == "local-pilot-v1"
+        policy_profile == PROFILE_LOCAL_PILOT
         and e["materialization_applicability"] == "REQUIRED"
         and e["generated_required_count"] > e["generated_materialized_count"]
     )
@@ -598,7 +599,7 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
     if self_review and (facts["review_independence"] != "SELF" or e["reviewer_isolation_state"] == "verified"):
         raise ValueError("invalid review independence")
     common = all(e[key] is True for key in ("canonical_schema_valid", "canonical_semantics_valid", "canonical_provenance_valid", "reviewer_session_complete", "trace_valid", "finalization_completed", "finalization_read_back", "finalization_valid", "operational_reliable")) and e["authoritative_verdict"] == "ACCEPTED" and e["authoritative_verdict_count"] == 1 and (e["reviewer_isolation_state"] == "verified" or self_review) and e["blocker_count"] == 0
-    if policy_profile == "cases-only-v1":
+    if policy_profile == PROFILE_CASES_ONLY:
         # Draft/artifact-only: never full-pipeline accepted. Live PASS belongs to local-pilot-v1.
         accepted = False
     else:
@@ -650,7 +651,7 @@ def exit_code(result: Mapping[str, Any] | None, controller_error: bool = False) 
         return 3
     if result["attempt_state"] == "ACTIVE":
         return 2
-    if result["policy_profile"] == "cases-only-v1":
+    if result["policy_profile"] == PROFILE_CASES_ONLY:
         return 1
     if result["accepted"]:
         return 0

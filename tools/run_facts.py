@@ -12,6 +12,7 @@ from typing import Any, Mapping, Sequence
 from tools import execution_gate
 from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
+from tools.names import PROFILE_CASES_ONLY
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
 
@@ -207,7 +208,7 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool)
 
 def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, str]:
     """``human_summary`` of a run of cases only, from the same outcome the report draws; nothing before the verdict of the review."""
-    if manifest.get("policy_profile") != "cases-only-v1":
+    if manifest.get("policy_profile") != PROFILE_CASES_ONLY:
         return {}
     from tools.openspec_scope import summary_tail
     from tools.orchestrate_test_case_revision import acceptance_summary
@@ -376,7 +377,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
     # These readers are read-only; the similarly named recovery helpers may write events.
     for kind, next_artifact in (
         ("rework-round", GENERATOR),
-        ("effective-canonical", CLOSURE if attempt["policy_profile"] == "cases-only-v1" else AUTOMATION),
+        ("effective-canonical", CLOSURE if attempt["policy_profile"] == PROFILE_CASES_ONLY else AUTOMATION),
         ("execution-inputs", MATERIALIZE), ("generated-delta", MATERIALIZE),
         ("materialization-command", HUMAN_RUN), ("execution-receipt", CLOSURE),
         ("disposition-receipt", CLOSURE), ("resume-validation", DRIFT),

@@ -18,6 +18,7 @@ from typing import Any, Mapping, Sequence
 
 from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, fix_for
 from tools.json_cli import one_closure as _one_closure
+from tools.names import PROFILE_LOCAL_PILOT
 from tools.run_scan import HostStop, command_token
 from tools.run_tests import (
     ProcessOutcome,
@@ -96,7 +97,7 @@ def _validated_execution_coordinates(project: Path, run_id: str) -> dict[str, An
     if (
         not isinstance(authorization, Mapping)
         or authorization.get("execution_requested") is not True
-        or authorization.get("policy_profile") != "local-pilot-v1"
+        or authorization.get("policy_profile") != PROFILE_LOCAL_PILOT
     ):
         raise HostStop("EXECUTION_COORDINATES", "run lacks local execution authorization; a run without execution "
                        "(cases-only or lowered to it) closes with run_pipeline finish")
@@ -107,7 +108,7 @@ def _validated_execution_coordinates(project: Path, run_id: str) -> dict[str, An
     if (
         attempt.get("project") != str(Path(project).resolve())
         or attempt.get("run_id") != manifest["run_id"]
-        or attempt.get("policy_profile") != "local-pilot-v1"
+        or attempt.get("policy_profile") != PROFILE_LOCAL_PILOT
         or not isinstance(attempt.get("module"), str)
     ):
         raise HostStop("EXECUTION_COORDINATES", "attempt is not active local-pilot execution state")

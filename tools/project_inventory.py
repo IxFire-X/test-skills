@@ -22,6 +22,7 @@ from typing import Any, Iterable, Iterator, Mapping
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest
 from tools.drift_scan import scanner_digest
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import INCLUDABLE_RULES, directory_reason, include_mode, is_source, path_reason
 from tools.secret_rules import secret_rule as _secret_rule
 from tools.stack_catalog import MANIFEST_LANGUAGES
@@ -834,7 +835,7 @@ def _secret_execution_inputs(project_root: Path, inventory: Mapping[str, Any]) -
 
 def baseline_blockers(project_root: Path, inventory: Mapping[str, Any], module: Mapping[str, Any], policy_profile: str) -> list[dict[str, str]]:
     """Why a local-pilot baseline cannot be frozen, known before a run — ``[{file, reason, fix}]`` (only reads)."""
-    if policy_profile != "local-pilot-v1":
+    if policy_profile != PROFILE_LOCAL_PILOT:
         return []
     blockers: list[dict[str, str]] = []
     try:
@@ -855,15 +856,15 @@ def build_execution_baseline(
     execution_file_ids: Iterable[str], parent_build_file_ids: Iterable[str], interpreter_path: str | None = None,
     wrapper_path: str | None = None, adapter_id: str | None = None, build_profile: str | None = None, adapter_parameters: Mapping[str, Any] | None = None,
     interpreter_identity: str | None = None, wrapper_identity: str | None = None,
-    proved_dependency_file_ids: Iterable[str] = (), policy_profile: str = "local-pilot-v1",
+    proved_dependency_file_ids: Iterable[str] = (), policy_profile: str = PROFILE_LOCAL_PILOT,
     executable_path: str | None = None, executable_identity: str | None = None,
     context_file_ids: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Freeze controller-declared profile-applicable inputs; paths.context files are frozen as context, not build inputs."""
-    if policy_profile not in {"cases-only-v1", "local-pilot-v1"}:
+    if policy_profile not in {PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT}:
         raise InventoryError("baseline policy profile is invalid")
     secret_inputs: list[dict[str, Any]] = []
-    if policy_profile == "local-pilot-v1":
+    if policy_profile == PROFILE_LOCAL_PILOT:
         # a secret execution input is bound by its fingerprint; the build reads the real file.
         secret_inputs, unreadable = _secret_execution_inputs(Path(project_root), inventory)
         if unreadable:
@@ -872,7 +873,7 @@ def build_execution_baseline(
         raise InventoryError("requirements identity is unsafe")
     if not isinstance(requirements.get("digest"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", requirements["digest"]):
         raise InventoryError("requirements digest is invalid")
-    if policy_profile == "cases-only-v1":
+    if policy_profile == PROFILE_CASES_ONLY:
         if any(value is not None for value in (adapter_id, build_profile, adapter_parameters, interpreter_path, interpreter_identity, wrapper_path, wrapper_identity, executable_path, executable_identity)):
             raise InventoryError("cases-only baseline forbids execution facts")
     else:
@@ -919,7 +920,7 @@ def build_execution_baseline(
     if project_root.name != inventory.get("project"):
         raise InventoryError("project root does not match inventory identity")
     _verify_inventory_root(project_root, inventory)
-    test_root = _selected_test_root(project_root, inventory, project_root / Path(str(skillsrc_item["project_path"]))) if policy_profile == "local-pilot-v1" else None
+    test_root = _selected_test_root(project_root, inventory, project_root / Path(str(skillsrc_item["project_path"]))) if policy_profile == PROFILE_LOCAL_PILOT else None
     execution_items = _require_file_ids(inventory, execution_file_ids)
     parent_items = _require_file_ids(inventory, parent_build_file_ids)
     dependency_items = _require_file_ids(inventory, proved_dependency_file_ids)
@@ -939,7 +940,7 @@ def build_execution_baseline(
         raise InventoryError("baseline inputs must be unique")
     if {item["opaque_id"] for item in inputs} != set(_inventory_index(inventory)):
         raise InventoryError("execution baseline must cover every eligible inventory input")
-    if policy_profile == "local-pilot-v1":
+    if policy_profile == PROFILE_LOCAL_PILOT:
         _validate_adapter_parameters(adapter_parameters)
     baseline: dict[str, Any] = {
         "schema_version": "1.0.0", "policy_profile": policy_profile, "project": inventory["project"], "project_identity": inventory["project_identity"], "module": inventory["module"],
@@ -947,7 +948,7 @@ def build_execution_baseline(
         "requirements": {"requirement_id": requirements["requirement_id"], "digest": requirements["digest"]},
         "skillsrc_file_id": skillsrc_file_id, "skillsrc_authority": authority, "inputs": inputs,
     }
-    if policy_profile == "local-pilot-v1":
+    if policy_profile == PROFILE_LOCAL_PILOT:
         baseline.update(test_root=test_root, adapter_id=adapter_id, build_profile=build_profile, adapter_parameters=dict(adapter_parameters))
         if adapter_id == "pytest:selected-symbols-v1":
             baseline["interpreter_path"] = interpreter_path
@@ -973,7 +974,7 @@ def _validate_baseline_shape(baseline: Mapping[str, Any]) -> None:
 
 
 def validate_execution_baseline_binding(
-    baseline: Mapping[str, Any], inventory: Mapping[str, Any], module_root: Path, *, policy_profile: str = "local-pilot-v1",
+    baseline: Mapping[str, Any], inventory: Mapping[str, Any], module_root: Path, *, policy_profile: str = PROFILE_LOCAL_PILOT,
 ) -> None:
     """Prove one frozen baseline is complete, inventory-bound, and executable as declared."""
     _validate_baseline_shape(baseline)
@@ -1014,7 +1015,7 @@ def validate_execution_baseline_binding(
         document = normalize_skillsrc(load_skillsrc(skillsrc_path))
     except (OSError, SkillsrcError, ValueError) as error:
         raise InventoryError("execution baseline skillsrc is not valid authoritative configuration") from error
-    if policy_profile == "cases-only-v1":
+    if policy_profile == PROFILE_CASES_ONLY:
         return
     if baseline.get("test_root") != _selected_test_root(project_root, inventory, skillsrc_path):
         raise InventoryError("execution baseline test root binding is invalid")
@@ -1148,7 +1149,7 @@ def validate_execution_baseline(
     baseline: Mapping[str, Any], inventory: Mapping[str, Any], *, late_dependency_file_ids: Iterable[str] = (),
     requirements: Mapping[str, str] | None = None, adapter_id: str | None = None, build_profile: str | None = None,
     adapter_parameters: Mapping[str, Any] | None = None, runtime_identity_value: str | None = None,
-    policy_profile: str = "local-pilot-v1", project_root: Path | None = None,
+    policy_profile: str = PROFILE_LOCAL_PILOT, project_root: Path | None = None,
 ) -> dict[str, Any]:
     """Validate a frozen baseline without adding new inputs to it."""
     _validate_baseline_shape(baseline)
@@ -1164,7 +1165,7 @@ def validate_execution_baseline(
         return {"status": "DECLARED_INPUT_DRIFT", "requires_child_attempt": True}
     if baseline.get("policy_profile") != policy_profile:
         return {"status": "NOT_RUNNABLE", "reason_code": "BASELINE_INCOMPLETE", "requires_child_attempt": True}
-    if policy_profile == "local-pilot-v1":
+    if policy_profile == PROFILE_LOCAL_PILOT:
         identity_key = "interpreter_identity" if baseline.get("adapter_id") == "pytest:selected-symbols-v1" else "executable_identity" if baseline.get("adapter_id") == "maven:selected-symbols-v1" else "wrapper_identity"
         if runtime_identity_value is None:
             return {"status": "NOT_RUNNABLE", "reason_code": "BASELINE_INCOMPLETE", "requires_child_attempt": True}
