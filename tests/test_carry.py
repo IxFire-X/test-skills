@@ -75,6 +75,42 @@ def test_a_changed_requirement_leaves_its_whole_group() -> None:
     assert plan["left"] == [{"source_requirement_ids": ["SREQ-0001", "SREQ-0002"], "case_ids": ["TC-1"], "gone": ["SREQ-0002"]}]
 
 
+def _resting(call: str = "", types: str = "") -> dict[str, Any]:
+    """Five requirements on the lines 1, 3, 5, 7, 9, a case each; the first case calls the operation OP-1 whose mark is *call* and holds an input whose
+    type is described at *types*."""
+    source = _document(["а", "б", "в", "г", "д"], [(1,), (2,), (3,), (4,), (5,)])
+    source["source_requirements"] = [_requirement(n, text, f"docs/spec.md:{2 * n - 1} — x") for n, text in enumerate(["а", "б", "в", "г", "д"], start=1)]
+    source["operation_capabilities"] = [{"capability_id": "OP-1", "provenance": [call or "docs/spec.md:1 — x"]}]
+    source["test_cases"][0]["steps"] = [{"operation": {"capability_id": "OP-1"}, "inputs": [{"type_provenance": [types or "docs/spec.md:1 — x"]}]}]
+    return source
+
+
+def _edited(source: dict[str, Any], number: int) -> dict[str, Any]:
+    return carry_plan(source, [{**row, "text": row["text"] + " иначе"} if row["source_requirement_id"] == f"SREQ-{number:04}" else row
+                               for row in source["source_requirements"]])
+
+
+def test_a_case_that_calls_an_operation_cited_on_a_changed_line_is_written_again() -> None:
+    plan = _edited(_resting(call="docs/spec.md:6 — x"), 3)  # the line 6 stands in the block of the third requirement
+    assert _carried(plan) == ["TC-2", "TC-4", "TC-5"]
+    assert next(group for group in plan["left"] if "TC-1" in group["case_ids"])["reason"] == "кейс опирается на строку изменённого требования: SREQ-0003"
+
+
+def test_a_case_that_holds_a_type_described_on_a_changed_line_is_written_again() -> None:
+    plan = _edited(_resting(types="docs/spec.md:5 — x"), 3)
+    assert _carried(plan) == ["TC-2", "TC-4", "TC-5"]
+
+
+def test_an_operation_cited_on_a_line_nothing_changed_at_is_carried_as_before() -> None:
+    assert _carried(_edited(_resting(call="docs/spec.md:4 — x", types="docs/spec.md:4 — x"), 3)) == ["TC-1", "TC-2", "TC-4", "TC-5"]
+
+
+def test_an_operation_no_carried_case_calls_asks_nothing() -> None:
+    source = _resting(call="docs/spec.md:5 — x")
+    source["test_cases"][0]["steps"] = []
+    assert _carried(_edited(source, 3)) == ["TC-1", "TC-2", "TC-4", "TC-5"]
+
+
 def test_a_requirement_named_twice_is_doubt() -> None:
     source = _document(["а", "б", "в"], [(1,), (2,), (3,)])
     plan = carry_plan(source, [_requirement(1, "а"), _requirement(2, "б"), _requirement(3, "в"), _requirement(4, "в")])

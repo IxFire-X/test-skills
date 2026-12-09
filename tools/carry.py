@@ -149,6 +149,50 @@ def _misnames(canon: Mapping[str, Any], answers: Sequence[Mapping[str, Any]], so
     return not (set(re.findall(ids, "\n".join(renumbered))) <= set(sources) and set(re.findall(ids, "\n".join(verbatim))) <= stay)
 
 
+_CITED = re.compile(r"([^\s:—]+\.(?:md|csv|txt|yaml|yml)):([\d,\- ]+)")  # «docs/spec.md:47», «docs/spec.md:47,52», «docs/spec.md:47-52»
+
+
+def _cited_lines(marks: Sequence[str]) -> set[tuple[str, int]]:
+    """Every ``(path, line)`` the marks of an operation or of a type name."""
+    found: set[tuple[str, int]] = set()
+    for mark in marks:
+        for place in _CITED.finditer(str(mark)):
+            for part in place.group(2).replace(" ", "").split(","):
+                low, _dash, high = part.partition("-")
+                if low.isdigit() and (not _dash or high.isdigit()):
+                    found.update((place.group(1), at) for at in range(int(low), int(high or low) + 1))
+    return found
+
+
+def _type_marks(value: Any) -> list[str]:
+    """The ``type_provenance`` marks anywhere inside *value*."""
+    if isinstance(value, Mapping):
+        return [*map(str, value.get("type_provenance", ())), *(mark for item in value.values() for mark in _type_marks(item))]
+    if isinstance(value, list):
+        return [mark for item in value for mark in _type_marks(item)]
+    return []
+
+
+def _leaned_on(source: Mapping[str, Any]) -> dict[str, set[str]]:
+    """``{case id → the source requirements whose block holds a line its operations or its types cite}``; a line goes to the nearest requirement above it."""
+    starts: dict[str, list[tuple[int, str]]] = {}
+    for row in source["source_requirements"]:
+        for path, line in (mark_place(mark) for mark in row["provenance"]):
+            if line is not None:
+                starts.setdefault(path, []).append((line, row["source_requirement_id"]))
+
+    def owner(path: str, line: int) -> str | None:
+        return next((item for at, item in sorted(starts.get(path, ()), reverse=True) if at <= line), None)
+
+    marks = {row["capability_id"]: row.get("provenance", ()) for row in source.get("operation_capabilities", ())}
+    leaned: dict[str, set[str]] = {}
+    for case in source["test_cases"]:
+        cited = [mark for holder in (*case.get("setup", ()), *case.get("steps", ())) for mark in marks.get((holder.get("operation") or {}).get("capability_id"), ())]
+        cited += _type_marks([case.get("setup", ()), case.get("steps", ())])
+        leaned[case["case_id"]] = {item for path, line in _cited_lines(cited) if (item := owner(path, line))}
+    return leaned
+
+
 def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
                same: Callable[[str, str], bool] = lambda _old, _new: True, answers: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """Which groups of *source* — an accepted canonical document — are carried into a run whose marker names *requirements*, its source requirements:
@@ -169,12 +213,16 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
             if not checked.issuperset(row["canonical_requirement_ids"])}  # a canonical requirement without a case: a successor by subtraction
     carried: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
+    changed = {item for item in old if item not in matched or not same(item, matched[item])}
+    leaned = _leaned_on(source)
     for sources, cases in tied_groups(source):
+        stale = sorted(changed & set().union(*(leaned[case] for case in cases)))  # a case rests on a line of a changed requirement: its text is old
         if cases and not bare.intersection(sources) and all(item in matched and same(item, matched[item]) for item in sources) \
-                and not _misnames(source, answers, sources, cases, matched):
+                and not stale and not _misnames(source, answers, sources, cases, matched):
             carried.append({"requirements": {item: matched[item] for item in sources}, "case_ids": cases})
         else:
-            left.append({"source_requirement_ids": sources, "case_ids": cases, "gone": [item for item in sources if old[item] not in named]})
+            left.append({"source_requirement_ids": sources, "case_ids": cases, "gone": [item for item in sources if old[item] not in named],
+                         **({"reason": "кейс опирается на строку изменённого требования: " + ", ".join(stale)} if stale else {})})
     taken = {item for group in carried for item in group["requirements"].values()}
     new = [row["source_requirement_id"] for row in requirements]
     affected = [item for item in new if item not in taken]
@@ -242,12 +290,15 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
     why = ("ни у одной связанной группы требований не подтверждены те же строки документов" if changed >= len(whole) else
            f"изменено или удалено требований: {changed}; кейсы прошлого прогона связывают с ними ещё {tied} из {len(whole)} — "
            "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+    leaning = sorted({item for group in plan["left"] for item in re.findall(r"SREQ-\d+", group.get("reason", ""))})
+    if leaning:
+        why += f"; кейсы групп опираются на строки изменённых требований ({', '.join(leaning)})"
     return {**plan, "reason": reason or why}  # nothing is carried: the documents, the groups or the limit
 
 
 def _called(cases: Sequence[Mapping[str, Any]]) -> set[str]:
     """The operations of the project the steps and the setup of the cases call."""
-    return {operation["capability_id"] for case in cases for holder in (*case.get("setup", ()), *case["steps"])
+    return {operation["capability_id"] for case in cases for holder in (*case.get("setup", ()), *case.get("steps", ()))
             if "capability_id" in (operation := holder.get("operation") or {})}
 
 
