@@ -40,7 +40,8 @@ NO_AUTOTEST_FIX = "повторите ready и scan с --profile cases-only-v1 �
 def no_autotest_message(language: object) -> str | None:
     """The refusal of a request for autotests in a language of ``STACK_LABELS`` the package has no adapter for (it never writes them there); None otherwise."""
     if isinstance(language, str) and language in STACK_LABELS and language not in AUTOTEST_LANGUAGES:
-        return f"автотесты на {STACK_LABELS[language]} пакет не пишет: local-pilot-v1 недоступен, прогон идёт только кейсами"
+        label = {"typescript": "JavaScript/TypeScript"}.get(language, STACK_LABELS[language])  # a package.json project may be JavaScript
+        return f"автотесты на {label} пакет не пишет: local-pilot-v1 недоступен, на {label} — только кейсы"
     return None
 
 

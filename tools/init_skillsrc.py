@@ -227,8 +227,8 @@ def _keep_human_keys(proposed: dict[str, Any], existing: Mapping[str, Any], decl
         declared = next((row for row in declared_modules if isinstance(row, Mapping) and row.get("id") == module.get("id")), {})
         carry(module, declared, _DISCOVERED["module"] if v3 else set(declared) - {"service_url_env"}, f"/modules/{index}")
         stack, declared_stack = module.get("stack"), declared.get("stack")
-        if isinstance(stack, dict) and stack.get("framework") == "unknown" and isinstance(declared_stack, Mapping) and "framework" not in declared_stack:
-            del stack["framework"]  # «nothing detected» that the person did not write down is no drift
+        if isinstance(stack, dict) and isinstance(declared_stack, Mapping) and "framework" not in declared_stack:
+            stack.pop("framework", None)  # nothing reads stack.framework: a value the person did not write down is no drift
         paths = module.get("paths") if isinstance(module.get("paths"), dict) else {}
         carry(paths, declared.get("paths") if v3 and isinstance(declared.get("paths"), Mapping) else {}, _DISCOVERED["paths"], f"/modules/{index}/paths")
         if paths: module["paths"] = paths
@@ -986,7 +986,8 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             declared = next((row for row in existing_modules if isinstance(module, dict) and row.get("id") == module.get("id")), {})
             if (declared.get("paths") or {}).get("context") and module.get("id") not in context_paths:
                 module.setdefault("paths", {})["context"] = list(declared["paths"]["context"])
-            if (declared.get("paths") or {}).get("source") and not (module.get("paths") or {}).get("source"):
+            if (declared.get("paths") or {}).get("source") and (not (module.get("paths") or {}).get("source") or (
+                    (module.get("stack") or {}).get("language") == "go" and module["paths"]["source"] == ["."] and module.get("id") not in source_paths)):
                 module.setdefault("paths", {})["source"] = list(declared["paths"]["source"])
             _keep_declared_test_keys(module, declared, new_file=existing is None or appended is not None)
             if isinstance(module, dict) and module.get("id") in stand:  # the answered stand of a tests-only module (after the default level)

@@ -370,7 +370,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[s
             field=f"modules.{mid}.stack.build_tool"; qs.append(_question(mid,"stack.build_tool",tool_values)); unresolved.add(field)
         module={"id":mid,"root":rel,"stack":stack,"detected_from":sorted(_rel(root,p) for p in owned)}
         paths=_paths(root,base)
-        if lang=="go" and "source" not in paths and _go_sources_in_root(root,base): paths["source"]=["."]  # a Go module keeps its sources in its root
+        if lang=="go" and "source" not in paths and _go_sources_in_root(root,base): paths["source"]=["."]; module["_auto_root"]=True  # a Go module keeps its sources in its root
         if paths: module["paths"]=paths
         suffixes=SOURCE_SUFFIXES.get(lang, frozenset().union(*SOURCE_SUFFIXES.values()))
         module["_source_ready"]=any(_source_dir_has_code(root,base/name,suffixes) for name in paths.get("source",[]))
@@ -406,8 +406,8 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[s
                 module["test"] = test
         modules.append(module)
     # A folder with one manifest of another stack and no source folder (`examples/package.json` beside a Python package) is no module.
-    sourced={m["stack"].get("language") for m in modules if m["_source_ready"]}
-    foreign=[m for m in modules if sourced and not m.get("paths") and len(m["detected_from"])==1 and m["stack"].get("language") not in sourced|{None}]
+    sourced={m["stack"].get("language") for m in modules if m["_source_ready"] and not m.get("_auto_root")}  # the root taken by itself is no source folder of its own
+    foreign=[m for m in modules if sourced and (not m.get("paths") or m.get("_auto_root")) and len(m["detected_from"])==1 and m["stack"].get("language") not in sourced|{None}]
     warnings=[f"{m['root']}: найден по {m['detected_from'][0]}, исходников нет — модулем не считается; нужен — объявите его в .skillsrc" for m in foreign]
     for m in foreign:
         qs=[q for q in qs if not q["field"].startswith(f"modules.{m['id']}.")]; unresolved={f for f in unresolved if not f.startswith(f"modules.{m['id']}.")}
@@ -509,7 +509,7 @@ def discover_project(project_dir:Path, skill_pack_root:Path|None=None)->dict[str
     modules=sorted(modules,key=lambda m:(m["root"],m["id"]))
     for module in modules:
         module["readiness"]=_module_readiness(module)
-        module.pop("_source_ready",None)
+        module.pop("_source_ready",None); module.pop("_auto_root",None)
     evidence=list(evidence)+_module_evidence(modules)
     source_blockers=[module for module in modules if module.get("readiness")!="source_ready"]
     fingerprint=project_fingerprint(root,evidence)

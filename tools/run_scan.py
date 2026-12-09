@@ -22,6 +22,7 @@ from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import SECRET_DIRS
+from tools.stack_catalog import NO_AUTOTEST_FIX, no_autotest_message
 from tools.secret_rules import secret_rule
 from tools.run_facts import durable_status_facts as _durable_status_facts
 from tools.run_store import earlier_run_note
@@ -494,7 +495,6 @@ def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
         # a project of documents only has nothing to build — local-pilot is refused, not lowered
         raise HostStop("NO_BUILD_MODULE", "в проекте только документы, сборки и тестов нет: local-pilot-v1 недоступен",
                        "повтори scan с --profile cases-only-v1 — кейсы по документам без автотестов")
-    from tools.stack_catalog import NO_AUTOTEST_FIX, no_autotest_message  # the catalog is read only where a local-pilot request meets the module
 
     if (said := no_autotest_message((module.get("stack") or {}).get("language"))) is not None:
         raise HostStop("NO_AUTOTEST_LANGUAGE", said, NO_AUTOTEST_FIX)  # the package has no adapter for the language: refused, not lowered
