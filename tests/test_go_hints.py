@@ -13,8 +13,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.contract
-
 DOC = "docs/requirements.md"
 GO_MOD = "module example.com/m\n\ngo 1.21\n"
 GO_SOURCE = "package m\n\nfunc Add(a, b int) int { return a + b }\n"
