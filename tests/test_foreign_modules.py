@@ -238,3 +238,69 @@ def test_the_answer_no_code_of_an_added_module_is_kept(tmp_path: Path, monkeypat
     assert done["status"] == "updated", done
     again = ensure_skillsrc(project, {}, False, selected_module=ids["examples/tutorial"])
     assert again["status"] == "unchanged", again  # the person's answer is not asked again
+
+
+# --- fx38: ready and scan name the modules of a run in one place (the module the file lacks) ---
+
+def _api_with(tmp_path: Path, name: str) -> tuple[Path, str]:
+    """A project whose .skillsrc holds only ``api``; ``name`` is a second module the file lacks."""
+    api = tmp_path / "api"
+    (api / "src").mkdir(parents=True)
+    (api / "pyproject.toml").write_text('[project]\nname="api"\nversion="0.1"\n[project.optional-dependencies]\ntest=["pytest"]\n', encoding="utf-8")
+    (api / "src" / "app.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "req.md").write_text("# Req\n\n1. The page shows 1.\n", encoding="utf-8")
+    ensure_skillsrc(tmp_path, {}, True, selected_module=_ids(tmp_path)["api"])  # the file is written before the second module appears
+    other = tmp_path / name
+    if name == "worker":
+        _module(tmp_path, "worker")
+    else:
+        (other / "src").mkdir(parents=True)
+        (other / "package.json").write_text('{"name":"web","version":"1.0.0","dependencies":{"react":"18"},"devDependencies":{"jest":"29"}}', encoding="utf-8")
+        (other / "src" / "app.ts").write_text("export const a = 1;\n", encoding="utf-8")
+    ids = _ids(tmp_path)
+    assert list(_written(tmp_path)) == ["api"]
+    return tmp_path, ids[name]
+
+
+def _scan_local_pilot(project: Path, module: str):
+    return run_cli("tools.run_pipeline", "scan", "--project", project, "--docs", "docs/req.md", "--profile", "local-pilot-v1", "--module", module)
+
+
+def _answer(done) -> dict:
+    return json.loads(done.stdout[: done.stdout.rindex("}") + 1])
+
+
+def test_scan_lowers_a_python_module_the_file_lacks_with_no_interpreter_from_the_first_scan(tmp_path: Path) -> None:
+    project, module = _api_with(tmp_path, "worker")
+    done = _scan_local_pilot(project, module)
+    assert done.returncode == 0, done.stdout + done.stderr
+    answer = _answer(done)
+    assert answer["policy_profile"] == "cases-only-v1" and answer["requested_policy_profile"] == "local-pilot-v1", answer
+    assert ".venv" in answer["execution_skipped"]["reason"], answer  # the reason of the lowering, as the second scan gave
+
+
+def test_scan_refuses_a_language_without_an_adapter_before_the_run_and_the_write(tmp_path: Path) -> None:
+    project, module = _api_with(tmp_path, "web")
+    before = (project / ".skillsrc").read_bytes()
+    done = _scan_local_pilot(project, module)
+    assert done.returncode == 2 and "NO_AUTOTEST_LANGUAGE" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert not (project / ".pilot-runs").exists() or not any((project / ".pilot-runs").iterdir())  # no run folder
+    assert (project / ".skillsrc").read_bytes() == before  # no write
+
+
+def test_scan_says_a_module_the_project_does_not_know_is_unknown_and_writes_nothing(tmp_path: Path) -> None:
+    project, _ = _api_with(tmp_path, "worker")
+    before = (project / ".skillsrc").read_bytes()
+    done = _scan_local_pilot(project, "typo")
+    assert done.returncode == 2 and "MODULE_UNKNOWN" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert (project / ".skillsrc").read_bytes() == before
+
+
+def test_ready_and_the_first_scan_say_the_same_of_a_module_the_file_lacks(tmp_path: Path) -> None:
+    project, module = _api_with(tmp_path, "web")
+    ready = check(project, ["docs/req.md"], "local-pilot-v1", module)
+    said = json.dumps(ready, ensure_ascii=False)
+    assert "JavaScript" in said or "TypeScript" in said, said
+    scan = _scan_local_pilot(project, module)
+    assert "NO_AUTOTEST_LANGUAGE" in scan.stdout + scan.stderr, scan.stdout + scan.stderr
