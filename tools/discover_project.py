@@ -15,6 +15,8 @@ if __package__:
         JS_FRAMEWORK_MARKERS,
         JS_TEST_MARKERS,
         MANIFEST_LANGUAGES,
+        NO_MANIFESTS,
+        NO_RUNNABLE,
         PYTHON_FRAMEWORK_MARKERS,
         PYTHON_TEST_MARKERS,
         confined_files,
@@ -33,6 +35,8 @@ else:
         JS_FRAMEWORK_MARKERS,
         JS_TEST_MARKERS,
         MANIFEST_LANGUAGES,
+        NO_MANIFESTS,
+        NO_RUNNABLE,
         PYTHON_FRAMEWORK_MARKERS,
         PYTHON_TEST_MARKERS,
         confined_files,
@@ -492,10 +496,10 @@ def discover_project(project_dir:Path, skill_pack_root:Path|None=None)->dict[str
         documents = _documents_module(root, pack)
         if documents is not None:
             return build_report("ready", root.name, [documents], [], [], [], project_fingerprint(root, documents["detected_from"]))
-        return build_report("error",root.name,[],[],[],["build manifests were not found"])
+        return build_report("error",root.name,[],[],[],[NO_MANIFESTS])
     modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests); evidence=[_rel(root,p) for p in manifests]
     if errors:return build_report("error",root.name,[],[],warnings,sorted(errors),project_fingerprint(root,evidence))
-    if not modules:return build_report("error",root.name,[],[],warnings,["runnable modules were not found"],project_fingerprint(root,evidence))
+    if not modules:return build_report("error",root.name,[],[],warnings,[NO_RUNNABLE],project_fingerprint(root,evidence))
     modules=sorted(modules,key=lambda m:(m["root"],m["id"]))
     for module in modules:
         module["readiness"]=_module_readiness(module)

@@ -32,6 +32,14 @@ MANIFEST_LANGUAGES = {
     "pom.xml": "java", "build.gradle": "java", "build.gradle.kts": "java",
     "package.json": "typescript", "go.mod": "go",
 }
+STACK_LABELS = {"python": "Python", "java": "Java", "typescript": "TypeScript", "go": "Go"}  # how the message names a language of MANIFEST_LANGUAGES
+NO_MANIFESTS = "build manifests were not found"  # the two refusals of discovery that mean "no module of a supported stack"
+NO_RUNNABLE = "runnable modules were not found"
+NO_MODULE_ERRORS = frozenset({NO_MANIFESTS, NO_RUNNABLE})
+# Signs of other stacks: for the message only, discovery never reads this table.  ("*.ext" matches a suffix, a bare name a file name.)
+FOREIGN_STACK_SIGNS = (("*.csproj", ".NET"), ("*.fsproj", ".NET"), ("*.vbproj", ".NET"), ("*.sln", ".NET"), ("Cargo.toml", "Rust"),
+                       ("Gemfile", "Ruby"), ("composer.json", "PHP"), ("Package.swift", "Swift"), ("mix.exs", "Elixir"),
+                       ("build.sbt", "Scala"), ("pubspec.yaml", "Dart"))
 
 
 def confined_files(root: Path) -> list[Path]:
@@ -72,3 +80,23 @@ GO_TEST_MARKERS: list[tuple[str, str]] = []
 
 def manifest_language(name: str) -> str | None:
     return MANIFEST_LANGUAGES.get(name)
+
+
+def no_module_text(root: Path) -> tuple[str, str]:
+    """``(message, fix)`` for a project in which discovery finds no module: the signs of other stacks found there and the stacks
+    the package supports (the manifests of MANIFEST_LANGUAGES).  The fix never names a command that gives the same refusal."""
+    names = {path.name for path in confined_files(root)}
+    found: dict[str, list[str]] = {}
+    for sign, stack in FOREIGN_STACK_SIGNS:
+        if any(name.endswith(sign[1:]) for name in names) if sign.startswith("*") else sign in names:
+            found.setdefault(stack, []).append(sign)
+    supported = {}
+    for manifest, language in MANIFEST_LANGUAGES.items():
+        supported.setdefault(STACK_LABELS.get(language, language), []).append(manifest)
+    message = "модулей поддерживаемых стеков не найдено"
+    if found:
+        message += "; найдено: " + "; ".join(f"{stack}: {', '.join(signs)}" for stack, signs in found.items())
+    message += ". Пакет работает только с модулями стеков: " + "; ".join(f"{label} ({', '.join(files)})" for label, files in supported.items())
+    fix = ("кейсы только по документам пакет делает для папки без исходных файлов и без файлов сборки: положите документы в такую папку "
+           "и запустите ready на ней; код этого проекта пакет не разбирает")
+    return message, fix

@@ -17,13 +17,13 @@ if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
     from .discover_project import SOURCE_SUFFIXES, _ok, _source_dir_has_code, discover_project
     from .schema_validation import StrictJsonError, load_json_strict
-    from .stack_catalog import is_ignored_path
+    from .stack_catalog import NO_MODULE_ERRORS, is_ignored_path, no_module_text
     from .skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 else:
     from confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
     from discover_project import SOURCE_SUFFIXES, _ok, _source_dir_has_code, discover_project
     from schema_validation import StrictJsonError, load_json_strict
-    from stack_catalog import is_ignored_path
+    from stack_catalog import NO_MODULE_ERRORS, is_ignored_path, no_module_text
     from skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 
 
@@ -827,7 +827,10 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     if discovery.get("status") == "error":
         raw_errors = discovery.get("errors", [])
         errors = [str(error) for error in raw_errors] if isinstance(raw_errors, list) and raw_errors else ["discovery_invalid"]
-        return _receipt("error", root, False, modules, [], errors, fingerprint, 2)
+        receipt = _receipt("error", root, False, modules, [], errors, fingerprint, 2)
+        if NO_MODULE_ERRORS.issuperset(errors):  # no module of a supported stack: said with what was found, not as a bare error
+            receipt["_message"], receipt["_fix"] = no_module_text(root)
+        return receipt
     if explicit_target is not None and _resolve_explicit_target(root, explicit_target) is None:
         return _receipt("error", root, False, modules, [], ["source_target_invalid"], fingerprint, 2)
     try:

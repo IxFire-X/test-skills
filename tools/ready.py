@@ -222,6 +222,7 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
     """Validity of .skillsrc and its drift from the project, through the existing init flow (no write)."""
     from tools.fixes import fix_for
     from tools.init_skillsrc import answers_hint, ensure_skillsrc
+    from tools.stack_catalog import NO_MODULE_ERRORS  # the package is imported inside the check that needs it (ready starts before its dependencies are known)
     from tools.skillsrc_manifest import COMMENTS_FIX, COMMENTS_MESSAGE, json_with_comments, skillsrc_file_problem
 
     unreadable = skillsrc_file_problem(Path(project) / ".skillsrc")  # the scan's SKILLSRC_UNREADABLE, seen here first
@@ -244,6 +245,8 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
     if module is None and (status == "conflict" or status == "needs_input" and not (Path(project) / ".skillsrc").is_file()) and module_choice(project):
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
     if not (Path(project) / ".skillsrc").is_file():
+        if status == "error" and receipt.get("_fix") and NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop: no module of a supported stack
+            return [_row("skillsrc", CASES, "STOP", str(receipt["_message"]), str(receipt["_fix"]), {"no_module": True})]
         return [_row("skillsrc", CASES, "OK", ".skillsrc нет — первый scan создаст его по проекту")] if status in {"preview", "created"} else \
             [_row("skillsrc", CASES, "STOP", ".skillsrc не создаётся: " + (_question_text(receipt.get("questions")) if status == "needs_input"
                                                                          else f"{status} {receipt.get('errors') or receipt.get('questions')}"),
@@ -768,12 +771,13 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
                 rows.extend(run())
             except Exception as error:
                 rows.append(_row(name, CASES, "STOP", f"{type(error).__name__}: {error}", _init_command(project)))
+        no_module = any(row["id"] == "skillsrc" and (row.get("details") or {}).get("no_module") for row in rows)  # the skillsrc row said it; no second stop
         try:
-            module_row, selected = check_module(project, module)
+            module_row, selected = (None, None) if no_module else check_module(project, module)
         except Exception as error:
             said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if type(error).__name__ == "NeedsInput" else f".skillsrc не читается: {type(error).__name__}: {error}"
             module_row, selected = _row("module", CASES, "STOP", said, _init_command(project)), None
-        rows.append(module_row)
+        rows.extend([module_row] if module_row else [])
         if selected is not None and (shared_row := check_shared_data(selected)) is not None:
             rows.append(shared_row)
         if selected is not None:
