@@ -45,6 +45,24 @@ def test_a_prepare_without_a_model_id_says_what_the_report_misses(tmp_path: Path
     assert out["result"]["note"] == next_step.NO_MODEL_NOTE
 
 
+def test_a_prepare_of_a_model_step_comes_with_the_advice_on_the_model_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = shared_generator_run(tmp_path)
+    _code, out = answer_batch(capsys, run, 0)
+    assert out["result"]["next"]["verb"] == "prepare" and out["result"]["next_command_add"] == next_step.MODEL_ID_ADVICE
+    assert durable_status(run["root"])["next_command_add"] == next_step.MODEL_ID_ADVICE
+    _code, out = answer_batch(capsys, run, 1)
+    assert out["result"]["state"] == "review" and out["result"]["next_command_add"] == next_step.REVIEWER_ID_ADVICE
+
+
+def test_a_command_that_is_not_a_prepare_of_a_model_step_has_no_advice(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = shared_generator_run(tmp_path)
+    _code, out = call(capsys, "prepare", run["root"], run["stages"][0], "--model-id", "m1")
+    assert out["result"]["next"]["verb"] == "submit" and "next_command_add" not in out["result"] and "next_command_add" not in durable_status(run["root"])
+    (tmp_path / "paused").mkdir()
+    paused = durable_status(shared_paused_run(tmp_path / "paused")[0])
+    assert paused["state"] == "scope_pause" and paused["next"]["verb"] == "prepare" and "next_command_add" not in paused
+
+
 def test_a_refusal_of_another_step_names_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
     code, out = call(capsys, "submit", run["root"], run["stages"][0])

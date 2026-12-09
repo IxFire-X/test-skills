@@ -4,6 +4,7 @@
    "answered",
    "next",
    "next_command",
+   "next_command_add",
    "stage",
    "state",
    "waiting_for"
@@ -13,6 +14,7 @@
    "model_call",
    "next",
    "next_command",
+   "next_command_add",
    "plan",
    "requirements_file",
    "reused_from",
@@ -35,6 +37,7 @@
    "answered",
    "next",
    "next_command",
+   "next_command_add",
    "requirements_file",
    "stage",
    "state",

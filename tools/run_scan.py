@@ -149,6 +149,10 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         result.pop(gone, None)
     if not bare and (command := next_command(project, Path(run_root), result["next"], result.get("abandon"), result.get("reuse"))):
         result["next_command"] = command
+        from tools.next_step import model_id_advice  # up the layers
+
+        if advice := model_id_advice(result):
+            result["next_command_add"] = advice
     return result
 
 

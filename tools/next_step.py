@@ -15,10 +15,21 @@ from tools.model_steps import read_model_request
 from tools.run_journal import closure_cache, derive_state
 
 # what ``status`` says of the way on, as it says it
-_KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning")
+_KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning", "next_command_add")
 _RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNREADABLE:")  # warnings of ``status`` that no answer of a step carries
 NO_MODEL_NOTE = ("без --model-id в отчёте у этого шага не будет модели; не повторяй prepare ради --model-id: запрос от повторного prepare не меняется; "
                  "у следующих prepare называй --model-id <ID модели твоей сессии>")
+MODEL_ID_ADVICE = "добавь к этой команде --model-id с ID модели твоей сессии: в команде его нет, а без него у шага не будет модели в отчёте"
+REVIEWER_ID_ADVICE = "добавь к этой команде --model-id с ID модели проверяющей сессии, не автора: в команде его нет, а без него у шага не будет модели в отчёте"
+_MODEL_STATES = ("marker", "generator", "review", "automation", "automation_review")  # the steps a model answers; the plan and the scope pause take no model
+
+
+def model_id_advice(found: Mapping[str, Any]) -> str | None:
+    """The advice to add ``--model-id`` where ``next_command`` is a ``prepare`` of a step a model answers (not the plan, not a step of the code); the code never writes the id itself."""
+    step = found.get("next") or {}
+    if step.get("verb") != "prepare" or "answer_slot" not in found or not found.get("next_command") or step.get("stage") in ("plan", "scope") or found.get("state") not in _MODEL_STATES:
+        return None
+    return REVIEWER_ID_ADVICE if found["state"] in ("review", "automation_review") else MODEL_ID_ADVICE
 
 
 def compares_project(run_root: Path) -> bool:
