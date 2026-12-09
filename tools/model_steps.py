@@ -675,7 +675,7 @@ def _publish_model_stage_artifact(
     if isinstance(reuse, Mapping) and not _is_source_answer(root, reuse, stage_instance_id, value, content_digest):  # a reused answer is not changed
         from tools.run_scan import printed_or
 
-        _model_stage_artifact_target(_run_root(Path(root).parent / str(reuse["run_id"]))[1], str(reuse["attempt_id"]), str(reuse["response_digest"]))
+        _model_stage_artifact_target(_run_root(Path(root).parent / str(reuse["run_id"]))[1], str(reuse["attempt_id"]), str(reuse["response_digest"]))  # the source run must still be there: a removed one is refused here (invalid run root), before the mismatch
         raise ModelReuseMismatch(
             f"MODEL_REUSE_MISMATCH: {stage_instance_id}: ответ {content_digest}, а запрос переиспользует ответ {reuse['response_digest']} "
             f"прогона {reuse['run_id']}; fix: ответ этой стадии берёт код из источника — повтори prepare --stage <стадия> --reuse-from <run_id>, "
