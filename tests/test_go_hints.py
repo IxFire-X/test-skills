@@ -199,7 +199,7 @@ def test_the_refusal_of_a_source_answer_does_not_send_the_person_to_write_the_fi
 
 # (d) a request for autotests in a language without an adapter
 
-@pytest.mark.parametrize(("fixture", "language"), [("go", "Go"), ("typescript", "TypeScript")])
+@pytest.mark.parametrize(("fixture", "language"), [("go", "Go"), ("typescript", "JavaScript/TypeScript")])
 def test_scan_refuses_local_pilot_on_a_language_without_an_adapter_in_words(tmp_path: Path, capsys: pytest.CaptureFixture[str], fixture: str, language: str) -> None:
     from tools import run_pipeline
 
@@ -211,7 +211,7 @@ def test_scan_refuses_local_pilot_on_a_language_without_an_adapter_in_words(tmp_
     assert not (project / ".pilot-runs").exists()
 
 
-@pytest.mark.parametrize(("fixture", "language"), [("go", "Go"), ("typescript", "TypeScript")])
+@pytest.mark.parametrize(("fixture", "language"), [("go", "Go"), ("typescript", "JavaScript/TypeScript")])
 def test_ready_refuses_local_pilot_on_a_language_without_an_adapter_in_words(tmp_path: Path, capsys: pytest.CaptureFixture[str], fixture: str, language: str) -> None:
     from tools import ready
 
@@ -276,3 +276,71 @@ def test_a_module_without_the_address_of_the_stand_is_still_lowered_with_the_way
     code, scanned = _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC, "--module", "api")
     assert code == 0 and scanned["policy_profile"] == "cases-only-v1", scanned
     assert "service_url_env" in scanned["execution_skipped"]["fix"] and "NO_AUTOTEST_LANGUAGE" not in json.dumps(scanned)
+
+
+# round 1 of the review
+
+def _go_with_internal(tmp_path: Path, mod: str = GO_MOD) -> Path:
+    project = _go(tmp_path)
+    (project / "go.mod").write_text(mod, encoding="utf-8")
+    (project / "internal").mkdir()
+    (project / "internal" / "x.go").write_text("package internal\n", encoding="utf-8")
+    return project
+
+
+def test_a_source_folder_the_package_wrote_on_an_answer_is_no_drift(tmp_path: Path) -> None:
+    """The file init wrote before (the dot was refused, the answer was «internal») stays unchanged, though discovery now offers the root."""
+    from tools.init_skillsrc import ensure_skillsrc
+
+    project = _go_with_internal(tmp_path)
+    _skillsrc(project, {"id": "root", "root": ".", "stack": {"language": "go", "build_tool": "go-mod", "framework": "unknown"},
+                        "paths": {"source": ["internal"]}, "detected_from": ["go.mod"]})
+    report = ensure_skillsrc(project, {}, False)
+    assert report["status"] == "unchanged", (report.get("proposal") or {}).get("structural_diff")
+
+
+def test_a_hand_written_dot_on_a_gin_module_is_no_drift(tmp_path: Path) -> None:
+    """A framework the person did not write (nothing reads it) is no drift, whatever value discovery gives."""
+    from tools.init_skillsrc import ensure_skillsrc
+
+    project = _go_with_internal(tmp_path, GO_MOD + "\nrequire github.com/gin-gonic/gin v1.10.0\n")
+    _skillsrc(project, {"id": "root", "root": ".", "stack": {"language": "go", "build_tool": "go-mod"}, "paths": {"source": ["."]},
+                        "detected_from": ["go.mod"]})
+    report = ensure_skillsrc(project, {}, False)
+    assert report["status"] == "unchanged", (report.get("proposal") or {}).get("structural_diff")
+
+
+def test_a_go_helper_beside_a_python_project_asks_no_module(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import ready
+
+    project = _python(tmp_path)
+    (project / ".skillsrc").unlink()
+    (project / "tools" / "gen").mkdir(parents=True)
+    (project / "tools" / "gen" / "go.mod").write_text(GO_MOD, encoding="utf-8")
+    (project / "tools" / "gen" / "main.go").write_text("package main\n\nfunc main() {}\n", encoding="utf-8")
+    code, report = _run(ready, capsys, "--project", str(project), "--profile", "cases-only-v1", "--docs", DOC)
+    assert not [row for row in report["checks"] if row["id"] == "module" and row["level"] == "STOP"], report["checks"]
+
+
+def test_a_go_project_with_nested_go_modules_keeps_all_of_them(tmp_path: Path) -> None:
+    from tools.discover_project import discover_project
+
+    project = _go(tmp_path)
+    (project / "_examples" / "fn").mkdir(parents=True)
+    (project / "_examples" / "fn" / "go.mod").write_text(GO_MOD, encoding="utf-8")
+    (project / "_examples" / "fn" / "main.go").write_text("package main\n\nfunc main() {}\n", encoding="utf-8")
+    assert sorted(module["id"] for module in discover_project(project)["modules"]) == ["_examples/fn", "root"]
+
+
+def test_the_refusal_of_autotests_says_no_run_is_made(tmp_path: Path) -> None:
+    from tools.stack_catalog import no_autotest_message
+
+    said = no_autotest_message("go")
+    assert said == "автотесты на Go пакет не пишет: local-pilot-v1 недоступен, на Go — только кейсы", said
+    assert "прогон идёт" not in said
+
+
+def test_a_project_of_javascript_is_named_javascript_or_typescript() -> None:
+    from tools.stack_catalog import no_autotest_message
+
+    assert "JavaScript/TypeScript" in no_autotest_message("typescript")
