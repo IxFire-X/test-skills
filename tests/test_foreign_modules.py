@@ -1,0 +1,151 @@
+"""fx32: the human answers the questions of .skillsrc only about the module named for the work.
+
+A module outside the task with a real question is not written into .skillsrc; its question is asked when somebody names it.  No stub
+stands in for the answer (a stub would be read by the next run as the person's word)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from tests.helpers_cli import run_cli
+from tools.init_skillsrc import answers_hint, ensure_skillsrc
+from tools.ready import check, check_skillsrc
+from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc
+
+PYPROJECT = '[project]\nname = "{}"\nversion = "1"\ndependencies = ["pytest"]\n'
+POM = "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>{}</artifactId><version>1</version></project>"
+
+
+def _module(root: Path, name: str, *, sources: bool = True) -> None:
+    """A Python module; without ``sources`` its source folder is a question (code lies in ``run/``, not in ``src/``)."""
+    folder = root / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "pyproject.toml").write_text(PYPROJECT.format(name.replace("/", "-")), encoding="utf-8")
+    place = folder / ("src" if sources else "run")
+    place.mkdir(exist_ok=True)
+    (place / "mod.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+
+
+def _click_like(tmp_path: Path) -> Path:
+    """The module of the task and two example modules, each with a question about its source folder (N8)."""
+    _module(tmp_path, "app")
+    (tmp_path / "app" / "docs").mkdir()
+    (tmp_path / "app" / "docs" / "req.md").write_text("Приложение считает.\n", encoding="utf-8")
+    _module(tmp_path, "examples/one", sources=False)
+    _module(tmp_path, "examples/two", sources=False)
+    return tmp_path
+
+
+def _ids(project: Path) -> dict[str, str]:
+    from tools.discover_project import discover_project
+
+    return {module["root"]: module["id"] for module in discover_project(project)["modules"]}
+
+
+def _written(project: Path) -> dict[str, dict]:
+    return {module["root"]: module for module in normalize_skillsrc(load_skillsrc(project / ".skillsrc"))["modules"]}
+
+
+def _fields(report: dict) -> list[str]:
+    return [question["field"] for question in report["questions"]]
+
+
+def test_init_with_a_named_module_asks_nothing_about_the_others(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    assert len(_fields(ensure_skillsrc(project, {}, False))) == 2  # without a module: as before
+    report = ensure_skillsrc(project, {}, True, selected_module=ids["app"])
+    assert report["status"] == "created" and report["questions"] == [], report
+    assert list(_written(project)) == ["app"]
+    assert any("examples/one" in note or ids["examples/one"] in note for note in report["warnings"]), report["warnings"]
+
+
+def test_the_question_of_the_named_module_is_asked_as_before(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    report = ensure_skillsrc(project, {}, False, selected_module=ids["examples/one"])
+    assert _fields(report) == [f"modules.{ids['examples/one']}.paths.source"], report
+
+
+def test_ready_with_a_named_module_asks_nothing_about_the_others(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    report = check(project, ["app/docs/req.md"], "cases-only-v1", ids["app"])
+    assert not [row for row in report["checks"] if row["id"] in {"skillsrc", "module"} and row["level"] == "STOP"], report["checks"]
+
+
+def test_ready_without_a_module_still_asks_to_name_one(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    report = check(project, ["app/docs/req.md"], "cases-only-v1", None)
+    [row] = [row for row in report["checks"] if row["id"] == "module"]
+    assert row["level"] == "STOP" and "назовите модуль" in row["message"], row
+
+
+def test_a_project_of_one_module_is_asked_as_before(tmp_path: Path) -> None:
+    _module(tmp_path, "scripts", sources=False)
+    assert _fields(ensure_skillsrc(tmp_path, {}, False)) == ["modules.scripts.paths.source"]
+    assert _fields(ensure_skillsrc(tmp_path, {}, False, selected_module="scripts")) == ["modules.scripts.paths.source"]
+
+
+def test_the_foreign_module_with_a_stand_question_is_not_asked(tmp_path: Path) -> None:
+    """N9: the named module is clean, the foreign one is a module of tests with the stand and the application code to name."""
+    for name, folder, java in (("app", "main", "Owner"), ("api-tests", "test", "OwnerApiTest")):
+        package = tmp_path / name / "src" / folder / "java" / "org" / "example"
+        package.mkdir(parents=True)
+        (tmp_path / name / "pom.xml").write_text(POM.format(name), encoding="utf-8")
+        (package / f"{java}.java").write_text(f"package org.example;\npublic class {java} {{}}\n", encoding="utf-8")
+    assert [item for item in _fields(ensure_skillsrc(tmp_path, {}, False)) if "api-tests" in item]  # the question is real
+    report = ensure_skillsrc(tmp_path, {}, False, selected_module="app")
+    assert not [item for item in report["questions"] if "api-tests" in item["field"]], report
+
+
+def test_a_foreign_module_named_later_is_asked_and_the_written_module_stays(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    ensure_skillsrc(project, {}, True, selected_module=ids["app"])
+    first = (project / ".skillsrc").read_bytes()
+    app_before = _written(project)["app"]
+    asked = ensure_skillsrc(project, {}, True, selected_module=ids["examples/one"])
+    assert asked["status"] == "needs_input" and _fields(asked) == [f"modules.{ids['examples/one']}.paths.source"], asked
+    assert (project / ".skillsrc").read_bytes() == first  # nothing taken silently
+    done = ensure_skillsrc(project, {asked["questions"][0]["id"]: "run"}, True, selected_module=ids["examples/one"])
+    assert done["status"] == "updated", done
+    written = _written(project)
+    assert sorted(written) == ["app", "examples/one"] and written["app"] == app_before
+    assert written["examples/one"]["paths"]["source"] == ["run"]
+
+
+def test_ready_for_a_module_missing_from_the_file_asks_its_question_with_the_module_in_the_command(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    ensure_skillsrc(project, {}, True, selected_module=ids["app"])
+    [row] = check_skillsrc(project, ids["examples/one"])
+    assert row["level"] == "STOP" and f"--module {ids['examples/one']}" in row["fix"], row
+
+
+def test_the_hint_of_init_names_the_module(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    questions = ensure_skillsrc(project, {}, False, selected_module=ids["examples/one"])["questions"]
+    assert f"--module {ids['examples/one']}" in answers_hint(project, questions, ids["examples/one"])
+    assert "--module" not in answers_hint(project, questions)
+
+
+def test_the_init_command_takes_the_module(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    done = run_cli("tools.init_skillsrc", "--project", project, "--module", ids["app"], "--write")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert json.loads(done.stdout)["status"] == "created" and list(_written(project)) == ["app"]
+
+
+def test_scan_appends_the_named_module_missing_from_the_file(tmp_path: Path) -> None:
+    from tools.run_scan import init_skillsrc_run
+    from types import SimpleNamespace
+
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    ensure_skillsrc(project, {}, True, selected_module=ids["app"])
+    _, receipt = init_skillsrc_run(project, SimpleNamespace(module=ids["examples/one"], profile="cases-only-v1"))
+    assert receipt["status"] == "needs_input", receipt  # the question about the module, not MODULE_UNKNOWN later
+    assert list(_written(project)) == ["app"]
