@@ -683,6 +683,18 @@ def module_test_roots(project: Path, inventory: Mapping[str, Any]) -> tuple[str,
                  for root in (item.get("paths") or {}).get("tests") or [] if isinstance(root, str))
 
 
+def module_language(project: Path, module_id: str | None) -> str | None:
+    """The language of the module the ``.skillsrc`` of the project names (the plan measures a run with autotests by it); None where nothing reads."""
+    from tools.skillsrc_manifest import SkillsrcError, normalize_skillsrc, parse_skillsrc_bytes, select_module
+
+    try:
+        module = select_module(normalize_skillsrc(parse_skillsrc_bytes((project / ".skillsrc").read_bytes(), project=project)), module_id)
+    except (OSError, SkillsrcError, KeyError, TypeError, ValueError):
+        return None
+    stack = module.get("stack")
+    return str(stack.get("language")) if isinstance(stack, Mapping) and stack.get("language") else None
+
+
 def _comparable(project: Path, inventory: Mapping[str, Any]) -> dict[str, Any]:
     """The inventory as «the same project» reads it — the whole body but its digest, without the files the package wrote in earlier runs (``own_files``)
     and the build directories (BUILD_OUTPUT: not walked, the model never sees them).  What else the inventory says (path, bytes, kind, language, origin, the other exclusions) stays.
@@ -1234,11 +1246,11 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
     texts, automation, openspec = _named_texts(project, root, attempt, receipts), attempt.get("policy_profile") == PROFILE_LOCAL_PILOT, any(path.startswith("openspec/") for path in named)
     size = (csv_import_size(count) if not request.get("docs") and request.get("cases") else  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
-            large_document(project, texts, named, automation, count, openspec))
+            large_document(project, texts, named, automation, count, openspec, module_language(project, str(attempt.get("module")))))
     bloat = None
     if size:  # more rows than the document has numbers, and its numbers fit: not a document too large, a marker that took paragraphs for requirements
         found_labels = _label_found(project, root, attempt, receipts)
-        by_numbers = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec)
+        by_numbers = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec, module_language(project, str(attempt.get("module"))))
         bloat = None if by_numbers and by_numbers[0] else bloated_marker(count, found_labels)
     if size and size[0]:  # the review of this set cannot be held: before the generator writes a byte, the sections `ready` names — or, where nothing tells them apart, the honest way out
         if bloat:  # no fix tail: the fix of this cause is in tools.fixes

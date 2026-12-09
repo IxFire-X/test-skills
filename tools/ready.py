@@ -479,7 +479,7 @@ def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str]
     return rows
 
 
-def check_size(project: Path, docs: Sequence[str], automation: bool) -> list[dict[str, Any]]:
+def check_size(project: Path, docs: Sequence[str], automation: bool, language: str | None = None) -> list[dict[str, Any]]:
     """The numbers of the plain documents against what one review holds (``build_context.large_document``): a line, never a stop — the plan stops a run that cannot be reviewed."""
     from tools.build_context import large_document, say
     from tools.doc_sections import resolve_spec
@@ -496,7 +496,7 @@ def check_size(project: Path, docs: Sequence[str], automation: bool) -> list[dic
             if heading := resolve_spec(root, raw)[1]:
                 named.setdefault(rel, []).append(heading)
     try:
-        found = large_document(root, documents, named, automation)
+        found = large_document(root, documents, named, automation, language=language)
     except (OSError, ValueError):  # a foreign .skillsrc (SkillsrcError is a ValueError): the skillsrc row says what is wrong
         return []
     return [_row("docs:size", CASES, "WARN", say(found[1], found[2]))] if found else []
@@ -781,6 +781,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     except HostStop as stop:  # scan refuses the same request: said here, before anything else
         rows.append(_row("command", CASES, "STOP", f"{stop.code}: {stop}", stop.fix))
         return {"status": "BLOCKED", "project": str(project), "profile": requested_profile, "checks": rows}
+    selected = None
     if deps["level"] != "OK":
         skipped = "пропущено до установки зависимостей пакета"
         rows.extend(_row(name, CASES, "WARN", skipped, deps.get("fix")) for name in ("pack", "skillsrc", "module", "scan"))
@@ -858,7 +859,8 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     rows.append(_row("run:freeze", CASES, "OK", freeze))
     if not any(row["id"] == "context:openspec" and row["level"] == "STOP" for row in rows):  # beside the stop of a MODIFIED the warning only confuses
         rows.extend(check_openspec_base(project, typed, paths, bool(cases), excludes))
-    rows.extend(check_size(project, typed, profile == PROFILE_LOCAL_PILOT and any(row["id"] == "execution:build" and row["level"] == "OK" for row in rows)))
+    rows.extend(check_size(project, typed, profile == PROFILE_LOCAL_PILOT and any(row["id"] == "execution:build" and row["level"] == "OK" for row in rows),
+                           language=((selected or {}).get("stack") or {}).get("language") if isinstance((selected or {}).get("stack"), Mapping) else None))
     # a hint, never a STOP — whether the CLI opens a fresh reviewer is known only to the agent.
     from tools.skillsrc_manifest import skillsrc_review_self
 

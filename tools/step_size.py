@@ -37,6 +37,7 @@ from tools.run_store import project_of
 
 PACK = Path(__file__).resolve().parents[1]
 DEFAULT_BUDGET = 500_000
+AUTOTEST_ROLES = ("tc-to-autotest", "autotest-reviewer")  # the steps of the mode with autotests: their input is the cases and the code of the tests
 DEFAULT_WINDOW = 1_000_000  # the working model: 239k tokens / 0.239 tok/B
 OVER_BUDGET = "STEP_OVER_BUDGET"
 RECORD = "step-sizes.jsonl"
@@ -1043,6 +1044,9 @@ def measure(project: Path, files: Iterable[Path], role: str | None = None, *, to
     hint = None if fits else (f"вход шага {total} Б больше бюджета {budget_bytes} Б: сузьте контекст — --target <путь> модуля, "
                               "paths/include модуля в .skillsrc, файлы, которые модели не нужны, — в .skillsrc paths.exclude (только контекст; опись их держит) "
                               "или меньше файлов шага; бюджет — .skillsrc limits.step_input_bytes")
+    if not fits and role in AUTOTEST_ROLES:  # the input of these steps grows with the cases, not with the code: the advice is the number of requirements of a run
+        hint = (f"вход шага {total} Б больше бюджета {budget_bytes} Б: в следующий раз меньше требований за прогон — документ по разделам (--docs путь#раздел); "
+                "бюджет — .skillsrc limits.step_input_bytes")
     return {"bytes": total, "input_bytes": input_bytes, "role_bytes": role_bytes, "role": role, "files": len(paths),
             "tokens_est": round(total * tokens_per_byte), "tokens_per_byte": tokens_per_byte, "budget_bytes": budget_bytes,
             "fits": fits, "warning": None if fits else OVER_BUDGET, "hint": hint}
