@@ -683,6 +683,16 @@ def module_test_roots(project: Path, inventory: Mapping[str, Any]) -> tuple[str,
                  for root in (item.get("paths") or {}).get("tests") or [] if isinstance(root, str))
 
 
+def _requirement_lines(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[int]]:
+    """The lines the requirements of the marker name in their documents (the first provenance ``path:line`` of each)."""
+    lines: dict[str, list[int]] = {}
+    for row in rows:
+        provenance = row.get("provenance")
+        if found := _PROVENANCE_LINE.match(provenance[0]) if isinstance(provenance, list) and provenance and isinstance(provenance[0], str) else None:
+            lines.setdefault(found.group("path"), []).append(int(found.group("line")))
+    return lines
+
+
 def module_language(project: Path, module_id: str | None) -> str | None:
     """The language of the module the ``.skillsrc`` of the project names (the plan measures a run with autotests by it); None where nothing reads."""
     # a function-level import: skillsrc_manifest is not loaded at the start of every command
@@ -1247,7 +1257,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
     texts, automation, openspec = _named_texts(project, root, attempt, receipts), attempt.get("policy_profile") == PROFILE_LOCAL_PILOT, any(path.startswith("openspec/") for path in named)
     size = (csv_import_size(count) if not request.get("docs") and request.get("cases") else  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
-            large_document(project, texts, named, automation, count, openspec, module_language(project, str(attempt.get("module")))))
+            large_document(project, texts, named, automation, count, openspec, module_language(project, str(attempt.get("module"))), _requirement_lines(found["requirements"])))
     bloat = None
     if size:  # more rows than the document has numbers, and its numbers fit: not a document too large, a marker that took paragraphs for requirements
         found_labels = _label_found(project, root, attempt, receipts)

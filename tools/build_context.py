@@ -11,7 +11,7 @@ import sys
 import unicodedata
 from collections import Counter
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from tools.json_cli import JsonArgumentParser, emit_error
 from tools.openspec_scope import SCOPE_HEADS, SHOWN
@@ -161,13 +161,13 @@ OPENSPEC_ADVICE = "назовите меньше областей: --docs opensp
 
 
 def large_document(project: Path, documents: Mapping[str, str], named: Mapping[str, Any], automation: bool, requirements: int | None = None,
-                   openspec: bool = False, language: str | None = None) -> tuple[bool, str, str | None] | None:
+                   openspec: bool = False, language: str | None = None, requirement_lines: Mapping[str, Sequence[int]] | None = None) -> tuple[bool, str, str | None] | None:
     """The numbers of the plain documents (*documents*: shown path → text; *named*: path → the headings ``--docs`` names, none for the whole file) against what one review holds,
     before any model: None where the set fits, else ``(hard, estimate, advice)`` — hard: the estimate is over the step budget (the plan refuses), else over the size that was
     checked well (a warning); the advice (None: no headings tell the numbers apart) names the runs by sections, taken together up to REVIEW_SOFT; ``say`` joins it to the estimate.
     *requirements*: the plan knows the requirements of the marker — the exact number, whatever the document is (without numbers, OpenSpec, ``id_pattern``): the estimate is theirs,
     the sections still come from the numbers of the document where it has them; *openspec*: the advice is fewer areas; *language*: of the module (a run with autotests: the measure of the campaign
-    of that language, a warning beside the stop; python — its own, any other — the Java one)."""
+    of that language, a warning beside the stop; python — its own, any other — the Java one); *requirement_lines*: the lines of the requirements of the marker per document (the plan has them): a document with no numbers is told apart by its headings by them."""
     from tools.doc_sections import SectionMissing, find_section, split_sections
     from tools.step_size import MODES, role_files, step_budget
 
@@ -184,6 +184,10 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
         lines = sorted(line for line, _label in counted_labels(text) if not within or any(item.first <= line <= item.last for item in within))
         if lines:
             marks[path] = (text, lines, within)
+    if not marks and requirement_lines:  # no numbers in the documents: the lines of the marker's requirements stand for them, the headings tell the sections apart
+        for path, text in documents.items():
+            if lines := sorted(set(requirement_lines.get(path) or ())):
+                marks[path] = (text, lines, [])
     total = requirements if requirements is not None else sum(len(lines) for _text, lines, _within in marks.values())
     budget = step_budget(project)
     room = budget - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))  # no step yet: every insert the review may read
