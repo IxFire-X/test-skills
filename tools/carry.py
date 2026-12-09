@@ -225,11 +225,19 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
                     and before["verbatim"] and after["verbatim"] and bool(after["blocks"]) and before["blocks"] == after["blocks"])
 
         plan = carry_plan(source, requirements, same, answers)
+        found = _found_again(source["source_requirements"], requirements)
+        whole = {row["source_requirement_id"] for row in requirements}
+        changed = len(whole - {new for old, new in found.items() if same(old, new)})  # the requirements that are not what they were, by themselves
+        tied = round(plan["share"] * len(whole)) - changed  # the unchanged ones the cases tie to them
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:  # doubt is never a carry, and no command fails for it
         return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0,
                 "reason": f"канон прогона-источника не разбирается: {type(error).__name__}: {str(error)[:200]}"}
-    why = "затронуто больше половины требований" if plan["share"] < 1.0 else "ни у одной связанной группы требований не подтверждены те же строки документов"
-    return plan if plan["carried"] else {**plan, "reason": reason or why}  # a share of 1: no group passed
+    if plan["carried"]:
+        return plan
+    why = ("ни у одной связанной группы требований не подтверждены те же строки документов" if changed >= len(whole) else
+           f"изменено требований: {changed}; кейсы прошлого прогона связывают с ними ещё {tied} из {len(whole)} — "
+           "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+    return {**plan, "reason": reason or why}  # nothing is carried: the documents, the groups or the limit
 
 
 def _called(cases: Sequence[Mapping[str, Any]]) -> set[str]:
@@ -501,7 +509,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
     if run_id == root.name:
         raise model_inputs.ModelReuseRefused("MODEL_REUSE_REFUSED: тот же прогон — переиспользуется только прошлый прогон")
     if attempt["policy_profile"] != PROFILE_CASES_ONLY or _csv_given(root):
-        return {"reason": "в прогон с автотестами или с --cases кейсы не переносятся"}
+        return {"reason": NEVER_CARRIED}
     with pilot_state.as_recorded(Path(project) / ".pilot-runs" / run_id):  # its documents may have changed: the files of the code are compared apart (``code_differences``)
         source = model_inputs.run_source(project, run_id, whole=False, wait=wait)
         pack = model_inputs.skill_pack_digest()
@@ -558,29 +566,42 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
     return {**found, "choice": choice} if choice["carried"] else {"reason": choice["reason"]}
 
 
-def source_for_plan(run_root: Path) -> str | None:
-    """The newest earlier run of the project whose cases the plan of this run carries (:func:`carry_from`), None where there is none.  Only reads; a run
-    that is busy, does not read or carries nothing is passed over, and whatever fails here leaves the ordinary plan."""
+NEVER_CARRIED = "в прогон с автотестами или с --cases кейсы не переносятся"
+
+
+def plan_source(run_root: Path) -> tuple[str | None, str | None]:
+    """``(run, None)``: the newest earlier run of the project whose cases the plan of this run carries (:func:`carry_from`); ``(None, reason)``: there
+    is none — *reason* is that of the newest earlier run that says one; ``(None, None)``: no earlier run, or nothing to say.  Only reads; a run that is
+    busy, does not read or carries nothing is passed over, and whatever fails here leaves the ordinary plan."""
     from tools import model_inputs, pilot_state
     from tools.batch_assembly import in_scope_requirements
     from tools.run_store import project_of
 
     failures = (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError)  # a journal, a receipt, a lock, a refusal
-    root = Path(run_root).resolve()
+    root, said = Path(run_root).resolve(), None
     with contextlib.suppress(*failures), pilot_state.closure_cache():
         project, state = project_of(root), pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
         runs = [path for path in (project / ".pilot-runs").iterdir() if path.name != root.name and (path / "events.jsonl").is_file()]
-        if not runs or cases_never_carried(root, attempt):
-            return None  # no earlier run, or nothing is carried into such a run: nothing more is read
+        if not runs:
+            return None, None
+        if cases_never_carried(root, attempt):
+            return None, NEVER_CARRIED  # nothing is carried into such a run: nothing more is read
         inputs = model_inputs.plan_inputs(root, str(attempt["attempt_id"]), state)
         wanted = in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]})
         own = _own(project, root, state, attempt)
         for path in sorted(runs, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True):
             with contextlib.suppress(*failures):
-                if "reason" not in carry_from(project, root, state, attempt, path.name, wanted, wait=1.0, own=own):
-                    return path.name
-    return None
+                found = carry_from(project, root, state, attempt, path.name, wanted, wait=1.0, own=own)
+                if "reason" not in found:
+                    return path.name, None
+                said = said or str(found["reason"])
+    return None, said
+
+
+def source_for_plan(run_root: Path) -> str | None:
+    """The newest earlier run the plan of this run carries cases from (:func:`plan_source`), None where there is none."""
+    return plan_source(run_root)[0]
 
 
 def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
@@ -606,14 +627,19 @@ def _has_earlier_runs(run_root: Path) -> bool:
 
 
 def reuse_flag(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> str:
-    """What ``next`` adds to its command: ``--reuse-from`` of the run the suggestion of the scan (``marker_reuse_suggestion``) offers for *stage*, and for the
+    return reuse_advice(run_root, verb, stage, offer)[0]
+
+
+def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> tuple[str, str | None]:
+    """What ``next`` adds to its command, and for the plan with no source the reason it carries nothing (:func:`plan_source`), as ``(flag, reason)``;
+    the flag: ``--reuse-from`` of the run the suggestion of the scan (``marker_reuse_suggestion``) offers for *stage*, and for the
     plan, where it offers none, the run the plan carries cases from (:func:`source_for_plan`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
     anew takes no flag on.  Before any model stage was asked the search is the scan's again.  No source, no flag."""
     from tools import pilot_state
     from tools.run_scan import command_token
 
-    found = None
+    found = reason = None
     if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
         with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
             suggestion = offer
@@ -621,8 +647,9 @@ def reuse_flag(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] |
                 attempt_id, asked, source = _taken_from(run_root)
                 suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id)
             found = (suggestion or {}).get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in (suggestion or {}).get("stages") or []) else None
-        found = found or (source_for_plan(run_root) if stage == "plan" else None)
-    return f" --reuse-from {command_token(found)}" if found else ""
+        if not found and stage == "plan":
+            found, reason = plan_source(run_root)
+    return (f" --reuse-from {command_token(found)}" if found else ""), reason
 
 
 def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> Mapping[str, Any] | None:

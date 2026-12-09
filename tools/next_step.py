@@ -15,7 +15,7 @@ from tools.model_steps import read_model_request
 from tools.run_journal import closure_cache, derive_state
 
 # what ``status`` says of the way on, as it says it
-_KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning", "next_command_add")
+_KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning", "next_command_add", "carry_reason")
 _RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNREADABLE:")  # warnings of ``status`` that no answer of a step carries
 NO_MODEL_NOTE = ("без --model-id в отчёте у этого шага не будет модели; не повторяй prepare ради --model-id: запрос от повторного prepare не меняется; "
                  "у следующих prepare называй --model-id <ID модели твоей сессии>")
