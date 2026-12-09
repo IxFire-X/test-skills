@@ -81,6 +81,32 @@ Do not write the response body into the `text` of an expectation: the code build
 ]
 ```
 
+## A case with a setup (`setup`: the machine preparation of a precondition)
+
+A precondition line can have an operation of its own that runs before the first step and checks nothing: the case has a `setup` list, beside `steps`. A setup item is a step without
+`action`, `test_data` and `expectations`: `setup_id`, `precondition_index`, `operation`, `inputs`, `outputs`. Write `setup` only when a precondition needs such an operation; a case without it has no key.
+
+```json
+{ "case_id": "TC-B1-003", "preconditions": ["Есть владелец Davis"],
+  "setup": [
+    { "precondition_index": 0,
+      "operation": { "kind": "project_action", "capability_id": "CAP-B1-create_owner" },
+      "inputs": [ { "target": { "location": "arg", "name": "last_name" }, "source": { "kind": "literal", "value": "Davis" } } ],
+      "outputs": [ { "output_id": "ownerId", "source": { "kind": "project_result", "name": "id" } } ] }
+  ],
+  "steps": [
+    { "action": "<что сделать>", "test_data": "<данные>", "operation": { "kind": "project_action", "capability_id": "CAP-B1-find_owner" },
+      "inputs": [ { "target": { "location": "arg", "name": "owner_id" }, "source": { "kind": "setup_output", "setup_id": "SETUP-B1-003-01", "output_id": "ownerId" } } ],
+      "outputs": [], "expectations": [ "… as in a step …" ] }
+  ] }
+```
+
+- `setup_id` — the code puts it: `SETUP-<case_id tail>-<NN>` by the position in the list (`TC-B1-003`, the first setup → `SETUP-B1-003-01`); you write it only in a reference: `{"kind": "setup_output", "setup_id": "SETUP-B1-003-01", "output_id": "ownerId"}`. The code also puts `display_order` and the ids of the setup's inputs and outputs, and the version of the document (`1.2.0`).
+- `precondition_index` — yours, the number of the precondition line (from 0) that this setup prepares; there must be such a line in `preconditions` (otherwise `SETUP_PRECONDITION_UNKNOWN`).
+- A setup is checked as a step without expectations: its `operation`, `inputs` and `outputs` follow the same rules (a capability from `operation_capabilities`, types of the literals and results, an HTTP binding).
+- A reference to the output of a setup (`setup_output`) is to a setup of the same case: a step may read any of them, a setup only one above it in the list (`SEMANTIC_FORWARD_SETUP_OUTPUT`); an unknown `setup_id` or `output_id` is `SEMANTIC_UNKNOWN_SETUP_OUTPUT`. `setup_id` is unique in the whole document.
+- In a `param_group` the setup of the members is one: the same operations, only the ids and the literal values differ.
+
 ## Three checks that weaken first
 
 Each expectation is only what the schema operators express (`equals`, `contains` — a string in a string, `greater_*`, `length_equals`, …) over
