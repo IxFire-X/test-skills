@@ -348,3 +348,29 @@ def test_a_note_that_describes_the_control_error_beside_a_real_case_reaches_nobo
     run_root = run["run_root"]
     write_report(run_root.parents[1], run_root.name)
     assert LEAK not in (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
+
+
+# --- fx38 (N1): a note to the person hides on a doubt ---
+
+_N1_CANARY = {"canary_id": "CAN-1", "class": "boundary", "case_id": "TC-B1-005", "step_id": "STEP-B1-005-01", "expectation_id": "EXP-B1-005-01-1",
+              "markers": ["6"], "field": "expectation", "mutated": "x"}
+_N1_OWNERS = {"TC-B1-005": "TC-B1-005", "STEP-B1-005-01": "TC-B1-005", "EXP-B1-005-01-1": "TC-B1-005", "TC-B2-001": "TC-B2-001"}
+
+
+def _n1(message: str, related: list[str]):
+    from tools.run_report import _without_controls
+
+    return _without_controls({"severity": "WARNING", "code": "X", "message": message, "related_ids": related}, [_N1_CANARY], _N1_OWNERS)
+
+
+def test_a_note_that_quotes_the_value_of_the_control_error_it_names_is_hidden() -> None:
+    assert _n1("EXP-B1-005-01-1: граница 6, а в TC-B2-001 — 5.", ["TC-B2-001"]) is None
+
+
+def test_a_note_with_the_id_of_the_place_left_in_the_text_is_hidden() -> None:
+    assert _n1("Сравните EXP-B1-005-01-1:STEP-B1-005-01 и TC-B2-001.", ["TC-B2-001"]) is None
+
+
+def test_a_real_question_without_the_value_of_the_control_error_stays_visible() -> None:
+    row = _n1("EXP-B1-005-01-1: время без часового пояса, а в TC-B2-001 — с поясом?", ["TC-B2-001"])  # the A1 of fx17
+    assert row is not None and "EXP-B1-005-01-1" not in row["message"] and "TC-B2-001" in row["message"], row
