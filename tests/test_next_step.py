@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers_run import answer_batch, durable_status, shared_generator_run, shared_paused_run, stage_call as call, write_slot as put
+from tests.helpers_run import answer_batch, durable_status, shared_generator_run, shared_paused_run, stage_call as call, submit_scope, write_slot as put
 from tools import next_step, run_pipeline
 
 NEXT_KEYS = {"state", "waiting_for", "next", "next_command"}
@@ -187,6 +187,40 @@ def test_a_mode_b_refusal_still_compares_the_project(tmp_path: Path, capsys: pyt
     made = _compared(monkeypatch)
     code, out = call(capsys, "submit", run["root"], "tc-to-autotest:r1")
     assert code == 2 and len(made) == 1 and out["next"] is None  # a changed project takes the command away
+
+
+def test_a_prepare_taken_from_an_earlier_run_has_no_advice(tmp_path: Path) -> None:
+    from tests.test_marker_reuse import _fresh, _source
+
+    _source(tmp_path)
+    status = durable_status(_fresh(tmp_path)[0])
+    assert " --reuse-from " in status["next_command"] and "next_command_add" not in status
+
+
+def test_the_plan_after_the_pause_has_no_advice(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = shared_paused_run(tmp_path)[0]
+    code, out = submit_scope(capsys, root, {"decision": "continue"})
+    assert code == 0 and out["result"]["next"]["stage"] == "plan" and "next_command_add" not in out["result"]
+
+
+def test_a_step_of_the_code_has_no_advice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_cases_import import _project, _scan
+
+    _code, scanned = _scan(_project(tmp_path), monkeypatch)
+    assert scanned["next"] == {"verb": "prepare", "stage": "context-marker:requirements"} and "next_command_add" not in scanned
+
+
+def test_the_reviewer_of_the_autotests_is_named_in_the_advice(tmp_path: Path) -> None:
+    from tests.helpers_mode_b import run_generator, shared_autotest_run
+
+    run = shared_autotest_run(tmp_path)
+    run_generator(run)
+    assert durable_status(run["root"])["next_command_add"] == next_step.REVIEWER_ID_ADVICE
+
+
+def test_the_advice_names_the_command_and_keeps_the_id_out_of_submit() -> None:
+    for text in (next_step.MODEL_ID_ADVICE, next_step.REVIEWER_ID_ADVICE):
+        assert "prepare из next_command" in text and "в submit его не давай" in text
 
 
 def test_the_texts_say_not_to_repeat_the_prepare_and_the_dry_run() -> None:

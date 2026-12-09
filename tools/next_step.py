@@ -19,15 +19,15 @@ _KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", 
 _RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNREADABLE:")  # warnings of ``status`` that no answer of a step carries
 NO_MODEL_NOTE = ("без --model-id в отчёте у этого шага не будет модели; не повторяй prepare ради --model-id: запрос от повторного prepare не меняется; "
                  "у следующих prepare называй --model-id <ID модели твоей сессии>")
-MODEL_ID_ADVICE = "добавь к этой команде --model-id с ID модели твоей сессии: в команде его нет, а без него у шага не будет модели в отчёте"
-REVIEWER_ID_ADVICE = "добавь к этой команде --model-id с ID модели проверяющей сессии, не автора: в команде его нет, а без него у шага не будет модели в отчёте"
+MODEL_ID_ADVICE = "добавь --model-id с ID модели твоей сессии к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
+REVIEWER_ID_ADVICE = "добавь --model-id с ID модели той сессии, что делает ревью, к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
 _MODEL_STATES = ("marker", "generator", "review", "automation", "automation_review")  # the steps a model answers; the plan and the scope pause take no model
 
 
 def model_id_advice(found: Mapping[str, Any]) -> str | None:
-    """The advice to add ``--model-id`` where ``next_command`` is a ``prepare`` of a step a model answers (not the plan, not a step of the code); the code never writes the id itself."""
+    """The advice to add ``--model-id`` where ``next_command`` is a ``prepare`` of a step a model answers (not the plan, not a step of the code, not a step taken from an earlier run); the code never writes the id itself."""
     step = found.get("next") or {}
-    if step.get("verb") != "prepare" or "answer_slot" not in found or not found.get("next_command") or step.get("stage") in ("plan", "scope") or found.get("state") not in _MODEL_STATES:
+    if step.get("verb") != "prepare" or "answer_slot" not in found or not found.get("next_command") or " --reuse-from " in found["next_command"] or step.get("stage") in ("plan", "scope") or found.get("state") not in _MODEL_STATES:
         return None
     return REVIEWER_ID_ADVICE if found["state"] in ("review", "automation_review") else MODEL_ID_ADVICE
 
