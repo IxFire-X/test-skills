@@ -43,6 +43,16 @@
    "state",
    "waiting_for"
   ],
+  "submit (repeat that carries nothing)": [
+   "answered",
+   "carry_reason",
+   "next",
+   "next_command",
+   "requirements_file",
+   "stage",
+   "state",
+   "waiting_for"
+  ],
   "submit (requirements.md not written)": [
    "answered",
    "next",
