@@ -55,3 +55,19 @@ def test_the_hint_of_an_autotest_step_over_the_budget_is_about_requirements_not_
     hint = measure(tmp_path, [big], "autotest-reviewer")["hint"]
     assert "меньше требований за прогон" in hint and "--target" not in hint
     assert "меньше требований за прогон" in human_for("STEP_OVER_BUDGET") and "модулем" not in human_for("STEP_OVER_BUDGET")
+
+
+def test_d3b_6_a_document_with_headings_and_no_numbers_is_led_by_sections_not_by_files(tmp_path: Path, monkeypatch, capsys) -> None:
+    import json
+
+    from tests.test_requirement_labels import DOC
+    from tests.test_sections import _marker_at, _plan, _scan
+
+    text = "# Требования\n\n" + "".join(f"## Глава {c}\n\n" + "".join(f"Система делает действие {c}.{n}.\n\n" for n in range(1, 25)) for c in range(1, 5))
+    project = _project(tmp_path, text)
+    lines = [number for number, line in enumerate(text.splitlines(), start=1) if line.startswith("Система")]
+    scan = _scan(project, monkeypatch, [DOC])
+    assert _marker_at(scan, project, lines, capsys)[0] == 0
+    code, out = _plan(scan, capsys)
+    assert code == 2 and "PLAN_REVIEW_TOO_LARGE" in json.dumps(out, ensure_ascii=False), out
+    assert f'--docs "{DOC}#Глава 1"' in out["fix"] and "разделить нечем" not in out["fix"], out["fix"]
