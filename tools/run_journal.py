@@ -493,8 +493,9 @@ def closure_cache():
         yield
         # one full check of every journal the block read, so a head or a journal changed inside the block is still caught.
         for project, root in list(cache.get("journal_roots", {}).values()):
-            if (root / "events.jsonl").exists():
-                _events_full(project, root)
+            if not (root / "events.jsonl").exists():  # a journal the block read that is gone on leaving it is refused, not skipped
+                raise run_lock.JournalRefusal("JOURNAL_CORRUPT", "event journal gone inside the block")
+            _events_full(project, root)
         # the manifest and the receipt every read of the block was handed: read again, they are the same bytes' meaning
         for key in [key for key in cache if isinstance(key, tuple) and key[0] == "boundary"]:
             if _read_run_boundary(Path(key[1]), Path(key[2])) != cache[key]:

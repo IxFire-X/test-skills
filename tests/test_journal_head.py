@@ -181,6 +181,21 @@ def test_a_head_changed_inside_a_closure_is_caught_on_leaving_it(tmp_path: Path)
     assert refused.value.code == "JOURNAL_CORRUPT"
 
 
+def test_a_journal_gone_inside_a_closure_is_caught_on_leaving_it(tmp_path: Path) -> None:
+    root = _run(tmp_path)
+    with pytest.raises(run_lock.JournalRefusal) as refused:
+        with pilot_state.closure_cache():
+            pilot_state.derive_state(root)
+            pilot_state.derive_state(root)
+            (root / "events.jsonl").unlink()
+    assert refused.value.code == "JOURNAL_CORRUPT"
+
+
+def test_a_closure_that_read_no_journal_leaves_quietly(tmp_path: Path) -> None:
+    with pilot_state.closure_cache():
+        pass
+
+
 def test_a_head_behind_a_link_is_damage(tmp_path: Path) -> None:
     root = _run(tmp_path)
     elsewhere = tmp_path / "head-elsewhere.json"
