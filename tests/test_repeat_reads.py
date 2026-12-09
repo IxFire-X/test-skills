@@ -378,7 +378,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("submit plan", "inventory"): 5,  # each reader of a frozen inventory reads it again
         ("submit plan", "journal"): 63,  # a confined read per derive_state (x44: the key of the cache) and the two full reads (needed)
         ("submit plan", "project file"): 3,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("submit plan", "skillsrc"): 10,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+        ("submit plan", "skillsrc"): 11,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk, one for the language of the module (the measure of the autotest steps)
         ("submit scope", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("submit scope", "inventory"): 3,  # each reader of a frozen inventory reads it again
         ("submit scope", "journal"): 38,  # a confined read per derive_state (x29: the key of the cache) and the two full reads (needed)

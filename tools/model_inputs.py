@@ -685,6 +685,7 @@ def module_test_roots(project: Path, inventory: Mapping[str, Any]) -> tuple[str,
 
 def module_language(project: Path, module_id: str | None) -> str | None:
     """The language of the module the ``.skillsrc`` of the project names (the plan measures a run with autotests by it); None where nothing reads."""
+    # a function-level import: skillsrc_manifest is not loaded at the start of every command
     from tools.skillsrc_manifest import SkillsrcError, normalize_skillsrc, parse_skillsrc_bytes, select_module
 
     try:
