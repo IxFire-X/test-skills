@@ -34,7 +34,24 @@ _SEVERAL = re.compile(r"\(\d+ failures?\)$")  # the head of several failures: JU
 _EXCEPTION_CLASS = re.compile(r"^[\w.$]+(?:Error|Exception): ")
 # what ends the lines of one check in a failure of several: the next failure of AssertJ, an exception (the next check of JUnit) or a frame
 _CHECK_END = re.compile(r"^(?:-- failure \d+ --|[\w.$]+(?:Error|Exception)(?::|$)|at [\w.$<>]+\()")
-_ONLY_LABEL = re.compile(r"^(?:\[[^\]]*ASSERT-[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)$")  # a line that is a label and nothing else
+_ONLY_LABEL = re.compile(r"^(?:\[[^\]]*ASSERT-[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)$")  # a line that is a label and nothing else (brackets not paired)
+
+
+def _bracket_end(line: str) -> int:
+    """The index after the bracket that closes the «[» the line starts with, or 0: no «[» at the start or no pair.  A label of AssertJ
+    ``as(…)`` carries the body of an answer («{"errors":[]}»), whose own brackets must not end the label."""
+    depth = 0
+    for index, char in enumerate(line):
+        depth += (char == "[") - (char == "]")
+        if depth == 0:
+            return index + 1 if line.startswith("[") else 0
+    return 0
+
+
+def _only_label(line: str) -> bool:
+    """The line is a label and nothing else: read to the paired bracket; with no pair, as the first «]» ends it."""
+    end = _bracket_end(line)
+    return (end == len(line) and "ASSERT-" in line) if end else bool(_ONLY_LABEL.match(line))
 
 
 def _check_lines(lines: Sequence[str], start: int) -> str:
@@ -57,7 +74,7 @@ def failure_line(text: str) -> str:
         start = next((index for index, line in enumerate(lines) if index and _ASSERT_REF.search(line)), None)
         if start is not None:
             return _check_lines(lines, start)
-    if lines and _ONLY_LABEL.match(_EXCEPTION_CLASS.sub("", lines[0])):
+    if lines and _only_label(_EXCEPTION_CLASS.sub("", lines[0])):
         return _check_lines(lines, 0)
     return lines[0] if lines else ""
 
@@ -89,7 +106,7 @@ _STATUS_WORD = re.compile(r"status|\bHTTP\b|код ответа", re.IGNORECASE)
 _EXCEPTION = re.compile(r"\b([A-Z]\w*(?:Exception|Error))\b")
 _NOT_A_CAUSE = frozenset({"MultipleFailuresError", "AssertionFailedError", "AssertionError"})  # the wrappers of the checks themselves
 _HEAD = re.compile(r"[(_]\d+ failures?[)_]$")  # the head of several failures that names no check, as the report wrote it or as a note
-_LABEL = re.compile(r"^(?:\[[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)\s*")  # the label of the check: the mark has it, the cause is what follows
+_LABEL = re.compile(r"^(?:\[[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)\s*")  # the label of the check: the mark has it, the cause is what follows (brackets not paired)
 _PLACE = re.compile(r" at [\w.$<>]+\S*$")  # the place of the check, not its cause
 _CODE = re.compile(r"(?<![\d.])[1-5]\d\d(?![\d.])")  # a code of an answer in the text of a setup: two setups with another code are two causes
 _DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
@@ -117,7 +134,8 @@ def failure_cause(kind: str, text: str, whole: bool, reads_status: bool | None =
     (``None``), when a word of the status is in the text; ``exception`` — the last class of an error; ``text`` — the text without the
     literals, the dates, the place of the check and long numbers; ``unknown`` — no text.  *whole*: the text is the one before the note,
     its quotes whole; a note has its quotes as ``_`` already, a literal could not be cut out of it, so it gives the code and the class only."""
-    text = _LABEL.sub("", (text or "").strip())
+    text = (text or "").strip()
+    text = text[_bracket_end(text):].lstrip() if _bracket_end(text) else _LABEL.sub("", text)
     status = _STATUS.search(text)
     pytest_status = _PYTEST_STATUS.search(text)
     if (status or pytest_status) and (reads_status if reads_status is not None else bool(_STATUS_WORD.search(text))):
