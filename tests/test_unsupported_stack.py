@@ -80,8 +80,7 @@ def test_a_folder_of_word_documents_is_told_which_documents_count(tmp_path: Path
 
 
 def test_a_manifest_without_a_runnable_module_is_one_stop_and_names_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    project = _project(tmp_path, {"settings.gradle": "include 'app'
-"})
+    project = _project(tmp_path, {"settings.gradle": "include 'app'\n"})
     [stop] = _stops(_run_ready(capsys, project))
     assert "init_skillsrc" not in stop["fix"] and "settings.gradle" in stop["message"]
 
@@ -97,12 +96,10 @@ def test_scan_says_the_same_words(tmp_path: Path, capsys: pytest.CaptureFixture[
 
 
 def test_slnx_is_a_dotnet_sign(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    [stop] = _stops(_run_ready(capsys, _project(tmp_path, {"App.slnx": "", "Program.cs": "class P {}
-"})))
+    [stop] = _stops(_run_ready(capsys, _project(tmp_path, {"App.slnx": "", "Program.cs": "class P {}\n"})))
     assert ".NET: *.slnx" in stop["message"]
 
 
 def test_an_existing_skillsrc_does_not_make_it_invalid(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    [stop] = _stops(_run_ready(capsys, _project(tmp_path, {".skillsrc": "{}", "src/App.csproj": "<Project/>", "Program.cs": "class P {}
-"})))
+    [stop] = _stops(_run_ready(capsys, _project(tmp_path, {".skillsrc": "{}", "src/App.csproj": "<Project/>", "Program.cs": "class P {}\n"})))
     assert "невалиден" not in stop["message"] and ".NET: *.csproj" in stop["message"]
