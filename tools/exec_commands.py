@@ -801,7 +801,7 @@ def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: 
         **({"files_restored": list(restored)} if restored else {}),
         **({"files_not_restorable": list(stuck)} if stuck else {}),
         "review_required": True, "note": _REVIEW_NOTICE,
-        "service_note": "если у модуля есть стенд (service_url_env), поднимите его до запуска; пакет к нему не обращается",
+        "service_note": "если у модуля есть стенд (service_url_env), поднимите его до запуска; пакет к нему не обращается. Значение переменной — базовый адрес, от которого в документе даны пути, с префиксом, если он есть",
         "next": ingest, "next_powershell": ingest_powershell,
     })
     return 0
