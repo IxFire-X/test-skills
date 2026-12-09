@@ -563,7 +563,7 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
     if blocks is None:
         return {"reason": "документ этого прогона изменён или пропал"}
     choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"])
-    return {**found, "choice": choice} if choice["carried"] else {"reason": choice["reason"]}
+    return {**found, "choice": choice} if choice["carried"] else {"reason": choice["reason"], "decided": True}  # decided: a source that reads, the choice refused
 
 
 NEVER_CARRIED = "в прогон с автотестами или с --cases кейсы не переносятся"
@@ -571,14 +571,14 @@ NEVER_CARRIED = "в прогон с автотестами или с --cases к�
 
 def plan_source(run_root: Path) -> tuple[str | None, str | None]:
     """``(run, None)``: the newest earlier run of the project whose cases the plan of this run carries (:func:`carry_from`); ``(None, reason)``: there
-    is none — *reason* is that of the newest earlier run that says one; ``(None, None)``: no earlier run, or nothing to say.  Only reads; a run that is
+    is none — *reason* is that of the newest earlier run that reads and whose cases the choice refuses, else of the newest that says one; ``(None, None)``: no earlier run, or nothing to say.  Only reads; a run that is
     busy, does not read or carries nothing is passed over, and whatever fails here leaves the ordinary plan."""
     from tools import model_inputs, pilot_state
     from tools.batch_assembly import in_scope_requirements
     from tools.run_store import project_of
 
     failures = (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError)  # a journal, a receipt, a lock, a refusal
-    root, said = Path(run_root).resolve(), None
+    root, said, decided = Path(run_root).resolve(), None, None
     with contextlib.suppress(*failures), pilot_state.closure_cache():
         project, state = project_of(root), pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
@@ -596,7 +596,8 @@ def plan_source(run_root: Path) -> tuple[str | None, str | None]:
                 if "reason" not in found:
                     return path.name, None
                 said = said or str(found["reason"])
-    return None, said
+                decided = decided or (str(found["reason"]) if found.get("decided") else None)
+    return None, decided or said
 
 
 def source_for_plan(run_root: Path) -> str | None:
