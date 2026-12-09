@@ -114,7 +114,7 @@ def check_docs(project: Path, docs: Sequence[str], cases: str | None = None) -> 
         except UnicodeDecodeError:
             rows.append(_row(check_id, CASES, "STOP", f"{raw} не в UTF-8", "сохраните документ в кодировке UTF-8"))
             continue
-        if (stop := _inventory_refusal(root, path, raw)) is not None:  # before a module is chosen the inventory is not built: the rules of scan on the file itself
+        if (stop := _inventory_refusal(root, path, raw, text.encode())) is not None:  # before a module is chosen the inventory is not built: the rules of scan on the file itself
             rows.append(_row(check_id, CASES, "STOP", *stop))
             continue
         if heading is not None:
@@ -140,14 +140,14 @@ def _pack_root_in(root: Path) -> Path | None:
         return None
 
 
-def _inventory_refusal(root: Path, path: Path, raw: str) -> tuple[str, str] | None:
+def _inventory_refusal(root: Path, path: Path, raw: str, contents: bytes) -> tuple[str, str] | None:
     """``(message, fix)`` when the rules of the inventory leave the task document out — the one function of scan (``task_document_problem``), the code and the fix of scan."""
     from tools.fixes import human_for  # loaded on demand like the other checks of ready: only a task document that is a file gets here
     from tools.project_inventory import task_document_problem  # same
     from tools.run_scan import task_doc_cause, task_doc_fix  # same: run_scan is the heavy module, ready starts without it
 
     relative = path.relative_to(root).as_posix()
-    problem = task_document_problem(root, relative, skill_pack_root=_pack_root_in(root))
+    problem = task_document_problem(root, relative, skill_pack_root=_pack_root_in(root), contents=contents)
     if problem is None:
         return None
     human = human_for("TASK_DOC_OUTSIDE_CONTEXT", task_doc_cause(problem))

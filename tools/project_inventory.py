@@ -307,7 +307,7 @@ def skillsrc_context(project_root: Path, module_root: Path) -> tuple[Path, ...]:
     return tuple(roots)
 
 
-def task_document_problem(project_root: Path, project_path: str, *, skill_pack_root: Path | None = None) -> str | None:
+def task_document_problem(project_root: Path, project_path: str, *, skill_pack_root: Path | None = None, contents: bytes | None = None) -> str | None:
     """Why a task document outside the module cannot join the inventory, or None.  The rules are those of the walk of the
     module (excluded folders, binary and generated files, secrets) and of a proved dependency (no link, not the package)."""
     root = Path(project_root).absolute()
@@ -333,7 +333,7 @@ def task_document_problem(project_root: Path, project_path: str, *, skill_pack_r
     secret = _secret_rule(path, b"", project_path)
     if secret is None:
         try:
-            contents = path.read_bytes()
+            contents = path.read_bytes() if contents is None else contents  # the caller's bytes when it has read the file already (ready)
         except OSError:
             return f"файл не читается: {project_path}"
         if b"\0" in contents[:8192]:
