@@ -33,6 +33,17 @@ MANIFEST_LANGUAGES = {
     "package.json": "typescript", "go.mod": "go",
 }
 STACK_LABELS = {"python": "Python", "java": "Java", "typescript": "TypeScript", "go": "Go"}  # how the message names a language of MANIFEST_LANGUAGES
+AUTOTEST_LANGUAGES = frozenset({"python", "java"})  # the languages the package writes autotests in (the adapters of ``execution_adapters``)
+NO_AUTOTEST_FIX = "повторите ready и scan с --profile cases-only-v1 — кейсы без автотестов"
+
+
+def no_autotest_message(language: object) -> str | None:
+    """The refusal of a request for autotests in a language of ``STACK_LABELS`` the package has no adapter for (it never writes them there); None otherwise."""
+    if isinstance(language, str) and language in STACK_LABELS and language not in AUTOTEST_LANGUAGES:
+        return f"автотесты на {STACK_LABELS[language]} пакет не пишет: local-pilot-v1 недоступен, прогон идёт только кейсами"
+    return None
+
+
 DOCUMENT_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".adoc", ".rst"})  # the documents that make a project of documents only a module `documents`
 WORKSPACE_MANIFESTS = {"settings.gradle", "settings.gradle.kts", "go.work"}
 NO_MANIFESTS = "build manifests were not found"  # the two refusals of discovery that mean "no module of a supported stack"

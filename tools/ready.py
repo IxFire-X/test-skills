@@ -589,6 +589,14 @@ def check_task_documents(rows: list[dict[str, Any]], project: Path, docs: Sequen
             rows.append(row)
 
 
+def _no_autotest_said(language: object) -> tuple[str, str] | None:
+    """``(refusal, fix)`` for a language the package writes no autotests in."""
+    from tools.stack_catalog import NO_AUTOTEST_FIX, no_autotest_message  # imported where used: ready starts before its dependencies are known
+
+    said = no_autotest_message(language)
+    return None if said is None else (said, NO_AUTOTEST_FIX)
+
+
 def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     """Whether the module can be built and tested by the package: ``{"ready", "reason", "fix"}`` (only reads)."""
     from tools.run_scan import printed_or
@@ -833,6 +841,8 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
                 # the same refusal as scan — nothing to build, local-pilot is not lowered here
                 rows.append(_row("execution:build", CASES, "STOP", "в проекте только документы, сборки и тестов нет: local-pilot-v1 недоступен",
                                  "ready и scan с --profile cases-only-v1 — кейсы по документам без автотестов"))
+            elif profile == PROFILE_LOCAL_PILOT and (said := _no_autotest_said(((selected.get("stack") or {}) if isinstance(selected.get("stack"), Mapping) else {}).get("language"))):
+                rows.append(_row("execution:build", CASES, "STOP", *said))  # the same refusal as scan — no adapter for the language, local-pilot is not lowered here
             elif profile == PROFILE_LOCAL_PILOT:
                 facts = execution_facts(project, selected)
                 rows.append(_row("execution:build", EXECUTION, "OK" if facts["ready"] else "WARN",

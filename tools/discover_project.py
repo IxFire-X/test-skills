@@ -312,6 +312,9 @@ def _paths(root:Path, base:Path)->dict[str,list[str]]:
         vals=sorted(name.replace("\\", "/") for name in names if _usable_dir(root, base/name))
         if vals: out[k]=vals
     return out
+def _go_sources_in_root(root:Path,base:Path)->bool:
+    """A Go module with ``*.go`` files (not ``*_test.go``) right in its root: its source folder is the root (a module below it has its own go.mod)."""
+    return any(path.suffix==".go" and not path.name.endswith("_test.go") and not _is_reparse(path) and _ok(root,path) and path.is_file() for path in sorted(base.iterdir()))
 def _has_code(root:Path,p:Path)->bool:
     suffixes=frozenset().union(*SOURCE_SUFFIXES.values())
     return any(_source_dir_has_code(root,p/name,suffixes) for name in ("src","src/main/java","src/main/kotlin") if _usable_dir(root,p/name))
@@ -367,6 +370,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[s
             field=f"modules.{mid}.stack.build_tool"; qs.append(_question(mid,"stack.build_tool",tool_values)); unresolved.add(field)
         module={"id":mid,"root":rel,"stack":stack,"detected_from":sorted(_rel(root,p) for p in owned)}
         paths=_paths(root,base)
+        if lang=="go" and "source" not in paths and _go_sources_in_root(root,base): paths["source"]=["."]  # a Go module keeps its sources in its root
         if paths: module["paths"]=paths
         suffixes=SOURCE_SUFFIXES.get(lang, frozenset().union(*SOURCE_SUFFIXES.values()))
         module["_source_ready"]=any(_source_dir_has_code(root,base/name,suffixes) for name in paths.get("source",[]))

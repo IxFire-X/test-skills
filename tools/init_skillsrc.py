@@ -226,6 +226,9 @@ def _keep_human_keys(proposed: dict[str, Any], existing: Mapping[str, Any], decl
     for index, module in enumerate(proposed["modules"]):
         declared = next((row for row in declared_modules if isinstance(row, Mapping) and row.get("id") == module.get("id")), {})
         carry(module, declared, _DISCOVERED["module"] if v3 else set(declared) - {"service_url_env"}, f"/modules/{index}")
+        stack, declared_stack = module.get("stack"), declared.get("stack")
+        if isinstance(stack, dict) and stack.get("framework") == "unknown" and isinstance(declared_stack, Mapping) and "framework" not in declared_stack:
+            del stack["framework"]  # «nothing detected» that the person did not write down is no drift
         paths = module.get("paths") if isinstance(module.get("paths"), dict) else {}
         carry(paths, declared.get("paths") if v3 and isinstance(declared.get("paths"), Mapping) else {}, _DISCOVERED["paths"], f"/modules/{index}/paths")
         if paths: module["paths"] = paths
@@ -601,6 +604,13 @@ def _resolve_explicit_target(root: Path, value: str | None) -> Path | None:
     return resolved
 
 
+def _resolve_source_answer(root: Path, base: str, item: str) -> Path | None:
+    """The folder an answer about the sources names: a path from the module root, or «.» — the module root itself (Go keeps its sources there)."""
+    if item != ".":
+        return _resolve_explicit_target(root, item if base == "." else f"{base}/{item}")
+    return root if base == "." else _resolve_explicit_target(root, base)
+
+
 def _valid_explicit_target(root: Path, modules: list[dict[str, Any]], value: str | None) -> bool:
     resolved = _resolve_explicit_target(root, value)
     if resolved is None:
@@ -739,8 +749,8 @@ def _tests_only_context(root: Path, discovery: Mapping[str, Any], answers: Mappi
 
 
 CONTEXT_ROOT_FIX = "ответ на вопрос о коде приложения — путь папки от корня проекта вне модуля (несколько — через запятую), без пересечений между ними"  # approved 27.11, texts-approval п. 12
-SOURCE_ROOT_FIX = ("ответ на вопрос о корне исходников — путь папки от корня модуля (несколько — через запятую), в ней должны лежать исходники; "
-                   "исходники прямо в корне модуля этим способом не задать — впишите paths.source в .skillsrc вручную")
+SOURCE_ROOT_FIX = ("ответ на вопрос о корне исходников — путь папки от корня модуля («.» — сам корень модуля, если исходники лежат в нём; "
+                   "несколько — через запятую), в ней должны лежать исходники")
 
 
 def _answered_sources(root: Path, discovery: Mapping[str, Any], answers: Mapping[str, str],
@@ -761,7 +771,7 @@ def _answered_sources(root: Path, discovery: Mapping[str, Any], answers: Mapping
         base = str((modules.get(module_id) or {}).get("root") or ".")
         items = [item.strip().replace("\\", "/") for item in rest.pop(str(question["id"])).split(",") if item.strip()]
         suffixes = SOURCE_SUFFIXES.get(((modules.get(module_id) or {}).get("stack") or {}).get("language"), frozenset().union(*SOURCE_SUFFIXES.values()))
-        folders = [_resolve_explicit_target(root, item if base == "." else f"{base}/{item}") for item in items]
+        folders = [_resolve_source_answer(root, base, item) for item in items]
         if not items or any(folder is None or not folder.is_dir() or not _source_dir_has_code(root, folder, suffixes) for folder in folders):
             raise InitError("source_root_invalid", f"{question['id']}: {SOURCE_ROOT_FIX}")
         chosen[module_id] = items

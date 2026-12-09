@@ -494,6 +494,10 @@ def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
         # a project of documents only has nothing to build — local-pilot is refused, not lowered
         raise HostStop("NO_BUILD_MODULE", "в проекте только документы, сборки и тестов нет: local-pilot-v1 недоступен",
                        "повтори scan с --profile cases-only-v1 — кейсы по документам без автотестов")
+    from tools.stack_catalog import NO_AUTOTEST_FIX, no_autotest_message  # the catalog is read only where a local-pilot request meets the module
+
+    if (said := no_autotest_message((module.get("stack") or {}).get("language"))) is not None:
+        raise HostStop("NO_AUTOTEST_LANGUAGE", said, NO_AUTOTEST_FIX)  # the package has no adapter for the language: refused, not lowered
     if (module.get("paths") or {}).get("context") and not module.get("service_url_env"):
         # the tests call an application the package does not start; without the stand's address — cases only
         return {"reason": "модуль только с тестами: приложение поднимает человек, адрес стенда не объявлен",
