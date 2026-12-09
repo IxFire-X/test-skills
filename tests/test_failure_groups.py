@@ -260,7 +260,7 @@ def test_the_line_of_one_cause_names_the_variable_of_the_stand_address() -> None
     from tools.run_report import _acceptance_lines
 
     groups = _stand_groups(*["expected: 201 but was: 403"] * 6, "boom", "bang")
-    assert any("Одна причина" in line and ADDRESS in line for line in _acceptance_lines(_stand_report(groups, 8, 10)))
+    assert any("Одна причина" in line and ADDRESS in line for line in _acceptance_lines(_stand_report(groups, 8, 8)))
 
 
 def test_all_failed_tests_of_a_stand_name_the_variable_of_the_stand_address() -> None:
@@ -305,3 +305,34 @@ def test_the_manual_says_what_the_value_of_the_address_variable_is() -> None:
 
 def test_the_note_beside_the_command_says_what_the_value_of_the_address_variable_is() -> None:
     assert VALUE in (ROOT / "tools" / "exec_commands.py").read_text(encoding="utf-8")
+
+
+def test_the_line_of_one_cause_does_not_blame_the_address_when_most_tests_passed() -> None:
+    groups = _stand_groups(*["expected: 201 but was: 403"] * 8, *[f"boom {n}" for n in range(7)])
+    lines = _acceptance_lines(_stand_report(groups, 15, 96))
+    assert any("Одна причина у 8 из 15" in line for line in lines) and not any("PETCLINIC_URL" in line for line in lines)
+
+
+def test_the_questions_count_only_the_section_other() -> None:
+    from tools.run_report import analyst_questions, other_questions
+
+    notes = [{"severity": "WARNING", "code": "C", "related_ids": ["R1"], "message": "a note of the review"}]
+    assert other_questions(analyst_questions(["a remark", "another remark"], notes)) == 2
+
+
+def test_a_label_with_a_text_after_it_does_not_join_the_next_lines() -> None:
+    text = '[ASSERT-1: {"e":[]}] boom\nexpected: 400\n but was: 500'
+    assert failure_line(text) == '[ASSERT-1: {"e":[]}] boom'
+
+
+@pytest.mark.slow
+def test_the_report_carries_the_section_other_and_the_stand_variable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_report
+
+    run_root, attempt_id, delta = _fail(tmp_path, content=THREE_FUNCTIONS, message="ASSERT-batch-a-001 expected: <200> but was: <403>")
+    monkeypatch.setattr(run_report, "analyst_questions", lambda *args, **kwargs: "# Вопросы аналитику" + chr(10) * 2 + "## Прочее" + chr(10) * 2 + "- a" + chr(10) + "- b" + chr(10))
+    with closure_cache():
+        decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
+    run_report.write_report(tmp_path, run_root.name)
+    assert "пунктов там 2" in (run_root / "report.md").read_text(encoding="utf-8")
+

@@ -214,3 +214,13 @@ def test_an_inventory_planted_in_the_run_folder_does_not_name_a_level_of_a_chang
     report, _rows = build_report(project, payload["run_id"])
     assert report["test_level"]["source"] == "unconfirmed" and report["test_level"]["value"] is None, report["test_level"]
     assert "Уровень автотестов: не подтверждён" in render_markdown(report)
+
+
+def test_the_report_carries_the_variable_of_the_stand_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, module_id, doc = _project(tmp_path, "svc")
+    document = json.loads((project / ".skillsrc").read_bytes())
+    document["modules"][0]["test"]["level"] = "stand"
+    document["modules"][0]["service_url_env"] = "PETCLINIC_URL"
+    (project / ".skillsrc").write_bytes(_payload(document))
+    report, _markdown = _report(project, monkeypatch, module_id, doc)
+    assert report["test_level"]["service_url_env"] == "PETCLINIC_URL", report["test_level"]
