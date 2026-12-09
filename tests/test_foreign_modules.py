@@ -149,3 +149,92 @@ def test_scan_appends_the_named_module_missing_from_the_file(tmp_path: Path) -> 
     _, receipt = init_skillsrc_run(project, SimpleNamespace(module=ids["examples/one"], profile="cases-only-v1"))
     assert receipt["status"] == "needs_input", receipt  # the question about the module, not MODULE_UNKNOWN later
     assert list(_written(project)) == ["app"]
+
+
+# --- the first round of the review ---
+
+def _rows(project: Path, module: str) -> dict[str, dict]:
+    return {row["id"]: row for row in check(project, ["app/docs/req.md"], "cases-only-v1", module)["checks"]}
+
+
+def test_the_module_row_names_the_module_in_its_command(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    row = _rows(project, ids["examples/one"])["module"]
+    assert row["level"] == "STOP" and f"--module {ids['examples/one']}" in row["fix"].replace('"', ""), row
+
+
+def test_ready_says_an_unknown_module_is_unknown_after_the_first_run(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ensure_skillsrc(project, {}, True, selected_module=_ids(project)["app"])
+    row = _rows(project, "typo")["module"]
+    assert row["level"] == "STOP" and "модуля typo нет" in row["message"], row
+
+
+def test_appending_a_module_names_the_open_run_it_would_stop(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    done = run_cli("tools.run_pipeline", "scan", "--project", project, "--docs", "app/docs/req.md", "--profile", "cases-only-v1", "--module", ids["app"])
+    assert done.returncode == 0, done.stdout + done.stderr
+    run_id = json.loads(done.stdout[: done.stdout.rindex("}") + 1])["run_id"]
+    asked = ensure_skillsrc(project, {}, False, selected_module=ids["examples/one"])
+    added = ensure_skillsrc(project, {asked["questions"][0]["id"]: "run"}, True, selected_module=ids["examples/one"])
+    assert run_id in json.dumps(added, ensure_ascii=False), added  # a warning or a refusal that names the run the write would stop
+
+
+def test_ready_and_scan_agree_on_a_clean_module_the_file_lacks(tmp_path: Path) -> None:
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    ensure_skillsrc(project, {}, True, selected_module=ids["app"])
+    _module(project, "examples/one")  # its sources now lie in src/: no question is left
+    rows = _rows(project, ids["examples/one"])
+    assert rows["skillsrc"]["level"] == "OK" and rows["module"]["level"] == "OK", (rows["skillsrc"], rows["module"])
+
+
+def test_a_foreign_runner_question_is_not_asked_beside_a_question_of_the_named_module(tmp_path: Path) -> None:
+    _module(tmp_path, "app", sources=False)  # the module of the task has its own question (paths.source)
+    _module(tmp_path, "examples/celery")
+    (tmp_path / "examples" / "celery" / "pyproject.toml").write_text('[project]\nname = "celery"\nversion = "1"\n', encoding="utf-8")  # no runner named: one option
+    ids = _ids(tmp_path)
+    fields = [question["field"] for question in ensure_skillsrc(tmp_path, {}, False)["questions"]]
+    assert f"modules.{ids['examples/celery']}.test.framework" in fields, fields  # the question is there without a module
+    report = ensure_skillsrc(tmp_path, {}, False, selected_module=ids["app"])
+    assert [question["field"] for question in report["questions"]] == [f"modules.{ids['app']}.paths.source"], report["questions"]
+
+
+def test_a_skillsrc_written_while_the_scan_creates_its_run_is_no_crash(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import tools.pilot_state as pilot_state
+    from tools.run_scan import init_skillsrc_run
+
+    project = _click_like(tmp_path)
+    ids = _ids(project)
+    original = pilot_state.create_run
+
+    def create_run(*args, **kwargs):
+        run = original(*args, **kwargs)
+        ensure_skillsrc(project, {}, True, selected_module=ids["app"])  # another command writes the file meanwhile
+        return run
+
+    monkeypatch.setattr(pilot_state, "create_run", create_run)
+    init_skillsrc_run(project, SimpleNamespace(module=ids["app"], profile="cases-only-v1"))
+
+
+def test_the_answer_no_code_of_an_added_module_is_kept(tmp_path: Path, monkeypatch) -> None:
+    import tools.execution_gate as gate
+
+    monkeypatch.setattr(gate, "execution_available", lambda: False)  # the cases-only delivery
+    project = _click_like(tmp_path)
+    tests = project / "examples" / "tutorial"
+    (tests / "tests").mkdir(parents=True)
+    (tests / "pyproject.toml").write_text(PYPROJECT.format("tutorial"), encoding="utf-8")
+    (tests / "tests" / "test_app.py").write_text("def test_one():" + chr(10) + "    assert True" + chr(10), encoding="utf-8")
+    ids = _ids(project)
+    assert ensure_skillsrc(project, {}, True, selected_module=ids["app"])["status"] == "created"
+    asked = ensure_skillsrc(project, {}, False, selected_module=ids["examples/tutorial"])
+    assert [question["field"] for question in asked["questions"]] == [f"modules.{ids['examples/tutorial']}.paths.context"], asked
+    done = ensure_skillsrc(project, {asked["questions"][0]["id"]: "no-application-code"}, True, selected_module=ids["examples/tutorial"])
+    assert done["status"] == "updated", done
+    again = ensure_skillsrc(project, {}, False, selected_module=ids["examples/tutorial"])
+    assert again["status"] == "unchanged", again  # the person's answer is not asked again
