@@ -229,12 +229,16 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         whole = {row["source_requirement_id"] for row in requirements}
         changed = len(whole - {new for old, new in found.items() if same(old, new)})  # the requirements that are not what they were, by themselves
         tied = round(plan["share"] * len(whole)) - changed  # the unchanged ones the cases tie to them
+        said = len(whole) - sum(1 for item in whole if (mine.get(item) or {}).get("verbatim"))  # the ones the marking wrote in its own words
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:  # doubt is never a carry, and no command fails for it
         return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0,
                 "reason": f"канон прогона-источника не разбирается: {type(error).__name__}: {str(error)[:200]}"}
     if plan["carried"]:
         return plan
+    verbatim = f"{len(whole) - said} из {len(whole)} ({round(100 * (len(whole) - said) / len(whole))} %)" if whole else ""
     why = ("ни у одной связанной группы требований не подтверждены те же строки документов" if changed >= len(whole) else
+           f"дословно в документе стоят требований: {verbatim}; остальные разметка записала своими словами, и их кейсы пишутся заново — затронуто больше половины"
+           if said * 2 > len(whole) else
            f"изменено требований: {changed}; кейсы прошлого прогона связывают с ними ещё {tied} из {len(whole)} — "
            "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
     return {**plan, "reason": reason or why}  # nothing is carried: the documents, the groups or the limit

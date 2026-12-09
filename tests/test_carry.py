@@ -555,3 +555,12 @@ def test_a_source_that_does_not_carry_gives_its_reason_to_the_plan_source(tmp_pa
     run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
     found, reason = carry.plan_source(run_root)
     assert found is None and "requirement-blocks" in str(reason)
+
+
+def test_where_the_marking_wrote_most_requirements_in_its_own_words_the_reason_says_how_many_stand_verbatim() -> None:
+    rows, blocks = _read(TEXT_OF_PAGE)
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
+    loose = [rows[0], *({**row, "text": "Иными словами: " + row["text"]} for row in rows[1:])]
+    chosen = carry_choice(source, blocks, loose, requirement_blocks(loose, {PAGE: TEXT_OF_PAGE.encode("utf-8")}))
+    assert chosen["carried"] == [] and chosen["reason"] == ("дословно в документе стоят требований: 1 из 3 (33 %); остальные разметка записала своими словами, "
+                                                            "и их кейсы пишутся заново — затронуто больше половины")
