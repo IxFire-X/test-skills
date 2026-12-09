@@ -33,7 +33,7 @@ class Scope(NamedTuple):
     source: str  # "all", "change", "archive" or "change+archive"
     affected: frozenset[Name]  # added, modified or renamed (the new name) by the delta
     gone: frozenset[Name]  # removed by the delta
-    added: frozenset[Name] = frozenset()  # the ADDED ones: a requirement that did not exist, so no old case can check it
+    added: frozenset[Name] = frozenset()  # the ADDED ones of a live change: a requirement not in the specification yet, so no old case can check it; an archived one is in it
 
 
 def _path(entry: Mapping[str, str]) -> str:
@@ -90,7 +90,8 @@ def scope(snapshots: Sequence[Mapping[str, str]], docs: Sequence[str]) -> Scope:
         raise ScopeSourceError(f"в файле нет операций ADDED / MODIFIED / REMOVED / RENAMED: {', '.join(empty)}")
     if not live and not archived:
         return Scope("all", frozenset(), frozenset())
-    affected, gone, added = _delta([*live, *archived])
+    affected, gone, _ = _delta([*live, *archived])
+    added = _delta(live)[2]  # an archived change is part of the specification: its ADDED are linked like any requirement
     return Scope("+".join(label for label, found in (("change", live), ("archive", archived)) if found), frozenset(affected), frozenset(gone), frozenset(added))
 
 

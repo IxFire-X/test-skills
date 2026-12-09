@@ -630,7 +630,7 @@ def _verdict_errors(links: list[Mapping[str, Any]], requirements: list[Mapping[s
     for link in links:
         row, verdict, ids = link["row"], link.get("verdict"), link["source_requirement_ids"]
         removed = link.get("removed") or {}
-        errors += [f"строка {row}: {', '.join(item for item in ids if item in added)} добавлено изменением, у добавленного требования старых кейсов нет — убери его из связей строки"] * bool(added & set(ids))
+        errors += [f"строка {row}: {', '.join(item for item in ids if item in added)} добавлено изменением, у добавленного требования старых кейсов нет — убери его из связей строки (так только для ещё не внесённого изменения)"] * bool(added & set(ids))
         if verdict is None:
             errors += [f"строка {row}: нет verdict"] * (row in judged)
         elif verdict != "fits" and row not in judged:
