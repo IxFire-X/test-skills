@@ -1197,13 +1197,13 @@ _NAME_RULES = {"secret-filename-v1": "secret-filename", "secret-directory-v1": "
 
 
 def _secret_word(stem: str) -> str:
-    """The word of a file name the rule ``secret-filename-v1`` takes for a secret: one part, else two, of the name (cut at «. _ -») that the rule alone refuses —
-    asked of the rule itself, so the words are never listed here twice."""
-    parts = [part for part in re.split(r"[._-]", stem) if part]
-    for size in (1, 2):  # a single part first: «auth-credentials» is «credentials», «api-key» only as two
-        for start in range(len(parts)):
-            word = "-".join(parts[start:start + size])
-            if len(parts[start:start + size]) == size and (found := secret_rule(Path(word + ".md"), b"")) and found[0] == "secret-filename-v1":
+    """The word of a file name the rule ``secret-filename-v1`` takes for a secret, as it stands in the name: one part, else two joined by their own separator
+    (cut at «. _ -»), that the rule alone refuses — asked of the rule itself, so the words are never listed here twice."""
+    parts = list(re.finditer(r"[^._-]+", stem))
+    for size in (1, 2):  # a single part first: «auth-credentials» is «credentials», «api_key» only as two
+        for start in range(len(parts) - size + 1):
+            word = stem[parts[start].start():parts[start + size - 1].end()]
+            if (found := secret_rule(Path(word + ".md"), b"")) and found[0] == "secret-filename-v1":
                 return word
     return "secret"
 
@@ -1218,7 +1218,7 @@ def _name_fix(cause: str, path: str) -> str:
         folder = next((part for part in path.split("/")[:-1] if part.casefold() in SECRET_DIRS), "")
         return f"документ лежит в папке «{folder}», которую пакет считает хранилищем секретов и модели не отдаёт: перенесите документ из этой папки"
     if cause == "dotenv-name":
-        return "имя файла такое же, как у файла настроек .env, и пакет модели такие файлы не отдаёт: переименуйте документ (например, requirements.md)"
+        return "имя файла начинается или кончается на .env, как у файла настроек, и пакет модели такие файлы не отдаёт: переименуйте документ (например, requirements.md)"
     return "расширение файла такое же, как у ключей и сертификатов, и пакет модели такие файлы не отдаёт: сохраните документ как .md или .txt"
 
 

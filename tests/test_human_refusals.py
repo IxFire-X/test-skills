@@ -9,14 +9,14 @@ from pathlib import Path
 import pytest
 
 from tools import run_pipeline
-from tools.fixes import FAMILY_HUMAN, HUMAN, OPENSPEC_REASONS, human_for
+from tools.fixes import FAMILY_HUMAN, HUMAN, REASONS, human_for
 from tools.ready import _question_text
 
 # words of the package's inside: the tester does not know them
 INTERNAL = ("батч", "пачк", "квитанц", "digest", "канон", "стади", "журнал", "слот", "p7", "sreq", "creq", "описи")
 
 
-TEXTS = sorted({*HUMAN.values(), *FAMILY_HUMAN.values(), *(human for _, _, human in OPENSPEC_REASONS if human)})  # of a code, of a family, of a cause
+TEXTS = sorted({*HUMAN.values(), *FAMILY_HUMAN.values(), *(human for rows in REASONS.values() for _, _, human in rows if human)})  # of a code, of a family, of a cause
 
 
 @pytest.mark.parametrize("text", TEXTS)

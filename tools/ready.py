@@ -148,9 +148,9 @@ def _inventory_refusal(root: Path, path: Path, raw: str, contents: bytes) -> tup
 
     relative = path.relative_to(root).as_posix()
     problem = task_document_problem(root, relative, skill_pack_root=_pack_root_in(root), contents=contents)
-    if problem is None:
+    if problem is None or any(f"правилом {rule}:" in problem for rule in ("output-directory-v1", "dependency-directory-v1")):  # paths.include of the module lifts these two: the inventory of the module decides, as in scan
         return None
-    human = human_for("TASK_DOC_OUTSIDE_CONTEXT", task_doc_cause(problem))
+    human = human_for("TASK_DOC_OUTSIDE_CONTEXT", cause=task_doc_cause(problem))
     detail = f"TASK_DOC_OUTSIDE_CONTEXT: {raw}: документ задачи не может войти в inventory: {problem} — модель его не получит"
     return (f"{human} ({detail})" if human else detail), task_doc_fix(relative, problem)
 
