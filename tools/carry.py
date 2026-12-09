@@ -538,7 +538,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         if refusal is None:
             held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
             if (mine := own.blocks()) is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
-                return {"reason": outside}  # as the choice would say after the source was read whole
+                return {"reason": outside, "decided": True}  # as the choice would say after the source was read whole
         refusal = refusal or other_code() or other_samples() or model_inputs.outcome_refusal(source, "plan")
         if refusal is None:
             source = model_inputs.run_source(project, run_id, wait=wait)  # the whole journal and every answer, strictly — after the refusals that need none

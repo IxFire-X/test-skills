@@ -53,7 +53,7 @@ def test_a_line_outside_the_blocks_is_refused_by_the_blocks_not_by_the_words_of_
     source = _accepted_with(tmp_path, monkeypatch, [PAGE])
     monkeypatch.setattr(reuse_evidence, "said", lambda *_args: pytest.fail("the receipt of the blocks refuses first"))
     text = TEXT + "# Прочее\nНовая строка.\n"
-    assert _again(source, monkeypatch, text, edited={PAGE: text}) == {"reason": f"изменены строки вне блоков требований: {PAGE}"}
+    assert _again(source, monkeypatch, text, edited={PAGE: text}) == {"reason": f"изменены строки вне блоков требований: {PAGE}", "decided": True}
 
 
 def test_a_changed_file_of_the_code_the_reviewer_read_with_the_document_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

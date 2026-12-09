@@ -427,7 +427,7 @@ def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_pa
     monkeypatch.setattr(carry, "code_differences", lambda *_runs: pytest.fail("код сравнивают у источника, которого отсеяла квитанция"))
     read, how_whole = model_inputs.run_source, []
     monkeypatch.setattr(model_inputs, "run_source", lambda *asked, **how: how_whole.append(how.get("whole", True)) or read(*asked, **how))
-    assert _found(source, run_root) == {"reason": f"изменены строки вне блоков требований: {PAGE}"}
+    assert _found(source, run_root) == {"reason": f"изменены строки вне блоков требований: {PAGE}", "decided": True}
     assert how_whole == [False]  # the source is never read whole
 
 
