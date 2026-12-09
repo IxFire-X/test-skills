@@ -357,3 +357,13 @@ def test_mixed_run_judges_a_row_linked_to_the_archived_added_requirement(tmp_pat
     names = _by_name(rows)
     links = [{"row": 2, "source_requirement_ids": [names["Join"], names["Pad"]]}, {"row": 3, "source_requirement_ids": [names["Refuse"]]}]
     _refused(root, attempt_id, rows, links, "строка 2: нет verdict")
+
+
+def test_mixed_run_leaves_the_archived_added_requirement_without_a_row_a_gap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.cases_import import gaps
+
+    root, attempt_id, rows = _mixed(tmp_path, monkeypatch)
+    names = _by_name(rows)
+    links = [{"row": 2, "source_requirement_ids": [names["Join"]]}, {"row": 3, "source_requirement_ids": [names["Refuse"]]}]
+    assert _publish(root, attempt_id, rows, links)["content_digest"]
+    assert {names["Pad"], names["Trim"]} <= {gap["source_requirement_id"] for gap in gaps(rows, links)}  # new cases are written for both
