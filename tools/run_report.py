@@ -308,7 +308,7 @@ def test_level(project: Path, root: Path, attempt: Mapping[str, Any] | None) -> 
         return {"value": None, "source": "unconfirmed", "module": None}
     module = next((item for item in modules if item.get("root") == attempt.get("module")), None)
     found = None if module is None else module_test_level(module)
-    return None if found is None else {"value": found[0], "source": found[1], "module": module.get("id")}
+    return None if found is None else {"value": found[0], "source": found[1], "module": module.get("id"), "service_url_env": module.get("service_url_env")}
 
 
 def _test_level_line(level: Mapping[str, Any]) -> str:
@@ -822,6 +822,29 @@ def _one_cause(report: Mapping[str, Any]) -> Mapping[str, Any] | None:
         return None
     (one_cause,) = execution_gate.from_mode_b("quarantine", "one_cause")
     return one_cause(report["failure_groups"], len(report.get("quarantine") or []))
+
+
+def _stand_address(report: Mapping[str, Any]) -> str:
+    """«Check the address of the stand in the variable …»: the tests of a stand count the paths of the cases from it, so a wrong address fails
+    them all alike; empty for any other level.  The name of the variable is that of ``service_url_env`` of the module."""
+    level = report.get("test_level") or {}
+    if level.get("value") != "stand":
+        return ""
+    name = f"`{level['service_url_env']}`" if level.get("service_url_env") else "переменной адреса стенда"
+    return f"проверьте адрес стенда в {name}: пути кейсов считаются от него"
+
+
+def _other_lines(report: Mapping[str, Any]) -> list[str]:
+    """The line of «Находки» when the questions for the analyst have the section «Прочее»: the markup named such things before the run."""
+    count = report.get("analyst_other") or 0
+    return [f"Сверьте с разделом «Прочее» вопросов аналитику (questions-for-analyst.md): пунктов там {count}, "
+            "разметка назвала их до запуска тестов — часть падений может быть ими.", ""] if count else []
+
+
+def other_questions(text: str) -> int:
+    """The number of the lines of the section «Прочее» in the text of the questions for the analyst."""
+    section = text.partition("\n## Прочее\n")[2].partition("\n## ")[0]
+    return sum(line.startswith("- ") for line in section.splitlines())
 
 
 def _cause_lines(report: Mapping[str, Any]) -> list[str]:
@@ -1441,7 +1464,10 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     one = _one_cause(report)
     if one:
         lines += [f"**Одна причина у {one['count']} из {len(report['quarantine'])} упавших автотестов: {escape_inline(one['cause'])}.** Похоже, это одно расхождение, "
-                  f"а не {one['count']} дефектов — разберите её первой: сверьте, что отвечает приложение, что написано в документе и что проверяет тест.", ""]
+                  f"а не {one['count']} дефектов — разберите её первой: сверьте, что отвечает приложение, что написано в документе и что проверяет тест."
+                  + (f" Автотесты ходят в стенд: {address}." if (address := _stand_address(report)) else ""), ""]
+    elif (address := _stand_address(report)) and (stats := report.get("execution_stats") or {}).get("total") and stats.get("failed", 0) + stats.get("errors", 0) >= stats["total"]:
+        lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}.", ""]
     if report.get("quarantine"):
         lines += ["Находки: тесты упали при запуске, это расхождения кода с требованиями или ошибки самих тестов — разберите каждый (список — в разделе «Находки»; "
                   "вид падения: assertion_failed — не совпала проверка, возможный дефект приложения; error — исключение при выполнении, чаще ошибка теста или окружения). "
@@ -1635,7 +1661,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
             f"; упали строки {', '.join(row['failed_rows'])}; вместе с методом помечены и прошедшие строки: "
             f"{', '.join(row['disabled_passed_rows']) or 'нет'}" if "failed_rows" in row else "") for row in report["quarantine"])]
         lines += [f"- {report['quarantine_unresolved']}"] if report["quarantine_unresolved"] else []
-        lines.append("")
+        lines += ["", *_other_lines(report)] if report.get("analyst_other") else [""]
     lines += ["## Шаги", "", "| # | Событие | Стадия | Время |", "|---|---|---|---|",
               *(f"| {s['seq']} | {s['event']} | {_dash(s['stage'])} | {_dash(s['at'])} |" for s in report["steps"]), "",
               *_tmp_lines(report), "## Окружение", "", *(f"- {key}: {_dash(value)}" for key, value in report["environment"].items()), ""]
@@ -1689,10 +1715,11 @@ def _write_report(project: Path, run_id: str) -> list[str]:
         imported = {**imported, "verdict_texts": _verdict_texts(root, kept)}  # so do the texts of the cases and of the verdicts
     state = pilot_state.derive_state(root)  # one journal for both lists of questions below
     last = str(state["attempts"][-1]["attempt_id"]) if state["attempts"] else None
+    questions = analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, last), code=pilot_state.openspec_code_lines(root, last, state))
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
-        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file()}).encode("utf-8"),
-        "questions-for-analyst.md": analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, last), code=pilot_state.openspec_code_lines(root, last, state)).encode("utf-8"),
+        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "analyst_other": other_questions(questions)}).encode("utf-8"),  # the count is for the text only
+        "questions-for-analyst.md": questions.encode("utf-8"),
     }
     written = []
     for name, data in outputs.items():
