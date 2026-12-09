@@ -695,9 +695,7 @@ def _requirement_lines(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[int]
 
 def _autotest_language(root: Path, attempt: Mapping[str, Any]) -> str:
     """The language of the autotests of a run with them: the adapter its baseline froze (as ``exec_commands`` takes it), no read of ``.skillsrc``."""
-    from tools.execution_adapters import PYTEST  # the names of the adapters: execution_adapters is not loaded at the start of every command
-
-    return "python" if frozen_baseline(root, attempt).get("adapter_id") == PYTEST else "java"
+    return "python" if str(frozen_baseline(root, attempt).get("adapter_id") or "").startswith("pytest:") else "java"  # the prefix of the id: no import of the module of mode B
 
 
 def _comparable(project: Path, inventory: Mapping[str, Any]) -> dict[str, Any]:
