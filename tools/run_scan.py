@@ -531,7 +531,7 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     from tools.skillsrc_manifest import skillsrc_review_self as _skillsrc_review_self
 
     if (project / ".skillsrc").is_file():
-        _read_skillsrc_binding(project / ".skillsrc")  # an input that is refused is refused before the run exists — no orphan run without MODULE_SELECTED
+        binding = _read_skillsrc_binding(project / ".skillsrc")[0]  # an input that is refused is refused before the run exists — no orphan run without MODULE_SELECTED
     profile = getattr(args, "profile", PROFILE_LOCAL_PILOT)
     skipped = _execution_skipped(project, args) if profile == PROFILE_LOCAL_PILOT else None
     if skipped is not None:
@@ -549,11 +549,14 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
         run = create_scan_run(project, profile, authorization, scan_request, skipped)
     else:
         run = create_run(project, profile, authorization) if skipped is None else create_lowered_run(project, authorization, skipped)
-    from tools.init_skillsrc import module_absent_from_file  # the init flow is read when a module is named, not at import
+    from tools.init_skillsrc import module_absent  # the init flow is read when a module is named, not at import
 
-    if (project / ".skillsrc").is_file() and not module_absent_from_file(project / ".skillsrc", getattr(args, "module", None)):
+    if (project / ".skillsrc").is_file():
         receipt = {"status": "unchanged"}
-    else:  # no file, or the file lacks the module of the task: it is created or the module is added
+        if module_absent(binding, getattr(args, "module", None)):  # the file lacks the module of the task: it is added (a name the project does not know stays MODULE_UNKNOWN)
+            added = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None))
+            receipt = added if added.get("_appended") else receipt
+    else:
         # ``--target`` is C-lite context scope, not an instruction to mutate .skillsrc.
         receipt = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None))
     return run, receipt

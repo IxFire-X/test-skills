@@ -304,12 +304,13 @@ def _test_change(project: Path) -> tuple[Mapping[str, Any] | None, Mapping[str, 
 def _modules(project: Path, selected: str | None = None) -> list[dict[str, Any]]:
     from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc
 
-    from tools.init_skillsrc import module_absent_from_file  # the init flow is read when a module is named, not at import
+    from tools.init_skillsrc import module_absent  # the init flow is read when a module is named, not at import
 
     path = Path(project) / ".skillsrc"
     if path.is_file():
-        written = list(normalize_skillsrc(load_skillsrc(path))["modules"])
-        if module_absent_from_file(path, selected):  # the module of the task the file lacks: the one scan adds
+        document = load_skillsrc(path)
+        written = list(normalize_skillsrc(document)["modules"])
+        if module_absent(document, selected):  # the module of the task the file lacks: the one scan adds
             from tools.module_ids import select  # read only for a module the file lacks
 
             chosen = select(proposed_modules(project, selected), str(selected))

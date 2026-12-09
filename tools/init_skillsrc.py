@@ -828,16 +828,15 @@ def omit_foreign_open(discovery: Mapping[str, Any], selected_module: str | None,
                            if not (isinstance(question, Mapping) and str(question.get("field", "")).split(".")[1:2] and str(question["field"]).split(".")[1] in omitted)]}, omitted)
 
 
-def module_absent_from_file(skillsrc: Path, selected_module: str | None) -> bool:
-    """True when ``skillsrc`` is a valid file of the v3 form that has no module ``selected_module`` (the module is added, the file is not replaced)."""
+def module_absent(document: Mapping[str, Any] | None, selected_module: str | None) -> bool:
+    """True when ``document`` (a loaded .skillsrc) is of the v3 form and has no module ``selected_module``: the module is added, the file is not replaced."""
     from tools.module_ids import select  # read only when a module is named
 
-    if selected_module is None or not skillsrc.is_file():
+    if selected_module is None or document is None:
         return False
     try:
-        document = load_skillsrc(skillsrc)
         return document.get("version") == "3.0" and select(normalize_skillsrc(document)["modules"], selected_module) is None
-    except (SkillsrcError, OSError, TypeError, ValueError, KeyError):
+    except (SkillsrcError, TypeError, ValueError, KeyError):
         return False
 
 
@@ -917,7 +916,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         )
     ]
     appended: str | None = None
-    if module_absent_from_file(destination, selected_module):  # the file has no module of the task: it is added, the written ones stay as they are
+    if module_absent(existing, selected_module):  # the file has no module of the task: it is added, the written ones stay as they are
         by_id = {str(module.get("id")): module for module in working_discovery.get("modules", []) if isinstance(module, Mapping)}
         from tools.module_ids import current_id  # read only when the file lacks the named module
 
