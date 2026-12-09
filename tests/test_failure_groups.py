@@ -236,3 +236,72 @@ def test_the_report_groups_a_failure_by_its_text_and_the_check_of_the_canon(tmp_
         decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
         [group] = build_report(tmp_path, run_root.name)[0]["failure_groups"]
     assert (group["rule"], group["methods"]) == ("status", ["test_selected"]) and "403" in group["cause"]
+
+
+# --- fx26 (handoff/rnd/76, 5 B, В and Г): when the tests of a stand fail, the report and the manual lead the human to the cause -------
+# the variable of the stand address (the paths of the cases are counted from it), what its value is, the section «Прочее» of the questions
+
+ADDRESS = "проверьте адрес стенда в `PETCLINIC_URL`: пути кейсов считаются от него"
+
+
+def _stand_groups(*texts: str) -> list[dict]:
+    rows = [{"file": "src/test/java/ApiTest.java", "method": f"m{index}", "ref": "ASSERT-1", "kind": "assertion_failed", "message": ""} for index in range(len(texts))]
+    return failure_groups(rows, {(row["file"], row["method"]): text for row, text in zip(rows, texts)}, STATUS_CHECK)
+
+
+def _stand_report(groups: list[dict], failed: int, total: int, level: str = "stand") -> dict:
+    rows = [{"file": "src/test/java/ApiTest.java", "method": f"m{index}", "ref": "ASSERT-1", "kind": "assertion_failed"} for index in range(failed)]
+    return {"failure_groups": groups, "quarantine": rows, "acceptance": {"generated": 2, "accepted": 2, "removed": 0, "outcome": "ACCEPTED_WHOLE"},
+            "counts": {"automation": 1, "execution": "FAIL"}, "execution_stats": {"total": total, "passed": total - failed, "failed": failed, "errors": 0},
+            "test_level": {"value": level, "source": "declared", "module": "api", "service_url_env": "PETCLINIC_URL"}}
+
+
+def test_the_line_of_one_cause_names_the_variable_of_the_stand_address() -> None:
+    from tools.run_report import _acceptance_lines
+
+    groups = _stand_groups(*["expected: 201 but was: 403"] * 6, "boom", "bang")
+    assert any("Одна причина" in line and ADDRESS in line for line in _acceptance_lines(_stand_report(groups, 8, 10)))
+
+
+def test_all_failed_tests_of_a_stand_name_the_variable_of_the_stand_address() -> None:
+    from tools.run_report import _acceptance_lines
+
+    assert any(ADDRESS in line for line in _acceptance_lines(_stand_report(_stand_groups("boom", "bang", "crash", "bump"), 4, 4)))  # four causes, nothing passed
+
+
+def test_a_run_in_process_says_nothing_of_the_address() -> None:
+    from tools.run_report import _acceptance_lines
+
+    groups = _stand_groups(*["expected: 201 but was: 403"] * 6)
+    assert not any("PETCLINIC_URL" in line for line in _acceptance_lines(_stand_report(groups, 6, 6, level="in-process")))
+
+
+def test_a_stand_with_passed_tests_and_no_one_cause_says_nothing_of_the_address() -> None:
+    from tools.run_report import _acceptance_lines
+
+    assert not any("PETCLINIC_URL" in line for line in _acceptance_lines(_stand_report(_stand_groups("boom", "bang"), 2, 10)))
+
+
+def test_the_findings_point_to_the_section_other_of_the_questions() -> None:
+    from tools.run_report import _other_lines
+
+    assert any("«Прочее»" in line and "3" in line for line in _other_lines({"analyst_other": 3}))
+    assert _other_lines({"analyst_other": 0}) == [] and _other_lines({}) == []
+
+
+def test_the_questions_count_the_lines_of_the_section_other() -> None:
+    from tools.run_report import analyst_questions, other_questions
+
+    assert other_questions(analyst_questions(["a remark", "another remark"])) == 2 and other_questions("# Вопросы аналитику\n") == 0
+
+
+VALUE = "базовый адрес, от которого в документе даны пути, с префиксом, если он есть"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_the_manual_says_what_the_value_of_the_address_variable_is() -> None:
+    assert VALUE in (ROOT / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+
+
+def test_the_note_beside_the_command_says_what_the_value_of_the_address_variable_is() -> None:
+    assert VALUE in (ROOT / "tools" / "exec_commands.py").read_text(encoding="utf-8")
