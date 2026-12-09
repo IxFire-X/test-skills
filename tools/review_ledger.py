@@ -14,6 +14,7 @@ from typing import Any, Mapping
 
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import json_digest
+from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
     DIGEST as _DIGEST,
@@ -282,7 +283,7 @@ def reviewer_lifecycle_projection(session: Mapping[str, Any]) -> Mapping[str, An
     waiting = status == "WAITING"
     valid = (
         completed and len(verdicts) == 1 and not aborts and terminal == "REVIEW_SESSION_COMPLETED"
-        and verdicts[0].get("verdict") in {"ACCEPTED", "REJECTED"}
+        and verdicts[0].get("verdict") in {VERDICT_ACCEPTED, VERDICT_REJECTED}
     ) or (
         aborted and not verdicts and len(aborts) == 1 and terminal == "REVIEW_SESSION_ABORTED"
     ) or (

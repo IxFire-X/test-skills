@@ -15,6 +15,7 @@ from tools import execution_gate, pilot_state
 from tools.canonical_document import blocker_count as canonical_blocker_count
 from tools.digests import digest_bytes
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.pilot_state import closure_cached as _closure_cached
 
 
@@ -181,7 +182,7 @@ def effective_canonical_required(reviewer: Mapping[str, Any]) -> bool:
     """A completed ACCEPTED review selects an effective canonical when it is isolated or self-accepted."""
     return (
         reviewer.get("session_complete") is True
-        and reviewer.get("authoritative_verdict") == "ACCEPTED"
+        and reviewer.get("authoritative_verdict") == VERDICT_ACCEPTED
         and reviewer.get("authoritative_verdict_count") == 1
         and reviewer.get("pre_verdict_abort") in {False, None}
         and (reviewer.get("isolation") == "verified" or reviewer.get("self_accepted") is True)
@@ -219,7 +220,7 @@ def build_pre_finalization_trace(branch: Mapping[str, Any], dispositions: Mappin
     normalized_reviewer.setdefault("pre_verdict_abort", False)
     complete_reviewer = (
         normalized_reviewer.get("session_complete") is True
-        and normalized_reviewer.get("authoritative_verdict") in {"ACCEPTED", "REJECTED"}
+        and normalized_reviewer.get("authoritative_verdict") in {VERDICT_ACCEPTED, VERDICT_REJECTED}
         and normalized_reviewer.get("authoritative_verdict_count") == 1
         and normalized_reviewer.get("pre_verdict_abort") is False
     )
@@ -375,7 +376,7 @@ def verify_finalization(inputs: Mapping[str, Any], pre_trace: Mapping[str, Any])
         profile = pre_trace.get("policy_profile")
         evidence = pre_trace.get("evidence")
         reviewer = pre_trace.get("reviewer")
-        complete_reviewer = isinstance(reviewer, Mapping) and reviewer.get("session_complete") is True and reviewer.get("authoritative_verdict_count") == 1 and reviewer.get("authoritative_verdict") in {"ACCEPTED", "REJECTED"} and reviewer.get("pre_verdict_abort") is False
+        complete_reviewer = isinstance(reviewer, Mapping) and reviewer.get("session_complete") is True and reviewer.get("authoritative_verdict_count") == 1 and reviewer.get("authoritative_verdict") in {VERDICT_ACCEPTED, VERDICT_REJECTED} and reviewer.get("pre_verdict_abort") is False
         aborted_reviewer = isinstance(reviewer, Mapping) and reviewer.get("session_complete") is False and reviewer.get("authoritative_verdict_count") == 0 and reviewer.get("authoritative_verdict") is None and reviewer.get("pre_verdict_abort") is True
         if not (complete_reviewer or aborted_reviewer) or reviewer.get("isolation") not in {"verified", "independence_unverified"}:
             errors.append("REVIEWER_SESSION_INVALID")
@@ -526,13 +527,13 @@ def _durable_branch(
         raise FinalizationError("terminal reviewer facts do not bind the durable ledger")
     verdict = reviewer["authoritative_verdict"]
     if effective is not None:
-        if verdict != "ACCEPTED" or effective.get("reviewer_session_digest") != reviewer["digest"]:
+        if verdict != VERDICT_ACCEPTED or effective.get("reviewer_session_digest") != reviewer["digest"]:
             raise FinalizationError("effective canonical does not bind the reviewer verdict")
     elif effective_canonical_required(reviewer):
         raise FinalizationError("accepted verified reviewer branch lacks effective canonical")
     if facts.get("review_independence") != _review_independence(reviewer).get("review_independence"):
         raise FinalizationError("terminal review independence does not bind the durable ledger")
-    branch_cause = "REWORK" if verdict == "REJECTED" else reviewer.get("abort_reason")
+    branch_cause = "REWORK" if verdict == VERDICT_REJECTED else reviewer.get("abort_reason")
     if branch_cause is not None and (
         facts.get("prior_stage_cause") != branch_cause
         or facts.get("reason_code") not in {None, branch_cause}
@@ -551,7 +552,7 @@ def _durable_branch(
         except ValueError as error:
             raise FinalizationError(str(error)) from error
     if facts.get("execution_applicability") == "REQUIRED":
-        if effective is None or verdict != "ACCEPTED":
+        if effective is None or verdict != VERDICT_ACCEPTED:
             raise FinalizationError("execution requires an accepted effective canonical")
         try:
             execution_record = pilot_state.read_attempt_receipt(
@@ -1041,7 +1042,7 @@ def automation_outcome(run_root: Path, attempt_id: str, canonical_blockers: int)
                 # materialize does not write it: BLOCKED is not directly runnable, GENERATED over canonical blockers is invalid.
                 return "AUTOMATION_BLOCKED", None
             refusal = execution_gate.load_mode_b("generated_delta").materialization_refusal(run_root, attempt_id)
-            return ("AUTOMATION_NOT_MATERIALIZABLE", refusal) if refusal is not None else ("ACCEPTED", None)
+            return ("AUTOMATION_NOT_MATERIALIZABLE", refusal) if refusal is not None else (VERDICT_ACCEPTED, None)
         taken = revision == 1 and verdict == "ТРЕБУЕТ ДОРАБОТКИ" and "MODEL_REQUESTED" in stages.get("tc-to-autotest:r2", {})  # V7e: the one correction was taken
         if verdict != "AUTO_FIX_APPLIED" and not taken:
             return "AUTOMATION_REJECTED", None
@@ -1081,7 +1082,7 @@ def _automation_refusal(run_root: Path, attempt_id: str, canonical_blockers: int
     ``abandon`` is the agent's decision that the chain cannot go on; the code closes with it only where no
     other command closes the attempt — an unfinished chain, or an accepted one materialize failed to prepare."""
     outcome, stage = automation_outcome(run_root, attempt_id, canonical_blockers)
-    if outcome == "ACCEPTED":
+    if outcome == VERDICT_ACCEPTED:
         if abandon == "AUTOMATION_NOT_MATERIALIZABLE" and _accepted_unprepared(run_root, attempt_id):
             return abandon
         raise FinalizationError("FINISH_FACT_UNDETERMINED: автоматизация принята — тесты кладёт materialize, попытку закрывает ingest",
@@ -1302,8 +1303,8 @@ def _durable_branch_facts(run_root: Path, attempt_id: str, abandon: str | None =
         branch = {"run_id": attempt["run_id"], "attempt_id": attempt_id, "policy_profile": profile,
                   "canonical_document": dict(effective["document"]), "stage_causes": causes, "evidence": {}}
     else:
-        cause = "REWORK" if verdict == "REJECTED" else reviewer.get("abort_reason")
-        if cause is None and verdict == "ACCEPTED" and not effective_canonical_required(reviewer):
+        cause = "REWORK" if verdict == VERDICT_REJECTED else reviewer.get("abort_reason")
+        if cause is None and verdict == VERDICT_ACCEPTED and not effective_canonical_required(reviewer):
             # selection refused an unisolated review and the run did not admit SELF.
             cause = "INDEPENDENCE_UNVERIFIED"
         if cause is None:

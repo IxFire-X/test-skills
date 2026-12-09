@@ -14,6 +14,7 @@ from typing import Any, Sequence
 
 from tools.canonical_document import CanonicalDocumentError, canonical_bytes, document_sha256, require_valid_canonical_document
 from tools.digests import digest_bytes as _digest
+from tools.names import VERDICT_REJECTED
 from tools.schema_validation import classify_version
 from tools.test_case_projections import (
     DEFAULT_PROFILE as _PROFILE,
@@ -295,7 +296,7 @@ def planned_receipt(document: dict[str, Any], output_dir: str | os.PathLike[str]
     return _receipt(document, csv_profile, targets, tuple(payload for _label, payload in _payloads(bundle)[:3]), mode_b)
 
 
-_STATUS_HEADERS = {"REJECTED": "ОТКЛОНЁН РЕВЬЮЕРОМ", "UNREVIEWED": "НЕ ПРОВЕРЕН РЕВЬЮЕРОМ", "REJECTED-CASES": "НЕ ПРИНЯТЫ РЕВЬЮЕРОМ"}
+_STATUS_HEADERS = {VERDICT_REJECTED: "ОТКЛОНЁН РЕВЬЮЕРОМ", "UNREVIEWED": "НЕ ПРОВЕРЕН РЕВЬЮЕРОМ", "REJECTED-CASES": "НЕ ПРИНЯТЫ РЕВЬЮЕРОМ"}
 
 
 def status_payloads(document: dict[str, Any], csv_profile: str, status: str, notes: Sequence[str] = (), *, extras: dict[str, Any] | None = None,

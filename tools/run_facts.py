@@ -13,6 +13,7 @@ from tools import execution_gate
 from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
 from tools.names import PROFILE_CASES_ONLY
+from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
 
@@ -344,7 +345,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                 from tools.finalize_attempt import automation_next, correction_offered
 
                 outcome = automation_next(root, attempt_id)[0]
-                next_artifact = (MATERIALIZE if outcome == "ACCEPTED"
+                next_artifact = (MATERIALIZE if outcome == VERDICT_ACCEPTED
                                  else AUTOMATION if outcome == "PENDING" or correction_offered(root, attempt_id) else CLOSURE)
             marker_done = stage_id.startswith("context-marker:") and next_artifact == GENERATOR  # the plan may wait for the human here (scope pause)
             record(digest, stage_id, next_artifact, publication["path"], **({"after_marker": True} if marker_done else {}))
@@ -368,7 +369,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             ledger = pilot.read_reviewer_session_ledger(root, attempt_id, digest)
             lifecycle = pilot.reviewer_lifecycle_projection(ledger)
             next_artifact = REVIEW_ANSWER
-            if lifecycle["pre_verdict_abort"] or lifecycle["authoritative_verdict"] == "REJECTED":
+            if lifecycle["pre_verdict_abort"] or lifecycle["authoritative_verdict"] == VERDICT_REJECTED:
                 next_artifact, aborted = CLOSURE, lifecycle["pre_verdict_abort"]
             record(digest, "canonical-review:" + ledger["status"], next_artifact, path, stop_reason=lifecycle["abort_reason"])
         except (OSError, KeyError, TypeError, ValueError):

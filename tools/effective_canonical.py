@@ -14,6 +14,7 @@ from typing import Any, Mapping
 
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import json_digest
+from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     LEDGER_KIND,
     publications as _publications,
@@ -148,7 +149,7 @@ def _check_effective_canonical(project: Path, root: Path, attempt: Mapping[str, 
             and package_binding.get("package_digest") == reviewer_boundary.get("package_digest")
             and ledger.get("status") == "COMPLETED"
             and terminal_reviewer.get("digest") == reviewer_digest
-            and terminal_reviewer.get("authoritative_verdict") == "ACCEPTED"
+            and terminal_reviewer.get("authoritative_verdict") == VERDICT_ACCEPTED
             and isinstance(ledger.get("host_isolation"), Mapping)
             and (
                 ledger["host_isolation"].get("fresh_context") is True
@@ -158,7 +159,7 @@ def _check_effective_canonical(project: Path, root: Path, attempt: Mapping[str, 
             and ledger["host_isolation"].get("role_policy") == "canonical-reviewer-v1"
             and isinstance(ledger.get("events"), list)
             and sum(event.get("event_type") == "AUTHORITATIVE_VERDICT" for event in ledger["events"] if isinstance(event, Mapping)) == 1
-            and next(event for event in ledger["events"] if isinstance(event, Mapping) and event.get("event_type") == "AUTHORITATIVE_VERDICT").get("verdict") == "ACCEPTED"
+            and next(event for event in ledger["events"] if isinstance(event, Mapping) and event.get("event_type") == "AUTHORITATIVE_VERDICT").get("verdict") == VERDICT_ACCEPTED
             and bool(ledger["events"])
             and isinstance(ledger["events"][-1], Mapping)
             and ledger["events"][-1].get("event_type") == "REVIEW_SESSION_COMPLETED"
@@ -278,7 +279,7 @@ def effective_canonical_or_reason(run_root: Path, attempt_id: str) -> Mapping[st
     # selection whose file is gone is a refusal.
     ledger = _read_reviewer_session_ledger_with_state(project, root, state, attempt_id, None)  # unreadable: the refusal
     verdict = next((event.get("verdict") for event in ledger["events"] if isinstance(event, Mapping) and event.get("event_type") == "AUTHORITATIVE_VERDICT"), None)
-    if verdict == "REJECTED":
+    if verdict == VERDICT_REJECTED:
         return {"effective": None, "reason": "effective нет: вердикт ТРЕБУЕТ ДОРАБОТКИ (REJECTED) не принимает кандидата"}
     if verdict is None:
         return not_yet

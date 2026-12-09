@@ -19,6 +19,7 @@ from typing import Any, Mapping, Sequence
 from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, fix_for
 from tools.json_cli import one_closure as _one_closure
 from tools.names import PROFILE_LOCAL_PILOT
+from tools.names import VERDICT_ACCEPTED
 from tools.run_scan import HostStop, command_token
 from tools.run_tests import (
     ProcessOutcome,
@@ -319,7 +320,7 @@ def _prepare_failure_fix(root: Path, attempt_id: str, error: BaseException) -> s
         outcome, _detail = automation_next(root, attempt_id)
     except (KeyError, OSError, TypeError, ValueError):
         return _NOT_PREPARED_FIX
-    if outcome != "ACCEPTED":
+    if outcome != VERDICT_ACCEPTED:
         return _not_prepared_fix(root, attempt_id)
     if isinstance(error, OSError) or isinstance(error.__cause__, OSError) or not _accepted_unprepared(root, attempt_id):
         return _PREPARE_IO_FIX

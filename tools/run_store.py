@@ -19,6 +19,7 @@ from typing import Any, Mapping
 
 from tools.digests import digest_bytes
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.schema_engine import Draft202012Validator, FormatChecker
 
 from tools import run_lock
@@ -492,7 +493,7 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
     }
     if (
         not all(isinstance(e[key], bool) for key in boolean_keys)
-        or e["authoritative_verdict"] not in {"ACCEPTED", "REJECTED", None}
+        or e["authoritative_verdict"] not in {VERDICT_ACCEPTED, VERDICT_REJECTED, None}
         or e["reviewer_isolation_state"] not in {"verified", "independence_unverified"}
         or e["materialization_applicability"] not in {"REQUIRED", "NOT_APPLICABLE"}
         or e["execution_applicability"] not in {"REQUIRED", "NOT_APPLICABLE"}
@@ -503,7 +504,7 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
     if not e["finalization_completed"] or not e["finalization_read_back"]:
         raise ValueError("terminal finalization receipt is incomplete")
     if e["reviewer_session_complete"]:
-        reviewer_valid = e["authoritative_verdict_count"] == 1 and e["authoritative_verdict"] in {"ACCEPTED", "REJECTED"} and not e["reviewer_pre_verdict_abort"]
+        reviewer_valid = e["authoritative_verdict_count"] == 1 and e["authoritative_verdict"] in {VERDICT_ACCEPTED, VERDICT_REJECTED} and not e["reviewer_pre_verdict_abort"]
     else:
         reviewer_valid = e["reviewer_pre_verdict_abort"] and e["authoritative_verdict_count"] == 0 and e["authoritative_verdict"] is None
     if not reviewer_valid:
@@ -534,12 +535,12 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
         raise ValueError("invalid result reason tuple")
     if reason == "REWORK" and (facts["completion"] != "PARTIAL" or facts["verification"] != "NOT_APPLICABLE"):
         raise ValueError("invalid result reason tuple")
-    if reason == "REWORK" and (not e["reviewer_session_complete"] or e["authoritative_verdict"] != "REJECTED" or e["authoritative_verdict_count"] != 1 or e["reviewer_pre_verdict_abort"]):
+    if reason == "REWORK" and (not e["reviewer_session_complete"] or e["authoritative_verdict"] != VERDICT_REJECTED or e["authoritative_verdict_count"] != 1 or e["reviewer_pre_verdict_abort"]):
         raise ValueError("rework requires one rejected reviewer verdict")
     if reason == "EXECUTION_UNKNOWN" and (facts["completion"] != "PARTIAL" or facts["verification"] != "UNKNOWN"):
         raise ValueError("invalid result reason tuple")
     # cases were sent back and the code subtracted them: the review accepted the rest (one accepting verdict), the set is not whole
-    if reason == "PARTIAL_ACCEPTED" and (facts["completion"] != "PARTIAL" or not e["reviewer_session_complete"] or e["authoritative_verdict"] != "ACCEPTED"
+    if reason == "PARTIAL_ACCEPTED" and (facts["completion"] != "PARTIAL" or not e["reviewer_session_complete"] or e["authoritative_verdict"] != VERDICT_ACCEPTED
                                          or e["authoritative_verdict_count"] != 1 or e["reviewer_pre_verdict_abort"]):
         raise ValueError("invalid result reason tuple")
     # the automated subset passed, the cases with blockers stayed manual
@@ -571,7 +572,7 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
         or e["execution_applicability"] != "NOT_APPLICABLE"
         or e["exact_target_pass"]
         or not e["reviewer_session_complete"]
-        or e["authoritative_verdict"] != "ACCEPTED"
+        or e["authoritative_verdict"] != VERDICT_ACCEPTED
         or e["authoritative_verdict_count"] != 1
         or e["reviewer_pre_verdict_abort"]
         or not e["automation_accepted"]
@@ -598,7 +599,7 @@ def _result_facts(facts: Mapping[str, Any], policy_profile: str, *, external_cau
     self_review = "review_independence" in facts
     if self_review and (facts["review_independence"] != "SELF" or e["reviewer_isolation_state"] == "verified"):
         raise ValueError("invalid review independence")
-    common = all(e[key] is True for key in ("canonical_schema_valid", "canonical_semantics_valid", "canonical_provenance_valid", "reviewer_session_complete", "trace_valid", "finalization_completed", "finalization_read_back", "finalization_valid", "operational_reliable")) and e["authoritative_verdict"] == "ACCEPTED" and e["authoritative_verdict_count"] == 1 and (e["reviewer_isolation_state"] == "verified" or self_review) and e["blocker_count"] == 0
+    common = all(e[key] is True for key in ("canonical_schema_valid", "canonical_semantics_valid", "canonical_provenance_valid", "reviewer_session_complete", "trace_valid", "finalization_completed", "finalization_read_back", "finalization_valid", "operational_reliable")) and e["authoritative_verdict"] == VERDICT_ACCEPTED and e["authoritative_verdict_count"] == 1 and (e["reviewer_isolation_state"] == "verified" or self_review) and e["blocker_count"] == 0
     if policy_profile == PROFILE_CASES_ONLY:
         # Draft/artifact-only: never full-pipeline accepted. Live PASS belongs to local-pilot-v1.
         accepted = False

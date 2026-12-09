@@ -16,6 +16,7 @@ from typing import Any, Mapping
 from tools import execution_gate
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.names import VERDICT_ACCEPTED
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CLOSURE_KINDS as _CLOSURE_KINDS,
     DIGEST as _DIGEST,
@@ -98,7 +99,7 @@ def _check_pre_finalization(root: Path, state: Mapping[str, Any], attempt_id: st
     }
     expected_effective = effective.get("document_digest") if effective is not None else None
     admitted = terminal_reviewer["isolation"] == "verified" or terminal_reviewer.get("self_accepted") is True
-    if terminal_reviewer["authoritative_verdict"] == "ACCEPTED" and admitted and effective is None:
+    if terminal_reviewer["authoritative_verdict"] == VERDICT_ACCEPTED and admitted and effective is None:
         raise ValueError("pre-finalization effective canonical is unavailable")
     if (
         value.get("effective_canonical_digest") != expected_effective
