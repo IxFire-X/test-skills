@@ -48,3 +48,16 @@ def test_a_stand_with_passed_tests_and_no_one_cause_says_nothing_of_the_address(
     from tools.run_report import _acceptance_lines
 
     assert not any("PETCLINIC_URL" in line for line in _acceptance_lines(_report(_groups("boom", "bang"), 2, 10)))
+
+
+def test_the_findings_point_to_the_section_other_of_the_questions() -> None:
+    from tools.run_report import _other_lines
+
+    assert any("«Прочее»" in line and "3" in line for line in _other_lines({"analyst_other": 3}))
+    assert _other_lines({"analyst_other": 0}) == [] and _other_lines({}) == []
+
+
+def test_the_questions_count_the_lines_of_the_section_other() -> None:
+    from tools.run_report import analyst_questions, other_questions
+
+    assert other_questions(analyst_questions(["a remark", "another remark"])) == 2 and other_questions("# Вопросы аналитику\n") == 0
