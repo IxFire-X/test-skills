@@ -768,14 +768,15 @@ def _answered_sources(root: Path, discovery: Mapping[str, Any], answers: Mapping
     return {**discovery, "questions": questions}, rest, chosen
 
 
-def answers_hint(project: Path, questions: list[Any]) -> str:
+def answers_hint(project: Path, questions: list[Any], module: str | None = None) -> str:
     """What a stop that waits for answers prints: the file, its format and the command (the file lies inside the project)."""
     from tools.run_pipeline import printed
 
     first = next((item for item in questions if isinstance(item, Mapping) and item.get("options")), {"id": "<id вопроса>", "options": [{"id": "<id варианта>"}]})
     example = "<папка исходников от корня модуля>" if str(first.get("field", "")).endswith(".paths.source") else first["options"][0]["id"]
     return (f'файл ответов — JSON-объект {{"<id вопроса>": "<id варианта или путь>"}}, например {{"{first["id"]}": "{example}"}}; сохраните его внутри проекта '
-            f'(например .pilot-runs/init/answers.json) и повторите: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)} --answers <файл> --write')
+            f'(например .pilot-runs/init/answers.json) и повторите: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}'
+            f'{f" --module {printed(module)}" if module else ""} --answers <файл> --write')
 
 
 def not_selected_defaults(discovery: Mapping[str, Any], selected_module: str | None) -> tuple[dict[str, str], list[str]]:
@@ -801,6 +802,43 @@ def not_selected_defaults(discovery: Mapping[str, Any], selected_module: str | N
         answers[str(question["id"])] = str(option["id"])
         notes.append(f"{question['field']}={option['value']}: {NOT_SELECTED_EVIDENCE}")
     return answers, notes
+
+
+def omit_foreign_open(discovery: Mapping[str, Any], selected_module: str | None, keep: set[str] = frozenset()) -> tuple[dict[str, Any], list[str]]:
+    """``(discovery, omitted ids)`` without the modules outside the task that still have a real question (one that ``not_selected_defaults``
+    does not answer).  Such a module is not written: its question is asked when it is named.  ``keep`` (the modules the file has and the
+    ones the person answered about) stays.  No module named, or one module — nothing is left out."""
+    from tools.module_ids import current_id  # read only when a module is named
+
+    modules = [module for module in discovery.get("modules", []) if isinstance(module, Mapping)]
+    selected = current_id(modules, selected_module) if selected_module is not None else None
+    if selected is None or len(modules) < 2 or selected not in {str(module.get("id")) for module in modules}:
+        return dict(discovery), []
+    defaults, _notes = not_selected_defaults(discovery, selected)
+    omitted: list[str] = []
+    for question in discovery.get("questions", []):
+        parts = str(question.get("field", "")).split(".") if isinstance(question, Mapping) else []
+        if len(parts) < 3 or parts[1] == selected or parts[1] in keep or parts[1] in omitted or question.get("id") in defaults:
+            continue
+        omitted.append(parts[1])
+    if not omitted:
+        return dict(discovery), []
+    return ({**discovery, "modules": [module for module in discovery.get("modules", []) if not (isinstance(module, Mapping) and str(module.get("id")) in omitted)],
+             "questions": [question for question in discovery.get("questions", [])
+                           if not (isinstance(question, Mapping) and str(question.get("field", "")).split(".")[1:2] and str(question["field"]).split(".")[1] in omitted)]}, omitted)
+
+
+def module_absent_from_file(skillsrc: Path, selected_module: str | None) -> bool:
+    """True when ``skillsrc`` is a valid file of the v3 form that has no module ``selected_module`` (the module is added, the file is not replaced)."""
+    from tools.module_ids import select  # read only when a module is named
+
+    if selected_module is None or not skillsrc.is_file():
+        return False
+    try:
+        document = load_skillsrc(skillsrc)
+        return document.get("version") == "3.0" and select(normalize_skillsrc(document)["modules"], selected_module) is None
+    except (SkillsrcError, OSError, TypeError, ValueError, KeyError):
+        return False
 
 
 def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, explicit_target: str | None = None, replacement_approval: Mapping[str, Any] | None = None, immutable_evidence_dir: Path | None = None, selected_module: str | None = None) -> dict[str, Any]:
@@ -878,6 +916,22 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             and str(question.get("field", "")).split(".")[1] in declared_existing
         )
     ]
+    appended: str | None = None
+    if module_absent_from_file(destination, selected_module):  # the file has no module of the task: it is added, the written ones stay as they are
+        by_id = {str(module.get("id")): module for module in working_discovery.get("modules", []) if isinstance(module, Mapping)}
+        from tools.module_ids import current_id  # read only when the file lacks the named module
+
+        appended = current_id(list(by_id.values()), selected_module)
+        if appended in by_id:
+            working_discovery = {**working_discovery, "modules": [by_id[appended]], "questions": [
+                question for question in working_discovery.get("questions", []) if isinstance(question, Mapping) and str(question.get("field", "")).split(".")[1:2] == [appended]]}
+        else:
+            appended = None  # a name the project does not know: the old flow says so
+    if appended is None:
+        answered = {str(key).split(":")[1] for key in answers if str(key).startswith("module:") and str(key).count(":") >= 2}
+        working_discovery, left_out = omit_foreign_open(working_discovery, selected_module, {str(module.get("id")) for module in existing_modules} | answered)
+        if left_out:
+            notes.append(f"модули вне задачи с открытым вопросом в .skillsrc не записаны: {', '.join(left_out)}; вопрос о модуле задаётся, когда его назовут в --module")
     source_questions = [question for question in working_discovery.get("questions", []) if isinstance(question, Mapping)
                         and str(question.get("field", "")).endswith((".paths.source", ".paths.context", ".service_url_env"))]
     if source_questions:
@@ -888,7 +942,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         extra = [key for key in answers if key not in known and not str(key).startswith(("replace:", "remove:", "migrate-"))]
         if extra:
             return _receipt("error", root, False, modules, [], ["answer_unknown"], fingerprint, _input_exit_code("answer_unknown"))
-        return _receipt("needs_input", root, False, modules, questions, [], fingerprint)
+        return _receipt("needs_input", root, False, modules, questions, [], fingerprint) | ({"_appended": appended} if appended else {})
     defaults, default_notes = not_selected_defaults(working_discovery, selected_module)
     notes.extend(note for key, note in zip(defaults, default_notes) if key not in answers)
     effective_answers = _existing_discovery_answers(existing, working_discovery, {**defaults, **answers})
@@ -905,22 +959,35 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
                 module.setdefault("paths", {})["context"] = list(declared["paths"]["context"])
             if (declared.get("paths") or {}).get("source") and not (module.get("paths") or {}).get("source"):
                 module.setdefault("paths", {})["source"] = list(declared["paths"]["source"])
-            _keep_declared_test_keys(module, declared, new_file=existing is None)
+            _keep_declared_test_keys(module, declared, new_file=existing is None or appended is not None)
             if isinstance(module, dict) and module.get("id") in stand:  # the answered stand of a tests-only module (after the default level)
                 if stand[module["id"]]: module["service_url_env"] = stand[module["id"]]
                 if isinstance(module.get("test"), dict): module["test"]["level"] = "stand" if stand[module["id"]] else "in-process"
         from tools.execution_gate import execution_available
 
-        in_process = [str(module.get("id")) for module in proposed.get("modules") or [] if existing is None and isinstance(module, dict)  # the final level: a stand answered above is no default
+        in_process = [str(module.get("id")) for module in proposed.get("modules") or [] if (existing is None or appended is not None) and isinstance(module, dict)  # the final level: a stand answered above is no default
                       and (module.get("test") or {}).get("level") == "in-process" and (module.get("paths") or {}).get("source")]  # the modules with code that got in-process by default
         if in_process and execution_available():  # the stand is the person's word (service_url_env), the default is not asked about
             notes.append(f"TEST_LEVEL_IN_PROCESS: у {'модуля' if len(in_process) == 1 else 'модулей'} {', '.join(in_process)} уровень автотестов in-process "
                          "(тесты сами поднимают приложение); если они ходят в поднятый стенд — впишите в .skillsrc у модуля test.level: stand и "
                          "service_url_env: <ИМЯ> — переменную окружения с адресом стенда")
     except NeedsInput as error:
-        return _receipt("needs_input", root, False, modules, error.questions, [], fingerprint)
+        return _receipt("needs_input", root, False, modules, error.questions, [], fingerprint) | ({"_appended": appended} if appended else {})
     except InitError as error:
         return _receipt("error", root, False, modules, [], [error.code], fingerprint, _input_exit_code(error.code))
+    if appended is not None and isinstance(existing, Mapping) and isinstance(existing.get("modules"), list):
+        document = {**existing, "modules": [*existing["modules"], *proposed["modules"]]}  # the written modules are not touched
+        try:
+            actual_modules = normalize_skillsrc(document)["modules"]
+        except (SkillsrcError, TypeError, ValueError, KeyError) as error:
+            return _receipt("error", root, False, modules, [], [getattr(error, "code", "invalid_shape")], fingerprint, 2)
+        if not write:
+            return _receipt("preview", root, False, actual_modules, [], [], fingerprint) | {"_appended": appended}
+        try:
+            read_back = atomic_write_skillsrc(root, destination, document, fingerprint, original)
+        except (OSError, ValueError) as error:
+            return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
+        return _receipt("updated", root, True, actual_modules, [], [], fingerprint, read_back=read_back) | {"_appended": appended}
     if existing is not None:
         kept = _keep_human_keys(proposed, existing, existing_modules)
         proposal = _proposal(existing, original, proposed)
@@ -971,7 +1038,7 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     from tools.json_cli import JsonArgumentParser  # the parser of the package: a path on a share is refused while it is read
 
-    parser = JsonArgumentParser(); parser.add_argument("--project", required=True); parser.add_argument("--write", action="store_true"); parser.add_argument("--answers"); parser.add_argument("--replacement-approval"); parser.add_argument("--immutable-evidence-dir"); parser.add_argument("--output")
+    parser = JsonArgumentParser(); parser.add_argument("--project", required=True); parser.add_argument("--write", action="store_true"); parser.add_argument("--answers"); parser.add_argument("--module"); parser.add_argument("--replacement-approval"); parser.add_argument("--immutable-evidence-dir"); parser.add_argument("--output")
     args = parser.parse_args(); root = Path(args.project)
     output_target: ConfinedOutputTarget | None = None
     try:
@@ -987,7 +1054,7 @@ def main() -> int:
     except (OSError, StrictJsonError, ValueError) as error:
         print(json.dumps({"status": "error", "errors": [_sanitize(str(error))]}, ensure_ascii=False)); return 2
     try:
-        report = ensure_skillsrc(root, answers, args.write, replacement_approval=approval, immutable_evidence_dir=Path(args.immutable_evidence_dir) if args.immutable_evidence_dir else None)
+        report = ensure_skillsrc(root, answers, args.write, replacement_approval=approval, immutable_evidence_dir=Path(args.immutable_evidence_dir) if args.immutable_evidence_dir else None, selected_module=args.module)
     except (OSError, TypeError, ValueError, KeyError):
         report = _receipt("error", root.resolve(), False, [], [], ["read_error"], hashlib.sha256(b"").hexdigest(), 2)
     public_report = _public_report(report)
@@ -1003,7 +1070,7 @@ def main() -> int:
         finally:
             output_target.close()
     if public_report["status"] == "needs_input" and public_report.get("questions") and "fix" not in public_report:
-        public_report["fix"] = answers_hint(root, public_report["questions"])
+        public_report["fix"] = answers_hint(root, public_report["questions"], args.module)
     print(json.dumps(public_report, ensure_ascii=False, indent=2))
     return 0 if public_report["status"] in {"preview", "created", "updated", "unchanged"} else 3 if public_report["status"] in {"needs_input", "conflict"} else int(report.get("_exit_code", 1))
 

@@ -120,14 +120,14 @@ def test_ready_for_a_module_missing_from_the_file_asks_its_question_with_the_mod
     ids = _ids(project)
     ensure_skillsrc(project, {}, True, selected_module=ids["app"])
     [row] = check_skillsrc(project, ids["examples/one"])
-    assert row["level"] == "STOP" and f"--module {ids['examples/one']}" in row["fix"], row
+    assert row["level"] == "STOP" and f"--module {ids['examples/one']}" in row["fix"].replace('"', ""), row
 
 
 def test_the_hint_of_init_names_the_module(tmp_path: Path) -> None:
     project = _click_like(tmp_path)
     ids = _ids(project)
     questions = ensure_skillsrc(project, {}, False, selected_module=ids["examples/one"])["questions"]
-    assert f"--module {ids['examples/one']}" in answers_hint(project, questions, ids["examples/one"])
+    assert f"--module {ids['examples/one']}" in answers_hint(project, questions, ids["examples/one"]).replace('"', "")
     assert "--module" not in answers_hint(project, questions)
 
 

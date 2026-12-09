@@ -155,10 +155,10 @@ def _inventory_refusal(root: Path, path: Path, raw: str, contents: bytes) -> tup
     return (f"{human} ({detail})" if human else detail), task_doc_fix(relative, problem)
 
 
-def _init_command(project: Path) -> str:
+def _init_command(project: Path, module: str | None = None) -> str:
     from tools.run_pipeline import printed
 
-    return f"{printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}"
+    return f"{printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}" + (f" --module {printed(module)}" if module else "")
 
 
 _LEGACY_KEYS = {"limits": "limits", "review": "review", "service_url_env": "service_url_env", "include": "paths.include",
@@ -242,6 +242,11 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
                      "значения этих ключей (в JSON): " + " | ".join(keys), {"legacy_yaml_keys": keys})]
     receipt = ensure_skillsrc(Path(project), {}, write=False, selected_module=module)
     status = receipt.get("status")
+    if receipt.get("_appended") and status in {"preview", "needs_input"}:  # the file has no module of the task: scan adds it, the written ones stay
+        if status == "preview":
+            return [_row("skillsrc", CASES, "OK", f".skillsrc валиден; модуля {receipt['_appended']} в нём нет — первый scan допишет его по проекту, записанные модули не тронет")]
+        return [_row("skillsrc", CASES, "STOP", f"в .skillsrc нет модуля {receipt['_appended']}: " + _question_text(receipt.get("questions")),
+                     answers_hint(Path(project), receipt.get("questions") or [], module), {"questions": receipt.get("questions")})]
     if module is None and (status == "conflict" or status == "needs_input" and not (Path(project) / ".skillsrc").is_file()) and module_choice(project):
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
     if status == "error" and receipt.get("_fix") and NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop, with or without a .skillsrc: no module of a supported stack
@@ -250,7 +255,7 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
         return [_row("skillsrc", CASES, "OK", ".skillsrc нет — первый scan создаст его по проекту")] if status in {"preview", "created"} else \
             [_row("skillsrc", CASES, "STOP", ".skillsrc не создаётся: " + (_question_text(receipt.get("questions")) if status == "needs_input"
                                                                          else f"{status} {receipt.get('errors') or receipt.get('questions')}"),
-                  answers_hint(Path(project), receipt.get("questions") or []) if status == "needs_input" else _init_command(project))]
+                  answers_hint(Path(project), receipt.get("questions") or [], module) if status == "needs_input" else _init_command(project, module))]
     if status in {"unchanged", "preview"}:
         return [_row("skillsrc", CASES, "OK", ".skillsrc валиден и совпадает с проектом")]
     proposal = receipt.get("proposal")
@@ -258,7 +263,7 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
         diff = proposal.get("structural_diff")
         approval = {"approval_id": "ready-" + str(proposal["proposed_digest"]).removeprefix("sha256:")[:12],
                     "original_digest": proposal["original_digest"], "proposed_digest": proposal["proposed_digest"]}
-        fix = ("сохраните approval в файл и подтвердите замену: " + _init_command(project)
+        fix = ("сохраните approval в файл и подтвердите замену: " + _init_command(project, module)
                + ' --write --replacement-approval <файл approval> --immutable-evidence-dir <каталог для копии прежнего .skillsrc>')
         changed = {str(row.get("path")) for row in diff or [] if isinstance(row, Mapping)}
         before, after = _test_change(project)
@@ -273,11 +278,11 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
         return [_row("skillsrc", CASES, "OK", ".skillsrc валиден; scan возьмёт его как есть (обнаружение по проекту не однозначно)",
                      None, {"questions": receipt.get("questions")})]
     if status == "conflict":
-        return [_row("skillsrc", CASES, "STOP", f".skillsrc требует ответа ({status})", answers_hint(Path(project), receipt.get("questions") or []),
+        return [_row("skillsrc", CASES, "STOP", f".skillsrc требует ответа ({status})", answers_hint(Path(project), receipt.get("questions") or [], module),
                      {"questions": receipt.get("questions")})]
     if receipt.get("_fix"):  # a foreign file — what is wrong in it (the key or the line) and the way out
         return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {receipt.get('_message')}", str(receipt["_fix"]))]
-    return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {', '.join(map(str, receipt.get('errors') or [status]))}", _init_command(project) + " --write")]
+    return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {', '.join(map(str, receipt.get('errors') or [status]))}", _init_command(project, module) + " --write")]
 
 
 def _test_change(project: Path) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
@@ -299,20 +304,28 @@ def _test_change(project: Path) -> tuple[Mapping[str, Any] | None, Mapping[str, 
 def _modules(project: Path, selected: str | None = None) -> list[dict[str, Any]]:
     from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc
 
+    from tools.init_skillsrc import module_absent_from_file  # the init flow is read when a module is named, not at import
+
     path = Path(project) / ".skillsrc"
     if path.is_file():
-        return list(normalize_skillsrc(load_skillsrc(path))["modules"])
+        written = list(normalize_skillsrc(load_skillsrc(path))["modules"])
+        if module_absent_from_file(path, selected):  # the module of the task the file lacks: the one scan adds
+            from tools.module_ids import select  # read only for a module the file lacks
+
+            chosen = select(proposed_modules(project, selected), str(selected))
+            written += [chosen] if chosen is not None else []
+        return written
     return proposed_modules(project, selected)
 
 
 def proposed_modules(project: Path, selected: str | None = None) -> list[dict[str, Any]]:
     """The modules the first scan would write into a missing .skillsrc."""
     from tools.discover_project import discover_project
-    from tools.init_skillsrc import compile_skillsrc, not_selected_defaults
+    from tools.init_skillsrc import compile_skillsrc, not_selected_defaults, omit_foreign_open
     from tools.skillsrc_manifest import normalize_skillsrc
 
     root = Path(project).resolve()
-    discovery = discover_project(root)
+    discovery, _omitted = omit_foreign_open(discover_project(root), selected)  # a module outside the task with a question is not written
     return list(normalize_skillsrc(compile_skillsrc(discovery, not_selected_defaults(discovery, selected)[0], root))["modules"])
 
 

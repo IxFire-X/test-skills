@@ -549,9 +549,11 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
         run = create_scan_run(project, profile, authorization, scan_request, skipped)
     else:
         run = create_run(project, profile, authorization) if skipped is None else create_lowered_run(project, authorization, skipped)
-    if (project / ".skillsrc").is_file():
+    from tools.init_skillsrc import module_absent_from_file  # the init flow is read when a module is named, not at import
+
+    if (project / ".skillsrc").is_file() and not module_absent_from_file(project / ".skillsrc", getattr(args, "module", None)):
         receipt = {"status": "unchanged"}
-    else:
+    else:  # no file, or the file lacks the module of the task: it is created or the module is added
         # ``--target`` is C-lite context scope, not an instruction to mutate .skillsrc.
         receipt = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None))
     return run, receipt
