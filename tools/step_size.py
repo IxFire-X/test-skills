@@ -1030,7 +1030,7 @@ def occupied_field(paths: list[str], limit: int = 4096) -> dict[str, Any]:  # pr
 def over_budget_human(role: str | None) -> str | None:
     """The phrase for the tester of ``STEP_OVER_BUDGET``: the advice of the hint of the same role (the input of the autotest steps grows with the
     cases — fewer requirements per run; of the others with the code — a narrower context)."""
-    from tools.fixes import human_for
+    from tools.fixes import human_for  # the table of phrases is read only when a step is over the budget
 
     said = human_for(OVER_BUDGET)
     if role in AUTOTEST_ROLES or said is None:
