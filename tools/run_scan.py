@@ -480,7 +480,7 @@ def _docs_projection(snapshot: list[dict[str, str]]) -> list[dict[str, str]]:
 def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
     """``{"reason", "fix"}`` when the module of a local-pilot request cannot be built and tested by the package."""
     from tools.init_skillsrc import InitError, NeedsInput
-    from tools.discover_project import kotlin_sources
+    from tools.discover_project import kotlin_sources  # imported where used, as the ones below
     from tools.ready import execution_facts, run_modules, select_module
     from tools.skillsrc_manifest import SkillsrcError
 

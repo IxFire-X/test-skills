@@ -594,7 +594,7 @@ def check_task_documents(rows: list[dict[str, Any]], project: Path, docs: Sequen
 
 def _no_autotest_said(project: Path, module: Mapping[str, Any]) -> tuple[str, str] | None:
     """``(refusal, fix)`` for a module whose language the package writes no autotests in, or whose sources are Kotlin."""
-    from tools.discover_project import kotlin_sources
+    from tools.discover_project import kotlin_sources  # imported where used, as the one below
     from tools.stack_catalog import NO_AUTOTEST_FIX, no_autotest_message  # imported where used: ready starts before its dependencies are known
 
     language = (module.get("stack") or {}).get("language") if isinstance(module.get("stack"), Mapping) else None
