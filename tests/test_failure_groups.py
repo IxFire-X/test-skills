@@ -110,6 +110,22 @@ def test_a_text_of_many_lines_gives_its_first_line() -> None:
     assert failure_cause("assertion_failed", text, True) == ("text", "expected: <…> but was: <…>", None)
 
 
+# the body of an answer with «[]» inside the label: «[ASSERT-1: 500 {"errors":[]}]» — the label ends at the matching bracket, not the first one
+BRACKET_BODY = '[ASSERT-B1-018-01-1-1: 500 {"title":"x","errors":[]}] \nexpected: 400\n but was: 500'
+
+
+def test_a_label_with_brackets_in_its_body_joins_the_lines_of_its_check() -> None:
+    assert failure_line(BRACKET_BODY).endswith("expected: 400 but was: 500")
+
+
+def test_a_label_with_brackets_in_its_body_gives_the_code() -> None:
+    assert failure_cause("failure", failure_line(BRACKET_BODY), True, True) == ("status", "500", "400")
+
+
+def test_a_label_with_unbalanced_brackets_keeps_the_old_reading() -> None:
+    assert failure_line('[ASSERT-1: {"a":[}] \nexpected: 400\n but was: 500').endswith("expected: 400 but was: 500")
+
+
 def test_old_head_is_unknown() -> None:
     assert failure_cause("assertion_failed", "Multiple Failures (2 failures)", True)[0] == "unknown"
     assert failure_cause("assertion_failed", "Multiple Failures _2 failures_", False)[0] == "unknown"
