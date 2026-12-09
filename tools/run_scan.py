@@ -21,6 +21,8 @@ from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.scan_rules import SECRET_DIRS
+from tools.secret_rules import _SECRET_NAME
 from tools.run_facts import durable_status_facts as _durable_status_facts
 from tools.run_store import earlier_run_note
 from tools.project_inventory import (
@@ -1191,8 +1193,34 @@ TASK_DOC_FIX = ("документ задачи должен лежать вну�
                 "быть текстом без секретов и не лежать в самом пакете: перенесите его или уберите названную причину")
 
 
-def task_doc_fix(path: str) -> str:
-    return TASK_DOC_FIX + ("; файл взят из папки в --docs? назовите области файлами, без этого" if path.startswith("openspec/") else "")
+_NAME_RULES = {"secret-filename-v1": "secret-filename", "secret-directory-v1": "secret-directory", "filename-dotenv-v1": "dotenv-name", "private-extension-v1": "private-extension"}
+
+
+def _name_fix(cause: str, path: str) -> str:
+    """The way out for a document the inventory leaves out by the name or the place of its file (the rule is the inventory's, the words are the same rule's)."""
+    if cause == "secret-filename":
+        word = match.group(1) if (match := _SECRET_NAME.search(Path(path).stem)) else "secret"
+        return (f"в имени файла слово «{word}»: оно похоже на файл с секретами, и такие файлы пакет модели не отдаёт; переименуйте документ без этого слова, "
+                "содержимое пакет проверяет отдельно")
+    if cause == "secret-directory":
+        folder = next((part for part in path.split("/")[:-1] if part.casefold() in SECRET_DIRS), "")
+        return f"документ лежит в папке «{folder}», которую пакет считает хранилищем секретов и модели не отдаёт: перенесите документ из этой папки"
+    if cause == "dotenv-name":
+        return "имя файла такое же, как у файла настроек .env, и пакет модели такие файлы не отдаёт: переименуйте документ (например, requirements.md)"
+    return "расширение файла такое же, как у ключей и сертификатов, и пакет модели такие файлы не отдаёт: сохраните документ как .md или .txt"
+
+
+def task_doc_cause(note: str) -> str:
+    """The cause of a refusal by the name or the place of the file (the key of ``fixes.TASK_DOC_REASONS``) out of the text that names the rule, or ""."""
+    found = re.search(r"правилом ([a-z0-9-]+)", note)
+    return _NAME_RULES.get(found.group(1), "") if found else ""
+
+
+def task_doc_fix(path: str, note: str = "") -> str:
+    """The fix of TASK_DOC_OUTSIDE_CONTEXT; ``note`` is the text of the refusal, that names the rule the inventory left the document out by."""
+    cause = task_doc_cause(note)
+    fix = _name_fix(cause, path) if cause else TASK_DOC_FIX
+    return fix + ("; файл взят из папки в --docs? назовите области файлами, без этого" if path.startswith("openspec/") else "")
 
 
 def _under_to_do(project_path: str) -> bool:
@@ -1216,7 +1244,7 @@ def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None
     for path, problem in problems.items():
         if path == cases and path not in [row["path"] for row in _docs_entries(project, docs)]:
             continue
-        raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem}", task_doc_fix(path))
+        raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem}", task_doc_fix(path, problem), cause=task_doc_cause(problem))
     return files
 
 
@@ -1251,8 +1279,9 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     for path in task_paths:
         item = by_path.get(path)
         if item is None:
-            raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не входит в inventory выбранного модуля"
-                           + _exclusion_note(inventory, path), task_doc_fix(path))
+            note = _exclusion_note(inventory, path)
+            raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не входит в inventory выбранного модуля" + note, task_doc_fix(path, note),
+                           cause=task_doc_cause(note))
         task_ids.append(str(item["opaque_id"]))
     _bound_docs(inventory, raw)
     others = {str(item["opaque_id"]) for item in to_do if str(item["project_path"]) not in task_paths}

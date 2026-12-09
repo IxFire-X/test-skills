@@ -483,8 +483,16 @@ CSV_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 )
 
 
+# TASK_DOC_OUTSIDE_CONTEXT of a document the inventory leaves out by the name or the place of its file: the fix names the word or the folder at the raise site
+# (``run_scan.task_doc_fix``), the phrase of the tester is one for the four causes; the other causes keep the old fix and no phrase of their own
+_DOC_NAME_HUMAN = ("Документ не пойдёт модели: по имени файла или папки пакет принимает его за файл с секретами. Переименуйте документ (без слов вроде token, password, secret) "
+                   "или перенесите его из такой папки и скажите агенту.")
+TASK_DOC_REASONS: tuple[tuple[str, str | None, str | None], ...] = tuple(
+    (cause, None, _DOC_NAME_HUMAN) for cause in ("secret-filename", "secret-directory", "dotenv-name", "private-extension"))
+
 # the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, the plan that refusal leaves too large, a refused CSV
-REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "PLAN_REVIEW_TOO_LARGE": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS}
+REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "PLAN_REVIEW_TOO_LARGE": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS,
+           "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS}
 
 
 def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | None:

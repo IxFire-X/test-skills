@@ -13,6 +13,7 @@ import pytest
 from tests.test_phase2_scan import _project
 from tests.test_scan_exclusions import _write
 from tests.test_task_docs_context import _scan
+from tools.fixes import envelope_human
 from tools.ready import check
 from tools.secret_rules import secret_rule
 
@@ -46,7 +47,8 @@ def test_the_fix_names_the_word_of_the_name_and_says_rename(tmp_path: Path, monk
     _write(module, DOC, "Требования.\n")
     scan = _scan(project, monkeypatch, ["services/api/" + DOC], expect=2)
     assert "token" in scan["fix"] and "переименуйте документ" in scan["fix"], scan["fix"]
-    assert "secret-filename" not in json.dumps(scan.get("human", ""), ensure_ascii=False) and scan.get("human"), scan
+    human = envelope_human("TASK_DOC_OUTSIDE_CONTEXT", scan["fix"], scan["cause"])  # the phrase the refusal envelope of the printed answer carries
+    assert "переименуйте документ" in human.casefold() and "secret-filename" not in human and "inventory" not in human, human
 
 
 @pytest.mark.parametrize("name, rule", [

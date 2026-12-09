@@ -114,6 +114,9 @@ def check_docs(project: Path, docs: Sequence[str], cases: str | None = None) -> 
         except UnicodeDecodeError:
             rows.append(_row(check_id, CASES, "STOP", f"{raw} не в UTF-8", "сохраните документ в кодировке UTF-8"))
             continue
+        if (stop := _inventory_refusal(root, path, raw)) is not None:  # before a module is chosen the inventory is not built: the rules of scan on the file itself
+            rows.append(_row(check_id, CASES, "STOP", *stop))
+            continue
         if heading is not None:
             from tools.doc_sections import SectionMissing, find_section
 
@@ -127,6 +130,29 @@ def check_docs(project: Path, docs: Sequence[str], cases: str | None = None) -> 
             continue
         rows.append(_row(check_id, CASES, "OK", f"{raw} — {path.stat().st_size} Б"))
     return rows
+
+
+def _pack_root_in(root: Path) -> Path | None:
+    """The folder of the package when it lies inside the project (the inventory leaves it out), else None."""
+    try:
+        return PACK if PACK.resolve().is_relative_to(root) else None
+    except ValueError:
+        return None
+
+
+def _inventory_refusal(root: Path, path: Path, raw: str) -> tuple[str, str] | None:
+    """``(message, fix)`` when the rules of the inventory leave the task document out — the one function of scan (``task_document_problem``), the code and the fix of scan."""
+    from tools.fixes import human_for  # loaded on demand like the other checks of ready: only a task document that is a file gets here
+    from tools.project_inventory import task_document_problem  # same
+    from tools.run_scan import task_doc_cause, task_doc_fix  # same: run_scan is the heavy module, ready starts without it
+
+    relative = path.relative_to(root).as_posix()
+    problem = task_document_problem(root, relative, skill_pack_root=_pack_root_in(root))
+    if problem is None:
+        return None
+    human = human_for("TASK_DOC_OUTSIDE_CONTEXT", task_doc_cause(problem))
+    detail = f"TASK_DOC_OUTSIDE_CONTEXT: {raw}: документ задачи не может войти в inventory: {problem} — модель его не получит"
+    return (f"{human} ({detail})" if human else detail), task_doc_fix(relative, problem)
 
 
 def _init_command(project: Path) -> str:
@@ -459,10 +485,7 @@ def check_scan(project: Path, module: Mapping[str, Any], docs: Sequence[str] = (
 
     root = Path(project).resolve()
     module_root = (root / str(module.get("root") or ".")).resolve()
-    try:
-        pack = PACK if PACK.resolve().is_relative_to(root) else None
-    except ValueError:
-        pack = None
+    pack = _pack_root_in(root)
     started = time.monotonic()
     # a task document outside the module (the root of a multi-module project) joins the inventory, as in scan
     outside, _problems = outside_task_documents(root, module_root, _docs_rels(root, docs), skill_pack_root=pack)
@@ -535,9 +558,9 @@ def check_task_documents(rows: list[dict[str, Any]], project: Path, docs: Sequen
         candidate = Path(resolve_spec(root, raw)[0])
         relative = (candidate if candidate.is_absolute() else root / candidate).resolve().relative_to(root).as_posix()
         if relative in problems:  # outside the module, left out by a rule of the inventory
-            row.update(level="STOP", fix=task_doc_fix(relative), message=f"{raw}: документ задачи не может войти в inventory: {problems[relative]} — модель его не получит")
+            row.update(level="STOP", fix=task_doc_fix(relative, problems[relative]), message=f"{raw}: документ задачи не может войти в inventory: {problems[relative]} — модель его не получит")
         elif relative not in paths:
-            row.update(level="STOP", fix=task_doc_fix(relative),
+            row.update(level="STOP", fix=task_doc_fix(relative, _exclusion_note(inventory, relative)),
                        message=f"{raw}: документ задачи не входит в inventory выбранного модуля{_exclusion_note(inventory, relative)} — модель его не получит")
         if row["level"] == "STOP" and row not in rows:
             rows.append(row)
