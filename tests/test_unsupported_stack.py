@@ -49,11 +49,12 @@ def test_ready_hint_is_not_the_init_command(tmp_path: Path, capsys: pytest.Captu
     assert "init_skillsrc" not in stop["fix"] and "без исходных файлов" in stop["fix"]
 
 
-def test_init_skillsrc_says_the_same_not_a_bare_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_init_skillsrc_says_the_same_not_a_bare_error(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import init_skillsrc
 
     capsys.readouterr()
-    code = init_skillsrc.main(["--project", str(_dotnet(tmp_path))])
+    monkeypatch.setattr("sys.argv", ["init_skillsrc", "--project", str(_dotnet(tmp_path))])
+    code = init_skillsrc.main()
     report = json.loads(capsys.readouterr().out)
     assert code != 0 and ".NET: *.csproj" in report["message"] and "Python" in report["message"] and "init_skillsrc" not in report["fix"]
 
