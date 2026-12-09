@@ -325,7 +325,6 @@ def test_a_label_with_a_text_after_it_does_not_join_the_next_lines() -> None:
     assert failure_line(text) == '[ASSERT-1: {"e":[]}] boom'
 
 
-@pytest.mark.slow
 def test_the_report_carries_the_section_other_and_the_stand_variable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import run_report
 
