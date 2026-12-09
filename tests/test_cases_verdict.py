@@ -287,3 +287,20 @@ def test_an_added_requirement_no_row_links_is_accepted(tmp_path: Path, monkeypat
     names = _by_name(rows)
     links = [{"row": 2, "source_requirement_ids": [names["Join"]]}, {"row": 3, "source_requirement_ids": [names["Refuse"]]}]
     assert _publish(root, attempt_id, rows, links)["content_digest"]
+
+
+def test_a_row_linked_to_a_requirement_an_archived_change_added_is_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _project_dir, root, attempt_id, rows = _run(tmp_path, monkeypatch, ADD, [BASE, ARCHIVE], path=ARCHIVE, spec=SPEC + ADD.split("\n", 1)[1])
+    names = _by_name(rows)
+    links = [{"row": 2, "source_requirement_ids": [names["Join"], names["Trim"]], "verdict": "fits"}, {"row": 3, "source_requirement_ids": [names["Refuse"]]}]
+    assert _publish(root, attempt_id, rows, links)["content_digest"]
+
+
+def test_the_added_set_of_the_scope_takes_the_live_delta_and_not_the_archived_one() -> None:
+    from tools.cases_scope import scope
+
+    live = {"path": LIVE, "sha256": "x", "content": ADD}
+    archived = {"path": ARCHIVE, "sha256": "x", "content": ADD.replace("Trim", "Pad")}
+    found = scope([live, archived], [ARCHIVE])
+    assert found.added == {("catalog", "Trim")} and ("catalog", "Pad") in found.affected, found
+    assert scope([archived], [ARCHIVE]).added == frozenset()
