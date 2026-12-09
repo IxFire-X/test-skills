@@ -22,7 +22,7 @@ from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import SECRET_DIRS
-from tools.secret_rules import _SECRET_NAME
+from tools.secret_rules import secret_rule
 from tools.run_facts import durable_status_facts as _durable_status_facts
 from tools.run_store import earlier_run_note
 from tools.project_inventory import (
@@ -1196,10 +1196,22 @@ TASK_DOC_FIX = ("документ задачи должен лежать вну�
 _NAME_RULES = {"secret-filename-v1": "secret-filename", "secret-directory-v1": "secret-directory", "filename-dotenv-v1": "dotenv-name", "private-extension-v1": "private-extension"}
 
 
+def _secret_word(stem: str) -> str:
+    """The word of a file name the rule ``secret-filename-v1`` takes for a secret: one part, else two, of the name (cut at «. _ -») that the rule alone refuses —
+    asked of the rule itself, so the words are never listed here twice."""
+    parts = [part for part in re.split(r"[._-]", stem) if part]
+    for size in (1, 2):  # a single part first: «auth-credentials» is «credentials», «api-key» only as two
+        for start in range(len(parts)):
+            word = "-".join(parts[start:start + size])
+            if len(parts[start:start + size]) == size and (found := secret_rule(Path(word + ".md"), b"")) and found[0] == "secret-filename-v1":
+                return word
+    return "secret"
+
+
 def _name_fix(cause: str, path: str) -> str:
     """The way out for a document the inventory leaves out by the name or the place of its file (the rule is the inventory's, the words are the same rule's)."""
     if cause == "secret-filename":
-        word = match.group(1) if (match := _SECRET_NAME.search(Path(path).stem)) else "secret"
+        word = _secret_word(Path(path).stem)
         return (f"в имени файла слово «{word}»: оно похоже на файл с секретами, и такие файлы пакет модели не отдаёт; переименуйте документ без этого слова, "
                 "содержимое пакет проверяет отдельно")
     if cause == "secret-directory":
