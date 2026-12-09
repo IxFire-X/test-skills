@@ -336,7 +336,6 @@ def _scan(args: Any) -> int:
         )
         plan = _scan_context_plan(project, args, run_root, frozen_inventory, module_root, (task_ids, other_task_ids, context_summary))
         _publish_context(run_root, str(attempt["attempt_id"]), plan)
-        batches, context_skipped = plan["batches"], plan["context_skipped"]
     except ContextStop as stop:
         _print(_durable_status(project, run_root, stage="scan", status="error", reason=stop.code, detail=stop.detail, fix=stop.fix, scope=scope))
         return 2

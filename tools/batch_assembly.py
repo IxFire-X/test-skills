@@ -871,7 +871,6 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
             if step.get("manual_only") is False:
                 put(step, "manual_reason", None)
             put(step, "automation_blockers", [])
-            operation = step.get("operation")
             step_id = step.get("step_id") if isinstance(step.get("step_id"), str) else None
             fill_data(step, f"{tail}-{number:02d}" if tail is not None else None, outputs_by_step.setdefault(step_id, {}) if step_id is not None else {})
             for e_position, expectation in enumerate(step.get("expectations") or [], start=1):

@@ -772,7 +772,6 @@ def _restore_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -
 def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], *, repeated: bool, restored: Sequence[str] = (), stuck: Sequence[str] = ()) -> int:
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     module_root = Path(coordinates["module_root"])
-    module_relative = str(coordinates["attempt"]["module"])
     changed = []
     for row in printed["files"]:
         try:

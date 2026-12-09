@@ -150,7 +150,7 @@ def context_progress(run_root: Path, attempt_id: str, state: Mapping[str, Any] |
     """The context batches the scan has written for the attempt against the count its receipts carry (``batch_count``,
     bound by the journal through the receipt digest): ``{"have", "total"}``.  ``total`` is None before the first batch and for a
     run of an earlier version (no count) — the set is then taken as whole.  Only reads the receipt files and the journal."""
-    from tools.project_inventory import _digest
+    from tools.project_inventory import _digest as _inventory_digest
 
     project, root = _run_root(run_root)
     state = state if state is not None else derive_state(root)
@@ -162,7 +162,7 @@ def context_progress(run_root: Path, attempt_id: str, state: Mapping[str, Any] |
             receipt = loads_json_strict((read_confined_bytes(project, root, _context_selection_target(root, attempt_id, digest)) or b"").decode("utf-8"))
         except (OSError, UnicodeDecodeError, StrictJsonError, ValueError):
             continue  # a receipt file that cannot be read is the business of the read that needs it (read_context_selection)
-        if isinstance(receipt, dict) and receipt.get("digest") == digest and _digest({k: v for k, v in receipt.items() if k != "digest"}) == digest:
+        if isinstance(receipt, dict) and receipt.get("digest") == digest and _inventory_digest({k: v for k, v in receipt.items() if k != "digest"}) == digest:
             count = receipt.get("batch_count")
             if type(count) is int and (total is None or count > total):
                 total = count
@@ -1561,10 +1561,10 @@ _REUSE_REBOUND = "effective_bundle_receipt_digest"  # the one field of a reused 
 
 def _rebound(value: Mapping[str, Any], to: Any) -> dict[str, Any]:
     """A copy of the autotest answer with the field ``_REUSE_REBOUND`` of its ``source`` set to ``to``."""
-    copy = json.loads(json.dumps(value))
-    if isinstance(copy.get("artifacts"), dict) and isinstance(copy["artifacts"].get("source"), dict):
-        copy["artifacts"]["source"][_REUSE_REBOUND] = to
-    return copy
+    rebound = json.loads(json.dumps(value))
+    if isinstance(rebound.get("artifacts"), dict) and isinstance(rebound["artifacts"].get("source"), dict):
+        rebound["artifacts"]["source"][_REUSE_REBOUND] = to
+    return rebound
 
 
 def _is_source_answer(root: Path, reuse: Mapping[str, Any], stage_instance_id: str, value: Mapping[str, Any], content_digest: str) -> bool:

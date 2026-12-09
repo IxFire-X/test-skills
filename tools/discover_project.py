@@ -364,7 +364,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[s
         suffixes=SOURCE_SUFFIXES.get(lang, frozenset().union(*SOURCE_SUFFIXES.values()))
         module["_source_ready"]=any(_source_dir_has_code(root,base/name,suffixes) for name in paths.get("source",[]))
         if lang:
-            fm,tm,_=MARKERS[lang]; texts={p:_read(p).lower() for p in owned}; text="\n".join(texts.values()); vals={}
+            fm,tm,_=MARKERS[lang]; texts={p:_read(p).lower() for p in owned}; vals={}
             for needle,v in fm:
                 hits=[f"{_rel(root,p)}:marker.{v}" for p in owned if needle in texts[p]]
                 if hits: vals.setdefault(v,[]).extend(hits)
