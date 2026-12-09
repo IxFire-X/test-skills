@@ -227,8 +227,9 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         plan = carry_plan(source, requirements, same, answers)
         found = _found_again(source["source_requirements"], requirements)
         whole = {row["source_requirement_id"] for row in requirements}
-        changed = len(whole - {new for old, new in found.items() if same(old, new)})  # the requirements that are not what they were, by themselves
-        tied = round(plan["share"] * len(whole)) - changed  # the unchanged ones the cases tie to them
+        gone = len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys())  # the requirements of the source the new run does not name
+        changed = len(whole - {new for old, new in found.items() if same(old, new)}) + gone  # the requirements that are not what they were, by themselves
+        tied = sum(1 for group in plan["left"] if group["case_ids"] for item in group["source_requirement_ids"] if item in found and same(item, found[item]))  # unchanged, in a group with cases that goes anew
         said = len(whole) - sum(1 for item in whole if (mine.get(item) or {}).get("verbatim"))  # the ones the marking wrote in its own words
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:  # doubt is never a carry, and no command fails for it
         return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0,
@@ -236,10 +237,10 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
     if plan["carried"]:
         return plan
     verbatim = f"{len(whole) - said} из {len(whole)} ({round(100 * (len(whole) - said) / len(whole))} %)" if whole else ""
+    if whole and 0 < len(whole) - said and said * 2 > len(whole):  # most of them in the words of the marking, some verbatim: said before the documents, whatever else differs
+        return {**plan, "reason": f"дословно в документе стоят требований: {verbatim}; остальные разметка записала своими словами — затронуто больше половины: кейсы пишутся заново"}
     why = ("ни у одной связанной группы требований не подтверждены те же строки документов" if changed >= len(whole) else
-           f"дословно в документе стоят требований: {verbatim}; остальные разметка записала своими словами, и их кейсы пишутся заново — затронуто больше половины"
-           if said * 2 > len(whole) else
-           f"изменено требований: {changed}; кейсы прошлого прогона связывают с ними ещё {tied} из {len(whole)} — "
+           f"изменено или удалено требований: {changed}; кейсы прошлого прогона связывают с ними ещё {tied} из {len(whole)} — "
            "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
     return {**plan, "reason": reason or why}  # nothing is carried: the documents, the groups or the limit
 
@@ -549,7 +550,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
             source["aside"] = {row["path"] for row in held["record"]["blocks"]["documents"]} if own.blocks() is not None else set()  # the blocks of these are proved above
             refusal = model_inputs.other_pack(source, "plan", pack) or model_inputs.cases_refusal(project, root, state, str(attempt["attempt_id"]), source, "plan")
         if refusal is not None:
-            return {"reason": f"прогон {run_id}: {refusal}"}
+            return {"reason": f"прогон {run_id}: " + (PACK_UPDATED if refusal.startswith("пакет иной") else refusal)}  # the fingerprints are for the log, not for the human
         effective = model_inputs.strict_read(run_id, "effective-canonical", lambda: pilot_state.read_effective_canonical(source["root"], satt))
         answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
         return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers}
@@ -570,6 +571,7 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
     return {**found, "choice": choice} if choice["carried"] else {"reason": choice["reason"], "decided": True}  # decided: a source that reads, the choice refused
 
 
+PACK_UPDATED = "пакет обновлён с прошлого прогона — кейсы пишутся заново"
 NEVER_CARRIED = "в прогон с автотестами или с --cases кейсы не переносятся"
 
 

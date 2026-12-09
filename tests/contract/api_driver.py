@@ -150,4 +150,21 @@ def drive(tmp_path: Path, monkeypatch) -> Observed:
             assert direct(["submit", "--run-root", str(taker), "--stage", "context-marker:baseline"], "requirements.md not written")[0] == 0
             (taker / "requirements.md").rmdir()
             assert direct([*taken, "plan"], "plan taken again")[0] == 0
+
+        # (8) the marker of a repeat that carries nothing from the run before it: the answer that names the plan says why
+        from tests.test_carry import PAGE, _accepted
+        from tools import carry
+
+        before = _accepted(tmp_path / "carry", monkeypatch)
+        again, again_attempt = _scanned(before)
+        asked = next(row for row in pilot_state.derive_state(before["run_root"])["events"] if row["event_type"] == "MODEL_REQUESTED" and row["stage_instance_id"] == "context-marker:baseline")
+        inputs = pilot_state.read_model_request(before["run_root"], before["attempt_id"], "context-marker:baseline", asked["artifact_digest"])["input_digests"]
+        pilot_state.publish_model_request(again, again_attempt, "context-marker:baseline", model_id="m", invocation_id="m-1", input_digests=inputs, reuse_from=None)
+        pilot_state.publish_model_stage_artifact(again, again_attempt, "context-marker:baseline", json.loads(Path(before["marker"]).read_bytes()))
+        monkeypatch.setattr(carry, "run_documents", lambda *_run: {PAGE: "Оплата.
+Возврат.
+# Прочее
+Новая строка.
+".encode()})
+        assert direct(["submit", "--run-root", str(again), "--stage", "context-marker:baseline"], "repeat that carries nothing")[0] == 0
     return observed

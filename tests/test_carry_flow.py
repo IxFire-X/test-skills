@@ -36,6 +36,14 @@ def source(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     return run
 
 
+@pytest.fixture(scope="module")
+def alone(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """The same as ``source``, in a project of its own: no test makes an accepted repeat there, so the earlier runs that say why are the same in any order of the tests."""
+    run = flows._front(pack, tmp_path_factory.mktemp("carry-alone"), "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, run)
+    return run
+
+
 def _lines(*changed: int) -> list[str]:
     """The requirement lines of the document of ``source``; ``changed`` — those that say another thing now."""
     return [f"REQ-{number} " + ("Пользователь видит пустой список. " if number in changed else "Пользователь видит список значений. ") * 60 for number in (1, 2, 3)]
@@ -249,23 +257,23 @@ def test_next_names_the_ordinary_plan_where_no_run_gives_a_carry(pack: Path, sou
     assert "--reuse-from" not in command, command
 
 
-def test_next_says_why_the_plan_is_written_anew_where_the_groups_do_not_carry(pack: Path, source: dict) -> None:
-    root = _repeat(pack, source, _lines(1, 2))[0]
-    status = flows._status(pack, source["project"], root.name, "generator", "prepare")
+def test_next_says_why_the_plan_is_written_anew_where_the_groups_do_not_carry(pack: Path, alone: dict) -> None:
+    root = _repeat(pack, alone, _lines(1, 2))[0]
+    status = flows._status(pack, alone["project"], root.name, "generator", "prepare")
     assert "--reuse-from" not in status["next_command"]
-    assert status["carry_reason"] == ("изменено требований: 2; кейсы прошлого прогона связывают с ними ещё 0 из 3 — "
+    assert status["carry_reason"] == ("изменено или удалено требований: 2; кейсы прошлого прогона связывают с ними ещё 0 из 3 — "
                                       "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
 
 
-def test_next_says_nothing_of_the_carry_where_the_plan_carries(pack: Path, source: dict) -> None:
-    root = _repeat(pack, source, _lines(2))[0]
-    status = flows._status(pack, source["project"], root.name, "generator", "prepare")
+def test_next_says_nothing_of_the_carry_where_the_plan_carries(pack: Path, alone: dict) -> None:
+    root = _repeat(pack, alone, _lines(2))[0]
+    status = flows._status(pack, alone["project"], root.name, "generator", "prepare")
     assert " --reuse-from " in status["next_command"] and "carry_reason" not in status
 
 
-def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path, source: dict) -> None:
-    root = _repeat(pack, source, _lines(2), title="Требования, редакция 4")[0]
-    status = flows._status(pack, source["project"], root.name, "generator", "prepare")
+def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path, alone: dict) -> None:
+    root = _repeat(pack, alone, _lines(2), title="Требования, редакция 4")[0]
+    status = flows._status(pack, alone["project"], root.name, "generator", "prepare")
     assert status["carry_reason"] == f"изменены строки вне блоков требований: {DOCUMENT}", status
 
 
