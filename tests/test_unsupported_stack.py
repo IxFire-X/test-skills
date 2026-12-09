@@ -89,7 +89,7 @@ def test_scan_says_the_same_words(tmp_path: Path, capsys: pytest.CaptureFixture[
     from tools import run_pipeline
 
     capsys.readouterr()
-    run_pipeline.main(["scan", "--project", str(_dotnet(tmp_path)), "--profile", "cases-only-v1", "--docs", doc])
+    run_pipeline.main(["scan", "--project", str(_dotnet(tmp_path)), "--profile", "cases-only-v1", "--docs", DOC])
     out = capsys.readouterr().out
     answer = json.loads(out[out.index("{"):out.rindex("}") + 1])
     assert ".NET: *.csproj" in answer["message"] and "без исходных файлов" in answer["fix"]
