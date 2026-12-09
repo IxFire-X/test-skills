@@ -29,7 +29,7 @@ A module whose context does not fit one call is marked in parts (`next_command` 
   Import with documents (`scan --cases` with `--docs`): the step also reads the CSV of ready cases. Add
   `analytics_documentation.case_links` — one row per case of the CSV (`row` = the number of its record in the CSV, the header being 1, the first case 2): the
   `source_requirement_ids` of the documents that case checks, or `[]` with a `reason` when it checks none. The cases are
-  never requirements: no SREQ from the CSV. A requirement a change not yet merged ADDED (an ADDED section of a live delta) is linked to no row: new cases are written for it; an archived change is part of the specification, its ADDED requirement is linked like any other. The controller refuses a missing, repeated or unknown link before the write
+  never requirements: no SREQ from the CSV. A requirement a live change ADDED (an ADDED section of a delta under `openspec/changes/<name>/`) is linked to no row: new cases are written for it; a change under `openspec/changes/archive/` is part of the specification, its ADDED requirement is linked like any other. The controller refuses a missing, repeated or unknown link before the write
   (`IMPORT_CASE_LINKS`).
   Judge the old cases: a row gets `verdict` — `fits` (the case still checks the current text), `rewrite` (it contradicts the
   text of a linked requirement; `reason` names the contradiction) or `obsolete` (its requirement was removed:

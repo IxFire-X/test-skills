@@ -304,3 +304,56 @@ def test_the_added_set_of_the_scope_takes_the_live_delta_and_not_the_archived_on
     found = scope([live, archived], [ARCHIVE])
     assert found.added == {("catalog", "Trim")} and ("catalog", "Pad") in found.affected, found
     assert scope([archived], [ARCHIVE]).added == frozenset()
+
+
+def test_the_guide_keeps_the_added_ban_to_a_live_change() -> None:
+    how_to = " ".join((PACK_ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8").split())
+    assert "ещё не внесённое изменение (ADDED" in how_to
+
+
+def test_the_role_names_the_archive_by_its_path() -> None:
+    role = (PACK_ROOT / "skills" / "context-marker" / "SKILL.md").read_text(encoding="utf-8")
+    assert "openspec/changes/archive/" in role.split("case_links", 1)[1].split("Judge the old cases", 1)[0]
+
+
+PAD = ADD.replace("Trim", "Pad").replace("trims blanks", "pads")
+
+
+def _mixed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A live change (ADDED Trim) and an archived one (ADDED Pad, already in the specification) in one run."""
+    import hashlib
+
+    from tools.build_context import build_context
+
+    project = _project(tmp_path)
+    files = {BASE: SPEC + PAD.split("\n", 1)[1], ARCHIVE: PAD, LIVE: ADD}
+    for path, text in files.items():
+        _write(project, path, text)
+    entries = [{"path": p, "content": t, "sha256": "sha256:" + hashlib.sha256(t.encode("utf-8")).hexdigest()} for p, t in files.items()]
+    code, scan = _scan(project, monkeypatch, docs=[BASE, ARCHIVE, "openspec/changes/update"])
+    assert code == 0, scan
+    root, attempt_id = Path(scan["run_root"]), scan["attempt_id"]
+    rows = build_context(PACK_ROOT, docs_snapshot=entries)["artifacts"]["analytics_documentation"]["requirements"]
+    _request_requirements(root, attempt_id)
+    return root, attempt_id, rows
+
+
+def test_mixed_run_links_the_archived_added_requirement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, attempt_id, rows = _mixed(tmp_path, monkeypatch)
+    names = _by_name(rows)
+    links = [{"row": 2, "source_requirement_ids": [names["Join"], names["Pad"]], "verdict": "fits"}, {"row": 3, "source_requirement_ids": [names["Refuse"]]}]
+    assert _publish(root, attempt_id, rows, links)["content_digest"]
+
+
+def test_mixed_run_refuses_the_live_added_requirement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, attempt_id, rows = _mixed(tmp_path, monkeypatch)
+    names = _by_name(rows)
+    links = [{"row": 2, "source_requirement_ids": [names["Join"], names["Trim"]], "verdict": "fits"}, {"row": 3, "source_requirement_ids": [names["Refuse"]]}]
+    _refused(root, attempt_id, rows, links, f"строка 2: {names['Trim']} добавлено изменением")
+
+
+def test_mixed_run_judges_a_row_linked_to_the_archived_added_requirement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, attempt_id, rows = _mixed(tmp_path, monkeypatch)
+    names = _by_name(rows)
+    links = [{"row": 2, "source_requirement_ids": [names["Join"], names["Pad"]]}, {"row": 3, "source_requirement_ids": [names["Refuse"]]}]
+    _refused(root, attempt_id, rows, links, "строка 2: нет verdict")
