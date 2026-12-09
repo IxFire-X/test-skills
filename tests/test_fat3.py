@@ -136,7 +136,7 @@ def test_step_size_reads_the_context_marker_input_from_the_journal(tmp_path: Pat
 def test_prepare_of_a_step_over_the_budget_carries_the_phrase_for_the_tester_in_its_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.test_phase2_scan import _args, _project, _skillsrc
     from tools import api, run_pipeline
-    from tools.fixes import human_for
+    from tools.step_size import over_budget_human
     from tools.init_skillsrc import _payload
     from tools.skillsrc_manifest import parse_skillsrc_bytes
 
@@ -155,7 +155,7 @@ def test_prepare_of_a_step_over_the_budget_carries_the_phrase_for_the_tester_in_
     capsys.readouterr()
     assert api.main(["prepare", "--run-root", payloads[-1]["run_root"], "--stage", "context-marker:baseline"]) == 0
     budget = json.loads(capsys.readouterr().out)["result"]["budget"]
-    assert budget["fits"] is False and budget["human"] == human_for("STEP_OVER_BUDGET")
+    assert budget["fits"] is False and budget["human"] == over_budget_human("context-marker")
 
 
 def _scanned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str]:

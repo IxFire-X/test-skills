@@ -14,7 +14,7 @@ from typing import Any, Callable, Mapping
 from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
-from tools.fixes import CLOSE_RUN_FIX, human_for, refused_answer, abort_command, spent_abandon, spent_abort
+from tools.fixes import CLOSE_RUN_FIX, refused_answer, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, spent_stages
 from tools.model_inputs import ModelReuseMismatch
 from tools.names import PROFILE_CASES_ONLY
@@ -494,7 +494,7 @@ def _budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None
         report = step_size.measure(project_of(root), [], step["stage"].split(":", 1)[0], modes=step_size.step_modes(root, step["stage"]),  # the bytes are the rows' own: a view of the step that is not on the disk (status writes none) is no refusal
                                    extra_bytes=sum(row["bytes"] for row in (*found["files"], *found["bindings"])))
         budget = {key: report[key] for key in ("bytes", "budget_bytes", "fits", "hint")}
-    return budget if budget["fits"] else {**budget, "human": human_for(step_size.OVER_BUDGET)}  # over the budget: the phrase for the tester beside the hint
+    return budget if budget["fits"] else {**budget, "human": step_size.over_budget_human(step["stage"].split(":", 1)[0])}  # over the budget: the phrase for the tester beside the hint
 
 
 def _refuse_linked_inbox(root: Path) -> None:

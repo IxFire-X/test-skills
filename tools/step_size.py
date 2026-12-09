@@ -1027,6 +1027,17 @@ def occupied_field(paths: list[str], limit: int = 4096) -> dict[str, Any]:  # pr
     return {"paths": paths[:shown], **({"more": f"и ещё {len(paths) - shown}"} if shown < len(paths) else {}), "rule": "эти пути заняты файлами проекта: новый файл называй иначе; `submit` откажет на занятый путь, в том числе отличающийся только регистром букв"}
 
 
+def over_budget_human(role: str | None) -> str | None:
+    """The phrase for the tester of ``STEP_OVER_BUDGET``: the advice of the hint of the same role (the input of the autotest steps grows with the
+    cases — fewer requirements per run; of the others with the code — a narrower context)."""
+    from tools.fixes import human_for
+
+    said = human_for(OVER_BUDGET)
+    if role in AUTOTEST_ROLES or said is None:
+        return said
+    return said.split("; в следующий раз")[0] + "; в следующий раз сузьте контекст: --target — путь модуля, paths/include модуля в .skillsrc или меньше файлов шага."
+
+
 def measure(project: Path, files: Iterable[Path], role: str | None = None, *, tokens_per_byte: float = TOKENS_PER_BYTE,
             budget: int | None = None, extra_bytes: int = 0, modes: tuple[str, ...] = ()) -> dict[str, Any]:
     """``extra_bytes``: what a step reads beyond the listed files — bindings inside a carrier, the map of existing

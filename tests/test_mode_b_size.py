@@ -116,3 +116,19 @@ def test_the_stop_of_an_undivisible_java_run_with_autotests_names_the_same_numbe
     assert stop and stop[0] is True and "не больше 21 на файл" in stop[2] and "не больше 37" not in stop[2], stop
     warning = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 27, language="java")
     assert warning and warning[0] is False and "требования по файлам" in warning[2], warning
+
+
+def test_over_budget_hint_and_human_of_every_role_give_one_advice(tmp_path: Path) -> None:
+    """fx38 F2: the sentence for the tester and the hint of the agent name the same remedy, for each role."""
+    from tools.step_size import AUTOTEST_ROLES, measure, over_budget_human
+
+    big = tmp_path / "big.md"
+    big.write_bytes(b"y" * 600_000)
+    for role in ("context-marker", "tc-generator", "tc-reviewer", *AUTOTEST_ROLES):
+        hint = measure(tmp_path, [big], role)["hint"]
+        human = over_budget_human(role)
+        if role in AUTOTEST_ROLES:
+            assert "меньше требований" in hint and "меньше требований" in human, (role, hint, human)
+        else:
+            assert "--target" in hint and "меньше требований" not in hint, (role, hint)
+            assert "--target" in human and "меньше требований" not in human, (role, human)
