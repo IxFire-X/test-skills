@@ -12,7 +12,7 @@ DOC = "docs/requirements.md"
 GRADLE = 'plugins { kotlin("jvm") version "1.9.0" }\ndependencies { testImplementation("org.junit.jupiter:junit-jupiter:5.10.0") }\n'
 KOTLIN = "package m\n\nfun add(a: Int, b: Int): Int = a + b\n"
 JAVA = "package m;\n\npublic class A { }\n"
-SAID = "автотесты на Kotlin пакет не пишет"
+SAID = "в модуле исходники Kotlin; автотесты пакет пишет на Java и Python"
 
 
 def _kotlin(tmp_path: Path, *, java: bool = False) -> Path:

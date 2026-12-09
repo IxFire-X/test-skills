@@ -37,8 +37,14 @@ AUTOTEST_LANGUAGES = frozenset({"python", "java"})  # the languages the package 
 NO_AUTOTEST_FIX = "повторите ready и scan с --profile cases-only-v1 — кейсы без автотестов"
 
 
-def no_autotest_message(language: object) -> str | None:
-    """The refusal of a request for autotests in a language of ``STACK_LABELS`` the package has no adapter for (it never writes them there); None otherwise."""
+KOTLIN_NO_AUTOTEST = "в модуле исходники Kotlin; автотесты пакет пишет на Java и Python: local-pilot-v1 недоступен, на Kotlin — только кейсы"  # Gradle builds no ``.java`` in ``src/*/kotlin``
+
+
+def no_autotest_message(language: object, kotlin: bool = False) -> str | None:
+    """The refusal of a request for autotests in a language of ``STACK_LABELS`` the package has no adapter for (it never writes them there), or on a module
+    whose sources are Kotlin (*kotlin*, see ``discover_project.kotlin_sources``); None otherwise."""
+    if kotlin and language == "java":
+        return KOTLIN_NO_AUTOTEST
     if isinstance(language, str) and language in STACK_LABELS and language not in AUTOTEST_LANGUAGES:
         label = {"typescript": "JavaScript/TypeScript"}.get(language, STACK_LABELS[language])  # a package.json project may be JavaScript
         return f"автотесты на {label} пакет не пишет: local-pilot-v1 недоступен, на {label} — только кейсы"
