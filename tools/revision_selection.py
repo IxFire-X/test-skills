@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Any, Sequence
 
 from tools.canonical_document import canonical_bytes, document_sha256
+from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.schema_validation import diagnostic as _diagnostic
 
 
@@ -23,9 +24,9 @@ def reviewer_verdict_is_bound(report: Any, verdict_event: Any) -> bool:
     if not isinstance(report, dict) or not isinstance(verdict_event, dict):
         return False
     normalized = {
-        "ПРИНЯТО": "ACCEPTED",
-        "AUTO_FIX_APPLIED": "ACCEPTED",
-        "ТРЕБУЕТ ДОРАБОТКИ": verdict_event.get("verdict") if verdict_event.get("verdict") in {"ACCEPTED", "REJECTED"} else None,  # which: the outcome, see partial_is_bound
+        "ПРИНЯТО": VERDICT_ACCEPTED,
+        "AUTO_FIX_APPLIED": VERDICT_ACCEPTED,
+        "ТРЕБУЕТ ДОРАБОТКИ": verdict_event.get("verdict") if verdict_event.get("verdict") in {VERDICT_ACCEPTED, VERDICT_REJECTED} else None,  # which: the outcome, see partial_is_bound
     }.get(report.get("verdict"))
     report_digest = "sha256:" + hashlib.sha256(canonical_bytes(report)).hexdigest()
     verdict_digest = "sha256:" + hashlib.sha256(canonical_bytes({
@@ -58,10 +59,10 @@ def effective_review_is_bound(
     ):
         return False
     if canary_only:
-        return (report.get("verdict") == "AUTO_FIX_APPLIED" and successor is None and verdict_event.get("verdict") == "ACCEPTED"
+        return (report.get("verdict") == "AUTO_FIX_APPLIED" and successor is None and verdict_event.get("verdict") == VERDICT_ACCEPTED
                 and isinstance(report.get("candidate"), dict) and report["candidate"].get("document_sha256") == candidate_digest == document_sha256(effective_document))
     if report.get("verdict") == "ТРЕБУЕТ ДОРАБОТКИ":  # sent back and subtracted by the code: ACCEPTED in the ledger, and the set is exactly the reviewer's
-        return (isinstance(candidate, dict) and document_sha256(candidate) == candidate_digest and verdict_event.get("verdict") == "ACCEPTED"
+        return (isinstance(candidate, dict) and document_sha256(candidate) == candidate_digest and verdict_event.get("verdict") == VERDICT_ACCEPTED
                 and successor is None and partial_is_bound(candidate, report, canaries, effective_document, rework))
     expected_effective = {
         "document_id": effective_document.get("document_id"),

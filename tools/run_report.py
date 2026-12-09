@@ -21,6 +21,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from tools import call_trace, execution_gate, fixes, output_guard
 from tools.clock import parse_z
+from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.requirement_lines import changed_document_lines, changed_documents
@@ -1291,7 +1292,7 @@ def _tokens_cell(call: Mapping[str, Any]) -> str:
 
 
 # What the verdict of the review journal says in report.md: the set is published (whole or in part) or not — not the word of the reviewer.
-_REVIEW_VERDICT = {"ACCEPTED": "ACCEPTED (набор опубликован)", "REJECTED": "REJECTED (набор не опубликован)"}
+_REVIEW_VERDICT = {VERDICT_ACCEPTED: "ACCEPTED (набор опубликован)", VERDICT_REJECTED: "REJECTED (набор не опубликован)"}
 
 
 def _dash(value: Any) -> str:
