@@ -119,7 +119,8 @@ def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, 
         return 3
     if status not in {"created", "updated", "unchanged"}:
         reason = "SOURCE_TARGET_INVALID" if receipt.get("errors") == ["source_target_invalid"] else status or "error"
-        _print(_durable_status(project, run_root, stage="skillsrc", status="error", reason=reason))
+        said = {"message": receipt["_message"], "fix": receipt["_fix"]} if receipt.get("_fix") else {}  # init's own words (no module of a supported stack)
+        _print(_durable_status(project, run_root, stage="skillsrc", status="error", reason=reason, **said))
         return 2
     return None
 

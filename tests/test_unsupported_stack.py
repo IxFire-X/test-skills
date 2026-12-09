@@ -27,11 +27,11 @@ def _stops(report: dict) -> list[dict]:
     return [row for row in report["checks"] if row["level"] == "STOP"]
 
 
-def _run_ready(capsys: pytest.CaptureFixture[str], project: Path) -> dict:
+def _run_ready(capsys: pytest.CaptureFixture[str], project: Path, doc: str = DOC) -> dict:
     from tools import ready
 
     capsys.readouterr()
-    ready.main(["--project", str(project), "--profile", "cases-only-v1", "--docs", DOC])
+    ready.main(["--project", str(project), "--profile", "cases-only-v1", "--docs", doc])
     out = capsys.readouterr().out
     return json.loads(out[out.index("{"):out.rindex("}") + 1])
 
@@ -63,8 +63,46 @@ def test_a_project_with_no_sign_of_any_stack_lists_the_stacks(tmp_path: Path, ca
     assert "Python" in stop["message"] and "TypeScript" in stop["message"]
 
 
-def test_the_supported_list_comes_from_discovery() -> None:
-    from tools.stack_catalog import MANIFEST_LANGUAGES, no_module_text
+def test_the_supported_list_follows_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import stack_catalog
 
-    message, _ = no_module_text(Path("."))
-    assert all(name in message for name in MANIFEST_LANGUAGES)
+    monkeypatch.setitem(stack_catalog.MANIFEST_LANGUAGES, "build.zig", "zig")
+    assert "build.zig" in stack_catalog.no_module_text(Path("."))[0]
+
+
+def test_a_folder_of_word_documents_is_told_which_documents_count(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project = tmp_path / "docs"
+    project.mkdir()
+    (project / "requirements.docx").write_bytes(b"PK not a text document")
+    ready = _run_ready(capsys, project, "requirements.docx")
+    [stop] = _stops(ready)
+    assert ".md" in stop["fix"] and ".txt" in stop["fix"]
+
+
+def test_a_manifest_without_a_runnable_module_is_one_stop_and_names_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _project(tmp_path, {"settings.gradle": "include 'app'
+"})
+    [stop] = _stops(_run_ready(capsys, project))
+    assert "init_skillsrc" not in stop["fix"] and "settings.gradle" in stop["message"]
+
+
+def test_scan_says_the_same_words(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import run_pipeline
+
+    capsys.readouterr()
+    run_pipeline.main(["scan", "--project", str(_dotnet(tmp_path)), "--profile", "cases-only-v1", "--docs", doc])
+    out = capsys.readouterr().out
+    answer = json.loads(out[out.index("{"):out.rindex("}") + 1])
+    assert ".NET: *.csproj" in answer["message"] and "без исходных файлов" in answer["fix"]
+
+
+def test_slnx_is_a_dotnet_sign(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    [stop] = _stops(_run_ready(capsys, _project(tmp_path, {"App.slnx": "", "Program.cs": "class P {}
+"})))
+    assert ".NET: *.slnx" in stop["message"]
+
+
+def test_an_existing_skillsrc_does_not_make_it_invalid(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    [stop] = _stops(_run_ready(capsys, _project(tmp_path, {".skillsrc": "{}", "src/App.csproj": "<Project/>", "Program.cs": "class P {}
+"})))
+    assert "невалиден" not in stop["message"] and ".NET: *.csproj" in stop["message"]

@@ -33,11 +33,13 @@ MANIFEST_LANGUAGES = {
     "package.json": "typescript", "go.mod": "go",
 }
 STACK_LABELS = {"python": "Python", "java": "Java", "typescript": "TypeScript", "go": "Go"}  # how the message names a language of MANIFEST_LANGUAGES
+DOCUMENT_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".adoc", ".rst"})  # the documents that make a project of documents only a module `documents`
+WORKSPACE_MANIFESTS = {"settings.gradle", "settings.gradle.kts", "go.work"}
 NO_MANIFESTS = "build manifests were not found"  # the two refusals of discovery that mean "no module of a supported stack"
 NO_RUNNABLE = "runnable modules were not found"
 NO_MODULE_ERRORS = frozenset({NO_MANIFESTS, NO_RUNNABLE})
 # Signs of other stacks: for the message only, discovery never reads this table.  ("*.ext" matches a suffix, a bare name a file name.)
-FOREIGN_STACK_SIGNS = (("*.csproj", ".NET"), ("*.fsproj", ".NET"), ("*.vbproj", ".NET"), ("*.sln", ".NET"), ("Cargo.toml", "Rust"),
+FOREIGN_STACK_SIGNS = (("*.csproj", ".NET"), ("*.fsproj", ".NET"), ("*.vbproj", ".NET"), ("*.sln", ".NET"), ("*.slnx", ".NET"), ("Cargo.toml", "Rust"),
                        ("Gemfile", "Ruby"), ("composer.json", "PHP"), ("Package.swift", "Swift"), ("mix.exs", "Elixir"),
                        ("build.sbt", "Scala"), ("pubspec.yaml", "Dart"))
 
@@ -96,6 +98,9 @@ def no_module_text(root: Path) -> tuple[str, str]:
     message = "модулей поддерживаемых стеков не найдено"
     if found:
         message += "; найдено: " + "; ".join(f"{stack}: {', '.join(signs)}" for stack, signs in found.items())
+    builds = sorted(name for name in names if name in MANIFEST_LANGUAGES or name in WORKSPACE_MANIFESTS)
+    if builds:
+        message += "; файлы сборки есть (" + ", ".join(builds) + "), но модуля с исходным кодом рядом с ними нет"
     message += ". Пакет работает только с модулями стеков: " + "; ".join(f"{label} ({', '.join(files)})" for label, files in supported.items())
     fix = ("кейсы только по документам пакет делает для папки без исходных файлов и без файлов сборки: положите документы в такую папку "
            "и запустите ready на ней; код этого проекта пакет не разбирает")

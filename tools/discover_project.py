@@ -14,7 +14,9 @@ if __package__:
         JAVA_TEST_MARKERS,
         JS_FRAMEWORK_MARKERS,
         JS_TEST_MARKERS,
+        DOCUMENT_SUFFIXES,
         MANIFEST_LANGUAGES,
+        WORKSPACE_MANIFESTS,
         NO_MANIFESTS,
         NO_RUNNABLE,
         PYTHON_FRAMEWORK_MARKERS,
@@ -34,7 +36,9 @@ else:
         JAVA_TEST_MARKERS,
         JS_FRAMEWORK_MARKERS,
         JS_TEST_MARKERS,
+        DOCUMENT_SUFFIXES,
         MANIFEST_LANGUAGES,
+        WORKSPACE_MANIFESTS,
         NO_MANIFESTS,
         NO_RUNNABLE,
         PYTHON_FRAMEWORK_MARKERS,
@@ -47,7 +51,6 @@ else:
     from module_ids import legacy_module_id, module_id_for
     from confined_output import is_reparse as _is_reparse
 
-WORKSPACE_MANIFESTS = {"settings.gradle", "settings.gradle.kts", "go.work"}
 MARKERS = {"python": (PYTHON_FRAMEWORK_MARKERS, PYTHON_TEST_MARKERS, "pip"), "java": (JAVA_FRAMEWORK_MARKERS, JAVA_TEST_MARKERS, "maven"), "typescript": (JS_FRAMEWORK_MARKERS, JS_TEST_MARKERS, "npm"), "go": (GO_FRAMEWORK_MARKERS, GO_TEST_MARKERS, "go-mod")}
 # JUnit 4 in the same build — spring-boot-starter-test alone is then no proof of JUnit 5.
 _JUNIT4_MARKERS = re.compile(r"junit-vintage-engine|<artifactid>\s*junit\s*</artifactid>|['\"]junit:junit[:'\"]")
@@ -476,7 +479,6 @@ def validate_report(report:dict[str,Any], unresolved_fields:set[str]|None=None)-
     if status in {"needs_input","needs_source"} and not questions: errors.append(f"{status} report has no questions")
     return errors
 def build_report(status,project_name,modules,questions,warnings,errors,fingerprint=None): return {"status":status,"project_name":project_name,"modules":modules,"questions":questions,"warnings":warnings,"errors":errors,"fingerprint":fingerprint or hashlib.sha256(b"").hexdigest(),"scanned_at":datetime.now(timezone.utc).isoformat()}
-DOCUMENT_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".adoc", ".rst"})
 def _documents_module(root: Path, skill_pack_root: Path | None = None) -> dict[str, Any] | None:
     """A project of requirement documents only — no build manifest and no source file — is one module `documents`
     at the root: cases from its documents (cases-only-v1), nothing to build or run. Any source file keeps the old refusal."""

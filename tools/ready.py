@@ -244,9 +244,9 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
     status = receipt.get("status")
     if module is None and (status == "conflict" or status == "needs_input" and not (Path(project) / ".skillsrc").is_file()) and module_choice(project):
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
+    if status == "error" and receipt.get("_fix") and NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop, with or without a .skillsrc: no module of a supported stack
+        return [_row("skillsrc", CASES, "STOP", str(receipt["_message"]), str(receipt["_fix"]), {"no_module": True})]
     if not (Path(project) / ".skillsrc").is_file():
-        if status == "error" and receipt.get("_fix") and NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop: no module of a supported stack
-            return [_row("skillsrc", CASES, "STOP", str(receipt["_message"]), str(receipt["_fix"]), {"no_module": True})]
         return [_row("skillsrc", CASES, "OK", ".skillsrc нет — первый scan создаст его по проекту")] if status in {"preview", "created"} else \
             [_row("skillsrc", CASES, "STOP", ".skillsrc не создаётся: " + (_question_text(receipt.get("questions")) if status == "needs_input"
                                                                          else f"{status} {receipt.get('errors') or receipt.get('questions')}"),
