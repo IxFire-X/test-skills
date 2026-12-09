@@ -799,7 +799,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
             try:
                 rows.extend(run())
             except Exception as error:
-                rows.append(_row(name, CASES, "STOP", f"{type(error).__name__}: {error}", _init_command(project)))
+                rows.append(_row(name, CASES, "STOP", f"{type(error).__name__}: {error}", _init_command(project, module)))
         no_module = any(row["id"] == "skillsrc" and (row.get("details") or {}).get("no_module") for row in rows)  # the skillsrc row said it; no second stop
         try:
             module_row, selected = (None, None) if no_module else check_module(project, module)

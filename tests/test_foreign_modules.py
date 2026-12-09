@@ -304,3 +304,17 @@ def test_ready_and_the_first_scan_say_the_same_of_a_module_the_file_lacks(tmp_pa
     assert "JavaScript" in said or "TypeScript" in said, said
     scan = _scan_local_pilot(project, module)
     assert "NO_AUTOTEST_LANGUAGE" in scan.stdout + scan.stderr, scan.stdout + scan.stderr
+
+
+def test_the_hint_of_a_failed_skillsrc_check_names_the_module(tmp_path: Path, monkeypatch) -> None:
+    import tools.ready as ready
+
+    project = _click_like(tmp_path)
+    module = _ids(project)["app"]
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ready, "check_skillsrc", broken)
+    rows = {row["id"]: row for row in check(project, ["app/docs/req.md"], "cases-only-v1", module)["checks"]}
+    assert f"--module {module}" in rows["skillsrc"]["fix"].replace('"', ""), rows["skillsrc"]
