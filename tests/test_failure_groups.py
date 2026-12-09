@@ -122,6 +122,11 @@ def test_a_label_with_brackets_in_its_body_gives_the_code() -> None:
     assert failure_cause("failure", failure_line(BRACKET_BODY), True, True) == ("status", "500", "400")
 
 
+def test_a_label_with_brackets_in_its_body_is_cut_from_the_text_of_a_cause() -> None:
+    text = '[ASSERT-1: {"errors":[]}] expected: "a" but was: "b"'
+    assert failure_cause("assertion_failed", text, True) == ("text", 'expected: "…" but was: "…"', None)
+
+
 def test_a_label_with_unbalanced_brackets_keeps_the_old_reading() -> None:
     assert failure_line('[ASSERT-1: {"a":[}] \nexpected: 400\n but was: 500').endswith("expected: 400 but was: 500")
 
