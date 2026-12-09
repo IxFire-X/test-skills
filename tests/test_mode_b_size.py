@@ -19,6 +19,7 @@ def test_java_density_over_twenty_one_requirements_warns_on_the_plan_with_the_ad
     assert found and found[0] is False  # a warning, the plan goes on
     text = say(found[1], found[2])
     assert "меньше требований за прогон" in text and "по разделам" in text and "--target" not in text
+    assert "не больше 21" in text and "кампани" not in text and "прогон идёт дальше" in text
 
 
 def test_java_density_below_the_threshold_has_no_warning(tmp_path: Path) -> None:
@@ -71,3 +72,47 @@ def test_d3b_6_a_document_with_headings_and_no_numbers_is_led_by_sections_not_by
     code, out = _plan(scan, capsys)
     assert code == 2 and "PLAN_REVIEW_TOO_LARGE" in json.dumps(out, ensure_ascii=False), out
     assert f'--docs "{DOC}#Глава 1"' in out["fix"] and "разделить нечем" not in out["fix"], out["fix"]
+
+
+def test_the_plan_and_ready_of_a_python_module_at_the_project_root_are_measured_as_python(tmp_path: Path, monkeypatch) -> None:
+    from tests import test_profile_flows as flows
+    from tests.test_repeat_reads import Counter, Recorder
+    from tools import build_context
+
+    recorder = Recorder(Counter(tmp_path / "project", reads=False))  # the commands in this process: the spy sees the plan and ready
+    monkeypatch.setattr(flows, "_cli", recorder.cli)
+    monkeypatch.setattr(flows, "_scan", recorder.scan)
+    plan, ready, real = [], [], build_context.large_document
+
+    def spy(*args, **kwargs):
+        if len(args) > 4:  # the plan passes the requirements of the marker; ready passes none
+            plan.append(args[6] if len(args) > 6 else kwargs.get("language"))
+        else:
+            ready.append(kwargs.get("language"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(build_context, "large_document", spy)
+    flows._front(flows.ROOT, tmp_path, "local-pilot-v1")
+    assert plan and plan[0] == "python", plan
+    assert ready and ready[0] == "python", ready
+
+
+def test_the_stop_of_a_java_run_with_autotests_names_runs_its_plan_will_not_warn_of(tmp_path: Path) -> None:
+    import re
+
+    from tools.build_context import large_document
+
+    text = "# Т\n\n" + "".join(f"## {c}. Глава {c}\n\n" + "".join(f"{c}.1.{n}. Утверждение {c}.{n}.\n\n" for n in range(1, 13)) for c in range(1, 5))
+    found = large_document(_project(tmp_path, text), {"docs/requirements.md": text}, {}, True, 48, language="java")
+    assert found and found[0] is True, found
+    sizes = [int(n) for n in re.findall(r"прогон \d+ \((\d+) ном\.\)", found[2])]
+    assert sizes and max(sizes) <= 21 and large_document(_project(tmp_path, text), {}, {}, True, max(sizes), language="java") is None, (sizes, found[2])
+
+
+def test_the_stop_of_an_undivisible_java_run_with_autotests_names_the_same_number_and_the_warning_does_not_say_sections(tmp_path: Path) -> None:
+    from tools.build_context import large_document
+
+    stop = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 40, language="java")
+    assert stop and stop[0] is True and "не больше 21 на файл" in stop[2] and "не больше 37" not in stop[2], stop
+    warning = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 27, language="java")
+    assert warning and warning[0] is False and "требования по файлам" in warning[2], warning

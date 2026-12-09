@@ -693,17 +693,11 @@ def _requirement_lines(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[int]
     return lines
 
 
-def module_language(project: Path, module_id: str | None) -> str | None:
-    """The language of the module the ``.skillsrc`` of the project names (the plan measures a run with autotests by it); None where nothing reads."""
-    # a function-level import: skillsrc_manifest is not loaded at the start of every command
-    from tools.skillsrc_manifest import SkillsrcError, normalize_skillsrc, parse_skillsrc_bytes, select_module
+def _autotest_language(root: Path, attempt: Mapping[str, Any]) -> str:
+    """The language of the autotests of a run with them: the adapter its baseline froze (as ``exec_commands`` takes it), no read of ``.skillsrc``."""
+    from tools.execution_adapters import PYTEST  # the names of the adapters: execution_adapters is not loaded at the start of every command
 
-    try:
-        module = select_module(normalize_skillsrc(parse_skillsrc_bytes((project / ".skillsrc").read_bytes(), project=project)), module_id)
-    except (OSError, SkillsrcError, KeyError, TypeError, ValueError):
-        return None
-    stack = module.get("stack")
-    return str(stack.get("language")) if isinstance(stack, Mapping) and stack.get("language") else None
+    return "python" if frozen_baseline(root, attempt).get("adapter_id") == PYTEST else "java"
 
 
 def _comparable(project: Path, inventory: Mapping[str, Any]) -> dict[str, Any]:
@@ -1257,11 +1251,11 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
     texts, automation, openspec = _named_texts(project, root, attempt, receipts), attempt.get("policy_profile") == PROFILE_LOCAL_PILOT, any(path.startswith("openspec/") for path in named)
     size = (csv_import_size(count) if not request.get("docs") and request.get("cases") else  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
-            large_document(project, texts, named, automation, count, openspec, module_language(project, str(attempt.get("module"))), _requirement_lines(found["requirements"])))
+            large_document(project, texts, named, automation, count, openspec, _autotest_language(root, attempt) if automation else None, _requirement_lines(found["requirements"])))
     bloat = None
     if size:  # more rows than the document has numbers, and its numbers fit: not a document too large, a marker that took paragraphs for requirements
         found_labels = _label_found(project, root, attempt, receipts)
-        by_numbers = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec, module_language(project, str(attempt.get("module"))))
+        by_numbers = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec)
         bloat = None if by_numbers and by_numbers[0] else bloated_marker(count, found_labels)
     if size and size[0]:  # the review of this set cannot be held: before the generator writes a byte, the sections `ready` names — or, where nothing tells them apart, the honest way out
         if bloat:  # no fix tail: the fix of this cause is in tools.fixes

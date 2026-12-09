@@ -149,7 +149,7 @@ def label_warning(requirements: int, found: dict[str, list[str]]) -> str | None:
 REVIEW_PER_NUMBER = 8_000  # B of the review view per number: up to 8.8 KB on the live runs (w3-sec 8.3); the hard bound, so 8 000 and not the mean of 6.5 KB
 AUTOTEST_PER_NUMBER = 13_000  # B of the input of the autotest review per number: 10.0–16.5 KB on the live runs; with it w3-sec (39 × 13 000) is over the step, pq1/rw/micro/osb are not
 AUTOTEST_CAMPAIGN_PER_NUMBER = {"java": 23_000, "python": 8_000}  # B of the input of the autotest review per number on the campaign of 09.12 (Java up to 22.7 KB, Python 4.2 KB per case): a warning only, beside the stop above
-AUTOTEST_CAMPAIGN_ADVICE = "меньше требований за прогон (не больше {cap}): документ по разделам, `--docs путь#раздел`, прогоны по очереди"
+AUTOTEST_CAMPAIGN_ADVICE = "меньше требований за прогон (не больше {cap}): документ по разделам (`--docs путь#раздел`) или требования по файлам, прогоны по очереди"
 IMPORT_PER_CASE = 4_500  # B of the review view per case of an imported CSV: w2-upd 187 557 / 44 cases = 4 263 (the case is the human's, not a numbered statement of 8 KB)
 REVIEW_SOFT = 300_000  # the view up to 250 KB caught 3 of 3 in 6 runs of 8 and never fewer than 2; at 252 KB 2, at 325 KB 1: a warning from 300 KB (37 numbers), w3-mm (35 numbers, 280 KB) has none
 
@@ -200,7 +200,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     if over is None and not tight and total * REVIEW_PER_NUMBER <= REVIEW_SOFT:
         return None
     cap = min(REVIEW_SOFT // REVIEW_PER_NUMBER, *(limit // (REVIEW_PER_NUMBER if index == 0 else AUTOTEST_PER_NUMBER) for index, (_size, limit) in enumerate(pairs)))
-    if tight:
+    if campaign:  # a run with autotests: the runs the advice names, the stop's too, are those its plan will not warn of
         cap = min(cap, pairs[1][1] // campaign)
     leaves: list[tuple[str, str | None, int]] | None = []
     for path, (text, lines, within) in marks.items():
@@ -216,11 +216,11 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
         else:
             runs.append([leaf])
     head = (f"оценка вида {'ревью' if over == pairs[0] else 'ревью автотестов'} {over[0]} Б при {total} номерах больше бюджета шага {over[1]} Б: ревью не состоится" if over else
-            f"оценка входа ревью автотестов {total * campaign} Б при {total} номерах ({campaign} Б на номер по прогонам кампании) подходит к бюджету шага {pairs[1][1]} Б без запаса: "
-            "шаги автотестов могут не поместиться в окно модели" if tight else
+            f"по замерам прошлых прогонов вход ревью автотестов ≈ {total * campaign} Б при {total} требованиях — больше бюджета шага {pairs[1][1]} Б: "
+            "шаги автотестов могут не уместиться в окно модели; прогон идёт дальше" if tight else
             f"оценка вида ревью {total * REVIEW_PER_NUMBER} Б при {total} номерах: такой объём ревью на прошлых прогонах проверялся слабее (190 КБ — контрольные ошибки 3 из 3, 325 КБ — 1 из 3)")
     if len(runs) < 2:
-        return bool(over), head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else None
+        return bool(over), head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_FIX.replace("не больше 37", f"не больше {cap}") if campaign and over else None
     from tools.run_scan import printed_or
 
     def argument(path: str, title: str | None) -> str:  # a heading the shell would read otherwise (a quote…) is not printed: the advice says so
