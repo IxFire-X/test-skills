@@ -417,7 +417,7 @@ def test_a_source_a_refusal_without_files_stops_is_not_compared_by_its_code(tmp_
     if why == "пакет иной":
         monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
     monkeypatch.setattr(carry, "code_differences", lambda *_runs: pytest.fail("код сравнивают после отказов, которым файлы не нужны"))
-    assert why in _found(source, run_root)["reason"]
+    assert {"пакет иной": carry.PACK_UPDATED}.get(why, why) in _found(source, run_root)["reason"]
 
 
 def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

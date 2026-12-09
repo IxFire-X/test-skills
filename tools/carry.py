@@ -227,8 +227,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         plan = carry_plan(source, requirements, same, answers)
         found = _found_again(source["source_requirements"], requirements)
         whole = {row["source_requirement_id"] for row in requirements}
-        gone = len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys())  # the requirements of the source the new run does not name
-        changed = len(whole - {new for old, new in found.items() if same(old, new)}) + gone  # the requirements that are not what they were, by themselves
+        removed = max(0, len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys()) - len(whole - set(found.values())))  # named no more, and no edit of another
+        changed = len(whole - {new for old, new in found.items() if same(old, new)}) + removed  # the requirements that are not what they were, by themselves
         tied = sum(1 for group in plan["left"] if group["case_ids"] for item in group["source_requirement_ids"] if item in found and same(item, found[item]))  # unchanged, in a group with cases that goes anew
         said = len(whole) - sum(1 for item in whole if (mine.get(item) or {}).get("verbatim"))  # the ones the marking wrote in its own words
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:  # doubt is never a carry, and no command fails for it
