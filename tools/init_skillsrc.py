@@ -776,7 +776,7 @@ def answers_hint(project: Path, questions: list[Any], module: str | None = None)
     example = "<папка исходников от корня модуля>" if str(first.get("field", "")).endswith(".paths.source") else first["options"][0]["id"]
     return (f'файл ответов — JSON-объект {{"<id вопроса>": "<id варианта или путь>"}}, например {{"{first["id"]}": "{example}"}}; сохраните его внутри проекта '
             f'(например .pilot-runs/init/answers.json) и повторите: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}'
-            f'{f" --module {printed(module)}" if module else ""} --answers <файл> --write')
+            + (f" --module {printed(module)}" if module else "") + " --answers <файл> --write")
 
 
 def not_selected_defaults(discovery: Mapping[str, Any], selected_module: str | None) -> tuple[dict[str, str], list[str]]:
