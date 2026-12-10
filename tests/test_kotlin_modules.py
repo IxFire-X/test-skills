@@ -15,7 +15,7 @@ JAVA = "package m;\n\npublic class A { }\n"
 SAID = "автотесты на Kotlin пакет не пишет"
 
 
-def _kotlin(tmp_path: Path, *, java: bool = False, tests: str | None = None, sources: bool = True) -> Path:
+def _kotlin(tmp_path: Path, *, java: bool = False, tests: str | None = None, sources: bool = True, answered: bool = False) -> Path:
     """A Gradle module with Kotlin sources, ``java`` Java sources beside them, and a test folder ``src/test/<tests>`` (a ``.kt`` test in ``kotlin``)."""
     project = tmp_path / "kt-project"
     (project / "docs").mkdir(parents=True)
@@ -30,6 +30,10 @@ def _kotlin(tmp_path: Path, *, java: bool = False, tests: str | None = None, sou
     if java:
         (project / "src" / "main" / "java").mkdir(parents=True)
         (project / "src" / "main" / "java" / "A.java").write_text(JAVA, encoding="utf-8")
+    if answered:  # a module with tests only asks where its stand is; the answer is written to .skillsrc as init does
+        from tools.init_skillsrc import ensure_skillsrc
+
+        ensure_skillsrc(project, {"module:root:service_url_env": "no-stand"}, True)
     return project
 
 
@@ -57,7 +61,7 @@ def test_scan_of_cases_on_kotlin_sources_asks_nothing_about_the_stand(tmp_path: 
 
 
 REFUSED = [({"tests": "kotlin"}, "kotlin-sources-kotlin-tests"), ({"tests": "kotlin", "java": True}, "mixed-sources-kotlin-tests"),
-           ({"tests": "kotlin", "sources": False}, "only-kotlin-tests")]
+           ({"tests": "kotlin", "sources": False, "answered": True}, "only-kotlin-tests")]
 KEPT = [({"tests": "java"}, "kotlin-sources-java-tests"), ({"tests": "java", "java": True}, "mixed-sources-java-tests"), ({}, "no-tests-folder")]
 
 
@@ -69,7 +73,7 @@ def test_scan_refuses_autotests_where_the_tests_folder_is_kotlin_in_words_before
     code, scanned = _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
     assert code == 2 and scanned["reason"] == "NO_AUTOTEST_LANGUAGE", scanned
     assert SAID in scanned["message"] and "--profile cases-only-v1" in scanned["fix"], scanned
-    assert not (project / ".pilot-runs").exists() and not (project / ".skillsrc").exists()
+    assert not (project / ".pilot-runs").exists() and (project / ".skillsrc").exists() is layout.get("answered", False)
 
 
 @pytest.mark.parametrize("layout", [row[0] for row in REFUSED], ids=[row[1] for row in REFUSED])
