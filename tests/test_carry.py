@@ -115,8 +115,10 @@ def test_an_operation_no_carried_case_calls_asks_nothing() -> None:
 
 
 @pytest.mark.parametrize("mark", ["docs/spec.md:4-6 — x", "docs/spec.md:2,6 — x", "docs/spec.md:2, 6 — x", "docs/spec.md:6", "docs/spec.md:3–6 — x",
-                                  "docs/spec.md:6 - x", "docs/spec.md:1-1000000 — x", "./docs/spec.md:6 — x", "docs\\spec.md:6 — x"],
-                         ids=["range", "list", "list-with-space", "no-description", "en-dash-range", "dash-separator", "huge-range", "dot-slash", "backslash"])
+                                  "docs/spec.md:6 - x", "docs/spec.md:1-1000000 — x", "./docs/spec.md:6 — x", "docs\\spec.md:6 — x",
+                                  "удаляет статьи автора (docs/spec.md:6)", "удаляет статьи автора (docs/spec.md:4-6)"],
+                         ids=["range", "list", "list-with-space", "no-description", "en-dash-range", "dash-separator", "huge-range", "dot-slash", "backslash",
+                              "in-brackets", "range-in-brackets"])
 def test_every_form_of_a_cited_line_is_read(mark: str) -> None:
     assert _carried(_edited(_resting(call=mark), 3)) == ["TC-2", "TC-4", "TC-5"]
 
