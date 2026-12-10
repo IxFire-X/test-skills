@@ -149,47 +149,52 @@ def _misnames(canon: Mapping[str, Any], answers: Sequence[Mapping[str, Any]], so
     return not (set(re.findall(ids, "\n".join(renumbered))) <= set(sources) and set(re.findall(ids, "\n".join(verbatim))) <= stay)
 
 
-_CITED = re.compile(r"([^\s:—]+\.(?:md|csv|txt|yaml|yml)):([\d,\- ]+)")  # «docs/spec.md:47», «docs/spec.md:47,52», «docs/spec.md:47-52»
+_SPAN = re.compile(r"(\d+)(?:\s*-\s*(\d+))?")  # «47», «47-52» (a list is several of them)
 
 
-def _cited_lines(marks: Sequence[str]) -> set[tuple[str, int]]:
-    """Every ``(path, line)`` the marks of an operation or of a type name."""
-    found: set[tuple[str, int]] = set()
-    for mark in marks:
-        for place in _CITED.finditer(str(mark)):
-            for part in place.group(2).replace(" ", "").split(","):
-                low, _dash, high = part.partition("-")
-                if low.isdigit() and (not _dash or high.isdigit()):
-                    found.update((place.group(1), at) for at in range(int(low), int(high or low) + 1))
-    return found
-
-
-def _type_marks(value: Any) -> list[str]:
-    """The ``type_provenance`` marks anywhere inside *value*."""
+def _provenance_marks(value: Any) -> list[str]:
+    """The marks of ``provenance`` and ``type_provenance`` anywhere inside *value*: the places of the documents a step, a type, a schema or a blocker rests on."""
     if isinstance(value, Mapping):
-        return [*map(str, value.get("type_provenance", ())), *(mark for item in value.values() for mark in _type_marks(item))]
+        return [*(str(mark) for key in ("provenance", "type_provenance") for mark in (value.get(key) if isinstance(value.get(key), list) else ())),
+                *(mark for item in value.values() for mark in _provenance_marks(item))]
     if isinstance(value, list):
-        return [mark for item in value for mark in _type_marks(item)]
+        return [mark for item in value for mark in _provenance_marks(item)]
     return []
 
 
 def _leaned_on(source: Mapping[str, Any]) -> dict[str, set[str]]:
-    """``{case id → the source requirements whose block holds a line its operations or its types cite}``; a line goes to the nearest requirement above it."""
+    """``{case id → the source requirements whose block holds a line its operations, types, schemas or blockers cite}``.  A line goes to the nearest
+    requirement of its document at or above it; a range goes to the owner of its first line and every requirement that starts inside it (intervals, never
+    the lines one by one).  The places are looked for by the paths of the documents of the requirements (as ``mark_place`` reads them), not by a list of suffixes."""
     starts: dict[str, list[tuple[int, str]]] = {}
     for row in source["source_requirements"]:
         for path, line in (mark_place(mark) for mark in row["provenance"]):
             if line is not None:
                 starts.setdefault(path, []).append((line, row["source_requirement_id"]))
+    for path in starts:
+        starts[path].sort()
+    if not starts:
+        return {case["case_id"]: set() for case in source["test_cases"]}
+    paths = re.compile(r"(?<![\w.-])(?:\./)?(" + "|".join(re.escape(path) for path in sorted(starts, key=len, reverse=True)) + r"):\s*(\d[\d,\-\s]*)", re.IGNORECASE)
+    named = {path.casefold(): path for path in starts}
 
-    def owner(path: str, line: int) -> str | None:
-        return next((item for at, item in sorted(starts.get(path, ()), reverse=True) if at <= line), None)
+    def owners(path: str, low: int, high: int) -> set[str]:
+        rows = starts[path]
+        before = [item for at, item in rows if at <= low]
+        return {*before[-1:], *(item for at, item in rows if low < at <= high)}
 
     marks = {row["capability_id"]: row.get("provenance", ()) for row in source.get("operation_capabilities", ())}
     leaned: dict[str, set[str]] = {}
     for case in source["test_cases"]:
-        cited = [mark for holder in (*case.get("setup", ()), *case.get("steps", ())) for mark in marks.get((holder.get("operation") or {}).get("capability_id"), ())]
-        cited += _type_marks([case.get("setup", ()), case.get("steps", ())])
-        leaned[case["case_id"]] = {item for path, line in _cited_lines(cited) if (item := owner(path, line))}
+        steps = (*case.get("setup", ()), *case.get("steps", ()))
+        cited = [mark for holder in steps for mark in marks.get((holder.get("operation") or {}).get("capability_id"), ())] + _provenance_marks(list(steps))
+        found: set[str] = set()
+        for mark in cited:
+            for place in paths.finditer(str(mark).replace("\\", "/").replace("–", "-")):
+                for span in _SPAN.finditer(place.group(2)):
+                    low = int(span.group(1))
+                    found |= owners(named[place.group(1).casefold()], low, int(span.group(2) or low))
+        leaned[case["case_id"]] = found
     return leaned
 
 
