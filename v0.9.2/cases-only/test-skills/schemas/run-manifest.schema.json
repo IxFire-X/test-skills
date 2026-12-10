@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "schemas/run-manifest.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run_format", "run_id", "project", "policy_profile", "authorization_digest", "digest"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "run_format": {"const": 2, "description": "the format of the run folder; a run of another one (or without the field: v0.8 and before) is refused, RUN_FORMAT_OLD"},
+    "run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "project": {"type": "string", "minLength": 1},
+    "policy_profile": {"enum": ["cases-only-v1", "local-pilot-v1"]},
+    "authorization_digest": {"$ref": "#/$defs/digest"}, "requested_policy_profile": {"const": "local-pilot-v1", "description": "FaT-R: the profile asked for when the run was lowered to cases-only-v1 because the build was not ready"}, "execution_skipped": {"type": "object", "additionalProperties": false, "required": ["reason", "fix"], "properties": {"reason": {"type": "string", "minLength": 1}, "fix": {"type": "string", "minLength": 1}}},
+    "scan_request": {"type": "object", "additionalProperties": false, "description": "FaT-G: the scan flags as given, to refuse a repeated scan and to print the next scan",
+      "required": ["module", "docs", "target", "profile", "accept_self_review", "disposition_policy"],
+      "properties": {
+        "module": {"type": ["string", "null"], "minLength": 1}, "docs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "target": {"type": ["string", "null"], "minLength": 1}, "profile": {"enum": ["cases-only-v1", "local-pilot-v1"]},
+        "accept_self_review": {"type": "boolean"}, "disposition_policy": {"enum": ["quarantine", "cleanup", null]},
+        "no_pause": {"const": true, "description": "FaT-P3: scan --no-pause, a run without the stop after the context marker; absent otherwise"},
+        "reference": {"type": "string", "minLength": 1, "description": "FaT-REF: scan --reference, the Zephyr CSV of reference cases"},
+        "cases": {"type": ["string", "null"], "minLength": 1, "description": "FaT-IMP: the Zephyr CSV of scan --cases, the requirement document of the run"},
+        "cases_sha256": {"$ref": "#/$defs/digest", "description": "the sha256 of the bytes of the --cases CSV the inventory leaves out by a rule of «key — value» (a password in a cell); the run reads that file by these bytes, hidden; absent otherwise"}
+      }},
+    "digest": {"$ref": "#/$defs/digest"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

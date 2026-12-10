@@ -1,0 +1,150 @@
+"""``<run>/requirements.md`` — what the markup took as requirements, for the human: one row per requirement with the line of the user's own document,
+its place and what the run does with it.  Code builds it from the journal and the documents — no wording of the model, no model call — and nothing of
+the package reads it back: like ``report.md`` it only shows."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from tools import cases_import, scope_pause
+from tools.confined_output import atomic_write_confined_bytes_at_root
+from tools.requirement_lines import document_lines, quoted_place, recorded_from_line, requirement_source, run_documents
+from tools.run_journal import derive_state, is_left
+from tools.run_store import project_of
+from tools.secret_rules import quoted_line_rule
+from tools.test_case_projections import escape_human
+
+FILE_NAME = "requirements.md"
+CELL_LIMIT = 800  # characters of a line of a document the table shows
+NAMED_CODES = 20  # the requirements the line of other wordings names, the rest by their number
+
+# The texts of the human, word for word as the user was shown them.
+TITLE = "Требования, взятые в прогон"
+INTRO = "Строки ниже взяты кодом из ваших документов, какими они были в начале прогона (пароль в ячейке CSV с кейсами заменён на <пароль>), — это не пересказ модели. Файл только показывает разметку: прогон его не читает, правка файла ничего не меняет."
+COLUMNS = ("Код", "Строка документа", "Где", "Дальше")
+NEXT_GOING = "Что дальше: прогон не останавливается, по требованиям с пометкой «в кейсы» пишутся кейсы. Если взято не то или чего-то не хватает, остановите агента и попросите начать новый прогон."
+NEXT_PAUSE = "Что дальше: прогон ждёт вашего ответа — в части требований пробелы. Назовите агенту, какие исключить, или скажите «продолжай»."
+NEXT_PLANNED = "Что дальше: список зафиксирован, кейсы пишутся по нему; другой список — только новым прогоном. Что получилось по каждому требованию, скажет отчёт (report.md)."
+NEXT_STOPPED = "Что дальше: прогон остановлен, кейсы по этому списку дальше не пишутся; новый заход — новым прогоном."
+IN_CASES = "в кейсы"
+ASKED = "в кейсы, есть вопрос аналитику"
+WAITING = "ждёт вашего решения: пробел"
+EXCLUDED = "без кейса: исключено вами"
+UNCLEAR = "без кейса: ожидаемый результат помечен неясным"
+MISSING = {"no_line": "— (разметка не назвала строку документа)", "empty": "— (на названной строке нет текста)", "unreadable": "— (документ не читается или изменён после начала прогона)"}
+HIDDEN = "— (строка не показана: в ней есть похожее на секрет)"
+MORE = "… (дальше — в документе)"
+RECORD_PLACE = "{path}, запись {number}"
+OTHER_WORDS = "Сверьте {codes}: разметка записала требование не теми словами, что в документе, а кейсы пишутся по записи разметки."
+AND_MORE = "и ещё {count}"
+REPORT_LINE = "- Что взято в требования: requirements.md (строки из ваших документов)"
+
+
+def write_requirements_file(run_root: Path, stopped: bool = False) -> dict[str, str]:
+    """Write the file anew from the journal: ``{"requirements_file": path}``; ``{}`` where there is nothing to write (the markup is not accepted, the attempt
+    is closed or left); ``{"requirements_file_error": what}`` where it cannot be written.  ``stopped`` — ``finish --abandon`` has just closed or left the
+    attempt: the file is written once more and says so, the column «Дальше» as at the stop.  Never raises: the answer it shows is already recorded."""
+    try:
+        root = Path(run_root).resolve()
+        state = derive_state(root)
+        if not state["attempts"]:
+            return {}
+        attempt = state["attempts"][-1]
+        attempt_id = str(attempt["attempt_id"])
+        if not stopped and (attempt["state"] == "TERMINAL" or is_left(state["events"], attempt_id)):
+            return {}
+        marker = scope_pause.marker_of(root, state, attempt_id)
+        if marker is None:
+            return {}
+        target = root / FILE_NAME
+        atomic_write_confined_bytes_at_root(project_of(root), root, target, _render(root, state, attempt, marker, stopped).encode("utf-8"))
+    except Exception as error:  # noqa: BLE001 — a view of an accepted answer: nothing here may fail the call that accepted it
+        return {"requirements_file_error": f"{type(error).__name__}: {error}"[:300]}
+    return {"requirements_file": str(target)}
+
+
+def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], marker: Mapping[str, Any], stopped: bool) -> str:
+    attempt_id = str(attempt["attempt_id"])
+    requirements = sorted(scope_pause.requirements_of(marker), key=lambda row: row.get("display_order") or 0)
+    found = run_documents(root, attempt_id, state)
+    documents = {path: data for path, data in found.items() if data is not None}
+    unread = [path for path, data in found.items() if data is None]
+    cited: dict[str, set[int]] = {}  # the lines requirements are taken from: the paragraph of one ends where another's begins
+    for requirement in requirements:
+        place = quoted_place(requirement, documents)
+        if place is not None and place[1] is not None:
+            cited.setdefault(place[0], set()).add(place[1])
+    head, status = _scope(root, state, attempt, marker, requirements)
+    rows, other_words = [], []
+    for requirement in requirements:
+        code = str(requirement["source_requirement_id"])
+        source = requirement_source(requirement, documents, cited, unread)
+        if source["text"] is not None and not _as_recorded(str(requirement.get("text") or ""), source, documents):
+            other_words.append(code)
+        rows.append(_row((escape_human(code, cell=True), _cell(source), _where(source), status[code])))
+    lines = [f"# {TITLE}", "", INTRO, "", NEXT_STOPPED if stopped else head, "", _row(COLUMNS), "|---|---|---|---|", *rows]
+    if other_words:
+        named = ", ".join(other_words[:NAMED_CODES]) + ("" if len(other_words) <= NAMED_CODES else " " + AND_MORE.format(count=len(other_words) - NAMED_CODES))
+        lines += ["", OTHER_WORDS.format(codes=escape_human(named))]
+    return "\n".join(lines) + "\n"
+
+
+def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], marker: Mapping[str, Any],
+           requirements: Sequence[Mapping[str, Any]]) -> tuple[str, dict[str, str]]:
+    """``(the line «что дальше», requirement -> its column «Дальше»)`` — by the functions the plan itself uses; once the plan is published, by the plan."""
+    attempt_id = str(attempt["attempt_id"])
+    texts = scope_pause.document_texts(root, attempt_id, state)
+    published = scope_pause.published_scope(root, attempt_id, state)
+    pending = False
+    if published is not None:
+        head = NEXT_PLANNED
+        excluded = {str(row["source_requirement_id"]) for row in published["out_of_scope"]}
+        cut = set(published["unclear_cut"])
+    else:
+        scope = scope_pause.scope_state(root, attempt_id, state, marker)
+        pending = scope["pending"]
+        head = NEXT_PAUSE if pending else NEXT_GOING
+        excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
+        cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, cases_import.run_skeleton(root, attempt), texts)}
+    gaps = {code for row in scope_pause.gap_rows(marker) for code in row["source_requirement_ids"]}
+    asked = gaps | {str(row["source_requirement_id"]) for row in scope_pause.unclear_of(marker, excluded, texts)}
+    status = {}
+    for requirement in requirements:
+        code = str(requirement["source_requirement_id"])
+        status[code] = (EXCLUDED if code in excluded else UNCLEAR if code in cut else WAITING if pending and code in gaps
+                        else ASKED if code in asked else IN_CASES)
+    return head, status
+
+
+def _as_recorded(text: str, source: Mapping[str, Any], documents: Mapping[str, bytes]) -> bool:
+    """Whether the wording the markup recorded — the one the cases are written from — is the document's own at that place."""
+    if source["record"] is not None:
+        return recorded_from_line(text, [source["text"]], 1)
+    return recorded_from_line(text, document_lines(documents[source["path"]]), source["lines"][0])
+
+
+def _row(cells: Sequence[str]) -> str:
+    return "| " + " | ".join(cells) + " |"
+
+
+def _cell(source: Mapping[str, Any]) -> str:
+    if source["missing"]:
+        return MISSING[source["missing"]]
+    text = source["text"]
+    if quoted_line_rule(Path(source["path"]).suffix, text):  # the whole text, not only the shown part: a cut must not leave a half of a secret
+        return HIDDEN
+    shown = text if len(text) <= CELL_LIMIT else text[:CELL_LIMIT].rstrip()
+    tail = f" {MORE}" if shown != text or shown.endswith(":") else ""
+    return escape_human(shown, cell=True) + tail
+
+
+def _where(source: Mapping[str, Any]) -> str:
+    if source["path"] is None:
+        return "—"
+    path = escape_human(source["path"], cell=True)
+    if source["record"] is not None:
+        return RECORD_PLACE.format(path=path, number=source["record"])
+    if source["lines"] is None:
+        return path
+    first, last = source["lines"]
+    return f"{path}:{first}" + (f"–{last}" if last != first else "")

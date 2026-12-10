@@ -1,0 +1,332 @@
+"""Marking of the failed test methods as findings (wave 3, F; contract amendment A4; q1).
+
+A test that failed by the requirement is a finding, not a quarantined test: it stays active, and the package only labels it, one line
+directly above the method, so the human can leave the label out of the build with one option:
+
+* JUnit 5 — ``@org.junit.jupiter.api.Tag("test-skills-finding") // test-skills finding: <ref> <note>`` (fully qualified, no import changes);
+* pytest — ``@pytest.mark.test_skills_finding  # test-skills finding: <ref> <note>`` (``import pytest`` is added when the module has none).
+
+A file of an earlier run may still carry the old line (``@Disabled("test-skills quarantine: …")`` / strict ``xfail``): it is recognised, not doubled.
+Nothing else in the file changes.
+"""
+from __future__ import annotations
+
+import collections
+import re
+from typing import Any, Iterable, Mapping, Sequence
+
+from tools.code_slices import slice_file
+
+TAG = "test-skills-finding"
+MARK = "test-skills finding"
+_OLD = re.escape("test-skills quarantine")
+_JAVA_LINE = re.compile(r'^\s*(?:@org\.junit\.jupiter\.api\.Tag\("' + TAG + r'"\) // ' + re.escape(MARK) + r':[^\n]*|'
+                        r'@org\.junit\.jupiter\.api\.Disabled\("' + _OLD + r':[^\n]*\))\s*$')
+_PYTHON_LINE = re.compile(r'^\s*(?:@pytest\.mark\.test_skills_finding  # ' + re.escape(MARK) + r':[^\n]*|'
+                          r'@pytest\.mark\.xfail\(strict=True, reason="' + _OLD + r':[^\n]*\))\s*$')
+_SAFE = re.compile(r"[^A-Za-z0-9 ._:/#@=+-]")
+
+
+_ASSERT_REF = re.compile(r"ASSERT-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # a ref ends on a letter, a digit or «_»: the «:» or «.» after the id is not its part
+_SETUP_REF = re.compile(r"\bSETUP-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # canonical 1.2.0: the setup helper throws SetupFailed with the id of its setup
+NOTE_LIMIT = 120
+_SEVERAL = re.compile(r"\(\d+ failures?\)$")  # the head of several failures: JUnit assertAll and AssertJ soft assertions end it with «(N failures)»
+_EXCEPTION_CLASS = re.compile(r"^[\w.$]+(?:Error|Exception): ")
+# what ends the lines of one check in a failure of several: the next failure of AssertJ, an exception (the next check of JUnit) or a frame
+_CHECK_END = re.compile(r"^(?:-- failure \d+ --|[\w.$]+(?:Error|Exception)(?::|$)|at [\w.$<>]+\()")
+_ONLY_LABEL = re.compile(r"^(?:\[[^\]]*ASSERT-[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)$")  # a line that is a label and nothing else (brackets not paired)
+
+
+def _bracket_end(line: str) -> int:
+    """The index after the bracket that closes the «[» the line starts with, or 0: no «[» at the start or no pair.  A label of AssertJ
+    ``as(…)`` carries the body of an answer («{"errors":[]}»), whose own brackets must not end the label."""
+    depth = 0
+    for index, char in enumerate(line):
+        depth += (char == "[") - (char == "]")
+        if depth == 0:
+            return index + 1 if line.startswith("[") else 0
+    return 0
+
+
+def _only_label(line: str) -> bool:
+    """The line is a label and nothing else: read to the paired bracket; with no pair, as the first «]» ends it."""
+    end = _bracket_end(line)
+    return (end == len(line) and "ASSERT-" in line) if end else bool(_ONLY_LABEL.match(line))
+
+
+def _check_lines(lines: Sequence[str], start: int) -> str:
+    """The line *start* without the class of its exception, with the lines of its check after it joined by a space — up to the next
+    label, ``-- failure N --``, an exception or a frame of the stack."""
+    rest = []
+    for line in lines[start + 1:]:
+        if _CHECK_END.match(line) or _ASSERT_REF.search(line):
+            break
+        rest.append(line)
+    return " ".join([_EXCEPTION_CLASS.sub("", lines[start]), *rest])
+
+
+def failure_line(text: str) -> str:
+    """The line of a framework failure that names it: the first one; for several failures (whose head names no check) the line of the
+    first ``ASSERT-…`` label, without its indent and the class of its exception, with the lines of that check after it («expected: 201»,
+    «but was: 403»); the same for one failure whose first line is its label alone («[ASSERT-1] » of AssertJ ``as(…)``)."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if lines and _SEVERAL.search(lines[0]):
+        start = next((index for index, line in enumerate(lines) if index and _ASSERT_REF.search(line)), None)
+        if start is not None:
+            return _check_lines(lines, start)
+    if lines and _only_label(_EXCEPTION_CLASS.sub("", lines[0])):
+        return _check_lines(lines, 0)
+    return lines[0] if lines else ""
+
+
+def failure_note(message: str) -> tuple[str, str]:
+    """``(ref, message)`` of a framework failure — the ``ASSERT-…`` label or ``FAIL``, and its first line made safe."""
+    from tools.run_tests import masked_failure_text  # the same check as the receipt: a secret is not written into the source file
+
+    first = masked_failure_text((message or "").strip().splitlines()[0].strip()) if (message or "").strip() else ""
+    match = _ASSERT_REF.search(first)
+    if match and match.start() == int(first.startswith("[")):  # AssertJ writes the label of ``as(…)`` in brackets
+        # The mark already shows the ref, so the note does not repeat it.
+        first = first[match.end():].lstrip(" :-]")
+    elif not match and (setup := _SETUP_REF.search(first)):  # a setup that did not succeed: no check of the case ran, the ref is the setup
+        return setup.group(0), _SAFE.sub("_", first)[:NOTE_LIMIT].rstrip()
+    return (match.group(0) if match else "FAIL"), _SAFE.sub("_", first)[:NOTE_LIMIT].rstrip()
+
+
+# --- the causes of the failures (handoff/v08/failure-groups-design.md) --------------------------------------------------------------
+
+# rule 2: the code of the answer, the expected and the actual one — JUnit and AssertJ («expected: <201> but was: <403>», ``_201_`` of a
+# note), MockMvc («Status expected:<201> but was:<403>»), RestAssured («Expected status code <201> but was <403>»); pytest writes the
+# actual one first («assert 403 == 201»).  A code only when the check of the label reads a status in the canon (``status_checks``), or,
+# for a label the canon does not know, when a word of the status stands in the text: «expected: 255 but was: 256» of a counter is no answer
+_STATUS = re.compile(r"expected(?:\s+status\s+code)?:?\s*[<_]?\s*([1-5]\d\d)\s*[>_]?\s*,?\s*but was:?\s*[<_]?\s*([1-5]\d\d)(?!\d)",
+                     re.IGNORECASE)
+_PYTEST_STATUS = re.compile(r"\bassert\s+([1-5]\d\d)\s*==\s*([1-5]\d\d)(?!\d)")
+_STATUS_WORD = re.compile(r"status|\bHTTP\b|код ответа", re.IGNORECASE)  # status, statusCode, status_code, getStatus(), Status expected
+_EXCEPTION = re.compile(r"\b([A-Z]\w*(?:Exception|Error))\b")
+_NOT_A_CAUSE = frozenset({"MultipleFailuresError", "AssertionFailedError", "AssertionError"})  # the wrappers of the checks themselves
+_HEAD = re.compile(r"[(_]\d+ failures?[)_]$")  # the head of several failures that names no check, as the report wrote it or as a note
+_LABEL = re.compile(r"^(?:\[[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)\s*")  # the label of the check: the mark has it, the cause is what follows (brackets not paired)
+_PLACE = re.compile(r" at [\w.$<>]+\S*$")  # the place of the check, not its cause
+_CODE = re.compile(r"(?<![\d.])[1-5]\d\d(?![\d.])")  # a code of an answer in the text of a setup: two setups with another code are two causes
+_DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+_LITERAL = re.compile(r""""[^"]*"|'[^']*'|<[^<>]*>""")  # a literal as AssertJ ("…"), pytest ('…') and JUnit (<…>) write it
+CAUSE_LIMIT = 80
+CAUSE_RULES = ("status", "exception")  # the rules that name a cause (the code of the answer, the class); a text is a kind of mismatch
+ONE_CAUSE_MIN = 5  # «one cause» of the summary: at least this many methods and at least half of the failed ones
+# no version number in the words: it lives in the contract only (tests/test_pack_profile.py)
+UNKNOWN_CAUSE = "текст падения не сохранён (прогон старой версии пакета или проверка без текста)"
+
+
+def _literal(match: re.Match[str]) -> str:
+    """A literal of the test data never leaves for the report: a date is ``"<дата>"`` (a shift of a day stays one cause), the rest
+    ``"…"``, in the quotes it had; the empty one and the ``<redacted>`` of the mask hold no data."""
+    value = match.group(0)
+    inner, close = value[1:-1], value[-1]
+    if not inner or value == "<redacted>":
+        return value
+    return "<дата>" if close == ">" and _DATE.fullmatch(inner) else f"{value[0]}<дата>{close}" if _DATE.fullmatch(inner) else f"{value[0]}…{close}"
+
+
+def failure_cause(kind: str, text: str, whole: bool, reads_status: bool | None = None) -> tuple[str, str, str | None]:
+    """``(rule, key, expected code)`` of one failure, the first rule that fits: ``status`` — the actual code of the answer (the key)
+    and the expected one, when *reads_status* (the check of the label in the canon reads a status) or, with no check in the canon
+    (``None``), when a word of the status is in the text; ``exception`` — the last class of an error; ``text`` — the text without the
+    literals, the dates, the place of the check and long numbers; ``unknown`` — no text.  *whole*: the text is the one before the note,
+    its quotes whole; a note has its quotes as ``_`` already, a literal could not be cut out of it, so it gives the code and the class only."""
+    text = (text or "").strip()
+    text = text[_bracket_end(text):].lstrip() if _bracket_end(text) else _LABEL.sub("", text)
+    status = _STATUS.search(text)
+    pytest_status = _PYTEST_STATUS.search(text)
+    if (status or pytest_status) and (reads_status if reads_status is not None else bool(_STATUS_WORD.search(text))):
+        return ("status", status.group(2), status.group(1)) if status else ("status", pytest_status.group(1), pytest_status.group(2))
+    found = [name for name in _EXCEPTION.findall(text) if name not in _NOT_A_CAUSE]
+    if kind == "error" and found:
+        return "exception", found[-1], None
+    if not whole or not text or _HEAD.search(text):
+        return "unknown", "", None
+    text = text.splitlines()[0].strip()  # the check, not a frame of the stack after it (a text not cut by failure_line)
+    text = _DATE.sub("<дата>", _LITERAL.sub(_literal, _PLACE.sub("", text)))
+    return "text", re.sub(r"\d{4,}", "#", text)[:CAUSE_LIMIT].rstrip(), None
+
+
+def failure_texts(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[tuple[str, str], str]:
+    """``(path, method) -> text`` of each failure before its note: ``failed_methods[].message`` of the execution receipt (masked, the
+    quotes whole), tied to its method by the symbols of the automation; nothing when the automation is not the one the run executed."""
+    from tools.automation_validation import automation_sha256
+    from tools.generated_delta import method_name
+
+    try:
+        if not automation or automation_sha256(automation) != execution.get("automation_sha256"):
+            return {}
+        artifacts = automation["artifacts"]
+        paths = {row["file_id"]: row["path"] for row in artifacts["generated_files"]}
+        names = {f"{row['file_id']}::{row['symbol_id']}": (paths[row["file_id"]], method_name(row["locator"])) for row in artifacts["generated_symbols"]}
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return {names[row["nodeid"]]: str(row.get("message") or "") for row in execution.get("failed_methods") or []
+            if isinstance(row, Mapping) and row.get("nodeid") in names}
+
+
+def status_checks(document: Mapping[str, Any] | None) -> dict[str, bool]:
+    """``assertion_id -> reads a status`` of each check of the canon: its ``actual`` is ``http_status``, or a ``project_result``
+    whose name is the status («status», «statusCode» — R5–R8 read the code of the answer so, none has ``http_status``).  The label of
+    a failure is the ``assertion_id`` of its check; a label the canon does not know (an old run, no canon) is not here."""
+    checks: dict[str, bool] = {}
+    try:
+        for case in (document or {}).get("test_cases") or []:
+            for step in case.get("steps") or []:
+                for expectation in step.get("expectations") or []:
+                    for assertion in expectation.get("assertions") or []:
+                        actual = assertion.get("actual") or {}
+                        checks[str(assertion["assertion_id"])] = actual.get("kind") == "http_status" or (
+                            actual.get("kind") == "project_result" and bool(_STATUS_WORD.search(str(actual.get("name") or ""))))
+    except (AttributeError, KeyError, TypeError):
+        return {}
+    return checks
+
+
+def setup_lines(document: Mapping[str, Any] | None) -> dict[str, str]:
+    """``setup_id -> the precondition line it prepares`` of each setup of the canon (1.2.0); nothing for a canon without setup."""
+    try:
+        return {str(item["setup_id"]): str(case["preconditions"][item["precondition_index"]]) for case in (document or {}).get("test_cases") or []
+                for item in case.get("setup") or [] if item["precondition_index"] < len(case["preconditions"])}
+    except (AttributeError, KeyError, TypeError):
+        return {}
+
+
+# the cause of a setup that did not succeed (approved by the user on 25.11): the checks of these cases never ran
+SETUP_CAUSE = "Подготовка не удалась: {setup_id} «{line}» — {count} автотест(ов); проверки этих кейсов не выполнялись — сначала почините подготовку (адрес, данные, доступ)"
+
+
+def failure_groups(rows: Sequence[Mapping[str, Any]], texts: Mapping[tuple[str, str], str] | None = None,
+                   checks: Mapping[str, bool] | None = None, setups: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+    """The failed methods of the findings (``file, method, ref, kind, message``) grouped by cause, the biggest group first:
+    ``{"cause", "rule", "count", "methods"}``.  A status groups by the actual code, whatever was expected («all answered 403» is one
+    cause).  The text of a method comes from *texts* (``failure_texts``); without it the note decides by the code and the class only.
+    *checks* (``status_checks``): whether the check of the label reads a status, the same for a text and a note.  *setups* (``setup_lines``):
+    a failure whose ref is a setup of the canon is the cause «подготовка не удалась», apart from the checks; setups that failed in the same words (the text without their ids) are one group."""
+    texts, checks, setups = texts or {}, checks or {}, setups or {}
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        whole = texts.get((str(row.get("file")), str(row.get("method"))))
+        if str(row.get("ref")) in setups:
+            # a setup that failed in the same words is one cause whatever its id: the id is cut out of the text; no text, no merge
+            text = _SETUP_REF.sub("", str(row.get("message") or "") if whole is None else whole)
+            rule, key, expected = failure_cause(str(row.get("kind") or ""), text, whole is not None)
+            rule, key = ("setup", str(row.get("ref"))) if rule == "unknown" else ("setup", f"{rule}|{key}|{expected or ''}|{','.join(sorted(set(_CODE.findall(text))))}")
+        else:
+            rule, key, expected = failure_cause(str(row.get("kind") or ""), str(row.get("message") or "") if whole is None else whole,
+                                                whole is not None, checks.get(str(row.get("ref"))))
+        group = groups.setdefault((rule, key), {"rule": rule, "key": key, "expected": collections.Counter(), "methods": [], "setups": []})
+        group["methods"].append(str(row.get("method")))
+        if rule == "setup" and str(row.get("ref")) not in group["setups"]:
+            group["setups"].append(str(row.get("ref")))
+        if expected:
+            group["expected"][expected] += 1
+    found = []
+    for group in groups.values():
+        expected = ", ".join(f"{code} ({count})" for code, count in sorted(group["expected"].items(), key=lambda item: (-item[1], item[0])))
+        cause = {"status": f"ответ {group['key']} вместо ожидаемого {expected}", "exception": f"исключение {group['key']}",
+                 "text": group["key"]}.get(group["rule"], UNKNOWN_CAUSE)
+        if group["rule"] == "setup":
+            lines = list(dict.fromkeys(setups[item] for item in group["setups"]))
+            cause = SETUP_CAUSE.format(setup_id=", ".join(group["setups"]), line="»; «".join(lines), count=len(group["methods"]))
+        found.append({"cause": cause, "rule": group["rule"], "count": len(group["methods"]), "methods": group["methods"]})
+    return sorted(found, key=lambda group: -group["count"])  # stable: among equal groups the first seen stays first
+
+
+def one_cause(groups: Sequence[Mapping[str, Any]], failed: int) -> Mapping[str, Any] | None:
+    """The group of the summary line: the biggest group of a rule that names a cause, when it holds at least ``ONE_CAUSE_MIN``
+    methods and at least half of the *failed* ones; a text without its literals is a kind of mismatch, not one cause (R7, R8)."""
+    top = next((group for group in groups if group["rule"] in CAUSE_RULES), None)
+    return top if top and top["count"] >= ONE_CAUSE_MIN and 2 * top["count"] >= failed else None
+
+
+def _note(reason: str, ref: str) -> str:
+    """The mark's text: only characters that need no escaping in a Java or Python string."""
+    return f"{MARK}: {_SAFE.sub('_', reason)} {_SAFE.sub('_', ref)}".strip()
+
+
+def _split(content: str) -> tuple[list[str], str, bool]:
+    newline = "\r\n" if "\r\n" in content else "\n"
+    trailing = content.endswith(("\n",))
+    lines = content.replace("\r\n", "\n").split("\n")
+    if trailing:
+        lines = lines[:-1]
+    return lines, newline, trailing
+
+
+def _join(lines: Sequence[str], newline: str, trailing: bool) -> str:
+    return newline.join(lines) + (newline if trailing else "")
+
+
+def _members(path: str, content: str, locators: Sequence[Mapping[str, object]]):
+    symbols = [{"symbol_id": f"Q{index}", "locator": dict(locator)} for index, locator in enumerate(locators)]
+    language = "python" if path.endswith(".py") else "java"
+    slices = slice_file({"file_id": "quarantine", "path": path, "content": content.replace("\r\n", "\n"), "language": language}, symbols)
+    return [slices.symbols[f"Q{index}"] for index in range(len(locators))], language
+
+
+def is_marked(line: str) -> bool:
+    return bool(_JAVA_LINE.match(line) or _PYTHON_LINE.match(line))
+
+
+def quarantine(path: str, content: str, methods: Iterable[tuple[Mapping[str, object], str, str]]) -> str:
+    """Label each ``(locator, reason, ref)`` method as a finding; an already marked method keeps its mark."""
+    methods = list(methods)
+    if not methods:
+        return content
+    lines, newline, trailing = _split(content)
+    members, language = _members(path, content, [locator for locator, _reason, _ref in methods])
+    inserts = []
+    for member, (_locator, reason, ref) in zip(members, methods):
+        first = lines[member.start - 1]
+        if member.start >= 2 and is_marked(lines[member.start - 2]) or any(is_marked(line) for line in lines[member.start - 1:member.end]):
+            continue
+        indent = first[:len(first) - len(first.lstrip())]
+        text = (f'@org.junit.jupiter.api.Tag("{TAG}") // {_note(reason, ref)}' if language == "java"
+                else f"@pytest.mark.test_skills_finding  # {_note(reason, ref)}")
+        inserts.append((member.start - 1, indent + text))
+    for index, line in sorted(inserts, reverse=True):
+        lines.insert(index, line)
+    if language == "python" and inserts and not any(_imports_pytest(line) for line in lines):
+        lines.insert(_python_import_line(lines), "import pytest")
+    return _join(lines, newline, trailing)
+
+
+def _imports_pytest(line: str) -> bool:
+    """A top-level ``import pytest`` that binds the name ``pytest`` (not ``from pytest import …``, not ``as pt``)."""
+    match = re.match(r"^import\s+(.+?)\s*(?:#.*)?$", line)
+    return bool(match) and any(re.fullmatch(r"pytest", item.strip()) for item in match.group(1).split(","))
+
+
+def _python_import_line(lines: Sequence[str]) -> int:
+    """The line after the module's leading comments, docstring and ``from __future__`` imports (review 2.1 item 17)."""
+    index = 0
+    while index < len(lines) and (not lines[index].strip() or lines[index].lstrip().startswith("#")):
+        index += 1
+    opening = re.match(r'^\s*[rRuUbB]{0,2}("""|\'\'\'|"|\')', lines[index]) if index < len(lines) else None
+    if opening:
+        quote = opening.group(1)
+        rest = lines[index][opening.end():]
+        if len(quote) == 1 or quote in rest:
+            index += 1
+        else:
+            index = next((number + 1 for number in range(index + 1, len(lines)) if quote in lines[number]), index + 1)
+    after = index
+    cursor = index
+    while cursor < len(lines):
+        line = lines[cursor].strip()
+        if not line or line.startswith("#"):
+            cursor += 1
+            continue
+        if re.match(r"from\s+__future__\s+import\b", line):
+            if "(" in line and ")" not in line:
+                while cursor < len(lines) and ")" not in lines[cursor]:
+                    cursor += 1
+            cursor += 1
+            after = cursor
+            continue
+        break
+    return after
