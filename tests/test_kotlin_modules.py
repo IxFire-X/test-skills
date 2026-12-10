@@ -95,3 +95,17 @@ def test_a_module_whose_tests_are_not_in_a_kotlin_folder_keeps_the_way_to_autote
     assert scanned.get("reason") != "NO_AUTOTEST_LANGUAGE", scanned
     code, report = _run(ready, capsys, "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
     assert SAID not in json.dumps(report, ensure_ascii=False), report
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize("name", ["README.md", "HOW-TO-USE.md", "skills/orchestrate/references/mode-b.md"])
+def test_the_documents_say_that_kotlin_with_its_tests_in_a_kotlin_folder_gets_cases_only(name: str) -> None:
+    text = (ROOT / name).read_text(encoding="utf-8")
+    assert "Kotlin" in text and "src/test/kotlin" in text, name
+
+
+def test_the_readme_leaves_the_declaration_with_a_type_among_what_the_rule_of_the_source_code_does_not_catch() -> None:
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert 'val password: String = "…"' in text[text.index("В исходном коде:"):text.index("В CSV с кейсами:")]
