@@ -480,7 +480,7 @@ def _docs_projection(snapshot: list[dict[str, str]]) -> list[dict[str, str]]:
 def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
     """``{"reason", "fix"}`` when the module of a local-pilot request cannot be built and tested by the package."""
     from tools.init_skillsrc import InitError, NeedsInput
-    from tools.discover_project import kotlin_sources  # imported where used, as the ones below
+    from tools.discover_project import kotlin_tests  # imported where used, as the ones below
     from tools.ready import execution_facts, run_modules, select_module
     from tools.skillsrc_manifest import SkillsrcError
 
@@ -497,7 +497,7 @@ def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
                        "повтори scan с --profile cases-only-v1 — кейсы по документам без автотестов")
 
     language = (module.get("stack") or {}).get("language")
-    if (said := no_autotest_message(language, language == "java" and kotlin_sources(project, module))) is not None:
+    if (said := no_autotest_message(language, language == "java" and kotlin_tests(module))) is not None:
         raise HostStop("NO_AUTOTEST_LANGUAGE", said, NO_AUTOTEST_FIX)  # the package has no adapter for the language: refused, not lowered
     if (module.get("paths") or {}).get("context") and not module.get("service_url_env"):
         # the tests call an application the package does not start; without the stand's address — cases only

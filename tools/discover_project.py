@@ -315,13 +315,10 @@ def _paths(root:Path, base:Path)->dict[str,list[str]]:
 def _go_sources_in_root(root:Path,base:Path)->bool:
     """A Go module with ``*.go`` files (not ``*_test.go``) right in its root: its source folder is the root (a module below it has its own go.mod)."""
     return any(path.suffix==".go" and not path.name.endswith("_test.go") and not _is_reparse(path) and _ok(root,path) and path.is_file() for path in sorted(base.iterdir()))
-def kotlin_sources(root:Path, module:dict[str,Any])->bool:
-    """Are the sources of a JVM *module* (``src/main`` of its source folders, no test folder) Kotlin, with no ``.java`` file beside them?"""
-    base=root/str(module.get("root") or ".")
-    paths=module.get("paths") if isinstance(module.get("paths"),dict) else {}
-    folders=[base/"src"/"main" if name=="src" else base/name for name in paths.get("source",[])]
-    found=lambda suffix:any(_usable_dir(root,folder) and _source_dir_has_code(root,folder,frozenset({suffix})) for folder in folders)
-    return found(".kt") and not found(".java")
+def kotlin_tests(module:dict[str,Any])->bool:
+    """Is the one test folder of a JVM *module* a Kotlin one (``src/test/kotlin``)?  The package writes its Java autotests into that folder, and Gradle builds no ``.java`` file there."""
+    tests=(module.get("paths") or {}).get("tests") if isinstance(module.get("paths"),dict) else None
+    return isinstance(tests,list) and len(tests)==1 and isinstance(tests[0],str) and "kotlin" in tests[0].replace("\\","/").split("/")
 def _has_code(root:Path,p:Path)->bool:
     suffixes=frozenset().union(*SOURCE_SUFFIXES.values())
     return any(_source_dir_has_code(root,p/name,suffixes) for name in ("src","src/main/java","src/main/kotlin") if _usable_dir(root,p/name))
