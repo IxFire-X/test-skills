@@ -974,6 +974,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         scanned=passed_inputs(baseline) if of_status else None,
     )
     current["files"] = [row for row in current["files"] if row.get("project_path") not in generated_paths]
+    current["exclusions"] = [row for row in current["exclusions"] if row.get("project_path") not in generated_paths]  # the same set: a test of the package with a password is not a new secret input
     body = {key: value for key, value in current.items() if key != "digest"}
     current["digest"] = json_digest(body)
     if request is not None:
