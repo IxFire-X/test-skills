@@ -4,6 +4,7 @@ and the receipt of what is taken from it (step 3)."""
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -75,13 +76,15 @@ def test_a_changed_requirement_leaves_its_whole_group() -> None:
     assert plan["left"] == [{"source_requirement_ids": ["SREQ-0001", "SREQ-0002"], "case_ids": ["TC-1"], "gone": ["SREQ-0002"]}]
 
 
-def _resting(call: str = "", types: str = "") -> dict[str, Any]:
-    """Five requirements on the lines 1, 3, 5, 7, 9, a case each; the first case calls the operation OP-1 whose mark is *call* and holds an input whose
-    type is described at *types*."""
+def _resting(call: str = "", types: str = "", *, doc: str = "docs/spec.md", setup: bool = False, schema: str = "") -> dict[str, Any]:
+    """Five requirements on the lines 1, 3, 5, 7, 9 of *doc*, a case each; the first case calls the operation OP-1 whose mark is *call* (in its ``setup``
+    where *setup*) and holds an input whose type is described at *types*, and an output whose ``schema_ref`` is described at *schema*."""
     source = _document(["а", "б", "в", "г", "д"], [(1,), (2,), (3,), (4,), (5,)])
-    source["source_requirements"] = [_requirement(n, text, f"docs/spec.md:{2 * n - 1} — x") for n, text in enumerate(["а", "б", "в", "г", "д"], start=1)]
-    source["operation_capabilities"] = [{"capability_id": "OP-1", "provenance": [call or "docs/spec.md:1 — x"]}]
-    source["test_cases"][0]["steps"] = [{"operation": {"capability_id": "OP-1"}, "inputs": [{"type_provenance": [types or "docs/spec.md:1 — x"]}]}]
+    source["source_requirements"] = [_requirement(n, text, f"{doc}:{2 * n - 1} — x") for n, text in enumerate(["а", "б", "в", "г", "д"], start=1)]
+    source["operation_capabilities"] = [{"capability_id": "OP-1", "provenance": [call or f"{doc}:1 — x"]}]
+    step = {"operation": {"capability_id": "OP-1"}, "inputs": [{"type_provenance": [types or f"{doc}:1 — x"]}],
+            "outputs": [{"source": {"kind": "schema_ref", "provenance": [schema or f"{doc}:1 — x"]}}]}
+    source["test_cases"][0]["setup" if setup else "steps"] = [step]
     return source
 
 
@@ -109,6 +112,46 @@ def test_an_operation_no_carried_case_calls_asks_nothing() -> None:
     source = _resting(call="docs/spec.md:5 — x")
     source["test_cases"][0]["steps"] = []
     assert _carried(_edited(source, 3)) == ["TC-1", "TC-2", "TC-4", "TC-5"]
+
+
+@pytest.mark.parametrize("mark", ["docs/spec.md:4-6 — x", "docs/spec.md:2,6 — x", "docs/spec.md:2, 6 — x", "docs/spec.md:6", "docs/spec.md:3–6 — x",
+                                  "docs/spec.md:6 - x", "docs/spec.md:1-1000000 — x", "./docs/spec.md:6 — x", "docs\\spec.md:6 — x"],
+                         ids=["range", "list", "list-with-space", "no-description", "en-dash-range", "dash-separator", "huge-range", "dot-slash", "backslash"])
+def test_every_form_of_a_cited_line_is_read(mark: str) -> None:
+    assert _carried(_edited(_resting(call=mark), 3)) == ["TC-2", "TC-4", "TC-5"]
+
+
+@pytest.mark.parametrize("doc", ["docs/spec.rst", "docs/spec.adoc", "docs/spec.markdown", "docs/my spec.md"])
+def test_a_document_of_any_kind_the_package_takes_is_read(doc: str) -> None:
+    assert _carried(_edited(_resting(call=f"{doc}:6 — x", doc=doc), 3)) == ["TC-2", "TC-4", "TC-5"]
+
+
+def test_a_huge_range_costs_no_time() -> None:
+    source = _resting(call="docs/spec.md:1-1000000 — x")
+    started = time.perf_counter()
+    _edited(source, 3)
+    assert time.perf_counter() - started < 1
+
+
+def test_an_operation_of_the_setup_is_read() -> None:
+    assert _carried(_edited(_resting(call="docs/spec.md:6 — x", setup=True), 3)) == ["TC-2", "TC-4", "TC-5"]
+
+
+def test_the_schema_a_check_cites_is_read() -> None:
+    assert _carried(_edited(_resting(schema="docs/spec.md:6 — x"), 3)) == ["TC-2", "TC-4", "TC-5"]
+
+
+def test_a_range_that_holds_no_changed_line_is_carried() -> None:
+    assert _carried(_edited(_resting(call="docs/spec.md:1-4 — x"), 3)) == ["TC-1", "TC-2", "TC-4", "TC-5"]
+
+
+def test_the_reason_of_a_carry_that_goes_nowhere_names_the_requirements_a_case_rests_on() -> None:
+    rows, blocks = _read(TEXT_OF_PAGE)
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows,
+              "operation_capabilities": [{"capability_id": "OP-1", "provenance": [f"{PAGE}:11 — x"]}]}
+    source["test_cases"][0]["steps"] = [{"operation": {"capability_id": "OP-1"}}]
+    chosen = carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("по фамилии", "по имени")))
+    assert chosen["carried"] == [] and "опираются на строки изменённых требований (SREQ-0002)" in chosen["reason"], chosen
 
 
 def test_a_requirement_named_twice_is_doubt() -> None:
