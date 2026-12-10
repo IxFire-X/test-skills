@@ -74,6 +74,7 @@ def test_a_new_foreign_file_with_a_password_stays_a_drift(tmp_path: Path, capsys
     (project / "tests" / "test_other.py").write_text('def test_x():\n    password = "Other-Pass-1a2b3c"\n', encoding="utf-8")
     code, out = _materialize(args, capsys)
     assert code != 0 and "BASELINE_DRIFT" in json.dumps(out), out
+    assert "tests/test_other.py" in json.dumps(out, ensure_ascii=False), out
 
 
 def test_status_after_materialize_does_not_name_the_test_of_the_package(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -81,4 +82,4 @@ def test_status_after_materialize_does_not_name_the_test_of_the_package(tmp_path
     code, out = _materialize(args, capsys)
     assert code == 0, out
     found = run_pipeline.status_result(project, root.name)
-    assert "test_generated" not in json.dumps(found, ensure_ascii=False), found.get("drift")
+    assert (found.get("drift") or {}).get("changed", []) == [], found.get("drift")
