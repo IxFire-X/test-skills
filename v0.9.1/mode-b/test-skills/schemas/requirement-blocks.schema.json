@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "schemas/requirement-blocks.schema.json",
+  "description": "B5: the prints of the places the requirements of a run cite in its documents - the value of the receipt requirement-blocks of every run whose plan stands. Only prints: no text of a document or of a requirement. A later run carries cases only where these prints are the same.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["marker_digest", "documents", "requirements"],
+  "properties": {
+    "marker_digest": {"$ref": "#/$defs/digest"},
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "rest", "order"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "rest": {"$ref": "#/$defs/digest"},
+          "order": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_requirement_id", "print", "verbatim", "blocks"],
+        "properties": {
+          "source_requirement_id": {"type": "string", "minLength": 1},
+          "print": {"$ref": "#/$defs/digest"},
+          "verbatim": {"type": "boolean"},
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "digest"],
+              "properties": {"path": {"type": "string", "minLength": 1}, "digest": {"$ref": "#/$defs/digest"}}
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {"digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+}
