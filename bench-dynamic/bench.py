@@ -148,7 +148,7 @@ def load_state():
 
 
 def migrate_old_maps():
-    """Ответы старого вида map-<буква>-<n>-<bb> больше не используются: переносим в out/judge/old/."""
+    """Ответы старого вида map-<буква>-<n>-<bb> больше не используются: перемещаем в out/judge/old/."""
     moved = 0
     stamp = time.strftime('%Y%m%d-%H%M%S') + '-oldmap'
     for sub in (('judge', 'accepted'), ('judge',), ('tasks',)):
@@ -406,9 +406,11 @@ def cmd_before(a):
     n = last + 1
     files, dirs = snapshot(root)
     start = time.time()
-    write_json(run_path(sol, n, 'before.json'), {'name': sol['name'], 'letter': sol['letter'], 'n': n,
-                                                  'start': now_iso(), 'start_ts': start, 'root': root,
-                                                  'files': files, 'dirs': dirs})
+    bj = {'name': sol['name'], 'letter': sol['letter'], 'n': n, 'start': now_iso(), 'start_ts': start, 'root': root,
+          'files': files, 'dirs': dirs}
+    if getattr(a, 'task', None):
+        bj['task'] = ws(a.task)
+    write_json(run_path(sol, n, 'before.json'), bj)
     docs = ', '.join(d['path'] for d in st['docs'])
     print('Прогон %s № %d открыт, снимок проекта: %d файлов.' % (sol['name'], n, len(files)))
     if leftovers:
@@ -629,7 +631,7 @@ def cmd_after(a):
     os.makedirs(res_dir, exist_ok=True)
     diff['copied'] = copied
     diff['not_copied'] = not_copied
-    # перенос новых файлов (единственное изменение проекта)
+    # перемещение новых файлов (единственное изменение проекта)
     moved, failed = list(diff.get('moved', [])), []
     if a.move_new:
         before_dirs = set(before.get('dirs', []))
@@ -666,7 +668,7 @@ def cmd_after(a):
     diff['move_failed'] = failed
     card_path = run_path(sol, n, 'card.txt')
     if not os.path.isfile(card_path):
-        write_text(card_path, card_template())
+        write_text(card_path, card_template() + (('задание: %s\n' % before['task']) if before.get('task') else ''))
     auto = scan_autotests(res_dir)
     write_json(run_path(sol, n, 'autotests.json'), auto)
     write_json(run_path(sol, n, 'diff.json'), diff)   # последним: это метка «прогон закрыт»
@@ -1148,6 +1150,8 @@ def req_block(r):
 
 def case_block(c):
     lines = ['### %s' % c['id'], 'Название: %s' % c['title']]
+    if c.get('variant'):
+        lines.append('набор данных: %s' % c['variant'])
     for key, lab in (('preconditions', 'Предусловия'), ('steps', 'Шаги'), ('data', 'Данные'), ('expected', 'Ожидаемое')):
         v = c.get(key) or []
         if v:
@@ -1192,12 +1196,15 @@ def task_normalize(st, r):
             'расхождения кода и требований) — тоже дословно.\n'
             'Файлы:\n%s\n'
             'Файл ответа: %s\n'
-            '{"cases": [{"own_id": "номер кейса у решения или пусто", "file": "путь/от/results", "line": 10, "title": "дословно",\n'
+            '{"cases": [{"own_id": "номер кейса у решения или пусто", "file": "путь/от/results", "line": 10, "title": "дословно", "variant": "",\n'
             '  "preconditions": ["дословно"], "steps": ["дословно"], "data": ["дословно"], "expected": ["дословно"]}],\n'
             ' "questions": [{"file": "…", "line": 5, "text": "дословно"}],\n'
             ' "no_cases_reason": ""}\n'
             'В конце одной строкой напиши, сколько кейсов и вопросов выписано и сколько, по-твоему, их было в исходных файлах.\n'
-            'Путь в поле file — относительно папки results, как в списке выше.\n\n'
+            'Путь в поле file — относительно папки results, как в списке выше.\n'
+            'Единица счёта у всех решений одна — одна проверка на одном наборе данных. Если кейс перечисляет несколько наборов данных\n'
+            '(таблица вариантов, «для каждого поля», список значений), запиши по отдельной записи на каждый набор: остальные поля те же,\n'
+            'а в поле variant — дословная строка или ячейки этого набора из файла. Кейс с одним набором данных — одна запись, поле variant пустое.\n\n'
             % (res, fl, ans_path(st, tid))) + tail(tid)
 
 
@@ -1270,7 +1277,7 @@ def build_pool_plan(st):
         txt = ['# Общий список проверок',
                'По каждому требованию ниже даны проверки, которые сделали разные решения. Склей одинаковые.',
                'Две проверки одинаковы, если они поймали бы одну и ту же ошибку системы: то же правило, тот же класс данных, то же ожидание.',
-               'Значение ровно на границе и значение сразу за границей — разные проверки. Разные формулировки одного и того же — одна.',
+               'Значение ровно на границе и значение сразу за границей — разные проверки. Одно правило для разных полей или разных значений — тоже разные проверки. Разные формулировки одного и того же — одна.',
                'Каждая проверка должна попасть ровно в одну группу своего требования. Группа может состоять из одной проверки.',
                'summary — одной строкой: что проверяется; на каких данных; что ожидается (15–300 знаков).',
                'type — одно из: ' + ', '.join('"%s"' % t for t in TYPES) + '.',
@@ -1456,6 +1463,32 @@ def str_list(item, key, where, errs, idx_text):
     return out
 
 
+def req_completeness(st, reqs):
+    """По каждому документу: строк, строка последней цитаты, число требований, оборвался ли список (последняя цитата раньше 80 %)."""
+    out = []
+    for d in st['docs']:
+        lines = text_index(doc_path(st, d['path'])).lines
+        m = len(lines)
+        while m and not lines[m - 1].strip():
+            m -= 1
+        mine = [r for r in reqs if r['doc'] == d['path']]
+        last = max([r.get('line_end') or r.get('line') or 0 for r in mine] or [0])
+        out.append({'doc': d['path'], 'lines': m, 'last_line': last, 'count': len(mine), 'cut': bool(m) and last < 0.8 * m})
+    return out
+
+
+def completeness_warnings(st):
+    reqs = get_reqs()
+    if not reqs:
+        return []
+    res = []
+    for c in req_completeness(st, reqs):
+        if c['cut']:
+            res.append('список требований, похоже, оборвался на строке %d из %d: проверьте конец документа%s' % (
+                c['last_line'], c['lines'], (' (%s)' % c['doc']) if len(st['docs']) > 1 else ''))
+    return res
+
+
 def check_requirements(st, data):
     errs = Errs()
     lst = need_list(data, 'requirements', errs)
@@ -1534,7 +1567,12 @@ def check_requirements(st, data):
     info = 'Принято требований: %d. Доля строк документа (длиннее 20 знаков) в цитатах: %.0f%%.' % (len(res), share * 100)
     if share < 0.4:
         info += '\nПРЕДУПРЕЖДЕНИЕ: возможно, выписано не всё (доля ниже 40%). Это не отказ; проверьте, дошла ли модель до конца документа.'
-    return errs, {'requirements': res, 'coverage': round(share, 3)}, info
+    comp = req_completeness(st, res)
+    for c in comp:
+        info += '\nДокумент %s: строк %d, последняя цитата на строке %d, требований %d.' % (c['doc'], c['lines'], c['last_line'], c['count'])
+        if c['cut']:
+            info += '\nПРЕДУПРЕЖДЕНИЕ: список требований, похоже, оборвался на строке %d из %d: проверьте конец документа.' % (c['last_line'], c['lines'])
+    return errs, {'requirements': res, 'coverage': round(share, 3), 'completeness': comp}, info
 
 
 def result_files(st, r):
@@ -1565,6 +1603,30 @@ def resolve_result(files, f):
     if len(suf) == 1:
         return suf[0]
     return None
+
+
+def count_source_cases(cases):
+    """Исходный кейс — записи с одинаковым непустым own_id или одинаковыми file+line (строка 0 — неизвестна, запись отдельна)."""
+    parent = list(range(len(cases)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    first = {}
+    for i, c in enumerate(cases):
+        keys = []
+        if c.get('own_id'):
+            keys.append(('id', c['own_id']))
+        if c.get('line'):
+            keys.append(('fl', c.get('file'), c.get('line')))
+        for k in keys:
+            if k in first:
+                parent[find(i)] = find(first[k])
+            else:
+                first[k] = i
+    return len({find(i) for i in range(len(cases))})
 
 
 def check_normalize(st, r, data):
@@ -1609,6 +1671,15 @@ def check_normalize(st, r, data):
                     line = fd[0] or line
             row = {'own_id': '' if c.get('own_id') is None else str(c.get('own_id')).strip(), 'file': f, 'line': line,
                    'title': ws(title)}
+            vr = c.get('variant', '')
+            if vr is None:
+                vr = ''
+            if not isinstance(vr, str):
+                errs.add('%s: поле "variant" должно быть строкой (пустой, если набор данных один).' % w)
+            elif ws(vr):
+                if len(ws(vr)) >= 3 and not idx.find(vr):
+                    errs.add('%s: набор данных (variant «%s») не найден дословно в файле %s.' % (w, short(vr, 60), f))
+                row['variant'] = ws(vr)
             for key, lab in (('preconditions', 'предусловие'), ('steps', 'шаг'), ('data', 'данные'), ('expected', 'ожидаемое')):
                 lst = str_list(c, key, w, errs, '')
                 if lst is None:
@@ -1650,7 +1721,7 @@ def check_normalize(st, r, data):
         c['id'] = '%s-C%03d' % (r['prefix'], i)
     for i, q in enumerate(qs_out, 1):
         q['id'] = '%s-Q%02d' % (r['prefix'], i)
-    info = 'Принято кейсов: %d, вопросов: %d.' % (len(cases_out), len(qs_out))
+    info = 'Принято записей: %d (исходных кейсов: %d), вопросов: %d.' % (len(cases_out), count_source_cases(cases_out), len(qs_out))
     unused = [f for f in files if f not in referenced]
     if unused:
         info += '\nПредупреждение: на эти файлы не ссылается ни один кейс и вопрос (возможно, пропущено): %s' % ', '.join(unused[:8])
@@ -2202,6 +2273,8 @@ def cmd_status(a):
         else:
             left.append(('pool-… ' if pl.startswith('pool') else 'issues ') + '(будет построено позже)')
     ps = pool_state()
+    for w in completeness_warnings(st):
+        print('ВНИМАНИЕ: ' + w)
     print('Задания судье: сделано %d, осталось %d.' % (len(done), len(left)))
     if left:
         print('  осталось: ' + ', '.join(left[:12]) + (' …' if len(left) > 12 else ''))
@@ -2225,6 +2298,7 @@ METRICS = [
     ('S4', 'Сила', 'S4 групп пула на покрытое требование', 'num'),
     ('S5', 'Сила', 'S5 групп, покрытых только этим решением', 'int'),
     ('S6', 'Сила', 'S6 групп, покрытых двумя и более другими, но не этим', 'int'),
+    ('S8', 'Сила', 'S8 покрытие, усреднённое по требованиям', 'pct'),
 ] + [('S7:' + t, 'Сила', 'S7 покрытие типа «%s»' % t, 'pct') for t in TYPES] + [
     ('T0', 'Точность', 'T0 доля кейсов хотя бы с одним замечанием судьи', 'pct'),
     ('T1', 'Точность', 'T1 доля кейсов invented', 'pct'),
@@ -2234,6 +2308,7 @@ METRICS = [
     ('T5', 'Точность', 'T5 доля повторов', 'pct'),
     ('T6', 'Точность', 'T6 доля «да» среди отмеченных групп решения', 'pct'),
     ('cases', 'Состав', 'число кейсов', 'int'),
+    ('V1', 'Состав', 'V1 исходных кейсов (как написано решением)', 'int'),
 ] + [('C:' + t, 'Состав', 'доля кейсов типа «%s»' % t, 'pct') for t in TYPES] + [
     ('steps', 'Состав', 'шагов на кейс', 'num'),
     ('expected', 'Состав', 'ожидаемых на кейс', 'num'),
@@ -2299,6 +2374,7 @@ def analyze(st):
     A['runs'] = runs
     groups = pool_groups()
     A['pool_state'] = pool_state()
+    A['warnings'].extend(completeness_warnings(st))
     if A['pool_state'] == 'stale':
         A['warnings'].append('Пул устарел: появились новые данные после его построения (выполните next).')
     if A['pool_state'] == 'none':
@@ -2351,6 +2427,10 @@ def analyze(st):
         cov = cov_run[rec['id']]
         if N:
             m['S1'] = len(cov) / N
+            per_req = {}
+            for g in groups:
+                per_req.setdefault(g['req'], []).append(g['id'] in cov)
+            m['S8'] = (sum(sum(v) / len(v) for v in per_req.values()) / len(per_req)) if per_req else None
             yes = [g for g in groups if marks.get(g['id']) == 'да']
             if yes:
                 m['S2'] = sum(1 for g in yes if g['id'] in cov) / len(yes)
@@ -2371,6 +2451,7 @@ def analyze(st):
         cases = rec['cases']
         if cases is not None:
             m['cases'] = len(cases)
+            m['V1'] = count_source_cases(cases)
             if cases:
                 m['steps'] = sum(len(c['steps']) for c in cases) / len(cases)
                 m['expected'] = sum(len(c['expected']) for c in cases) / len(cases)
@@ -2466,7 +2547,8 @@ def analyze(st):
             thr = max(ra, rb) if (a in rep or b in rep) else 0.05
             if abs(sa - sb) <= thr:
                 indist.append([a, b])
-    A['between'] = {'letters': letters, 'jaccard': jac, 'pair_cov': pair, 'indist': indist, 'any_repeat': any_rep, 'runs_used': K}
+    A['between'] = {'letters': letters, 'jaccard': jac, 'pair_cov': pair, 'indist': indist, 'any_repeat': any_rep, 'runs_used': K,
+                    'rank_s8': rank_of({l: agg[l]['S8']['med'] for l in letters})}
     # только одно / упущено
     only = {}
     for s in sols:
@@ -2650,6 +2732,7 @@ def build_report_data(st, A):
     for rec in runs:
         d = rec['diff']
         D['runs'].append({'id': rec['id'], 'letter': rec['letter'], 'n': rec['n'], 'minutes': d.get('minutes'),
+                          'task': (read_json(run_path(rec['sol'], rec['n'], 'before.json'), {}) or {}).get('task', ''),
                           'card': rec['card'], 'new': len(d.get('new', [])), 'moved': len(d.get('moved', [])),
                           'changed': d.get('changed', []), 'deleted': d.get('deleted', []),
                           'auto': ({'tests': rec['auto']['tests_total'], 'asserts': rec['auto']['asserts_total'],
@@ -2714,6 +2797,7 @@ button:focus-visible,select:focus-visible,a:focus-visible,[tabindex]:focus-visib
 main{max-width:1200px;margin:0 auto;padding:28px 28px 90px}
 .warn{border-left:3px solid var(--c4);padding:8px 12px;background:var(--surface);border-radius:0 8px 8px 0;margin:0 0 14px;font-size:13.5px}
 .hero{display:grid;grid-template-columns:minmax(330px,5fr) minmax(540px,8fr);gap:24px;align-items:start}
+.hero.big{grid-template-columns:1fr}
 @media (max-width:1040px){.hero{grid-template-columns:1fr}}
 .lead{padding:10px 6px}.lead h1{font-size:31px;line-height:1.14;margin-bottom:18px;letter-spacing:-.02em}
 .meta{color:var(--ink3);font-size:12.5px;margin:18px 0 0}
@@ -2825,6 +2909,7 @@ function findings(){const out=[],ind=D.between.indist||[],L1=ORDER[0],L2=ORDER[1
  if(L1&&a1!=null&&L2&&ag(L2,'S1').med!=null){const tie=ind.some(p=>(p[0]===L1&&p[1]===L2)||(p[0]===L2&&p[1]===L1));
   out.push([tie?'c':'','лидер', tie?'Разница между первым и вторым ('+esc(nm(L2))+', '+pc(ag(L2,'S1').med)+') меньше разброса между прогонами: уверенно назвать лидера по этим данным нельзя.'
    :'Второе место — '+esc(nm(L2))+': '+pc(ag(L2,'S1').med)+' общего пула.'])}
+ (function(){const s8=ORDER.map(L=>[L,ag(L,'S8').med]).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1]);if(s8.length&&L1&&s8[0][0]!==L1)out.push(['c','по требованиям','Если каждое требование весит одинаково, первым выходит '+esc(nm(s8[0][0]))+' ('+pc(s8[0][1])+'): лидер зависит от способа счёта.'])})();
  const t0=ORDER.map(L=>[L,ag(L,'T0').med]).filter(x=>x[1]!=null);
  if(t0.length){if(t0.every(x=>x[1]===0))out.push(['c','чистота','Судья не оставил замечаний ни к одному кейсу: по чистоте наборы этим прогоном не различаются.']);
   else{t0.sort((a,b)=>a[1]-b[1]);out.push(['','чистота','Меньше всего замечаний судьи к кейсам — у '+esc(nm(t0[0][0]))+': '+pc(t0[0][1])+' кейсов.'])}}
@@ -2847,15 +2932,16 @@ function hero(){const m=D.meta,L1=ORDER[0],a1=L1?ag(L1,'S1').med:null;
  const lead='<div class="lead"><h1>Кто лучше покрывает требования</h1>'+stats+fig+
   '<ul class="find">'+findings().map(f=>'<li class="'+f[0]+'"><i>'+f[1]+'</i><span>'+f[2]+'</span></li>').join('')+'</ul>'+
   '<p class="meta">Документ: '+esc((m.docs||[]).join(', '))+' · '+esc(m.date)+(m.n_marks?' · человек признал «по делу» '+yes+' из '+(yes+no)+' проверок выборки':'')+'</p></div>';
- return w+'<div class="hero" id="top">'+lead+league()+'</div>'}
+ return w+'<div class="hero'+(BIG?' big':'')+'" id="top">'+lead+league()+'</div>'}
 
 function league(){
- let h='<div class="lg" style="grid-template-columns:20px minmax(150px,1.7fr) minmax(130px,1.8fr) 70px 54px 54px 44px 36px"><div class="h"></div><div class="h">решение</div>'+
-  '<div class="h">покрытие общего пула</div><div class="h" style="text-align:right">без замечаний</div><div class="h" style="text-align:right">только у него</div><div class="h" style="text-align:right">упустило</div><div class="h" style="text-align:right">кейсов</div><div class="h" style="text-align:right">мин</div>';
+ let h='<div class="lg" style="grid-template-columns:20px minmax(118px,1.5fr) minmax(104px,1.6fr) 56px 62px 48px 50px 42px 32px"><div class="h"></div><div class="h">решение</div>'+
+  '<div class="h">покрытие общего пула</div><div class="h" style="text-align:right">по требо-<br>ваниям</div><div class="h" style="text-align:right">без замечаний</div><div class="h" style="text-align:right">только у него</div><div class="h" style="text-align:right">упустило</div><div class="h" style="text-align:right">кейсов</div><div class="h" style="text-align:right">мин</div>';
  ORDER.forEach((L,i)=>{const a=ag(L,'S1'),t0=ag(L,'T0').med;let wh='';if(a.n>1&&a.max>a.min)wh='<div class="wh" style="left:'+(a.min*100)+'%;width:'+((a.max-a.min)*100)+'%"></div>';
   h+='<div class="r'+(FOCUS===L?' f':'')+(i===0?' top':'')+'" data-act="focus" data-id="'+esc(L)+'"'+tip(full(L)+'\nпокрытие пула '+pc(a.med)+(a.n>1?' (от '+pc(a.min)+' до '+pc(a.max)+', прогонов '+a.n+')':' (один прогон)')+'\nщелчок — выделить на всех графиках')+'>'+
    '<div class="rk">'+(i+1)+'</div><div>'+who(L)+'</div>'+
    '<div><div class="cb"><div class="bt">'+(a.med==null?'':'<div class="bar'+fcl(L)+'" style="width:'+(a.med*100)+'%"></div>'+wh)+'</div><div class="bv">'+pc(a.med)+'</div></div></div>'+
+   '<div class="n"'+tip('покрытие, усреднённое по требованиям: каждое требование весит одинаково')+'>'+pc(ag(L,'S8').med)+'</div>'+
    '<div class="n">'+(t0==null?'—':pc(1-t0))+'</div><div class="n">'+fmt(ag(L,'S5').med,'int')+'</div><div class="n">'+fmt(ag(L,'S6').med,'int')+'</div><div class="n">'+fmt(ag(L,'cases').med,'int')+'</div><div class="n">'+fmt(ag(L,'minutes').med,'int')+'</div></div>'});
  return '<div class="panel"><h3>Все решения одним взглядом</h3><p class="sub">По убыванию покрытия. '+(multi?'Чёрная скоба — от худшего прогона до лучшего. ':'')+'Щелчок по строке выделяет решение на всех графиках.</p>'+h+'</div></div>'}
 
@@ -2989,7 +3075,11 @@ function method(){return '<div class="panel"><ul class="plain" style="max-width:
  'Судья — модель. Кейсы всех решений она разбирала вперемешку и под номерами, не видя, чей кейс. Всё, что она назвала дословной цитатой, сверено скриптом с файлами. Её суждения человек видел только на выборке.',
  'Всё, где решения сравниваются друг с другом, посчитано по одинаковому числу прогонов каждого'+(D.between.runs_used?' ('+D.between.runs_used+')':'')+'.',
  'Один прогон ничего не говорит о разбросе: различие между решениями настоящее, только если оно больше разницы между прогонами одного решения.',
- 'Порядок решений на всех графиках один: по убыванию покрытия пула.'].map(x=>'<li>'+x+'</li>').join('')+'</ul>'+allTable()+'</div>'}
+ 'Порядок решений на всех графиках один: по убыванию покрытия пула.'].concat(['Единица счёта — одна проверка на одном наборе данных: кейс с таблицей из десяти вариантов и десять отдельных кейсов считаются одинаково.',
+ 'Покрытий два. «Покрытие общего пула» считает каждую проверку поровну и любит перечисления; «по требованиям» сначала считает долю по каждому требованию, потом усредняет.']).map(x=>'<li>'+x+'</li>').join('')+'</ul>'+tasks()+allTable()+'</div>'}
+function tasks(){const rs=(D.runs||[]).filter(r=>r.task);if(!rs.length)return '<p class="sub">Чем запускали решения, не записано: фраза запуска в карточки прогонов не попала.</p>';
+ const seen={},rows=[];rs.forEach(r=>{const k=(r.letter||r.sol)+'|'+r.task;if(!seen[k]){seen[k]=1;rows.push(r)}});
+ return '<h3 style="margin-top:18px">Чем запускали решения</h3><div class="scroll"><table><tr><th>решение</th><th>задание, которое дали решению</th></tr>'+rows.map(r=>'<tr><td>'+esc(full(r.letter||r.sol))+'</td><td>'+esc(r.task)+'</td></tr>').join('')+'</table></div>'}
 
 function render(){const m=document.getElementById('main');const y=window.scrollY;CH.length=0;
  m.innerHTML=hero()+
@@ -3389,7 +3479,7 @@ def cmd_merge(a):
                 g = A['agg'][by_name[n]]
                 s1[n] = g['S1']['med']
                 m[n] = {'S1': g['S1']['med'], 'S1min': g['S1']['min'], 'S1max': g['S1']['max'], 'S3': g['S3']['med'],
-                        'T0': g['T0']['med'], 'S5': g['S5']['med'], 'S6': g['S6']['med'], 'cases': g['cases']['med'],
+                        'T0': g['T0']['med'], 'S8': g['S8']['med'], 'S5': g['S5']['med'], 'S6': g['S6']['med'], 'cases': g['cases']['med'],
                         'minutes': g['minutes']['med']}
         rk = rank_of(s1)
         for n in m:
@@ -3478,6 +3568,7 @@ def main():
     s.add_argument('--solution', action='append')
     s = sub.add_parser('before', help='открыть прогон решения: снимок проекта')
     s.add_argument('name', metavar='ИМЯ')
+    s.add_argument('--task', metavar='ТЕКСТ', help='текст задания, которое человек дал решению (хранится в карточке прогона)')
     s = sub.add_parser('after', help='закрыть прогон: снимок, разница, копия результатов, карточка, автотесты',
                        description='Закрывает последний открытый прогон. Проект НЕ меняется, кроме одного случая: с флагом --move-new '
                                    'все НОВЫЕ файлы прогона (которых не было в снимке before) ПЕРЕНОСЯТСЯ из проекта в '
