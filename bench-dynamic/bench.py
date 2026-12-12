@@ -3039,6 +3039,431 @@ def cmd_report(a):
         print('Отметок человека нет: показатели S2, T6 и доли «да» — нет данных (sheet, затем отметки).')
 
 
+
+# ----------------------------------------------------------------------------------------------- keep / rejudge / merge
+
+
+def check_label(label):
+    if not re.match(r'^[A-Za-z0-9_.\-]{1,40}$', label) or set(label) <= {'.'}:
+        die('Недопустимая метка «%s»: буквы латиницы, цифры, - _ . , до 40 знаков.' % label)
+    return os.path.join(HERE, 'out-' + label)
+
+
+def cmd_keep(a):
+    dst = check_label(a.label)
+    if not os.path.isdir(OUT):
+        die('Папки out нет — откладывать нечего.')
+    st = read_json(p('state.json'))
+    if not st:
+        die('В out нет state.json — откладывать нечего.')
+    if os.path.exists(dst):
+        die('Метка занята: папка %s уже есть.' % dst)
+    ops = open_runs(st)
+    if ops:
+        die('Есть открытый прогон (%s № %d): сначала after.' % (ops[0][0]['name'], ops[0][1]))
+    try:
+        os.rename(OUT, dst)
+    except OSError as e:
+        die('Не удалось переименовать out: %s' % e)
+    print('Отложено в out-%s. Дальше — прогоны решений заново (на другой модели) тем же порядком.' % a.label)
+
+
+def tree_files(root):
+    res = []
+    for dp, dn, fn in os.walk(root):
+        for f in fn:
+            res.append(rel_of(os.path.join(dp, f), root))
+    return sorted(res)
+
+
+def cmd_rejudge(a):
+    dst = check_label(a.label)
+    if not os.path.isdir(OUT):
+        die('Папки out нет.')
+    st = read_json(p('state.json'))
+    if not st:
+        die('В out нет state.json.')
+    if os.path.exists(dst):
+        die('Метка занята: папка %s уже есть.' % dst)
+    if not closed_runs(st):
+        die('Нет закрытых прогонов — судить заново нечего.')
+    try:
+        shutil.copytree(OUT, dst)
+        fa, fb = tree_files(OUT), tree_files(dst)
+        good = fa == fb and all(same_bytes(os.path.join(OUT, f), os.path.join(dst, f)) for f in fa)
+    except OSError as e:
+        good = False
+        print('Ошибка копирования: %s' % e)
+    if not good:
+        shutil.rmtree(dst, ignore_errors=True)       # это наша неудачная копия; out не тронут
+        die('Сверка копии байт в байт не сошлась — отказ, out не тронута.')
+    for d in ('judge', 'tasks'):
+        shutil.rmtree(p(d), ignore_errors=True)
+    for f in ('map-plan.json', 'sheet-cases.json', 'marks.txt', 'report.html', 'RESULT.md'):
+        if os.path.isfile(p(f)):
+            os.remove(p(f))
+    for sol in st['solutions']:
+        for n in run_dirs(st, sol):
+            cj = run_path(sol, n, 'cases.json')
+            if os.path.isfile(cj):
+                os.remove(cj)
+    print('Работа прежнего судьи сохранена в out-%s. Запустите судью заново тем же текстом — на другой модели.' % a.label)
+
+
+def analyze_dir(path):
+    """Тот же анализ, что в report, но для названной папки out (корень out переключается на время расчёта)."""
+    global OUT
+    old = OUT
+    OUT = path
+    try:
+        st = read_json(p('state.json'))
+        if not st:
+            return None, None
+        return st, analyze(st)
+    finally:
+        OUT = old
+
+
+def rank_of(vals):
+    """{имя: место по S1}: 1 — лучший, равные — одинаковое место, нет данных — None."""
+    r = {}
+    for n, v in vals.items():
+        if v is None:
+            r[n] = None
+        else:
+            r[n] = 1 + sum(1 for w in vals.values() if w is not None and round(w, 9) > round(v, 9))
+    return r
+
+
+def sign(x, y):
+    x, y = round(x, 9), round(y, 9)
+    return '>' if x > y else ('<' if x < y else '=')
+
+
+MERGE_TEMPLATE = r'''<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Сведение вариантов: устойчив ли результат</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Раскладка: липкая шапка с оглавлением; сверху вывод и таблица лиги; ниже главы с номерами, в каждой — панели с графиками. */
+:root{color-scheme:light;--page:#f3f5f8;--surface:#ffffff;--surface2:#eef1f6;--ink:#131922;--ink2:#566170;--ink3:#8791a0;--grid:#e4e8ef;--axis:#c2c9d4;
+--border:#dde2ea;--series:#257de0;--soft:#e9f1fd;--mute:#c9ced8;--neg:#e0524b;--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;
+--q1:#cce3fd;--q2:#9dc8f7;--q3:#6aabf1;--q4:#338ced;--q5:#1b64be;--qa:#131922;--qb:#131922;--qc:#ffffff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark;--page:#0d1014;--surface:#171b21;--surface2:#222831;--ink:#eceff3;--ink2:#a1abb8;--ink3:#737d8b;
+--grid:#2a313b;--axis:#444d59;--border:#2a313b;--series:#338ced;--soft:#17283f;--mute:#465060;--neg:#eb6263;--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;
+--q1:#0e3d7e;--q2:#1757ac;--q3:#2370cd;--q4:#338ced;--q5:#84b9f3;--qa:#ffffff;--qb:#0b0b0b;--qc:#0b0b0b}}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0d1014;--surface:#171b21;--surface2:#222831;--ink:#eceff3;--ink2:#a1abb8;--ink3:#737d8b;
+--grid:#2a313b;--axis:#444d59;--border:#2a313b;--series:#338ced;--soft:#17283f;--mute:#465060;--neg:#eb6263;--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;
+--q1:#0e3d7e;--q2:#1757ac;--q3:#2370cd;--q4:#338ced;--q5:#84b9f3;--qa:#ffffff;--qb:#0b0b0b;--qc:#0b0b0b}
+:root{--shadow:0 1px 2px rgba(16,24,40,.05),0 4px 14px rgba(16,24,40,.05)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--shadow:none}}
+:root[data-theme="dark"]{--shadow:none}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--page);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;text-wrap:balance;font-weight:650;letter-spacing:-.01em}
+header{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);padding:8px 28px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center}
+header b{font-size:14.5px;font-weight:650;white-space:nowrap;display:flex;align-items:center}
+header b:before{content:"";width:11px;height:11px;border-radius:3px;background:var(--series);margin-right:10px}
+nav{display:flex;flex-wrap:wrap;gap:2px;flex:1}
+nav a{color:var(--ink2);text-decoration:none;font-size:13px;padding:5px 10px;border-radius:6px}nav a:hover{background:var(--surface2);color:var(--ink)}
+.ctl{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink2)}
+.seg{display:inline-flex;background:var(--surface2);border-radius:8px;padding:2px}
+.seg button{border:0;background:transparent;color:var(--ink2);padding:4px 11px;font:inherit;font-size:13px;border-radius:6px;cursor:pointer}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--border)}
+select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:5px 8px;max-width:240px}
+button:focus-visible,select:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--series);outline-offset:2px}
+main{max-width:1200px;margin:0 auto;padding:28px 28px 90px}
+.warn{border-left:3px solid var(--c4);padding:8px 12px;background:var(--surface);border-radius:0 8px 8px 0;margin:0 0 14px;font-size:13.5px}
+.hero{display:grid;grid-template-columns:minmax(330px,5fr) minmax(540px,8fr);gap:24px;align-items:start}
+@media (max-width:1040px){.hero{grid-template-columns:1fr}}
+.lead{padding:10px 6px}.lead h1{font-size:31px;line-height:1.14;margin-bottom:18px;letter-spacing:-.02em}
+.meta{color:var(--ink3);font-size:12.5px;margin:18px 0 0}
+.stats{display:flex;flex-wrap:wrap;row-gap:10px;margin:0 0 26px}.stats div{padding:0 14px;border-left:1px solid var(--border)}.stats div:first-child{padding-left:0;border-left:0}
+.stats b{display:block;font-size:21px;font-weight:650;line-height:1.2}.stats span{font-size:12px;color:var(--ink2)}
+.fig{display:flex;align-items:baseline;gap:14px;margin:0 0 4px}.fig b{white-space:nowrap;flex:none;font-size:64px;line-height:1;font-weight:650;letter-spacing:-.035em;color:var(--series)}
+.fig span{color:var(--ink2);font-size:13.5px;max-width:230px;line-height:1.35}
+.find{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:11px}
+.find li{display:grid;grid-template-columns:78px 1fr;gap:12px;font-size:14.5px;line-height:1.45;align-items:start}
+.find li i{font-style:normal;font-size:11.5px;line-height:20px;text-align:center;border-radius:6px;background:var(--soft);color:var(--ink);margin-top:1px}
+.find li.c{color:var(--ink2)}.find li.c i{background:var(--surface2);color:var(--ink2)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px 22px;min-width:0;box-shadow:var(--shadow)}
+.panel h3{font-size:15px;margin:0 0 3px}.sub{color:var(--ink2);font-size:13px;margin:0 0 14px;max-width:70ch}
+.note{color:var(--ink2);font-size:13px;margin:12px 0 0;max-width:80ch}
+.lg{display:grid;font-size:13.5px;align-items:center;column-gap:10px;overflow-x:auto}
+.lg .h{color:var(--ink3);font-size:12px;padding:0 0 8px;line-height:1.25;align-self:end}
+.lg .r{display:contents;cursor:pointer}
+.lg .r>div{padding:8px 0;border-top:1px solid var(--grid);height:100%;display:flex;align-items:center;min-width:0}
+.lg .r:hover>div{background:var(--surface2)}.lg .r.f>div{background:var(--soft)}.lg .r>div:first-child{padding-left:6px;border-radius:8px 0 0 8px}.lg .r>div:last-child{padding-right:6px;border-radius:0 8px 8px 0}
+.lg .r.top .rk{color:var(--ink);font-weight:650}.lg .r.top .t{font-weight:650}
+.lg .n{font-variant-numeric:tabular-nums;justify-content:flex-end}.lg .rk{color:var(--ink3);font-variant-numeric:tabular-nums}
+.nm{display:flex;align-items:center;gap:8px;min-width:0}.nm span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.bdg{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;border-radius:6px;background:var(--surface2);color:var(--ink);font-size:12px;font-weight:650;flex:none}
+.bdg.f{background:var(--series);color:#fff}
+.pill{display:inline-block;border-radius:10px;padding:0 7px;font-size:11.5px;line-height:18px;background:var(--surface2);color:var(--ink2);white-space:nowrap}
+.cb{display:grid;grid-template-columns:1fr 46px;gap:10px;align-items:center;width:100%}
+.ch{margin-top:40px}.ch-h{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin:0 0 16px;padding:26px 4px 0;border-top:1px solid var(--border)}
+.ch-h i{font-style:normal;background:var(--ink);color:var(--surface);border-radius:6px;padding:0 7px;font-size:12px;font-weight:650;line-height:20px;font-variant-numeric:tabular-nums;position:relative;top:-2px}
+.ch-h h2{font-size:21px}.ch-h p{margin:0;color:var(--ink2);font-size:13.5px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px}.stack{display:grid;gap:16px}
+.brow{display:grid;grid-template-columns:minmax(110px,190px) 1fr 58px;gap:12px;align-items:center;min-height:28px}
+.bl{overflow:hidden;min-width:0}.bt{position:relative;height:10px;background:var(--surface2);border-radius:5px}
+.bar{position:absolute;left:0;top:0;height:10px;border-radius:5px;background:var(--series);min-width:4px}.bar.m{background:var(--mute)}
+.wh{position:absolute;top:-2px;height:14px;border-left:2px solid var(--ink);border-right:2px solid var(--ink)}
+.wh:before{content:"";position:absolute;left:0;right:0;top:6px;border-top:2px solid var(--ink)}
+.bv{font-size:13px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.sg{position:absolute;top:0;height:10px;border-radius:3px}
+.dv{position:relative;height:12px}.dv:before{content:"";position:absolute;left:50%;top:-6px;bottom:-6px;border-left:1px solid var(--axis)}
+.dv i{position:absolute;top:0;height:12px;background:var(--series)}.dv i.l{right:50%;border-radius:4px 0 0 4px;background:var(--neg)}.dv i.r{left:50%;border-radius:0 4px 4px 0}.dv i.m{background:var(--mute)}
+.drow{display:grid;grid-template-columns:minmax(110px,190px) 34px 1fr 34px;gap:10px;align-items:center;min-height:28px}
+.axis{display:grid;grid-template-columns:minmax(110px,190px) 1fr 58px;gap:12px;color:var(--ink3);font-size:11.5px;margin-top:4px}.axis div{display:flex;justify-content:space-between}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--ink2);margin:0 0 12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.scale{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink2);margin:0 0 12px}.scale i{display:inline-block;width:26px;height:10px;border-radius:2px;margin-left:-6px}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--ink2);margin:0 0 12px}.key span{display:inline-flex;gap:6px;align-items:center}
+.hm{display:grid;gap:2px;font-size:12.5px;overflow-x:auto;align-items:stretch}
+.hm .h{display:flex;justify-content:center;align-items:end;padding:0 0 4px}.hm .h.t{justify-content:flex-start;color:var(--ink3);font-size:12px}
+.hm .rl{padding:5px 10px 5px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;min-width:0}
+.hm .rl.click{cursor:pointer}.hm .rl.click:hover{color:var(--series)}.hm .rl small{color:var(--ink3);font-size:12px}
+.hm .c{border-radius:5px;text-align:center;padding:6px 1px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hm .q1{background:var(--q1);color:var(--qa)}.hm .q2{background:var(--q2);color:var(--qa)}.hm .q3{background:var(--q3);color:var(--qa)}.hm .q4{background:var(--q4);color:var(--qb)}.hm .q5{background:var(--q5);color:var(--qc)}
+.hm .c.z{background:var(--surface2);color:var(--ink3)}.hm .c.na{background:transparent;color:var(--ink3)}
+.hm .g{padding:4px 10px 4px 20px;font-size:13px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.hm .d{text-align:center;padding:4px 0}.hm .d.y{cursor:pointer}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--axis)}.dot.y{background:var(--series);border-color:var(--series)}
+.pop{grid-column:1/-1;background:var(--surface2);border-radius:8px;padding:10px 14px;font-size:13px;margin:2px 0 8px}.pop p{margin:3px 0}.pop .t{font-weight:600}
+.lens{display:grid;gap:0 16px;font-size:13px;overflow-x:auto;align-items:center}
+.lens .h{color:var(--ink3);font-size:12px;line-height:1.25;align-self:end;padding-bottom:8px}
+.lens .rw{display:contents}.lens .rw>div{padding:6px 0;border-top:1px solid var(--grid);height:100%;display:flex;align-items:center;min-width:0}
+.lens .rw>div.v{display:grid;grid-template-columns:40px minmax(40px,1fr);gap:8px;font-variant-numeric:tabular-nums}
+.lens .v i{display:block;height:8px;border-radius:0 3px 3px 0;background:var(--series);min-width:2px}.lens .v i.m{background:var(--mute)}
+.strip{position:relative;height:12px}.strip:before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid var(--grid)}
+.strip u{position:absolute;top:5px;height:2px;background:var(--axis)}
+.strip b{position:absolute;top:0;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--series);border:2px solid var(--surface)}.strip b.m{background:var(--mute)}
+svg text{font:12px system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}svg text.a{fill:var(--ink3);font-size:11.5px}
+details{margin-top:12px}summary{cursor:pointer;color:var(--ink2);font-size:13.5px}summary:hover{color:var(--ink)}
+table{border-collapse:collapse;font-size:13px;margin-top:10px}th,td{border-bottom:1px solid var(--grid);padding:5px 12px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;white-space:normal}th{color:var(--ink3);font-weight:500;font-size:12px}
+.scroll{overflow-x:auto}ul.plain{margin:8px 0;padding-left:18px}ul.plain li{margin:3px 0}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 22px;margin:0 0 16px}
+.kv div b{display:block;font-size:22px;font-weight:650;line-height:1.2}.kv div span{color:var(--ink2);font-size:12.5px}
+.foot{margin:52px 0 0;color:var(--ink3);font-size:12.5px;text-align:center}
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--surface);padding:7px 10px;border-radius:7px;font-size:12.5px;line-height:1.4;max-width:380px;display:none;white-space:pre-line}
+@media print{header{position:static}.panel{break-inside:avoid}body{background:#fff}}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+.mg{display:grid;font-size:13.5px;align-items:center;column-gap:14px;overflow-x:auto}
+.find{max-width:90ch}
+.mg .h{color:var(--ink3);font-size:12px;padding:0 0 8px;line-height:1.25;align-self:end}
+.mg .r{display:contents}.mg .r>div{padding:8px 0;border-top:1px solid var(--grid);height:100%;display:flex;align-items:center;min-width:0;gap:8px}
+.mg .rk{font-variant-numeric:tabular-nums;font-weight:650;min-width:20px;text-align:right}
+.mg .rk.off{background:var(--soft);border-radius:6px;padding:0 6px}
+.mg .v{display:grid;grid-template-columns:22px minmax(50px,1fr) 44px;gap:8px;align-items:center;width:100%}
+.sw{display:grid;gap:6px;font-size:13.5px}.sw div{padding:6px 0;border-top:1px solid var(--grid)}
+</style></head><body>
+<header><b>Сведение вариантов</b><nav id="nav"></nav></header>
+<main id="main"></main><div id="tip"></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(function(){
+const D=JSON.parse(document.getElementById('data').textContent);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pc=v=>v==null?'—':(v*100).toFixed(v>0&&v<0.1?1:0).replace('.',',')+' %';
+const LB=D.meta.labels||[],sols=(D.sols||[]).map(s=>s.name);
+const M=(l,s)=>(D.metrics[l]&&D.metrics[l][s])||{};
+const med=a=>{a=a.filter(x=>x!=null).sort((x,y)=>x-y);if(!a.length)return null;const k=a.length>>1;return a.length%2?a[k]:(a[k-1]+a[k])/2};
+const mrank=s=>med(LB.map(l=>M(l,s).rank));const ms1=s=>med(LB.map(l=>M(l,s).S1));
+const ORDER=sols.slice().sort((a,b)=>{const x=mrank(a),y=mrank(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return x-y||((ms1(b)||0)-(ms1(a)||0))});
+const tip=t=>' data-tip="'+esc(t)+'"';
+const panel=(title,sub,body)=>'<div class="panel"><h3>'+title+'</h3>'+(sub?'<p class="sub">'+sub+'</p>':'')+body+'</div>';
+const plural=(n,a,b,c)=>{const m=n%100,k=n%10;return (m>10&&m<20?c:k===1?a:k>1&&k<5?b:c)};
+
+function findings(){const out=[];const lead=LB.map(l=>{const s=sols.filter(x=>M(l,x).rank===1);return [l,s]});
+ const names=lead.map(x=>x[1].join(', '));
+ if(names.length&&names.every(n=>n&&n===names[0]))out.push(['','лидер','Во всех вариантах первое место у '+esc(names[0])+'.']);
+ else out.push(['','лидер','Первое место зависит от варианта: '+lead.map(x=>esc(x[0])+' — '+esc(x[1].join(', ')||'нет данных')).join('; ')+'.']);
+ const ra=D.rank_agree||[];if(ra.length){const v=ra.map(x=>x.same).filter(x=>x!=null);if(v.length){const lo=Math.min(...v),hi=Math.max(...v);
+  out.push(['','порядок','Пары решений упорядочены одинаково в '+(lo===hi?pc(lo):pc(lo).replace(' %','')+'–'+pc(hi))+' случаев.'])}}
+ const sw=(D.swaps||[]).length;out.push([sw?'':'c','перестановки',sw?('Пар решений, которые меняются местами от варианта к варианту: '+sw+'.'):'Ни одна пара решений не меняется местами.']);
+ (D.outs||[]).filter(o=>o.same_runs_as).slice(0,3).forEach(o=>out.push(['c','судьи','Варианты '+esc(o.label)+' и '+esc(o.same_runs_as)+' — одни и те же прогоны, различается только судья.']));
+ return out}
+
+function hero(){const m=D.meta;const w=(m.warnings||[]).map(x=>'<div class="warn">'+esc(x)+'</div>').join('');
+ const st=[[sols.length,plural(sols.length,'решение','решения','решений')],[LB.length,plural(LB.length,'вариант','варианта','вариантов')]];
+ return w+'<div class="stack" id="top"><div class="lead"><h1>Устойчив ли результат</h1><div class="stats">'+st.map(x=>'<div><b>'+x[0]+'</b><span>'+x[1]+'</span></div>').join('')+'</div>'+
+ '<ul class="find">'+findings().map(f=>'<li class="'+f[0]+'"><i>'+f[1]+'</i><span>'+f[2]+'</span></li>').join('')+'</ul>'+
+ '<p class="meta">Вариант — отдельная папка результатов: другой судья на тех же прогонах или прогоны на другой модели. '+esc(m.date||'')+'</p></div>'+places()+'</div>'}
+
+function places(){let h='<div class="mg" style="grid-template-columns:minmax(120px,1.4fr) 70px repeat('+LB.length+',minmax(150px,1fr))"><div class="h">решение</div><div class="h">сводное место</div>'+
+ LB.map(l=>'<div class="h" title="'+esc(l)+'">'+esc(l)+': место и покрытие пула</div>').join('');
+ ORDER.forEach(s=>{const mr=mrank(s);h+='<div class="r"><div><span class="nm"><span class="t">'+esc(s)+'</span></span></div><div><span class="rk">'+(mr==null?'—':String(mr).replace('.',','))+'</span></div>';
+  LB.forEach(l=>{const x=M(l,s);const off=x.rank!=null&&mr!=null&&Math.abs(x.rank-mr)>=2;
+   h+='<div'+tip(s+' — '+l+'\nместо '+(x.rank==null?'нет данных':x.rank)+'\nпокрытие пула '+pc(x.S1)+(x.S1min!=null&&x.S1max!=null&&x.S1max>x.S1min?' (от '+pc(x.S1min)+' до '+pc(x.S1max)+')':'')+'\nкейсов '+(x.cases==null?'—':Math.round(x.cases)))+'><div class="v"><span class="rk'+(off?' off':'')+'">'+(x.rank==null?'—':x.rank)+'</span>'+
+    '<div class="bt">'+(x.S1==null?'':'<div class="bar" style="width:'+(x.S1*100)+'%"></div>')+'</div><div class="bv">'+pc(x.S1)+'</div></div></div>'});h+='</div>'});
+ return '<div class="panel"><h3>Места решений в каждом варианте</h3><p class="sub">Строки — по сводному месту (медиана мест). Подсвечено место, которое отличается от сводного на два и больше.</p>'+h+'</div></div>'}
+
+function agree(){const ra=D.rank_agree||[];if(!ra.length)return '';const g={};ra.forEach(x=>{g[x.a+'|'+x.b]=x;g[x.b+'|'+x.a]=x});
+ let h='<div class="hm" style="grid-template-columns:minmax(120px,1fr) repeat('+LB.length+',minmax(60px,110px))"><div class="h t"></div>'+LB.map(l=>'<div class="h" style="font-size:12px;color:var(--ink2)">'+esc(l)+'</div>').join('');
+ LB.forEach(a=>{h+='<div class="rl">'+esc(a)+'</div>';LB.forEach(b=>{const x=g[a+'|'+b];if(a===b||!x||x.same==null){h+='<div class="c na"></div>';return}
+  const i=Math.min(4,Math.floor(x.same*5-1e-9));h+='<div class="c q'+(i+1)+'"'+tip(a+' и '+b+'\nодинаково упорядочено '+pc(x.same)+' пар решений из '+x.pairs)+'>'+Math.round(x.same*100)+'</div>'})});
+ return panel('Насколько варианты согласны в порядке решений, %','Доля пар решений, которые два варианта упорядочили одинаково. 100 — порядок совпал полностью.',h+'</div>')}
+
+function swaps(){const sw=D.swaps||[];if(!sw.length)return panel('Пары, которые меняются местами','Таких пар нет: порядок решений один во всех вариантах.','');
+ return panel('Пары, которые меняются местами','По покрытию общего пула. Если различие мало, а место меняется — по этим данным решения не различить.',
+ '<div class="sw">'+sw.slice(0,40).map(p=>'<div><b>'+esc(p.x)+'</b> и <b>'+esc(p.y)+'</b>: '+LB.filter(l=>p.order[l]).map(l=>esc(l)+' — '+(p.order[l]==='>'?esc(p.x)+' выше':p.order[l]==='<'?esc(p.y)+' выше':'наравне')).join('; ')+'</div>').join('')+(sw.length>40?'<div>… ещё '+(sw.length-40)+'</div>':'')+'</div>')}
+
+function outs(){const o=D.outs||[];if(!o.length)return '';
+ return panel('Что сравнивается','','<div class="scroll"><table><tr><th>вариант</th><th>требований</th><th>проверок в пуле</th><th>прогонов</th><th>прогонов в сравнении</th><th>человек согласен с судьёй</th><th>те же прогоны, что у</th></tr>'+
+ o.map(x=>'<tr><td>'+esc(x.label)+'</td><td>'+(x.n_reqs==null?'—':x.n_reqs)+'</td><td>'+(x.n_groups==null?'—':x.n_groups)+'</td><td>'+(x.n_runs==null?'—':x.n_runs)+'</td><td>'+(x.runs_used==null?'—':x.runs_used)+'</td><td>'+(x.judge_check&&x.judge_check.n?pc(x.judge_check.agree)+' из '+x.judge_check.n:'не проверено')+'</td><td>'+esc(x.same_runs_as||'—')+'</td></tr>').join('')+'</table></div>')}
+
+function method(){return '<div class="panel"><ul class="plain" style="max-width:86ch">'+
+ ['Общий пул проверок у каждого варианта свой, поэтому покрытие между вариантами напрямую не сравнивается: сравниваются места решений и то, меняются ли они.',
+ 'Сводное место — медиана мест решения по вариантам. Скрипт ничего не усредняет «по смыслу» и не выбирает лучший вариант.',
+ 'Если варианты — разные судьи на одних прогонах, расхождение мест говорит о судье. Если это прогоны на разных моделях — о том, насколько решение зависит от модели.',
+ 'Согласие вариантов не доказывает правоту: модели одного семейства ошибаются одинаково. Оно говорит лишь, что порядок не случаен.'].map(x=>'<li>'+x+'</li>').join('')+'</ul></div>'}
+
+const CH=[];const chapter=(id,title,desc,body)=>{if(!body)return '';CH.push([id,title]);const n=String(CH.length).padStart(2,'0');
+ return '<section class="ch" id="'+id+'"><div class="ch-h"><i>'+n+'</i><h2>'+title+'</h2><p>'+desc+'</p></div>'+body+'</section>'};
+document.getElementById('main').innerHTML=hero()+
+ chapter('por','Порядок','где варианты расходятся','<div class="grid2">'+agree()+swaps()+'</div>')+
+ chapter('var','Варианты','что именно сравнивается',outs())+
+ chapter('metod','Как читать','и чему здесь нельзя верить',method())+'<p class="foot">Сведение собрано скриптом бенчмарка из папок результатов. Открывается без сети.</p>';
+document.getElementById('nav').innerHTML='<a href="#top">Итог</a>'+CH.map(c=>'<a href="#'+c[0]+'">'+c[1]+'</a>').join('');
+const tp=document.getElementById('tip');
+document.addEventListener('mousemove',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(!t){tp.style.display='none';return}
+ tp.textContent=t.dataset.tip;tp.style.display='block';const w=tp.offsetWidth,hh=tp.offsetHeight;
+ tp.style.left=Math.max(8,Math.min(window.innerWidth-w-8,e.clientX+14))+'px';tp.style.top=Math.max(8,Math.min(window.innerHeight-hh-8,e.clientY+16))+'px'});
+})();
+</script></body></html>
+'''
+
+
+def cmd_merge(a):
+    cands = []
+    warns = []
+    if a.dirs:
+        for d in a.dirs:
+            if os.path.basename(d) != d or d in ('.', '..') or not (d == 'out' or d.startswith('out-')):
+                die('Папка «%s»: нужны только папки рядом со скриптом вида out или out-МЕТКА (имя без пути).' % d)
+            if not os.path.isdir(os.path.join(HERE, d)):
+                die('Папки %s нет рядом со скриптом.' % d)
+            cands.append(d)
+    else:
+        for d in sorted(os.listdir(HERE)):
+            if d.startswith('out-') and os.path.isdir(os.path.join(HERE, d)):
+                cands.append(d)
+        if os.path.isfile(os.path.join(HERE, 'out', 'state.json')):
+            cands.append('out')
+    variants = []
+    for d in cands:
+        label = 'текущий' if d == 'out' else d[4:]
+        path = os.path.join(HERE, d)
+        st, A = analyze_dir(path)
+        if st is None:
+            warns.append('Вариант «%s» пропущен: в папке нет state.json.' % label)
+            continue
+        if A['pool_state'] == 'none' or not A['groups']:
+            warns.append('Вариант «%s» пропущен: нет принятого общего пула.' % label)
+            continue
+        if A['pool_state'] == 'stale':
+            warns.append('Вариант «%s»: пул устарел (посчитано как есть).' % label)
+        variants.append({'label': label, 'path': path, 'st': st, 'A': A})
+    if len(variants) < 2:
+        for w in warns:
+            print('Внимание: ' + w)
+        die('Для сведения нужно не меньше двух вариантов с принятым пулом (найдено: %d).' % len(variants))
+    count = {}
+    for v in variants:
+        for s in v['A']['sols']:
+            count[s['name']] = count.get(s['name'], 0) + 1
+    names = sorted(n for n, c in count.items() if c >= 2)
+    for n, c in sorted(count.items()):
+        if c < 2:
+            warns.append('Решение «%s» есть только в одном варианте — в сведение не входит.' % n)
+    metrics, outs, runs_sig = {}, [], {}
+    for v in variants:
+        A = v['A']
+        lab = v['label']
+        m = {}
+        by_name = {s['name']: s['letter'] for s in A['sols']}
+        s1 = {}
+        for n in names:
+            if n in by_name:
+                g = A['agg'][by_name[n]]
+                s1[n] = g['S1']['med']
+                m[n] = {'S1': g['S1']['med'], 'S1min': g['S1']['min'], 'S1max': g['S1']['max'], 'S3': g['S3']['med'],
+                        'T0': g['T0']['med'], 'S5': g['S5']['med'], 'S6': g['S6']['med'], 'cases': g['cases']['med'],
+                        'minutes': g['minutes']['med']}
+        rk = rank_of(s1)
+        for n in m:
+            m[n]['rank'] = rk[n]
+        metrics[lab] = m
+        sig = {}
+        for r in A['runs']:
+            sig['%s/%d' % (r['sol']['name'], r['n'])] = read_json(os.path.join(v['path'], 'runs', r['sol']['name'], str(r['n']), 'diff.json'))
+        runs_sig[lab] = sig
+        jc = A['judge_check']
+        outs.append({'label': lab, 'n_reqs': len(A['reqs']), 'n_groups': len(A['groups']), 'n_runs': len(A['runs']),
+                     'runs_used': A['K'], 'judge_check': jc if jc['n'] else None, 'same_runs_as': None})
+    for o in outs:
+        for other in outs:
+            if other is not o and runs_sig[other['label']] == runs_sig[o['label']]:
+                o['same_runs_as'] = other['label']
+                break
+    labels = [v['label'] for v in variants]
+    rank_agree = []
+    for i in range(len(labels)):
+        for j in range(i + 1, len(labels)):
+            x, y = labels[i], labels[j]
+            common = [n for n in names if n in metrics[x] and n in metrics[y]
+                      and metrics[x][n]['S1'] is not None and metrics[y][n]['S1'] is not None]
+            tot = same = 0
+            for k in range(len(common)):
+                for l in range(k + 1, len(common)):
+                    n1, n2 = common[k], common[l]
+                    tot += 1
+                    same += sign(metrics[x][n1]['S1'], metrics[x][n2]['S1']) == sign(metrics[y][n1]['S1'], metrics[y][n2]['S1'])
+            rank_agree.append({'a': x, 'b': y, 'same': (same / tot) if tot else None, 'pairs': tot})
+    swaps = []
+    for k in range(len(names)):
+        for l in range(k + 1, len(names)):
+            n1, n2 = names[k], names[l]
+            order = {lab: sign(metrics[lab][n1]['S1'], metrics[lab][n2]['S1']) for lab in labels
+                     if n1 in metrics[lab] and n2 in metrics[lab] and metrics[lab][n1]['S1'] is not None and metrics[lab][n2]['S1'] is not None}
+            if len(order) >= 2 and len(set(order.values())) > 1 and len(swaps) < 60:
+                swaps.append({'x': n1, 'y': n2, 'order': order})
+    Dm = {'meta': {'date': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'), 'labels': labels, 'n_sols': len(names), 'warnings': warns},
+          'sols': [{'name': n} for n in names], 'outs': outs, 'metrics': metrics, 'rank_agree': rank_agree, 'swaps': swaps}
+    mdir = os.path.join(HERE, 'merged')
+    write_json(os.path.join(mdir, 'merge.json'), Dm)
+    write_text(os.path.join(mdir, 'report.html'), MERGE_TEMPLATE.replace('__DATA__', json_for_html(Dm)))
+    # RESULT.md: решения — буквами, варианты — В1, В2…
+    vn = {lab: 'В%d' % (i + 1) for i, lab in enumerate(labels)}
+    sl = {n: LETTERS[i] for i, n in enumerate(names)}
+    L = ['# Сведение вариантов', '', 'Решений в сведении: %d. Вариантов: %d.' % (len(names), len(labels)), '']
+    L += ['| Вариант | требований | групп пула | прогонов | прогонов в сравнении (K) |', '|---|---|---|---|---|']
+    for o in outs:
+        L.append('| %s | %d | %d | %d | %d |' % (vn[o['label']], o['n_reqs'], o['n_groups'], o['n_runs'], o['runs_used']))
+    L += ['', 'S1 (медиана) и место внутри варианта:', '', '| Решение | ' + ' | '.join(vn[x] for x in labels) + ' |', '|---|' + '---|' * len(labels)]
+    for n in names:
+        cells = []
+        for lab in labels:
+            mm = metrics[lab].get(n)
+            cells.append('нет данных' if not mm else '%s (%s)' % (fmt_val(mm['S1'], 'pct'), mm['rank'] if mm['rank'] is not None else '—'))
+        L.append('| %s | ' % sl[n] + ' | '.join(cells) + ' |')
+    L += ['', 'Доля одинаково упорядоченных по S1 пар решений:', '', '| Пара вариантов | доля | пар |', '|---|---|---|']
+    for r in rank_agree:
+        L.append('| %s–%s | %s | %d |' % (vn[r['a']], vn[r['b']], fmt_val(r['same'], 'pct'), r['pairs']))
+    L += ['', 'Пар решений, меняющихся местами между вариантами: %d.' % len(swaps)]
+    same_runs = [(vn[o['label']], vn[o['same_runs_as']]) for o in outs if o['same_runs_as']]
+    L.append('Варианты с одним и тем же набором прогонов (различается только судья): %s.' % (', '.join('%s и %s' % x for x in same_runs) if same_runs else 'нет'))
+    L.append('Предупреждений: %d.' % len(warns))
+    write_text(os.path.join(mdir, 'RESULT.md'), '\n'.join(L) + '\n')
+    print('Сведено вариантов: %d, решений: %d. Файлы: %s' % (len(labels), len(names), mdir))
+    for w in warns:
+        print('Внимание: ' + w)
+    for r in rank_agree:
+        print('Порядок по S1 совпал в %s пар (%d пар): %s и %s' % (fmt_val(r['same'], 'pct'), r['pairs'], r['a'], r['b']))
+    print('Пар решений, меняющихся местами: %d.' % len(swaps))
+
+
 # ----------------------------------------------------------------------------------------------- main
 
 
@@ -3074,12 +3499,19 @@ def main():
     sub.add_parser('status', help='где остановились')
     sub.add_parser('sheet', help='выборка для отметок человека')
     sub.add_parser('report', help='out/report.html и out/RESULT.md')
+    s = sub.add_parser('keep', help='отложить out в out-МЕТКА и начать заново (прогоны решений на другой модели)')
+    s.add_argument('label', metavar='МЕТКА')
+    s = sub.add_parser('rejudge', help='сохранить out в out-МЕТКА и убрать работу судьи (прогоны остаются)')
+    s.add_argument('label', metavar='МЕТКА')
+    s = sub.add_parser('merge', help='сравнить варианты: папки out-* и out; пишет только в merged/')
+    s.add_argument('dirs', nargs='*', metavar='ПАПКА')
     a = ap.parse_args()
     if not a.cmd:
         ap.print_help()
         sys.exit(1)
     {'init': cmd_init, 'before': cmd_before, 'after': cmd_after, 'restore': cmd_restore, 'junit': cmd_junit,
-     'next': cmd_next, 'check': cmd_check, 'status': cmd_status, 'sheet': cmd_sheet, 'report': cmd_report}[a.cmd](a)
+     'next': cmd_next, 'check': cmd_check, 'status': cmd_status, 'sheet': cmd_sheet, 'report': cmd_report,
+     'keep': cmd_keep, 'rejudge': cmd_rejudge, 'merge': cmd_merge}[a.cmd](a)
 
 
 if __name__ == '__main__':

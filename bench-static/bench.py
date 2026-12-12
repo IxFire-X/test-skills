@@ -22,6 +22,7 @@ except ImportError:  # pragma: no cover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, 'out')
+_ROOT = {'out': OUT}   # текущий корень прогона; меняется только через use_out()
 RUBRIC_PATH = os.path.join(HERE, 'rubric.json')
 
 SOL_LETTERS = 'АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ'
@@ -101,9 +102,26 @@ def is_binary(b):
     return b'\x00' in b[:4096]
 
 
+class use_out:
+    """Временно делает корнем прогона другую папку: один и тот же код считает любой прогон."""
+
+    def __init__(self, path):
+        self.path = os.path.abspath(path)
+
+    def __enter__(self):
+        self.old = _ROOT['out']
+        _ROOT['out'] = self.path
+        return self
+
+    def __exit__(self, *a):
+        _ROOT['out'] = self.old
+        return False
+
+
 def out_path(*parts):
-    p = os.path.abspath(os.path.join(OUT, *parts))
-    root = os.path.normcase(os.path.abspath(OUT))
+    cur = _ROOT['out']
+    p = os.path.abspath(os.path.join(cur, *parts))
+    root = os.path.normcase(os.path.abspath(cur))
     q = os.path.normcase(p)
     if q != root and not q.startswith(root + os.sep):
         raise Fail('Внутренняя ошибка: путь вне папки out/: ' + p)
@@ -1197,7 +1215,7 @@ def cmd_init(args):
         if not os.path.isdir(ap):
             raise Fail('Папки решения «%s» нет: %s' % (name, ap))
         q = os.path.normcase(ap)
-        o = os.path.normcase(os.path.abspath(OUT))
+        o = os.path.normcase(os.path.abspath(_ROOT['out']))
         if q == o or q.startswith(o + os.sep):
             raise Fail('Решение не может лежать внутри папки out/ комплекта.')
         existing = [s for s in state['solutions'] if s['name'] == name]
@@ -2052,13 +2070,13 @@ def cell_score(c):
         return 0.0
     if st in ('nr', 'na'):
         return None
-    if isinstance(c['score'], int):
+    if isinstance(c['score'], (int, float)) and not isinstance(c['score'], bool):
         return c['score'] / 10.0
     return None
 
 
 def genuine(c):
-    if c['st'] in ('ok', 'ov', 'ps') and isinstance(c['score'], int):
+    if c['st'] in ('ok', 'ov', 'ps') and isinstance(c['score'], (int, float)) and not isinstance(c['score'], bool):
         return c['score']
     return None
 
@@ -2231,6 +2249,20 @@ def compute(rubric, state):
                         ov_applied.append({'solution': n, 'id': pid, 'score': ov['score'], 'reason': ov['reason'],
                                            'who': ov['who']})
                 cells[n][pid] = c
+    svx = {'done': sv_done, 'partial': sv_partial, 'parts': sv_parts, 'stale': sv_stale, 'none': sv_none,
+           'not_needed': sv_not_needed, 'compared': sv_compared, 'shifts': sv_shifts, 'by_solution': sv_by_sol,
+           'doubt': sv_doubt, 'rejected': sv_rejected}
+    return aggregate(rubric, state, cells, rated, passports, compare, ov_applied, ov_ignored, svx)
+
+
+def aggregate(rubric, state, cells, rated, passports, compare, ov_applied, ov_ignored, svx, allobs=None):
+    """Общий счёт по готовым ячейкам: разделы, оси, профили, места, согласие (один прогон или сведение)."""
+    sols = state['solutions']
+    names = [x['name'] for x in sols]
+    sv_done, sv_partial, sv_parts = svx['done'], svx['partial'], svx['parts']
+    sv_stale, sv_none, sv_not_needed = svx['stale'], svx['none'], svx['not_needed']
+    sv_compared, sv_shifts, sv_by_sol = svx['compared'], svx['shifts'], svx['by_solution']
+    sv_doubt, sv_rejected = svx['doubt'], svx['rejected']
     sec_score = {}
     for s in sols:
         n = s['name']
@@ -2349,14 +2381,15 @@ def compute(rubric, state):
                         only_one.append({'id': p['id'], 'solution': k, 'score': v})
             if have and all(v == 0 for v in have.values()):
                 nobody.append({'id': p['id'], 'solutions': sorted(have)})
-    allobs = {n: [] for n in names}
-    for sec in rubric.sections:
-        for n in names:
-            chk = load_read_checked(sec['id'], n, 1)
-            if chk:
-                for o in chk.get('observations', []):
-                    allobs[n].append({'section': sec['id'], 'kind': o['kind'], 'text': o['text'],
-                                      'evidence': o['evidence']})
+    if allobs is None:
+        allobs = {n: [] for n in names}
+        for sec in rubric.sections:
+            for n in names:
+                chk = load_read_checked(sec['id'], n, 1)
+                if chk:
+                    for o in chk.get('observations', []):
+                        allobs[n].append({'section': sec['id'], 'kind': o['kind'], 'text': o['text'],
+                                          'evidence': o['evidence']})
     cards = {}
     for n in names:
         items = []
@@ -2640,7 +2673,7 @@ function cellNode(c){
  else if(c.st==='na'){cls+=' na';txt='н/п';t='неприменимо';}
  else if(c.st==='rej'){cls+=' rej';txt='0*';t='не засчитано: '+c.rs;}
  else if(c.ref){cls+=' ref';txt='зн.';t=c.val==null?'':('значение: '+c.val);}
- else{cls+=' l'+bandOf(c.score);txt=String(c.score);if(c.st==='ps'){cls+=' ps';t='считает скрипт';}if(c.st==='ov'){cls+=' ov';txt+='п';t='правка человека';}if(c.ar!=null&&c.st!=='ov'){cls+=' shift';t='при чтении '+c.ar;}}
+ else{cls+=' l'+bandOf(c.score);txt=String(c.score);if(c.st==='ps'){cls+=' ps';t='считает скрипт';}if(c.st==='ov'){cls+=' ov';txt+='п';t='правка человека';}if(c.ar!=null&&c.st!=='ov'){cls+=' shift';t='при чтении '+c.ar;}if(D.merge&&c.mm&&c.bands>1&&c.st!=='ov'){cls+=' shift';t='модели в разных полосах';}}
  return el('span',{class:cls,title:t},txt);}
 function scoreNode(v){if(v==null)return el('span',{class:'cell nr',title:'не оценено'},'—');return el('span',{class:'cell l'+stepOf(v),title:fmt1(v)+' %'},fmt(v));}
 function legend(){var b=D.meta.bands;return el('div',{class:'legend small mute'},el('span',null,el('span',{class:'cell l0'},'0'),' полоса '+b[0]),el('span',null,el('span',{class:'cell l1'},'2'),' полоса '+b[1]),el('span',null,el('span',{class:'cell l2'},'5'),' полоса '+b[2]),el('span',null,el('span',{class:'cell l3'},'9'),' полоса '+b[3]),el('span',null,el('span',{class:'cell na'},'н/п'),' неприменимо'),el('span',null,el('span',{class:'cell rej'},'0*'),' не засчитано (0 в среднем)'),el('span',null,el('span',{class:'cell l2 ov'},'5п'),' правка человека'),el('span',null,el('span',{class:'cell l2 ps'},'6'),' считает скрипт (курсив)'),el('span',null,el('span',{class:'cell nr'},'—'),' не оценено'));}
@@ -2652,14 +2685,16 @@ function blk(title){var s=el('section',{class:'blk'},el('h2',null,title));docume
  for(var n in cnt){acc+=cnt[n].accepted;rej+=cnt[n].rejected;na+=cnt[n].na;nr+=cnt[n].not_rated;ov+=cnt[n].override;}
  var ag=m.agree?('сошлись (разница до 1 балла) '+fmt1(m.agree.same_share*100)+' %, сильное расхождение (3 и больше) '+fmt1(m.agree.big_share*100)+' % (сравнено '+m.agree.compared+')'):'второго прохода нет';
  var h=document.getElementById('head');
+ if(D.merge){document.title='Чем решения отличаются по устройству — сведение '+D.merge.n+' моделей';var t1=document.querySelector('#top h1');if(t1)t1.textContent='Чем решения отличаются по устройству — сведение '+D.merge.n+' моделей';}
  var sv=D.sverka,mb=el('div',{class:'metab'});
  var stat=function(v,l){return el('div',null,el('b',null,String(v)),el('span',null,l));};
  var ss=el('div',{class:'stats'},stat(SOLS.length,'решений'),stat(acc,'оценок принято'));
- if(!sv.not_needed){ss.appendChild(stat(sv.done.length+' из '+m.sections_total,'разделов сверено'));ss.appendChild(stat(sv.shifted,'баллов сдвинуто сверкой'));}
+ if(D.merge){ss.appendChild(stat(D.merge.n,'моделей'));ss.appendChild(stat(D.merge.multi,'оценок с баллом от двух и более моделей'));ss.appendChild(stat(fmt1(D.merge.same_share*100)+' %','согласие: размах не больше 1'));ss.appendChild(stat(fmt1(D.merge.band_share*100)+' %','в одной полосе'));}
+ else if(!sv.not_needed){ss.appendChild(stat(sv.done.length+' из '+m.sections_total,'разделов сверено'));ss.appendChild(stat(sv.shifted,'баллов сдвинуто сверкой'));}
  ss.appendChild(stat(rej,'не засчитано'));h.appendChild(ss);
  h.appendChild(el('div',{class:'key'},SOLS.map(function(s){return el('span',null,el('i',{class:'bdg'},s.letter),s.name);})));
  mb.appendChild(el('div',null,m.date+' · окно модели '+m.window+' токенов · рубрика '+m.sha.slice(0,12)+' (версия '+m.version+') · неприменимо '+na+', не оценено '+nr+', правок человека '+ov));
- mb.appendChild(el('div',null,'Согласие проходов: '+ag+'.'+(sv.not_needed?' Решение одно: сверки нет.':' Средний сдвиг при сверке: '+sv.mean_shift.toFixed(2)+' балла.')));
+ mb.appendChild(el('div',null,D.merge?('Модели: '+D.merge.labels.join(', ')+'. Сводный балл — медиана баллов моделей.'):'Согласие проходов: '+ag+'.'+(sv.not_needed?' Решение одно: сверки нет.':' Средний сдвиг при сверке: '+sv.mean_shift.toFixed(2)+' балла.')));
  var dk=Object.keys(sv.doubt||{});if(dk.length){var dn=0;dk.forEach(function(k){dn+=sv.doubt[k].length;});mb.appendChild(el('div',null,'Полоса под вопросом, решает человек ('+dn+'): '+dk.slice(0,30).map(function(k){return k+' — '+sv.doubt[k].join(', ');}).join('; ')+(dk.length>30?'; …':'')+'. Правка — через overrides.json.'));}
  if(m.sha_changed)mb.appendChild(el('div',null,'Внимание: rubric.json изменился после init.'));
  (function(){var best=function(f){var b=null,bv=null;SOLS.forEach(function(so){var v=f(so);if(v!=null&&(bv==null||v>bv)){bv=v;b=so;}});return b?[b,bv]:null;};
@@ -2704,6 +2739,33 @@ function blk(title){var s=el('section',{class:'blk'},el('h2',null,title));docume
  rk.appendChild(el('p',{class:'mute small'},'Одно число скрывает различия: решение может быть сильным по возможностям и слабым по гарантиям. Места при других весах — в таблице ниже.'));
  wrap.appendChild(rk);b.appendChild(wrap);
  if(miss.length)b.appendChild(el('p',{class:'mute small'},'Не нанесены (нет данных): '+miss.join(', ')));
+})();
+
+(function(){
+ if(!D.merge)return;
+ var M=D.merge;var b=blk('Согласие моделей');
+ var t=el('table',null,el('tr',null,el('th',null,'Модель'),el('th',{class:'num'},'принято'),el('th',{class:'num'},'не засчитано'),el('th',{class:'num'},'неприменимо'),el('th',{class:'num'},'средний балл')));
+ M.per_model.forEach(function(x){t.appendChild(el('tr',null,el('td',null,x.label),el('td',{class:'num'},x.accepted),el('td',{class:'num'},x.rejected),el('td',{class:'num'},x.na),el('td',{class:'num'},x.mean==null?'—':x.mean.toFixed(2))));});
+ b.appendChild(el('div',{style:'overflow-x:auto'},t));
+ b.appendChild(el('p',{class:'mute small'},'Средний балл по всем оценкам модели показывает её строгость: чем ниже, тем строже оценщик.'));
+ var base=M.base_profile;
+ var t2=el('table');var hr=el('tr',null,el('th',null,'Решение'));
+ M.labels.forEach(function(l){hr.appendChild(el('th',{class:'num'},'место: '+l));});hr.appendChild(el('th',{class:'num'},'сводное место'));t2.appendChild(hr);
+ SOLS.slice().sort(function(a,c){var x=D.places[a.name][base],y=D.places[c.name][base];return (x==null?999:x)-(y==null?999:y);}).forEach(function(so){
+  var tr=el('tr',null,el('td',null,sname(so.name)));
+  M.labels.forEach(function(l){var v=M.place_by_model[so.name][l];tr.appendChild(el('td',{class:'num'},v==null?'—':v));});
+  var pl=D.places[so.name][base];tr.appendChild(el('td',{class:'num'},pl==null?'—':String(pl)));t2.appendChild(tr);});
+ b.appendChild(el('h3',null,'Места в профиле «'+base+'»'));b.appendChild(el('div',{style:'overflow-x:auto'},t2));
+ b.appendChild(el('p',null,'Пары моделей, одинаково упорядочившие решения: '+M.pair_agree.map(function(p){return p.a+' и '+p.b+' — '+(p.share==null?'—':fmt1(p.share*100)+' % пар');}).join('; ')+'.'));
+ if(M.swaps.length){b.appendChild(el('h3',null,'Пары решений, которые меняются местами ('+M.swaps_total+')'));
+  var ul=el('ul');M.swaps.slice(0,30).forEach(function(w){ul.appendChild(el('li',null,sname(w.a)+' и '+sname(w.b)+': '+M.labels.filter(function(l){return w.orders[l]!=null;}).map(function(l){return l+' — '+(w.orders[l]>0?'выше первое':w.orders[l]<0?'выше второе':'поровну');}).join('; ')));});b.appendChild(ul);}
+ b.appendChild(el('h3',null,'Где модели разошлись сильнее всего'));
+ if(!M.disagree.length)b.appendChild(el('p',null,'Расхождений нет.'));
+ else{var t3=el('table');var h3=el('tr',null,el('th',null,'Параметр'),el('th',null,'Решение'));M.labels.forEach(function(l){h3.appendChild(el('th',{class:'num'},l));});h3.appendChild(el('th',{class:'num'},'размах'));t3.appendChild(h3);
+  M.disagree.slice(0,30).forEach(function(x){var tr=el('tr',null,el('td',null,x.id+' '+PAR[x.id].title),el('td',null,sname(x.solution)));M.labels.forEach(function(l){tr.appendChild(el('td',{class:'num'},x.scores[l]==null?'—':String(x.scores[l])));});tr.appendChild(el('td',{class:'num'},x.spread));t3.appendChild(tr);});
+  b.appendChild(el('div',{style:'overflow-x:auto'},t3));}
+ if(M.excluded.length)b.appendChild(el('p',{class:'mute small'},'Не вошли в сведение (решение только в одном прогоне): '+M.excluded.join(', ')));
+ M.warnings.forEach(function(w){b.appendChild(el('p',{class:'mute small'},w));});
 })();
 
 (function(){
@@ -2771,6 +2833,7 @@ function blk(title){var s=el('section',{class:'blk'},el('h2',null,title));docume
   if(D.sverka.doubt&&D.sverka.doubt[p.id])box.appendChild(el('div',{style:'margin-bottom:8px'},el('b',null,'Сверка сомневается в полосе: '),D.sverka.doubt[p.id].join(', ')+' — балл оставлен как при чтении, решает человек.'));
   SOLS.forEach(function(so){var c=D.cells[so.name][p.id];
    var d=el('div',{style:'margin-bottom:8px'},el('b',null,sname(so.name)+': '),cellNode(c));
+   if(D.merge&&c.mm)d.appendChild(el('div',null,'Модели: '+c.mm.map(function(x){return x.label+' — '+(x.score!=null?x.score:(x.st==='na'?'н/п':x.st==='rej'?'не засчитано':'нет'));}).join('; ')+'; размах '+(c.sp==null?'—':c.sp)));
    if(c.ar!=null)d.appendChild(el('div',null,'при чтении: '+c.ar+' (сверка изменила балл внутри полосы)'));
    if(c.svrej)d.appendChild(el('div',{class:'mute'},'Сверка не принята: '+c.svrej+' — остался балл чтения'));
    if(c.rs)d.appendChild(el('div',{class:'mute'},(c.st==='rej'?'Не засчитано: ':'Замечание: ')+c.rs));
@@ -2934,6 +2997,456 @@ def cmd_report(args):
     return 0
 
 
+# ---------------------------------------------------------------- keep и merge (прогоны на разных моделях)
+
+LABEL_RE = re.compile(r'^[A-Za-z0-9_.\-]{1,40}$')
+
+
+def run_unfinished(rubric, state):
+    """(чтений не сделано, сверок не сделано) по прогону в текущем корне out."""
+    names = [x['name'] for x in state['solutions']]
+    marks = {}
+    reads = 0
+    svs = 0
+    for sec in rubric.sections:
+        for n in names:
+            m, runs = read_mark(sec['id'], n, 1)
+            if not (m == 'ок' or (m.startswith('!') and runs >= 3)):
+                reads += 1
+        m, runs = sverka_mark(state, sec['id'])
+        if not (m in ('ок', 'не нужна') or (m.startswith('!') and runs >= 3)):
+            svs += 1
+    return reads, svs
+
+
+def cmd_keep(args):
+    rubric = Rubric()
+    if len(args) != 1:
+        raise Fail('Нужно: keep МЕТКА. Например: keep a')
+    label = args[0]
+    if not LABEL_RE.match(label) or set(label) <= {'.'}:
+        raise Fail('Метка «%s» не подходит: буквы, цифры, «-», «_», «.», от 1 до 40 знаков.' % label)
+    src = os.path.join(HERE, 'out')
+    dst = os.path.join(HERE, 'out-' + label)
+    if not os.path.isdir(src):
+        raise Fail('Папки out нет рядом со скриптом: откладывать нечего.')
+    if not os.path.isfile(os.path.join(src, 'state.json')):
+        raise Fail('В папке out нет state.json: это не прогон, откладывать нечего.')
+    if os.path.exists(dst):
+        raise Fail('Папка out-%s уже существует. Выберите другую метку: прежние прогоны не перезаписываются.' % label)
+    with use_out(src):
+        state = load_state()
+        reads, svs = run_unfinished(rubric, state)
+    if reads or svs:
+        say('Предупреждение: в прогоне есть несделанные задания: чтений %d, сверок разделов %d. Прогон всё равно откладывается.' % (reads, svs))
+    os.rename(src, dst)
+    say('Прогон отложен в out-%s. Следующий прогон начнётся с чистого листа: тот же текст запуска, другая модель.' % label)
+    return 0
+
+
+def find_runs(args):
+    runs = []
+    if args:
+        for a in args:
+            if not a or a in ('.', '..') or '/' in a or '\\' in a or ':' in a or os.path.isabs(a):
+                raise Fail('Папка «%s» задана не по правилам: нужно имя папки рядом со скриптом (например out-a), без путей.' % a)
+            p = os.path.join(HERE, a)
+            if not os.path.isdir(p):
+                raise Fail('Папки «%s» нет рядом со скриптом.' % a)
+            if not os.path.isfile(os.path.join(p, 'state.json')):
+                raise Fail('В папке «%s» нет state.json: это не прогон.' % a)
+            if a not in runs:
+                runs.append(a)
+    else:
+        for a in sorted(os.listdir(HERE)):
+            p = os.path.join(HERE, a)
+            if a.startswith('out-') and os.path.isdir(p) and os.path.isfile(os.path.join(p, 'state.json')):
+                runs.append(a)
+        if os.path.isfile(os.path.join(HERE, 'out', 'state.json')):
+            runs.append('out')
+    if len(runs) < 2:
+        raise Fail('Для сведения нужно не меньше двух прогонов, найдено: %d (%s). Отложите прогон командой keep МЕТКА '
+                   'или назовите папки: merge out-a out-b' % (len(runs), ', '.join(runs) or 'нет'))
+    res = []
+    for a in runs:
+        label = 'текущий' if a == 'out' else (a[4:] if a.startswith('out-') else a)
+        res.append((a, label, os.path.join(HERE, a)))
+    labs = [x[1] for x in res]
+    if len(set(labs)) != len(labs):
+        raise Fail('Метки прогонов повторяются: %s.' % ', '.join(labs))
+    return res
+
+
+def median_of(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    v = xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0
+    return int(v) if float(v).is_integer() else v
+
+
+def merge_cell(rubric, p, per, warnings, name):
+    pid = p['id']
+    c = {'st': 'nr', 'score': None, 'ev': [], 'note': '', 'se': [], 'val': None, 'rs': '', 's2': None, 'raw1': None,
+         'ov': None, 'ar': None, 'svrej': '', 'ref': bool(p.get('reference')), 'ps': 'passport' in p,
+         'mm': [], 'sp': None, 'bands': 0}
+    notes = []
+    for label, x in per:
+        for e in x.get('ev', []):
+            d = dict(e)
+            d['m'] = label
+            c['ev'].append(d)
+        for q in x.get('se', []):
+            c['se'].append('%s: %s' % (label, q))
+        if x['st'] in ('ok', 'ov', 'ps') and x.get('note'):
+            notes.append('%s: %s' % (label, x['note']))
+    c['note'] = ' | '.join(notes)
+    if c['ref']:
+        vals = [(label, x['val']) for label, x in per if x['st'] == 'ok' and x.get('val') is not None]
+        for label, x in per:
+            c['mm'].append({'label': label, 'score': None, 'st': 'ok' if x['st'] == 'ok' else x['st']})
+        if vals:
+            c['st'] = 'ok'
+            c['val'] = ' | '.join('%s: %s' % v for v in vals)
+        return c
+    scores = []
+    nas = 0
+    for label, x in per:
+        if x['st'] in ('ok', 'ov', 'ps') and isinstance(x['score'], int) and not isinstance(x['score'], bool):
+            scores.append(x['score'])
+            c['mm'].append({'label': label, 'score': x['score'], 'st': 'ok'})
+        elif x['st'] == 'na':
+            nas += 1
+            c['mm'].append({'label': label, 'score': None, 'st': 'na'})
+        elif x['st'] == 'rej':
+            c['mm'].append({'label': label, 'score': None, 'st': 'rej'})
+        else:
+            c['mm'].append({'label': label, 'score': None, 'st': 'nr'})
+    if scores:
+        c['st'] = 'ps' if c['ps'] else 'ok'
+        c['score'] = median_of(scores)
+        if len(scores) >= 2:
+            c['sp'] = max(scores) - min(scores)
+        c['bands'] = len({band_of_score(rubric, v) for v in scores})
+        if c['ps'] and c['sp']:
+            warnings.append('Паспортный параметр %s у решения «%s» различается между прогонами (%s); взята медиана.' % (
+                pid, name, ', '.join(str(v) for v in scores)))
+    elif per and nas == len(per):
+        c['st'] = 'na'
+        c['score'] = 'na'
+    return c
+
+
+def sign_of(a, b):
+    return 0 if abs(a - b) < 1e-9 else (1 if a > b else -1)
+
+
+def merge_runs(rubric, runs):
+    """Считает сведение; возвращает (state для отчёта, результат aggregate, доп. данные, предупреждения)."""
+    warnings = []
+    data = []
+    for dirname, label, path in runs:
+        with use_out(path):
+            st = load_state()
+            R = compute(rubric, st)
+        data.append({'dir': dirname, 'label': label, 'state': st, 'R': R, 'sha': st.get('rubric_sha256')})
+    shas = {d['label']: d['sha'] for d in data}
+    if len(set(shas.values())) > 1:
+        raise Fail('Хеш рубрики разный в прогонах, сводить нельзя: %s.' % '; '.join(
+            '%s — %s' % (k, str(v)[:12]) for k, v in shas.items()))
+    if data[0]['sha'] != rubric.sha:
+        warnings.append('Хеш рубрики в прогонах (%s) не равен хешу текущего rubric.json (%s).' % (
+            str(data[0]['sha'])[:12], rubric.sha[:12]))
+    labels = [d['label'] for d in data]
+    count = {}
+    order = []
+    for d in data:
+        for s in d['state']['solutions']:
+            count[s['name']] = count.get(s['name'], 0) + 1
+            if s['name'] not in order:
+                order.append(s['name'])
+    incl = [n for n in order if count[n] >= 2]
+    excl = [n for n in order if count[n] < 2]
+    if excl:
+        warnings.append('Решения только из одного прогона в сведение не входят: %s.' % ', '.join('«%s»' % n for n in excl))
+    if not incl:
+        raise Fail('Нет решений, которые есть не меньше чем в двух прогонах.')
+    first = data[0]['state']
+    mstate = {'window_tokens': first['window_tokens'], 'bytes_per_token': first.get('bytes_per_token', BYTES_PER_TOKEN),
+              'rubric_sha256': data[0]['sha'], 'bench_rel': first.get('bench_rel', 'bench-static/bench.py'),
+              'solutions': [{'name': n, 'path': '', 'letter': SOL_LETTERS[i]} for i, n in enumerate(incl)]}
+    cells = {n: {} for n in incl}
+    rated = {n: {} for n in incl}
+    passports = {}
+    for n in incl:
+        passports[n] = None
+        for d in data:
+            if d['R']['passports'].get(n):
+                passports[n] = d['R']['passports'][n]
+                break
+        for sec in rubric.sections:
+            rated[n][sec['id']] = any(d['R']['rated'].get(n, {}).get(sec['id']) for d in data)
+            for p in sec['params']:
+                per = [(d['label'], d['R']['cells'][n][p['id']]) for d in data
+                       if n in d['R']['cells'] and p['id'] in d['R']['cells'][n]]
+                cells[n][p['id']] = merge_cell(rubric, p, per, warnings, n)
+    compare = {}
+    for d in data:
+        for pid, t in d['R']['compare'].items():
+            if pid not in compare:
+                compare[pid] = '%s: %s' % (d['label'], t)
+    ov_applied = []
+    for d in data:
+        for o in d['R']['ov_applied']:
+            if o['solution'] in incl:
+                o2 = dict(o)
+                o2['reason'] = '[%s] %s' % (d['label'], o['reason'])
+                ov_applied.append(o2)
+    allobs = {n: [] for n in incl}
+    for d in data:
+        for n in incl:
+            if n in d['R']['cards']:
+                for o in d['R']['cards'][n]['obs']:
+                    o2 = dict(o)
+                    o2['text'] = '[%s] %s' % (d['label'], o['text'])
+                    allobs[n].append(o2)
+    svx = {'done': [], 'partial': [], 'parts': {}, 'stale': [], 'none': [], 'not_needed': True, 'compared': 0,
+           'shifts': [], 'by_solution': {n: {'up': 0, 'down': 0, 'compared': 0} for n in incl}, 'doubt': {},
+           'rejected': []}
+    M = aggregate(rubric, mstate, cells, rated, passports, compare, ov_applied, [], svx, allobs=allobs)
+    base = M['base_profile']
+    # согласие по парам (решение, параметр)
+    multi = same = band1 = 0
+    spread_sum = 0.0
+    by_sec = {sec['id']: {'multi': 0, 'same': 0, 'band1': 0, 'spread': 0.0} for sec in rubric.sections}
+    pairs_dis = []
+    for sec in rubric.sections:
+        for p in sec['params']:
+            if 'passport' in p or p.get('reference'):
+                continue
+            for n in incl:
+                c = cells[n][p['id']]
+                if c['sp'] is None:
+                    continue
+                multi += 1
+                spread_sum += c['sp']
+                b = by_sec[sec['id']]
+                b['multi'] += 1
+                b['spread'] += c['sp']
+                if c['sp'] <= 1:
+                    same += 1
+                    b['same'] += 1
+                if c['bands'] == 1:
+                    band1 += 1
+                    b['band1'] += 1
+                pairs_dis.append({'solution': n, 'id': p['id'], 'spread': c['sp'],
+                                  'scores': {m['label']: m['score'] for m in c['mm'] if m['score'] is not None}})
+    pairs_dis.sort(key=lambda x: (-x['spread'], x['id'], x['solution']))
+    agree = {'multi': multi, 'same_share': (same / multi) if multi else None,
+             'band_share': (band1 / multi) if multi else None,
+             'mean_spread': (spread_sum / multi) if multi else None,
+             'by_section': {k: {'multi': v['multi'],
+                                'same_share': (v['same'] / v['multi']) if v['multi'] else None,
+                                'band_share': (v['band1'] / v['multi']) if v['multi'] else None,
+                                'mean_spread': (v['spread'] / v['multi']) if v['multi'] else None}
+                            for k, v in by_sec.items()}}
+    # по моделям
+    per_model = []
+    place_by_model = {n: {} for n in incl}
+    prof_by_model = {}
+    for d in data:
+        acc = rej = na = 0
+        tot = 0
+        cnt = 0
+        for n in incl:
+            if n not in d['R']['cells']:
+                continue
+            for sec in rubric.sections:
+                for p in sec['params']:
+                    if 'passport' in p or p.get('reference'):
+                        continue
+                    x = d['R']['cells'][n][p['id']]
+                    if x['st'] in ('ok', 'ov'):
+                        acc += 1
+                        if isinstance(x['score'], int):
+                            tot += x['score']
+                            cnt += 1
+                    elif x['st'] == 'rej':
+                        rej += 1
+                    elif x['st'] == 'na':
+                        na += 1
+        per_model.append({'label': d['label'], 'accepted': acc, 'rejected': rej, 'na': na,
+                          'mean': (tot / cnt) if cnt else None, 'scored': cnt})
+        ps = {n: d['R']['prof_score'][n].get(base) for n in incl if n in d['R']['prof_score']}
+        prof_by_model[d['label']] = ps
+        have = {n: v for n, v in ps.items() if v is not None}
+        for n, v in have.items():
+            place_by_model[n][d['label']] = 1 + sum(1 for v2 in have.values() if v2 > v + 1e-9)
+    # пары моделей: одинаково ли упорядочили решения
+    pair_agree = []
+    for i in range(len(data)):
+        for j in range(i + 1, len(data)):
+            a, b = data[i]['label'], data[j]['label']
+            tot = same_o = 0
+            for x in range(len(incl)):
+                for y in range(x + 1, len(incl)):
+                    n1, n2 = incl[x], incl[y]
+                    pa1, pa2 = prof_by_model[a].get(n1), prof_by_model[a].get(n2)
+                    pb1, pb2 = prof_by_model[b].get(n1), prof_by_model[b].get(n2)
+                    if None in (pa1, pa2, pb1, pb2):
+                        continue
+                    tot += 1
+                    if sign_of(pa1, pa2) == sign_of(pb1, pb2):
+                        same_o += 1
+            pair_agree.append({'a': a, 'b': b, 'pairs': tot, 'share': (same_o / tot) if tot else None})
+    swaps = []
+    for x in range(len(incl)):
+        for y in range(x + 1, len(incl)):
+            n1, n2 = incl[x], incl[y]
+            orders = {}
+            for lab in labels:
+                v1, v2 = prof_by_model[lab].get(n1), prof_by_model[lab].get(n2)
+                if v1 is None or v2 is None:
+                    continue
+                orders[lab] = sign_of(v1, v2)
+            pos = sum(1 for v in orders.values() if v > 0)
+            neg = sum(1 for v in orders.values() if v < 0)
+            if pos >= 1 and neg >= 1:
+                swaps.append({'a': n1, 'b': n2, 'orders': orders, 'models_pos': pos, 'models_neg': neg})
+    swaps.sort(key=lambda z: (-min(z['models_pos'], z['models_neg']), z['a'], z['b']))
+    extra = {'labels': labels, 'excluded': excl, 'agree': agree, 'per_model': per_model, 'place_by_model': place_by_model,
+             'pair_agree': pair_agree, 'swaps': swaps[:60], 'swaps_total': len(swaps), 'disagree': pairs_dis[:60],
+             'base_profile': base, 'prof_by_model': prof_by_model, 'multi': multi}
+    return mstate, M, extra, warnings
+
+
+def merged_path(*parts):
+    return os.path.join(HERE, 'merged', *parts)
+
+
+def merge_result_md(rubric, mstate, M, extra):
+    sols = mstate['solutions']
+    n_m = len(extra['labels'])
+    mlab = {lab: 'М%d' % (i + 1) for i, lab in enumerate(extra['labels'])}
+    L = []
+    L.append('# Сведение прогонов на разных моделях')
+    L.append('')
+    L.append('Хеш рубрики (sha256): %s' % rubric.sha)
+    L.append('Моделей (прогонов): %d, решений в сведении: %d. Сводный балл — медиана баллов моделей.' % (n_m, len(sols)))
+    L.append('Баллы — проценты от максимума; «—» означает, что раздел не оценён.')
+    L.append('')
+    ids = [s['id'] for s in rubric.sections]
+    L.append('## Сводные баллы по разделам')
+    L.append('')
+    L.append('| Решение | ' + ' | '.join('р.' + i for i in ids) + ' |')
+    L.append('|' + '---|' * (len(ids) + 1))
+    for s in sols:
+        L.append('| %s | ' % s['letter'] + ' | '.join(pct_str(M['sec_score'][s['name']][i]) for i in ids) + ' |')
+    L.append('')
+    L.append('## Оси (сводные)')
+    L.append('')
+    axn = list(rubric.axes.keys())
+    L.append('| Решение | ' + ' | '.join(axn) + ' |')
+    L.append('|' + '---|' * (len(axn) + 1))
+    for s in sols:
+        L.append('| %s | ' % s['letter'] + ' | '.join(pct_str(M['axes'][s['name']][a]) for a in axn) + ' |')
+    L.append('')
+    L.append('## Места в профилях (сводные)')
+    L.append('')
+    L.append('| Решение | ' + ' | '.join(M['prof_names']) + ' |')
+    L.append('|' + '---|' * (len(M['prof_names']) + 1))
+    for s in sols:
+        cx = []
+        for pn in M['prof_names']:
+            pl = M['places'][s['name']][pn]
+            cx.append('—' if pl is None else '%d (%s)' % (pl, pct_str(M['prof_score'][s['name']][pn])))
+        L.append('| %s | ' % s['letter'] + ' | '.join(cx) + ' |')
+    L.append('')
+    L.append('## Места в профиле «%s» по каждой модели' % extra['base_profile'])
+    L.append('')
+    L.append('| Решение | ' + ' | '.join(mlab[l] for l in extra['labels']) + ' | сводное |')
+    L.append('|' + '---|' * (n_m + 2))
+    for s in sols:
+        n = s['name']
+        L.append('| %s | ' % s['letter'] + ' | '.join(str(extra['place_by_model'][n].get(l, '—')) for l in extra['labels'])
+                 + ' | %s |' % ('—' if M['places'][n][extra['base_profile']] is None else M['places'][n][extra['base_profile']]))
+    L.append('')
+    ag = extra['agree']
+    L.append('## Согласие моделей')
+    L.append('')
+    if ag['multi']:
+        L.append('Пар (решение, параметр) с баллами от двух и более моделей: %d.' % ag['multi'])
+        L.append('Размах не больше 1: %s %%. Все модели в одной полосе: %s %%. Средний размах: %.2f.' % (
+            pct_str(ag['same_share'] * 100), pct_str(ag['band_share'] * 100), ag['mean_spread']))
+        L.append('')
+        L.append('| Раздел | пар | размах не больше 1, % | в одной полосе, % | средний размах |')
+        L.append('|---|---|---|---|---|')
+        for i in ids:
+            b = ag['by_section'][i]
+            if b['multi']:
+                L.append('| %s | %d | %s | %s | %.2f |' % (i, b['multi'], pct_str(b['same_share'] * 100),
+                                                            pct_str(b['band_share'] * 100), b['mean_spread']))
+    else:
+        L.append('Пар с баллами от двух и более моделей нет.')
+    L.append('')
+    L.append('## Счётчики по моделям (строгость оценщика — средний балл)')
+    L.append('')
+    L.append('| Модель | принято | не засчитано | неприменимо | средний балл |')
+    L.append('|---|---|---|---|---|')
+    for x in extra['per_model']:
+        L.append('| %s | %d | %d | %d | %s |' % (mlab[x['label']], x['accepted'], x['rejected'], x['na'],
+                                               '—' if x['mean'] is None else '%.2f' % x['mean']))
+    L.append('')
+    L.append('## Пары моделей, одинаково упорядочившие решения (профиль «%s»)' % extra['base_profile'])
+    L.append('')
+    for pa in extra['pair_agree']:
+        L.append('- %s и %s: %s' % (mlab[pa['a']], mlab[pa['b']], '—' if pa['share'] is None else '%s %% пар (из %d)' % (
+            pct_str(pa['share'] * 100), pa['pairs'])))
+    L.append('')
+    L.append('Пар решений, порядок которых различается у моделей: %d.' % extra['swaps_total'])
+    L.append('')
+    return '\n'.join(L) + '\n'
+
+
+def cmd_merge(args):
+    rubric = Rubric()
+    runs = find_runs(args)
+    mstate, M, extra, warnings = merge_runs(rubric, runs)
+    data = build_report_data(rubric, mstate, M)
+    cmp_names = [r[1] for r in runs]
+    data['merge'] = {
+        'n': len(runs), 'labels': cmp_names, 'multi': extra['multi'],
+        'same_share': extra['agree']['same_share'] or 0.0, 'band_share': extra['agree']['band_share'] or 0.0,
+        'mean_spread': extra['agree']['mean_spread'] or 0.0,
+        'per_model': extra['per_model'], 'place_by_model': extra['place_by_model'], 'base_profile': extra['base_profile'],
+        'pair_agree': extra['pair_agree'], 'swaps': extra['swaps'], 'swaps_total': extra['swaps_total'],
+        'disagree': extra['disagree'], 'excluded': extra['excluded'], 'warnings': warnings}
+    html = HTML_HEAD + embed_json(data) + HTML_TAIL
+    write_atomic(merged_path('report.html'), html)
+    write_atomic(merged_path('RESULT.md'), merge_result_md(rubric, mstate, M, extra))
+    mj = {'rubric_sha256': rubric.sha, 'runs': [{'dir': r[0], 'label': r[1]} for r in runs],
+          'solutions': [{'name': s['name'], 'letter': s['letter']} for s in mstate['solutions']],
+          'excluded': extra['excluded'], 'warnings': warnings,
+          'sec_score': M['sec_score'], 'axes': M['axes'], 'prof_score': M['prof_score'], 'places': M['places'],
+          'pair_changes': M['pair_changes'], 'agree': extra['agree'], 'per_model': extra['per_model'],
+          'place_by_model': extra['place_by_model'], 'prof_by_model': extra['prof_by_model'],
+          'pair_agree': extra['pair_agree'], 'swaps': extra['swaps'], 'swaps_total': extra['swaps_total'],
+          'disagree': extra['disagree'],
+          'cells': {n: {pid: {'st': c['st'], 'score': c['score'], 'sp': c['sp'], 'bands': c['bands'], 'mm': c['mm']}
+                        for pid, c in cs.items()} for n, cs in M['cells'].items()}}
+    write_json(merged_path('merge.json'), mj)
+    say('Сведено прогонов: %d (%s); решений в сведении: %d.' % (len(runs), ', '.join(cmp_names), len(mstate['solutions'])))
+    for w in warnings:
+        say('Предупреждение: ' + w)
+    ag = extra['agree']
+    if ag['multi']:
+        say('Согласие моделей: пар с баллами от двух и более моделей %d; размах не больше 1 — %s %%; в одной полосе — %s %%.' % (
+            ag['multi'], pct_str(ag['same_share'] * 100), pct_str(ag['band_share'] * 100)))
+    say('Отчёт: ' + merged_path('report.html'))
+    say('Числа: ' + merged_path('RESULT.md'))
+    say('Все сведённые числа: ' + merged_path('merge.json'))
+    return 0
+
+
 HELP = '''Статический бенчмарк решений. Запуск: python bench-static/bench.py <команда>
 
   init --solution ИМЯ=ПУТЬ [--solution ...] [--window-tokens N]
@@ -2946,6 +3459,10 @@ HELP = '''Статический бенчмарк решений. Запуск: 
         показывает, что выполнено и что делать дальше; с --for — только чтение названных решений
   report
         собирает out/report.html и out/RESULT.md
+  keep МЕТКА
+        откладывает законченный прогон: переименовывает out в out-МЕТКА
+  merge [ПАПКА ...]
+        сводит прогоны на разных моделях (без аргументов — все out-* и out) в папку merged/
 Пишет только в папку out/ рядом со скриптом.'''
 
 
@@ -2959,9 +3476,10 @@ def main(argv):
         say(HELP)
         return 0 if argv else 2
     cmd, rest = argv[0], argv[1:]
-    table = {'init': cmd_init, 'check': cmd_check, 'status': cmd_status, 'report': cmd_report}
+    table = {'init': cmd_init, 'check': cmd_check, 'status': cmd_status, 'report': cmd_report,
+             'keep': cmd_keep, 'merge': cmd_merge}
     if cmd not in table:
-        say('Неизвестная команда «%s». Доступны: init, check, status, report.' % cmd)
+        say('Неизвестная команда «%s». Доступны: init, check, status, report, keep, merge.' % cmd)
         return 2
     try:
         return table[cmd](rest)
