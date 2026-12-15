@@ -103,6 +103,7 @@ def test_a_declaration_with_a_type_and_a_literal_leaves_the_file_out(rel: str, l
     f"""(b'<property name="password" value="{S}"/>', False)""",
     f'val tokenType: String = "{S}"',  # the key is the end of the name, not its beginning
     f'if not password:\n    error = "{S}"',  # the type stands on the line of the key
+    f'x = {{password: flag == "{S}"}}',  # a comparison, no declaration
     'val token: String = "java.net.socks.password"',  # a dotted name of a property, as before
 ])
 def test_a_declaration_with_a_type_and_no_literal_stays_in_the_inventory(line: str) -> None:
