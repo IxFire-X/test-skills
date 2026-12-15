@@ -1190,7 +1190,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "duration_sec": _seconds(events[0].get("observed_at"), events[-1].get("observed_at")) if events else None,
         "steps": [{"seq": event["seq"], "event": event["event_type"], "stage": event.get("stage_instance_id"),
                    "batch": event.get("batch_id") or event.get("kind"), "at": event.get("observed_at")} for event in events],  # a publication: what it published
-        "model_calls": calls, "model_totals": model_totals(calls), "step_sizes": measured,
+        "model_calls": calls, "model_totals": model_totals(calls, _window(project, limits)), "step_sizes": measured,
         "phases": phases(events), "input_composition": composition, "refusals": refused, "canon": canon_numbers(document),
         "tmp": tmp_usage(root, project),
         "warnings": budget_warnings(calls, measured) + (["STEP_OUTPUT_LARGE"] if any(call.get("output_large") for call in calls) else [])
@@ -1271,10 +1271,20 @@ def _header_date_note(root: Path, attempt_id: str | None, events: Sequence[Mappi
     return f"дата заголовка {date} — из прошлого прогона" + (f" {source}" if source else "")
 
 
-def model_totals(calls: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    """The calls a model made, summed: the bytes it read and wrote and the estimates in tokens (the answer by the bytes it wrote)."""
+def _window(project: Path, limits: Mapping[str, Any] | None) -> int:
+    from tools.step_size import step_window  # the heavy module is loaded when a report is made
+
+    return step_window(project, limits)
+
+
+def model_totals(calls: Sequence[Mapping[str, Any]], window: int | None = None) -> dict[str, Any]:
+    """The calls a model made, summed: the bytes it read and wrote and the estimates in tokens (the answer by the bytes it wrote); with the *window* of the model in bytes
+    (0 — switched off) also the biggest step against it: ``largest_step_bytes`` (input with the role) of ``largest_step_stage``."""
     made = [call for call in calls if call.get("by") == "model"]
-    return {"calls": len(made),
+    biggest = max(made, key=lambda call: int(call.get("input_bytes") or 0) + int(call.get("role_bytes") or 0), default=None)
+    return {**({"window_bytes": window, "largest_step_bytes": int(biggest.get("input_bytes") or 0) + int(biggest.get("role_bytes") or 0), "largest_step_stage": str(biggest.get("stage"))}
+               if window is not None and biggest is not None else {}),
+            "calls": len(made),
             "input_bytes": sum(int(call.get("input_bytes") or 0) + int(call.get("role_bytes") or 0) for call in made),
             "input_tokens_est": sum(int(call.get("tokens_est") or 0) for call in made),
             "output_bytes": sum(int(call.get("output_raw_bytes") or call.get("output_bytes") or 0) for call in made),
@@ -1603,6 +1613,20 @@ def _carried_line(row: Mapping[str, Any]) -> str:  # the text the user approved
             f"(прогон {row['run_id'][:8]}, генератор — {row['models']}). Написано заново: {row['cases'] - row['carried']}. Ревью — всего набора.")
 
 
+LARGEST_STEP_NOTE = "Это размер входа шагов пакета, а не расход сессии: настоящие токены показывает ваша программа."
+
+
+def _largest_step_lines(totals: Mapping[str, Any]) -> list[str]:
+    """The line under the numbers: how big the biggest step of the run was against the window (nothing of the share when the window is switched off); the note that the size
+    is the package's own, not the tokens the session spent."""
+    window, size = totals.get("window_bytes"), totals.get("largest_step_bytes")
+    if not isinstance(size, int):
+        return []
+    if not window:
+        return [LARGEST_STEP_NOTE, ""]
+    return [f"Самый крупный шаг модели — {round(100 * size / window)} % окна ({totals['largest_step_stage']}, вход с ролью {size // 1000} КБ из {window // 1000} КБ). {LARGEST_STEP_NOTE}", ""]
+
+
 def render_markdown(report: Mapping[str, Any]) -> str:
     counts = report["counts"]
     totals = report.get("model_totals") or model_totals(report["model_calls"])
@@ -1617,18 +1641,19 @@ def render_markdown(report: Mapping[str, Any]) -> str:
           if report.get("execution_source") else []), "",
         *_coverage_lines(report),
         "## Числа", "",
-        f"Вызовов модели {counts['model_calls']}, шагов кодом {counts['code_steps']}; "
+        f"Шагов модели {counts['model_calls']}, шагов кодом {counts['code_steps']}; "
         f"исходных SREQ {_dash(counts['source_requirements'])}, канонических CREQ {_dash(counts['canonical_requirements'])}.", "",
+        *_largest_step_lines(totals),
         *(f"- {key}: {_dash(_REVIEW_VERDICT.get(value, value) if key == 'review_verdict' else value)}" for key, value in counts.items() if not (key == "accepted" and report["policy_profile"] == execution_gate.CASES_ONLY)),  # no run by the profile: `False` there reads as a contradiction of the first line
         *([f"- Автоматизация частичная: {report['automation_split']['summary']}"] if report.get("automation_split") else []), "",
-        "## Вызовы модели", "", f"Время шага: {STEP_TIME_NOTE}.", "",
+        "## Шаги модели", "", f"Время шага: {STEP_TIME_NOTE}.", "",
         "| Стадия | Запрос в журнале | Время шага, с | Попытки | Байты входа | Токены (оценка) | Бюджет, Б | Влезает | Байты ответа | Токены ответа (оценка) |", "|---|---|---|---|---|---|---|---|---|---|",
         *(f"| {_dash(c['stage'])}{_BY_NOTE.get(c.get('by'), '')} | {_dash(c['requested_at'])} | {_dash(c['step_sec'])} | {_dash(c['transport_attempts'])} | "
           f"{_size_cell(c)} | {_tokens_cell(c)} | {_dash(c.get('budget_bytes'))} | {'—' if c.get('by') in ('code', 'reuse') else _dash(c.get('fits'))} | "
           f"{_dash(c.get('output_raw_bytes') if c.get('output_raw_bytes') is not None else c.get('output_bytes'))}{' (большой)' if c.get('output_large') else ''} | "
           f"{_dash(c.get('output_tokens_est'))} |"
           for c in report["model_calls"]),
-        f"| Итого по прогону | вызовов модели {totals['calls']} | | | {totals['input_bytes']} | {totals['input_tokens_est']} | | | "
+        f"| Итого по прогону | шагов модели {totals['calls']} | | | {totals['input_bytes']} | {totals['input_tokens_est']} | | | "
         f"{totals['output_bytes']} | {totals['output_tokens_est']} |", "",
         "## Предупреждения", "", *(_warning_line(code, report) for code in report["warnings"]),
         *(f"  - {row['case_id']} {row['step_id']}: {row['count']}" for row in report.get("data_mismatch") or []),
