@@ -1,0 +1,127 @@
+"""Ratchet: at the top of a module the package imports only what is below it in the layers of ARCHITECTURE.md § 2.
+
+What the other tests already hold, and this one does not repeat: the cycle of the journal and the patch through the facade
+(``test_journal_facade``), the imports inside functions (``test_import_reasons``), the core never takes mode B (``test_exec_split``,
+``test_mode_b_split``).  This one holds the direction of the imports at the top of a module (also inside ``if`` and ``try``, never inside
+a function): a module of a layer takes only modules of its own layer or below; in the journal the chain runs left to right.
+The modules that § 2 does not name (``…``) are placed here by the table of the same shape; mode B and the tools of development stand
+outside the layers.  The upward imports that are still there are listed in ``KNOWN`` — the list only shrinks: a pair that is gone leaves it."""
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+
+COMMANDS = ("api", "run_pipeline", "run_scan", "run_facts", "run_report", "ready", "doctor", "assemble_sections", "zephyr_template_export")
+STEPS = ("stage_steps", "stages", "next_step", "scope_pause", "step_size", "requirements_file")
+SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry", "orchestrate_test_case_revision", "revision_selection", "review_view",
+           "review_canaries", "test_case_projections", "publish_test_case_bundle", "cases_import", "requirement_lines", "build_context",
+           "project_inventory", "existing_tests",
+           # not named by § 2 (its «…»): placed by what they are
+           "api_contract", "cases_scope", "code_skeleton", "context_marker_merge", "context_marker_parts", "discover_project", "drift_scan",
+           "finalize_attempt", "init_skillsrc", "reference_match", "report_canon", "review_edits", "stand", "style_samples", "test_design_hints",
+           "zephyr_csv")
+JOURNAL = ("run_store", "run_journal", "run_receipts", "review_ledger", "pilot_state", "model_records", "effective_canonical", "run_closure",
+           "model_inputs", "model_steps", "execution_journal")  # a module takes only the ones to its left
+BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine", "digests", "clock", "run_lock", "json_cli", "fixes", "secret_rules",
+        # not named by § 2: the helpers the journal and the base take
+        "call_trace", "doc_sections", "java_text", "module_ids", "names", "openspec_scope", "reuse_evidence", "scan_rules", "skillsrc_manifest",
+        "stack_catalog", "validate_artifact", "execution_gate", "pack_registry")
+OUTSIDE = ("automation_text", "automation_validation", "autotest_hints", "build_trace_document", "code_slices", "execution_adapters", "quarantine",
+           "trace_check", "exec_commands", "exec_runner", "run_tests", "generated_delta",  # mode B: the core takes it only through the gate
+           "ci_gate", "contract_check", "release_manifest", "render_contract_docs")  # the tools of development: nothing of the package takes them
+
+LAYERS: dict[str, tuple[int, int]] = {
+    **{name: (0, 0) for name in COMMANDS}, **{name: (1, 0) for name in STEPS}, **{name: (2, 0) for name in SUBJECT},
+    **{name: (3, place) for place, name in enumerate(JOURNAL)}, **{name: (4, 0) for name in BASE},
+}
+
+# (importer, imported): the upward imports that are there today.  The journal takes the inventory of the project, a subject module; the list only shrinks.
+KNOWN = {("run_journal", "project_inventory"), ("model_records", "project_inventory"), ("model_steps", "project_inventory")}
+
+
+def _top_imports(tree: ast.Module, modules: set[str]) -> set[str]:
+    """The modules of ``tools/`` a module takes at its top: its statements, and those inside ``if``/``try``/``with`` — not inside a function or a class."""
+    found: set[str] = set()
+
+    def visit(body: list[ast.stmt]) -> None:
+        for node in body:
+            if isinstance(node, ast.Import):
+                found.update(alias.name.split(".")[1] for alias in node.names if alias.name.startswith("tools."))
+            elif isinstance(node, ast.ImportFrom):
+                parts = (node.module or "").split(".")
+                if node.level == 0 and parts[0] == "tools" and len(parts) > 1:
+                    found.add(parts[1])
+                elif (node.level == 0 and parts == ["tools"]) or (node.level == 1 and not node.module):
+                    found.update(alias.name for alias in node.names if alias.name in modules)
+                elif node.level == 1 and node.module:
+                    found.add(parts[0])
+            elif isinstance(node, (ast.If, ast.Try, ast.With)):
+                for field in ("body", "orelse", "finalbody"):
+                    visit(getattr(node, field, []))
+                for handler in getattr(node, "handlers", []):
+                    visit(handler.body)
+
+    visit(tree.body)
+    return found
+
+
+def violations(tools: Path, layers: dict[str, tuple[int, int]]) -> set[tuple[str, str]]:
+    """The pairs (importer, imported) where a module takes, at its top, a module of a higher layer, or a later one of the chain of the journal."""
+    modules = {path.stem for path in tools.glob("*.py")}
+    found: set[tuple[str, str]] = set()
+    for path in sorted(tools.glob("*.py")):
+        if path.stem not in layers:
+            continue
+        for target in _top_imports(ast.parse(path.read_text(encoding="utf-8")), modules):
+            if target == path.stem or target not in layers:
+                continue
+            (layer, place), (target_layer, target_place) = layers[path.stem], layers[target]
+            if target_layer < layer or (layer == target_layer == 3 and target_place > place):
+                found.add((path.stem, target))
+    return found
+
+
+def test_no_module_takes_a_higher_layer_at_its_top_but_the_known_ones() -> None:
+    assert violations(TOOLS, LAYERS) - KNOWN == set()
+
+
+def test_a_known_upward_import_that_is_gone_leaves_the_list() -> None:
+    assert KNOWN - violations(TOOLS, LAYERS) == set()
+
+
+def test_every_module_of_tools_has_a_layer_or_stands_outside() -> None:
+    assert {path.stem for path in TOOLS.glob("*.py")} - set(LAYERS) - set(OUTSIDE) == set()
+    assert (set(LAYERS) | set(OUTSIDE)) - {path.stem for path in TOOLS.glob("*.py")} == set()  # a module that is gone leaves the table
+
+
+def _tree(folder: Path, files: dict[str, str]) -> Path:
+    folder.mkdir()
+    for name, text in files.items():
+        (folder / f"{name}.py").write_text(text, encoding="utf-8")
+    return folder
+
+
+SMALL = {"low": (3, 0), "middle": (2, 0), "high": (0, 0), "first": (3, 1), "second": (3, 2)}
+
+
+def test_a_lower_module_that_takes_a_higher_one_is_a_violation_in_each_form_of_import(tmp_path: Path) -> None:
+    folder = _tree(tmp_path / "tools", {"low": "from tools import high\n", "middle": "from tools.high import x\n", "high": "", "first": "import tools.high\n", "second": ""})
+    assert violations(folder, SMALL) == {("low", "high"), ("middle", "high"), ("first", "high")}
+
+
+def test_a_module_that_takes_a_lower_or_an_equal_layer_is_clean(tmp_path: Path) -> None:
+    folder = _tree(tmp_path / "tools", {"low": "", "middle": "from tools import low\n", "high": "from tools import middle, low\nfrom tools.middle import y\n", "first": "", "second": ""})
+    assert violations(folder, SMALL) == set()
+
+
+def test_in_the_journal_the_chain_runs_left_to_right(tmp_path: Path) -> None:
+    folder = _tree(tmp_path / "tools", {"low": "", "middle": "", "high": "", "first": "from tools import second\n", "second": "from tools import first\n"})
+    assert violations(folder, SMALL) == {("first", "second")}
+
+
+def test_an_import_in_a_try_or_an_if_counts_and_one_inside_a_function_does_not(tmp_path: Path) -> None:
+    folder = _tree(tmp_path / "tools", {"low": "try:\n    from tools import high\nexcept ImportError:\n    pass\n", "middle": "if True:\n    import tools.high\n",
+                                          "high": "", "first": "def later():\n    from tools import high\n", "second": ""})
+    assert violations(folder, SMALL) == {("low", "high"), ("middle", "high")}
