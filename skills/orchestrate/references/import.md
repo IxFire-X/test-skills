@@ -6,7 +6,7 @@
 a repeat changes nothing); it publishes the case skeleton itself. The last input of a `tc-generator` batch is the skeleton of its cases only: the code puts it into the batch request.
 The human fields of the cases do not change.
 
-`scan --cases <csv> --docs <doc>`: the step `context-marker:requirements` is done by the model — by the documents and the CSV, with the case links `case_links`
+`scan --cases <csv> --docs <doc>`: the step `context-marker:requirements` is done by the model — by the documents and the ready cases listed in `read`, with the case links `case_links`
 (a refusal of the links — `IMPORT_CASE_LINKS`, the only repeat of the stage); parts and `merge` — as usual. The case skeleton is published by `submit --stage plan` as its first action, before the plan is written.
 The merge marker takes the requirements linked to a case and adds by code `SREQ-CSV-<row>` for a case outside the documents;
 a requirement without a case in the CSV stays a requirement: the generator writes new cases for it next to the imported ones (Key empty; the batch skeleton names them in `write`), the report and `questions-for-analyst.md` name it.

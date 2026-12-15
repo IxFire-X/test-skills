@@ -49,7 +49,7 @@ when authorized, but cannot replace an action the case requires through the inte
 Keep the accepted operations, data and Expected unchanged; an application defect remains
 FAIL. Neither a long scenario nor a particular assertion/HTTP library is required.
 
-For each manual step declare exactly one manual disposition. `BLOCKED` is permitted only for a canonical blocker and has nonempty diagnostics with empty files, symbols, relations, and dispositions. Do not report a project-discovery or dependency failure as canonical blocking.
+For each manual step declare exactly one manual disposition. `BLOCKED` is permitted only when every case has a canonical blocker and has nonempty diagnostics with empty files, symbols, relations, and dispositions. Do not report a project-discovery or dependency failure as canonical blocking.
 
 Use project-native discovery and declare output only below the selected module's active test root. The automation artifact is a proposed file set; only the controller may materialize it after accepted static review. Do not edit the application, existing tests, configuration, lock files, or dependencies. Keep secrets as runtime handles only. `submit` checks the artifact (meaning and static runner fit) before the write; `submit --dry-run` shows the diagnostics. Exact accepted generated-source execution is gated by static review of the complete binding chain and then the project-native test process; it never fabricates runtime provider values.
 
