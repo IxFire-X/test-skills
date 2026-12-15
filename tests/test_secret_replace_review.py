@@ -60,13 +60,13 @@ def _documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, byt
     return receipt_documents(root, state["attempts"][-1]["attempt_id"], state)
 
 
-def test_a_mark_that_cites_a_line_of_the_csv_quotes_the_line_with_the_value_hidden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_mark_that_cites_a_line_of_the_csv_quotes_no_line_of_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.requirement_lines import requirement_source
 
     documents = _documents(tmp_path, monkeypatch)
     source = requirement_source({"provenance": ["cases/zephyr.csv:2"]}, documents)
     assert V.encode() not in documents["cases/zephyr.csv"] and V not in json.dumps(source, ensure_ascii=False)
-    assert "<пароль>" in source["text"]  # the line is cited, with the value hidden
+    assert source["text"] is None and source["missing"] == "csv_line"  # v0.10: only the cells the package reads are quoted, never a line of the file
 
 
 def _requirement_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: str) -> tuple[Path, Path]:
