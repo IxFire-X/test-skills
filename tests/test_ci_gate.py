@@ -170,6 +170,15 @@ def test_a_ruff_that_stops_with_an_error_is_not_runnable(gate_root: Path, monkey
     assert "NOT_RUNNABLE: ruff stopped: ruff failed: bad config" in capsys.readouterr().err
 
 
+def test_ruff_runs_with_the_config_of_the_root_and_leaves_no_cache_in_it(gate_root: Path, monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(ci_gate.subprocess, "run", _runner(calls))
+    ci_gate.main(["--root", str(gate_root)])
+
+    command = next(command for command, _ in calls if command[1:3] == ["-m", "ruff"])
+    assert "--no-cache" in command and command[command.index("--config") + 1] == str(gate_root.resolve() / "ruff.toml")
+
+
 def test_the_pack_only_gate_has_limits_and_no_ruff(gate_root: Path, monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(ci_gate.subprocess, "run", lambda command, **kwargs: calls.append((command, kwargs)) or subprocess.CompletedProcess(command, 0))
