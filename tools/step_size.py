@@ -85,6 +85,11 @@ def _live_limits(project: Path) -> Mapping[str, Any]:
     return load_skillsrc(path).get("limits") or {}
 
 
+def live_limits(project: Path) -> Mapping[str, Any]:
+    """The ``limits`` of the live ``.skillsrc``, read once: a caller that asks several of them hands the mapping on (``step_budget`` and ``step_window`` take it as *limits*)."""
+    return _live_limits(project)
+
+
 def run_limits(project: Path, root: Path, state: Any, attempt_id: str) -> tuple[Mapping[str, Any], str | None]:
     """The ``limits`` of the ``.skillsrc`` the run froze — ``(limits, note)``.  The baseline keeps the digest of the file's bytes, not its
     values: the live file counts only while its bytes are those of the baseline; edited since the scan it gives ``({}, LIMITS_DRIFT_NOTE)`` — the defaults,

@@ -232,18 +232,69 @@ def test_the_number_for_the_human_of_a_review_over_the_budget_is_the_projects_ow
     assert f"не больше {review_cap(run['project'])}" in budget["human"] and "не больше 59" not in budget["human"], budget  # not the number of the default budget
 
 
-def test_the_number_for_the_human_of_an_autotest_step_over_the_budget_is_of_the_language_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _over_budget_autotest_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, dict]:
     from tests.helpers import prepare_stage
     from tests.helpers_mode_b import INDEPENDENT, run_generator, shared_autotest_run
-    from tools import build_context, step_size
+    from tools import step_size
 
     run = shared_autotest_run(tmp_path)
     assert run_generator(run)[0] == 0
-    project = Path(run["root"]).parents[1]
-    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 18_000)
-    asked: list[tuple] = []
-    real = build_context.review_cap
-    monkeypatch.setattr(build_context, "review_cap", lambda *args, **kwargs: asked.append((args, kwargs)) or real(*args, **kwargs))
+    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 18_000)  # less than the review of the autotests takes
     code, out = prepare_stage(run["root"], "autotest-reviewer:r1", *INDEPENDENT)
     assert code == 0 and out["result"]["budget"]["fits"] is False, out
-    assert any(args and args[0] is not None and Path(args[0]).resolve() == project.resolve() and args[1] is True and "python" in (*args, *kwargs.values()) for args, kwargs in asked), asked  # the project and the language of its baseline
+    return Path(run["root"]).parents[1], out["result"]["budget"]
+
+
+def test_the_phrase_for_the_human_of_an_autotest_step_over_the_budget_is_asked_with_the_language_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import step_size
+
+    asked: list[tuple] = []
+    real = step_size.over_budget_human
+    monkeypatch.setattr(step_size, "over_budget_human", lambda *args: asked.append(args) or real(*args))
+    project, _budget = _over_budget_autotest_review(tmp_path, monkeypatch)
+    assert [(role, Path(where).resolve(), language) for role, where, language in asked] == [("autotest-reviewer", project.resolve(), "python")], asked  # the project and the adapter of its baseline
+
+
+def test_the_hint_of_an_autotest_step_over_the_budget_is_asked_with_the_language_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import build_context
+
+    asked: list[tuple] = []
+    real = build_context.review_cap
+    monkeypatch.setattr(build_context, "review_cap", lambda *args, **kwargs: asked.append(args) or real(*args, **kwargs))
+    _over_budget_autotest_review(tmp_path, monkeypatch)
+    assert any(args[1:] == (True, "python") for args in asked), asked  # the hint of ``measure``: automation, and the language
+
+
+def test_a_big_budget_does_not_silence_the_window_state(tmp_path: Path) -> None:
+    from tools.build_context import large_document
+
+    project = _project(tmp_path, "# Т\n")
+    (project / ".skillsrc").write_text('{"project":{"name":"p","language":"python"},"limits":{"step_input_bytes":5000000}}', encoding="utf-8")
+    found = large_document(project, {}, {}, False, 128)  # the budget holds 128 numbers, the window of 1 000 000 B does not
+    assert found and "Ревью, скорее всего, не поместится в окно модели" in found[1], found
+
+
+def test_the_expected_answer_is_part_of_the_estimate_against_the_window(tmp_path: Path) -> None:
+    from tools.build_context import REVIEW_PER_NUMBER, large_document
+    from tools.step_size import MODES, REVIEW_ANSWER_BYTES, role_files
+
+    project = _project(tmp_path, "# Т\n")
+    role = sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
+    fits = (850_000 - role - REVIEW_ANSWER_BYTES["tc-reviewer"]) // REVIEW_PER_NUMBER  # the last count the review holds with its role and its answer
+    assert "не поместится" not in large_document(project, {}, {}, False, fits)[1]
+    assert "не поместится" in large_document(project, {}, {}, False, fits + 1)[1]  # one number more, and without the answer in the sum it would still fit
+
+
+def test_the_estimate_of_a_bloated_marker_takes_the_language_and_the_lines_of_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import build_context, model_inputs
+
+    calls: list[tuple] = []
+    real = build_context.large_document
+    monkeypatch.setattr(build_context, "large_document", lambda *args, **kwargs: calls.append(args) or real(*args, **kwargs))
+    monkeypatch.setattr(model_inputs, "PROFILE_LOCAL_PILOT", "cases-only-v1")  # a run of this profile is estimated as one with autotests: the language is asked
+    monkeypatch.setattr(model_inputs, "_autotest_language", lambda _root, _attempt: "python")
+    code, out = _planned(tmp_path, monkeypatch, capsys, _doc(30), 70)  # 70 rows at 30 numbers: bloated, and over the budget by its rows
+    assert code == 0 and len(calls) == 2, (out, calls)
+    first, second = calls
+    assert first[3] is True and second[3] is True and second[4] == 30  # the numbers of the document stand for the rows
+    assert second[6] == "python" and second[7] and second[7] == first[7], second  # the language and the lines of the requirements of the plan
