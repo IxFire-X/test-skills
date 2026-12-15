@@ -151,7 +151,6 @@ AUTOTEST_PER_NUMBER = 13_000  # B of the input of the autotest review per number
 AUTOTEST_CAMPAIGN_PER_NUMBER = {"java": 23_000, "python": 8_000}  # B of the input of the autotest review per number on the campaign of 09.12 (Java up to 22.7 KB, Python 4.2 KB per case): a warning only, beside the stop above
 AUTOTEST_CAMPAIGN_ADVICE = "меньше требований за прогон (не больше {cap}): документ по разделам (`--docs путь#раздел`) или требования по файлам, прогоны по очереди"
 IMPORT_PER_CASE = 4_500  # B of the review view per case of an imported CSV: w2-upd 187 557 / 44 cases = 4 263 (the case is the human's, not a numbered statement of 8 KB)
-REVIEW_SOFT = 300_000  # the view up to 250 KB caught 3 of 3 in 6 runs of 8 and never fewer than 2; at 252 KB 2, at 325 KB 1: a warning from 300 KB (37 numbers), w3-mm (35 numbers, 280 KB) has none
 
 
 NOT_DIVISIBLE = "по заголовкам документ разделить нечем"
@@ -216,9 +215,9 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     over = next(((size, limit) for size, limit in pairs if size > limit), None)
     campaign = AUTOTEST_CAMPAIGN_PER_NUMBER.get(str(language).lower(), AUTOTEST_CAMPAIGN_PER_NUMBER["java"]) if automation else 0
     tight = over is None and bool(campaign) and total * campaign > pairs[1][1]  # the second level: the autotest steps do not fit with room to spare, the plan still goes on
-    if over is None and not tight and total * REVIEW_PER_NUMBER <= REVIEW_SOFT:
+    if over is None and not tight:
         return None
-    cap = min(REVIEW_SOFT // REVIEW_PER_NUMBER, review_cap(project, automation, language))  # a run with autotests: the runs the advice names are those its plan will not warn of
+    cap = review_cap(project, automation, language)  # a run with autotests: the runs the advice names are those its plan will not warn of
     leaves: list[tuple[str, str | None, int]] | None = []
     for path, (text, lines, within) in marks.items():
         found = split_sections(text, lines, cap, within) if within or len(lines) > cap else [(None, len(lines))]
@@ -235,8 +234,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     head = (f"документ большой: {total} требований, вход {'ревью' if over == pairs[0] else 'ревью автотестов'} выйдет примерно {over[0] // 1000} КБ при бюджете шага {over[1] // 1000} КБ. "
             "Это оценка по числу требований; прогон идёт дальше" if over else
             f"по замерам прошлых прогонов вход ревью автотестов ≈ {total * campaign} Б при {total} требованиях — больше бюджета шага {pairs[1][1]} Б: "
-            "шаги автотестов могут не уместиться в окно модели; прогон идёт дальше" if tight else
-            f"оценка вида ревью {total * REVIEW_PER_NUMBER} Б при {total} номерах: такой объём ревью на прошлых прогонах проверялся слабее (190 КБ — контрольные ошибки 3 из 3, 325 КБ — 1 из 3)")
+            "шаги автотестов могут не уместиться в окно модели; прогон идёт дальше")
     if len(runs) < 2:
         return False, head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_ADVICE.format(cap=cap)
     from tools.run_scan import printed_or

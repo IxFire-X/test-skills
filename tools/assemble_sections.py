@@ -126,7 +126,7 @@ def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
 
 def _leaves(project: Path, doc: str) -> tuple[str, list[tuple[str | None, int, int, int]]]:
     """The document's path in the project and the sections ``ready`` tells it apart by: ``(heading or None for the whole file, first line, last line, numbers)``."""
-    from tools.build_context import REVIEW_PER_NUMBER, REVIEW_SOFT, counted_labels
+    from tools.build_context import counted_labels, review_cap
     from tools.doc_sections import find_section, split_sections
 
     try:
@@ -135,7 +135,8 @@ def _leaves(project: Path, doc: str) -> tuple[str, list[tuple[str | None, int, i
     except (OSError, ValueError):
         raise AssembleRefused("ASSEMBLE_DOC", doc) from None
     lines = sorted(line for line, _label in counted_labels(text))
-    found = split_sections(text, lines, REVIEW_SOFT // REVIEW_PER_NUMBER) if len(lines) > REVIEW_SOFT // REVIEW_PER_NUMBER else None
+    cap = review_cap(project)  # the runs of ``ready`` are cut by the same number: what the review of the step budget holds
+    found = split_sections(text, lines, cap) if len(lines) > cap else None
     rel = path.relative_to(project.resolve()).as_posix()
     if found is None:
         return rel, [(None, 1, len(text.splitlines()), len(lines))]
