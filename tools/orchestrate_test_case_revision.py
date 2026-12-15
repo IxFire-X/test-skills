@@ -552,22 +552,32 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
     from tools.batch_assembly import BatchAssemblyError
 
     basis = rework_basis(run_root, attempt_id)
+    imported = _run_imported(run_root, attempt_id)
     try:
         r3 = check_rework(basis["candidate"], basis["outcome"], _plain(value))
     except SelectionError as error:
+        if imported and getattr(error, "tracker", False) and (human := _imported_refusal(basis, value, imported)):
+            raise human from None  # the Key of an imported case is its human field: that rule has refused it, with that code, since the import is
         rows = [{**row, "fix": REWORK_FIX} for row in error.diagnostics]
         refusal = BatchAssemblyError(rows[0]["code"], rows[0]["message"], rows, REWORK_FIX)
         refusal.row_codes = getattr(error, "row_codes", ())
         raise refusal from None
-    imported = _run_imported(run_root, attempt_id)
-    if imported:  # a rejected imported case keeps its human fields byte for byte in the rework too; a new case is free
-        reworked = {case["case_id"] for case in value["test_cases"]}
-        changed = _imported_human_changes({**basis["candidate"], "test_cases": [case for case in basis["candidate"]["test_cases"] if case["case_id"] in reworked]},
-                                          _plain(value), imported, basis["candidate"]["test_cases"])
-        if changed:
-            message = "человеческие поля импорта изменены: " + ", ".join(changed[:12]) + " — верни их байт в байт, доработай только машинную часть"
-            raise BatchAssemblyError("IMPORT_HUMAN_FIELD_CHANGED", message, [{"path": path, "code": "IMPORT_HUMAN_FIELD_CHANGED", "message": message, "fix": REWORK_FIX} for path in changed[:12]], REWORK_FIX)
+    if imported and (human := _imported_refusal(basis, value, imported)):  # a rejected imported case keeps its human fields byte for byte in the rework too; a new case is free
+        raise human
     return {"rework": {"cases": len(value["test_cases"]), "set": len(r3["test_cases"])}}
+
+
+def _imported_refusal(basis: Mapping[str, Any], value: Mapping[str, Any], imported: Any) -> Any:
+    """``IMPORT_HUMAN_FIELD_CHANGED`` when the answer of the rework changes a human field of an imported case, else ``None``."""
+    from tools.batch_assembly import BatchAssemblyError
+
+    reworked = {case["case_id"] for case in value["test_cases"]}
+    changed = _imported_human_changes({**basis["candidate"], "test_cases": [case for case in basis["candidate"]["test_cases"] if case["case_id"] in reworked]},
+                                      _plain(value), imported, basis["candidate"]["test_cases"])
+    if not changed:
+        return None
+    message = "человеческие поля импорта изменены: " + ", ".join(changed[:12]) + " — верни их байт в байт, доработай только машинную часть"
+    return BatchAssemblyError("IMPORT_HUMAN_FIELD_CHANGED", message, [{"path": path, "code": "IMPORT_HUMAN_FIELD_CHANGED", "message": message, "fix": REWORK_FIX} for path in changed[:12]], REWORK_FIX)
 
 
 REWORK_FIX = ("ответ — {schema_version: \"1.0.0\", status: \"COMPLETE\", batch_id: \"rework-1\", test_cases: [...]} с ровно отклонёнными кейсами; у каждого те же case_id, "

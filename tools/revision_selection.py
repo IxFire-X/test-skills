@@ -537,8 +537,10 @@ def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
         if differs:
             raise _refuse("REWORK_CASE_IDENTITY", f"{case['case_id']}: {', '.join(differs)} differ from what the reviewer saw: the identity of a reworked case does not change")
         if tracker_fields(case.get("management")) != tracker_fields(before[case["case_id"]].get("management")):  # a Key or a link of a tracker is the CSV's, never the answer's
-            raise _refuse("REWORK_CASE_IDENTITY", f"{case['case_id']}: external_keys, external_links differ from what the reviewer saw: Key и ссылки кейса остаются как у кейса, "
-                                                  "который видело ревью: верни их без изменений, пустыми — если их не было")
+            refusal = _refuse("REWORK_CASE_IDENTITY", f"{case['case_id']}: external_keys, external_links differ from what the reviewer saw: Key и ссылки кейса остаются как у кейса, "
+                                                      "который видело ревью: верни их без изменений, пустыми — если их не было")
+            refusal.tracker = True  # of an imported case the rule of its human fields speaks first (``orchestrate_test_case_revision.check_rework_answer``)
+            raise refusal
     by_id = {case["case_id"]: case for case in answer["test_cases"]}
     back = _regroup(candidate, outcome, rejected)[0]  # the variants taken out with their group come back beside the reworked ones, as when every case passes
     r3 = copy.deepcopy(r2)
