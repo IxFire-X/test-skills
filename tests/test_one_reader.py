@@ -204,3 +204,33 @@ def test_a_rework_of_a_new_case_of_a_cases_run_may_not_name_a_key(tmp_path: Path
 
     code, refused = _rework(tmp_path, monkeypatch, capsys, NEW + 1, edit=lambda case: case["management"].update(external_keys={"zephyr_scale": "TC-99"}))
     assert code == 2 and refused["code"] == "REWORK_CASE_IDENTITY", refused
+
+
+# ---- the delivery text: what the README says of the import, of what the package does not see and of the folder of a run (a promise of the README held by no test fell behind the code in 0.9.1) ----
+
+def _readme() -> str:
+    return " ".join((Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8").split())
+
+
+def test_the_readme_names_the_profiles_v5_and_v6_for_the_import_of_cases() -> None:
+    assert "или CSV Камертона профилей v5 и v6 (выгрузку профиля v4 пакет не принимает). CSV без единого кейса пакет не примет" in _readme()
+
+
+def test_the_readme_lists_what_of_the_cases_the_package_does_not_check() -> None:
+    flat = _readme()
+    for words in ("- значение короче 6 знаков в колонке Key и токен в имени файла CSV или документа;",
+                  "- секрет, который модель записала на месте номера кейса или требования: в сообщении пакета он останется как есть;",
+                  "(«password: string», «password: required»)"):
+        assert words in flat, words
+
+
+def test_the_readme_says_what_the_folder_of_a_run_holds_whose_it_is_how_long_it_lives_and_what_goes_with_it() -> None:
+    flat = _readme()
+    assert "## Папка прогона" in flat and flat.index("## Пароли в документах и кейсах") < flat.index("## Папка прогона") < flat.index("## Ревью без отдельной сессии")
+    for words in ("лежит в `.pilot-runs/<run_id>` внутри проекта: формулировки требований, ответы модели, кейсы и ревью (`published/`), отчёт и журнал прогона",
+                  "Пароли, которые пакет умеет находить, туда не попадают; чего он не видит, перечислено в разделе «Пароли в документах и кейсах»",
+                  "Папка ваша: она лежит на диске того, кто запускал прогон",
+                  "В git она не попадёт, если дописать `.pilot-runs/` в `.gitignore` (HOW-TO-USE, раздел 2), — сам пакет этот файл не правит",
+                  "Срока хранения нет: пакет папку не удаляет, удалите её сами, когда она больше не нужна",
+                  "Вместе с ней пропадут кейсы, отчёт и журнал этого прогона, и следующий прогон не сможет перенести из неё готовые кейсы"):
+        assert words in flat, words
