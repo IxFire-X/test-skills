@@ -177,6 +177,8 @@ def review_cap(project: Path | None, automation: bool = False, language: str | N
         campaign = AUTOTEST_CAMPAIGN_PER_NUMBER.get(str(language).lower(), AUTOTEST_CAMPAIGN_PER_NUMBER["java"])
         caps += [room("autotest-reviewer") // AUTOTEST_PER_NUMBER, room("autotest-reviewer") // campaign]
     return max(1, min(caps))
+
+
 def _window_estimate(project: Path, total: int, automation: bool, language: str | None, per_number: int = REVIEW_PER_NUMBER, limits: Mapping[str, Any] | None = None) -> tuple[int, int, str] | None:
     """The third state of the plan: ``(estimated bytes, limit, what is written by then)`` of the first review whose estimated input, role and expected answer are over the share of the window
     the stop of ``prepare`` keeps to (``step_size.window_refusal``); None where all fit, or the project froze a window of 0.  The input is *total* numbers of *per_number* bytes (the review of
