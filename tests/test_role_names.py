@@ -178,3 +178,15 @@ def test_a_placeholder_for_the_command_is_left_to_the_test_of_the_defined_flags(
 def test_a_flag_of_the_command_beside_it_and_a_command_that_is_not_there() -> None:
     assert flags_beside_commands("`python -m tools.api prepare --run-root <run> --stage <id>`\n") == []
     assert flags_beside_commands("`python -m tools.no_such_command --root x`\n") == [(1, "tools.no_such_command")]
+
+
+def test_a_command_the_module_does_not_have_is_found_even_without_a_flag() -> None:
+    assert flags_beside_commands("`python -m tools.run_pipeline nosuch`\n") == [(1, "tools.run_pipeline nosuch")]
+
+
+def test_a_command_the_module_has_is_clean_without_a_flag() -> None:
+    assert flags_beside_commands("`python -m tools.run_pipeline scan` and `python -m tools.api submit`\n") == []
+
+
+def test_a_word_after_a_module_without_commands_is_prose_and_is_left_alone() -> None:
+    assert flags_beside_commands("python -m tools.doctor now\n") == []

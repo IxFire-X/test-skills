@@ -125,3 +125,16 @@ def test_an_import_in_a_try_or_an_if_counts_and_one_inside_a_function_does_not(t
     folder = _tree(tmp_path / "tools", {"low": "try:\n    from tools import high\nexcept ImportError:\n    pass\n", "middle": "if True:\n    import tools.high\n",
                                           "high": "", "first": "def later():\n    from tools import high\n", "second": ""})
     assert violations(folder, SMALL) == {("low", "high"), ("middle", "high")}
+
+
+def test_a_relative_import_is_a_violation_in_each_form(tmp_path: Path) -> None:
+    folder = _tree(tmp_path / "tools", {"low": "from . import high\n", "middle": "from .high import x\n", "high": "", "first": "from .second import y\n", "second": ""})
+    assert violations(folder, SMALL) == {("low", "high"), ("middle", "high"), ("first", "second")}
+
+
+def test_an_import_under_type_checking_does_not_count_and_the_else_of_it_does(tmp_path: Path) -> None:
+    folder = _tree(tmp_path / "tools", {
+        "low": "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from tools import high\n",
+        "middle": "import typing\nif typing.TYPE_CHECKING:\n    import tools.high\n",
+        "high": "", "first": "if TYPE_CHECKING:\n    pass\nelse:\n    from tools import second\n", "second": ""})
+    assert violations(folder, SMALL) == {("first", "second")}

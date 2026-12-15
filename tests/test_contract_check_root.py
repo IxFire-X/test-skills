@@ -44,3 +44,15 @@ def test_a_contract_of_another_package_names_the_keys_it_lacks(tmp_path: Path, c
 def test_a_contract_that_is_not_json_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     code, errors = _answer(_foreign(tmp_path, "not json"), capsys)
     assert code == 1 and errors and errors[0].startswith("contracts/pipeline.json: это не JSON: ")
+
+
+def test_a_contract_nested_two_hundred_thousand_brackets_deep_is_not_json_and_not_a_traceback(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, errors = _answer(_foreign(tmp_path, "[" * 200_000), capsys)
+    assert code == 1 and errors and errors[0].startswith("contracts/pipeline.json: это не JSON: ")
+
+
+def test_a_schema_nested_that_deep_does_not_stop_the_answer_either(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _foreign(tmp_path, "{}")
+    (root / "schemas" / "pipeline.schema.json").write_text("[" * 200_000, encoding="utf-8")
+    code, errors = _answer(root, capsys)
+    assert code == 1 and errors  # the deeper check names the schema it cannot read; the answer is JSON in every case
