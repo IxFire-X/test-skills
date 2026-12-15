@@ -372,3 +372,38 @@ def test_the_readme_says_what_the_folder_of_a_run_holds_whose_it_is_how_long_it_
                   "Срока хранения нет: пакет папку не удаляет, удалите её сами, когда она больше не нужна",
                   "Вместе с ней пропадут кейсы, отчёт и журнал этого прогона, и следующий прогон не сможет перенести из неё готовые кейсы"):
         assert words in flat, words
+
+
+# ---- the view of the cases always: the role of the requirements never opens the CSV of the user ----
+
+def _step_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], csv_text: str) -> tuple[Path, list[Path]]:
+    from tests.helpers_project import csv_project
+    from tests.helpers_run import csv_scan
+    from tests.test_secret_replace_review import _prepare
+    from tools.step_size import journal_files
+
+    code, scan = csv_scan(csv_project(tmp_path, csv_text), monkeypatch, docs=["docs/req.md"])
+    assert code == 0, scan
+    project, root = tmp_path / "project", Path(scan["run_root"])
+    assert _prepare(root, capsys)[0] == 0
+    return root, journal_files(project, root.name, "context-marker:requirements", None)
+
+
+def test_a_cases_view_is_written_when_nothing_is_hidden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.helpers_project import csv_row
+    from tools import cases_import
+
+    root, files = _step_files(tmp_path, monkeypatch, capsys, csv_row(data="—"))
+    view = cases_import.cases_view(root)
+    assert view.is_file() and view in files and not any(path.suffix == ".csv" for path in files)
+
+
+def test_a_value_of_a_column_the_package_does_not_read_is_not_in_the_view_of_the_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.helpers_project import HEADER, csv_row
+    from tools import cases_import
+
+    short = "Ab1!x7"  # invented: shorter than eight signs, so the file is taken, and in a column the reader takes no cell of
+    text = HEADER + ",Test Script (Plain Text)\r\n" + csv_row(data="—").split("\r\n", 1)[1].rstrip("\r\n") + f",password={short}\r\n"
+    root, files = _step_files(tmp_path, monkeypatch, capsys, text)
+    view = cases_import.cases_view(root)
+    assert view.is_file() and short.encode() not in view.read_bytes() and not any(path.suffix == ".csv" for path in files)

@@ -72,8 +72,8 @@ def test_a_csv_the_inventory_has_no_row_of_is_refused_unread(tmp_path: Path, mon
     assert refused.value.code == "IMPORT_CSV_CHANGED"
 
 
-def test_the_requirements_step_of_an_import_with_documents_still_reads_the_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    from tools import api
+def test_the_requirements_step_of_an_import_with_documents_reads_the_view_of_the_cases_never_the_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import api, cases_import
     from tools.step_size import stage_inputs
 
     code, scan = _scan(_project(tmp_path), monkeypatch, docs=["docs/req.md"])
@@ -82,7 +82,8 @@ def test_the_requirements_step_of_an_import_with_documents_still_reads_the_csv(t
     assert api.main(["prepare", "--run-root", str(run_root), "--stage", "context-marker:requirements"]) == 0
     capsys.readouterr()
     paths = [Path(row["path"]).relative_to(run_root.parents[1]).as_posix() for row in stage_inputs(run_root, "context-marker:requirements", write_views=False)["files"]]
-    assert [path for path in paths if not path.startswith(".pilot-runs/")] == ["docs/req.md", CSV_PATH]  # the documents of the run and the CSV (besides the view of the inventory); no file of a context receipt
+    view = cases_import.cases_view(run_root).relative_to(run_root.parents[1]).as_posix()
+    assert [path for path in paths if not path.startswith(".pilot-runs/")] == ["docs/req.md"] and view in paths  # the documents of the run; the CSV is read through the view of its cases, written for it whether it hides a value or not
 
 
 def test_ready_leaves_the_csv_of_cases_out_of_the_context_as_scan_does(tmp_path: Path) -> None:
