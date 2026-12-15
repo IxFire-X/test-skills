@@ -163,6 +163,51 @@ def test_run_roots_of_a_missing_or_linked_runs_folder_is_empty(tmp_path: Path, t
     assert run_store.run_roots(tmp_path) == []
 
 
+def test_run_roots_of_a_runs_that_is_a_file_is_empty(tmp_path: Path) -> None:
+    (tmp_path / ".pilot-runs").write_text("not a folder", encoding="utf-8")
+    assert run_store.run_roots(tmp_path) == []
+
+
+@pytest.mark.parametrize("error", [PermissionError("denied"), OSError(5, "input/output error")])
+def test_run_roots_lets_any_other_error_of_the_listing_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError) -> None:
+    """A listing that failed is no list without runs: the package must not go on as if no run were there (as the code before ``run_roots`` did not)."""
+    (tmp_path / ".pilot-runs").mkdir()
+
+    def broken(path: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(os, "scandir", broken)
+    with pytest.raises(OSError) as raised:
+        run_store.run_roots(tmp_path)
+    assert raised.value is error
+
+
+def test_run_roots_lets_the_error_of_one_entry_out_and_skips_one_that_went(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runs = tmp_path / ".pilot-runs"
+    (runs / "a").mkdir(parents=True)
+    (runs / "b").mkdir()
+    real = os.scandir
+
+    class Entry:
+        def __init__(self, entry: Any, error: OSError) -> None:
+            self.name, self._error = entry.name, error
+
+        def stat(self, **_kwargs: Any) -> Any:
+            raise self._error
+
+    def listing(path: Any) -> Any:
+        found = real(path)
+        entries = sorted(found, key=lambda entry: entry.name)
+        found.close()
+        return contextlib.nullcontext([Entry(entries[0], FileNotFoundError("gone")), entries[1]])
+
+    monkeypatch.setattr(os, "scandir", listing)
+    assert [path.name for path in run_store.run_roots(tmp_path)] == ["b"]
+    monkeypatch.setattr(os, "scandir", lambda path: contextlib.nullcontext([Entry(next(iter(real(path))), PermissionError("denied"))]))
+    with pytest.raises(PermissionError):
+        run_store.run_roots(tmp_path)
+
+
 @pytest.mark.parametrize("kind", ["junction", "symlink"])
 def test_the_run_root_of_a_link_is_refused_before_its_target_is_touched(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, watch: Callable[[], Watch], kind: str) -> None:
     (tmp_path / ".pilot-runs").mkdir()
