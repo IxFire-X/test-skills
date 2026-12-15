@@ -84,6 +84,19 @@ def test_a_pin_the_inventory_reads_already_stays_an_input_of_the_inventory(tmp_p
     assert baseline["binary_inputs"] == []
 
 
+def test_a_jar_of_a_context_root_outside_the_module_is_not_bound(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    _write(project, {"mod/src/a.py": b"x = 1\n", "shared/lib/x.jar": JAR})
+    (project / ".skillsrc").write_text(json.dumps({
+        "schema_version": "5.0.0", "version": "3.0", "project": {"name": "p"}, "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
+        "modules": [{"id": "mod", "root": "mod", "stack": {"language": "python", "build_tool": "pip"}, "paths": {"source": ["src"], "tests": ["tests"], "context": ["shared"]},
+                     "detected_from": ["pyproject.toml"]}],
+    }), encoding="utf-8")
+    inventory = build_inventory(project, project / "mod")
+    assert "shared/lib/x.jar" in {row["project_path"] for row in inventory["exclusions"]}
+    assert project_inventory._binary_execution_inputs(project, inventory) == ([], [])
+
+
 @pytest.mark.parametrize("change", ["edit", "add", "remove"])
 def test_a_jar_that_moved_after_scan_is_a_drift_naming_it(tmp_path: Path, change: str) -> None:
     project, baseline = _project(tmp_path, {"lib/dep.jar": JAR} if change != "add" else {})
