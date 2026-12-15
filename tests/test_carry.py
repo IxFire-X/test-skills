@@ -4,7 +4,6 @@ and the receipt of what is taken from it (step 3)."""
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 from typing import Any
 
@@ -128,11 +127,36 @@ def test_a_document_of_any_kind_the_package_takes_is_read(doc: str) -> None:
     assert _carried(_edited(_resting(call=f"{doc}:6 — x", doc=doc), 3)) == ["TC-2", "TC-4", "TC-5"]
 
 
-def test_a_huge_range_costs_no_time() -> None:
-    source = _resting(call="docs/spec.md:1-1000000 — x")
-    started = time.perf_counter()
-    _edited(source, 3)
-    assert time.perf_counter() - started < 1
+def _lines_run_in_carry(source: dict[str, Any]) -> int:
+    """How many lines of ``tools/carry.py`` the plan of an edited source runs, counted by a trace (no clock); more than 20 000 stops the count."""
+    import os
+    import sys
+
+    path, count, before = os.path.normcase(carry.__file__), 0, sys.gettrace()
+
+    def local(frame: Any, event: str, _arg: Any) -> Any:
+        nonlocal count
+        if event == "line":
+            count += 1
+            if count > 20_000:
+                raise AssertionError("the plan runs the range line by line")
+        return local
+
+    sys.settrace(lambda frame, event, _arg: local if os.path.normcase(frame.f_code.co_filename) == path else None)
+    try:
+        _edited(source, 3)
+    finally:
+        sys.settrace(before)
+    return count
+
+
+def test_a_range_costs_the_same_at_any_width() -> None:
+    assert _lines_run_in_carry(_resting(call="docs/spec.md:1-1000000 — x")) == _lines_run_in_carry(_resting(call="docs/spec.md:1-10 — x"))
+
+
+def test_no_requirements_leave_the_share_at_one() -> None:
+    plan = carry_plan({"source_requirements": [], "source_to_canonical_mappings": [], "test_cases": []}, [])
+    assert plan["carried"] == [] and plan["affected"] == [] and plan["share"] == 1.0
 
 
 def test_an_operation_of_the_setup_is_read() -> None:
