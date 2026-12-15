@@ -55,4 +55,4 @@ def test_a_schema_nested_that_deep_does_not_stop_the_answer_either(tmp_path: Pat
     root = _foreign(tmp_path, "{}")
     (root / "schemas" / "pipeline.schema.json").write_text("[" * 200_000, encoding="utf-8")
     code, errors = _answer(root, capsys)
-    assert code == 1 and errors  # the deeper check names the schema it cannot read; the answer is JSON in every case
+    assert code == 1 and errors[0].startswith("pipeline schema unavailable: ")  # the deeper check names the schema it cannot read

@@ -25,6 +25,7 @@
 ## 2. Слои
 Наверху модуля импортируют только тех, кто ниже; вверх — только внутри функции, и у нового такого импорта причина рядом обязательна (у старых причины не записаны, часть из них — фасад `pilot_state`, который снимается в v0.10; их число по модулям держит `tests/test_import_reasons.py` и только уменьшает). Цикл при импорте слоёв журнала
 ловит `tests/test_journal_facade.py` (свежий интерпретатор).
+Направление импортов наверху модуля держит `tests/test_layers.py`: таблица слоёв — в самом тесте (модули, которых ниже нет, поставлены по такой же форме), вверх и вправо по цепочке журнала краснеет; три нынешних нарушения (`run_journal`, `model_records`, `model_steps` → `project_inventory`) записаны в `KNOWN`, список только убывает. Не видны тесту импорт в теле класса или цикла и через `importlib`; импорт под `if TYPE_CHECKING:` не считается.
 ```
 команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  ready  doctor
 шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
@@ -48,8 +49,9 @@
   В код проекта пишет только режим Б (`generated_delta`, `materialize`) — по описи прогона.
 - **Журнал — только дописывается.** Событие — `run_journal.append_event`, состояние — `derive_state`; квитанция — запечатанный
   файл (`run_store`: поле `digest` — sha256 канонических байт без него).
+- **Ворота `ci_gate`** гоняют контракт, документы, ruff узким набором (`ruff.toml`: неиспользуемые и дважды определённые имена, неопределённое имя, голый и слепой `except`) и тесты; найденное ruff записано по файлу и правилу в `tests/ruff_debt.json` и только убывает (`tests/test_ruff_debt.py`, потолок суммы). `# noqa` — с кодом и причиной, `# ruff: noqa` на весь файл не пишется (`tests/test_noqa_reasons.py`; нынешние без причины считаны по файлам и только убывают). Тесты в CI идут в четыре процесса (`--jobs 4`); без флага — в один.
 - **Фасад `pilot_state`** (PEP 562) отдаёт имя модуля-владельца и пишет подмену из теста во все модули журнала. Остаётся и в v0.9: через него ещё ходят многие модули `tools/` и тесты, снятие — отдельная работа после v0.9;
-  новый код берёт имена у владельца.
+  новый код берёт имена у владельца. Число обращений к фасаду по модулям держит `tests/test_pilot_state_refs.py` и только уменьшает.
 - **Чужие скрытые имена не импортируются** (`tests/test_no_private_imports.py`, `EXCEPTIONS` только убывает). Соседу нужен
   помощник — у владельца появляется публичное имя (`run_root = _run_root`).
 - **Хеши — `tools.digests`** (`digest_bytes`, `json_digest`), формат `sha256:<hex>`. Канонический JSON — три байтовых вида, не сводить:
@@ -165,7 +167,7 @@
 | `trace_check` | mode-b | квитанция аудита трассы |
 | `quarantine` | mode-b | упавшие методы тестов как находки |
 | **разработка** | | |
-| `ci_gate` | dev | локальные ворота целостности (`git`) |
+| `ci_gate` | dev | ворота: контракт, документы, ruff, тесты (`--jobs N`, `--ruff-only`, `--pack-only`) |
 | `contract_check` | dev | проверка машинной правды `contracts/pipeline.json` и проекций |
 | `render_contract_docs` | dev | `CONTRACTS.md`, `PIPELINE.md` из контракта |
 | `release_manifest` | dev | `release/manifest.json` и списки файлов поставок |
@@ -174,7 +176,9 @@
 - Что запускать после правки и какие тесты ловят какой класс правки — таблица `tests/README.md`.
   Smoke: `-m "contract and not native and not slow"`; набор `contract` — `tests/contract/members.py`.
 - Сторожа устройства: `test_no_private_imports` (скрытые имена), `test_mode_b_split` и `test_exec_split` (шов режима Б),
-  `test_pack_profile` (состав поставок), `test_journal_facade` (фасад и свежий импорт слоёв), `test_release_manifest` (манифест), `test_architecture_map` (§4).
+  `test_pack_profile` (состав поставок), `test_journal_facade` (фасад и свежий импорт слоёв), `test_release_manifest` (манифест), `test_architecture_map` (§4),
+  `test_layers` (направление импортов), `test_pilot_state_refs` (обращения к фасаду), `test_role_names` (имена и флаги в текстах ролей и поставки),
+  `test_ruff_debt` и `test_noqa_reasons` (долг ruff и `# noqa`), `test_ci_workflow` (проверка на GitHub).
 - Безопасность — `test_sec_*`; тексты ролей и их бюджеты — `tests/contract/test_role_bytes.py`; снимок ключей CLI —
   `tests/contract/api-result-keys.json`.
 - Манифест пересобирать только из `git archive HEAD` (LF), не из рабочей копии.
