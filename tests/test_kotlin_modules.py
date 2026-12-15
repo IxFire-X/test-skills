@@ -106,6 +106,8 @@ def test_the_documents_say_that_kotlin_with_its_tests_in_a_kotlin_folder_gets_ca
     assert "Kotlin" in text and "src/test/kotlin" in text, name
 
 
-def test_the_readme_leaves_the_declaration_with_a_type_among_what_the_rule_of_the_source_code_does_not_catch() -> None:
+def test_the_readme_names_the_declaration_with_a_type_among_what_the_rule_of_the_source_code_catches() -> None:
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert 'val password: String = "…"' in text[text.index("В исходном коде:"):text.index("В CSV с кейсами:")]
+    section = text.split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
+    assert 'val password: String = "…"' in section[:section.index("### Чего пакет не ловит")]  # v0.10: the opening of the section says the rule reads it
+    assert 'val password: String = "…"' not in section[section.index("В исходном коде:"):section.index("В CSV с кейсами:")]

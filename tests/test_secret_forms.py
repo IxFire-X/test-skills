@@ -152,9 +152,13 @@ README_WORDS = {"scan", "SECRET_SUSPECTED", ".yml", ".properties", ".md", ".txt"
                 "passphrase", "!", "?", "->", "→", "api_key", "access_token", "auth_token", ";", ",", "'", ":", ":+", "://", "--cases",
                 "scan --reference", "--reference", "style.samples", "ready", "curl", "-u", "projection.zephyr.template"}
 README_LINES = {"userPassword: …": f"userPassword: {P}", 'password = "…"': f'password = "{P}"',
+                'val password: String = "…"': f'val password: String = "{P}"', 'const password: string = "…"': f'const password: string = "{P}"',
+                'password := "…"': f'password := "{P}"', 'var password string = "…"': f'var password string = "{P}"',
                 **{key: f"{key} {V}" for key in ("passwd:", "passphrase:", "Passwort:")},
                 **{value: f"password: {value}" for value in ("$adminpass", '"$Adm1n.Pass$"', "<your password 123>", "#{S3cretPass99}", "{{…}}",
                                                              "***", "${DB:Ab1!x}", "${DB_PASS}", "<your-password>", "{user_password}")}}
+TYPED = {'val password: String = "…"': "src/A.kt", 'const password: string = "…"': "src/a.ts", 'password := "…"': "src/a.go",
+         'var password string = "…"': "src/a.go"}  # the examples of the opening that are caught in a source file with a type between the name and the value (v0.10)
 SUBSTITUTIONS = {"<пароль>", "${DB_PASSWORD}", "${ИМЯ}"}  # what the opening of the section advises: a document takes each
 DOCUMENT_PARTS = ("docs/a.md", "docs/a.txt", "docs/a.bru", "docs/a.http")
 HEADINGS = {"### Чего пакет не ловит": None, "В документах и файлах запросов": "documents", "В исходном коде": "source",
@@ -178,6 +182,8 @@ def _readme_wants(part: str, token: str, line: str) -> list[tuple[str, bool]]:
     """(where, refused there) as the section says it of one example."""
     columns = [f"cell {name}" for name in COLUMNS]
     if part == "caught":
+        if token in TYPED:
+            return [(TYPED[token], True)]
         if token in SUBSTITUTIONS:
             return [("conf/application.yml", False)] if token == "${ИМЯ}" else [(where, False) for where in ("docs/a.md", *columns)]
         return [(where, True) for where in ("docs/a.md", *columns)]

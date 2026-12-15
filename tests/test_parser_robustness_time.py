@@ -221,3 +221,13 @@ def run():
 
 def test_the_replacement_on_a_cell_of_arrays_under_password() -> None:  # covers: _ARRAY_STRING, _STRUCTURE, _CODE, _ARRAY_OPEN; 60 000 arrays, a string with escapes and a code in each
     _time(_HIDE % '\'{"password": ["ab\\\\"c1", "x"], "password": ["required"], "password": [ "\\\\\\\\ " \' * 20_000', 3.0)
+
+
+def test_the_declaration_with_a_type_over_long_runs_of_a_key_a_type_and_blanks() -> None:  # covers: _SOURCE_TYPED_LITERAL; the runs a type and its blanks can split in many ways
+    _time(r"""
+from tools.secret_rules import token_signature_rule
+text = (b"password " + b"a" * 200_000 + b"\npassword:" + b" " * 200_000 + b"x\npassword a " * 20_000 + b"\npassword: a<" + b"[" * 100_000
+        + b"\n" + b"token :=" + b" " * 200_000 + b"x\n" + b"password: String" + b" " * 100_000)
+def run():
+    token_signature_rule(text, source=True)
+""", 0.25)
