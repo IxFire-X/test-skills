@@ -54,3 +54,19 @@ def test_the_field_of_the_window_says_what_zero_switches_off() -> None:
     schema = json.loads((ROOT / "schemas" / "skillsrc.schema.json").read_text(encoding="utf-8"))
     said = schema["$defs"]["limits"]["properties"]["step_window_bytes"]["description"]
     assert "0 turns off the split of the batches and the stop of the reviews" in said and "change it only for a new run" in said, said
+
+
+def test_how_to_use_says_the_review_fits_by_the_estimate_where_the_run_goes_on() -> None:
+    how = (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
+    assert "прогон не остановится" not in how and "по оценке ревью помещается" in how, how  # «не остановится» promised what the real size may still deny
+
+
+def test_a_window_of_0_is_said_to_switch_off_the_stop_and_the_split_alike() -> None:
+    usage = (ROOT / "USAGE.md").read_text(encoding="utf-8")
+    assert "0 — деление выключено" not in usage and usage.count("0 выключает остановку и деление пачек") >= 1, usage
+
+
+def test_the_docstring_of_the_window_says_what_0_turns_off() -> None:
+    from tools.step_size import step_window
+
+    assert "stop of the reviews" in step_window.__doc__, step_window.__doc__

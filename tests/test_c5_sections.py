@@ -1,0 +1,103 @@
+"""C5, round 3: one command says where the runs of a document stand, by the sections the runs themselves name.  The plan of a run with autotests cuts a document finer
+than the cap of the cases (21 of Java, 37 of Python against 59): the sections it names are found whatever the cap says; a run without a set answers for the lines it named
+and for no part of them; a run of the whole file with a CSV is the document."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.test_openspec_selection import _scan
+from tests.test_requirement_labels import DOC, _project
+from tests.test_sections import _doc as _chapters
+from tools import assemble_sections
+from tools.assemble_sections import AssembleRefused, assemble, where
+
+
+def _doc(*chapters: tuple[int, ...]) -> str:
+    """Chapters of subsections: ``_doc((20, 20), (20, 20))`` — two chapters, each of two subsections of 20 numbered statements."""
+    out = "# Требования\n\nВводный текст без номеров.\n\n"
+    for chapter, subsections in enumerate(chapters, start=1):
+        out += f"## {chapter}. Глава {chapter}\n\n"
+        for sub, size in enumerate(subsections, start=1):
+            out += f"### Раздел {chapter}.{sub}\n\n" + "".join(f"{chapter}.{sub}.{n}. Утверждение {chapter}.{sub}.{n}.\n\n" for n in range(1, size + 1))
+    return out
+
+
+def _run(project: Path, monkeypatch: pytest.MonkeyPatch, *docs: str) -> str:
+    return Path(_scan(project, monkeypatch, list(docs))["run_root"]).name
+
+
+def _outcomes(monkeypatch: pytest.MonkeyPatch, *, csv: tuple[str, ...] = (), no_set: tuple[str, ...] = ()) -> None:
+    """What the journals of the runs say of their end: the runs of *csv* hold a published CSV, those of *no_set* were closed without a set; the others stay open."""
+    real = assemble_sections._facts
+
+    def facts(project: Path, run_id: str, **kwargs: Any) -> dict[str, Any]:
+        fact = real(project, run_id, **kwargs)
+        if run_id in csv:
+            return {**fact, "csv": b"csv", "code": None}
+        return {**fact, "code": "LEFT_BEFORE_REVIEW"} if run_id in no_set else fact
+
+    monkeypatch.setattr(assemble_sections, "_facts", facts)
+
+
+def _rows(project: Path) -> list[tuple[str | None, int, str]]:
+    return [(row["section"], row["numbers"], row["state"]) for row in where(project, DOC)["sections"]]
+
+
+def test_the_runs_a_plan_named_by_subsections_are_found_where_the_cap_cuts_by_chapters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((20, 20), (20, 20), (20, 20)))  # 120 numbers, three chapters of 40: the cap of 59 stops at the chapters
+    for chapter in (1, 2, 3):
+        for sub in (1, 2):
+            _run(project, monkeypatch, f"{DOC}#Раздел {chapter}.{sub}")
+    assert _rows(project) == [(f"Раздел {chapter}.{sub}", 20, "no_csv") for chapter in (1, 2, 3) for sub in (1, 2)]
+    assert where(project, DOC)["complete"] is True
+
+
+def test_the_chapters_are_told_apart_to_the_depth_the_runs_went(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((20, 20), (20, 20), (20, 20)))
+    _run(project, monkeypatch, f"{DOC}#1. Глава 1")  # a chapter whole
+    _run(project, monkeypatch, f"{DOC}#Раздел 2.1")  # a chapter by its subsections, one of them so far
+    assert _rows(project) == [("1. Глава 1", 40, "no_csv"), ("Раздел 2.1", 20, "no_csv"), ("Раздел 2.2", 20, "not_started"), ("3. Глава 3", 40, "not_started")]
+
+
+def test_a_document_one_run_holds_but_led_by_its_chapters_is_shown_by_chapters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(20, 20))  # 40 numbers: within the cap
+    _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _run(project, monkeypatch, f"{DOC}#2. Глава 2")
+    assert _rows(project) == [("1. Глава 1", 20, "no_csv"), ("2. Глава 2", 20, "no_csv")]
+
+
+@pytest.mark.parametrize("end", ["no_set", "open"])
+def test_a_run_of_the_whole_file_without_a_set_answers_for_the_file_not_for_its_chapters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))  # 128 numbers
+    whole = _run(project, monkeypatch, DOC)
+    chapter = _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _outcomes(monkeypatch, csv=(chapter,), no_set=(whole,) if end == "no_set" else ())
+    assert _rows(project) == [("1. Глава 1", 43, "passed"), ("2. Глава 2", 43, "not_started"), ("3. Глава 3", 42, "not_started")]
+    with pytest.raises(AssembleRefused) as refused:
+        assemble(project, [], doc=DOC)
+    assert refused.value.code == "ASSEMBLE_SECTIONS_MISSING"
+
+
+def test_a_run_of_a_chapter_without_a_set_answers_for_no_part_of_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((40, 40), (40, 40)))  # 160 numbers: the chapters of 80 are cut by the cap into their subsections
+    _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    assert _rows(project) == [("Раздел 1.1", 40, "not_started"), ("Раздел 1.2", 40, "not_started"), ("Раздел 2.1", 40, "not_started"), ("Раздел 2.2", 40, "not_started")]
+
+
+def test_a_run_of_a_chapter_with_a_csv_answers_for_the_parts_of_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((40, 40), (40, 40)))
+    chapter = _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _outcomes(monkeypatch, csv=(chapter,))
+    assert _rows(project) == [("Раздел 1.1", 40, "passed"), ("Раздел 1.2", 40, "passed"), ("Раздел 2.1", 40, "not_started"), ("Раздел 2.2", 40, "not_started")]
+
+
+def test_a_run_of_the_whole_file_with_a_csv_is_the_document_whatever_was_rerun_after_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    whole = _run(project, monkeypatch, DOC)
+    rerun = _run(project, monkeypatch, f"{DOC}#2. Глава 2")
+    _outcomes(monkeypatch, csv=(whole, rerun))
+    found = where(project, DOC)
+    assert [(row["section"], row["numbers"], row["state"], row["run_id"]) for row in found["sections"]] == [(None, 128, "passed", whole)] and found["complete"] is True

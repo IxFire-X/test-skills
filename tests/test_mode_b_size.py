@@ -45,7 +45,9 @@ def test_the_estimate_over_the_step_budget_is_a_warning_and_its_measure_is_as_be
     assert _found(tmp_path, 36, "java")[0] is False  # the set of A3: the plan went on
     over = _found(tmp_path, 38, "python")  # over the step budget, within the window: a warning (C5)
     assert over and over[0] is False and "прогон идёт дальше" in over[1] and "не поместится" not in over[1] and "не состоится" not in over[1], over
-    stops = _found(tmp_path, 38, "java")  # 38 × 23 000 B of the campaign of Java, the role and the answer of the review: over 85 % of the window
+    between = _found(tmp_path, 38, "java")  # 38 × 13 000 B: over the budget, within the window — the warning of the level below, no question
+    assert between and between[0] is False and "прогон идёт дальше" in between[1] and "Решите сейчас" not in between[1], between
+    stops = _found(tmp_path, 70, "java")  # 70 × 13 000 B, the role and the answer of the review: over 85 % of the window
     assert stops and stops[0] is False and "Ревью, скорее всего, не поместится в окно модели" in stops[1] and "прогон идёт дальше" not in stops[1], stops
 
 
@@ -103,9 +105,9 @@ def test_the_stop_of_a_java_run_with_autotests_names_runs_its_plan_will_not_warn
 
     from tools.build_context import large_document
 
-    text = "# Т\n\n" + "".join(f"## {c}. Глава {c}\n\n" + "".join(f"{c}.1.{n}. Утверждение {c}.{n}.\n\n" for n in range(1, 13)) for c in range(1, 5))
-    found = large_document(_project(tmp_path, text), {"docs/requirements.md": text}, {}, True, 48, language="java")
-    assert found and found[0] is False and "не поместится в окно модели" in found[1], found  # 48 numbers of Java: the review of the autotests does not fit the window
+    text = "# Т\n\n" + "".join(f"## {c}. Глава {c}\n\n" + "".join(f"{c}.1.{n}. Утверждение {c}.{n}.\n\n" for n in range(1, 13)) for c in range(1, 7))
+    found = large_document(_project(tmp_path, text), {"docs/requirements.md": text}, {}, True, 72, language="java")
+    assert found and found[0] is False and "не поместится в окно модели" in found[1], found  # 72 numbers of Java at 13 000 B: the review of the autotests does not fit the window
     sizes = [int(n) for n in re.findall(r"прогон \d+ \((\d+) ном\.\)", found[2])]
     assert sizes and max(sizes) <= 21 and large_document(_project(tmp_path, text), {}, {}, True, max(sizes), language="java") is None, (sizes, found[2])
 
@@ -113,9 +115,9 @@ def test_the_stop_of_a_java_run_with_autotests_names_runs_its_plan_will_not_warn
 def test_the_stop_of_an_undivisible_java_run_with_autotests_names_the_same_number_and_the_warning_does_not_say_sections(tmp_path: Path) -> None:
     from tools.build_context import large_document
 
-    stop = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 40, language="java")
+    stop = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 70, language="java")
     assert stop and stop[0] is False and "не больше 21 на файл" in stop[2] and "не больше 37" not in stop[2] and "идёт как есть" not in stop[2], stop
-    assert "Ревью, скорее всего, не поместится в окно модели" in stop[1] and "после того, как автотесты уже написаны" in stop[1], stop  # 40 numbers × 23 000 B of the campaign of Java
+    assert "Ревью, скорее всего, не поместится в окно модели" in stop[1] and "после того, как автотесты уже написаны" in stop[1], stop  # 70 numbers × 13 000 B
     warning = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 27, language="java")
     assert warning and warning[0] is False and "требования по файлам" in warning[2], warning
 

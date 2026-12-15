@@ -34,6 +34,27 @@ def test_advice_comes_once_when_the_sum_crosses(tmp_path: Path, monkeypatch: pyt
     assert f"«продолжай test-skills {Path(run['root']).name}»" in advice
 
 
+def test_a_label_of_the_host_that_begins_like_one_of_the_code_is_the_session_of_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_autotest_run(tmp_path)
+    monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
+    code, out = _generator(run, "--invocation-id", "tc-generator-main")  # the host named its session so: the code never writes «main» into a label
+    assert code == 0 and out["result"]["session_advice"].startswith("Эта сессия агента уже прочитала "), out
+
+
+@pytest.mark.parametrize("label", ["tc-generator-B1", "tc-generator-B12", "tc-generator-rework-1", "tc-to-autotest-r1", "tc-to-autotest-r2", "autotest-review-self-r1", "openspec-0123456789ab"])
+def test_the_labels_the_code_gives_a_step_are_its_own(label: str) -> None:
+    from tools.next_step import code_label
+
+    assert code_label(label)
+
+
+@pytest.mark.parametrize("label", ["tc-generator-main", "tc-to-autotest-nightly", "autotest-review-self-x", "openspec-notes", "tc-generator-B", "generator-session"])
+def test_a_label_of_the_host_is_not_the_codes_even_where_it_begins_like_one(label: str) -> None:
+    from tools.next_step import code_label
+
+    assert not code_label(label)
+
+
 def test_no_label_no_advice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_autotest_run(tmp_path)
     monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)

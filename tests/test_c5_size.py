@@ -182,12 +182,79 @@ def test_window_zero_leaves_no_stop_to_warn_of(tmp_path: Path) -> None:
     assert found and "не поместится" not in found[1] and "прогон идёт дальше" in found[1], found
 
 
-@pytest.mark.parametrize("language, stops", [("java", True), ("python", False)])
-def test_autotests_are_measured_by_the_campaign_of_the_language(tmp_path: Path, language: str, stops: bool) -> None:
+@pytest.mark.parametrize("language, numbers, asks", [("java", 40, False), ("java", 70, True), ("python", 40, False), ("python", 97, True)])
+def test_the_question_of_the_plan_for_autotests_is_asked_by_the_measure_of_the_language(tmp_path: Path, language: str, numbers: int, asks: bool) -> None:
     from tools.build_context import large_document
 
-    found = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 40, language=language)  # 40 numbers: 23 000 B each in Java, 8 000 in Python
-    assert found and bool(re.search(STOPS.format(limit=850, written="автотесты"), found[1])) is stops, found
+    found = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, numbers, language=language)  # Java: 13 000 B a number, Python: 8 000 (its campaign)
+    assert found and bool(re.search(STOPS.format(limit=850, written="автотесты"), found[1])) is asks, found
+    assert asks or ("Решите сейчас" not in found[1] and "прогон идёт дальше" in found[1]), found  # between the two measures: the warning of the level below, no question
+
+
+def test_the_question_for_the_autotests_of_java_begins_where_13_000_a_number_do_not_fit_the_window(tmp_path: Path) -> None:
+    from tools.build_context import AUTOTEST_PER_NUMBER, large_document
+    from tools.step_size import MODES, REVIEW_ANSWER_BYTES, role_files
+
+    room = int(1_000_000 * 0.85) - sum(item.stat().st_size for item in role_files("autotest-reviewer", MODES)) - REVIEW_ANSWER_BYTES["autotest-reviewer"]
+    fits = room // AUTOTEST_PER_NUMBER
+    project = _project(tmp_path, "# Т\n")
+    for numbers, asks in ((fits, False), (fits + 1, True)):
+        found = large_document(project, {}, {}, True, numbers, language="java")
+        assert bool(found and "Решите сейчас" in found[1]) is asks, (numbers, found)
+
+
+def _with_limits(tmp_path: Path, **limits: int) -> Path:
+    project = _project(tmp_path, "# Т\n")
+    (project / ".skillsrc").write_text(json.dumps({"project": {"name": "p", "language": "python"}, "limits": limits}), encoding="utf-8")
+    return project
+
+
+def _room(role: str, window: int, answer: int) -> int:
+    from tools.step_size import MODES, role_files
+
+    return int(window * 0.85) - sum(item.stat().st_size for item in role_files(role, MODES)) - answer
+
+
+def test_the_cap_of_an_advice_is_the_lower_of_the_budget_and_the_window(tmp_path: Path) -> None:
+    from tools.build_context import AUTOTEST_PER_NUMBER, REVIEW_PER_NUMBER, review_cap
+    from tools.step_size import MODES, role_files
+
+    big = _with_limits(tmp_path / "a", step_input_bytes=5_000_000)  # a budget the default window does not hold: 622 of the budget, 98 of the window
+    assert review_cap(big) == _room("tc-reviewer", 1_000_000, 40_000) // REVIEW_PER_NUMBER
+    narrow = _with_limits(tmp_path / "b", step_window_bytes=300_000)  # a window below the default budget
+    assert review_cap(narrow) == _room("tc-reviewer", 300_000, 40_000) // REVIEW_PER_NUMBER
+    assert review_cap(narrow, True, "java") == _room("autotest-reviewer", 300_000, 70_000) // AUTOTEST_PER_NUMBER  # the question's measure of Java
+    off = _with_limits(tmp_path / "c", step_input_bytes=5_000_000, step_window_bytes=0)  # no window: the budget alone
+    assert review_cap(off) == (5_000_000 - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))) // REVIEW_PER_NUMBER
+
+
+def test_the_advice_of_the_plan_does_not_name_a_number_the_window_does_not_hold(tmp_path: Path) -> None:
+    from tools.build_context import REVIEW_PER_NUMBER, large_document
+
+    project = _with_limits(tmp_path, step_input_bytes=5_000_000)
+    found = large_document(project, {}, {}, False, 700)  # a document no heading divides: the number of files' worth of requirements
+    assert found and f"не больше {_room('tc-reviewer', 1_000_000, 40_000) // REVIEW_PER_NUMBER} на файл" in found[2] and "не больше 622" not in found[2], found
+
+
+def test_the_advice_for_a_csv_does_not_name_more_cases_than_the_window_holds(tmp_path: Path) -> None:
+    from tools.build_context import IMPORT_PER_CASE, csv_import_size
+
+    found = csv_import_size(_with_limits(tmp_path, step_input_bytes=5_000_000), 2000)
+    assert found and f"до {_room('tc-reviewer', 1_000_000, 40_000) // IMPORT_PER_CASE} на прогон" in found[2], found
+
+
+def test_the_budget_and_the_window_come_from_one_read_of_the_skillsrc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import skillsrc_manifest
+    from tools.build_context import csv_import_size, large_document, review_cap
+
+    project = _with_limits(tmp_path, step_input_bytes=5_000_000, step_window_bytes=400_000)
+    reads: list[int] = []
+    real = skillsrc_manifest.load_skillsrc
+    monkeypatch.setattr(skillsrc_manifest, "load_skillsrc", lambda *args, **kwargs: reads.append(1) or real(*args, **kwargs))
+    for ask in (lambda: review_cap(project), lambda: large_document(project, {}, {}, False, 700), lambda: csv_import_size(project, 2000)):
+        reads.clear()
+        ask()
+        assert len(reads) == 1, len(reads)
 
 
 def test_a_csv_of_200_cases_says_the_review_will_not_fit_the_window(tmp_path: Path) -> None:
