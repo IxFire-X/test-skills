@@ -1,17 +1,18 @@
 name: Portable implementation gate
 
-# Runs for pull requests and for pushes to main and to the branches of the versions (v0*) only: a push to another branch with an
+# Runs for pull requests and for pushes to main and to the branches of the versions (v0*, v1*) only: a push to another branch with an
 # open pull request used to start the whole matrix twice.  No path is ignored: the tests read README, USAGE, QUICKSTART and docs/examples.
 on:
   push:
-    branches: [main, 'v0*']
+    branches: [main, 'v0[0-9]*', 'v1*']
   pull_request:
   workflow_dispatch:
 
-# A newer push to the same branch or pull request cancels the run it replaces.
+# A newer push to a pull request cancels the run it replaces.  A push to a branch is never cancelled: the commit that was released must get
+# its own answer, so the group of a push is the commit.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -49,8 +50,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python -m tools.ci_gate --root .
+      - run: python -m pip install --require-hashes -r requirements-dev.txt -r .github/requirements-ci.txt
+      # One process took close to three hours on Windows and came near the limit of the job; four workers share the tests.
+      - run: python -m tools.ci_gate --root . --jobs 4
         env:
           TEST_SKILLS_JAVA_HOME: ${{ env.JAVA_HOME }}
       - run: python -m tools.doctor --root .

@@ -26,6 +26,13 @@ git diff --check
 git status --short
 ```
 
+`ci_gate` also runs ruff with the seven rules of `ruff.toml` (an unused import or name, a name
+defined twice, an undefined name, a bare `except`, a blind `except Exception`). The findings
+that were already there are recorded per file and rule in `tests/ruff_debt.json` and may only
+fall: more than recorded fails, fewer asks to lower the number; a new one is fixed, or kept
+with `# noqa: <code>  # the reason`. `--ruff-only` runs that check alone; `--jobs N` runs pytest
+in N processes (install `.github/requirements-ci.txt` too).
+
 The pack does not create the environment or install dependencies: the runtime uses
 only Python and its standard library, so `requirements.txt` holds no packages. The
 development dependencies (the `jsonschema` oracle of the differential test, pytest)
@@ -46,10 +53,13 @@ git diff --check
 ```
 
 The repository workflow `.github/workflows/portable.yml` checks Ubuntu 24.04 with
-Python 3.11/3.12 and Windows with Python 3.12. `ci_gate` runs contract validation,
-projection checks and pytest once; do not prepend a second full test run. A configured
-workflow is not a successful Linux run: record the actual OS/runtime and gate result
-before making a platform verification claim.
+Python 3.11, 3.12 and 3.13 and Windows with Python 3.12, for pull requests, pushes to
+`main` and to the version branches (`v0*`, `v1*`), and manual runs. `ci_gate` runs
+contract validation, the projection checks, ruff and pytest once; do not prepend a
+second full test run. The workflow runs the tests in four processes (`--jobs 4`,
+pytest-xdist from `.github/requirements-ci.txt`); without the flag they run in one
+process. A configured workflow is not a successful Linux run: record the actual
+OS/runtime and gate result before making a platform verification claim.
 
 `.gitattributes` keeps text checkout bytes as LF on both platforms. Do not normalize
 runtime bytes while hashing: the manifest and receipts continue to bind exact bytes.

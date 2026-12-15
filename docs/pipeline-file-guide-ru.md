@@ -218,6 +218,15 @@ flowchart TD
 [Открыть файл](../.github/workflows/portable.yml)
 
 
+### `.github/requirements-ci.txt`
+
+**Что проверка на GitHub ставит сверх библиотек разработки.**
+
+pytest-xdist и execnet с контрольными суммами: с ними тесты идут в несколько процессов. Пользователю пакета не нужен.
+
+[Открыть файл](../.github/requirements-ci.txt)
+
+
 ### `.gitignore`
 
 **Файлы, которые не нужно добавлять в репозиторий.**
