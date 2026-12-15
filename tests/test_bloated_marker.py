@@ -10,44 +10,41 @@ import pytest
 from tests.test_openspec_selection import _scan
 from tests.test_requirement_labels import DOC, _marker, _project
 from tests.test_sections import _doc, _plan
-from tools import run_pipeline, step_size
+from tools import step_size
 from tools.build_context import numbering_view
-from tools.pilot_state import left_attempt
 
 
-def _refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], numbers: int, rows: int) -> tuple[dict, dict]:
+def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], numbers: int, rows: int) -> tuple[dict, dict]:
     project = _project(tmp_path, _doc(numbers))
     scan = _scan(project, monkeypatch, [DOC])
     assert _marker(project, scan, rows, capsys)[0] == 0
     code, out = _plan(scan, capsys)
-    assert code == 2 and out["code"] == "PLAN_REVIEW_TOO_LARGE", out
+    assert code == 0, out  # C5: the plan never stops by a size, and the marker is a warning
     return scan, out
 
 
-def test_a_marker_with_far_more_rows_than_numbers_refuses_the_plan_and_names_the_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    _scan_, out = _refused(tmp_path, monkeypatch, capsys, 35, 62)
-    assert "разметка дала 62 требований при 35 номерах" in out["message"] and out["human"].startswith("Разметка требований получилась раздутой")
-    assert "--abandon LEFT_BEFORE_REVIEW" in out["fix"] and "--docs" not in out["fix"]
+def _warned(out: dict) -> list[str]:
+    return [note for note in out["result"]["notes"] if note.startswith("ВНИМАНИЕ")]
 
 
-def test_the_run_after_that_refusal_is_closed_by_the_command_the_fix_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    scan, _out = _refused(tmp_path, monkeypatch, capsys, 35, 62)
-    assert run_pipeline.main(["finish", "--project", str(tmp_path / "project"), "--run", scan["run_id"], "--abandon", "LEFT_BEFORE_REVIEW"]) == 0
-    assert left_attempt(Path(scan["run_root"]))  # the run is left: a plain scan of the request starts a new one
+def test_a_marker_with_far_more_rows_than_numbers_warns_and_names_the_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _scan_, out = _planned(tmp_path, monkeypatch, capsys, 35, 62)
+    assert any("разметка дала 62 требований при 35 номерах документа" in note for note in _warned(out)), out
+    assert "PLAN_REVIEW_TOO_LARGE" not in json.dumps(out, ensure_ascii=False)
 
 
-def test_a_document_that_is_really_too_large_keeps_its_text_and_gets_the_closing_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_document_that_is_really_large_keeps_its_own_line_and_gets_no_marker_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _project(tmp_path, _doc(25, 25, 20))
     scan = _scan(project, monkeypatch, [DOC])
     assert _marker(project, scan, 70, capsys)[0] == 0
     code, out = _plan(scan, capsys)
-    assert code == 2 and "разметка дала" not in out["message"] and out["human"].startswith("Документ слишком большой")
-    assert f'--docs "{DOC}#' in out["fix"] and "--abandon LEFT_BEFORE_REVIEW" in out["fix"]
+    line = " ".join(_warned(out))
+    assert code == 0 and "разметка дала" not in line and "документ большой: 70 требований" in line and f'--docs "{DOC}#' in line
 
 
 def test_rows_under_one_and_a_fifth_of_the_numbers_are_not_a_bloated_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    _scan_, out = _refused(tmp_path, monkeypatch, capsys, 52, 61)  # 61 < 1.2 × 52, and over the budget of the step
-    assert "разметка дала" not in out["message"]
+    _scan_, out = _planned(tmp_path, monkeypatch, capsys, 52, 61)  # 61 < 1.2 × 52
+    assert not any("разметка дала" in note for note in _warned(out))
 
 
 def test_a_marker_over_the_checked_size_with_extra_rows_says_so_in_the_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

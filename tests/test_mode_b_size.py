@@ -38,13 +38,14 @@ def test_cases_only_run_has_no_size_warning_of_the_autotests(tmp_path: Path) -> 
     assert _found(tmp_path, 30, "java", automation=False) is None
 
 
-def test_the_stop_of_the_plan_and_its_measure_are_as_before(tmp_path: Path) -> None:
+def test_the_estimate_over_the_step_budget_is_a_warning_and_its_measure_is_as_before(tmp_path: Path) -> None:
     from tools.build_context import AUTOTEST_PER_NUMBER
 
     assert AUTOTEST_PER_NUMBER == 13_000
     assert _found(tmp_path, 36, "java")[0] is False  # the set of A3: the plan went on
-    assert _found(tmp_path, 38, "java")[0] is True  # over the step budget: the stop
-    assert _found(tmp_path, 38, "python")[0] is True
+    for language in ("java", "python"):
+        over = _found(tmp_path, 38, language)  # over the step budget: a warning, no stop (C5)
+        assert over and over[0] is False and "прогон идёт дальше" in over[1] and "не состоится" not in over[1], over
 
 
 def test_the_hint_of_an_autotest_step_over_the_budget_is_about_requirements_not_a_module(tmp_path: Path) -> None:
@@ -70,8 +71,9 @@ def test_d3b_6_a_document_with_headings_and_no_numbers_is_led_by_sections_not_by
     scan = _scan(project, monkeypatch, [DOC])
     assert _marker_at(scan, project, lines, capsys)[0] == 0
     code, out = _plan(scan, capsys)
-    assert code == 2 and "PLAN_REVIEW_TOO_LARGE" in json.dumps(out, ensure_ascii=False), out
-    assert f'--docs "{DOC}#Глава 1"' in out["fix"] and "разделить нечем" not in out["fix"], out["fix"]
+    assert code == 0, out
+    line = " ".join(note for note in out["result"]["notes"] if note.startswith("ВНИМАНИЕ"))
+    assert f'--docs "{DOC}#Глава 1"' in line and "разделить нечем" not in line, line
 
 
 def test_the_plan_and_ready_of_a_python_module_at_the_project_root_are_measured_as_python(tmp_path: Path, monkeypatch) -> None:
@@ -104,7 +106,7 @@ def test_the_stop_of_a_java_run_with_autotests_names_runs_its_plan_will_not_warn
 
     text = "# Т\n\n" + "".join(f"## {c}. Глава {c}\n\n" + "".join(f"{c}.1.{n}. Утверждение {c}.{n}.\n\n" for n in range(1, 13)) for c in range(1, 5))
     found = large_document(_project(tmp_path, text), {"docs/requirements.md": text}, {}, True, 48, language="java")
-    assert found and found[0] is True, found
+    assert found and found[0] is False and "прогон идёт дальше" in found[1], found
     sizes = [int(n) for n in re.findall(r"прогон \d+ \((\d+) ном\.\)", found[2])]
     assert sizes and max(sizes) <= 21 and large_document(_project(tmp_path, text), {}, {}, True, max(sizes), language="java") is None, (sizes, found[2])
 
@@ -113,22 +115,23 @@ def test_the_stop_of_an_undivisible_java_run_with_autotests_names_the_same_numbe
     from tools.build_context import large_document
 
     stop = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 40, language="java")
-    assert stop and stop[0] is True and "не больше 21 на файл" in stop[2] and "не больше 37" not in stop[2], stop
+    assert stop and stop[0] is False and "не больше 21 на файл" in stop[2] and "не больше 37" not in stop[2] and "прогон идёт как есть" in stop[2], stop
     warning = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 27, language="java")
     assert warning and warning[0] is False and "требования по файлам" in warning[2], warning
 
 
 def test_over_budget_hint_and_human_of_every_role_give_one_advice(tmp_path: Path) -> None:
-    """fx38 F2: the sentence for the tester and the hint of the agent name the same remedy, for each role."""
+    """fx38 F2: the sentence for the tester and the hint of the agent name the same remedy, for each role; C5: the review of the cases reads a view
+    that grows with the requirements, as the autotest steps do — fewer requirements, and the number comes from the budget."""
     from tools.step_size import AUTOTEST_ROLES, measure, over_budget_human
 
     big = tmp_path / "big.md"
     big.write_bytes(b"y" * 600_000)
     for role in ("context-marker", "tc-generator", "tc-reviewer", *AUTOTEST_ROLES):
         hint = measure(tmp_path, [big], role)["hint"]
-        human = over_budget_human(role)
-        if role in AUTOTEST_ROLES:
-            assert "меньше требований" in hint and "меньше требований" in human, (role, hint, human)
+        human = over_budget_human(role, tmp_path)
+        if role in ("tc-reviewer", *AUTOTEST_ROLES):
+            assert "меньше требований" in hint and "меньше требований" in human and "--target" not in hint and "--target" not in human, (role, hint, human)
         else:
             assert "--target" in hint and "меньше требований" not in hint, (role, hint)
             assert "--target" in human and "меньше требований" not in human, (role, human)

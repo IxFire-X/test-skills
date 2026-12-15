@@ -52,7 +52,7 @@ def _marker_at(scan: dict, project: Path, lines: list[int], capsys: pytest.Captu
 def test_ready_names_the_runs_by_sections_for_a_document_of_many_numbers(tmp_path: Path) -> None:
     row = _size_row(_project(tmp_path, _doc(25, 25, 20)), [DOC])
     assert row and row["level"] == "WARN"
-    assert row["message"].count(f'--docs "{DOC}#') == 3 and "70 номерах" in row["message"] and "прогон 1 (25 ном.)" in row["message"]
+    assert row["message"].count(f'--docs "{DOC}#') == 3 and "70 требований" in row["message"] and "прогон 1 (50 ном.)" in row["message"] and "прогон 2 (20 ном.)" in row["message"]
 
 
 def test_ready_prints_no_size_row_where_the_set_fits(tmp_path: Path) -> None:
@@ -71,13 +71,13 @@ def test_ready_prints_no_size_row_for_a_section_within_the_limit(tmp_path: Path)
 
 
 def test_ready_takes_small_neighbours_into_one_run(tmp_path: Path) -> None:
-    row = _size_row(_project(tmp_path, _doc(10, 10, 10, 10)), [DOC])
-    assert row and "прогон 1 (30 ном.)" in row["message"] and "прогон 2 (10 ном.)" in row["message"]
-    assert row["message"].count(f'--docs "{DOC}#') == 4
+    row = _size_row(_project(tmp_path, _doc(10, 10, 10, 10, 10, 10, 10)), [DOC])  # 70 numbers: the runs are filled up to what the review of the step budget holds
+    assert row and "прогон 1 (50 ном.)" in row["message"] and "прогон 2 (20 ном.)" in row["message"]
+    assert row["message"].count(f'--docs "{DOC}#') == 7
 
 
 def test_ready_goes_down_to_the_subsections_of_a_chapter_over_the_limit(tmp_path: Path) -> None:
-    text = "# Т\n\n## Глава\n\n### Часть А\n\n" + "".join(f"1.1.{n}. Утверждение.\n\n" for n in range(1, 26)) + "### Часть Б\n\n" + "".join(f"1.2.{n}. Утверждение.\n\n" for n in range(1, 26))
+    text = "# Т\n\n## Глава\n\n### Часть А\n\n" + "".join(f"1.1.{n}. Утверждение.\n\n" for n in range(1, 36)) + "### Часть Б\n\n" + "".join(f"1.2.{n}. Утверждение.\n\n" for n in range(1, 36))
     row = _size_row(_project(tmp_path, text), [DOC])
     assert row and f'--docs "{DOC}#Часть А"' in row["message"] and f'--docs "{DOC}#Часть Б"' in row["message"]
 
@@ -88,18 +88,19 @@ def test_ready_does_not_print_a_heading_the_shell_would_read_otherwise(tmp_path:
 
 
 def test_ready_says_when_no_heading_tells_the_numbers_apart(tmp_path: Path) -> None:
-    text = "# Требования\n\n" + "".join(f"1.1.{n}. Утверждение.\n\n" for n in range(1, 41))
+    text = "# Требования\n\n" + "".join(f"1.1.{n}. Утверждение.\n\n" for n in range(1, 71))
     row = _size_row(_project(tmp_path, text), [DOC])
-    assert row and "разделить нечем" in row["message"] and "--docs" not in row["message"]
+    assert row and "разделить нечем" in row["message"] and "прогон идёт как есть" in row["message"]
 
 
-def test_the_review_of_a_set_over_the_step_budget_is_a_hard_estimate_and_of_the_autotests_a_lower_one(tmp_path: Path) -> None:
+def test_the_review_of_a_set_within_the_step_budget_has_no_line_and_of_the_autotests_a_lower_one_has(tmp_path: Path) -> None:
     from tools.build_context import large_document
 
     project = _project(tmp_path, _doc(38))
     documents = {DOC: (project / DOC).read_text(encoding="utf-8")}
-    assert large_document(project, documents, {}, False)[0] is False  # 38 × 8 000 B is over the checked size, within the step
-    assert large_document(project, documents, {}, True)[0] is True  # 38 × 13 000 B is over the input of the autotest review
+    assert large_document(project, documents, {}, False) is None  # 38 × 8 000 B is within the step: no line, the soft estimate is gone (C5)
+    over = large_document(project, documents, {}, True)  # 38 × 13 000 B is over the input of the autotest review: a warning, never a stop
+    assert over and over[0] is False and "прогон идёт дальше" in over[1]
 
 
 # --- the plan: the stop before the generator ------------------------------------------------------------------------------------------
@@ -113,14 +114,18 @@ def _plan(scan: dict, capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:
     return code, json.loads(capsys.readouterr().out)
 
 
-def test_the_plan_of_a_set_the_review_cannot_hold_is_refused_before_the_generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def _warned(out: dict) -> str:
+    return " ".join(note for note in out["result"]["notes"] if note.startswith("ВНИМАНИЕ"))
+
+
+def test_the_plan_of_a_set_over_the_step_budget_goes_on_with_the_runs_by_sections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _project(tmp_path, _doc(25, 25, 20))
     scan = _scan(project, monkeypatch, [DOC])
     assert _marker(project, scan, 70, capsys)[0] == 0
     code, out = _plan(scan, capsys)
-    assert code == 2 and "PLAN_REVIEW_TOO_LARGE" in json.dumps(out, ensure_ascii=False), out
-    assert f'--docs "{DOC}#' in out["fix"]
-    assert not list((Path(scan["run_root"]) / "receipts").glob("*.batch-plan.json"))
+    assert code == 0 and "документ большой: 70 требований" in _warned(out), out
+    assert f'--docs "{DOC}#' in _warned(out)
+    assert list((Path(scan["run_root"]) / "receipts").glob("*.batch-plan.json"))
 
 
 def test_the_plan_of_a_document_without_numbers_counts_the_requirements_of_the_marker_and_says_it_cannot_be_divided(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -129,8 +134,8 @@ def test_the_plan_of_a_document_without_numbers_counts_the_requirements_of_the_m
     scan = _scan(project, monkeypatch, [DOC])
     assert _marker(project, scan, 70, capsys)[0] == 0
     code, out = _plan(scan, capsys)
-    assert code == 2 and "PLAN_REVIEW_TOO_LARGE" in json.dumps(out, ensure_ascii=False) and "70 номерах" in json.dumps(out, ensure_ascii=False), out
-    assert "разделить нечем" in out["fix"] and "--docs" in out["fix"] and not list((Path(scan["run_root"]) / "receipts").glob("*.batch-plan.json"))
+    assert code == 0 and "документ большой: 70 требований" in _warned(out) and "разделить нечем" in _warned(out), out
+    assert list((Path(scan["run_root"]) / "receipts").glob("*.batch-plan.json"))
 
 
 def _import_plan_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cases: int) -> list[str]:
@@ -155,28 +160,24 @@ def _import_plan_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: 
     return out["result"]["notes"]
 
 
-def test_the_plan_of_an_import_without_documents_of_60_cases_is_not_refused_and_not_warned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    assert not any("ВНИМАНИЕ" in note for note in _import_plan_notes(tmp_path, monkeypatch, capsys, 60))  # 60 × 4 500 B: the zone where the control errors were caught
+def test_the_plan_of_an_import_without_documents_of_70_cases_is_not_warned_any_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    assert not any("ВНИМАНИЕ" in note for note in _import_plan_notes(tmp_path, monkeypatch, capsys, 70))  # 70 × 4 500 B is within the step: the soft estimate is gone (C5)
 
 
-def test_the_plan_of_an_import_over_the_checked_size_warns_with_the_advice_for_a_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    notes = _import_plan_notes(tmp_path, monkeypatch, capsys, 70)
-    assert any("ВНИМАНИЕ" in note and "из Zephyr меньше кейсов за раз (до 66" in note and "по файлам" not in note for note in notes), notes
+def test_the_plan_of_an_import_over_the_step_budget_warns_with_the_advice_for_a_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools.build_context import IMPORT_PER_CASE
+    from tools.step_size import MODES, role_files, step_budget
+
+    room = step_budget(tmp_path / "project") - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
+    notes = _import_plan_notes(tmp_path, monkeypatch, capsys, room // IMPORT_PER_CASE + 4)
+    assert any("ВНИМАНИЕ" in note and f"из Zephyr меньше кейсов за раз (до {room // IMPORT_PER_CASE}" in note and "по файлам" not in note for note in notes), notes
 
 
 def test_the_advice_for_a_set_of_openspec_areas_is_fewer_areas(tmp_path: Path) -> None:
     from tools.build_context import OPENSPEC_ADVICE, large_document
 
     found = large_document(_project(tmp_path, "# Т\n"), {}, {"openspec/specs": []}, False, requirements=70, openspec=True)
-    assert found and found[0] is True and found[2] == OPENSPEC_ADVICE and "openspec/specs/<область>" in found[2]
-
-
-def test_the_plan_of_a_set_over_the_checked_size_only_warns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    project = _project(tmp_path, _doc(20, 20))
-    scan = _scan(project, monkeypatch, [DOC])
-    assert _marker(project, scan, 40, capsys)[0] == 0
-    code, out = _plan(scan, capsys)
-    assert code == 0 and any(note.startswith("ВНИМАНИЕ") and "проверялся слабее" in note for note in out["result"]["notes"]), out
+    assert found and found[0] is False and found[2] == OPENSPEC_ADVICE and "openspec/specs/<область>" in found[2]
 
 
 def test_the_plan_of_a_set_that_fits_has_no_new_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

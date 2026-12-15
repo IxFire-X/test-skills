@@ -30,7 +30,7 @@ def test_the_header_tells_model_calls_from_code_steps_and_sreq_from_creq(tmp_pat
     assert counts["source_requirements"] == len(document["source_requirements"])
     assert counts["canonical_requirements"] == len(document["requirements"])
     assert counts["code_steps"] == 0
-    assert f"Вызовов модели {counts['model_calls']}, шагов кодом 0" in markdown
+    assert f"Шагов модели {counts['model_calls']}, шагов кодом 0" in markdown
     assert f"исходных SREQ {counts['source_requirements']}, канонических CREQ {counts['canonical_requirements']}" in markdown
 
 
@@ -45,7 +45,7 @@ def test_a_controller_merge_is_counted_as_a_step_of_code(tmp_path: Path) -> None
     merge_parts(root)
     report, markdown = _report(tmp_path, root)
     assert report["counts"]["code_steps"] == 1
-    assert f"Вызовов модели {report['counts']['model_calls']}, шагов кодом 1" in markdown
+    assert f"Шагов модели {report['counts']['model_calls']}, шагов кодом 1" in markdown
 
 
 def test_no_measurements_say_so_and_the_tmp_folder_is_sized_not_removed(tmp_path: Path) -> None:
