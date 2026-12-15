@@ -841,7 +841,7 @@ def omit_foreign_open(discovery: Mapping[str, Any], selected_module: str | None,
 def _open_runs(root: Path) -> list[str]:
     """Names of the runs of ``root`` whose scan selected the context and whose last attempt is not closed."""
     from tools.pilot_state import derive_state  # read only when a module is added to a file
-    from tools.run_store import run_roots
+    from tools.run_store import run_roots  # the same: only when a module is added to a file
 
     found: list[str] = []
     for folder in run_roots(root):

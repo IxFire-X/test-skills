@@ -174,7 +174,7 @@ def where(project: Path, doc: str) -> dict[str, Any]:
     project = project.resolve()
     rel, leaves = _leaves(project, doc)
     text = output_guard.input_file(doc, project, base=project).read_bytes().decode("utf-8")
-    from tools.run_store import run_roots
+    from tools.run_store import run_roots  # read only by the command that lists the runs of a project
 
     runs, unreadable = [], []
     for item in run_roots(project):

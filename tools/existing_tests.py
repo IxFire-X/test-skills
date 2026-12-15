@@ -194,7 +194,7 @@ def own_files(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, st
     batches and the review once the project is otherwise the same).  That comparison leaves out an own file only if it is a test by its kind under a test root
     of the module by the human's ``.skillsrc``, not by the root of the receipt: a planted receipt hides no file of the source and no test elsewhere."""
     from tools import pilot_state
-    from tools.run_store import run_roots
+    from tools.run_store import run_roots  # with the other reads of the runs of a project: the run store is no import of the module itself
 
     digests = {str(row.get("project_path")): row.get("content_digest") for row in inventory.get("files") or []}
     own: dict[str, str] = {}
@@ -623,7 +623,7 @@ def for_context(project: Path, context_receipt: Mapping[str, Any] | list[Mapping
     digest = str(receipts[0].get("inventory_digest", ""))
     inventory = None
     from tools import pilot_state
-    from tools.run_store import run_roots
+    from tools.run_store import run_roots  # with the other reads of the runs of a project: the run store is no import of the module itself
 
     runs = [Path(root)] if root is not None else [path for path in run_roots(project) if (path / "inventories").is_dir()]
     for run_root in runs:
