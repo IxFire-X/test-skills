@@ -54,6 +54,13 @@ _QUOTED_ASSIGNMENT = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?
 # token-assignment-v1 in a source file — the same keys, a quoted literal of 8+ characters on one line.
 _SOURCE_TOKEN_LITERAL = re.compile(
     rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*(['\"])(?P<value>[^'\"\r\n]{8,})\1")
+# the same literal after a type that stands between the name and the value: Kotlin/Swift/Scala ``val password: String = "…"``, TypeScript/Python ``password: string = '…'``,
+# Go ``password := "…"`` and ``var password string = "…"`` — one rule for the form «name — type — a value in quotes», not one for each language.  All on one line (``[ \t]``,
+# never ``\s``: «if not password:» and the next line is no declaration); no quote between the name and the type, no «==» or «!=» after it (an attribute, a comparison).
+_TYPE = rb"[A-Za-z_&*][\w.<>?\[\]&*]*"
+_SOURCE_TYPED_LITERAL = re.compile(
+    rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)(?::[ \t]*" + _TYPE + rb"[ \t]*=(?!=)|[ \t]*:=|[ \t]+" + _TYPE
+    + rb"[ \t]+=(?!=))[ \t]*(['\"])(?P<value>[^'\"\r\n]{8,})\1")
 _PROPERTY_NAME = re.compile(rb"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+")
 # a password set in YAML/properties of any length and alphabet; an empty value or a ${placeholder} is no secret.
 # the rule reads the value on the key's own line — YAML list items and quoted keys, any .json, XML elements, a
@@ -90,7 +97,7 @@ def token_signature_rule(contents: bytes, *, source: bool = False, settings: boo
     if source:
         # in source code only a string literal is a secret — `this.password = password;` or
         # `Token token = read();` assign a variable, and a dotted property name ("java.net.socks.password") is a name.
-        literal = any(not _PROPERTY_NAME.fullmatch(match.group("value")) for match in _SOURCE_TOKEN_LITERAL.finditer(contents))
+        literal = any(not _PROPERTY_NAME.fullmatch(match.group("value")) for pattern in (_SOURCE_TOKEN_LITERAL, _SOURCE_TYPED_LITERAL) for match in pattern.finditer(contents))
         return "token-assignment-v1" if literal else next((rule_id for rule_id, signature in _TOKEN_SIGNATURES if rule_id != "token-assignment-v1" and (
             signature.search(contents) if rule_id != "url-credentials-v1" else _real_credential_url(contents))), None)
     # Shell ${NAME:+word} substitutes word; it does not assign word to NAME.
