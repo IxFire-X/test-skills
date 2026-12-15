@@ -80,6 +80,21 @@ def test_a_csv_document_of_the_docs_is_quoted_by_its_line_like_any_document() ->
     assert source["missing"] is None and source["lines"] == (2, 2) and "10 digits" in source["text"], source
 
 
+def test_the_requirements_file_of_a_cases_run_names_its_csv_for_the_quoting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests import test_requirements_file as listed
+    from tools import requirements_file
+
+    seen, real = [], requirements_file.requirement_source
+    monkeypatch.setattr(requirements_file, "requirement_source", lambda *args, **named: (seen.append(args[4] if len(args) > 4 else named.get("csv")), real(*args, **named))[1])
+    listed.test_a_csv_row(tmp_path, monkeypatch, capsys)
+    assert seen and set(seen) == {"cases/zephyr.csv"}
+
+
+def test_the_role_of_the_generator_says_a_new_case_has_no_key_and_no_link() -> None:
+    text = (Path(__file__).resolve().parents[1] / "skills" / "tc-generator" / "modes" / "import.md").read_text(encoding="utf-8")
+    assert "write new cases of your own — empty Key and external_links, tracing only to `write`" in text
+
+
 def test_the_wording_of_the_markup_is_checked_against_a_csv_document_of_the_docs() -> None:
     from tools.requirement_lines import requirement_source
     from tools.requirements_file import _as_recorded
@@ -234,6 +249,23 @@ def test_a_recorded_rework_answer_is_not_judged_by_the_rule_of_the_tracker(tmp_p
     assert _call(capsys, "submit", root, STAGE)[0] == 0
     kept = orchestrate.rework_round_data(root, run["attempt_id"])["r3"]["test_cases"]
     assert PLAIN["key"]["external_keys"] in [case["management"]["external_keys"] for case in kept]
+
+
+def test_a_recorded_rework_answer_with_a_key_is_accepted_whole_by_the_second_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_review_canaries import _ids
+    from tests.test_rework_review import REVIEW, _answer, _open
+    from tests.test_rework_stage import STAGE, _prepared_rework, _reworked
+    from tests.test_stage_steps import _call, _put
+    from tools import orchestrate_test_case_revision as orchestrate
+
+    run, root = _prepared_rework(tmp_path, monkeypatch, capsys)
+    monkeypatch.setattr(orchestrate, "check_rework_answer", lambda *_args: {})  # the answer was recorded before the check knew a Key
+    _put(root, STAGE, _reworked(run, management={**_ids(run)[0]["management"], **PLAIN["key"]}))
+    assert _call(capsys, "submit", root, STAGE)[0] == 0
+    assert _open(run, capsys)[0] == 0
+    _put(root, REVIEW, _answer(run))
+    code, out = _call(capsys, "submit", root, REVIEW)
+    assert code == 0 and out["result"]["outcome"] == "ACCEPTED_WHOLE", out
 
 
 @pytest.mark.parametrize("change", [lambda case: {"management": "нет"}, lambda case: {"management": {**case["management"], "external_keys": ["PC-T1"]}}],
