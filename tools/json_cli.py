@@ -16,7 +16,7 @@ from typing import Any, Iterable
 
 from tools import call_trace
 from tools.clock import utc_now_z
-from tools.fixes import RETRY_SPENT, envelope_human, family_of, fix_for
+from tools.fixes import envelope_human, family_of, fix_for
 
 
 _CODE_PREFIX = re.compile(r"^([A-Z][A-Z0-9_]+)(?::|$)")

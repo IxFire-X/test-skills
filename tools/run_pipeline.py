@@ -16,7 +16,7 @@ from tools.fixes import envelope_human, family_of, fix_for
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.run_facts import (
-    human_summary,
+    human_summary,  # noqa: F401  # the tests of the summary take it from here
     quarantine_summary as _quarantine_summary,
     receipts_warning,
     report_mismatch as _report_mismatch,
@@ -36,7 +36,7 @@ from tools.project_inventory import (
 from tools.run_scan import (  # what scan computes (C2); the command scan below prints it
     baseline_check as _baseline_check,
     check_cases,
-    docs_entries as _docs_entries,
+    docs_entries as _docs_entries,  # noqa: F401  # the tests of the documents take it from here
     durable_status as _durable_status,
     next_command,
     expand_docs,

@@ -1,0 +1,13 @@
+# The rules of the gate of development (``tools/ci_gate.py`` runs ruff with this file).  Seven rules that name a defect, not a style:
+# an import or a name nobody uses (F401, F841), a name defined twice (F811), a name that is not there (F821, F823), a bare ``except``
+# (E722) and a blind ``except Exception`` (BLE001).  What is still there is recorded per file and rule in ``tests/ruff_debt.json`` and
+# may only fall.  No formatter, no type checker.
+target-version = "py311"
+extend-exclude = ["tests/fixtures"]
+
+[lint]
+select = ["F401", "F811", "F841", "F821", "F823", "E722", "BLE001"]
+
+[lint.per-file-ignores]
+# the facade of the journal: what it imports is what it serves (PEP 562); the count of its users is held by tests/test_pilot_state_refs.py
+"tools/pilot_state.py" = ["F401"]

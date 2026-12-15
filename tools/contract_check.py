@@ -7,7 +7,7 @@ import inspect
 import json
 import re
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from tools import pilot_state
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
@@ -400,14 +400,37 @@ def validate_pipeline_contract(contract: Mapping[str, Any], root: Path, check_dr
     return {"status": "passed" if not errors else "failed", "errors": errors}
 
 
-def main() -> int:
+def _own_contract(root: Path) -> tuple[Mapping[str, Any] | None, str | None]:
+    """The contract of the root, or the words that say why the root is not this package (a folder, another package, a broken file)."""
+    path = root / "contracts" / "pipeline.json"
+    if not path.is_file():
+        return None, "это не корень пакета: нет contracts/pipeline.json"
+    try:
+        contract = _load_json(path)
+    except ValueError as error:
+        return None, f"contracts/pipeline.json: это не JSON: {error}"
+    if not isinstance(contract, dict):
+        return None, "contracts/pipeline.json: это не объект JSON"
+    try:
+        required = _load_json(root / "schemas" / "pipeline.schema.json").get("required", [])
+    except (OSError, ValueError, AttributeError):
+        return contract, None  # the deeper check names the schema it cannot read
+    missing = [key for key in required if key not in contract]
+    if missing:
+        more = f" и ещё {len(missing) - 5}" if len(missing) > 5 else ""
+        return None, f"это не контракт этого пакета: нет ключей {', '.join(missing[:5])}{more}"
+    return contract, None
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".")
     parser.add_argument("--full", action="store_true")
-    arguments = parser.parse_args()
+    arguments = parser.parse_args(argv)
+    root = Path(arguments.root).resolve()
+    contract, refusal = _own_contract(root)
     try:
-        contract = _load_json(Path(arguments.root).resolve() / "contracts" / "pipeline.json")
-        report = validate_pipeline_contract(contract, Path(arguments.root).resolve(), arguments.full)
+        report = {"status": "failed", "errors": [refusal]} if contract is None else validate_pipeline_contract(contract, root, arguments.full)
     except Exception as exception:
         report = {"status": "failed", "errors": [str(exception)]}
     print(json.dumps(report, ensure_ascii=False, indent=2))

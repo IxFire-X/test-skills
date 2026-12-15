@@ -12,7 +12,7 @@ from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
 from tools.canonical_document import blocked_cases, document_sha256, validate_canonical_document
-from tools.digests import json_bytes as canonical_automation_bytes, json_digest
+from tools.digests import json_digest
 from tools.schema_validation import classify_version, diagnostic as _diagnostic_row, schema_diagnostics  # validate_automation_artifact has a local diagnostic
 
 
