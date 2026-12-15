@@ -31,8 +31,9 @@ CHECK_TIMEOUT_SECONDS = 900  # one contract check, the rendering, the manifest, 
 PYTEST_PARALLEL_TIMEOUT_SECONDS = 9000  # the tests in worker processes (--jobs of two or more): under the 180 minutes of the CI job
 PYTEST_TIMEOUT_SECONDS = 14400  # the tests in one process: a legal run of the CI took 163 and 176 minutes on Windows
 DEBT_RECORD = "tests/ruff_debt.json"
-INSTALL = "python -m pip install --require-hashes -r requirements-dev.txt"
-INSTALL_PARALLEL = f"{INSTALL} -r .github/requirements-ci.txt"
+# No tool carries a command that installs a package (``tests/test_sec1.py``): the message names the files that hold the pinned packages
+INSTALL = "requirements-dev.txt"
+INSTALL_PARALLEL = "requirements-dev.txt and .github/requirements-ci.txt"
 
 
 class Check(NamedTuple):
@@ -134,7 +135,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         # ``python -m <missing module>`` exits 1, which would read as a failed check
         if check.module and importlib.util.find_spec(check.module) is None:
-            print(f"NOT_RUNNABLE: {check.module} is not installed for {sys.executable}; install it by hash: {check.install}", file=sys.stderr)
+            print(f"NOT_RUNNABLE: {check.module} is not installed for {sys.executable}; it is in {check.install} (pinned with hashes): install them with the pip of this python and --require-hashes", file=sys.stderr)
             return 2
         try:
             code = _ruff(root, check.timeout) if check.module == "ruff" else subprocess.run(check.command, cwd=cwd, check=False, timeout=check.timeout).returncode

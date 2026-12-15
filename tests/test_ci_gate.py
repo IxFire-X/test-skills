@@ -158,7 +158,7 @@ def test_without_ruff_the_gate_is_not_runnable_and_says_how_to_install_it(gate_r
 
     assert ci_gate.main(["--root", str(gate_root)]) == 2
     error = capsys.readouterr().err
-    assert "NOT_RUNNABLE: ruff is not installed" in error and "pip install --require-hashes -r requirements-dev.txt" in error
+    assert "NOT_RUNNABLE: ruff is not installed" in error and "it is in requirements-dev.txt (pinned with hashes)" in error and "--require-hashes" in error
 
 
 def test_without_pytest_the_gate_is_not_runnable(gate_root: Path, monkeypatch, capsys) -> None:
@@ -259,7 +259,7 @@ def test_jobs_without_xdist_is_not_runnable_and_names_the_file_that_installs_it(
 
     assert ci_gate.main(["--root", str(gate_root), "--jobs", "4"]) == 2
     error = capsys.readouterr().err
-    assert "NOT_RUNNABLE: xdist is not installed" in error and "-r requirements-dev.txt -r .github/requirements-ci.txt" in error
+    assert "NOT_RUNNABLE: xdist is not installed" in error and "it is in requirements-dev.txt and .github/requirements-ci.txt" in error
 
 
 def test_the_tests_in_one_process_do_not_need_xdist(gate_root: Path, monkeypatch) -> None:
