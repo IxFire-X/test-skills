@@ -19,7 +19,7 @@ Talk to the human in Russian. Say the texts in «…» word for word; codes, key
 Human request → mode: [requests.md](references/requests.md). A command's arguments — `python -m tools.api <command> --help`; what to do next — `next_command` of the answer (of a refusal — `next`); no `next` — `status`.
 Before work — `python -m tools.doctor --root <pack-root>`. Call tools with the package as cwd and an absolute `--project`; do not import the package's functions.
 `prepare` and `submit` — `python -m tools.api <command> --run-root <run> --stage <id>`; `scan`, `status`, `finish`, `report` — `python -m tools.run_pipeline <name>`. The answer is one line of JSON: `status: ok` and `result`,
-`invalid` (code 1) or `error` (code 2: `code`, `message`, `fix`). You may write only to `<project>/.pilot-runs/`, `.skillsrc` and `<run>/published`.
+`invalid` (code 1) or `error` (code 2: `code`, `message`, `fix`). You write only answers at the path of `answer_slot` (in `<run>/incoming/`), other files only at paths the package names (`<run>/tmp/`, `<project>/.pilot-runs/init/`), and `.skillsrc`. `<project>/.pilot-runs/<run_id>/` is evidence: never edit, move, rename or delete anything in it by hand or by script — the package writes it. A file there blocks you — tell the human, do not fix it. Only the human's request for a rollback (`rollback` above) deletes the folder of a run.
 In `--model-id` write the actual model ID of your CLI. Do not create a clone, worktree, sandbox, dependency, CI/cron, commit, push or PR.
 
 Do not cut a step's input and do not switch the model to make it fit. `STEP_OVER_BUDGET`, `STEP_OUTPUT_LARGE`, `STEP_INPUT_UNRESOLVED` are not a stop: one
@@ -61,6 +61,7 @@ the only repeat) and prints the receipt (`result.path`, `content_digest`, `outpu
    `nonce_note` once — do as it says. **The fragment** is a bare object without the `artifacts` envelope; the sample —
    [fragment-sample.md](references/fragment-sample.md), the schema — `schemas/candidate-fragment.schema.json`; `context_receipt` and the digest fields are put by the code, do not write them. Batch 2 onward: the fragment's `operation_capabilities` carry copies of the capabilities
    of past batches it uses (from the input `prior_capabilities`, word for word). The answer is a data file: build it in parts, case by case; write no scripts that import or call the package. A refusal — the only repeat, with `retry_prompt`.
+   Pass `--invocation-id` — the label of your session — on every `prepare` (not with `--reuse-from` and not for a review in the same session): the package counts the size of a session by it; no label — no advice.
 5. **Assembly.** It is done by `submit` of the last batch before the answer is written. `MANUAL_SHARE_HIGH` — tell the human: most steps are manual, there will be no autotests for them, the review may have no control errors — see the report. Check
    the completeness against the source document; what is not proven is a gap. Fields for the human — in Russian; conditions of the work on tests (stubs, run mode) are not written into preconditions, steps and expectations. Many numbered items — sections: [sections.md](references/sections.md).
 
@@ -85,7 +86,7 @@ At the end, once, `python -m tools.run_pipeline report --project <abs> --run <id
 
 ## Resume and drift
 
-The sum of `budget.bytes` (a field of the `prepare`/`status` output) over the model steps this session has already answered is more than 250 000 — before your next step ask the human for `/clear` and «продолжай test-skills <run_id>»; then `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
+If the answer has `session_advice`, pass it to the human word for word before your next model step; do not sum `budget.bytes` yourself. In the new session first run `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
 go on from `state` and `next` (`waiting_for: model` — the answer to the request from `pending_request_path`; `human` — wait); `recovery` — tell the human. Do not repeat what the journal confirms. `state: left` (`RUN_LEFT`) —
 `finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. An answer's `drift` — before `report` pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself; `drift` alone is no stop, the run goes on by `state` and `waiting_for` (a cases-only run goes on by the snapshot). After `finish` with `next_run` — first `report` by `next_command`, then the command `next_run.command` as is.
 

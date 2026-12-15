@@ -25,7 +25,11 @@ def _run_fix(fix: str, run_root: Path, capsys: pytest.CaptureFixture[str]) -> li
     """Every command of ``python -m tools.<name> …`` the fix names, in the order it names them, run as written (the placeholders of the run filled in)."""
     done = []
     for name, rest in re.findall(r"`python -m tools\.(api|run_pipeline) ([^`]+)`", fix):
-        words = shlex.split(rest.replace("<run>", str(run_root)).replace("<проект>", str(run_root.parents[1])).replace("<id прогона>", run_root.name))
+        placed = {"<run>": str(run_root), "<проект>": str(run_root.parents[1]), "<id прогона>": run_root.name}
+        marked = {key: f"@{index}@" for index, key in enumerate(placed)}  # the placeholders become one word each, the paths go in after the split: a backslash of a Windows path is no escape
+        for key, mark in marked.items():
+            rest = rest.replace(key, mark)
+        words = [{mark: placed[key] for key, mark in marked.items()}.get(word, word) for word in shlex.split(rest)]
         main = {"api": api.main, "run_pipeline": run_pipeline.main}[name]
         code = main(words)
         done.append((code, json.loads(capsys.readouterr().out)))

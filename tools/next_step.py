@@ -9,8 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
 
-from tools import output_guard, stages
-from tools.json_cli import UNTOUCHED_RUN, spent_stages
+from tools import output_guard, stages, step_size
+from tools.json_cli import UNTOUCHED_RUN, jsonl_rows as json_rows, spent_stages
 from tools.model_steps import read_model_request
 from tools.run_journal import closure_cache, derive_state
 
@@ -21,7 +21,10 @@ NO_MODEL_NOTE = ("без --model-id в отчёте у этого шага не 
                  "у следующих prepare называй --model-id <ID модели твоей сессии>")
 MODEL_ID_ADVICE = "добавь --model-id с ID модели твоей сессии к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
 REVIEWER_ID_ADVICE = "добавь --model-id с ID модели той сессии, что делает ревью, к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
-_MODEL_STATES = ("marker", "generator", "review", "automation", "automation_review")  # the steps a model answers; the plan and the scope pause take no model
+_MODEL_STATES = tuple(stages.state_of(role) for role in stages.ROLES)  # the steps a model answers (what the table of the stages names); the plan and the scope pause take no model
+SESSION_ADVICE = ("Эта сессия агента уже прочитала {size} КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию "
+                  "и напишите: «продолжай test-skills {run_id}»")
+_OWN_LABELS = ("tc-generator-", "tc-to-autotest-", "autotest-review-self-", "openspec-")  # the labels the code gives a step when the host names none
 
 
 def model_id_advice(found: Mapping[str, Any]) -> str | None:
@@ -60,20 +63,66 @@ def _joined(result: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, An
     return {**result, **{key: value for key, value in found.items() if key not in result}}  # a step that already says who it waits for keeps its word
 
 
-def after_submit(run_root: Path, result: Mapping[str, Any]) -> dict[str, Any]:
-    return _joined(result, _as_status(run_root))
+def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str) -> list[tuple[str, str | None, int]]:
+    """``(stage, label of the session, input bytes)`` of the answered model steps of the attempt in the order of the journal; the label is None for a step the host named no session
+    (the code's own label stands in its place) and for a step answered from another run (no model read it here).  ``[]`` when the step answered last has no label: nothing is
+    said for it, and the requests of the earlier steps are not read."""
+    from tools.model_steps import read_model_request
+
+    sizes: dict[str, int] = {}
+    for row in json_rows(root / step_size.RECORD):  # the last measurement of a step is the one that stands
+        if isinstance(row, dict) and isinstance(row.get("bytes"), int) and isinstance(row.get("step"), str):
+            sizes[row["step"]] = row["bytes"]
+    events = [row for row in state["events"] if row.get("attempt_id") == attempt_id]
+    answered = [str(row["stage_instance_id"]) for row in events if row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("stage_instance_id") in sizes]
+
+    def label_of(stage: str) -> str | None:
+        asked = [row for row in events if row["event_type"] == "MODEL_REQUESTED" and row.get("stage_instance_id") == stage]
+        request = read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"])) if asked else {}
+        label = request.get("invocation_id")
+        own = not isinstance(label, str) or label == stage.replace(":", "-") or label.startswith(_OWN_LABELS) or "reuse" in request
+        return None if own else str(label)
+
+    if not answered or label_of(answered[-1]) is None:
+        return []
+    return [(stage, label_of(stage), sizes[stage]) for stage in answered]
+
+
+def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
+    """The sentence for the human when the answered steps of one session (the label ``--invocation-id`` of ``prepare`` names) have taken the sum of their input over a multiple of
+    ``step_size.SESSION_ADVICE_BYTES`` — once for each multiple, at the answer that crosses it, and only where a model step comes next.  A step with no label of the host is no one's
+    session, and the package keeps silent; ``status`` does not say it (it is read again at every ask)."""
+    step = found.get("next") or {}
+    if step.get("verb") != "prepare" or found.get("state") not in _MODEL_STATES or step.get("stage") in ("plan", "scope") or " --reuse-from " in str(found.get("next_command")):
+        return None
+    try:
+        project, root = output_guard.existing_run(run_root)
+        with closure_cache():  # the journal is read once for the answer, as ``_as_status`` does
+            state = derive_state(root)
+            rows = _session_rows(root, state, str(state["attempts"][-1]["attempt_id"]))
+        total = step_size.session_crossed(rows, step_size.SESSION_ADVICE_BYTES)
+    except Exception:  # an advice is never a reason to refuse an answer that was recorded
+        return None
+    return None if total is None else SESSION_ADVICE.format(size=total // 1000, run_id=root.name)
+
+
+def after_submit(run_root: Path, result: Mapping[str, Any], advise: bool = True) -> dict[str, Any]:
+    """*advise* False: the call answered nothing new (a repeat, a reuse) — the advice of a session is said by the call that took the answer."""
+    found = _as_status(run_root)
+    advice = session_advice(run_root, found) if advise else None
+    return _joined(result, {**found, **({"session_advice": advice} if advice else {})})
 
 
 def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_id: str | None) -> dict[str, Any]:
     """A call that waits for an answer in its slot is followed by ``submit`` of its stage; one that answered the stage itself (a reuse, the code, a
     repeat) says what ``status`` says.  ``note``: the request was opened without ``--model-id``."""
     if "answer_slot" not in result or result.get("answered"):
-        return after_submit(run_root, result)
+        return after_submit(run_root, result, advise=False)
     try:
         project, root = output_guard.existing_run(run_root)
         attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
         if stage in spent_stages(root, attempt_id):  # the one retry was refused: ``status`` names the way out
-            return after_submit(run_root, result)
+            return after_submit(run_root, result, advise=False)
         step = {"verb": "submit", "stage": stage}
         if stage == "plan" and (said := _as_status(run_root, False)).get("state") == "scope_pause":  # a pause of the scope: ``status`` names the step, the answer does not make one up
             return {**result, **said}

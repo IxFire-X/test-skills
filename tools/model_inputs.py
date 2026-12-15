@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools.confined_output import OutputConfinementError, read_confined_bytes
-from tools.fixes import CLOSE_RUN_FIX, REVIEW_CHAIN
+from tools.fixes import REVIEW_CHAIN
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
@@ -1243,23 +1243,20 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     item_plan = {**plan, "digest": _generator_input_digest(plan)}
     check_plan(root, attempt_id, item_plan, state)  # the pause after the marker, then the bindings: before anything is written
     _check_plan_against(root, attempt_id, item_plan, state)
-    from tools.build_context import NOT_DIVISIBLE_FIX, RequirementConflict, bloated_marker, csv_import_size, large_document, say
+    from tools.build_context import bloated_marker, csv_import_size, large_document, say
 
     named = _named_sections(project, root)  # the plan knows the requirements of the marker, whatever the document is: their number is the estimate (``ready`` has the numbers of the document only)
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
     texts, automation, openspec = _named_texts(project, root, attempt, receipts), attempt.get("policy_profile") == PROFILE_LOCAL_PILOT, any(path.startswith("openspec/") for path in named)
-    size = (csv_import_size(count) if not request.get("docs") and request.get("cases") else  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
-            large_document(project, texts, named, automation, count, openspec, _autotest_language(root, attempt) if automation else None, _requirement_lines(found["requirements"])))
-    bloat = None
-    if size:  # more rows than the document has numbers, and its numbers fit: not a document too large, a marker that took paragraphs for requirements
-        found_labels = _label_found(project, root, attempt, receipts)
-        by_numbers = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec)
-        bloat = None if by_numbers and by_numbers[0] else bloated_marker(count, found_labels)
-    if size and size[0]:  # the review of this set cannot be held: before the generator writes a byte, the sections `ready` names — or, where nothing tells them apart, the honest way out
-        if bloat:  # no fix tail: the fix of this cause is in tools.fixes
-            raise RequirementConflict("PLAN_REVIEW_TOO_LARGE", f"PLAN_REVIEW_TOO_LARGE: {bloat}", "marker-bloat")
-        raise ValueError(f"PLAN_REVIEW_TOO_LARGE: {size[1]}; fix: {size[2] or NOT_DIVISIBLE_FIX}; {CLOSE_RUN_FIX}")
-    shown = {"plan": plan_view(item_plan), "header": {"digest": header_digest}, "notes": [*plan.notes, *([f"ВНИМАНИЕ: {bloat or say(size[1], size[2])}"] if size else [])]}
+    csv_only = not request.get("docs") and request.get("cases")  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
+    size = csv_import_size(project, count) if csv_only else large_document(project, texts, named, automation, count, openspec, _autotest_language(root, attempt) if automation else None,
+                                                                             _requirement_lines(found["requirements"]))
+    found_labels = {} if csv_only or not named else _label_found(project, root, attempt, receipts)
+    bloat = bloated_marker(count, found_labels)  # more rows than the document has numbered statements: a marker that took paragraphs for requirements, whatever the size
+    if bloat and size:  # the estimate by the rows of such a marker is the estimate of its extra rows: the numbers of the document say whether the document itself is large
+        size = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec)
+    shown = {"plan": plan_view(item_plan), "header": {"digest": header_digest},
+             "notes": [*plan.notes, *([f"ВНИМАНИЕ: {bloat}"] if bloat else []), *([f"ВНИМАНИЕ: {say(size[1], size[2])}"] if size else [])]}  # a warning, never a stop: the plan goes on
     if dry_run:
         return shown
     if carried: carried.record(item_plan)  # noqa: E701 — what the plan carries (``tools.carry.Carrying``), written before the header and the plan

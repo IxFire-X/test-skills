@@ -338,6 +338,7 @@ FIXES: dict[str, str] = {
     "OPENSPEC_SOURCE_CONFLICT": "один прогон — одно изменение OpenSpec: назови в --docs папку или файлы одного openspec/changes/<имя>/ и spec.md его областей "
                                 "(остальные живые изменения и неназванный архив код в модель не отдаёт), повтори scan; если отказ пришёл после шага модели — scan --new-run; прочие причины — в сообщении",
     "NEED_DOCS_LIMIT": "документы слишком велики: назови в --docs меньше областей (папку одной области или файлы), повтори scan",
+    "PLAN_REVIEW_TOO_LARGE": "код версий пакета до 0.10: так останавливали прогон по оценке размера документа, теперь размер плана только предупреждает; прогон с этим кодом дальше не вести — закрой его и начни новый по разделам документа (`--docs путь#раздел`)",
     "STEP_INPUT_UNRESOLVED": "не стоп: вход шага нашёлся не по журналу (или два файла с одним digest) — одна строка человеку, шаг продолжай",
 }
 
@@ -385,8 +386,9 @@ HUMAN: dict[str, str] = {
     "INGEST_REPORT_MISSING": "Отчёта о запуске тестов не нашлось. Запустите команду сборки, которую напечатал пакет, и скажите агенту, когда она закончится.",
     "MODE_B_NOT_IN_PACKAGE": _NO_AUTOTESTS,
     "PROFILE_NOT_IN_PACKAGE": _NO_AUTOTESTS,
-    "PLAN_REVIEW_TOO_LARGE": "Документ слишком большой: ревью всех его кейсов разом не поместится в память модели, этот прогон дальше не пойдёт. "
-                             "Скажите агенту вести документ частями — по разделам или файлам, прогоны по очереди.",
+    "PLAN_REVIEW_TOO_LARGE": "Документ оказался слишком большим для ревью, и прогон был остановлен до генерации (так делали версии пакета до 0.10; теперь размер — только предупреждение). "
+                             "Скажите агенту закрыть этот прогон и вести документ частями — по разделам или файлам, прогоны по очереди.",
+    "STEP_OVER_WINDOW": "Ревью не вместится в окно модели: вход шага слишком велик. Скажите агенту закрыть этот прогон и начать заново с меньшим числом требований — по разделам документа.",
     "FRESH_CONTEXT_REQUIRED": _SELF_REVIEW,
     "INDEPENDENCE_UNVERIFIED": _SELF_REVIEW,
     "ANSWER_JSON_INVALID": "Ответ модели не читается как JSON: он целый, но в записи ошибка (лишний текст, пропущенная запятая или непарная кавычка). "
@@ -465,10 +467,6 @@ OPENSPEC_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
      "Изменение правит требование, которого нет в спецификации: имя не совпало. Сверьте имя с автором изменения и скажите агенту, когда исправят."),
     ("repeated-requirement", "одно требование названо в дельте дважды: автор изменения убирает повтор (файл:строка из сообщения); после правки повтори scan", _WRITTEN_WRONG),
     ("duplicate-scenario", "у требования два сценария с одним названием: автор переименовывает один из них (файл из сообщения); после правки повтори scan", _WRITTEN_WRONG),
-    ("marker-bloat", "документ не делить: разметка этого прогона раздута, в этом прогоне её не исправить; " + CLOSE_RUN_FIX + "; в разметке нового прогона абзац без номера "
-                       "в нумерованном документе — контекст (роль, шаг 2; список номеров — в файле вида)",
-     "Разметка требований получилась раздутой: в ней больше требований, чем пронумерованных пунктов в документе. Документ делить не нужно. "
-     "Скажите агенту закрыть этот прогон и начать заново тем же запросом."),
     ("gone-names", None,
      "Требования изменения не найдены в названных файлах спецификации, судить по ним нечего. Проверьте, то ли изменение выбрано, и скажите агенту, где эти требования лежат сейчас."),
 )
@@ -493,9 +491,32 @@ TASK_DOC_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("secret-filename", None, _DOC_NAME_HUMAN), ("secret-directory", None, _DOC_NAME_HUMAN),
     ("dotenv-name", None, _DOC_EXTENSION_HUMAN), ("private-extension", None, _DOC_EXTENSION_HUMAN))
 
-# the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, the plan that refusal leaves too large, a refused CSV
-REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "PLAN_REVIEW_TOO_LARGE": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS,
-           "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS}
+# STEP_OVER_BUDGET by the role of the step (C5): the input of a review and of the autotest steps grows with the requirements of a run — fewer of them, and how many comes from the
+# budget of the project (``{cap}``, put in by ``step_size.over_budget_human``); the input of the marker and of the generator grows with the code — a narrower context
+_OVER_BUDGET_HEAD = "Вход этого шага больше бюджета модели, но шаг идёт дальше. Делать ничего не нужно; "
+_OVER_BUDGET_FEWER = _OVER_BUDGET_HEAD + "в следующий раз ведите меньше требований за прогон — не больше {cap}: документ по разделам (`--docs путь#раздел`)."
+_OVER_BUDGET_NARROWER = _OVER_BUDGET_HEAD + "в следующий раз сузьте контекст: `--target` — путь модуля, `paths/include` модуля в .skillsrc или меньше файлов шага."
+OVER_BUDGET_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
+    ("context-marker", None, _OVER_BUDGET_NARROWER), ("tc-generator", None, _OVER_BUDGET_NARROWER),
+    ("tc-reviewer", None, _OVER_BUDGET_FEWER), ("tc-to-autotest", None, _OVER_BUDGET_FEWER), ("autotest-reviewer", None, _OVER_BUDGET_FEWER),
+)
+
+# STEP_OVER_WINDOW of a review (C5): the stage is left without an answer by the command the fix names — the review of the cases by ``submit --abort`` and ``finish``, the review of the
+# autotests by ``finish --abandon`` (each run by a test as written); a new request names fewer requirements
+_WINDOW_NEW_RUN = "новый запрос — с меньшим числом требований: документ по разделам (`--docs путь#раздел`); окно настроено неверно — `.skillsrc limits.step_window_bytes`, 0 выключает остановку"
+_WINDOW_HUMAN = "Ревью не вместится в окно модели: вход шага слишком велик. Скажите агенту закрыть этот прогон и начать заново с меньшим числом требований — по разделам документа. "
+WINDOW_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
+    ("tc-reviewer", "ревью этого набора не вести: закрой стадию без ответа `python -m tools.api submit --run-root <run> --stage tc-reviewer:canonical --abort REVIEW_CONTEXT_LIMIT`, "
+                    "затем прогон `python -m tools.run_pipeline finish --project <проект> --run <id прогона>`; " + _WINDOW_NEW_RUN,
+     _WINDOW_HUMAN + "Кейсы, написанные в этом прогоне, без ревью не выйдут."),
+    ("autotest-reviewer", "ревью автотестов этого набора не вести: закрой прогон `python -m tools.run_pipeline finish --project <проект> --run <id прогона> --abandon STAGE_RETRY_EXHAUSTED`; " + _WINDOW_NEW_RUN,
+     _WINDOW_HUMAN + "Автотесты этого прогона без ревью не выйдут."),
+)
+
+# the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, a refused CSV, a document the inventory leaves out, a step over the budget
+# (by its role), a review over the window (by its role)
+REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
+           "STEP_OVER_WINDOW": WINDOW_REASONS}
 
 
 def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | None:
@@ -562,7 +583,7 @@ _FAMILY_CODES = {
     "STOP_NEW_RUN": """RUN_LEFT RUN_FORMAT_OLD JOURNAL_CORRUPT BASELINE_UNBOUND ATTEMPT_TERMINAL REVIEW_CLOSED REVIEW_UNUSABLE REVIEWER_VERDICT_INVALID
         REVIEW_CANARY_MISMATCH CONTEXT_DRIFTED CONTEXT_MARKER_MERGE_INVALID CONTEXT_MARKER_PARTS_REGROUPED CONTEXT_MARKER_REQUIREMENTS_CHANGED PROJECT_MOVED
         STAGE_INBOX_UNSAFE STAGE_NO_PLAN SCOPE_DECISION_CONFLICT SCOPE_DECISION_INVALID SCOPE_DECISION_MISMATCH SCOPE_MARKER_UNREADABLE SCOPE_PLAN_UNREADABLE
-        MODEL_STAGE_RETRY_EXHAUSTED PLAN_REVIEW_TOO_LARGE IMPORT_CSV_CHANGED IMPORT_REQUIREMENTS_INVALID EVIDENCE_UNVERIFIED INGEST_REPORT_CHANGED
+        MODEL_STAGE_RETRY_EXHAUSTED PLAN_REVIEW_TOO_LARGE STEP_OVER_WINDOW IMPORT_CSV_CHANGED IMPORT_REQUIREMENTS_INVALID EVIDENCE_UNVERIFIED INGEST_REPORT_CHANGED
         PACK_INCOMPLETE MODE_B_NOT_IN_PACKAGE""",
 }
 FAMILY: dict[str, str] = {code: family for family, codes in _FAMILY_CODES.items() for code in codes.split()}

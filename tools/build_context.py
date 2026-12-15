@@ -155,16 +155,35 @@ REVIEW_SOFT = 300_000  # the view up to 250 KB caught 3 of 3 in 6 runs of 8 and 
 
 
 NOT_DIVISIBLE = "по заголовкам документ разделить нечем"
-NOT_DIVISIBLE_FIX = (NOT_DIVISIBLE + ": разделите требования по файлам (не больше 37 на файл, `--docs` — файл на прогон, прогоны по очереди) или попросите человека сузить документ; "
-                     "этот прогон дальше не вести — ревью такого набора не состоится")
+NOT_DIVISIBLE_ADVICE = (NOT_DIVISIBLE + "; можно разделить требования по файлам (не больше {cap} на файл, `--docs` — файл на прогон, прогоны по очереди) "
+                        "или сузить документ — прогон идёт как есть")
+
+
+def review_cap(project: Path | None, automation: bool = False, language: str | None = None, *, budget: int | None = None) -> int:
+    """How many requirements one run may name so that the review of its set fits the step budget — the one place the advices, the runs by sections and the
+    sentences for the tester take their number from (the budget of the project less the texts of the role, over the bytes per requirement); with autotests the
+    lower of the review of the cases and of the autotests, and of the measure of the campaign of the language.  ``project`` None: the default budget."""
+    from tools.step_size import DEFAULT_BUDGET, MODES, role_files, step_budget
+
+    budget = budget if budget is not None else DEFAULT_BUDGET if project is None else step_budget(project)
+
+    def room(role: str) -> int:
+        return budget - sum(item.stat().st_size for item in role_files(role, MODES))
+
+    caps = [room("tc-reviewer") // REVIEW_PER_NUMBER]
+    if automation:
+        campaign = AUTOTEST_CAMPAIGN_PER_NUMBER.get(str(language).lower(), AUTOTEST_CAMPAIGN_PER_NUMBER["java"])
+        caps += [room("autotest-reviewer") // AUTOTEST_PER_NUMBER, room("autotest-reviewer") // campaign]
+    return max(1, min(caps))
 OPENSPEC_ADVICE = "назовите меньше областей: --docs openspec/specs/<область> по одной-две на прогон (прогоны по очереди одним запросом; где мы и сборка — tools.assemble_sections)"
 
 
 def large_document(project: Path, documents: Mapping[str, str], named: Mapping[str, Any], automation: bool, requirements: int | None = None,
-                   openspec: bool = False, language: str | None = None, requirement_lines: Mapping[str, Sequence[int]] | None = None) -> tuple[bool, str, str | None] | None:
+                   openspec: bool = False, language: str | None = None, requirement_lines: Mapping[str, Sequence[int]] | None = None) -> tuple[bool, str, str] | None:
     """The numbers of the plain documents (*documents*: shown path → text; *named*: path → the headings ``--docs`` names, none for the whole file) against what one review holds,
-    before any model: None where the set fits, else ``(hard, estimate, advice)`` — hard: the estimate is over the step budget (the plan refuses), else over the size that was
-    checked well (a warning); the advice (None: no headings tell the numbers apart) names the runs by sections, taken together up to REVIEW_SOFT; ``say`` joins it to the estimate.
+    before any model: None where the set fits, else ``(False, estimate, advice)`` — a warning, never a stop (the first element stays for the readers of the tuple): the estimate is
+    over the step budget, or (autotests) over what the campaigns of the language showed the steps hold; the advice names the runs by sections, taken together up to what
+    ``review_cap`` allows, or says that no heading tells the numbers apart; ``say`` joins it to the estimate.
     *requirements*: the plan knows the requirements of the marker — the exact number, whatever the document is (without numbers, OpenSpec, ``id_pattern``): the estimate is theirs,
     the sections still come from the numbers of the document where it has them; *openspec*: the advice is fewer areas; *language*: of the module (a run with autotests: the measure of the campaign
     of that language, a warning beside the stop; python — its own, any other — the Java one); *requirement_lines*: the lines of the requirements of the marker per document (the plan has them): a document with no numbers is told apart by its headings by them."""
@@ -199,9 +218,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     tight = over is None and bool(campaign) and total * campaign > pairs[1][1]  # the second level: the autotest steps do not fit with room to spare, the plan still goes on
     if over is None and not tight and total * REVIEW_PER_NUMBER <= REVIEW_SOFT:
         return None
-    cap = min(REVIEW_SOFT // REVIEW_PER_NUMBER, *(limit // (REVIEW_PER_NUMBER if index == 0 else AUTOTEST_PER_NUMBER) for index, (_size, limit) in enumerate(pairs)))
-    if campaign:  # a run with autotests: the runs the advice names, the stop's too, are those its plan will not warn of
-        cap = min(cap, pairs[1][1] // campaign)
+    cap = min(REVIEW_SOFT // REVIEW_PER_NUMBER, review_cap(project, automation, language))  # a run with autotests: the runs the advice names are those its plan will not warn of
     leaves: list[tuple[str, str | None, int]] | None = []
     for path, (text, lines, within) in marks.items():
         found = split_sections(text, lines, cap, within) if within or len(lines) > cap else [(None, len(lines))]
@@ -215,28 +232,29 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
             runs[-1].append(leaf)
         else:
             runs.append([leaf])
-    head = (f"оценка вида {'ревью' if over == pairs[0] else 'ревью автотестов'} {over[0]} Б при {total} номерах больше бюджета шага {over[1]} Б: ревью не состоится" if over else
+    head = (f"документ большой: {total} требований, вход {'ревью' if over == pairs[0] else 'ревью автотестов'} выйдет примерно {over[0] // 1000} КБ при бюджете шага {over[1] // 1000} КБ. "
+            "Это оценка по числу требований; прогон идёт дальше" if over else
             f"по замерам прошлых прогонов вход ревью автотестов ≈ {total * campaign} Б при {total} требованиях — больше бюджета шага {pairs[1][1]} Б: "
             "шаги автотестов могут не уместиться в окно модели; прогон идёт дальше" if tight else
             f"оценка вида ревью {total * REVIEW_PER_NUMBER} Б при {total} номерах: такой объём ревью на прошлых прогонах проверялся слабее (190 КБ — контрольные ошибки 3 из 3, 325 КБ — 1 из 3)")
     if len(runs) < 2:
-        return bool(over), head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_FIX.replace("не больше 37", f"не больше {cap}") if campaign and over else None
+        return False, head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_ADVICE.format(cap=cap)
     from tools.run_scan import printed_or
 
     def argument(path: str, title: str | None) -> str:  # a heading the shell would read otherwise (a quote…) is not printed: the advice says so
         return "--docs " + printed_or(f"{path}#{title}" if title else path, f'"{path}#…" (заголовок «{title}» с символом, который оболочка читает иначе: набери аргумент сам)')
 
     listed = " | ".join(f"прогон {index} ({sum(item[2] for item in run)} ном.): " + " ".join(argument(item[0], item[1]) for item in run) for index, run in enumerate(runs, start=1))
-    return bool(over), head, "по разделам, одним запросом, прогоны по очереди (каждый — от scan до report; где мы и сборка — tools.assemble_sections): " + listed
+    return False, head, "по разделам, одним запросом, прогоны по очереди (каждый — от scan до report; где мы и сборка — tools.assemble_sections): " + listed
 
 
 def bloated_marker(rows: int, found: Mapping[str, list[str]]) -> str | None:
     """The words for a marker with 1.2 times the requirements the document has numbered statements (``found``: ``document_label_counts``) and more: paragraphs
-    without a number were taken for requirements, and the document is not too large; None where it is not so."""
+    without a number were taken for requirements — a warning whatever the size of the document (its own size is the other line); None where it is not so."""
     numbers = sum(len(labels) for labels in found.values())
     if not found or rows * 5 < numbers * 6:
         return None
-    return f"разметка дала {rows} требований при {numbers} номерах документа (по номерам оценка вида ревью влезает): лишние ряды — со строк без номера (вводная часть, данные, условия работы)"
+    return f"разметка дала {rows} требований при {numbers} номерах документа: лишние ряды — со строк без номера (вводная часть, данные, условия работы)"
 
 
 def _ranges(numbers: list[int], shown: int = 12) -> str:
@@ -270,12 +288,16 @@ def numbering_view(documents: Mapping[str, str], project: Path) -> str | None:
     return "\n".join(rows) + "\n"
 
 
-def csv_import_size(cases: int) -> tuple[bool, str, str] | None:
-    """An import of cases without documents: its requirements are the cases of the CSV (4.3 KB of the view a case on the live run, not the 8 KB of a numbered statement), so only the warning —
-    the step budget stays the guard."""
-    if cases * IMPORT_PER_CASE <= REVIEW_SOFT:
+def csv_import_size(project: Path, cases: int) -> tuple[bool, str, str] | None:
+    """An import of cases without documents: its requirements are the cases of the CSV (4.3 KB of the view a case on the live run, not the 8 KB of a numbered statement), so
+    a warning only, and only where the view of that many cases is over what the step budget leaves the review."""
+    from tools.step_size import MODES, role_files, step_budget
+
+    room = step_budget(project) - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
+    if cases * IMPORT_PER_CASE <= room:
         return None
-    return False, f"при {cases} кейсах CSV ревью такого объёма на прошлых прогонах проверялось слабее", f"выгрузите из Zephyr меньше кейсов за раз (до {REVIEW_SOFT // IMPORT_PER_CASE} на прогон)"
+    return (False, f"CSV большой: {cases} кейсов, вход ревью выйдет примерно {cases * IMPORT_PER_CASE // 1000} КБ при бюджете шага {room // 1000} КБ. Это оценка по числу кейсов; прогон идёт дальше",
+            f"выгрузите из Zephyr меньше кейсов за раз (до {room // IMPORT_PER_CASE} на прогон)")
 
 
 def say(head: str, advice: str | None) -> str:
@@ -841,6 +863,39 @@ def build_context(
     return envelope
 
 
+def _skillsrc_preflight(project: Path) -> None:
+    """``.skillsrc`` is read as ``scan`` reads it before a run: a directory, a link, an unreadable or a foreign file is ``SKILLSRC_UNREADABLE``, a broken one is its own refusal."""
+    from tools.run_pipeline import HostStop
+    from tools.skillsrc_manifest import load_skillsrc, skillsrc_file_problem
+
+    path = project / ".skillsrc"
+    if (problem := skillsrc_file_problem(path)) is not None:
+        raise HostStop("SKILLSRC_UNREADABLE", problem)
+    if path.is_file():
+        load_skillsrc(path)
+
+
+def _refuse_unreadable_inputs(project: Path, docs: Sequence[Path], sources: Sequence[str]) -> None:
+    """The envelope takes what ``scan`` takes (C5): a document the inventory leaves out (a secret file, a folder of output) is ``TASK_DOC_OUTSIDE_CONTEXT`` with ``scan``'s own
+    words — the value of the file is never read into the answer; a ``--source`` that lies outside the project or is no file is ``INVALID_ARGUMENT`` (it was left out in silence)."""
+    from tools.run_pipeline import HostStop
+    from tools.project_inventory import task_document_problem
+    from tools.run_scan import scan_skill_pack_root, task_doc_cause, task_doc_fix
+
+    pack = scan_skill_pack_root(project)
+    for doc in docs:
+        confined = _confined(project, doc if doc.is_absolute() else project / doc)
+        if confined is None:  # ``build_context`` names it with its own words
+            continue
+        relative = confined.relative_to(project.resolve()).as_posix()
+        if (problem := task_document_problem(project, relative, skill_pack_root=pack)) is not None:
+            raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {relative} не может войти в inventory: {problem}", task_doc_fix(relative, problem), cause=task_doc_cause(problem))
+    for item in sources:
+        found = _confined(project, Path(item) if Path(item).is_absolute() else project / item)
+        if found is None or not found.is_file():
+            raise ValueError(f"INVALID_ARGUMENT: --source {item}: файл вне проекта или не найден; fix: назови файл внутри проекта или не давай флаг")
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):  # the envelope carries the text of the requirements: UTF-8 like every answer, not the code page of the console (cp1251 has no «→»)
         sys.stdout.reconfigure(encoding="utf-8")
@@ -856,11 +911,10 @@ def main() -> int:
     from tools.run_pipeline import HostStop, expand_docs  # a folder of OpenSpec is the files it stands for, by the one function of ``scan``
 
     try:
-        envelope = build_context(
-            project,
-            [Path(item) for item in expand_docs(project, args.docs)],
-            [Path(item) for item in args.source],
-        )
+        _skillsrc_preflight(project)  # a broken ``.skillsrc`` is refused here as ``scan`` refuses it: its limits and id_pattern shape the envelope
+        docs = [Path(item) for item in expand_docs(project, args.docs)]
+        _refuse_unreadable_inputs(project, docs, args.source)
+        envelope = build_context(project, docs, [Path(item) for item in args.source])
     except HostStop as stop:
         emit_error(f"{stop.code}: {stop}; fix: {stop.fix}")
         return 2

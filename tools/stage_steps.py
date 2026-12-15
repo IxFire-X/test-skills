@@ -497,6 +497,21 @@ def _budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None
     return budget if budget["fits"] else {**budget, "human": step_size.over_budget_human(step["stage"].split(":", 1)[0])}  # over the budget: the phrase for the tester beside the hint
 
 
+def _refuse_over_window(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, found: Mapping[str, Any]) -> None:
+    """``STEP_OVER_WINDOW`` (C5): a review whose input, role and expected answer do not fit the window of the model is not led — the one stop by a size.  Placed after the request is
+    written because the bytes of a review are known only then (its view is made by the open); the same call again is refused the same way.  The generators and the marker never stop here:
+    the answer they write is not known before the step, and their input is split by ``batch_assembly``."""
+    role = stage.split(":", 1)[0]
+    if role not in step_size.REVIEW_ANSWER_BYTES:
+        return
+    from tools.build_context import RequirementConflict
+
+    report = step_size.measure(project, [], role, modes=step_size.step_modes(root, stage), extra_bytes=sum(row["bytes"] for row in (*found["files"], *found["bindings"])))
+    limits, _note = step_size.run_limits(project, root, state, attempt_id)
+    if message := step_size.window_refusal(project, limits, role, report["bytes"], report["role_bytes"]):
+        raise RequirementConflict("STEP_OVER_WINDOW", message, role)
+
+
 def _refuse_linked_inbox(root: Path) -> None:
     """``incoming`` that is a link or a junction leads out of the run: no answer is taken from it and none is announced for it."""
     try:
@@ -692,6 +707,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     if not (root / SLOT_DIR).is_dir():
         confined_output.create_confined_directory_exclusive(project, root, root / SLOT_DIR)
     found = step_size.request_files(root, stage)  # the automation also reads the Java level and junit-params
+    _refuse_over_window(project, root, state, attempt_id, stage, found)
     word = {key: request[key] for key in ("nonce", "nonce_note") if key in request}  # the control word is shown once, by the call that wrote the request
     if requested and stage.startswith("tc-generator:BATCH-"):
         word = {"nonce_note": pilot_state.codeword_lost_note(root, state, attempt_id, stage).strip()}
