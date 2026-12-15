@@ -3,8 +3,6 @@ plan (``context_receipt_digests``), taken in ``batch_index`` order while they ad
 the inputs and the bytes of before."""
 from __future__ import annotations
 
-import json
-import os
 import re
 from pathlib import Path
 
@@ -162,52 +160,12 @@ def test_with_one_context_batch_the_reviewer_view_has_no_context_line(tmp_path: 
     assert run_context_note(root, attempt_id) is None
 
 
-CAMPAIGN = Path(os.environ.get("TRASSA_LIVE_DIR") or Path(__file__).resolve().parents[2] / "live") / "campaign-20261028"
-
-
-@pytest.mark.skipif(not (CAMPAIGN / "jpetstore-6").is_dir(), reason="the campaign of 28.10 is on the work machine only")
-def test_a_campaign_run_with_two_context_batches_takes_both_and_fits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Read only: the jpetstore-6 run of 28.10 — its requirements, its two context receipts, its project (before FaT-AU3
-    the generator saw one: 261 563 of 488 714 B); its two batches stay two."""
-    project = CAMPAIGN / "jpetstore-6"
-    # The campaign keeps the YAML .skillsrc of the version before P5, which the package no longer reads. Its settings, as JSON:
-    # no limits and no requirements.id_pattern, so every default applies exactly as it did.
-    campaign_skillsrc = {"schema_version": "5.0.0", "version": "3.0", "project": {"name": "jpetstore-6"},
-                         "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
-                         "modules": [{"id": "root", "root": ".", "stack": {"language": "java", "build_tool": "maven", "framework": "unknown"},
-                                      "detected_from": ["pom.xml"],
-                                      "paths": {"source": ["src", "src/main/java"], "tests": ["src/test/java"],
-                                                "resources": ["src/main/resources", "src/test/resources"]},
-                                      "test": {"framework": "junit5", "adapter_id": "maven:selected-symbols-v1", "build_profile": "default",
-                                               "adapter_parameters": {}}}]}
-    monkeypatch.setattr("tools.skillsrc_manifest.load_skillsrc", lambda path, schema_path=None: campaign_skillsrc)
-    root = project / ".pilot-runs" / "f6c976a2e9a349dc87e462e74dd6deaf"
-    [attempt] = [path.name for path in (root / "context-selections").iterdir()]
-    receipts = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((root / "context-selections" / attempt).glob("*.json"))]
-    receipts.sort(key=lambda receipt: receipt["batch_index"])
-    plan = json.loads(next((root / "attempt-receipts").rglob("batch-plan*.json")).read_text(encoding="utf-8"))["plan"] \
-        if (root / "attempt-receipts").is_dir() else None
-    requirements = plan["source_requirements"] if plan else _campaign_requirements(root, attempt)
-    grouping = {"header_digest": HEADER, "context_receipt_digest": receipts[0]["digest"],
-                "context_receipt_digests": [receipt["digest"] for receipt in receipts]}
-    one = plan_batches_for_project(requirements, {key: value for key, value in grouping.items() if key != "context_receipt_digests"},
-                                   project, [], receipts[0])
-    result = plan_batches_for_project(requirements, grouping, project, [], receipts)
-    taken = len(result.get("context_receipt_digests") or [result["context_receipt_digest"]])
-    assert taken == len(receipts) == 2 and len(result["batches"]) == len(one["batches"]), result.notes
-    step = int(re.search(r"вход шага (\d+) Б", " ".join(result.notes)).group(1)) if "вход шага" in " ".join(result.notes) else None
-    assert step is None or step < step_window(project) * WINDOW_SHARE, result.notes
-    assert result["context_skeleton"] in (True, False), result.notes  # v0.8: every new plan; a plan that names its files has no «видит» line
-    assert "context_files" in result or any(f"видит {taken} из {len(receipts)}" in note for note in result.notes), result.notes
-
-
-def _campaign_requirements(root: Path, attempt: str) -> list[dict]:
-    for path in sorted((root / "model-stage-artifacts").rglob("*.json")):
-        value = json.loads(path.read_text(encoding="utf-8"))
-        requirements = (((value.get("artifact") or value).get("artifacts") or {}).get("analytics_documentation") or {}).get("requirements")
-        if requirements:
-            return requirements
-    raise AssertionError("no requirements in the campaign run")
+def test_the_plan_that_takes_every_context_batch_keeps_the_step_inside_the_window(three) -> None:
+    """Held before by the run of a campaign of 28.10 (two context receipts of a real project), which is on one machine only: three receipts of 72 KB."""
+    project, _root, _attempt, _baseline, receipts = three
+    plan = plan_batches_for_project(_requirements(), _grouping(receipts), project, [], receipts)
+    assert len(plan["context_receipt_digests"]) == 3 and len(plan["batches"]) == 1, plan.notes
+    assert _number(plan, r"вход шага (\d+) Б") < step_window(project) * WINDOW_SHARE, plan.notes
 
 
 def test_plan_batches_estimates_the_volume_of_the_whole_run(three) -> None:

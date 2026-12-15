@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import copy
-import glob
 import hashlib
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -298,21 +296,20 @@ def test_without_project_tests_the_generator_inputs_are_the_ones_before(tmp_path
     assert not [row for row in found["files"] if row.get("basis")] and not list((root / "review-views").glob("*.existing-tests.md"))
 
 
-CAMPAIGN = Path(os.environ.get("TRASSA_LIVE_DIR") or Path(__file__).resolve().parents[2] / "live") / "campaign-20261028"
 WINDOW_TOKENS = 239_000
 WORST_BATCH_TOKENS = 201_000  # FaT-BO: the worst batch estimate of the campaign plans (Petclinic and rest)
 
 
-@pytest.mark.skipif(not (CAMPAIGN / "spring-petclinic").is_dir(), reason="the campaign of 28.10 is on the work machine only")
-@pytest.mark.parametrize("project", ["spring-petclinic", "spring-petclinic-rest", "jsoup", "jpetstore-6", "spring-petclinic-microservices", "commons-lang"])
-def test_the_map_of_a_campaign_project_keeps_the_worst_batch_in_the_window(project: str) -> None:
-    """Only reads the campaign: the map of the generator's last context, its tokens on top of the worst batch."""
-    from tools.existing_tests import for_context, view_bytes
+def test_the_map_of_a_big_project_keeps_the_worst_batch_in_the_window(tmp_path: Path) -> None:
+    """Held before by six projects of a campaign of 28.10, which is on one machine only: a project of 700 classes with a test each, cut at the limit."""
+    from tools.existing_tests import build_map, view_bytes
     from tools.step_size import TOKENS_PER_BYTE
 
-    run = sorted(glob.glob(str(CAMPAIGN / project / ".pilot-runs" / "*" / "")), key=os.path.getmtime)[-1]
-    receipts = sorted(glob.glob(os.path.join(run, "context-selections", "*", "*.json")), key=os.path.getmtime)
-    data = view_bytes(for_context(CAMPAIGN / project, json.loads(Path(receipts[-1]).read_text(encoding="utf-8"))))
+    rows = [_write(tmp_path, f"src/mod{index}.py", "X = 1\n") for index in range(700)]
+    rows += [_write(tmp_path, f"tests/test_mod{index}.py", f"from mod{index} import X\n\n\ndef test_x{index}():\n    assert X == 1\n") for index in range(700)]
+    value = build_map(tmp_path, {"files": rows}, [f"src/mod{index}.py" for index in range(700)])
+    data = view_bytes(value)
+    assert len(value) == 700 and "- ещё ".encode("utf-8") in data  # the map of the whole project would not fit: it is cut with a line for the rest
     assert len(data) <= 16_500 and WORST_BATCH_TOKENS + len(data) * TOKENS_PER_BYTE <= WINDOW_TOKENS
 
 

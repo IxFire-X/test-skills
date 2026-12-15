@@ -4,7 +4,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
 
@@ -28,7 +27,6 @@ pytestmark = pytest.mark.contract
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json"
-NIGHT = Path(os.environ.get("TRASSA_LIVE_DIR") or ROOT.parent / "live") / "petclinic-fat-night-20261027" / ".pilot-runs" / "7a71393605b2482b989c9a824cf30188" / "cases" / "TCDOC-owner-lifecycle-night-7a713936.r1.json"
 TARGET_BYTES = 322_241  # preconditions: +41 — the line of the reviewer role on setup (role +65 B, squeezed from +110; 24 B were free). FaT-CV2: машинная часть шага для ревьюера, +61 КБ на ночном каноне; ради размера её не режем. +2 КБ: permissions в SKILL (P8a-2: develop 89b031c уже 320 594 Б) и строки роли про кодовое слово и свежую сессию (P7) +200: v08-canaries: строка роли про исход и состояние
 TARGET_CASES = 52
 
@@ -52,9 +50,10 @@ def test_the_view_of_the_example_fits_the_target_per_case_with_the_role() -> Non
     assert len(view) * 2 < len(EXAMPLE.read_bytes())
 
 
-@pytest.mark.skipif(not NIGHT.is_file(), reason="the night canonical of 27.10 is on the work machine only")
-def test_the_night_canonical_of_52_cases_is_at_most_320_kb_for_the_reviewer() -> None:
-    document = json.loads(NIGHT.read_text(encoding="utf-8"))
+def test_the_first_52_cases_of_the_example_are_at_most_320_kb_for_the_reviewer() -> None:
+    """Held before by the canonical of a night run of 52 cases, which is on one machine only: the example is the same size class (64 cases)."""
+    document = _example()
+    document["test_cases"] = document["test_cases"][:TARGET_CASES]
     assert len(document["test_cases"]) == TARGET_CASES
     assert len(render(document)) + _role_bytes() <= TARGET_BYTES
 
