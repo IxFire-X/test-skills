@@ -7,8 +7,8 @@ import pytest
 
 pytestmark = pytest.mark.contract
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
-READ_ONLY = ("Project files are for you to read as text, never to run: no script of yours executes, imports or evaluates them (`exec`, `eval`, `import`), "
-             "you start no build and no test, not even to read a table or a constant.")  # a marker ran a module of the project to read its table
+READ_ONLY = ("Project files are text to read, never to run: no script of yours executes, imports or evaluates them, "
+             "you start no build and no test — not even to read a table or a constant.")  # a marker ran a module of the project to read its table
 
 
 def _role(name: str) -> str:

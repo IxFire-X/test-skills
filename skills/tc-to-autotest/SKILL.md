@@ -21,6 +21,7 @@ attempt-local/isolated project copy and never authorizes execution.
 ## Procedure
 
 1. Validate the selected document and discover the project only within authorized paths. Preserve project-native layout, framework, setup, and runtime-only secret handles. The generated framework must equal the selected `.skillsrc` module framework; a Java file path must be the class FQN under that module's selected native test root, never an attempt-local substitute. Не добавляй зависимости.
+   Project files are text to read, never to run: no script of yours executes, imports or evaluates them, you start no build and no test — not even to read a table or a constant. The generated tests import and call the project as usual.
    No `@DisplayName` (or `@DisplayNameGeneration`) on a Java test class or method: the report matches the method name.
    The run-label token of the cases (`<метка прогона>`) is never written into the source, at any test level: put one short suffix of letters in its place, computed once per run of the class, so a value stays within the field limit of the canon.
    Java: only the API of the project's level — `java_level` in the `read` of `prepare`; at 8 no `List.of`, `Map.of`, `var`, `orElseThrow()` without an argument, `isBlank`, `strip`, `repeat`, `Path.of`. Newer is refused by `submit` (`RUNNER_API_LEVEL`).
@@ -49,7 +50,8 @@ exception, or add skip/xfail/disabled markers to hide an unimplemented scenario.
 an external boundary when the selected canonical scenario and project conventions permit
 it; never mock the behavior the test claims to cover. Use deterministic data, explicit
 setup and teardown through existing fixtures, order-independent tests, and bounded waits
-for observed conditions instead of arbitrary sleeps. Missing fixtures/setup are rework.
+for observed conditions instead of arbitrary sleeps. Close what a test opens (connection, file, temporary database),
+also when its assertion fails. Missing fixtures/setup are rework.
 Keep generated paths and process assumptions valid on Linux and Windows; use the selected
 project runtime and native framework APIs, never a hardcoded host Python path.
 Setup checks nothing: each `setup` of a case is a helper symbol (`setup` relation) called before the first step; it throws `SetupFailed` with its SETUP id and the response when it fails. В сквозном тесте первая упавшая проверка не скрывает остальные (`assertAll` или эквивалент из зависимостей проекта). Импорты, аннотации и API тестового фреймворка (JUnit, AssertJ, Spring Boot) пиши по версиям из файла сборки модуля (`pom.xml` / `build.gradle`; он главнее) и по импортам тестов проекта, не по памяти: оба — в `read` (основания `файл сборки` и `окружение тестов`). Для этого только читай файлы из `read`: без команд сборки, ничего вне проекта (`~/.m2`, кэш Gradle).
