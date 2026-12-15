@@ -69,16 +69,17 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
     found = run_documents(root, attempt_id, state)
     documents = {path: data for path, data in found.items() if data is not None}
     unread = [path for path, data in found.items() if data is None]
+    csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None  # the CSV of --cases: a record of it is quoted, a line of it never
     cited: dict[str, set[int]] = {}  # the lines requirements are taken from: the paragraph of one ends where another's begins
     for requirement in requirements:
-        place = quoted_place(requirement, documents)
+        place = quoted_place(requirement, documents, csv)
         if place is not None and place[1] is not None:
             cited.setdefault(place[0], set()).add(place[1])
     head, status = _scope(root, state, attempt, marker, requirements)
     rows, other_words = [], []
     for requirement in requirements:
         code = str(requirement["source_requirement_id"])
-        source = requirement_source(requirement, documents, cited, unread)
+        source = requirement_source(requirement, documents, cited, unread, csv)
         if source["text"] is not None and not _as_recorded(str(requirement.get("text") or ""), source, documents):
             other_words.append(code)
         rows.append(_row((escape_human(code, cell=True), _cell(source), _where(source), status[code])))

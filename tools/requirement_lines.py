@@ -142,33 +142,35 @@ def recorded_from_line(text: str, lines: Sequence[str], number: int) -> bool:
     return bool(wanted) and 0 <= " ".join(pieces).find(wanted) < reach
 
 
-def quoted_place(requirement: Mapping[str, Any], known: Collection[str]) -> tuple[str, int | None, int | None] | None:
+def quoted_place(requirement: Mapping[str, Any], known: Collection[str], csv: str | None = None) -> tuple[str, int | None, int | None] | None:
     """``(path, line, record)`` of the mark :func:`requirement_source` quotes — the first that cites a line or a record of a document of ``known`` (of
-    OpenSpec: the first that is no scenario; of the CSV of cases: a record only, never a line of the file); ``None`` where no mark does."""
+    OpenSpec: the first that is no scenario; of ``csv``, the CSV of cases this run imports: a record only, never a line of the file — any other document, a table
+    of ``--docs`` in ``.csv`` too, is quoted by its line); ``None`` where no mark does."""
     places = []
     for mark in map(str, requirement.get("provenance") or []):
         path, line = mark_place(mark)
         record = _RECORD.fullmatch(path) if line is None else None
         if record and record["path"] in known:
             places.append((_SCENARIO in mark, record["path"], None, int(record["row"])))
-        elif line is not None and path in known and not path.casefold().endswith(".csv"):  # a line of the CSV of cases is never quoted: only the cells the package reads are (a record)
+        elif line is not None and path in known and path != csv:  # a line of the CSV of cases is never quoted: only the cells the package reads are (a record)
             places.append((_SCENARIO in mark, path, line, None))
     return next((place for place in places if not place[0]), places[0])[1:] if places else None
 
 
 def requirement_source(requirement: Mapping[str, Any], documents: Mapping[str, bytes], other_lines: Mapping[str, Collection[int]] | None = None,
-                       unread: Collection[str] = ()) -> dict[str, Any]:
+                       unread: Collection[str] = (), csv: str | None = None) -> dict[str, Any]:
     """What of the user's documents a requirement was taken from: ``{path, lines: (first, last) | None, record: N | None, text: str | None,
     missing: None | "no_line" | "csv_line" | "empty" | "unreadable"}``.  The first mark that cites a document of the run (of OpenSpec: the first that is no scenario).
     ``text`` is the document's own, whole — no cut, no escaping, and a password of a cell of a CSV of cases stands as ``<пароль>`` there
     (``read_cases``; a document the secret rules read as one is no document of the run): the paragraph from the cited line (of a heading: its title, « — »
     and the next paragraph), of a record of the CSV its objective, else its name.  ``other_lines`` (path -> lines other requirements cite) also ends the
-    paragraph; ``unread`` — documents of the run whose bytes are no longer there.  Nothing of the markup but the marks is read; never raises."""
+    paragraph; ``unread`` — documents of the run whose bytes are no longer there; ``csv`` — the CSV of cases the run imports (``cases_path``), whose line is no place.
+    Nothing of the markup but the marks is read; never raises."""
     known = {*documents, *unread}
-    place = quoted_place(requirement, known)
+    place = quoted_place(requirement, known, csv)
     if place is None:
         cited = [(path, line) for path, line in map(mark_place, requirement.get("provenance") or []) if path in known]
-        csv_line = next((path for path, line in cited if line is not None and path.casefold().endswith(".csv")), None)
+        csv_line = next((path for path, line in cited if line is not None and path == csv), None)
         return _source(csv_line or next((path for path, _line in cited), None), missing="no_line" if csv_line is None else "csv_line")
     path, line, row = place
     if path not in documents:
