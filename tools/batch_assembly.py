@@ -662,11 +662,21 @@ def _require_prior_capabilities(fragment: dict[str, Any], earlier: list[dict[str
                 f"prior capabilities input: {canonical_bytes(owner).decode('utf-8')}")
 
 
+def _new_cases(fragment: dict[str, Any], batch: dict[str, Any], imported: Mapping[str, Any]) -> tuple[list[tuple[int, Any]], set[int]]:
+    """``(the cases of the fragment by display_order with the place of each in the array, the places of the new ones)``: a case that traces only to requirements no case of
+    the CSV links is new; any other one is an imported case and is checked as such; a pointer names the place in the array of the fragment, which the display_order only sorts."""
+    from tools.cases_import import is_new_case, write_sources  # cases_import imports this module (a cycle): lazy, as the other imports of it here
+
+    write = set(imported.get("write") or write_sources(imported, batch["owned_source_requirement_ids"]))  # the skeleton of the batch names them, the whole one has the gaps
+    ordered = sorted(enumerate(fragment["test_cases"]), key=lambda pair: pair[1].get("display_order", 0))
+    return ordered, {index for index, case in ordered if is_new_case(case, fragment.get("source_to_canonical_mappings") or [], write)}
+
+
 def require_imported_human_fields(fragment: dict[str, Any], batch: dict[str, Any], imported: Mapping[str, Any]) -> None:
     """The cases of the batch keep the human fields of the import byte for byte — one case per imported case of
     the batch, in its order; the model completes only the machine part.  A difference names its path.  Besides them the
     batch has new cases for the requirements of ``write`` (no case of the CSV links them): no Key, a trace to ``write`` only."""
-    from tools.cases_import import canonical_management, case_sources, is_new_case, tracker_fields, write_sources
+    from tools.cases_import import canonical_management, case_sources
 
     owned = batch["owned_source_requirement_ids"]
     order = {source: index for index, source in enumerate(owned)}
@@ -676,14 +686,9 @@ def require_imported_human_fields(fragment: dict[str, Any], batch: dict[str, Any
     for mapping in fragment.get("source_to_canonical_mappings") or []:
         for requirement_id in mapping.get("canonical_requirement_ids") or []:
             sources.setdefault(requirement_id, set()).add(mapping.get("source_requirement_id"))
-    write = set(imported.get("write") or write_sources(imported, owned))  # the skeleton of the batch names them, the whole one has the gaps
-    # a case that traces only to requirements no case of the CSV links is new; any other one is an imported case and is checked as such;
-    # a pointer names the place in the array of the fragment, which the display_order only sorts
-    ordered = sorted(enumerate(fragment["test_cases"]), key=lambda pair: pair[1].get("display_order", 0))
-    new = {index for index, case in ordered if is_new_case(case, fragment.get("source_to_canonical_mappings") or [], write)}
+    ordered, new = _new_cases(fragment, batch, imported)
     cases = [(index, case) for index, case in ordered if index not in new]
-    differences: list[str] = [f"/test_cases/{index}/management" for index in sorted(new)
-                              if any(tracker_fields(fragment["test_cases"][index].get("management")).values())]  # a new case has no Key and no link of a tracker
+    differences: list[str] = []
     if len(cases) != len(expected):
         differences.append(f"/test_cases: кейсов {len(cases)}, в импорте у пачки {len(expected)}")
     for (index, case), source in zip(cases, expected):
@@ -963,6 +968,8 @@ def _required_fix(row: Mapping[str, str], fragment: Mapping[str, Any]) -> str | 
 
 
 _TRACKER_FIX = "Key и ссылки на задачи в кейсе придумывать нельзя: оставь `external_keys` и `external_links` пустыми — Key кейсу присваивает Zephyr при загрузке."
+_NEW_CASE_FIX = ("у нового кейса (его нет в вашем CSV) оставь `external_keys` и `external_links` пустыми: Key и ссылки на задачи придумывать нельзя, Key присваивает Zephyr "
+                 "при загрузке; кейсам из CSV их Key и задачи остаются как в CSV")
 
 
 def _row(code: str, path: str, message: str, fix: str | None = None, *, controller: str = "BATCH_SEMANTIC_CONFLICT") -> dict[str, str]:
@@ -1090,6 +1097,12 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
         check(_require_prior_capabilities, fragment, earlier)
     if imported is not None:
         check(require_imported_human_fields, fragment, batch, imported)
+        from tools.cases_import import tracker_fields  # cases_import imports this module (a cycle): lazy, as the other imports of it here
+
+        for index in sorted(_new_cases(fragment, batch, imported)[1]):  # a case the CSV does not hold has no Key and no link of a tracker: its own words, not those of the human fields
+            if any(tracker_fields(fragment["test_cases"][index].get("management")).values()):
+                path = f"/test_cases/{index}/management"
+                add("IMPORT_HUMAN_FIELD_CHANGED", "IMPORT_HUMAN_FIELD_CHANGED", path, f"{path}: новый кейс называет Key или ссылку на задачу, которых нет в вашем CSV", _NEW_CASE_FIX)
     elif not assembled:  # no CSV: no Key and no link of a tracker is the answer's to give — a load into Zephyr by Key would overwrite the case of another
         from tools.cases_import import tracker_fields  # cases_import imports this module (a cycle): lazy, as the other imports of it here
 
