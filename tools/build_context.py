@@ -92,6 +92,7 @@ def extract_inventory(analytics: str, id_pattern: str | re.Pattern[str] | None =
 
 _LABEL = re.compile(r"^ {0,3}(?:[-*]\s+)?(?:([^\W\d_]{1,4}[-_]\d{1,5}(?:\.\d{1,3}){0,2})[.):]?|([^\W\d_]{1,3}\d{1,3})[.):]|(\d{1,3}(?:\.\d{1,3}){1,3})\.?)(?=[ \t])", re.M)  # FR-01 REQ-1001 BR-3.1 FR-12.4. ТР-3: · D01. U12) FR3: · 1.2.3. 2.10; not a heading, not «1.», not a date
 LABELS_MIN = 8
+BLOAT_MIN_ROWS = -(-LABELS_MIN * 6 // 5)  # a marker is bloated at 1.2 times the numbers, and documents with fewer than LABELS_MIN numbers have none to count: under this many rows the question is not asked
 
 
 def document_labels(text: str) -> list[str]:
@@ -162,7 +163,7 @@ def review_cap(project: Path | None, automation: bool = False, language: str | N
     """How many requirements one run may name so that the review of its set fits the step budget — the one place the advices, the runs by sections and the
     sentences for the tester take their number from (the budget of the project less the texts of the role, over the bytes per requirement); with autotests the
     lower of the review of the cases and of the autotests, and of the measure of the campaign of the language.  ``project`` None: the default budget."""
-    from tools.step_size import DEFAULT_BUDGET, MODES, role_files, step_budget
+    from tools.step_size import DEFAULT_BUDGET, MODES, role_files, step_budget  # step_size reads this module at call time: a cycle at the top
 
     budget = budget if budget is not None else DEFAULT_BUDGET if project is None else step_budget(project)
 
@@ -217,7 +218,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     tight = over is None and bool(campaign) and total * campaign > pairs[1][1]  # the second level: the autotest steps do not fit with room to spare, the plan still goes on
     if over is None and not tight:
         return None
-    cap = review_cap(project, automation, language)  # a run with autotests: the runs the advice names are those its plan will not warn of
+    cap = review_cap(project, automation, language, budget=budget)  # a run with autotests: the runs the advice names are those its plan will not warn of
     leaves: list[tuple[str, str | None, int]] | None = []
     for path, (text, lines, within) in marks.items():
         found = split_sections(text, lines, cap, within) if within or len(lines) > cap else [(None, len(lines))]
@@ -289,7 +290,7 @@ def numbering_view(documents: Mapping[str, str], project: Path) -> str | None:
 def csv_import_size(project: Path, cases: int) -> tuple[bool, str, str] | None:
     """An import of cases without documents: its requirements are the cases of the CSV (4.3 KB of the view a case on the live run, not the 8 KB of a numbered statement), so
     a warning only, and only where the view of that many cases is over what the step budget leaves the review."""
-    from tools.step_size import MODES, role_files, step_budget
+    from tools.step_size import MODES, role_files, step_budget  # a cycle at the top, as in review_cap
 
     room = step_budget(project) - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
     if cases * IMPORT_PER_CASE <= room:
@@ -863,8 +864,8 @@ def build_context(
 
 def _skillsrc_preflight(project: Path) -> None:
     """``.skillsrc`` is read as ``scan`` reads it before a run: a directory, a link, an unreadable or a foreign file is ``SKILLSRC_UNREADABLE``, a broken one is its own refusal."""
-    from tools.run_pipeline import HostStop
-    from tools.skillsrc_manifest import load_skillsrc, skillsrc_file_problem
+    from tools.run_pipeline import HostStop  # up the layers: run_pipeline imports this module
+    from tools.skillsrc_manifest import load_skillsrc, skillsrc_file_problem  # only the command of this module reads the file
 
     path = project / ".skillsrc"
     if (problem := skillsrc_file_problem(path)) is not None:
@@ -876,14 +877,14 @@ def _skillsrc_preflight(project: Path) -> None:
 def _refuse_unreadable_inputs(project: Path, docs: Sequence[Path], sources: Sequence[str]) -> None:
     """The envelope takes what ``scan`` takes (C5): a document the inventory leaves out (a secret file, a folder of output) is ``TASK_DOC_OUTSIDE_CONTEXT`` with ``scan``'s own
     words — the value of the file is never read into the answer; a ``--source`` that lies outside the project or is no file is ``INVALID_ARGUMENT`` (it was left out in silence)."""
-    from tools.run_pipeline import HostStop
-    from tools.project_inventory import task_document_problem
-    from tools.run_scan import scan_skill_pack_root, task_doc_cause, task_doc_fix
+    from tools.run_pipeline import HostStop  # up the layers: run_pipeline imports this module
+    from tools.project_inventory import task_document_problem  # only the command of this module asks the inventory
+    from tools.run_scan import scan_skill_pack_root, task_doc_cause, task_doc_fix  # up the layers: the heavy module of scan
 
     pack = scan_skill_pack_root(project)
     for doc in docs:
         confined = _confined(project, doc if doc.is_absolute() else project / doc)
-        if confined is None:  # ``build_context`` names it with its own words
+        if confined is None or not confined.is_file():  # a path outside the project or no file (a comma-joined value, a typo): ``build_context`` names it with its own words
             continue
         relative = confined.relative_to(project.resolve()).as_posix()
         if (problem := task_document_problem(project, relative, skill_pack_root=pack)) is not None:
@@ -891,7 +892,7 @@ def _refuse_unreadable_inputs(project: Path, docs: Sequence[Path], sources: Sequ
     for item in sources:
         found = _confined(project, Path(item) if Path(item).is_absolute() else project / item)
         if found is None or not found.is_file():
-            raise ValueError(f"INVALID_ARGUMENT: --source {item}: файл вне проекта или не найден; fix: назови файл внутри проекта или не давай флаг")
+            raise ValueError(f"INVALID_ARGUMENT: файл {item} из --source вне проекта или не найден; fix: назови файл внутри проекта или не давай флаг")
 
 
 def main() -> int:

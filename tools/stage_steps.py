@@ -9,7 +9,7 @@ from __future__ import annotations
 import contextlib
 import stat
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, scope_pause, step_size
 from tools import stand as stand_rules
@@ -497,18 +497,17 @@ def _budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None
     return budget if budget["fits"] else {**budget, "human": step_size.over_budget_human(step["stage"].split(":", 1)[0])}  # over the budget: the phrase for the tester beside the hint
 
 
-def _refuse_over_window(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, found: Mapping[str, Any]) -> None:
+def _refuse_over_window(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, step_bytes: int, role_paths: Sequence[str]) -> None:
     """``STEP_OVER_WINDOW`` (C5): a review whose input, role and expected answer do not fit the window of the model is not led — the one stop by a size.  Placed after the request is
     written because the bytes of a review are known only then (its view is made by the open); the same call again is refused the same way.  The generators and the marker never stop here:
     the answer they write is not known before the step, and their input is split by ``batch_assembly``."""
     role = stage.split(":", 1)[0]
     if role not in step_size.REVIEW_ANSWER_BYTES:
         return
-    from tools.build_context import RequirementConflict
+    from tools.build_context import RequirementConflict  # the heavy module is read when a review is refused, not with the steps
 
-    report = step_size.measure(project, [], role, modes=step_size.step_modes(root, stage), extra_bytes=sum(row["bytes"] for row in (*found["files"], *found["bindings"])))
-    limits, _note = step_size.run_limits(project, root, state, attempt_id)
-    if message := step_size.window_refusal(project, limits, role, report["bytes"], report["role_bytes"]):
+    limits, _note = step_size.run_limits(project, root, state, attempt_id)  # the window the run froze: a `.skillsrc` edited since the scan does not loosen the stop
+    if message := step_size.window_refusal(project, limits, role, step_bytes, sum(Path(path).stat().st_size for path in role_paths)):
         raise RequirementConflict("STEP_OVER_WINDOW", message, role)
 
 
@@ -707,7 +706,6 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     if not (root / SLOT_DIR).is_dir():
         confined_output.create_confined_directory_exclusive(project, root, root / SLOT_DIR)
     found = step_size.request_files(root, stage)  # the automation also reads the Java level and junit-params
-    _refuse_over_window(project, root, state, attempt_id, stage, found)
     word = {key: request[key] for key in ("nonce", "nonce_note") if key in request}  # the control word is shown once, by the call that wrote the request
     if requested and stage.startswith("tc-generator:BATCH-"):
         word = {"nonce_note": pilot_state.codeword_lost_note(root, state, attempt_id, stage).strip()}
@@ -716,8 +714,10 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     summary = step_size.compact_inputs(root, stage, found)
     read = {**summary["files_summary"], **{key: summary[key] for key in ("adapter", "java_level", "junit_params", "occupied_paths", "stand") if key in summary},  # what the automation stages keep to
             "role_files": [str(path) for path in step_size.role_files(stage.split(":", 1)[0], _modes(project, root, state, attempt_id, stage, summary))]}  # the files of the role the stage is done by
+    budget = _budget(root, step, found)
+    _refuse_over_window(project, root, state, attempt_id, stage, budget["bytes"], read["role_files"])  # the bytes the budget measured, the role files the read lists: nothing is read twice
     return {"stage": stage, "request_digest": request["digest"], "answer_slot": str(slot(root, stage)), "read": read,
-            "budget": _budget(root, step, found), **word, **told, **({"prior_capabilities": prior} if prior and stage.startswith("tc-generator:BATCH-") else {})}  # only the batch's: the automation's ``before`` returns the whole view of the document
+            "budget": budget, **word, **told, **({"prior_capabilities": prior} if prior and stage.startswith("tc-generator:BATCH-") else {})}  # only the batch's: the automation's ``before`` returns the whole view of the document
 
 
 def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry_run: bool = False, transport_attempts: int = 1, abort: str | None = None) -> dict[str, Any]:

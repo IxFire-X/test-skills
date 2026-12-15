@@ -74,22 +74,25 @@ def _named_sections(project: Path, root: Path) -> dict[str, list[str]]:
     return named
 
 
-def _label_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:
-    """The texts the labels are counted in: the plain documents ``--docs`` names (read where the receipts hold them, by their digests) — the named sections of a file, not the whole file."""
+def _label_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], read: Mapping[str, str] | None = None,
+                 named: Mapping[str, Sequence[str]] | None = None) -> dict[str, str]:
+    """The texts the labels are counted in: the plain documents ``--docs`` names (read where the receipts hold them, by their digests) — the named sections of a file, not the whole file.
+    *read* and *named* are what the caller already holds (``_named_texts``, ``_named_sections``): they are not read again."""
     from tools.doc_sections import find_section, view
 
-    texts = _named_texts(project, root, attempt, receipts)
-    for path, headings in _named_sections(project, root).items():
+    texts = dict(read) if read is not None else _named_texts(project, root, attempt, receipts)
+    for path, headings in (named if named is not None else _named_sections(project, root)).items():
         if headings and path in texts:
             texts[path] = view(texts[path], [find_section(texts[path], heading, path) for heading in headings], path, note=False)
     return texts
 
 
-def _label_found(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, list[str]]:
+def _label_found(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], read: Mapping[str, str] | None = None,
+                 named: Mapping[str, Sequence[str]] | None = None) -> dict[str, list[str]]:
     """The labels of the plain documents ``--docs`` names (``tools.build_context.document_label_counts``) — of the named sections of a file, not of the whole file."""
     from tools.build_context import document_label_counts
 
-    return document_label_counts(_label_texts(project, root, attempt, receipts), project)
+    return document_label_counts(_label_texts(project, root, attempt, receipts, read, named), project)
 
 
 def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:
@@ -1243,7 +1246,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     item_plan = {**plan, "digest": _generator_input_digest(plan)}
     check_plan(root, attempt_id, item_plan, state)  # the pause after the marker, then the bindings: before anything is written
     _check_plan_against(root, attempt_id, item_plan, state)
-    from tools.build_context import bloated_marker, csv_import_size, large_document, say
+    from tools.build_context import BLOAT_MIN_ROWS, bloated_marker, csv_import_size, large_document, say
 
     named = _named_sections(project, root)  # the plan knows the requirements of the marker, whatever the document is: their number is the estimate (``ready`` has the numbers of the document only)
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
@@ -1251,7 +1254,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     csv_only = not request.get("docs") and request.get("cases")  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
     size = csv_import_size(project, count) if csv_only else large_document(project, texts, named, automation, count, openspec, _autotest_language(root, attempt) if automation else None,
                                                                              _requirement_lines(found["requirements"]))
-    found_labels = {} if csv_only or not named else _label_found(project, root, attempt, receipts)
+    found_labels = {} if csv_only or not named or count < BLOAT_MIN_ROWS else _label_found(project, root, attempt, receipts, texts, named)  # the texts and the sections the plan already holds
     bloat = bloated_marker(count, found_labels)  # more rows than the document has numbered statements: a marker that took paragraphs for requirements, whatever the size
     if bloat and size:  # the estimate by the rows of such a marker is the estimate of its extra rows: the numbers of the document say whether the document itself is large
         size = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec)

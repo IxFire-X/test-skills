@@ -1034,7 +1034,7 @@ def occupied_field(paths: list[str], limit: int = 4096) -> dict[str, Any]:  # pr
 def over_budget_human(role: str | None, project: Path | None = None) -> str | None:
     """The phrase for the tester of ``STEP_OVER_BUDGET``: the row of the role in ``tools.fixes`` (the input of a review and of the autotest steps grows with the
     requirements of a run — fewer requirements, and how many comes from the budget of the project; of the marker and the generator with the code — a narrower context)."""
-    from tools.build_context import review_cap
+    from tools.build_context import review_cap  # build_context reads this module at call time: a cycle at the top
     from tools.fixes import human_for  # the table of phrases is read only when a step is over the budget
 
     said = human_for(OVER_BUDGET, str(role))
@@ -1047,7 +1047,7 @@ def window_refusal(project: Path, limits: Mapping[str, Any] | None, role: str, s
     """``STEP_OVER_WINDOW`` of a review: the input of the step with its role (*step_bytes*, *role_bytes* of them the role's) and the answer it is expected to write
     (``REVIEW_ANSWER_BYTES``) are over the share of the window the generator's batches keep to (``batch_assembly.WINDOW_SHARE``); the message, or None.  A window of 0 switches
     the stop off, as it does the split of the batches; a step whose answer is not known before it (the marker, the generator, the automation) is never stopped."""
-    from tools.batch_assembly import WINDOW_SHARE
+    from tools.batch_assembly import WINDOW_SHARE  # the share of the window the generator's batches keep to: batch_assembly imports this module
 
     window, answer = step_window(project, limits), REVIEW_ANSWER_BYTES.get(role)
     if not window or answer is None:
@@ -1087,7 +1087,7 @@ def measure(project: Path, files: Iterable[Path], role: str | None = None, *, to
                               "paths/include модуля в .skillsrc, файлы, которые модели не нужны, — в .skillsrc paths.exclude (только контекст; опись их держит) "
                               "или меньше файлов шага; бюджет — .skillsrc limits.step_input_bytes")
     if not fits and role in FEWER_REQUIREMENT_ROLES:  # the input of these steps grows with the requirements of a run, not with the code: the advice is the number of them, from the budget
-        from tools.build_context import review_cap
+        from tools.build_context import review_cap  # a cycle at the top, as in over_budget_human
 
         hint = (f"вход шага {total} Б больше бюджета {budget_bytes} Б: в следующий раз меньше требований за прогон (не больше {review_cap(project, role in AUTOTEST_ROLES, budget=budget_bytes)}) — "
                 "документ по разделам (--docs путь#раздел); бюджет — .skillsrc limits.step_input_bytes")

@@ -63,16 +63,19 @@ def _joined(result: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, An
     return {**result, **{key: value for key, value in found.items() if key not in result}}  # a step that already says who it waits for keeps its word
 
 
-def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str) -> list[tuple[str, str | None, int]]:
+def _measured(root: Path) -> dict[str, int]:
+    """The input bytes of each measured step: the last row of ``step-sizes.jsonl`` per step is the one that stands."""
+    sizes: dict[str, int] = {}
+    for row in json_rows(root / step_size.RECORD):
+        if isinstance(row, dict) and isinstance(row.get("bytes"), int) and isinstance(row.get("step"), str):
+            sizes[row["step"]] = row["bytes"]
+    return sizes
+
+
+def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str, sizes: Mapping[str, int]) -> list[tuple[str, str | None, int]]:
     """``(stage, label of the session, input bytes)`` of the answered model steps of the attempt in the order of the journal; the label is None for a step the host named no session
     (the code's own label stands in its place) and for a step answered from another run (no model read it here).  ``[]`` when the step answered last has no label: nothing is
     said for it, and the requests of the earlier steps are not read."""
-    from tools.model_steps import read_model_request
-
-    sizes: dict[str, int] = {}
-    for row in json_rows(root / step_size.RECORD):  # the last measurement of a step is the one that stands
-        if isinstance(row, dict) and isinstance(row.get("bytes"), int) and isinstance(row.get("step"), str):
-            sizes[row["step"]] = row["bytes"]
     events = [row for row in state["events"] if row.get("attempt_id") == attempt_id]
     answered = [str(row["stage_instance_id"]) for row in events if row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("stage_instance_id") in sizes]
 
@@ -97,9 +100,12 @@ def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
         return None
     try:
         project, root = output_guard.existing_run(run_root)
+        sizes = _measured(root)
+        if sum(sizes.values()) < step_size.SESSION_ADVICE_BYTES:  # no session can have read more than all the steps together: the journal is not opened below the number
+            return None
         with closure_cache():  # the journal is read once for the answer, as ``_as_status`` does
             state = derive_state(root)
-            rows = _session_rows(root, state, str(state["attempts"][-1]["attempt_id"]))
+            rows = _session_rows(root, state, str(state["attempts"][-1]["attempt_id"]), sizes)
         total = step_size.session_crossed(rows, step_size.SESSION_ADVICE_BYTES)
     except Exception:  # an advice is never a reason to refuse an answer that was recorded
         return None

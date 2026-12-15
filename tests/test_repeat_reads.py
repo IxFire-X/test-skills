@@ -348,9 +348,9 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare tc-generator", "skillsrc"): 10,  # load_skillsrc x5 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("prepare tc-reviewer", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("prepare tc-reviewer", "inventory"): 3,  # each reader of a frozen inventory reads it again
-        ("prepare tc-reviewer", "journal"): 105,  # a confined read per derive_state (x76: the key of the cache) and the two full reads (needed)
+        ("prepare tc-reviewer", "journal"): 106,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed); the window stop reads the frozen limits of the run once
         ("prepare tc-reviewer", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("prepare tc-reviewer", "skillsrc"): 12,  # load_skillsrc x7 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+        ("prepare tc-reviewer", "skillsrc"): 14,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the window stop: run_limits compares the file with the baseline (C5)
         ("ready", "docs"): 5,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("ready", "project file"): 7,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("ready", "skillsrc"): 27,  # load_skillsrc x13 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
@@ -462,8 +462,8 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare tc-generator", "load_skillsrc"): 5,  # each owner parses and checks .skillsrc again
         ("prepare tc-reviewer", "_derive_state"): 7,  # a miss after each event the command appends
         ("prepare tc-reviewer", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare tc-reviewer", "derive_state"): 76,  # callers derive the state instead of taking it; a hit reads the journal again
-        ("prepare tc-reviewer", "load_skillsrc"): 7,  # each owner parses and checks .skillsrc again
+        ("prepare tc-reviewer", "derive_state"): 77,  # callers derive the state instead of taking it; a hit reads the journal again; run_limits of the window stop (C5) derives the frozen baseline once
+        ("prepare tc-reviewer", "load_skillsrc"): 8,  # each owner parses and checks .skillsrc again; run_limits of the window stop (C5): the file against the baseline of the run
         ("ready", "_build_inventory"): 1,
         ("ready", "load_skillsrc"): 13,  # each owner parses and checks .skillsrc again
         ("ready", "parse_zephyr_csv"): 2,  # each reader parses the CSV bytes again
