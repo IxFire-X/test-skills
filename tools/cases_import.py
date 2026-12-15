@@ -618,6 +618,13 @@ def canonical_management(case: Mapping[str, Any]) -> dict[str, Any]:
             "custom_fields": management["custom_fields"]}
 
 
+def tracker_fields(management: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The Key of Zephyr and the links to a task or a page a case names (``external_keys``, ``external_links``), empty ones left out: what only the CSV of the human
+    holds — the generator makes none up.  Of two cases the same ones name the same."""
+    keys, links = (management or {}).get("external_keys") or {}, (management or {}).get("external_links") or {}
+    return {"keys": {name: value for name, value in keys.items() if value}, "issues": list(links.get("issues") or []), "pages": list(links.get("pages") or [])}
+
+
 def _verdict_errors(links: list[Mapping[str, Any]], requirements: list[Mapping[str, Any]], found: Any) -> list[str]:
     """The verdict rules of an answer: a row the scope judges has one, ``rewrite`` and ``obsolete`` only inside the scope, ``obsolete`` only for a requirement the delta removes."""
     from tools.cases_scope import identities, judged_rows, unmatched

@@ -153,6 +153,21 @@ def test_a_case_with_no_key_and_no_link_passes_in_a_run_without_cases() -> None:
     validate_fragment(*_batch(None))
 
 
+def test_the_assembly_of_a_candidate_keeps_the_key_of_an_imported_case() -> None:
+    """The assembly checks each accepted fragment again with no CSV at hand: the Key of a case of the human stands there, the answer was judged when it was given."""
+    from tests.helpers_canon import batch_fragment, batch_header, batch_plan, context_receipt, refresh_digest
+    from tools.batch_assembly import assemble_candidate
+
+    context = context_receipt()
+    header = batch_header()
+    plan = batch_plan(header, context)
+    fragments = [batch_fragment(plan, context, 0), batch_fragment(plan, context, 1)]
+    fragments[0]["test_cases"][0]["management"].update(PLAIN["key"])
+    refresh_digest(fragments[0])
+    document, _receipt = assemble_candidate(header, plan, fragments)
+    assert document["test_cases"][0]["management"]["external_keys"] == {"zephyr_scale": "PC-T7"}
+
+
 def _rework_of(candidate_patch: dict | None, answer_patch: dict) -> dict:
     import copy
 

@@ -666,7 +666,7 @@ def require_imported_human_fields(fragment: dict[str, Any], batch: dict[str, Any
     """The cases of the batch keep the human fields of the import byte for byte — one case per imported case of
     the batch, in its order; the model completes only the machine part.  A difference names its path.  Besides them the
     batch has new cases for the requirements of ``write`` (no case of the CSV links them): no Key, a trace to ``write`` only."""
-    from tools.cases_import import canonical_management, case_sources, is_new_case, write_sources
+    from tools.cases_import import canonical_management, case_sources, is_new_case, tracker_fields, write_sources
 
     owned = batch["owned_source_requirement_ids"]
     order = {source: index for index, source in enumerate(owned)}
@@ -683,7 +683,7 @@ def require_imported_human_fields(fragment: dict[str, Any], batch: dict[str, Any
     new = {index for index, case in ordered if is_new_case(case, fragment.get("source_to_canonical_mappings") or [], write)}
     cases = [(index, case) for index, case in ordered if index not in new]
     differences: list[str] = [f"/test_cases/{index}/management" for index in sorted(new)
-                              if ((fragment["test_cases"][index].get("management") or {}).get("external_keys") or {}).get("zephyr_scale")]  # a new case has no Key
+                              if any(tracker_fields(fragment["test_cases"][index].get("management")).values())]  # a new case has no Key and no link of a tracker
     if len(cases) != len(expected):
         differences.append(f"/test_cases: кейсов {len(cases)}, в импорте у пачки {len(expected)}")
     for (index, case), source in zip(cases, expected):
@@ -962,6 +962,9 @@ def _required_fix(row: Mapping[str, str], fragment: Mapping[str, Any]) -> str | 
     return _REQUIRED_FIXES.get(row["message"])
 
 
+_TRACKER_FIX = "Key и ссылки на задачи в кейсе придумывать нельзя: оставь `external_keys` и `external_links` пустыми — Key кейсу присваивает Zephyr при загрузке."
+
+
 def _row(code: str, path: str, message: str, fix: str | None = None, *, controller: str = "BATCH_SEMANTIC_CONFLICT") -> dict[str, str]:
     return {"path": path, "code": code, "message": message, "fix": fix or fix_for(code) or fix_for(controller) or ""}
 
@@ -999,12 +1002,13 @@ def _namespace_rows(fragment: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: dict[str, Any], context_receipt: dict[str, Any],
-                      prior_fragments: list[dict[str, Any]] | None = None, imported: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+                      prior_fragments: list[dict[str, Any]] | None = None, imported: Mapping[str, Any] | None = None, *, assembled: bool = False) -> dict[str, Any] | None:
     """Validate a complete or failed fragment against controller-owned bindings (and, from batch 2, the earlier batches).
 
     The bindings (batch_id, namespace, ownership, the header and the context receipt) are refused alone and first; every
     other violation comes in one ``BatchAssemblyError.diagnostics`` list, each row with its fix.  The order of ``requirement_ids``
-    and ``categories`` is laid out by the code first — what it changed is returned as ``{"normalized": [...]}``."""
+    and ``categories`` is laid out by the code first — what it changed is returned as ``{"normalized": [...]}``.  ``assembled``: the fragment was accepted when it was answered and the assembly judges it again with no
+    CSV at hand — the check of the Key and the links of a tracker (a run with no CSV) is the answer's, not the assembly's."""
     batches = _plan_batches(plan)
     if not isinstance(fragment, dict):
         raise _refusal("BATCH_SEMANTIC_CONFLICT", "", "fragment must be an object",
@@ -1086,6 +1090,12 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
         check(_require_prior_capabilities, fragment, earlier)
     if imported is not None:
         check(require_imported_human_fields, fragment, batch, imported)
+    elif not assembled:  # no CSV: no Key and no link of a tracker is the answer's to give — a load into Zephyr by Key would overwrite the case of another
+        from tools.cases_import import tracker_fields
+
+        for index, case in enumerate(fragment["test_cases"]):
+            if isinstance(case, dict) and any(tracker_fields(case.get("management")).values()):
+                add("BATCH_SEMANTIC_CONFLICT", "BATCH_SEMANTIC_CONFLICT", f"/test_cases/{index}/management", "case names a Key or a link of a tracker the run has no CSV for", _TRACKER_FIX)
     try:
         requirement_ids = _fragment_requirements(fragment)
     except BatchAssemblyError as error:
@@ -1269,7 +1279,7 @@ def assemble_candidate(header: dict[str, Any], plan: dict[str, Any], fragments: 
     # categories and the bindings the code puts itself — so the agent's file and the recorded answer give the same bytes
     fragments = [fill_fragment_bindings(fill_fragment_mechanics(normalize_fragment(item)[0])[0], plan) if isinstance(item, dict) else item for item in fragments]
     for fragment in sorted(fragments, key=lambda item: ordinals.get(item.get("batch_id"), 0) if isinstance(item, dict) else 0):
-        validate_fragment(fragment, plan, header, fragment.get("context_receipt"), list(by_batch.values()))
+        validate_fragment(fragment, plan, header, fragment.get("context_receipt"), list(by_batch.values()), assembled=True)
         batch_id = fragment["batch_id"]
         if batch_id in by_batch:
             raise BatchAssemblyError("BATCH_ID_CONFLICT", "multiple fragments for one batch")

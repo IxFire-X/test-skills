@@ -516,8 +516,9 @@ def _rework_place(r3: dict[str, Any], path: str) -> str:
 
 def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any) -> dict[str, Any]:
     """r3 = r2 plus the answer's cases at r1's places, or ``SelectionError``: the answer is exactly the rejected cases (no other, none missing, none twice), each
-    keeps its ``case_id``, ``requirement_ids``, ``display_order`` and ``param_group``, every other case is r2's byte for byte, and r3 passes the validator."""
+    keeps its ``case_id``, ``requirement_ids``, ``display_order`` and ``param_group`` and names the same Key and links of a tracker as in r1, every other case is r2's byte for byte, and r3 passes the validator."""
     from tools.canonical_document import validate_canonical_document
+    from tools.cases_import import tracker_fields
 
     r2, rejected = outcome["effective"], outcome["rejected"]
     if (not isinstance(answer, dict) or set(answer) != {"schema_version", "status", "batch_id", "test_cases"} or answer["schema_version"] != "1.0.0"
@@ -535,6 +536,9 @@ def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
         differs = [key for key in _CASE_IDENTITY if case.get(key) != before[case["case_id"]].get(key) or (key in case) != (key in before[case["case_id"]])]
         if differs:
             raise _refuse("REWORK_CASE_IDENTITY", f"{case['case_id']}: {', '.join(differs)} differ from what the reviewer saw: the identity of a reworked case does not change")
+        if tracker_fields(case.get("management")) != tracker_fields(before[case["case_id"]].get("management")):  # a Key or a link of a tracker is the CSV's, never the answer's
+            raise _refuse("REWORK_CASE_IDENTITY", f"{case['case_id']}: external_keys, external_links differ from what the reviewer saw: Key и ссылки кейса остаются как у кейса, "
+                                                  "который видело ревью: верни их без изменений, пустыми — если их не было")
     by_id = {case["case_id"]: case for case in answer["test_cases"]}
     back = _regroup(candidate, outcome, rejected)[0]  # the variants taken out with their group come back beside the reworked ones, as when every case passes
     r3 = copy.deepcopy(r2)
