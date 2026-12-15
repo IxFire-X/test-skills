@@ -172,6 +172,7 @@ def _stand_project(tmp_path: Path) -> tuple[Path, Path, str]:
     import shutil
 
     import tests.test_finish as finish
+    from tests.helpers import MODULE_PYTHON
     from tests.test_project_native_pytest import _module_python, _reviewed_inputs
 
     project = tmp_path / "project"
@@ -182,7 +183,7 @@ def _stand_project(tmp_path: Path) -> tuple[Path, Path, str]:
         "modules": [{
             "id": "python-pytest", "root": ".", "stack": {"language": "python", "build_tool": "pip"},
             "paths": {"source": ["src"], "tests": ["tests"]}, "service_url_env": "STAND_URL",
-            "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": finish.MODULE_PYTHON,
+            "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": MODULE_PYTHON,
                      "build_profile": "default", "adapter_parameters": {}},
             "detected_from": ["pyproject.toml"],
         }],
@@ -271,17 +272,20 @@ def test_a_scan_of_a_tests_module_with_a_neighbour_reaches_the_context_and_names
     assert payloads[-1]["drift"]["changed"] == ["services/app/src/owners.py"], payloads[-1]
 
 
-def test_a_repeated_init_keeps_the_declared_context_and_stand_address(tmp_path: Path) -> None:
+def test_a_repeated_init_keeps_the_declared_context_and_stand_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """FaT-2R2 (а): discovery cannot see paths.context or service_url_env; a repeated init proposes no replacement."""
+    from tests.helpers_project import fake_mvn
     from tools.init_skillsrc import _payload, ensure_skillsrc
     from tools.skillsrc_manifest import parse_skillsrc_bytes
 
-    root = _stand(tmp_path)
+    fake_mvn(tmp_path, monkeypatch)  # with and without Maven on the machine the file has a test block, and so a level
+    root = _stand(tmp_path / "project")
     questions = _questions(ensure_skillsrc(root, {}, False))
     answers = {key: question["options"][0]["id"] for key, question in questions.items()}
     assert ensure_skillsrc(root, answers, True)["status"] == "created"
     document = parse_skillsrc_bytes((root / ".skillsrc").read_bytes())
-    next(module for module in document["modules"] if module["root"] == "autotests")["service_url_env"] = "STAND_URL"
+    autotests = next(module for module in document["modules"] if module["root"] == "autotests")
+    autotests["service_url_env"], autotests["test"]["level"] = "STAND_URL", "stand"
     (root / ".skillsrc").write_bytes(_payload(document))
     again = ensure_skillsrc(root, {key: value for key, value in answers.items() if key.endswith(":test.framework")}, False)
     assert again["status"] == "unchanged", again.get("proposal") or again

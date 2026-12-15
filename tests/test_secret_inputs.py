@@ -153,6 +153,7 @@ def test_materialize_stops_on_a_changed_secret_file_without_printing_it(tmp_path
     import shutil
 
     import tests.test_finish as finish
+    from tests.helpers import MODULE_PYTHON
     from tests.test_project_native_pytest import _module_python, _reviewed_inputs
     from tools.project_inventory import read_execution_baseline
     from tools.pilot_state import derive_state
@@ -170,7 +171,7 @@ def test_materialize_stops_on_a_changed_secret_file_without_printing_it(tmp_path
         "modules": [{
             "id": "python-pytest", "root": ".", "stack": {"language": "python", "build_tool": "pip"},
             "paths": {"source": ["src"], "tests": ["tests"]},
-            "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": finish.MODULE_PYTHON, "build_profile": "default", "adapter_parameters": {}},
+            "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": MODULE_PYTHON, "build_profile": "default", "adapter_parameters": {}},
             "detected_from": ["pyproject.toml"],
         }],
     }, ensure_ascii=False), encoding="utf-8")
