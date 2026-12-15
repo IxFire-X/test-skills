@@ -1052,7 +1052,7 @@ def over_budget_human(role: str | None, project: Path | None = None, language: s
 def recorded_step(root: Path, stage: str) -> dict[str, Any] | None:
     """The last measurement of *stage* in ``step-sizes.jsonl`` — the one the request fixed (``bytes`` with the role, ``role_bytes``, and the ``window_bytes`` the run froze, where the row has
     them); None where there is none.  One small read of the record, no journal."""
-    from tools.json_cli import jsonl_rows
+    from tools.json_cli import jsonl_rows  # as in ``output_sizes``: read where the record is asked for
 
     rows = [row for row in jsonl_rows(Path(root) / RECORD) if isinstance(row, dict) and row.get("step") == stage and isinstance(row.get("bytes"), int) and isinstance(row.get("role_bytes"), int)]
     return rows[-1] if rows else None
