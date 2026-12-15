@@ -115,7 +115,7 @@ def test_human_phrase_has_its_own_row_per_role(tmp_path: Path, role: str, fewer:
     if fewer:
         assert f"не больше {review_cap(project, role in ('tc-to-autotest', 'autotest-reviewer'))}" in said and "--target" not in said
     else:
-        assert "--target" in said and "меньше требований" not in said
+        assert "сузьте контекст" in said and "меньше требований" not in said and "--target" not in said
 
 
 def _two_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], prose_rows: int, extra_rows: int = 0) -> dict:

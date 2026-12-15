@@ -134,4 +134,4 @@ def test_over_budget_hint_and_human_of_every_role_give_one_advice(tmp_path: Path
             assert "меньше требований" in hint and "меньше требований" in human and "--target" not in hint and "--target" not in human, (role, hint, human)
         else:
             assert "--target" in hint and "меньше требований" not in hint, (role, hint)
-            assert "--target" in human and "меньше требований" not in human, (role, human)
+            assert "сузьте контекст" in human and "меньше требований" not in human and "--target" not in human, (role, human)  # the phrase for the tester: no flag (test_human_refusals)

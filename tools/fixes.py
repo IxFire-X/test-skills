@@ -386,8 +386,6 @@ HUMAN: dict[str, str] = {
     "INGEST_REPORT_MISSING": "Отчёта о запуске тестов не нашлось. Запустите команду сборки, которую напечатал пакет, и скажите агенту, когда она закончится.",
     "MODE_B_NOT_IN_PACKAGE": _NO_AUTOTESTS,
     "PROFILE_NOT_IN_PACKAGE": _NO_AUTOTESTS,
-    "PLAN_REVIEW_TOO_LARGE": "Документ оказался слишком большим для ревью, и прогон был остановлен до генерации (так делали версии пакета до 0.10; теперь размер — только предупреждение). "
-                             "Скажите агенту закрыть этот прогон и вести документ частями — по разделам или файлам, прогоны по очереди.",
     "STEP_OVER_WINDOW": "Ревью не вместится в окно модели: вход шага слишком велик. Скажите агенту закрыть этот прогон и начать заново с меньшим числом требований — по разделам документа.",
     "FRESH_CONTEXT_REQUIRED": _SELF_REVIEW,
     "INDEPENDENCE_UNVERIFIED": _SELF_REVIEW,
@@ -495,8 +493,8 @@ TASK_DOC_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 # STEP_OVER_BUDGET by the role of the step (C5): the input of a review and of the autotest steps grows with the requirements of a run — fewer of them, and how many comes from the
 # budget of the project (``{cap}``, put in by ``step_size.over_budget_human``); the input of the marker and of the generator grows with the code — a narrower context
 _OVER_BUDGET_HEAD = "Вход этого шага больше бюджета модели, но шаг идёт дальше. Делать ничего не нужно; "
-_OVER_BUDGET_FEWER = _OVER_BUDGET_HEAD + "в следующий раз ведите меньше требований за прогон — не больше {cap}: документ по разделам (`--docs путь#раздел`)."
-_OVER_BUDGET_NARROWER = _OVER_BUDGET_HEAD + "в следующий раз сузьте контекст: `--target` — путь модуля, `paths/include` модуля в .skillsrc или меньше файлов шага."
+_OVER_BUDGET_FEWER = _OVER_BUDGET_HEAD + "в следующий раз ведите меньше требований за прогон — не больше {cap}: документ по разделам."
+_OVER_BUDGET_NARROWER = _OVER_BUDGET_HEAD + "в следующий раз сузьте контекст: назовите путь одного модуля или оставьте меньше файлов шага."
 OVER_BUDGET_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("context-marker", None, _OVER_BUDGET_NARROWER), ("tc-generator", None, _OVER_BUDGET_NARROWER),
     ("tc-reviewer", None, _OVER_BUDGET_FEWER), ("tc-to-autotest", None, _OVER_BUDGET_FEWER), ("autotest-reviewer", None, _OVER_BUDGET_FEWER),

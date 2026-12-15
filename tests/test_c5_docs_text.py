@@ -28,11 +28,12 @@ def test_sections_reference_leads_by_sections_only_when_the_human_asked() -> Non
     assert "the warning stops nothing" not in text
 
 
-def test_the_old_phrase_of_the_plan_stop_speaks_of_the_past() -> None:
-    from tools.fixes import human_for
+def test_the_code_of_the_old_plan_stop_has_no_phrase_of_its_own_that_says_the_run_cannot_go_on() -> None:
+    from tools.fixes import HUMAN, human_for
 
+    assert "PLAN_REVIEW_TOO_LARGE" not in HUMAN  # no tool raises it any more: a phrase of a code the package does not have is no phrase (test_human_refusals)
     said = human_for("PLAN_REVIEW_TOO_LARGE")
-    assert said and "до 0.10" in said and "дальше не пойдёт" not in said
+    assert "дальше не пойдёт" not in (said or "") and "слишком большой" not in (said or "")  # the family phrase of a run to close says what to do, not the old reason
 
 
 def test_how_to_use_tells_the_three_states_of_the_plan_line() -> None:
