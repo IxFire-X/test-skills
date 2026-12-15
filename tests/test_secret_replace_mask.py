@@ -224,14 +224,15 @@ def test_of_two_columns_of_one_name_the_reader_takes_the_last_and_the_first_is_j
 
 
 def test_the_section_of_readme_names_the_columns_the_reader_leaves_out_and_what_the_package_does_with_a_secret_in_them() -> None:
-    """A password in a column the reader does not take refuses the file (it is named by row and column); what that check misses there stays in the line the package quotes."""
+    """A password in a column the reader does not take refuses the file (it is named by row and column); what that check misses there stays in the file of the user and goes on nowhere (v0.10: no line of it is quoted)."""
     root = Path(__file__).resolve().parents[1]
     text = (root / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(text.split())
     for words in ("в колонках, которые пакет не читает", "Test Script (Plain Text), Test Script (BDD)", "«Запрос curl» в Test Data", "ячейки строки без Name",
-                  "ячейки правее заголовка", "не мешает этому", "остаётся в строке файла, которую пакет цитирует", "там не подстановка, а значение",
-                  "кроме значения от 6 знаков, которое пакет уже скрыл в читаемой ячейке", "стоящее там отдельным словом, пакет в цитате заменяет"):
+                  "ячейки правее заголовка", "не мешает этому", "оно остаётся в вашем файле CSV, но в кейсы, модели и `requirements.md`"):
         assert words in flat, words
+    for words in ("остаётся в строке файла, которую пакет цитирует", "стоящее там отдельным словом, пакет в цитате заменяет"):
+        assert words not in flat, words
 
 
 def test_the_block_of_a_request_the_package_writes_is_taken_and_stays_as_written(tmp_path: Path) -> None:

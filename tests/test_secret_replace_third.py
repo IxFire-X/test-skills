@@ -155,8 +155,11 @@ def test_the_section_of_readme_names_what_the_third_round_of_the_reviews_left_ov
     text = (root / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(text.split())
     for words in ("после «is» и в строке таблицы", "`userPassword is Qwerty7777`", "`| userPassword | Qwerty7777 |`", "`password** Qwerty7777`",
-                  "делит его на две ячейки", "`Qw,ab12!x`", "в колонках-списках", "до запятой", "имя незнакомой колонки", "голое значение без ключа"):
+                  "в колонках-списках", "до запятой", "имя незнакомой колонки", "голое значение без ключа"):
         assert words in flat, words
+    for words in ("делит его на две ячейки", "`Qw,ab12!x`", "которую пакет цитирует"):  # v0.10: no line of the CSV is quoted, so no value of an unread column stays in a quote
+        assert words not in flat, words
+    assert "оно остаётся в вашем файле CSV, но в кейсы, модели и `requirements.md` из CSV, названного в `--cases`, не попадает" in flat
 
 
 # ---- the rule of «key — value» judges the raw text: a value hidden in one cell must not blind it to a password under its key in a column the reader does not take ----
