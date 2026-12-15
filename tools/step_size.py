@@ -1049,6 +1049,15 @@ def over_budget_human(role: str | None, project: Path | None = None, language: s
     return said.replace("{cap}", str(review_cap(project, role in AUTOTEST_ROLES, language)))
 
 
+def recorded_step(root: Path, stage: str) -> dict[str, Any] | None:
+    """The last measurement of *stage* in ``step-sizes.jsonl`` — the one the request fixed (``bytes`` with the role, ``role_bytes``, and the ``window_bytes`` the run froze, where the row has
+    them); None where there is none.  One small read of the record, no journal."""
+    from tools.json_cli import jsonl_rows
+
+    rows = [row for row in jsonl_rows(Path(root) / RECORD) if isinstance(row, dict) and row.get("step") == stage and isinstance(row.get("bytes"), int) and isinstance(row.get("role_bytes"), int)]
+    return rows[-1] if rows else None
+
+
 def window_covers(stage: str) -> bool:
     """Whether the stop of the window covers the stage: the first review of the cases and each review of the autotests.  The review of the rework (``tc-reviewer:rework-1``) sees the
     reworked cases only and is not covered; the marker, the generators and the automation write an answer nobody knows before the step."""
@@ -1194,7 +1203,7 @@ def record(project: Path, run_id: str, step: str, report: dict[str, Any]) -> str
         raise ValueError(f"unknown run: {run_id}")
     row = {key: report[key] for key in ("bytes", "input_bytes", "role_bytes", "role", "files", "tokens_est", "budget_bytes",
                                         "fits", "warning")}
-    row.update(step=step, at=utc_now_z(), **({"own_bytes": report["own_bytes"]} if "own_bytes" in report else {}))
+    row.update(step=step, at=utc_now_z(), **{key: report[key] for key in ("own_bytes", "window_bytes") if key in report})  # the window the run froze: the stop of a review reads it back
     path = root / RECORD
     line = json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n"
     with run_lock.for_one_read(project, root.resolve()):  # the command step_size holds no run: it waits for the one that writes it, as any command

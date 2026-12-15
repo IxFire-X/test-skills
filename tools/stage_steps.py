@@ -517,18 +517,26 @@ def window_stop(root: Path, state: Mapping[str, Any], attempt_id: str, stage: st
     """``STEP_OVER_WINDOW`` (C5): the one question «the review of this step does not fit the window of the model», asked for a run and a step by every command that has an answer to give —
     ``prepare`` (the refusal), ``status`` and ``next`` (the next step is the way out, not ``submit``), ``submit`` (the same refusal, before the slot is read) and the closing (no second
     scan of the request that stops at the same place).  The message, or None where the review fits, is not covered (``step_size.window_covers``), has no request yet (the bytes of a review
-    are known only after its open) or the run froze a window of 0.  *measured*: ``(bytes of the step with its role, bytes of the role)`` the caller has just taken — nothing is measured twice;
-    without it the step is measured here, by what ``prepare`` lists (``step_size.read_inputs``), from the journal the caller holds.  The limits are the ones the run froze."""
-    if not step_size.window_covers(stage) or (measured is None and not _events(state, attempt_id, stage, "MODEL_REQUESTED")):
+    are known only after its open) or the window is 0.  The bytes are the ones the request fixed: *measured* — ``(bytes of the step with its role, bytes of the role)`` — from the caller that
+    has just taken them (``prepare``), else the row ``step-sizes.jsonl`` holds for the step with the window the run froze (one small read, no journal); where the row is gone, the step is
+    measured here by what ``prepare`` lists (``step_size.read_inputs``)."""
+    if not step_size.window_covers(stage):
         return None
-    project = project_of(root)
-    limits, _note = step_size.run_limits(project, root, state, attempt_id)  # the window the run froze: a `.skillsrc` edited since the scan does not loosen the stop
+    project, role = project_of(root), stage.split(":", 1)[0]
+    row = None if measured is not None else step_size.recorded_step(root, stage)
+    if measured is None and row is None and not _events(state, attempt_id, stage, "MODEL_REQUESTED"):
+        return None
+    if row is not None and "window_bytes" in row:
+        limits = {"step_window_bytes": row["window_bytes"]}
+    else:
+        limits, _note = step_size.run_limits(project, root, state, attempt_id)  # the window the run froze: a `.skillsrc` edited since the scan does not loosen the stop
     if not step_size.step_window(project, limits):
         return None
-    role = stage.split(":", 1)[0]
-    if measured is None:
+    if row is not None:
+        measured = (row["bytes"], row["role_bytes"])
+    elif measured is None:
         found = step_size.read_inputs(root, stage, state)
-        report = step_size.measure(project, [], role, modes=step_size.step_modes(root, stage, attempt_id, state), extra_bytes=sum(row["bytes"] for row in (*found["files"], *found["bindings"])))
+        report = step_size.measure(project, [], role, modes=step_size.step_modes(root, stage, attempt_id, state), extra_bytes=sum(item["bytes"] for item in (*found["files"], *found["bindings"])))
         measured = (report["bytes"], report["role_bytes"])
     return step_size.window_refusal(project, limits, role, *measured)
 
@@ -839,12 +847,9 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     if asked and step["stage"] in spent_stages(root, attempt_id) and (command := abort_command(root, step["stage"])):  # the way out is the abort of the stage: ``next`` has no verb for it, ``next_command`` is the command itself
         return {"next": {"verb": None, "stage": None}, "waiting_for": "agent", "next_command": command,
                 "recovery": f"повтор стадии {step['stage']} исчерпан, третьего вызова модели нет: закрой стадию без ответа командой next_command (submit --abort " + (spent_abort(step["stage"]) or "") + "), дальше следующий шаг назовёт status"}
-    measured = None
-    if asked and step_size.window_covers(step["stage"]):  # a review with its request: the question prepare asks, here, with the one measurement the answer holds
-        measured = _measured_budget(root, step, step_size.read_inputs(root, step["stage"], state), state)
-        if stop := window_stop(root, state, attempt_id, step["stage"], (measured["bytes"], measured["role_bytes"])):
-            return _window_exit(root, step["stage"], stop)
+    if asked and (stop := window_stop(root, state, attempt_id, step["stage"])):  # a review with its request the window does not hold: the question prepare asks, here
+        return _window_exit(root, step["stage"], stop)
     verb = "submit" if asked or not pending or ("direct" in step and slot(root, step["stage"]).is_file()) else "prepare"
     model = asked is not None and "by_code" not in step  # a request of the code asks no model
     return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent",
-            **({"budget": _told(root, step, measured, state) if measured else _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))})}
+            **({"budget": _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))})}
