@@ -4,6 +4,8 @@ What the other tests already hold, and this one does not repeat: the cycle of th
 (``test_journal_facade``), the imports inside functions (``test_import_reasons``), the core never takes mode B (``test_exec_split``,
 ``test_mode_b_split``).  This one holds the direction of the imports at the top of a module (also inside ``if`` and ``try``, never inside
 a function): a module of a layer takes only modules of its own layer or below; in the journal the chain runs left to right.
+Not seen, and said once here: an import in the body of a class or of a loop, and one through ``importlib`` or ``__import__``; an import under
+``if TYPE_CHECKING:`` is not counted either — it runs for the type checker and never for the program.
 The modules that § 2 does not name (``…``) are placed here by the table of the same shape; mode B and the tools of development stand
 outside the layers.  The upward imports that are still there are listed in ``KNOWN`` — the list only shrinks: a pair that is gone leaves it."""
 from __future__ import annotations
@@ -41,6 +43,10 @@ LAYERS: dict[str, tuple[int, int]] = {
 KNOWN = {("run_journal", "project_inventory"), ("model_records", "project_inventory"), ("model_steps", "project_inventory")}
 
 
+def _is_type_checking(test: ast.expr) -> bool:
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING")
+
+
 def _top_imports(tree: ast.Module, modules: set[str]) -> set[str]:
     """The modules of ``tools/`` a module takes at its top: its statements, and those inside ``if``/``try``/``with`` — not inside a function or a class."""
     found: set[str] = set()
@@ -59,6 +65,8 @@ def _top_imports(tree: ast.Module, modules: set[str]) -> set[str]:
                     found.add(parts[0])
             elif isinstance(node, (ast.If, ast.Try, ast.With)):
                 for field in ("body", "orelse", "finalbody"):
+                    if field == "body" and isinstance(node, ast.If) and _is_type_checking(node.test):
+                        continue  # runs for the type checker only; the ``else`` of it runs
                     visit(getattr(node, field, []))
                 for handler in getattr(node, "handlers", []):
                     visit(handler.body)

@@ -91,8 +91,8 @@ def unknown_flags(text: str) -> list[tuple[int, str]]:
 
 
 @functools.lru_cache(maxsize=None)
-def help_flags(module: str, command: str | None) -> frozenset[str] | None:
-    """The flags of the usage line of ``python -m tools.<module> [command] --help`` (read in this process), or None when it answers no help."""
+def _usage(module: str, command: str | None) -> str | None:
+    """The usage block of ``python -m tools.<module> [command] --help`` (read in this process), or None when it answers no help."""
     try:
         main = importlib.import_module(f"tools.{module}").main
     except (ImportError, AttributeError):
@@ -109,11 +109,24 @@ def help_flags(module: str, command: str | None) -> frozenset[str] | None:
                     return None
     finally:
         sys.argv = old_argv
-    return frozenset(_FLAG.findall(re.split(r"\n\s*\n", printed.getvalue(), maxsplit=1)[0]))
+    return re.split(r"\n\s*\n", printed.getvalue(), maxsplit=1)[0]
+
+
+def help_flags(module: str, command: str | None) -> frozenset[str] | None:
+    """The flags of the usage line of ``python -m tools.<module> [command] --help``, or None when it answers no help."""
+    usage = _usage(module, command)
+    return None if usage is None else frozenset(_FLAG.findall(usage))
+
+
+def help_commands(module: str) -> frozenset[str]:
+    """The commands of a module that has them (``{scan,status,…}`` in its usage); empty when it has none."""
+    found = re.search(r"\{([a-z0-9_,-]+)\}", _usage(module, None) or "")
+    return frozenset(found.group(1).split(",")) if found else frozenset()
 
 
 def flags_beside_commands(text: str, help_of: Callable[[str, str | None], frozenset[str] | None] = help_flags) -> list[tuple[int, str]]:
-    """``(line, what)``: a ``--flag`` written next to ``-m tools.X [command]`` that is not in the help of that command, or a module that is not there."""
+    """``(line, what)``: a ``--flag`` written next to ``-m tools.X [command]`` that is not in the help of that command, or a module that is not there,
+    or a word in the place of the command that the module (one that has commands) does not have."""
     found = []
     for number, line in enumerate(text.splitlines(), 1):
         for module, rest in _COMMAND.findall(line):
@@ -124,6 +137,9 @@ def flags_beside_commands(text: str, help_of: Callable[[str, str | None], frozen
             if first.startswith("<"):  # a placeholder names no command: the flag is held by the test of the flags the package defines
                 continue
             command = first if re.fullmatch(r"[a-z][a-z0-9-]*", first) else None
+            if command and (commands := help_commands(module)) and command not in commands:
+                found.append((number, f"tools.{module} {command}"))
+                continue
             allowed = (command and help_of(module, command)) or help_of(module, None) or frozenset()
             found += [(number, f"tools.{module} {flag}") for flag in _FLAG.findall(rest) if flag not in allowed and flag != "--help"]
     return found
