@@ -4,6 +4,9 @@
 Without flags it is the gate of the repository: the contract check, the rendered documents, ruff and the package tests (with the reason of
 every skip).  Ruff runs the narrow set of ``ruff.toml`` — rules that name a defect, not a style; the debt that is still there is recorded per
 file and rule in ``tests/ruff_debt.json`` and may only fall: more than recorded fails, fewer asks to lower the number.
+``--jobs N`` runs the tests in N worker processes (pytest-xdist, installed from ``.github/requirements-ci.txt``): the job of the CI uses it
+because one process took close to three hours on Windows.  ``--ruff-only`` runs the ruff check and nothing else, so that a script that wants
+only that check calls this one and does not keep a copy of it.
 ``--pack-only`` is the gate of development for a *pack* — a delivery folder or a ``git archive`` — without pytest and ruff: the same three
 checks plus ``doctor``, run with the tools of this repository against the files of ``--root``.
 
@@ -18,20 +21,40 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import NamedTuple, Sequence
 
 from tools.json_cli import JsonArgumentParser
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 CHECK_TIMEOUT_SECONDS = 900  # one contract check, the rendering, the manifest, the doctor, ruff
-PYTEST_TIMEOUT_SECONDS = 9000  # under the 180 minutes of the CI job, so that the message names the check before the job is cut
+PYTEST_PARALLEL_TIMEOUT_SECONDS = 9000  # the tests in worker processes (--jobs of two or more): under the 180 minutes of the CI job
+PYTEST_TIMEOUT_SECONDS = 14400  # the tests in one process: a legal run of the CI took 163 and 176 minutes on Windows
 DEBT_RECORD = "tests/ruff_debt.json"
 INSTALL = "python -m pip install --require-hashes -r requirements-dev.txt"
+INSTALL_PARALLEL = f"{INSTALL} -r .github/requirements-ci.txt"
 
-Check = tuple[str | None, str | None, int, list[str]]  # file it needs, module it needs, seconds, command
+
+class Check(NamedTuple):
+    name: str  # what a message names
+    path: str | None  # the file or the folder it needs
+    module: str | None  # the module it needs
+    timeout: int  # seconds
+    command: list[str]  # empty for ruff: it is built when it runs
+    install: str = INSTALL
 
 
-def _checks(root: Path, pack_only: bool) -> tuple[Check, ...]:
+def _ruff_binary() -> str:
+    """The file of ruff itself.  ``python -m ruff`` starts it as a child on Windows, and a child that outlives the parent a cut has killed keeps
+    the pipe of the output open: the run that was cut would wait for ruff to finish.  Ruff as the process we start is the one a cut ends."""
+    from ruff import find_ruff_bin
+
+    return find_ruff_bin()
+
+
+def _checks(root: Path, pack_only: bool, jobs: int = 0, ruff_only: bool = False) -> tuple[Check, ...]:
+    ruff = Check("ruff", "tests", "ruff", CHECK_TIMEOUT_SECONDS, [])
+    if ruff_only:
+        return (ruff,)
     modules = (
         ("tools/contract_check.py", ["-m", "tools.contract_check", "--root", str(root), "--full"]),
         ("tools/render_contract_docs.py", ["-m", "tools.render_contract_docs", "--root", str(root), "--check"]),
@@ -39,11 +62,11 @@ def _checks(root: Path, pack_only: bool) -> tuple[Check, ...]:
         ("tools/doctor.py", ["-m", "tools.doctor", "--root", str(root)]),
     )
     if pack_only:
-        return tuple((path, None, CHECK_TIMEOUT_SECONDS, [sys.executable, *arguments]) for path, arguments in modules)
-    ruff = [sys.executable, "-m", "ruff", "check", "--no-cache", "--config", str(root / "ruff.toml"), "--output-format", "json", "tools", "tests"]
-    return (*((path, None, CHECK_TIMEOUT_SECONDS, [sys.executable, *arguments]) for path, arguments in modules[:2]),
-            ("tests", "ruff", CHECK_TIMEOUT_SECONDS, ruff),
-            ("tests", "pytest", PYTEST_TIMEOUT_SECONDS, [sys.executable, "-m", "pytest", "-q", "-rs"]))
+        return tuple(Check(f"tools.{path[6:-3]}", path, None, CHECK_TIMEOUT_SECONDS, [sys.executable, *arguments]) for path, arguments in modules)
+    workers = ["-n", str(jobs), "--dist", "worksteal"] if jobs else []
+    pytest = Check("pytest", "tests", "xdist" if jobs else "pytest", PYTEST_PARALLEL_TIMEOUT_SECONDS if jobs > 1 else PYTEST_TIMEOUT_SECONDS,
+                   [sys.executable, "-m", "pytest", "-v", "-rs", *workers], INSTALL_PARALLEL if jobs else INSTALL)
+    return (*(Check(f"tools.{path[6:-3]}", path, None, CHECK_TIMEOUT_SECONDS, [sys.executable, *arguments]) for path, arguments in modules[:2]), ruff, pytest)
 
 
 def _relative(name: str, root: Path) -> str:
@@ -53,8 +76,9 @@ def _relative(name: str, root: Path) -> str:
         return name
 
 
-def _ruff(root: Path, command: list[str], timeout: int) -> int:
+def _ruff(root: Path, timeout: int) -> int:
     """Run ruff and compare its findings, per file and rule, with the record of the debt: more fails, fewer asks to lower the record."""
+    command = [_ruff_binary(), "check", "--no-cache", "--config", str(root / "ruff.toml"), "--output-format", "json", "tools", "tests"]
     done = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     if done.returncode not in (0, 1):
         print(f"NOT_RUNNABLE: ruff stopped: {(done.stderr or done.stdout or '').strip()[:400]}", file=sys.stderr)
@@ -73,7 +97,8 @@ def _ruff(root: Path, command: list[str], timeout: int) -> int:
     for (name, code), places in sorted(found.items()):
         if len(places) > known.get((name, code), 0):
             failed = True
-            print(f"RUFF_DEBT_GREW: {name} {code}: {known.get((name, code), 0)} -> {len(places)} (more than {DEBT_RECORD} allows)", file=sys.stderr)
+            print(f"RUFF_DEBT_GREW: {name} {code}: {known.get((name, code), 0)} -> {len(places)} (more than {DEBT_RECORD} allows); "
+                  f'fix it, or write "# noqa: {code}  # the reason" on its line', file=sys.stderr)
             print("".join(f"  {name}:{row}: {code}\n" for row in places), end="", file=sys.stderr)
     for (name, code), was in sorted(known.items()):
         now = len(found.get((name, code), ()))
@@ -87,26 +112,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="Portable pack root")
     parser.add_argument("--pack-only", action="store_true", help="Check a pack (delivery or git archive) with this repository's tools; no pytest")
+    parser.add_argument("--jobs", type=int, default=0, help="Pytest worker processes (pytest-xdist); 0 runs the tests in one process")
+    parser.add_argument("--ruff-only", action="store_true", help="Run the ruff check and nothing else")
     args = parser.parse_args(argv)
+    if args.jobs < 0:
+        parser.error("--jobs cannot be negative")
+    if args.ruff_only and (args.pack_only or args.jobs):
+        parser.error("--ruff-only runs the ruff check and nothing else: it takes neither --pack-only nor --jobs")
     root = Path(args.root).resolve()
     # the tools run from this repository (a pack of cases has no ci_gate and no contract_check); --root is only data
     cwd = REPOSITORY if args.pack_only else root
-    for required_path, required_module, timeout, command in _checks(root, args.pack_only):
-        name = command[2]  # "tools.contract_check", "ruff", "pytest": what a message names
-        if required_path and not (cwd / required_path).exists():
-            print(f"NOT_RUNNABLE: missing {required_path}", file=sys.stderr)
+    for check in _checks(root, args.pack_only, args.jobs, args.ruff_only):
+        if check.path and not (cwd / check.path).exists():
+            print(f"NOT_RUNNABLE: missing {check.path}", file=sys.stderr)
             return 2
         # ``python -m <missing module>`` exits 1, which would read as a failed check
-        if required_module and importlib.util.find_spec(required_module) is None:
-            print(f"NOT_RUNNABLE: {required_module} is not installed for {sys.executable}; install it by hash: {INSTALL}", file=sys.stderr)
+        if check.module and importlib.util.find_spec(check.module) is None:
+            print(f"NOT_RUNNABLE: {check.module} is not installed for {sys.executable}; install it by hash: {check.install}", file=sys.stderr)
             return 2
         try:
-            if required_module == "ruff":
-                code = _ruff(root, command, timeout)
-            else:
-                code = subprocess.run(command, cwd=cwd, check=False, timeout=timeout).returncode
+            code = _ruff(root, check.timeout) if check.module == "ruff" else subprocess.run(check.command, cwd=cwd, check=False, timeout=check.timeout).returncode
         except subprocess.TimeoutExpired:
-            print(f"NOT_RUNNABLE: {name} timed out after {timeout} seconds", file=sys.stderr)
+            print(f"NOT_RUNNABLE: {check.name} timed out after {check.timeout} seconds", file=sys.stderr)
             return 2
         except OSError as error:
             print(f"NOT_RUNNABLE: {error}", file=sys.stderr)
