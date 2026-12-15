@@ -1075,7 +1075,7 @@ def read_inputs(run_root: Path, stage: str, state: Mapping[str, Any]) -> dict[st
 def run_language(root: Path, state: Mapping[str, Any]) -> str | None:
     """The language of the autotests of a run: the adapter its baseline froze (``pytest:`` — python, any other — java); None where it cannot be read.  Asked only where a number for
     the human needs it (a step over the budget): the baseline is not read for a step that fits."""
-    from tools.pilot_state import frozen_baseline  # the baseline is read only where this is asked
+    from tools.run_journal import frozen_baseline  # the baseline is read only where this is asked
 
     try:
         return "python" if str(frozen_baseline(root, state["attempts"][-1]).get("adapter_id") or "").startswith("pytest:") else "java"

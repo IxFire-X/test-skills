@@ -11,7 +11,7 @@ import stat
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, scope_pause, step_size
+from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, abort_command, spent_abandon, spent_abort
@@ -493,7 +493,7 @@ def _measured_budget(root: Path, step: Mapping[str, Any], found: Mapping[str, An
     found = found or step_size.stage_inputs(root, step["stage"], write_views=False, state=state)
     report = step_size.measure(project_of(root), [], step["stage"].split(":", 1)[0], modes=step_size.step_modes(root, step["stage"], None, state),  # the bytes are the rows' own: a view of the step that is not on the disk (status writes none) is no refusal
                                extra_bytes=sum(row["bytes"] for row in (*found["files"], *found["bindings"])),
-                               language_of=lambda: step_size.run_language(root, state if state is not None else pilot_state.derive_state(root)))
+                               language_of=lambda: step_size.run_language(root, state if state is not None else run_journal.derive_state(root)))
     return {**{key: report[key] for key in ("bytes", "budget_bytes", "fits", "hint")}, "role_bytes": report["role_bytes"]}
 
 
@@ -504,7 +504,7 @@ def _told(root: Path, step: Mapping[str, Any], measured: Mapping[str, Any], stat
     if budget["fits"]:
         return budget
     role = step["stage"].split(":", 1)[0]
-    language = step_size.run_language(root, state if state is not None else pilot_state.derive_state(root)) if role in step_size.AUTOTEST_ROLES else None
+    language = step_size.run_language(root, state if state is not None else run_journal.derive_state(root)) if role in step_size.AUTOTEST_ROLES else None
     return {**budget, "human": step_size.over_budget_human(role, project_of(root), language)}
 
 
