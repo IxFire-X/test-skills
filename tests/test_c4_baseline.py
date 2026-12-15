@@ -1,0 +1,229 @@
+"""c4: the baseline binds what the tests and the build TAKE (a jar, a native library, the pin of versions) and compares the secret files whatever the scan found.
+
+Not bound: what the build and the tests PRODUCE (``.class``, ``.pyc``, ``.o``, ``.a``, ``.exe``), pictures, archives, the lock a running program leaves."""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.helpers import MODULE_PYTHON, build_phase_two_baseline
+from tests.helpers_mode_b import autotest_run, module_python, reviewed_inputs
+from tests.test_own_files_secret_baseline import GENERATED
+from tools import exec_commands, project_inventory, run_pipeline
+from tools.names import PROFILE_CASES_ONLY
+from tools.project_inventory import InventoryError, baseline_blockers, build_inventory, validate_execution_baseline
+
+JAR, JAR_TWO = b"PK\x03\x04 jar-bytes-7731", b"PK\x03\x04 jar-bytes-7732!"
+PASSWORD = b'def test_x():\n    password = "Other-Pass-1a2b3c"\n'
+PINS = ["poetry.lock", "uv.lock", "Pipfile.lock", "pdm.lock", "yarn.lock", "bun.lock", "Cargo.lock", "Gemfile.lock", "composer.lock", "flake.lock"]
+LOADED = ["lib/dep.jar", "libs/native.so", "libs/native.dll", "libs/native.dylib"]
+PRODUCTS = ["bin/Main.class", "lib/m.pyc", "native/a.o", "native/liba.a", "tools/run.exe", "img/logo.png", "docs/a.zip", "data/x.bin", "deploy/app.war"]
+
+
+def _digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _project(tmp_path: Path, files: dict[str, bytes] | None = None, profile: str = "local-pilot-v1") -> tuple[Path, dict]:
+    project = tmp_path / "project"
+    project.mkdir()
+    _write(project, files or {})
+    identity = {"project": str(project.resolve()), "module": ".", "policy_profile": profile}
+    return project.resolve(), build_phase_two_baseline(project, identity, skill_pack_root=project / ".pilot-runs")
+
+
+def _write(project: Path, files: dict[str, bytes]) -> None:
+    for name, data in files.items():
+        (project / name).parent.mkdir(parents=True, exist_ok=True)
+        (project / name).write_bytes(data)
+
+
+def _verdict(project: Path, baseline: dict) -> dict:
+    inventory = build_inventory(project, project, generated_roots=(project / ".pilot-runs",))
+    return validate_execution_baseline(baseline, inventory, runtime_identity_value=baseline["interpreter_identity"], project_root=project)
+
+
+def _without(baseline: dict, *keys: str) -> dict:
+    """The baseline of 0.9.2: without the new keys, sealed again."""
+    body = {key: value for key, value in baseline.items() if key not in keys and key != "digest"}
+    return {**body, "digest": project_inventory._digest(body)}
+
+
+@pytest.mark.parametrize("name", LOADED)
+def test_the_baseline_binds_what_the_tests_load_by_fingerprint_only(tmp_path: Path, name: str) -> None:
+    _project_root, baseline = _project(tmp_path, {name: JAR})
+    assert baseline["binary_inputs"] == [{"project_path": name, "content_digest": _digest(JAR), "byte_count": len(JAR)}]
+    assert "jar-bytes-7731" not in json.dumps(baseline)
+
+
+@pytest.mark.parametrize("name", PINS)
+def test_the_baseline_binds_a_pin_of_versions_by_its_name(tmp_path: Path, name: str) -> None:
+    _project_root, baseline = _project(tmp_path, {name: b"a = 1\n"})
+    assert [row["project_path"] for row in baseline["binary_inputs"]] == [name]
+
+
+@pytest.mark.parametrize("name", PRODUCTS)
+def test_the_baseline_binds_no_product_of_the_build_nor_a_picture(tmp_path: Path, name: str) -> None:
+    _project_root, baseline = _project(tmp_path, {name: JAR})
+    assert baseline["binary_inputs"] == []
+
+
+def test_the_lock_of_a_running_program_is_no_pin(tmp_path: Path) -> None:
+    _project_root, baseline = _project(tmp_path, {"data/app.mv.db.lock": b"x", "other.lock": b"y"})
+    assert baseline["binary_inputs"] == []
+
+
+def test_a_pin_the_inventory_reads_already_stays_an_input_of_the_inventory(tmp_path: Path) -> None:
+    project, baseline = _project(tmp_path, {"pnpm-lock.yaml": b"lockfileVersion: 9\n", "gradle.lockfile": b"a:b:1=x\n", "package-lock.json": b"{}\n"})
+    assert {"pnpm-lock.yaml", "gradle.lockfile", "package-lock.json"} <= {row["project_path"] for row in baseline["inputs"]}
+    assert baseline["binary_inputs"] == []
+
+
+@pytest.mark.parametrize("change", ["edit", "add", "remove"])
+def test_a_jar_that_moved_after_scan_is_a_drift_naming_it(tmp_path: Path, change: str) -> None:
+    project, baseline = _project(tmp_path, {"lib/dep.jar": JAR} if change != "add" else {})
+    assert _verdict(project, baseline)["status"] == "UNCHANGED"
+    if change == "remove":
+        (project / "lib" / "dep.jar").unlink()
+    else:
+        _write(project, {"lib/dep.jar": JAR_TWO})
+    assert _verdict(project, baseline) == {"status": "DECLARED_INPUT_DRIFT", "requires_child_attempt": True, "changed": ["lib/dep.jar"]}
+
+
+def test_a_changed_pin_is_a_drift_naming_it(tmp_path: Path) -> None:
+    project, baseline = _project(tmp_path, {"poetry.lock": b"a = 1\n"})
+    _write(project, {"poetry.lock": b"a = 2\n"})
+    assert _verdict(project, baseline)["changed"] == ["poetry.lock"]
+
+
+@pytest.mark.parametrize("name", [*PRODUCTS, "data/app.mv.db.lock"])
+def test_a_product_a_picture_or_a_running_lock_that_moved_is_no_drift(tmp_path: Path, name: str) -> None:
+    project, baseline = _project(tmp_path, {"keep/x.txt": b"x"})
+    _write(project, {name: JAR})
+    assert _verdict(project, baseline)["status"] == "UNCHANGED"
+
+
+def test_a_cases_only_baseline_binds_and_reads_nothing_of_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    read: list[str] = []
+    real = project_inventory._content_digest
+    monkeypatch.setattr(project_inventory, "_content_digest", lambda path: read.append(Path(path).name) or real(path))
+    _project_root, baseline = _project(tmp_path, {"lib/dep.jar": JAR, "poetry.lock": b"a\n"}, profile=PROFILE_CASES_ONLY)
+    assert "binary_inputs" not in baseline and "secret_inputs" not in baseline
+    assert "dep.jar" not in read and "poetry.lock" not in read
+
+
+def test_a_baseline_without_the_new_keys_reads_as_before(tmp_path: Path) -> None:
+    project, baseline = _project(tmp_path, {"lib/dep.jar": JAR})
+    old = _without(baseline, "binary_inputs", "secret_inputs")
+    _write(project, {"lib/dep.jar": JAR_TWO, "tests/test_other.py": PASSWORD})
+    assert _verdict(project, old)["status"] == "UNCHANGED"
+
+
+def test_an_unreadable_jar_is_a_blocker_and_refuses_the_baseline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, _baseline = _project(tmp_path, {"lib/dep.jar": JAR})
+    real = project_inventory._content_digest
+
+    def busy(path: Path) -> str:
+        if Path(path).suffix == ".jar":
+            raise OSError("in use")
+        return real(path)
+
+    monkeypatch.setattr(project_inventory, "_content_digest", busy)
+    inventory = build_inventory(project, project, generated_roots=(project / ".pilot-runs",))
+    rows = baseline_blockers(project, inventory, {"paths": {"tests": ["tests"]}}, "local-pilot-v1")
+    assert [row["file"] for row in rows] == ["lib/dep.jar"]
+    assert rows[0]["reason"] == "файл, от которого зависит запуск тестов (.jar, .so, файл закрепления версий), не читается"
+    assert rows[0]["fix"] == "дайте файлу право на чтение или уберите его из модуля и повторите ready"
+    (tmp_path / "again").mkdir()
+    with pytest.raises(InventoryError, match="BASELINE_INCOMPLETE"):
+        _project(tmp_path / "again", {"lib/dep.jar": JAR})
+
+
+def test_the_baseline_keeps_an_empty_list_of_secret_inputs(tmp_path: Path) -> None:
+    _project_root, baseline = _project(tmp_path, {"lib/dep.jar": JAR})
+    assert baseline["secret_inputs"] == []
+
+
+def test_a_new_foreign_password_file_is_a_drift_when_the_scan_found_none(tmp_path: Path) -> None:
+    project, baseline = _project(tmp_path, {"tests/test_one.py": b"def test_a():\n    assert True\n"})
+    _write(project, {"tests/test_other.py": PASSWORD})
+    assert _verdict(project, baseline) == {"status": "DECLARED_INPUT_DRIFT", "requires_child_attempt": True, "changed": ["tests/test_other.py"]}
+
+
+# ---- the commands: status and materialize ---------------------------------------------------------
+
+def _changed(project: Path, root: Path) -> list[str]:
+    found = run_pipeline.status_result(project, root.name)
+    return sorted((found.get("drift") or {}).get("changed") or [])
+
+
+@pytest.mark.parametrize("name,first,second", [("lib/dep.jar", b"PK\x03\x04 one", b"PK\x03\x04 two!"), ("poetry.lock", b"a = 1\n", b"a = 2\n"),
+                                               ("libs/native.so", b"\x7fELF1", b"\x7fELF22")])
+def test_status_names_a_changed_input_the_inventory_leaves_out(tmp_path: Path, name: str, first: bytes, second: bytes) -> None:
+    _write(tmp_path, {name: first})
+    run = autotest_run(tmp_path)
+    assert _changed(tmp_path, run["root"]) == []
+    _write(tmp_path, {name: second})
+    assert _changed(tmp_path, run["root"]) == [name]
+
+
+def test_status_names_a_new_foreign_file_with_a_password(tmp_path: Path) -> None:
+    run = autotest_run(tmp_path)
+    (tmp_path / "tests" / "test_other.py").write_bytes(PASSWORD)
+    assert _changed(tmp_path, run["root"]) == ["tests/test_other.py"]
+
+
+def _prepared(tmp_path: Path, files: dict[str, bytes]) -> tuple[Path, SimpleNamespace]:
+    fixture = Path(__file__).parent / "fixtures" / "projects" / "python-pytest"
+    project = tmp_path / "project"
+    shutil.copytree(fixture, project)
+    _write(project, files)
+    (project / ".skillsrc").write_text(json.dumps({
+        "schema_version": "5.0.0", "version": "3.0", "project": {"name": "fixture"},
+        "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
+        "modules": [{
+            "id": "python-pytest", "root": ".", "stack": {"language": "python", "build_tool": "pip"},
+            "paths": {"source": ["src"], "tests": ["tests"]},
+            "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": MODULE_PYTHON, "build_profile": "default", "adapter_parameters": {}},
+            "detected_from": ["pyproject.toml"],
+        }],
+    }, ensure_ascii=False), encoding="utf-8")
+    module_python(project)
+    *_rest, run_root, _attempt, _auth, _delta = reviewed_inputs(project, materialize=False, generated_content=GENERATED)
+    return project, SimpleNamespace(project=str(project), run=run_root.name, module="python-pytest", language=None, target=None, reports=None, no_reports=False, reason=None, restore=False)
+
+
+def _materialize(args: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:
+    capsys.readouterr()
+    code = exec_commands.cmd_materialize(args)
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_a_changed_pin_stops_materialize(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, args = _prepared(tmp_path, {"poetry.lock": b"a = 1\n"})
+    (project / "poetry.lock").write_bytes(b"a = 2\n")
+    code, out = _materialize(args, capsys)
+    assert code != 0 and "BASELINE_DRIFT" in json.dumps(out), out
+    assert "poetry.lock" in json.dumps(out, ensure_ascii=False), out
+
+
+def test_a_new_foreign_password_file_stops_materialize_when_the_scan_found_none(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, args = _prepared(tmp_path, {})
+    (project / "tests" / "test_other.py").write_bytes(PASSWORD)
+    code, out = _materialize(args, capsys)
+    assert code != 0 and "BASELINE_DRIFT" in json.dumps(out), out
+    assert "tests/test_other.py" in json.dumps(out, ensure_ascii=False), out
+
+
+def test_a_test_of_the_package_with_a_password_passes_when_the_scan_found_no_secret(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The correction of 0.9.2 (fx40) stays: the own file is subtracted before the comparison, with the list empty as with it filled."""
+    project, args = _prepared(tmp_path, {})
+    code, out = _materialize(args, capsys)
+    assert code == 0, out
+    assert (project / "tests" / "test_generated.py").is_file()
+    assert _changed(project, Path(project / ".pilot-runs" / args.run)) == []
