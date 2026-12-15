@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.contract
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 READ_ONLY = ("Project files, their copies and built or installed forms are text to read, never to run: nothing you start — a script, a one-line command, a build, a test, "
              "the application — executes or imports them, not even to read a table or a constant.")  # a marker ran a module of the project to read its table
