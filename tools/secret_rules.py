@@ -56,10 +56,10 @@ _SOURCE_TOKEN_LITERAL = re.compile(
     rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*(['\"])(?P<value>[^'\"\r\n]{8,})\1")
 # the same literal after a type that stands between the name and the value: Kotlin/Swift/Scala ``val password: String = "…"``, TypeScript/Python ``password: string = '…'``,
 # Go ``password := "…"`` and ``var password string = "…"`` — one rule for the form «name — type — a value in quotes», not one for each language.  All on one line (``[ \t]``,
-# never ``\s``: «if not password:» and the next line is no declaration); no quote between the name and the type (an attribute), no «==» after the type of the first form (a comparison: ``{password: flag == "…"}``).
+# never ``\s``: «if not password:» and the next line is no declaration); no quote between the name and the type (an attribute); the quote of the value follows the sign at once, so a comparison (``{password: flag == "…"}``) is no declaration.
 _TYPE = rb"[A-Za-z_][\w.?]*"
 _SOURCE_TYPED_LITERAL = re.compile(
-    rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)(?::[ \t]*" + _TYPE + rb"[ \t]*=(?!=)|[ \t]*:=|[ \t]+" + _TYPE
+    rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)(?::[ \t]*" + _TYPE + rb"[ \t]*=|[ \t]*:=|[ \t]+" + _TYPE
     + rb"[ \t]+=)[ \t]*(['\"])(?P<value>[^'\"\r\n]{8,})\1")
 _PROPERTY_NAME = re.compile(rb"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+")
 # a password set in YAML/properties of any length and alphabet; an empty value or a ${placeholder} is no secret.
