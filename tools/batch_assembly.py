@@ -1091,7 +1091,7 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     if imported is not None:
         check(require_imported_human_fields, fragment, batch, imported)
     elif not assembled:  # no CSV: no Key and no link of a tracker is the answer's to give — a load into Zephyr by Key would overwrite the case of another
-        from tools.cases_import import tracker_fields
+        from tools.cases_import import tracker_fields  # cases_import imports this module (a cycle): lazy, as the other imports of it here
 
         for index, case in enumerate(fragment["test_cases"]):
             if isinstance(case, dict) and any(tracker_fields(case.get("management")).values()):

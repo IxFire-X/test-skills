@@ -569,7 +569,7 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
 
 def _imported_refusal(basis: Mapping[str, Any], value: Mapping[str, Any], imported: Any) -> Any:
     """``IMPORT_HUMAN_FIELD_CHANGED`` when the answer of the rework changes a human field of an imported case, else ``None``."""
-    from tools.batch_assembly import BatchAssemblyError
+    from tools.batch_assembly import BatchAssemblyError  # lazy as in check_rework_answer above: the step that refuses loads it
 
     reworked = {case["case_id"] for case in value["test_cases"]}
     changed = _imported_human_changes({**basis["candidate"], "test_cases": [case for case in basis["candidate"]["test_cases"] if case["case_id"] in reworked]},

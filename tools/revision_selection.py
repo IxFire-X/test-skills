@@ -518,7 +518,7 @@ def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
     """r3 = r2 plus the answer's cases at r1's places, or ``SelectionError``: the answer is exactly the rejected cases (no other, none missing, none twice), each
     keeps its ``case_id``, ``requirement_ids``, ``display_order`` and ``param_group`` and names the same Key and links of a tracker as in r1, every other case is r2's byte for byte, and r3 passes the validator."""
     from tools.canonical_document import validate_canonical_document
-    from tools.cases_import import tracker_fields
+    from tools.cases_import import tracker_fields  # the CSV reader is loaded by the run that has a rework, not by every reader of the selection
 
     r2, rejected = outcome["effective"], outcome["rejected"]
     if (not isinstance(answer, dict) or set(answer) != {"schema_version", "status", "batch_id", "test_cases"} or answer["schema_version"] != "1.0.0"
