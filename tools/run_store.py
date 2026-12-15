@@ -11,7 +11,9 @@ import contextvars
 import copy
 import hashlib
 import json
+import os
 import re
+import stat
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -123,9 +125,30 @@ def _validate_schema(name: str, value: Mapping[str, Any]) -> None:
 
 
 def run_root_is_unsafe(project: Path) -> bool:
-    """``.pilot-runs`` of the project is a link (a junction, a symlink): no run is written through it."""
+    """``.pilot-runs`` of the project is a link (a junction, a symlink, a dangling one too): no run is written through it.  The link is asked about first:
+    what it leads to is not looked at."""
+    return _is_reparse(Path(project) / ".pilot-runs")
+
+
+def run_roots(project: Path) -> list[Path]:
+    """The run folders of ``<project>/.pilot-runs`` by name, sorted — the one list of the runs of a project that every command reads.  Each entry is told by a look
+    at the entry itself: a link (a symlink, a junction) and a file are no run, and a link is not followed; a ``.pilot-runs`` that is a link, or is missing, has none."""
     runs = Path(project) / ".pilot-runs"
-    return runs.exists() and _is_reparse(runs)
+    if _is_reparse(runs):
+        return []
+    found: list[Path] = []
+    try:
+        with os.scandir(runs) as entries:
+            for entry in entries:
+                try:
+                    details = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if stat.S_ISDIR(details.st_mode) and not stat.S_ISLNK(details.st_mode) and not getattr(details, "st_file_attributes", 0) & 0x400:
+                    found.append(runs / entry.name)
+    except OSError:
+        return []
+    return sorted(found)
 
 
 _UNSAFE_RUN_ROOT = "RUN_ROOT_UNSAFE: unsafe run root: .pilot-runs (or the run folder in it) is a link"
@@ -148,7 +171,7 @@ def project_of(run_root: Path | str) -> Path:
 
 def _run_root(run_root: Path) -> tuple[Path, Path]:
     root = Path(run_root)
-    if not root.exists() or not root.is_dir() or _is_reparse(root) or root.parent.name != ".pilot-runs":
+    if root.parent.name != ".pilot-runs" or _is_reparse(root.parent) or _is_reparse(root) or not root.is_dir():  # the links first: a link's target is not asked about
         raise ValueError("invalid run root")
     project = _project_root(project_of(root))
     resolved = root.resolve(strict=True)

@@ -637,14 +637,14 @@ def plan_source(run_root: Path) -> tuple[str | None, str | None]:
     busy, does not read or carries nothing is passed over, and whatever fails here leaves the ordinary plan."""
     from tools import model_inputs, pilot_state
     from tools.batch_assembly import in_scope_requirements
-    from tools.run_store import project_of
+    from tools.run_store import project_of, run_roots
 
     failures = (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError)  # a journal, a receipt, a lock, a refusal
     root, said, decided = Path(run_root).resolve(), None, None
     with contextlib.suppress(*failures), pilot_state.closure_cache():
         project, state = project_of(root), pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
-        runs = [path for path in (project / ".pilot-runs").iterdir() if path.name != root.name and (path / "events.jsonl").is_file()]
+        runs = [path for path in run_roots(project) if path.name != root.name and (path / "events.jsonl").is_file()]
         if not runs:
             return None, None
         if cases_never_carried(root, attempt):
@@ -684,9 +684,9 @@ def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
 
 
 def _has_earlier_runs(run_root: Path) -> bool:
-    from tools.run_store import project_of
+    from tools.run_store import project_of, run_roots
 
-    return any(path.name != run_root.name and (path / "events.jsonl").is_file() for path in (project_of(run_root) / ".pilot-runs").iterdir())
+    return any(path.name != run_root.name and (path / "events.jsonl").is_file() for path in run_roots(project_of(run_root)))
 
 
 def reuse_flag(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> str:

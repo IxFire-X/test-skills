@@ -25,7 +25,7 @@ from tools.scan_rules import SECRET_DIRS
 from tools.stack_catalog import NO_AUTOTEST_FIX, no_autotest_message
 from tools.secret_rules import secret_rule
 from tools.run_facts import durable_status_facts as _durable_status_facts
-from tools.run_store import earlier_run_note
+from tools.run_store import earlier_run_note, run_roots
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
@@ -852,12 +852,12 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
     drift or fails is abandoned: it cannot go on, so it never blocks; the scan names it and leaves it as it is."""
     from tools import pilot_state as pilot
 
-    runs = project / ".pilot-runs"
+    roots = run_roots(project)
     abandoned: list[str] = []
-    if not runs.is_dir():
+    if not roots:
         return None, abandoned
     key = _request_key(project, request)
-    for root in sorted(path for path in runs.iterdir() if path.is_dir()):
+    for root in roots:
         if root in skip:  # a cut run the scan could not finish - the caller named it
             continue
         try:  # the manifest is never rewritten: its request is read without the lock, so only a run of the same request is taken (and waited for)

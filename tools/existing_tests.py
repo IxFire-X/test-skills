@@ -194,11 +194,12 @@ def own_files(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, st
     batches and the review once the project is otherwise the same).  That comparison leaves out an own file only if it is a test by its kind under a test root
     of the module by the human's ``.skillsrc``, not by the root of the receipt: a planted receipt hides no file of the source and no test elsewhere."""
     from tools import pilot_state
+    from tools.run_store import run_roots
 
     digests = {str(row.get("project_path")): row.get("content_digest") for row in inventory.get("files") or []}
     own: dict[str, str] = {}
     unread: list[str] = []
-    for run_root in sorted(path for path in (project / ".pilot-runs").glob("*") if re.fullmatch(r"[0-9a-f]{32}", path.name) and pilot_state.may_have_written(path)):  # a name of no run is not looked at, not printed
+    for run_root in (path for path in run_roots(project) if re.fullmatch(r"[0-9a-f]{32}", path.name) and pilot_state.may_have_written(path)):  # a name of no run is not looked at, not printed
         try:
             written = pilot_state.written_files(run_root)
         except (OSError, KeyError, TypeError, AttributeError, ValueError):
@@ -622,8 +623,9 @@ def for_context(project: Path, context_receipt: Mapping[str, Any] | list[Mapping
     digest = str(receipts[0].get("inventory_digest", ""))
     inventory = None
     from tools import pilot_state
+    from tools.run_store import run_roots
 
-    runs = [Path(root)] if root is not None else sorted(path for path in (project / ".pilot-runs").glob("*") if (path / "inventories").is_dir())
+    runs = [Path(root)] if root is not None else [path for path in run_roots(project) if (path / "inventories").is_dir()]
     for run_root in runs:
         try:  # the inventory the journal of that run froze under this digest — never the first file of that name
             inventory = pilot_state.frozen_inventory(project, Path(run_root).resolve(), digest)

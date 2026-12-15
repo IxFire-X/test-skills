@@ -174,9 +174,11 @@ def where(project: Path, doc: str) -> dict[str, Any]:
     project = project.resolve()
     rel, leaves = _leaves(project, doc)
     text = output_guard.input_file(doc, project, base=project).read_bytes().decode("utf-8")
+    from tools.run_store import run_roots
+
     runs, unreadable = [], []
-    for item in sorted((project / ".pilot-runs").iterdir()) if (project / ".pilot-runs").is_dir() else []:
-        if re.fullmatch(r"[0-9a-f]{32}", item.name) and item.is_dir():
+    for item in run_roots(project):
+        if re.fullmatch(r"[0-9a-f]{32}", item.name):
             try:
                 with run_lock.for_one_read(project, item.resolve()):  # for this read only: the command does not keep every run of the project
                     runs.append(_facts(project, item.name))

@@ -448,7 +448,7 @@ def parent_manifests(project_root: Path, module_root: Path) -> Iterator[Path]:
     """The parent build files the inventory takes: of every folder above the module up to the project, the existing ones."""
     ancestor = module_root.parent
     while ancestor != project_root.parent:
-        yield from (ancestor / name for name in [".skillsrc", *sorted(_PARENT_BUILD_PATHS)] if (ancestor / name).is_file() and not _is_reparse(ancestor / name))
+        yield from (ancestor / name for name in [".skillsrc", *sorted(_PARENT_BUILD_PATHS)] if not _is_reparse(ancestor / name) and (ancestor / name).is_file())  # a link first: its target is not asked about
         if ancestor == project_root:
             break
         ancestor = ancestor.parent
@@ -543,8 +543,8 @@ def _build_inventory(
             admitted_dirs: list[str] = []
             for name in sorted(dir_names):
                 candidate = current_path / name
-                project_path = _safe_rel(project_root, candidate)
-                if project_path is None or _is_reparse(candidate):
+                project_path = None if _is_reparse(candidate) else _safe_rel(project_root, candidate)  # a link first: nothing is resolved before it is told
+                if project_path is None:
                     lexical_path = _lexical_rel(project_root, candidate)
                     if lexical_path is not None:
                         exclusions.append(_exclusion(lexical_path, "REPARSE_ESCAPE", "reparse-policy-v1", "reparse"))
@@ -571,8 +571,8 @@ def _build_inventory(
             dir_names[:] = admitted_dirs
             for name in sorted(file_names):
                 path = current_path / name
-                project_path = _safe_rel(project_root, path)
-                if project_path is None or _is_reparse(path):
+                project_path = None if _is_reparse(path) else _safe_rel(project_root, path)  # a link first: nothing is resolved before it is told
+                if project_path is None:
                     lexical_path = _lexical_rel(project_root, path)
                     if lexical_path is not None:
                         exclusions.append(_exclusion(lexical_path, "REPARSE_ESCAPE", "reparse-policy-v1", "reparse"))

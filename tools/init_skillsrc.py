@@ -841,10 +841,10 @@ def omit_foreign_open(discovery: Mapping[str, Any], selected_module: str | None,
 def _open_runs(root: Path) -> list[str]:
     """Names of the runs of ``root`` whose scan selected the context and whose last attempt is not closed."""
     from tools.pilot_state import derive_state  # read only when a module is added to a file
+    from tools.run_store import run_roots
 
     found: list[str] = []
-    runs = root / ".pilot-runs"
-    for folder in sorted(path for path in runs.iterdir() if path.is_dir()) if runs.is_dir() else []:
+    for folder in run_roots(root):
         try:
             state = derive_state(folder)
             attempt = state["attempts"][-1]

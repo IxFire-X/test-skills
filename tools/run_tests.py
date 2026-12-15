@@ -252,9 +252,19 @@ def python_test_ids(body: Sequence[ast.stmt], prefix: str = "") -> set[str]:
 def _pytest_names_custom(module: Path, project_root: Path | None = None) -> bool:
     """Whether a setting of pytest in the module folder, or in the three above it up to the root of the project (never above it: as ``parent_manifests``),
     names its own ``python_functions`` / ``python_classes``, or cannot be read: the default names then judge nothing.  A link is no setting (the inventory drops it);
-    a root the caller does not tell leaves the module folder alone."""
+    a root the caller does not tell leaves the module folder alone.  A link on the way from the root to the module folder (a module put under a link after ``scan``)
+    is the same doubt: nothing behind it is read.  Every link is told before anything is resolved or stat-ed."""
     from tools.confined_output import is_reparse
 
+    way = [module]
+    if project_root is not None:
+        try:
+            parts = module.relative_to(project_root).parts  # as written: nothing is resolved yet
+        except ValueError:
+            parts = ()
+        way = [project_root.joinpath(*parts[:count]) for count in range(1, len(parts) + 1)] or way
+    if any(is_reparse(step) for step in way):
+        return True
     module = module.resolve()
     root = project_root.resolve() if project_root is not None else module
     folders = [module]
@@ -265,7 +275,7 @@ def _pytest_names_custom(module: Path, project_root: Path | None = None) -> bool
     for folder in folders:
         for name in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"):
             try:
-                if (folder / name).is_file() and not is_reparse(folder / name):
+                if not is_reparse(folder / name) and (folder / name).is_file():
                     with open(folder / name, "rb") as handle:
                         data = handle.read(RUNNER_INPUT_MAX_BYTES)
                     if b"python_functions" in data or b"python_classes" in data or len(data) == RUNNER_INPUT_MAX_BYTES:

@@ -57,7 +57,7 @@ from tools.effective_canonical import (  # the names of the effective canonical 
     read_effective_canonical_if_present,
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
-from tools.run_store import project_of
+from tools.run_store import project_of, run_roots
 
 
 def _named_sections(project: Path, root: Path) -> dict[str, list[str]]:
@@ -985,7 +985,7 @@ def _marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None =
     current = _marker_inputs(root, state, attempt)
     pack = skill_pack_digest()
     first_refusal: dict[str, Any] | None = None
-    runs = [path for path in (project / ".pilot-runs").iterdir() if path.name != root.name and (path / "events.jsonl").is_file() and only in (None, path.name)]
+    runs = [path for path in run_roots(project) if path.name != root.name and (path / "events.jsonl").is_file() and only in (None, path.name)]
     for path in sorted(runs, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True):
         try:
             source = _run_source(project, path.name, whole=False, wait=1.0)  # a busy run is not offered this time
