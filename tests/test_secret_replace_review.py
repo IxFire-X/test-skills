@@ -64,7 +64,7 @@ def test_a_mark_that_cites_a_line_of_the_csv_quotes_no_line_of_it(tmp_path: Path
     from tools.requirement_lines import requirement_source
 
     documents = _documents(tmp_path, monkeypatch)
-    source = requirement_source({"provenance": ["cases/zephyr.csv:2"]}, documents)
+    source = requirement_source({"provenance": ["cases/zephyr.csv:2"]}, documents, csv="cases/zephyr.csv")
     assert V.encode() not in documents["cases/zephyr.csv"] and V not in json.dumps(source, ensure_ascii=False)
     assert source["text"] is None and source["missing"] == "csv_line"  # v0.10: only the cells the package reads are quoted, never a line of the file
 

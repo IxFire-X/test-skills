@@ -49,14 +49,14 @@ def test_a_csv_line_mark_shows_its_own_phrase_in_the_requirements_file(tmp_path:
     from tools.requirement_lines import requirement_source
     from tools.requirements_file import _cell
 
-    source = requirement_source({"provenance": ["cases/zephyr.csv:2"]}, _documents(tmp_path, monkeypatch))
+    source = requirement_source({"provenance": ["cases/zephyr.csv:2"]}, _documents(tmp_path, monkeypatch), csv="cases/zephyr.csv")
     assert _cell(source) == CSV_LINE
 
 
 def test_a_record_of_the_csv_is_still_quoted_from_its_cells_beside_a_line_mark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.requirement_lines import requirement_source
 
-    source = requirement_source({"provenance": ["cases/zephyr.csv:2", "cases/zephyr.csv#строка 2"]}, _documents(tmp_path, monkeypatch))
+    source = requirement_source({"provenance": ["cases/zephyr.csv:2", "cases/zephyr.csv#строка 2"]}, _documents(tmp_path, monkeypatch), csv="cases/zephyr.csv")
     assert source["record"] == 2 and source["missing"] is None and V not in source["text"]
 
 
@@ -70,6 +70,23 @@ def _rule(rel: str, text: str) -> str | None:
 
     found = secret_rule(Path(rel), text.encode("utf-8"), rel)
     return found and found[0]
+
+
+def test_a_csv_document_of_the_docs_is_quoted_by_its_line_like_any_document() -> None:
+    from tools.requirement_lines import requirement_source
+
+    documents = {"docs/table.csv": "a;b\nFR-01. Phone has 10 digits;x\n".encode(), "cases/zephyr.csv": b"Name\nx\n"}
+    source = requirement_source({"provenance": ["docs/table.csv:2"]}, documents, csv="cases/zephyr.csv")
+    assert source["missing"] is None and source["lines"] == (2, 2) and "10 digits" in source["text"], source
+
+
+def test_a_csv_document_of_the_docs_is_checked_against_the_wording_of_the_markup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests import test_requirements_file as listed
+
+    document = "docs/requirements.csv"
+    monkeypatch.setattr(listed, "DOC", document)
+    root, _said = listed._marked(tmp_path, monkeypatch, capsys, [("FR-01. Телефон владельца — 30 цифр.", f"{document}:3")])  # the line says 10
+    assert "10 цифр" in listed._file(root) and "Сверьте SREQ-0001" in listed._file(root)
 
 
 @pytest.mark.parametrize(("rel", "line"), [
@@ -103,6 +120,7 @@ def test_a_declaration_with_a_type_and_a_literal_leaves_the_file_out(rel: str, l
     f"""(b'<property name="password" value="{S}"/>', False)""",
     f'val tokenType: String = "{S}"',  # the key is the end of the name, not its beginning
     f'if not password:\n    error = "{S}"',  # the type stands on the line of the key
+    'if not password: error = "Password is required"',  # a message on the line of the key: the value has blanks
     f'x = {{password: flag == "{S}"}}',  # a comparison, no declaration
     'val token: String = "java.net.socks.password"',  # a dotted name of a property, as before
 ])
@@ -201,6 +219,36 @@ def test_a_key_or_a_link_the_rework_adds_to_a_case_is_refused(name: str) -> None
     assert refused.value.diagnostics[0]["code"] == "REWORK_CASE_IDENTITY"
 
 
+def test_a_recorded_rework_answer_is_not_judged_by_the_rule_of_the_tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """A run begun on v0.9.2: the answer of the rework was recorded when no code looked at the Key; the new rule judges an answer when it is given, never again."""
+    from tests.test_review_canaries import _ids
+    from tests.test_rework_stage import STAGE, _prepared_rework, _reworked
+    from tests.test_stage_steps import _call, _put
+    from tools import orchestrate_test_case_revision as orchestrate
+
+    run, root = _prepared_rework(tmp_path, monkeypatch, capsys)
+    case = _ids(run)[0]
+    monkeypatch.setattr(orchestrate, "check_rework_answer", lambda *_args: {})  # the check of the answer knew no Key then
+    _put(root, STAGE, _reworked(run, management={**case["management"], **PLAIN["key"]}))
+    assert _call(capsys, "submit", root, STAGE)[0] == 0
+    kept = orchestrate.rework_round_data(root, run["attempt_id"])["r3"]["test_cases"]
+    assert PLAIN["key"]["external_keys"] in [case["management"]["external_keys"] for case in kept]
+
+
+@pytest.mark.parametrize("change", [lambda case: {"management": "нет"}, lambda case: {"management": {**case["management"], "external_keys": ["PC-T1"]}}],
+                         ids=["management is a word", "keys are a list"])
+def test_a_rework_with_a_field_of_the_wrong_type_is_refused_as_invalid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change) -> None:
+    from tests.test_review_canaries import _ids
+    from tests.test_rework_stage import STAGE, _prepared_rework, _reworked
+    from tests.test_stage_steps import _call, _events, _put
+
+    run, root = _prepared_rework(tmp_path, monkeypatch, capsys)
+    _put(root, STAGE, _reworked(run, **change(_ids(run)[0])))
+    before = _events(root)
+    refused, out = _call(capsys, "submit", root, STAGE)
+    assert refused == 2 and out["code"] == "REWORK_INVALID" and _events(root) == before, out
+
+
 def test_the_rework_keeps_the_key_of_a_case_as_the_reviewer_saw_it() -> None:
     assert _rework_of(PLAIN["key"], PLAIN["key"])["revision"] == 2
 
@@ -216,6 +264,42 @@ def test_a_new_case_of_a_cases_run_with_a_link_of_a_tracker_is_refused(tmp_path:
     run = shared_docs_to_plan(tmp_path, monkeypatch)
     code, refused = _submit(run, _changed(_fragment(run), link))
     assert code == 2 and refused["code"] == "IMPORT_HUMAN_FIELD_CHANGED" and f"/test_cases/{NEW}/management" in refused["message"], refused
+
+
+def _run_with_issues(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """A CSV whose first case has a task in the column Coverage (Issues)."""
+    from tests import helpers_run
+
+    lines = helpers_run.CSV.split("\r\n")
+    lines[0] += ",Coverage (Issues)"
+    lines[1] += ",ABC-1"
+    lines[2] += ","
+    lines[3] += ","
+    monkeypatch.setattr(helpers_run, "CSV", "\r\n".join(lines))
+    return helpers_run.docs_to_plan(tmp_path, monkeypatch)
+
+
+def test_an_imported_case_passes_with_the_tasks_of_its_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_cases_import_docs import _fragment
+    from tests.test_cases_import_new import _submit
+
+    run = _run_with_issues(tmp_path, monkeypatch)
+    code, answered = _submit(run, _fragment(run))
+    assert code == 0, answered
+
+
+def test_a_new_case_with_a_task_is_refused_with_a_phrase_that_says_what_to_do_with_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_cases_import_docs import _changed, _fragment
+    from tests.test_cases_import_new import NEW, _submit
+
+    def link(value: dict) -> None:
+        value["test_cases"][NEW]["management"]["external_links"] = {"issues": ["ABC-1"], "pages": []}
+
+    run = _run_with_issues(tmp_path, monkeypatch)
+    code, refused = _submit(run, _changed(_fragment(run), link))
+    row = refused["diagnostics"][0]
+    assert code == 2 and refused["code"] == "IMPORT_HUMAN_FIELD_CHANGED" and f"/test_cases/{NEW}/management" in refused["message"], refused
+    assert "оставь" in row["fix"] and "external_links" in row["fix"] and "байт в байт" not in refused["message"] + row["fix"], row
 
 
 def test_a_rework_of_a_new_case_of_a_cases_run_may_not_name_a_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -237,6 +321,7 @@ def test_the_readme_names_the_profiles_v5_and_v6_for_the_import_of_cases() -> No
 
 def test_the_readme_lists_what_of_the_cases_the_package_does_not_check() -> None:
     flat = _readme()
+    assert "- объявление с составным типом, с необязательным полем (`password?: string`), со значением в обратных кавычках или на следующей строке;" in flat
     for words in ("- значение короче 6 знаков в колонке Key и токен в имени файла CSV или документа;",
                   "- секрет, который модель записала на месте номера кейса или требования: в сообщении пакета он останется как есть;",
                   "(«password: string», «password: required»)"):
@@ -244,10 +329,11 @@ def test_the_readme_lists_what_of_the_cases_the_package_does_not_check() -> None
 
 
 def test_the_readme_says_what_the_folder_of_a_run_holds_whose_it_is_how_long_it_lives_and_what_goes_with_it() -> None:
-    flat = _readme()
+    flat = " ".join(_readme().split())
     assert "## Папка прогона" in flat and flat.index("## Пароли в документах и кейсах") < flat.index("## Папка прогона") < flat.index("## Ревью без отдельной сессии")
-    for words in ("лежит в `.pilot-runs/<run_id>` внутри проекта: формулировки требований, ответы модели, кейсы и ревью (`published/`), отчёт и журнал прогона",
-                  "Пароли, которые пакет умеет находить, туда не попадают; чего он не видит, перечислено в разделе «Пароли в документах и кейсах»",
+    for words in ("Формулировки требований, ответы модели, кейсы и ревью (`published/`), отчёт и журнал прогона лежат в `.pilot-runs/<run_id>` внутри проекта. "
+                  "Вне этой папки Камертон пишет только настройку `.skillsrc` и автотесты — в папку тестов модуля. "
+                  "Пароли из ваших файлов, которые пакет умеет находить, туда не попадают; чего он не видит, перечислено в разделе «Пароли в документах и кейсах»",
                   "Папка ваша: она лежит на диске того, кто запускал прогон",
                   "В git она не попадёт, если дописать `.pilot-runs/` в `.gitignore` (HOW-TO-USE, раздел 2), — сам пакет этот файл не правит",
                   "Срока хранения нет: пакет папку не удаляет, удалите её сами, когда она больше не нужна",
