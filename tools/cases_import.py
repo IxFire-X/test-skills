@@ -620,9 +620,11 @@ def canonical_management(case: Mapping[str, Any]) -> dict[str, Any]:
 
 def tracker_fields(management: Mapping[str, Any] | None) -> dict[str, Any]:
     """The Key of Zephyr and the links to a task or a page a case names (``external_keys``, ``external_links``), empty ones left out: what only the CSV of the human
-    holds — the generator makes none up.  Of two cases the same ones name the same."""
-    keys, links = (management or {}).get("external_keys") or {}, (management or {}).get("external_links") or {}
-    return {"keys": {name: value for name, value in keys.items() if value}, "issues": list(links.get("issues") or []), "pages": list(links.get("pages") or [])}
+    holds — the generator makes none up.  Of two cases the same ones name the same.  A field of the wrong type names nothing: the validator of the document refuses it."""
+    management = management if isinstance(management, Mapping) else {}
+    keys, links = management.get("external_keys"), management.get("external_links")
+    keys, links = keys if isinstance(keys, Mapping) else {}, links if isinstance(links, Mapping) else {}
+    return {"keys": {name: value for name, value in keys.items() if value}, **{kind: list(links[kind]) if isinstance(links.get(kind), list) else [] for kind in ("issues", "pages")}}
 
 
 def _verdict_errors(links: list[Mapping[str, Any]], requirements: list[Mapping[str, Any]], found: Any) -> list[str]:
