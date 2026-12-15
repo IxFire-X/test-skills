@@ -620,7 +620,7 @@ def rework_round_data(run_root: Path, attempt_id: str, *, need_answer: bool = Fa
     data.update(answer=None, answer_digest=got.get(REWORK_STAGE), r3=None, r3_digest=None, report2=None, review_digest=got.get(REWORK_REVIEW_STAGE))
     if data["answer_digest"]:
         data["answer"] = _plain(read_model_stage_artifact(Path(run_root), attempt_id, REWORK_STAGE, data["answer_digest"])["artifact"])
-        data["r3"] = check_rework(data["candidate"], data["outcome"], data["answer"])
+        data["r3"] = check_rework(data["candidate"], data["outcome"], data["answer"], recorded=True)  # read back: judged when it was given
         data["r3_digest"] = document_sha256(data["r3"])
     elif need_answer:
         raise ValueError("REWORK_NOT_ANSWERED: the generator has not answered the rework yet; fix: `status` names the next step")

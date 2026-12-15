@@ -514,9 +514,11 @@ def _rework_place(r3: dict[str, Any], path: str) -> str:
     return path + (f" ({r3['test_cases'][int(match[1])]['case_id']})" if match and int(match[1]) < len(r3["test_cases"]) else "")
 
 
-def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any) -> dict[str, Any]:
+def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any, *, recorded: bool = False) -> dict[str, Any]:
     """r3 = r2 plus the answer's cases at r1's places, or ``SelectionError``: the answer is exactly the rejected cases (no other, none missing, none twice), each
-    keeps its ``case_id``, ``requirement_ids``, ``display_order`` and ``param_group`` and names the same Key and links of a tracker as in r1, every other case is r2's byte for byte, and r3 passes the validator."""
+    keeps its ``case_id``, ``requirement_ids``, ``display_order`` and ``param_group`` and names the same Key and links of a tracker as in r1, every other case is r2's byte for byte, and r3 passes the validator.
+    ``recorded``: the answer is read from the journal, where it stood when the run began on a version that did not look at a Key: the rule of the tracker judges an answer
+    when it is given, never again."""
     from tools.canonical_document import validate_canonical_document
     from tools.cases_import import tracker_fields  # the CSV reader is loaded by the run that has a rework, not by every reader of the selection
 
@@ -536,7 +538,7 @@ def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
         differs = [key for key in _CASE_IDENTITY if case.get(key) != before[case["case_id"]].get(key) or (key in case) != (key in before[case["case_id"]])]
         if differs:
             raise _refuse("REWORK_CASE_IDENTITY", f"{case['case_id']}: {', '.join(differs)} differ from what the reviewer saw: the identity of a reworked case does not change")
-        if tracker_fields(case.get("management")) != tracker_fields(before[case["case_id"]].get("management")):  # a Key or a link of a tracker is the CSV's, never the answer's
+        if not recorded and tracker_fields(case.get("management")) != tracker_fields(before[case["case_id"]].get("management")):  # a Key or a link of a tracker is the CSV's, never the answer's
             refusal = _refuse("REWORK_CASE_IDENTITY", f"{case['case_id']}: external_keys, external_links differ from what the reviewer saw: Key и ссылки кейса остаются как у кейса, "
                                                       "который видело ревью: верни их без изменений, пустыми — если их не было")
             refusal.tracker = True  # of an imported case the rule of its human fields speaks first (``orchestrate_test_case_revision.check_rework_answer``)
@@ -583,7 +585,7 @@ def rework_final(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
 
     if report.get("verdict") == "AUTO_FIX_APPLIED" or successor is not None:
         raise _refuse("REWORK_REVIEW_FIX", "the review of the reworked cases accepts or rejects them: no successor, no edits")
-    r2, r3 = outcome["effective"], check_rework(candidate, outcome, answer)
+    r2, r3 = outcome["effective"], check_rework(candidate, outcome, answer, recorded=True)  # the answer is the journal's
     reworked = {case["case_id"]: case for case in answer["test_cases"]}
     out, said, ignored = _second_round(report, r3, set(reworked))
     passed = [item for item in reworked if item not in out]
