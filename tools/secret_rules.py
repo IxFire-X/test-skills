@@ -57,7 +57,7 @@ _SOURCE_TOKEN_LITERAL = re.compile(
 # the same literal after a type that stands between the name and the value: Kotlin/Swift/Scala ``val password: String = "…"``, TypeScript/Python ``password: string = '…'``,
 # Go ``password := "…"`` and ``var password string = "…"`` — one rule for the form «name — type — a value in quotes», not one for each language.  All on one line (``[ \t]``,
 # never ``\s``: «if not password:» and the next line is no declaration); no quote between the name and the type, no «==» or «!=» after it (an attribute, a comparison).
-_TYPE = rb"[A-Za-z_&*][\w.<>?\[\]&*]*"
+_TYPE = rb"[A-Za-z_][\w.?]*"
 _SOURCE_TYPED_LITERAL = re.compile(
     rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)(?::[ \t]*" + _TYPE + rb"[ \t]*=(?!=)|[ \t]*:=|[ \t]+" + _TYPE
     + rb"[ \t]+=(?!=))[ \t]*(['\"])(?P<value>[^'\"\r\n]{8,})\1")

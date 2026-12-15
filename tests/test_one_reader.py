@@ -32,7 +32,7 @@ def test_a_password_in_a_template_column_name_is_hidden_in_the_import_csv(tmp_pa
     (tmp_path / "stubs.csv").write_bytes(_template_bytes().replace(b"Story Points", SAID.encode()))
     data = build_import_csv(bundle_csv.read_bytes(), document, read_template(tmp_path, "stubs.csv"), automated_case_ids=set())
     _delimiter, rows = _rows(data)
-    assert V.encode() not in data and rows[0][-1] == HIDDEN
+    assert V.encode() not in data and rows[0][-1] == HIDDEN and rows[1][-1] == TEMPLATE_ROW[-1]  # the value of the column is still its own
 
 
 def test_a_password_in_a_template_column_name_is_not_printed_or_recorded(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -82,6 +82,8 @@ def _rule(rel: str, text: str) -> str | None:
     ("src/a.swift", f'let secret: String = "{S}"'),
     ("src/a.py", f'password: str = "{S}"'),
     ("src/A.kt", f'val dbPassword: String = "{S}"'),
+    ("src/A.kt", f'val password: kotlin.String = "{S}"'),  # a type with the name of its package
+    ("src/A.kt", f'val password: String = "{S[:8]}"'),  # eight signs: the shortest
 ])
 def test_a_declaration_with_a_type_and_a_literal_leaves_the_file_out(rel: str, line: str) -> None:
     assert _rule(rel, f"class A {{\n  {line}\n}}\n") == "token-assignment-v1"
@@ -92,6 +94,7 @@ def test_a_declaration_with_a_type_and_a_literal_leaves_the_file_out(rel: str, l
     "val password: String = read()",  # a value of a call
     'val password: String = env("DB_PASSWORD")',
     f'val password: String = "{S[:4]}"',  # shorter than eight signs
+    f'val password: String = "{S[:7]}"',  # seven
     f'if (password == "{S}") {{',
     f'if password != "{S}" {{',
     'val message: String = "password: String = expected"',  # a text that speaks of a declaration
