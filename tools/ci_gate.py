@@ -20,6 +20,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 from typing import NamedTuple, Sequence
 
@@ -43,12 +44,17 @@ class Check(NamedTuple):
     install: str = INSTALL
 
 
-def _ruff_binary() -> str:
-    """The file of ruff itself.  ``python -m ruff`` starts it as a child on Windows, and a child that outlives the parent a cut has killed keeps
-    the pipe of the output open: the run that was cut would wait for ruff to finish.  Ruff as the process we start is the one a cut ends."""
-    from ruff import find_ruff_bin  # a development dependency: the gate asks for it only once ``find_spec`` has found it, so it is not taken at the top
-
-    return find_ruff_bin()
+def _ruff_command() -> list[str]:
+    """Ruff as a file of its own: where pip puts it (the scripts folder of this interpreter, then of the user).  ``python -m ruff`` starts that
+    file as a child on Windows, and a child that outlives the parent a cut has killed keeps the pipe of the output open: the run that was cut would
+    wait for ruff to finish.  Ruff as the process we start is the one a cut ends.  Not found there — ``python -m ruff``, as before.  No tool
+    imports a third-party package (``tests/test_schema_engine.py``), so ruff is looked for in the file system, not asked."""
+    name = "ruff" + (sysconfig.get_config_var("EXE") or "")
+    for scheme in (sysconfig.get_default_scheme(), sysconfig.get_preferred_scheme("user")):
+        path = Path(sysconfig.get_path("scripts", scheme)) / name
+        if path.is_file():
+            return [str(path)]
+    return [sys.executable, "-m", "ruff"]
 
 
 def _checks(root: Path, pack_only: bool, jobs: int = 0, ruff_only: bool = False) -> tuple[Check, ...]:
@@ -78,7 +84,7 @@ def _relative(name: str, root: Path) -> str:
 
 def _ruff(root: Path, timeout: int) -> int:
     """Run ruff and compare its findings, per file and rule, with the record of the debt: more fails, fewer asks to lower the record."""
-    command = [_ruff_binary(), "check", "--no-cache", "--config", str(root / "ruff.toml"), "--output-format", "json", "tools", "tests"]
+    command = [*_ruff_command(), "check", "--no-cache", "--config", str(root / "ruff.toml"), "--output-format", "json", "tools", "tests"]
     done = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     if done.returncode not in (0, 1):
         print(f"NOT_RUNNABLE: ruff stopped: {(done.stderr or done.stdout or '').strip()[:400]}", file=sys.stderr)

@@ -28,7 +28,7 @@ def gate_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "tests" / "ruff_debt.json").write_text("{}", encoding="utf-8")
     (tmp_path / "ruff.toml").write_text("", encoding="utf-8")
     monkeypatch.setattr(ci_gate.importlib.util, "find_spec", lambda name: object())
-    monkeypatch.setattr(ci_gate, "_ruff_binary", lambda: RUFF)
+    monkeypatch.setattr(ci_gate, "_ruff_command", lambda: [RUFF])
     return tmp_path
 
 
@@ -198,11 +198,17 @@ def test_the_pack_only_gate_has_limits_and_no_ruff(gate_root: Path, monkeypatch)
     assert all(kwargs["timeout"] == ci_gate.CHECK_TIMEOUT_SECONDS for _command, kwargs in calls) and not any("ruff" in command for command, _ in calls)
 
 
-_real_ruff_binary = ci_gate._ruff_binary  # the fixture replaces the attribute of the module; this name keeps the real one
+_real_ruff_command = ci_gate._ruff_command  # the fixture replaces the attribute of the module; this name keeps the real one
 
 
 def test_ruff_runs_as_its_own_file_so_that_a_cut_leaves_no_child_holding_the_pipe() -> None:
-    assert Path(_real_ruff_binary()).is_file()
+    command = _real_ruff_command()  # pip puts it in the scripts folder of the interpreter, where the gate looks first
+    assert len(command) == 1 and Path(command[0]).is_file()
+
+
+def test_ruff_that_is_not_in_the_scripts_folders_is_run_as_a_module(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(ci_gate.sysconfig, "get_path", lambda name, scheme=None: str(tmp_path))
+    assert _real_ruff_command() == [sys.executable, "-m", "ruff"]
 
 
 def test_ruff_that_runs_too_long_is_named_with_the_limit_of_a_check(gate_root: Path, monkeypatch, capsys) -> None:
@@ -300,7 +306,7 @@ def test_ruff_only_does_not_need_the_tools_of_the_pack_checks(tmp_path: Path, mo
     (tmp_path / "tests" / "ruff_debt.json").write_text("{}", encoding="utf-8")
     (tmp_path / "ruff.toml").write_text("", encoding="utf-8")
     monkeypatch.setattr(ci_gate.importlib.util, "find_spec", lambda name: object())
-    monkeypatch.setattr(ci_gate, "_ruff_binary", lambda: RUFF)
+    monkeypatch.setattr(ci_gate, "_ruff_command", lambda: [RUFF])
     monkeypatch.setattr(ci_gate.subprocess, "run", _runner([]))
 
     assert ci_gate.main(["--root", str(tmp_path), "--ruff-only"]) == 0
