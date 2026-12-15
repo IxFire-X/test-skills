@@ -66,8 +66,6 @@ def _terminal_facts(run_id: str, attempt_id: str, *, verification: str, completi
 
 @pytest.mark.parametrize("verification", ["FAIL", "NOT_RUNNABLE"])
 def test_durable_fail_branches_clean_every_owned_file_and_terminalize_unaccepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verification: str) -> None:
-    import tools.pilot_state as pilot_state
-
     # FaT-8: FAIL cleans every owned file only under `scan --disposition-policy cleanup`.
     disposition_policy(monkeypatch)
     from tests.test_durable_execution_trace import _prestart_report, _publish_execution

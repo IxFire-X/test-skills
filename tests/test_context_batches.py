@@ -35,15 +35,6 @@ def _number(plan, pattern: str) -> int:
     return int(re.search(pattern, " ".join(plan.notes)).group(1))
 
 
-@pytest.fixture
-def three(tmp_path: Path):
-    (tmp_path / "tests").mkdir()  # a project test, for the map of existing tests (FaT-EC)
-    (tmp_path / "tests" / "test_part0.py").write_text("from part0 import X\n\n\ndef test_x():\n    assert X == 1\n", encoding="utf-8")
-    root, attempt_id, baseline, receipts = _run(tmp_path, files=3)
-    assert len(receipts) == 3
-    return tmp_path, root, attempt_id, baseline, receipts
-
-
 def test_one_context_batch_keeps_the_plan_and_its_notes(three) -> None:
     from tools.batch_assembly import canonical_bytes, plan_batches_for_project
 

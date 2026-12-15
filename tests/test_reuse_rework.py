@@ -52,17 +52,12 @@ def _shared(tmp_path_factory: pytest.TempPathFactory, name: str, **kwargs) -> di
     return {**run, "home": home}
 
 
-@pytest.fixture(scope="module")
-def accepted(tmp_path_factory: pytest.TempPathFactory) -> dict:
-    return _shared(tmp_path_factory, "accepted")
-
-
 @pytest.fixture
-def own(accepted: dict) -> dict:
-    """``accepted`` as it was built, laid back at its own path: no run another test of the module made in its project (the search offers the newest run)."""
-    shutil.rmtree(accepted["home"])
-    shutil.copytree(accepted["home"].with_name(accepted["home"].name + "-built"), accepted["home"])
-    return accepted
+def own(reworked: dict) -> dict:
+    """``reworked`` as it was built, laid back at its own path: no run another test of the module made in its project (the search offers the newest run)."""
+    shutil.rmtree(reworked["home"])
+    shutil.copytree(reworked["home"].with_name(reworked["home"].name + "-built"), reworked["home"])
+    return reworked
 
 
 @pytest.fixture(scope="module")
@@ -92,16 +87,16 @@ def _all(run: dict) -> dict:
 
 # ---- the answers are taken as they are: the mechanics the code puts in the answer of the rework and the word of the reviewer are put once ------------------------
 
-def test_the_recorded_answers_of_the_rework_are_what_the_code_would_make_of_them_again(accepted: dict) -> None:
+def test_the_recorded_answers_of_the_rework_are_what_the_code_would_make_of_them_again(reworked: dict) -> None:
     from tools.batch_assembly import fill_rework_mechanics
     from tools.review_canaries import hash_codeword
 
-    src = accepted
+    src = reworked
     answers = {stage: pilot_state.read_model_stage_artifact(src["run_root"], src["attempt_id"], stage, digest)["artifact"] for stage, digest in _answers(src["run_root"]).items()}
     assert fill_rework_mechanics(answers[REWORK])[0] == answers[REWORK] and hash_codeword(answers[SECOND]) == answers[SECOND]
 
 
-@pytest.mark.parametrize("name", ["accepted", "rejected"])
+@pytest.mark.parametrize("name", ["reworked", "rejected"])
 def test_the_new_run_has_the_set_and_the_verdict_of_the_source_and_calls_no_model(request: pytest.FixtureRequest, name: str) -> None:
     src = request.getfixturevalue(name)
     run = _follow(src)
@@ -113,8 +108,8 @@ def test_the_new_run_has_the_set_and_the_verdict_of_the_source_and_calls_no_mode
     assert sorted(path.name for path in (run["run_root"] / "published").iterdir()) == sorted(path.name for path in (src["run_root"] / "published").iterdir())
 
 
-def test_the_requests_of_the_rework_and_of_its_review_hold_digests_of_content_the_new_run_has_too(accepted: dict) -> None:
-    src = accepted
+def test_the_requests_of_the_rework_and_of_its_review_hold_digests_of_content_the_new_run_has_too(reworked: dict) -> None:
+    src = reworked
     run = _follow(src)
     _all(run)
     for stage in (REWORK, SECOND):
@@ -148,8 +143,8 @@ def test_a_rework_given_up_gives_the_marker_not_the_cases_and_the_reason_is_name
     _not_taken(src)
 
 
-def test_a_damaged_answer_of_the_second_round_is_refused_and_the_journal_of_the_new_run_is_as_it_was(accepted: dict) -> None:
-    src = accepted
+def test_a_damaged_answer_of_the_second_round_is_refused_and_the_journal_of_the_new_run_is_as_it_was(reworked: dict) -> None:
+    src = reworked
     run = _follow(src)
     _take(run)
     target = pilot_state.model_stage_artifact_target(src["run_root"], src["attempt_id"], _answers(src["run_root"])[SECOND])
@@ -202,8 +197,8 @@ def test_a_second_round_of_the_same_session_is_not_taken_without_the_consent_and
 
 # ---- a prepare cut short is finished by the repeat -----------------------------------------------------------------------------------------------------
 
-def test_a_repeat_of_a_cut_prepare_of_the_second_round_finishes_the_reuse_and_publishes_the_set_once(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    src = accepted
+def test_a_repeat_of_a_cut_prepare_of_the_second_round_finishes_the_reuse_and_publishes_the_set_once(reworked: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = reworked
     run = _follow(src)
     _take(run, REWORK)
     with monkeypatch.context() as broken:

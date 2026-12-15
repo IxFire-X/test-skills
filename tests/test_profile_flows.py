@@ -23,7 +23,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_pack_profile import copy_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,16 +46,6 @@ def _put(path: Path, value) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(json.dumps(value, ensure_ascii=False).encode("utf-8"))
     return str(path)
-
-
-@pytest.fixture(scope="module")
-def cases_only_pack(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return copy_profile(tmp_path_factory.mktemp("co1") / "pack", "cases-only")
-
-
-@pytest.fixture(scope="module")
-def mode_b_pack(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return copy_profile(tmp_path_factory.mktemp("mb1") / "pack", "mode-b")
 
 
 def test_the_two_profiles_leave_out_what_the_flows_below_must_not_need() -> None:

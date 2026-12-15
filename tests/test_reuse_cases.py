@@ -18,11 +18,6 @@ REVIEW = "tc-reviewer:canonical"
 
 
 @pytest.fixture(scope="module")
-def accepted(tmp_path_factory: pytest.TempPathFactory) -> dict:
-    return _source(tmp_path_factory.mktemp("accepted"))
-
-
-@pytest.fixture(scope="module")
 def self_accepted(tmp_path_factory: pytest.TempPathFactory) -> dict:
     return _source(tmp_path_factory.mktemp("self"), self_review=True, fresh=False)
 

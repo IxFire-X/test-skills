@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_context_batches import _generator_journal, _grouping, _number, _requirements, three  # noqa: F401 — the fixture
+from tests.test_context_batches import _generator_journal, _grouping, _number, _requirements
 from tests.test_marker_parts import _run
 from tools import pilot_state
 

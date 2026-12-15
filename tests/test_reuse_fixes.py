@@ -6,10 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_reuse_cases import REVIEW, _all, _follow, _journal, _new, _reuse, _scanned, _source, accepted  # noqa: F401  (the fixture)
+from tests.test_reuse_cases import REVIEW, _all, _follow, _journal, _new, _reuse, _scanned, _source
 from tests.test_review_canaries import _acceptance, _answer, _fake_seed, _finding, _ids, _select
 from tests.test_review_requested import _generated_run
-from tests.test_reuse_rework import accepted as reworked  # noqa: F401  (the fixture: the first review sent a case back, the rework and its second round accepted it)
 from tools import api, orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, run_report, stage_steps
 from tools.json_cli import error_envelope
 
@@ -37,7 +36,7 @@ def _marked(src: dict) -> tuple[Path, str]:
 
 # ---- 1: the plan is not written to a closed attempt -------------------------------------------------------------------------------------
 
-def test_the_plan_of_a_source_is_not_taken_into_a_closed_attempt(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+def test_the_plan_of_a_source_is_not_taken_into_a_closed_attempt(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     """No command closes an attempt before the review (``finish`` refuses it), so the closed state is the seam ``_refuse_terminal`` — what the ordinary ``submit --stage plan`` meets."""
     run_root, _attempt = _marked(accepted)
     monkeypatch.setattr(stage_steps, "_refuse_terminal", lambda state, attempt_id: (_ for _ in ()).throw(ValueError("ATTEMPT_TERMINAL: closed")))
@@ -62,7 +61,7 @@ def _stuck(src: dict, monkeypatch: pytest.MonkeyPatch) -> dict:
     return {**run, "stage": stage}
 
 
-def test_a_stage_whose_reuse_request_is_recorded_says_so_in_every_refusal(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+def test_a_stage_whose_reuse_request_is_recorded_says_so_in_every_refusal(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _stuck(accepted, monkeypatch)
     path, kept = _damaged(accepted["run_root"], "model-stage-artifacts", run["stage"].partition(":")[2].encode())  # the answer of the source to this very stage
     try:
@@ -119,7 +118,7 @@ def test_the_package_of_the_source_stands_for_a_stage_recorded_without_its_own(t
 
 # ---- 4: a source of another package is named so, not damaged ----------------------------------------------------------------------------
 
-def test_a_source_of_another_package_is_refused_as_such_even_when_its_answers_do_not_read(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+def test_a_source_of_another_package_is_refused_as_such_even_when_its_answers_do_not_read(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _follow(accepted)
     monkeypatch.setattr(pilot_state, "skill_pack_digest", lambda: "sha256:" + "e" * 64)
     path, kept = _damaged(accepted["run_root"], "model-stage-artifacts", b"test_cases")  # what a reader of today does not take of a past version
@@ -132,7 +131,7 @@ def test_a_source_of_another_package_is_refused_as_such_even_when_its_answers_do
 
 # ---- 5: the marker is taken of a source whose later answers are damaged ---------------------------------------------------------------------
 
-def test_the_marker_of_a_source_with_a_damaged_batch_is_taken_and_the_batch_is_not(accepted: dict) -> None:  # noqa: F811
+def test_the_marker_of_a_source_with_a_damaged_batch_is_taken_and_the_batch_is_not(accepted: dict) -> None:
     run_root, attempt_id = _scanned(accepted)
     stage = "tc-generator:" + json.loads(Path(accepted["plan"]).read_bytes())["batches"][0]["batch_id"]
     path, kept = _damaged(accepted["run_root"], "model-stage-artifacts", b"test_cases")
@@ -167,7 +166,7 @@ def test_the_batch_of_a_run_names_the_source_of_the_plan(monkeypatch: pytest.Mon
 
 # ---- a stage outside the list is refused by the command itself ------------------------------------------------------------------------------
 
-def test_a_stage_outside_the_list_is_refused_by_prepare_and_nothing_is_written(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+def test_a_stage_outside_the_list_is_refused_by_prepare_and_nothing_is_written(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     """The stages of a cases-only run are all on the list: the list is cut by one, so the batches are the stages outside it."""
     run = _follow(accepted)
     monkeypatch.setattr(pilot_state, "REUSE_STAGES", {pattern: family for pattern, family in pilot_state.REUSE_STAGES.items() if family != "batch"})

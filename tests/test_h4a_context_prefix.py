@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.test_context_batches import _generator_journal, _grouping, _requirements, three  # noqa: F401 — the fixture
+from tests.test_context_batches import _generator_journal, _grouping, _requirements
 
 
 def test_a_plan_that_skips_a_context_receipt_is_refused_with_the_skipped_digest(three) -> None:

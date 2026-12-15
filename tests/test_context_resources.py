@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from tests.test_context_filter import MODULE, _project as _python_module, _receipts
-from tests.test_context_batches import _requirements, three  # noqa: F401 — the fixture
+from tests.test_context_batches import _requirements
 from tests.test_first_run import _write
 from tools.project_inventory import build_inventory, select_context_batches
 from tools.ready import check_context
