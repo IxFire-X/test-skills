@@ -170,6 +170,35 @@ def test_submit_of_the_autotest_review_over_the_window_is_refused_and_writes_not
     assert code == 2 and out["code"] == "STEP_OVER_WINDOW" and _events(run["root"]) == before, out
 
 
+def test_the_stop_holds_the_window_the_request_was_fixed_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run, _out = _refused_cases(tmp_path, monkeypatch, capsys)
+    monkeypatch.setattr(step_size, "step_window", lambda _project, limits=None: (limits or {}).get("step_window_bytes", 1_000_000))  # the project has the default window now: the request keeps the one it was measured against
+    status = _status(run["run_root"])
+    assert status["next"] == {"verb": None, "stage": None} and status["waiting_for"] == "agent", status
+    assert _submit(capsys, run, _answer(run))[1]["code"] == "STEP_OVER_WINDOW"
+
+
+def test_the_stop_measures_the_request_by_itself_where_the_record_of_the_sizes_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run, _out = _refused_cases(tmp_path, monkeypatch, capsys)
+    (Path(run["run_root"]) / step_size.RECORD).unlink()
+    status = _status(run["run_root"])
+    assert status["next"] == {"verb": None, "stage": None} and "STEP_OVER_WINDOW" in status["recovery"], status
+    assert _submit(capsys, run, _answer(run))[1]["code"] == "STEP_OVER_WINDOW"
+
+
+@pytest.mark.parametrize("review", ["cases", "autotests"])
+def test_the_record_of_a_request_holds_the_bytes_prepare_tells_for_the_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], review: str) -> None:
+    if review == "cases":
+        run, stage = _run(tmp_path, monkeypatch), "tc-reviewer:canonical"
+        root, (code, out) = Path(run["run_root"]), _prepare(capsys, run)
+    else:
+        run, stage = shared_autotest_run(tmp_path), REVIEWER
+        assert run_generator(run)[0] == 0
+        root, (code, out) = Path(run["root"]), prepare_stage(run["root"], REVIEWER, *INDEPENDENT)
+    told, row = out["result"]["budget"], step_size.recorded_step(root, stage)
+    assert code == 0 and row is not None and row["bytes"] == told["bytes"], (row, told)  # status and submit stop by this row: the number of prepare
+
+
 def test_closing_after_the_window_stop_of_the_cases_review_offers_no_second_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run, out = _refused_cases(tmp_path, monkeypatch, capsys)
     _with_scan_request(monkeypatch)
