@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers import prepare_stage, put_in_slot, submit_stage
-from tests.helpers_mode_b import add_second_file, automation, shared_autotest_run
+from tests.helpers import prepare_stage, submit_stage
+from tests.helpers_mode_b import automation, shared_autotest_run
 from tests.test_stage_steps import _events
 from tools import generated_delta, stage_steps
 
@@ -43,7 +43,6 @@ def test_a_suffix_of_letters_and_other_angle_brackets_are_taken(tmp_path: Path, 
 
 
 def test_an_old_journal_with_the_token_goes_to_materialize_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.test_review_pair_order import _pairs
     from tests.helpers_mode_b import INDEPENDENT, boundary_of, review
 
     run = shared_autotest_run(tmp_path)

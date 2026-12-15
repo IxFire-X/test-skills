@@ -89,7 +89,6 @@ def test_a_dry_run_leaves_no_refusal_line(tmp_path: Path) -> None:
 # ---- A5-9 -------------------------------------------------------------------------------------------------------------
 
 def test_the_cli_refuse_with_a_code_and_a_fix(tmp_path: Path) -> None:
-    missing = tmp_path / ".pilot-runs" / ("a" * 32)
     cases = [
         ("tools.step_size", ["--project", str(tmp_path), "--run", "nothing", "--stage", "context-marker"]),
         ("tools.review_view", ["--project", str(tmp_path), "--run", "nothing", "--candidate", str(tmp_path / "c.json")]),

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import mark_written
-from tests.test_marker_reuse import _fresh, _marker, _request, _source
+from tests.test_marker_reuse import _fresh, _request, _source
 from tests.test_phase2_scan import _skillsrc
 from tests.test_quarantine import THREE_FUNCTIONS, _fail
 from tests.test_self_review import _run

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_autotest_cycle import GENERATOR, REVIEWER, boundary_of, run_generator
+from tests.test_autotest_cycle import REVIEWER, boundary_of, run_generator
 from tests.helpers import prepare_stage
 from tests.test_profile_flows import mode_b_pack  # noqa: F401  (the fixture: a copy of the delivery of mode B)
 from tests.test_review_stage import STAGE, _answer, _prepare, _run, _submit

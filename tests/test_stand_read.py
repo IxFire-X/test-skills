@@ -1,7 +1,6 @@
 """A run whose module tests against a stand tells the generators the name of the address variable, and refuses another name."""
 from __future__ import annotations
 
-from pathlib import Path
 
 import pytest
 

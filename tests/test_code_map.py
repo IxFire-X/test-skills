@@ -99,7 +99,7 @@ def test_a_batch_of_generated_files_is_a_map_of_their_paths_and_the_plan_counts_
         (tmp_path / "src" / "generated").mkdir(parents=True, exist_ok=True)  # build/ and generated/ are left out of the scan only outside src/
         (tmp_path / "src" / "generated" / f"dto{index}.py").write_text(GENERATED + "X = 1\n" * 12000, encoding="utf-8")
     root, attempt_id, baseline, receipts = _run(tmp_path, files=0)
-    answer = _publish_requirements(root, attempt_id, baseline)
+    _publish_requirements(root, attempt_id, baseline)
     receipt = next(row for row in receipts if all("generated" in Path(item["project_path"]).parts for item in row["files"]))
     part = next(row for row in plan(root)["parts"] if receipt["digest"] in row.get("input_digests", []))  # a part is receipts in a row (q8)
     text = code_map_bytes(root.parent.parent, root, attempt_id, receipt["digest"]).decode("utf-8")

@@ -7,7 +7,6 @@ at the end; the mark of 4.4 is pinned in test_quarantine."""
 from __future__ import annotations
 
 import difflib
-import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 

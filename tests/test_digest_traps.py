@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_review_requested import _api, _generated_run, _journal, _put
+from tests.test_review_requested import _generated_run, _journal
 from tests.helpers_forge import generator_requests_before_dg
 from tests.helpers import prepare_stage, submit_stage
 from tests.journal_helpers import assert_refused_once

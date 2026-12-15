@@ -290,7 +290,6 @@ def test_an_unresolved_failure_cleans_as_before_and_says_why(tmp_path: Path) -> 
 
 
 def test_cleanup_policy_keeps_the_old_cleaning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import pilot_state
     from tools.finalize_attempt import decide_dispositions
 
     disposition_policy(monkeypatch)

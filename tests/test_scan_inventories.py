@@ -292,7 +292,7 @@ def test_a_left_out_file_changed_in_the_window_and_left_out_the_same_way_does_no
     project = _project(tmp_path)
     _left_out_file(project, path)  # a binary file that stays binary, a secret file that stays one: an application writes it
     _changed_in_the_window(project, monkeypatch, path, "edit")
-    seen = _digests(monkeypatch)
+    _digests(monkeypatch)
     assert _scan(project, monkeypatch)["status"] == "ok"
 
 

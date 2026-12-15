@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from tests import test_durable_execution_trace as trace
-from tests.helpers import MODULE_PYTHON
 from tests.test_project_native_pytest import _module_python
 from tests.helpers_mode_b import finish_project as _project, finish_run as _finish, cases_only_effective as _cases_only_effective
 from tests.helpers_mode_b import blocked_document as _blocked_document, automation_chain as _automation_chain

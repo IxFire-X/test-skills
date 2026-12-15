@@ -193,7 +193,6 @@ def test_the_published_plan_must_carry_the_answer(tmp_path: Path) -> None:
 
 
 def test_the_published_plan_after_continue_has_no_out_of_scope(tmp_path: Path) -> None:
-    from tools import scope_pause
     from tools.batch_assembly import plan_batches
 
     root, attempt_id, _baseline, receipts = shared_paused_run(tmp_path)
@@ -204,7 +203,6 @@ def test_the_published_plan_after_continue_has_no_out_of_scope(tmp_path: Path) -
 
 
 def test_status_shows_the_pause_with_the_gaps(tmp_path: Path) -> None:
-    from tools import scope_pause
     from tools.run_pipeline import _durable_status
 
     root, attempt_id, _baseline, _receipts = _paused_run(tmp_path)
@@ -262,7 +260,6 @@ def test_the_reviewer_and_compatibility_checks_take_the_plan_of_the_run(tmp_path
 
 
 def test_the_report_names_the_excluded_requirements_with_the_reason(tmp_path: Path) -> None:
-    from tools import scope_pause
     from tools.run_report import build_report, render_markdown
 
     root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path)
@@ -296,7 +293,6 @@ def test_a_run_without_gaps_has_no_scope_section(tmp_path: Path) -> None:
 def test_a_requirement_lost_without_an_out_of_scope_entry_is_refused(tmp_path: Path) -> None:
     """Every requirement of the marker is in the plan or in out_of_scope with a reason: a plan that drops one silently is refused
     at publication, and the document check against the marker (reviewer, compatibility) still sees the difference."""
-    from tools import scope_pause
     from tools.batch_assembly import in_scope_requirements, plan_batches
 
     root, attempt_id, _baseline, receipts = shared_paused_run(tmp_path)
@@ -413,7 +409,6 @@ def test_an_exclusion_on_a_marker_without_gaps_is_named_in_the_report(tmp_path: 
 
 
 def test_a_continue_decision_on_a_marker_without_gaps_adds_no_section(tmp_path: Path) -> None:
-    from tools import scope_pause
     from tools.run_report import build_report, render_markdown
 
     root, attempt_id, _baseline, _receipts = shared_paused_run(tmp_path, warnings=["док — общее замечание"])

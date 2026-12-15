@@ -31,7 +31,7 @@ def test_init_without_mvn_names_the_missing_build_tool(tmp_path: Path, monkeypat
 
 def test_init_with_mvn_writes_the_test_block_as_before_and_no_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _java_project(tmp_path)
-    launcher = _fake_mvn(tmp_path, monkeypatch)
+    _fake_mvn(tmp_path, monkeypatch)
     receipt = ensure_skillsrc(project, {}, True)
     assert receipt["status"] == "created" and not [item for item in receipt["warnings"] if item.startswith("BUILD_TOOL_NOT_FOUND")]
     [module] = load_skillsrc(project / ".skillsrc")["modules"]

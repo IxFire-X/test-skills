@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
 from tests.test_first_run import _write
 from tests.helpers_cli import run_cli

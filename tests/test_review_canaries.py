@@ -275,7 +275,7 @@ def test_a_finding_that_names_the_mutated_element_is_a_hit_of_any_severity(tmp_p
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)
     one, two = _ids(run)
-    exp_one, exp_two = one["steps"][0]["expectations"][0]["expectation_id"], two["steps"][0]["expectations"][0]["expectation_id"]
+    exp_one = one["steps"][0]["expectations"][0]["expectation_id"]
     answer = _answer(run, findings=[_finding("INFO", [exp_one]), _finding("WARNING", [two["case_id"], two["steps"][0]["step_id"]])])
     assert review_canaries.hit_ids(_canaries(run), answer) == {"CAN-1": "finding", "CAN-2": "finding"}
     bare = _answer(run, findings=[_finding("WARNING", [one["case_id"], two["case_id"]], "Во всех кейсах нет проверки.")])

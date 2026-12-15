@@ -11,7 +11,7 @@ import pytest
 
 from tests.helpers import prepare_stage
 from tests.test_automation_revision_budget import automated_document, automation, codes, host_evidence, review
-from tests.test_autotest_cycle import GENERATOR, INDEPENDENT, REVIEWER, next_of, run_generator, run_reviewer
+from tests.test_autotest_cycle import GENERATOR, REVIEWER, next_of, run_generator, run_reviewer
 from tests.test_profile_flows import mode_b_pack  # noqa: F401  (the fixture: a copy of the delivery of mode B)
 from tests.test_self_consent import FLAG, SAME_SESSION
 from tests.helpers_mode_b import shared_autotest_run

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_cases_import import _project, _scan
-from tests.test_cases_import_docs import DOC, PACK_ROOT, _request_requirements
+from tests.test_cases_import_docs import PACK_ROOT, _request_requirements
 
 SPEC = ("## Requirements\n### Requirement: Join\ncombine joins two strings.\n#### Scenario: Joined\n- WHEN combine\n- THEN a:b\n"
         "### Requirement: Refuse\ncombine refuses None.\n#### Scenario: Refused\n- WHEN None\n- THEN error\n")
