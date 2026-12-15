@@ -46,7 +46,7 @@ class Check(NamedTuple):
 def _ruff_binary() -> str:
     """The file of ruff itself.  ``python -m ruff`` starts it as a child on Windows, and a child that outlives the parent a cut has killed keeps
     the pipe of the output open: the run that was cut would wait for ruff to finish.  Ruff as the process we start is the one a cut ends."""
-    from ruff import find_ruff_bin
+    from ruff import find_ruff_bin  # a development dependency: the gate asks for it only once ``find_spec`` has found it, so it is not taken at the top
 
     return find_ruff_bin()
 
