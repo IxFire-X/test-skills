@@ -407,13 +407,13 @@ def _own_contract(root: Path) -> tuple[Mapping[str, Any] | None, str | None]:
         return None, "это не корень пакета: нет contracts/pipeline.json"
     try:
         contract = _load_json(path)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:  # a file of 200 000 brackets stops the reader of JSON with the second one
         return None, f"contracts/pipeline.json: это не JSON: {error}"
     if not isinstance(contract, dict):
         return None, "contracts/pipeline.json: это не объект JSON"
     try:
         required = _load_json(root / "schemas" / "pipeline.schema.json").get("required", [])
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, RecursionError):
         return contract, None  # the deeper check names the schema it cannot read
     missing = [key for key in required if key not in contract]
     if missing:
@@ -428,8 +428,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--full", action="store_true")
     arguments = parser.parse_args(argv)
     root = Path(arguments.root).resolve()
-    contract, refusal = _own_contract(root)
     try:
+        contract, refusal = _own_contract(root)
         report = {"status": "failed", "errors": [refusal]} if contract is None else validate_pipeline_contract(contract, root, arguments.full)
     except Exception as exception:
         report = {"status": "failed", "errors": [str(exception)]}
