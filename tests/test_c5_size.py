@@ -2,14 +2,17 @@
 is counted from the step budget of the project."""
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
 
 from tests.test_openspec_selection import _scan
 from tests.test_requirement_labels import DOC, _marker, _project
-from tests.test_sections import _doc, _plan
+from tests.test_sections import _doc, _lines_of, _plan
+from tools import api
 
 
 def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], text: str, rows: int) -> tuple[int, dict]:
@@ -28,7 +31,7 @@ def test_plan_over_estimate_warns_and_goes_on(tmp_path: Path, monkeypatch: pytes
     assert code == 0, out
     line = " ".join(_notes(out))
     assert "документ большой: 70 требований" in line and "Это оценка по числу требований; прогон идёт дальше" in line and f'--docs "{DOC}#' in line
-    assert "не состоится" not in line and "plan" in out["result"]  # the plan is published
+    assert "не состоится" not in line and "не поместится" not in line and "plan" in out["result"]  # the plan is published, and it does not promise a stop the window does not give
 
 
 def test_plan_without_headings_warns_with_the_number_of_the_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -57,6 +60,7 @@ def test_a_bloated_marker_is_a_warning_whatever_the_size(tmp_path: Path, monkeyp
     code, out = _planned(tmp_path, monkeypatch, capsys, _doc(20), 25)  # 25 rows at 20 numbers: 1.25 times, and 25 × 8 000 B is far within the step
     assert code == 0, out
     assert any("ВНИМАНИЕ: разметка дала 25 требований при 20 номерах документа" in note for note in out["result"]["notes"]), out
+    assert any("проверьте `requirements.md`: лишние ряды можно исключить на паузе охвата" in note for note in out["result"]["notes"]), out  # the line says what to do
 
 
 def test_a_marker_of_62_rows_at_35_numbers_is_no_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -112,3 +116,134 @@ def test_human_phrase_has_its_own_row_per_role(tmp_path: Path, role: str, fewer:
         assert f"не больше {review_cap(project, role in ('tc-to-autotest', 'autotest-reviewer'))}" in said and "--target" not in said
     else:
         assert "--target" in said and "меньше требований" not in said
+
+
+def _two_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], prose_rows: int, extra_rows: int = 0) -> dict:
+    """A document with 20 numbered statements and a plain one with none; the marker names every numbered statement, *prose_rows* of the plain one and *extra_rows* more lines of the numbered one."""
+    notes = "docs/notes.md"
+    text = _doc(20) + "".join(f"Заключение {n}.\n\n" for n in range(extra_rows))  # the lines after the numbered ones: the rows of a document go by the lines
+    project = _project(tmp_path, text)
+    (project / notes).write_text("# Условия работы\n\n" + "".join(f"Абзац {n} без номера.\n\n" for n in range(1, 21)), encoding="utf-8")
+    scan = _scan(project, monkeypatch, [DOC, notes])
+    run_root = str(scan["run_root"])
+    assert api.main(["prepare", "--run-root", run_root, "--stage", "context-marker:baseline"]) == 0
+    slot = Path(json.loads(capsys.readouterr().out)["result"]["answer_slot"])
+    places = ([(DOC, line) for line in _lines_of(_doc(20), 1)] + [(DOC, number) for number, line in enumerate(text.splitlines(), start=1) if line.startswith("Заключение")]
+              + [(notes, 3 + 2 * n) for n in range(prose_rows)])
+    rows = [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": f"Требование {n}", "provenance": [f"{path}:{line}"],
+             "digest": "sha256:" + hashlib.sha256((project / path).read_bytes()).hexdigest()} for n, (path, line) in enumerate(places, start=1)]
+    slot.write_text(json.dumps({"schema_version": "5.0.0", "stage": "context-marker", "warnings": [],
+                                "artifacts": {"analytics_documentation": {"requirements": rows}, "source_code_and_diff": {"sources": ["(none) — no authorized source files"]}}}), encoding="utf-8")
+    assert api.main(["submit", "--run-root", run_root, "--stage", "context-marker:baseline"]) == 0, capsys.readouterr().out
+    capsys.readouterr()
+    return scan
+
+
+def test_rows_of_a_document_with_no_numbers_do_not_make_the_marker_bloated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = _plan(_two_documents(tmp_path, monkeypatch, capsys, 12), capsys)  # 32 rows, 20 of them from the document that has 20 numbers
+    assert code == 0, out
+    assert not any("разметка дала" in note for note in out["result"]["notes"]), out
+
+
+def test_extra_rows_of_the_document_with_numbers_still_make_it_bloated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = _plan(_two_documents(tmp_path, monkeypatch, capsys, 12, 6), capsys)  # 26 rows of the document that has 20 numbers: 1.3 times
+    assert code == 0 and any("разметка дала 26 требований при 20 номерах документа" in note for note in out["result"]["notes"]), out
+
+
+# --- the plan tells the truth in advance: three states --------------------------------------------------------------------------------
+
+STOPS = r"Ревью, скорее всего, не поместится в окно модели \(≈ \d+ КБ из {limit} КБ\), и прогон остановится после того, как {written} уже написаны\. Решите сейчас: вести по разделам или продолжать\."
+
+
+def test_the_plan_of_the_record_document_says_the_review_will_not_fit_the_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = _planned(tmp_path, monkeypatch, capsys, _doc(43, 43, 42), 128)  # the live run of 128 numbers: the review view was 967 883 B, no review came
+    assert code == 0 and "plan" in out["result"], out  # the plan does not stop: the estimate is no proof
+    line = " ".join(_notes(out))
+    assert re.search(r"документ большой: 128 требований\. " + STOPS.format(limit=850, written="кейсы"), line), line
+    assert "--docs" in line and "прогон идёт дальше" not in line, line  # the runs by sections follow
+
+
+def test_the_estimate_follows_the_window_of_the_project(tmp_path: Path) -> None:
+    from tools.build_context import large_document
+
+    text = "# Т\n\n" + "".join(f"1.1.{n}. Утверждение.\n\n" for n in range(1, 41))
+    project = _project(tmp_path, text)
+    (project / ".skillsrc").write_text('{"project":{"name":"p","language":"python"},"limits":{"step_window_bytes":300000}}', encoding="utf-8")
+    found = large_document(project, {DOC: text}, {}, False, 40)  # 40 × 8 000 B and the answer: over 85 % of 300 000, within it of 1 000 000
+    assert found and re.search(STOPS.format(limit=255, written="кейсы"), found[1]), found
+
+
+def test_window_zero_leaves_no_stop_to_warn_of(tmp_path: Path) -> None:
+    from tools.build_context import large_document
+
+    project = _project(tmp_path, "# Т\n")
+    (project / ".skillsrc").write_text('{"project":{"name":"p","language":"python"},"limits":{"step_window_bytes":0}}', encoding="utf-8")
+    found = large_document(project, {}, {}, False, 128)
+    assert found and "не поместится" not in found[1] and "прогон идёт дальше" in found[1], found
+
+
+@pytest.mark.parametrize("language, stops", [("java", True), ("python", False)])
+def test_autotests_are_measured_by_the_campaign_of_the_language(tmp_path: Path, language: str, stops: bool) -> None:
+    from tools.build_context import large_document
+
+    found = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 40, language=language)  # 40 numbers: 23 000 B each in Java, 8 000 in Python
+    assert found and bool(re.search(STOPS.format(limit=850, written="автотесты"), found[1])) is stops, found
+
+
+def test_a_csv_of_200_cases_says_the_review_will_not_fit_the_window(tmp_path: Path) -> None:
+    from tools.build_context import csv_import_size
+
+    project = tmp_path / "project"
+    project.mkdir()
+    found = csv_import_size(project, 200)  # 200 × 4 500 B and the answer
+    assert found and "CSV большой: 200 кейсов. Ревью, скорее всего, не поместится в окно модели" in found[1] and "Решите сейчас" in found[1], found
+
+
+def test_runs_by_the_chapters_of_a_document_within_the_cap_are_shown_by_chapters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.assemble_sections import where
+
+    project = _project(tmp_path, _doc(20, 20))  # 40 numbers: one run holds them, but the human led one run per chapter
+    _scan(project, monkeypatch, [f"{DOC}#1. Глава 1"])
+    _scan(project, monkeypatch, [f"{DOC}#2. Глава 2"])
+    found = where(project, DOC)
+    assert [(row["section"], row["numbers"], row["state"]) for row in found["sections"]] == [("1. Глава 1", 20, "no_csv"), ("2. Глава 2", 20, "no_csv")], found
+
+
+def test_a_whole_file_run_keeps_the_document_one_section(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.assemble_sections import where
+
+    project = _project(tmp_path, _doc(20, 20))
+    _scan(project, monkeypatch, [DOC])
+    found = where(project, DOC)
+    assert [(row["section"], row["numbers"], row["state"]) for row in found["sections"]] == [(None, 40, "no_csv")], found
+
+
+# --- the number for the human is the project's own, by the language of the run
+def test_the_number_for_the_human_of_a_review_over_the_budget_is_the_projects_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_review_stage import _prepare, _run
+    from tools import step_size
+    from tools.build_context import review_cap
+
+    run = _run(tmp_path, monkeypatch)
+    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 25_000)  # the budget of this project: less than the review of the run takes
+    code, out = _prepare(capsys, run)
+    budget = out["result"]["budget"]
+    assert code == 0 and budget["fits"] is False, out
+    assert f"не больше {review_cap(run['project'])}" in budget["human"] and "не больше 59" not in budget["human"], budget  # not the number of the default budget
+
+
+def test_the_number_for_the_human_of_an_autotest_step_over_the_budget_is_of_the_language_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers import prepare_stage
+    from tests.helpers_mode_b import INDEPENDENT, run_generator, shared_autotest_run
+    from tools import build_context, step_size
+
+    run = shared_autotest_run(tmp_path)
+    assert run_generator(run)[0] == 0
+    project = Path(run["root"]).parents[1]
+    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 18_000)
+    asked: list[tuple] = []
+    real = build_context.review_cap
+    monkeypatch.setattr(build_context, "review_cap", lambda *args, **kwargs: asked.append((args, kwargs)) or real(*args, **kwargs))
+    code, out = prepare_stage(run["root"], "autotest-reviewer:r1", *INDEPENDENT)
+    assert code == 0 and out["result"]["budget"]["fits"] is False, out
+    assert any(args and args[0] is not None and Path(args[0]).resolve() == project.resolve() and args[1] is True and "python" in (*args, *kwargs.values()) for args, kwargs in asked), asked  # the project and the language of its baseline

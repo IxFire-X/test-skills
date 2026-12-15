@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import prepare_stage, put_in_slot, submit_stage
-from tests.helpers_mode_b import shared_autotest_run
+from tests.helpers_mode_b import run_reviewer, shared_autotest_run
 from tests.test_automation_revision_budget import automation
 from tools import step_size
 
@@ -16,7 +16,8 @@ GENERATOR = "tc-to-autotest:r1"
 
 def _generator(run: dict, *flags: str) -> tuple[int, dict]:
     assert prepare_stage(run["root"], GENERATOR, "--model-id", "model-automation", *flags)[0] == 0
-    put_in_slot(run["root"], GENERATOR, automation(run["document"], effective_bundle_receipt_digest=run["bundle"]))
+    run["answers"][1] = [automation(run["document"], effective_bundle_receipt_digest=run["bundle"])]  # what the reviewer of the helpers reads
+    put_in_slot(run["root"], GENERATOR, run["answers"][1][0])
     return submit_stage(run["root"], GENERATOR, None)
 
 
@@ -53,3 +54,19 @@ def test_the_sum_counts_one_label_and_one_crossing() -> None:
     assert session_crossed([("a", "g", 250), ("b", "g", 10)], 200) is None  # crossed before, not again
     assert session_crossed([("a", "g", 250), ("b", "g", 160)], 200) == 410  # the second multiple of the number
     assert session_crossed([("a", None, 900)], 200) is None  # no label of its own
+
+
+def test_a_repeated_submit_is_silent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_autotest_run(tmp_path)
+    monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
+    assert "session_advice" in _generator(run, "--invocation-id", "generator-session")[1]["result"]
+    code, again = submit_stage(run["root"], GENERATOR, None)
+    assert code == 0 and again["result"]["answered"] is True and "session_advice" not in again["result"], again
+
+
+def test_a_review_with_a_label_of_its_own_is_no_session_of_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_autotest_run(tmp_path)
+    monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
+    assert "session_advice" in _generator(run, "--invocation-id", "generator-session")[1]["result"]  # the session of the agent crossed the number here
+    code, out = run_reviewer(run, "ТРЕБУЕТ ДОРАБОТКИ")  # the independent reviewer (a label no other role has) sends the work back: a model step comes next
+    assert code == 0 and out["result"]["next"]["verb"] == "prepare" and "session_advice" not in out["result"], out

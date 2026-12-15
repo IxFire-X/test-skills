@@ -60,8 +60,6 @@ def test_the_hint_of_an_autotest_step_over_the_budget_is_about_requirements_not_
 
 
 def test_d3b_6_a_document_with_headings_and_no_numbers_is_led_by_sections_not_by_files(tmp_path: Path, monkeypatch, capsys) -> None:
-    import json
-
     from tests.test_requirement_labels import DOC
     from tests.test_sections import _marker_at, _plan, _scan
 
@@ -115,7 +113,8 @@ def test_the_stop_of_an_undivisible_java_run_with_autotests_names_the_same_numbe
     from tools.build_context import large_document
 
     stop = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 40, language="java")
-    assert stop and stop[0] is False and "не больше 21 на файл" in stop[2] and "не больше 37" not in stop[2] and "прогон идёт как есть" in stop[2], stop
+    assert stop and stop[0] is False and "не больше 21 на файл" in stop[2] and "не больше 37" not in stop[2] and "идёт как есть" not in stop[2], stop
+    assert "Ревью, скорее всего, не поместится в окно модели" in stop[1] and "после того, как автотесты уже написаны" in stop[1], stop  # 40 numbers × 23 000 B of the campaign of Java
     warning = large_document(_project(tmp_path, "# Т\n"), {}, {}, True, 27, language="java")
     assert warning and warning[0] is False and "требования по файлам" in warning[2], warning
 

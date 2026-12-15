@@ -22,7 +22,16 @@ def test_run_folder_is_evidence() -> None:
 def test_the_advice_of_a_new_session_is_passed_not_summed() -> None:
     text = _text()
     assert "The sum of `budget.bytes`" not in text and "more than 250 000" not in text
-    assert ("If the answer has `session_advice`, pass it to the human word for word before your next model step; do not sum `budget.bytes` yourself. "
+    assert ("If the answer has `session_advice`, pass it to the human word for word and end your turn; do not sum `budget.bytes` yourself. "
             "In the new session first run `python -m tools.run_pipeline status") in text
-    assert ("Pass `--invocation-id` — the label of your session — on every `prepare` (not with `--reuse-from` and not for a review in the same session): "
-            "the package counts the size of a session by it; no label — no advice.") in text
+    assert ("Pass `--invocation-id` — the label of your session — on every `prepare` (not with `--reuse-from` and not for a review in the same session; "
+            "an independent review takes its label by §4): the package counts the size of a session by it; no label — no advice.") in text
+
+
+def test_the_question_of_the_plan_is_waited_for() -> None:
+    assert ("Show the human `notes` and `context` of the output as is; a note with «Решите сейчас» is a question — wait for the answer "
+            "(by sections or go on) before the next step.") in _text()
+
+
+def test_a_closing_with_next_request_is_told_and_nothing_is_started() -> None:
+    assert "with `next_request` — tell the human its words and start nothing" in _text()
