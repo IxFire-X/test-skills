@@ -3,7 +3,7 @@
 ``python -m tools.zephyr_template_export --project <abs> --run <id> --cases <bundle .zephyr-scale.csv>`` reads
 ``.skillsrc`` ``projection.zephyr.template`` and writes ``<doc>.r<N>.zephyr-import.csv`` next to the bundle.  The
 bundle and its receipt never change.  Run it once, after the attempt is closed (``ingest`` or ``finish``): only then
-is «Автоматизирован» known.  The template's values stay in that CSV and its column names in the command output and ``zephyr-import.json``; none of it is checked for secrets.
+is «Автоматизирован» known.  The template's values stay in that CSV and its column names in the command output and ``zephyr-import.json``; a password in them is replaced by ``HIDDEN`` (``hide_text``), the file is not refused.
 """
 
 from __future__ import annotations
@@ -97,9 +97,11 @@ def read_template(project: Path, relative: str) -> Template:
     stub = next((row for row in rows[1:] if len(row) > name and row[name].strip()), None)
     if stub is None:
         raise ZephyrTemplateError("ZEPHYR_TEMPLATE_EMPTY")
-    values = {column: (stub[index] if index < len(stub) else "") for index, column in enumerate(header)
+    from tools.cases_import import hide_text  # the one reader of passwords: what the template holds goes on read by it, replaced and never refused
+
+    values = {hide_text(column): hide_text(stub[index] if index < len(stub) else "") for index, column in enumerate(header)
               if column not in _HEADERS or column in _CUSTOM_KEYS}
-    return Template(relative.replace("\\", "/"), "sha256:" + hashlib.sha256(raw).hexdigest(), delimiter, header, values)
+    return Template(relative.replace("\\", "/"), "sha256:" + hashlib.sha256(raw).hexdigest(), delimiter, [hide_text(column) for column in header], values)
 
 
 def _in_form(sample: str, word: str) -> str:
