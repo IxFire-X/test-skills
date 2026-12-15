@@ -150,7 +150,7 @@ def test_every_form_of_the_table_meets_its_rule() -> None:
 # every token in backticks of the section is an example, but for these words; some examples stand for a line of their own
 README_WORDS = {"scan", "SECRET_SUSPECTED", ".yml", ".properties", ".md", ".txt", ".bru", ".http", "password", "secret", "token", "pass",
                 "passphrase", "!", "?", "->", "→", "api_key", "access_token", "auth_token", ";", ",", "'", ":", ":+", "://", "--cases",
-                "scan --reference", "--reference", "style.samples", "ready", "curl", "-u"}
+                "scan --reference", "--reference", "style.samples", "ready", "curl", "-u", "projection.zephyr.template"}
 README_LINES = {"userPassword: …": f"userPassword: {P}", 'password = "…"': f'password = "{P}"',
                 **{key: f"{key} {V}" for key in ("passwd:", "passphrase:", "Passwort:")},
                 **{value: f"password: {value}" for value in ("$adminpass", '"$Adm1n.Pass$"', "<your password 123>", "#{S3cretPass99}", "{{…}}",
@@ -207,9 +207,11 @@ def test_the_section_of_readme_names_what_a_cell_of_a_csv_is_left_with() -> None
         assert words in " ".join(cells.split()), words
 
 
-def test_the_section_of_readme_says_the_zephyr_template_is_not_checked_for_passwords() -> None:
-    """The promise «the package removes such a value from what it writes» has one exception, the template of the Zephyr export: its values and column names go to the import CSV as they are."""
+def test_the_section_of_readme_says_the_zephyr_template_is_read_like_the_cells() -> None:
+    """The promise «the package removes such a value from what it writes» has no exception: a password in the values and the column names of the template of the Zephyr export is replaced too."""
     text = (ROOT / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(text.split())
-    for words in ("Исключение — шаблон выгрузки Zephyr", "переносит в CSV для импорта как есть", "на пароли не проверяет"):
+    for words in ("Шаблон выгрузки Zephyr", "заменяется на `<пароль>`, отказа нет"):
         assert words in flat, words
+    for words in ("Исключение — шаблон выгрузки Zephyr", "переносит в CSV для импорта как есть", "на пароли не проверяет"):
+        assert words not in flat, words
