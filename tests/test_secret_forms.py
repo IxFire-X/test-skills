@@ -150,7 +150,7 @@ def test_every_form_of_the_table_meets_its_rule() -> None:
 # every token in backticks of the section is an example, but for these words; some examples stand for a line of their own
 README_WORDS = {"scan", "SECRET_SUSPECTED", ".yml", ".properties", ".md", ".txt", ".bru", ".http", "password", "secret", "token", "pass",
                 "passphrase", "!", "?", "->", "→", "api_key", "access_token", "auth_token", ";", ",", "'", ":", ":+", "://", "--cases",
-                "scan --reference", "--reference", "style.samples", "ready", "curl", "-u", "projection.zephyr.template"}
+                "scan --reference", "--reference", "style.samples", "ready", "curl", "-u", "projection.zephyr.template", "Qwerty123!"}
 README_LINES = {"userPassword: …": f"userPassword: {P}", 'password = "…"': f'password = "{P}"',
                 'val password: String = "…"': f'val password: String = "{P}"', 'const password: string = "…"': f'const password: string = "{P}"',
                 'password := "…"': f'password := "{P}"', 'var password string = "…"': f'var password string = "{P}"',
@@ -218,7 +218,7 @@ def test_the_section_of_readme_says_the_zephyr_template_is_read_like_the_cells()
     text = (ROOT / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(text.split())
     for words in ("Шаблон выгрузки Zephyr (`projection.zephyr.template`): запись «ключ — значение» в его значениях и названиях колонок заменяется на `<пароль>`, отказа нет. "
-                  "Всё же не держите в шаблоне паролей и токенов: значение под названием колонки («Пароль стенда» — `Qwerty123!`) и тот же пароль, повторённый в другой колонке, пакет не узнает.",):
+                  "Всё же не держите в шаблоне паролей и токенов: значение под названием колонки («Пароль сервера» — `Qwerty123!`) и тот же пароль, повторённый в другой колонке, пакет не узнает.",):
         assert words in flat, words
     for words in ("Исключение — шаблон выгрузки Zephyr", "переносит в CSV для импорта как есть", "на пароли не проверяет"):
         assert words not in flat, words

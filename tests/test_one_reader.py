@@ -80,13 +80,14 @@ def test_a_csv_document_of_the_docs_is_quoted_by_its_line_like_any_document() ->
     assert source["missing"] is None and source["lines"] == (2, 2) and "10 digits" in source["text"], source
 
 
-def test_a_csv_document_of_the_docs_is_checked_against_the_wording_of_the_markup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    from tests import test_requirements_file as listed
+def test_the_wording_of_the_markup_is_checked_against_a_csv_document_of_the_docs() -> None:
+    from tools.requirement_lines import requirement_source
+    from tools.requirements_file import _as_recorded
 
-    document = "docs/requirements.csv"
-    monkeypatch.setattr(listed, "DOC", document)
-    root, _said = listed._marked(tmp_path, monkeypatch, capsys, [("FR-01. Телефон владельца — 30 цифр.", f"{document}:3")])  # the line says 10
-    assert "10 цифр" in listed._file(root) and "Сверьте SREQ-0001" in listed._file(root)
+    documents = {"docs/table.csv": "a;b\nFR-01. Phone has 40 digits;x\n".encode()}
+    source = requirement_source({"provenance": ["docs/table.csv:2"]}, documents, csv="cases/zephyr.csv")
+    assert source["text"] is not None and _as_recorded("FR-01. Phone has 40 digits", source, documents)
+    assert not _as_recorded("FR-01. Phone has 30 digits", source, documents)  # the markup wrote another number: «Сверьте» names it
 
 
 @pytest.mark.parametrize(("rel", "line"), [
