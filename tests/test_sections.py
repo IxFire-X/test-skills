@@ -99,7 +99,7 @@ def test_the_review_of_a_set_within_the_step_budget_has_no_line_and_of_the_autot
     project = _project(tmp_path, _doc(38))
     documents = {DOC: (project / DOC).read_text(encoding="utf-8")}
     assert large_document(project, documents, {}, False) is None  # 38 × 8 000 B is within the step: no line, the soft estimate is gone (C5)
-    over = large_document(project, documents, {}, True)  # 38 × 13 000 B is over the input of the autotest review: a warning, never a stop
+    over = large_document(project, documents, {}, True, language="python")  # 38 × 13 000 B is over the input of the autotest review: a warning, the run goes on
     assert over and over[0] is False and "прогон идёт дальше" in over[1]
 
 

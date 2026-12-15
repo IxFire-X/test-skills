@@ -24,7 +24,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 # by the attribute: a test that replaces stand.module_stand reaches step_modes and with_test_env
 from tools import stand as stand_rules
@@ -956,18 +956,18 @@ def _grouped(root: Path, attempt_id: str, family: str) -> bool:
         return False
 
 
-def step_modes(root: Path, stage: str, attempt_id: str | None = None) -> tuple[str, ...]:
+def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> tuple[str, ...]:
     """The inserts of rare modes a step reads (W3.2), in the order of ``MODES`` — the one source of prepare's ``read.role_files``, the budget of the
     step, the record of its size and the report: ``stand`` when the module tests against a stand (a batch with a baseline, the automation, its review
     and the review of the cases); ``shared-data`` for the generator and the review of the cases when the module's data are shared (``shared_data``);
     ``import`` for the generator and the review of the cases of a run with ``--cases``; ``param-groups`` when the document
     of the review or of the automation has a parameter group — never for the generator (it decides on a group itself).  Everything is read from the
-    run and does not change after the step: the report rebuilds the modes of a call made earlier."""
+    run and does not change after the step: the report rebuilds the modes of a call made earlier.  *state*: the journal the caller holds (no second read)."""
     from tools.cases_import import cases_path
     from tools.pilot_state import derive_state
 
     root = Path(root)
-    attempts = derive_state(root)["attempts"]
+    attempts = (state if state is not None else derive_state(root))["attempts"]
     attempt = attempts[-1] if attempts and attempt_id is None else next((row for row in attempts if row["attempt_id"] == attempt_id), None)
     if attempt is None:  # no attempt, or not the one asked for: no insert
         return ()
@@ -1031,16 +1031,42 @@ def occupied_field(paths: list[str], limit: int = 4096) -> dict[str, Any]:  # pr
     return {"paths": paths[:shown], **({"more": f"и ещё {len(paths) - shown}"} if shown < len(paths) else {}), "rule": "эти пути заняты файлами проекта: новый файл называй иначе; `submit` откажет на занятый путь, в том числе отличающийся только регистром букв"}
 
 
-def over_budget_human(role: str | None, project: Path | None = None) -> str | None:
+def over_budget_human(role: str | None, project: Path | None = None, language: str | None = None) -> str | None:
     """The phrase for the tester of ``STEP_OVER_BUDGET``: the row of the role in ``tools.fixes`` (the input of a review and of the autotest steps grows with the
-    requirements of a run — fewer requirements, and how many comes from the budget of the project; of the marker and the generator with the code — a narrower context)."""
+    requirements of a run — fewer requirements, and how many comes from the budget of the project and, with autotests, the language of the run; of the marker and the
+    generator with the code — a narrower context)."""
     from tools.build_context import review_cap  # build_context reads this module at call time: a cycle at the top
     from tools.fixes import human_for  # the table of phrases is read only when a step is over the budget
 
     said = human_for(OVER_BUDGET, str(role))
     if said is None or "{cap}" not in said:
         return said
-    return said.replace("{cap}", str(review_cap(project, role in AUTOTEST_ROLES)))
+    return said.replace("{cap}", str(review_cap(project, role in AUTOTEST_ROLES, language)))
+
+
+def window_covers(stage: str) -> bool:
+    """Whether the stop of the window covers the stage: the first review of the cases and each review of the autotests.  The review of the rework (``tc-reviewer:rework-1``) sees the
+    reworked cases only and is not covered; the marker, the generators and the automation write an answer nobody knows before the step."""
+    role, _, name = stage.partition(":")
+    return (role == "tc-reviewer" and name == "canonical") or role == "autotest-reviewer"
+
+
+def read_inputs(run_root: Path, stage: str, state: Mapping[str, Any]) -> dict[str, Any]:
+    """The files and bindings ``prepare`` lists for the published request of *stage* (``request_files``), for a command that only reads: no view or map is written, the journal
+    the caller holds is not read again.  The bytes it gives are those of ``prepare``."""
+    root = Path(run_root).resolve()
+    return with_test_env(root, stage_inputs(root, stage, write_views=False, state=state), write=False, state=state)
+
+
+def run_language(root: Path, state: Mapping[str, Any]) -> str | None:
+    """The language of the autotests of a run: the adapter its baseline froze (``pytest:`` — python, any other — java); None where it cannot be read.  Asked only where a number for
+    the human needs it (a step over the budget): the baseline is not read for a step that fits."""
+    from tools.pilot_state import frozen_baseline  # the baseline is read only where this is asked
+
+    try:
+        return "python" if str(frozen_baseline(root, state["attempts"][-1]).get("adapter_id") or "").startswith("pytest:") else "java"
+    except (OSError, KeyError, IndexError, TypeError, ValueError):
+        return None
 
 
 def window_refusal(project: Path, limits: Mapping[str, Any] | None, role: str, step_bytes: int, role_bytes: int) -> str | None:
@@ -1070,9 +1096,11 @@ def session_crossed(rows: Sequence[tuple[str, str | None, int]], limit: int) -> 
 
 
 def measure(project: Path, files: Iterable[Path], role: str | None = None, *, tokens_per_byte: float = TOKENS_PER_BYTE,
-            budget: int | None = None, extra_bytes: int = 0, modes: tuple[str, ...] = ()) -> dict[str, Any]:
+            budget: int | None = None, extra_bytes: int = 0, modes: tuple[str, ...] = (),
+            language_of: Callable[[], str | None] | None = None) -> dict[str, Any]:
     """``extra_bytes``: what a step reads beyond the listed files — bindings inside a carrier, the map of existing
-    project tests before its file is written; ``modes``: the inserts of the step's rare modes (``step_modes``), part of the role it reads."""
+    project tests before its file is written; ``modes``: the inserts of the step's rare modes (``step_modes``), part of the role it reads;
+    ``language_of``: the language of the run's autotests, asked only for the number of the hint of an autotest step that does not fit."""
     paths = [Path(path) for path in files]
     missing = [str(path) for path in paths if not path.is_file()]
     if missing:
@@ -1089,7 +1117,8 @@ def measure(project: Path, files: Iterable[Path], role: str | None = None, *, to
     if not fits and role in FEWER_REQUIREMENT_ROLES:  # the input of these steps grows with the requirements of a run, not with the code: the advice is the number of them, from the budget
         from tools.build_context import review_cap  # a cycle at the top, as in over_budget_human
 
-        hint = (f"вход шага {total} Б больше бюджета {budget_bytes} Б: в следующий раз меньше требований за прогон (не больше {review_cap(project, role in AUTOTEST_ROLES, budget=budget_bytes)}) — "
+        language = language_of() if language_of is not None and role in AUTOTEST_ROLES else None
+        hint = (f"вход шага {total} Б больше бюджета {budget_bytes} Б: в следующий раз меньше требований за прогон (не больше {review_cap(project, role in AUTOTEST_ROLES, language, budget=budget_bytes)}) — "
                 "документ по разделам (--docs путь#раздел); бюджет — .skillsrc limits.step_input_bytes")
     return {"bytes": total, "input_bytes": input_bytes, "role_bytes": role_bytes, "role": role, "files": len(paths),
             "tokens_est": round(total * tokens_per_byte), "tokens_per_byte": tokens_per_byte, "budget_bytes": budget_bytes,

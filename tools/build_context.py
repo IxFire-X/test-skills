@@ -143,7 +143,8 @@ def label_warning(requirements: int, found: dict[str, list[str]]) -> str | None:
     return f"ВНИМАНИЕ: в документе {', '.join(sorted(found))[:300]} номеров {total}, требований в разметке {requirements} — сверьте, что ни одно требование не пропущено и не склеено"
 
 
-# Measures of the live runs of 16–17.11 (view of the review, B per number of the document; control errors caught of 3):
+# Measures of the live runs of 16–17.11 (view of the review, B per number of the document; control errors caught of 3); the document of 128 numbers (967 883 B, no review came)
+# is a test (``test_c5_size``: the plan says the review will not fit the window):
 #   w3-big 967 883 / 128 = 7 562 (no review) · w3-sec 324 685 / 39 = 8 325 (1) · w3-mm 190 851 / 35 = 5 453 (3) · w1-pq1 228 079 / 26 = 8 772 (3) · w1-rw 246 574 / 34 = 7 252 (3)
 #   pq1-v06a 252 197 / 33 = 7 642 (2) · pq1-v06a-after 191 442 / 27 = 7 090 (2) · w2-upd 187 557 / 44 = 4 263 (2) · w2-micro 148 674 / 24 = 6 195 (3) · w2-osb 114 751 / 16 = 7 172 (3)
 #   input of the autotest review per number: pq1 16 497 · rw 10 442 · micro 10 000 · osb 11 155 · pq1-v06a 12 366 · w3-big (computed) 10 514
@@ -156,7 +157,8 @@ IMPORT_PER_CASE = 4_500  # B of the review view per case of an imported CSV: w2-
 
 NOT_DIVISIBLE = "по заголовкам документ разделить нечем"
 NOT_DIVISIBLE_ADVICE = (NOT_DIVISIBLE + "; можно разделить требования по файлам (не больше {cap} на файл, `--docs` — файл на прогон, прогоны по очереди) "
-                        "или сузить документ — прогон идёт как есть")
+                        "или сузить документ")
+AS_IS = " — прогон идёт как есть"  # the end of that advice where the run goes on (the review fits the window); where it will not, the head says the run stops
 
 
 def review_cap(project: Path | None, automation: bool = False, language: str | None = None, *, budget: int | None = None) -> int:
@@ -175,6 +177,28 @@ def review_cap(project: Path | None, automation: bool = False, language: str | N
         campaign = AUTOTEST_CAMPAIGN_PER_NUMBER.get(str(language).lower(), AUTOTEST_CAMPAIGN_PER_NUMBER["java"])
         caps += [room("autotest-reviewer") // AUTOTEST_PER_NUMBER, room("autotest-reviewer") // campaign]
     return max(1, min(caps))
+def _window_estimate(project: Path, total: int, automation: bool, language: str | None, per_number: int = REVIEW_PER_NUMBER) -> tuple[int, int, str] | None:
+    """The third state of the plan: ``(estimated bytes, limit, what is written by then)`` of the first review whose estimated input, role and expected answer are over the share of the window
+    the stop of ``prepare`` keeps to (``step_size.window_refusal``); None where all fit, or the project froze a window of 0.  The input is *total* numbers of *per_number* bytes (the review of
+    the cases), and with autotests of the measure of the campaign of the language (the review of the autotests) — in the text and in the comparison alike.  An estimate is no proof: the
+    plan does not stop, it asks the human."""
+    from tools.batch_assembly import WINDOW_SHARE  # step_size is read at call time: a cycle at the top
+    from tools.step_size import MODES, REVIEW_ANSWER_BYTES, role_files, step_window  # a cycle at the top, as in ``review_cap``
+
+    window = step_window(project)
+    if not window:
+        return None
+    limit = int(window * WINDOW_SHARE)
+    reviews = [("tc-reviewer", total * per_number, "кейсы")]
+    if automation:
+        reviews.append(("autotest-reviewer", total * AUTOTEST_CAMPAIGN_PER_NUMBER.get(str(language).lower(), AUTOTEST_CAMPAIGN_PER_NUMBER["java"]), "автотесты"))
+    for role, size, written in reviews:
+        size += sum(item.stat().st_size for item in role_files(role, MODES)) + REVIEW_ANSWER_BYTES[role]
+        if size > limit:
+            return size, limit, written
+    return None
+
+
 OPENSPEC_ADVICE = "назовите меньше областей: --docs openspec/specs/<область> по одной-две на прогон (прогоны по очереди одним запросом; где мы и сборка — tools.assemble_sections)"
 
 
@@ -216,7 +240,8 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     over = next(((size, limit) for size, limit in pairs if size > limit), None)
     campaign = AUTOTEST_CAMPAIGN_PER_NUMBER.get(str(language).lower(), AUTOTEST_CAMPAIGN_PER_NUMBER["java"]) if automation else 0
     tight = over is None and bool(campaign) and total * campaign > pairs[1][1]  # the second level: the autotest steps do not fit with room to spare, the plan still goes on
-    if over is None and not tight:
+    window = _window_estimate(project, total, automation, language)  # the third state: with its role and its answer the review is over the window, the run stops there
+    if over is None and not tight and window is None:
         return None
     cap = review_cap(project, automation, language, budget=budget)  # a run with autotests: the runs the advice names are those its plan will not warn of
     leaves: list[tuple[str, str | None, int]] | None = []
@@ -232,12 +257,14 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
             runs[-1].append(leaf)
         else:
             runs.append([leaf])
-    head = (f"документ большой: {total} требований, вход {'ревью' if over == pairs[0] else 'ревью автотестов'} выйдет примерно {over[0] // 1000} КБ при бюджете шага {over[1] // 1000} КБ. "
+    head = (f"документ большой: {total} требований. Ревью, скорее всего, не поместится в окно модели (≈ {window[0] // 1000} КБ из {window[1] // 1000} КБ), "
+            f"и прогон остановится после того, как {window[2]} уже написаны. Решите сейчас: вести по разделам или продолжать." if window else
+            f"документ большой: {total} требований, вход {'ревью' if over == pairs[0] else 'ревью автотестов'} выйдет примерно {over[0] // 1000} КБ при бюджете шага {over[1] // 1000} КБ. "
             "Это оценка по числу требований; прогон идёт дальше" if over else
             f"по замерам прошлых прогонов вход ревью автотестов ≈ {total * campaign} Б при {total} требованиях — больше бюджета шага {pairs[1][1]} Б: "
             "шаги автотестов могут не уместиться в окно модели; прогон идёт дальше")
     if len(runs) < 2:
-        return False, head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_ADVICE.format(cap=cap)
+        return False, head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_ADVICE.format(cap=cap) + ("" if window else AS_IS)
     from tools.run_scan import printed_or
 
     def argument(path: str, title: str | None) -> str:  # a heading the shell would read otherwise (a quote…) is not printed: the advice says so
@@ -249,11 +276,13 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
 
 def bloated_marker(rows: int, found: Mapping[str, list[str]]) -> str | None:
     """The words for a marker with 1.2 times the requirements the document has numbered statements (``found``: ``document_label_counts``) and more: paragraphs
-    without a number were taken for requirements — a warning whatever the size of the document (its own size is the other line); None where it is not so."""
+    without a number were taken for requirements — a warning whatever the size of the document (its own size is the other line); None where it is not so.  *rows*: the rows
+    of the documents that have numbers — a row of a document with none (a description, a table of the data) is no paragraph taken for a statement."""
     numbers = sum(len(labels) for labels in found.values())
     if not found or rows * 5 < numbers * 6:
         return None
-    return f"разметка дала {rows} требований при {numbers} номерах документа: лишние ряды — со строк без номера (вводная часть, данные, условия работы)"
+    return (f"разметка дала {rows} требований при {numbers} номерах документа: лишние ряды — со строк без номера (вводная часть, данные, условия работы); "
+            "проверьте `requirements.md`: лишние ряды можно исключить на паузе охвата")
 
 
 def _ranges(numbers: list[int], shown: int = 12) -> str:
@@ -293,6 +322,9 @@ def csv_import_size(project: Path, cases: int) -> tuple[bool, str, str] | None:
     from tools.step_size import MODES, role_files, step_budget  # a cycle at the top, as in review_cap
 
     room = step_budget(project) - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
+    if window := _window_estimate(project, cases, False, None, IMPORT_PER_CASE):
+        return (False, f"CSV большой: {cases} кейсов. Ревью, скорее всего, не поместится в окно модели (≈ {window[0] // 1000} КБ из {window[1] // 1000} КБ), и прогон остановится на ревью. "
+                       f"Решите сейчас: выгрузить меньше кейсов или продолжать.", f"выгрузите из Zephyr меньше кейсов за раз (до {room // IMPORT_PER_CASE} на прогон)")
     if cases * IMPORT_PER_CASE <= room:
         return None
     return (False, f"CSV большой: {cases} кейсов, вход ревью выйдет примерно {cases * IMPORT_PER_CASE // 1000} КБ при бюджете шага {room // 1000} КБ. Это оценка по числу кейсов; прогон идёт дальше",
@@ -300,7 +332,8 @@ def csv_import_size(project: Path, cases: int) -> tuple[bool, str, str] | None:
 
 
 def say(head: str, advice: str | None) -> str:
-    return f"{head}; {advice or NOT_DIVISIBLE + ' — прогон идёт как есть'}"
+    """The estimate and the advice in one line: a head that is a sentence ends with its full stop (the question of the plan), any other goes on after «; »."""
+    return f"{head}{' ' if head.endswith('.') else '; '}{advice or NOT_DIVISIBLE + AS_IS}"
 
 
 def _project_id_pattern(project: Path) -> str | None:
@@ -748,7 +781,8 @@ def build_context(
         for doc in docs or []:
             confined = _confined(project, doc if doc.is_absolute() else project / doc)
             if confined is None or not confined.is_file():
-                raise ValueError(f"docs path must stay inside the project: {doc}" + ("; fix: один файл или одна папка OpenSpec на каждый --docs, флаг повторяется (не через запятую)" if "," in str(doc) else ""))
+                one_each = "; fix: один файл или одна папка OpenSpec на каждый --docs, флаг повторяется (не через запятую)" if "," in str(doc) else ""
+                raise ValueError(f"docs path must stay inside the project: {doc}{one_each}" if confined is None else f"INVALID_ARGUMENT: {doc} — нет такого файла; fix: проверьте имя и путь в --docs, от корня проекта{one_each}")
             with confined.open("rb") as stream:
                 data = stream.read(_DOCS_MAX_FILE + 1)
             if len(data) > _DOCS_MAX_FILE:

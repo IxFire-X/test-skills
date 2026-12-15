@@ -9,12 +9,12 @@ from __future__ import annotations
 import contextlib
 import stat
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping
 
 from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
-from tools.fixes import CLOSE_RUN_FIX, refused_answer, abort_command, spent_abandon, spent_abort
+from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, spent_stages
 from tools.model_inputs import ModelReuseMismatch
 from tools.names import PROFILE_CASES_ONLY
@@ -485,30 +485,78 @@ def _complete(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str,
         pilot_state.publish_recorded_answer(root, attempt_id, response, dry_run=dry_run, before_write=lambda value: check(root, stage, value, dry_run, None))
 
 
-def _budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """The size of the step against the budget: a step of the table has its bytes, a batch of the generator the files of its published request."""
+def _measured_budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The one measurement of a step against the budget: a step of the table has its bytes, a batch of the generator the files of its published request.  ``role_bytes`` is the part of the
+    bytes the role takes (None for a step with bytes of its own) — what the window stop needs beside ``bytes``; *state*: the journal the caller holds."""
     if "bytes" in step:
-        budget = {"bytes": step["bytes"]["total"], "budget_bytes": step_size.step_budget(project_of(root)), "fits": step["fits"], "hint": step["hint"]}
-    else:
-        found = found or step_size.stage_inputs(root, step["stage"], write_views=False)
-        report = step_size.measure(project_of(root), [], step["stage"].split(":", 1)[0], modes=step_size.step_modes(root, step["stage"]),  # the bytes are the rows' own: a view of the step that is not on the disk (status writes none) is no refusal
-                                   extra_bytes=sum(row["bytes"] for row in (*found["files"], *found["bindings"])))
-        budget = {key: report[key] for key in ("bytes", "budget_bytes", "fits", "hint")}
-    return budget if budget["fits"] else {**budget, "human": step_size.over_budget_human(step["stage"].split(":", 1)[0])}  # over the budget: the phrase for the tester beside the hint
+        return {"bytes": step["bytes"]["total"], "budget_bytes": step_size.step_budget(project_of(root)), "fits": step["fits"], "hint": step["hint"], "role_bytes": None}
+    found = found or step_size.stage_inputs(root, step["stage"], write_views=False, state=state)
+    report = step_size.measure(project_of(root), [], step["stage"].split(":", 1)[0], modes=step_size.step_modes(root, step["stage"], None, state),  # the bytes are the rows' own: a view of the step that is not on the disk (status writes none) is no refusal
+                               extra_bytes=sum(row["bytes"] for row in (*found["files"], *found["bindings"])),
+                               language_of=lambda: step_size.run_language(root, state if state is not None else pilot_state.derive_state(root)))
+    return {**{key: report[key] for key in ("bytes", "budget_bytes", "fits", "hint")}, "role_bytes": report["role_bytes"]}
 
 
-def _refuse_over_window(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, step_bytes: int, role_paths: Sequence[str]) -> None:
-    """``STEP_OVER_WINDOW`` (C5): a review whose input, role and expected answer do not fit the window of the model is not led — the one stop by a size.  Placed after the request is
-    written because the bytes of a review are known only then (its view is made by the open); the same call again is refused the same way.  The generators and the marker never stop here:
-    the answer they write is not known before the step, and their input is split by ``batch_assembly``."""
-    role = stage.split(":", 1)[0]
-    if role not in step_size.REVIEW_ANSWER_BYTES:
-        return
-    from tools.build_context import RequirementConflict  # the heavy module is read when a review is refused, not with the steps
+def _told(root: Path, step: Mapping[str, Any], measured: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """What the answer says of the size of a step: the measurement without its inner part, and over the budget the phrase for the tester (the number from the budget of the project and,
+    with autotests, the language of the run)."""
+    budget = {key: value for key, value in measured.items() if key != "role_bytes"}
+    if budget["fits"]:
+        return budget
+    role = step["stage"].split(":", 1)[0]
+    language = step_size.run_language(root, state if state is not None else pilot_state.derive_state(root)) if role in step_size.AUTOTEST_ROLES else None
+    return {**budget, "human": step_size.over_budget_human(role, project_of(root), language)}
 
+
+def _budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The size of the step against the budget, as the answer says it (``_measured_budget``, ``_told``)."""
+    return _told(root, step, _measured_budget(root, step, found, state), state)
+
+
+def window_stop(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, measured: tuple[int, int] | None = None) -> str | None:
+    """``STEP_OVER_WINDOW`` (C5): the one question «the review of this step does not fit the window of the model», asked for a run and a step by every command that has an answer to give —
+    ``prepare`` (the refusal), ``status`` and ``next`` (the next step is the way out, not ``submit``), ``submit`` (the same refusal, before the slot is read) and the closing (no second
+    scan of the request that stops at the same place).  The message, or None where the review fits, is not covered (``step_size.window_covers``), has no request yet (the bytes of a review
+    are known only after its open) or the run froze a window of 0.  *measured*: ``(bytes of the step with its role, bytes of the role)`` the caller has just taken — nothing is measured twice;
+    without it the step is measured here, by what ``prepare`` lists (``step_size.read_inputs``), from the journal the caller holds.  The limits are the ones the run froze."""
+    if not step_size.window_covers(stage) or (measured is None and not _events(state, attempt_id, stage, "MODEL_REQUESTED")):
+        return None
+    project = project_of(root)
     limits, _note = step_size.run_limits(project, root, state, attempt_id)  # the window the run froze: a `.skillsrc` edited since the scan does not loosen the stop
-    if message := step_size.window_refusal(project, limits, role, step_bytes, sum(Path(path).stat().st_size for path in role_paths)):
-        raise RequirementConflict("STEP_OVER_WINDOW", message, role)
+    if not step_size.step_window(project, limits):
+        return None
+    role = stage.split(":", 1)[0]
+    if measured is None:
+        found = step_size.read_inputs(root, stage, state)
+        report = step_size.measure(project, [], role, modes=step_size.step_modes(root, stage, attempt_id, state), extra_bytes=sum(row["bytes"] for row in (*found["files"], *found["bindings"])))
+        measured = (report["bytes"], report["role_bytes"])
+    return step_size.window_refusal(project, limits, role, *measured)
+
+
+def _refuse_over_window(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, measured: tuple[int, int] | None = None) -> None:
+    """The refusal ``window_stop`` gives, as ``prepare`` (after its request is written: the same call again is refused the same way) and ``submit`` (before the slot is read) raise it."""
+    if message := window_stop(root, state, attempt_id, stage, measured):
+        from tools.build_context import RequirementConflict  # the heavy module is read when a review is refused, not with the steps
+
+        raise RequirementConflict("STEP_OVER_WINDOW", message, stage.split(":", 1)[0])
+
+
+WINDOW_CLOSES = {"STAGE_RETRY_EXHAUSTED": ("autotest-reviewer:r1", "autotest-reviewer:r2"), "REVIEW_CONTEXT_LIMIT": ("tc-reviewer:canonical",)}  # the closings the window stop leaves, by the stages it stops
+
+
+def window_closed(root: Path, state: Mapping[str, Any], attempt_id: str, reason_code: Any) -> bool:
+    """Whether the closing with *reason_code* is the one after the window stop: the same question for the review the closing leaves."""
+    return any(window_stop(root, state, attempt_id, stage) for stage in WINDOW_CLOSES.get(str(reason_code), ()))
+
+
+def _window_exit(root: Path, stage: str, message: str) -> dict[str, Any]:
+    """``status`` of a review the window stops: the next step is the way out the refusal names, never ``submit`` and never a model — the abandon of the autotest chain, or the abort of the
+    review of the cases (``next`` has no verb for it, ``next_command`` is the command itself)."""
+    if stage.startswith("autotest-reviewer:"):
+        return {"next": {"verb": "finish", "stage": None}, "abandon": WINDOW_ABANDON, "waiting_for": "agent",
+                "recovery": f"{message}: ревью этого шага не вести, закрой прогон командой next_command и скажи человеку, что новый запрос — с меньшим числом требований"}
+    return {"next": {"verb": None, "stage": None}, "waiting_for": "agent", "next_command": abort_command(root, stage, WINDOW_ABORT),
+            "recovery": f"{message}: ревью этого шага не вести, закрой стадию без ответа командой next_command, затем finish и скажи человеку, что новый запрос — с меньшим числом требований"}
 
 
 def _refuse_linked_inbox(root: Path) -> None:
@@ -714,8 +762,10 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     summary = step_size.compact_inputs(root, stage, found)
     read = {**summary["files_summary"], **{key: summary[key] for key in ("adapter", "java_level", "junit_params", "occupied_paths", "stand") if key in summary},  # what the automation stages keep to
             "role_files": [str(path) for path in step_size.role_files(stage.split(":", 1)[0], _modes(project, root, state, attempt_id, stage, summary))]}  # the files of the role the stage is done by
-    budget = _budget(root, step, found)
-    _refuse_over_window(project, root, state, attempt_id, stage, budget["bytes"], read["role_files"])  # the bytes the budget measured, the role files the read lists: nothing is read twice
+    measured = _measured_budget(root, step, found, state)
+    budget = _told(root, step, measured, state)
+    if measured["role_bytes"] is not None:
+        _refuse_over_window(root, state, attempt_id, stage, (measured["bytes"], measured["role_bytes"]))  # the bytes the budget measured: nothing is measured twice
     return {"stage": stage, "request_digest": request["digest"], "answer_slot": str(slot(root, stage)), "read": read,
             "budget": budget, **word, **told, **({"prior_capabilities": prior} if prior and stage.startswith("tc-generator:BATCH-") else {})}  # only the batch's: the automation's ``before`` returns the whole view of the document
 
@@ -747,6 +797,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
     if recorded := _recorded_reuse(root, state, attempt_id, stage):  # the answer of this stage is the source's, not the slot's
         raise _stuck(stage, recorded)
     _refuse_terminal(state, attempt_id)  # a closed attempt takes no answer: refused before the slot is read, nothing written
+    _refuse_over_window(root, state, attempt_id, stage)  # nor a review the window does not hold: the same refusal as prepare, the answer is not read
     if not dry_run:  # nor a stage whose retry is spent; a check without a write stays open
         pilot_state.refuse_third_answer(root, attempt_id, stage)
     if stage == "tc-reviewer:canonical":  # a session that was closed takes none either
@@ -788,7 +839,12 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     if asked and step["stage"] in spent_stages(root, attempt_id) and (command := abort_command(root, step["stage"])):  # the way out is the abort of the stage: ``next`` has no verb for it, ``next_command`` is the command itself
         return {"next": {"verb": None, "stage": None}, "waiting_for": "agent", "next_command": command,
                 "recovery": f"повтор стадии {step['stage']} исчерпан, третьего вызова модели нет: закрой стадию без ответа командой next_command (submit --abort " + (spent_abort(step["stage"]) or "") + "), дальше следующий шаг назовёт status"}
+    measured = None
+    if asked and step_size.window_covers(step["stage"]):  # a review with its request: the question prepare asks, here, with the one measurement the answer holds
+        measured = _measured_budget(root, step, step_size.read_inputs(root, step["stage"], state), state)
+        if stop := window_stop(root, state, attempt_id, step["stage"], (measured["bytes"], measured["role_bytes"])):
+            return _window_exit(root, step["stage"], stop)
     verb = "submit" if asked or not pending or ("direct" in step and slot(root, step["stage"]).is_file()) else "prepare"
     model = asked is not None and "by_code" not in step  # a request of the code asks no model
     return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent",
-            **({"budget": _budget(root, step)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))})}
+            **({"budget": _told(root, step, measured, state) if measured else _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))})}

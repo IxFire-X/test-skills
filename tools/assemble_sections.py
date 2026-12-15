@@ -16,7 +16,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from tools import output_guard, run_lock
 from tools.fixes import fix_for
@@ -124,8 +124,30 @@ def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
     return {"uncovered": gaps} if gaps else {}
 
 
-def _leaves(project: Path, doc: str) -> tuple[str, list[tuple[str | None, int, int, int]]]:
-    """The document's path in the project and the sections ``ready`` tells it apart by: ``(heading or None for the whole file, first line, last line, numbers)``."""
+def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, Any]]) -> list[int]:
+    """The numbers (of the document's lines) of the sections the runs name of this document with ``path#heading``, one count for each section."""
+    from tools.build_context import counted_labels  # the heavy modules are read when a document is looked at, as in ``_leaves``
+    from tools.doc_sections import SectionMissing, find_section, resolve_spec  # as ``_covers``
+    from tools.run_scan import relative_to_project  # as ``_covers``
+
+    lines = sorted(line for line, _label in counted_labels(text))
+    sizes: list[int] = []
+    for fact in runs:
+        for spec in fact["docs"]:
+            try:
+                path, heading = resolve_spec(project, spec)
+                if heading is None or relative_to_project(project.resolve(), path) != rel:
+                    continue
+                section = find_section(text, heading)
+            except (OSError, ValueError, SectionMissing):
+                continue  # a path or a heading of the old run that no longer resolves names no section
+            sizes.append(sum(1 for line in lines if section.first <= line <= section.last))
+    return sizes
+
+
+def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> tuple[str, list[tuple[str | None, int, int, int]]]:
+    """The document's path in the project and the sections ``ready`` tells it apart by: ``(heading or None for the whole file, first line, last line, numbers)``.
+    A document one run holds is one section — unless the runs of the project name its sections (``path#heading``): the human led it by them, and they are the sections shown, whatever the cap."""
     from tools.build_context import counted_labels, review_cap
     from tools.doc_sections import find_section, split_sections
 
@@ -138,6 +160,8 @@ def _leaves(project: Path, doc: str) -> tuple[str, list[tuple[str | None, int, i
     cap = review_cap(project)  # the runs of ``ready`` are cut by the same number: what the review of the step budget holds
     found = split_sections(text, lines, cap) if len(lines) > cap else None
     rel = path.relative_to(project.resolve()).as_posix()
+    if found is None and runs and (sizes := [size for size in _named_by(project, rel, text, runs) if 0 < size < len(lines)]):
+        found = split_sections(text, lines, max(sizes))  # cut as far as the largest section the runs name
     if found is None:
         return rel, [(None, 1, len(text.splitlines()), len(lines))]
     return rel, [(title, (section := find_section(text, str(title))).first, section.last, number) for title, number in found]
@@ -186,6 +210,8 @@ def where(project: Path, doc: str) -> dict[str, Any]:
             except (AssembleRefused, JournalRefusal) as error:  # a run that cannot be read now (busy, damaged) may have been the answer to a section: said, with its code
                 unreadable.append({"run_id": item.name, "code": str(getattr(error, "code", "ASSEMBLE_RUN"))})
     runs.sort(key=lambda fact: fact["started"])
+    if len(leaves) == 1 and leaves[0][0] is None and runs:  # the document is one section by the cap: the sections the runs name, if there are some, are the ones shown
+        rel, leaves = _leaves(project, doc, runs)
     sections = []
     for title, first, last, number in leaves:
         covering = [fact for fact in runs if _covers(project, fact, rel, text, first, last)]

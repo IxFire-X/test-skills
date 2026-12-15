@@ -178,12 +178,24 @@ def report_next(project: Path, root: Path) -> dict[str, str]:
     return {"next_command": command} if command else {}
 
 
-def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any) -> dict[str, Any]:
-    """After a closed negative outcome, the scan command of the same request — printed, never run here."""
+def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any, windowed: bool = False) -> dict[str, Any]:
+    """After a closed negative outcome, the scan command of the same request — printed, never run here.  *windowed*: the run was closed by the window stop (``stage_steps.window_closed``):
+    the same request stops at the same place, so the words are those of the new request (fewer requirements), and no command."""
+    if windowed:
+        from tools.fixes import WINDOW_CLOSED_WHY  # the table of words is read only for this closing
+
+        return {"next_request": WINDOW_CLOSED_WHY}
     request = manifest.get("scan_request")
     if reason_code not in _SECOND_PASS or not isinstance(request, Mapping):
         return {}
     return {"next_run": {"why": _SECOND_PASS[str(reason_code)], "command": _scan_command(project, request)}}
+
+
+def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: str, reason_code: Any) -> bool:
+    """Whether the run was closed by the window stop: the question ``prepare`` asks, for the review the closing leaves (a reason that no window stop leaves is not asked)."""
+    from tools.stage_steps import WINDOW_CLOSES, window_closed  # the steps are read only for the two closings a window stop leaves
+
+    return str(reason_code) in WINDOW_CLOSES and window_closed(root, state, attempt_id, reason_code)
 
 
 def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attempt: Mapping[str, Any], closing: bool = False) -> dict[str, Any]:
@@ -657,7 +669,7 @@ def cmd_finish(args: Any) -> int:
                       if isinstance(manifest.get("scan_request"), Mapping)
                       else "scan с теми же --module, --docs и --profile, что у этого прогона, и --accept-self-review")}
            if result.get("reason_code") == "INDEPENDENCE_UNVERIFIED" else {}),
-        **_next_run(project, manifest, result.get("reason_code")), **report_next(project, root), **drift,
+        **_next_run(project, manifest, result.get("reason_code"), _window_closed(root, state, attempt_id, result.get("reason_code"))), **report_next(project, root), **drift,
     })
     return int(closed["exit_code"])
 
@@ -736,7 +748,8 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         from tools.pilot_state import read_terminal_result
 
         try:
-            result.update(_next_run(project, run["manifest"], read_terminal_result(root, str(attempt["attempt_id"])).get("reason_code")))
+            reason = read_terminal_result(root, str(attempt["attempt_id"])).get("reason_code")
+            result.update(_next_run(project, run["manifest"], reason, _window_closed(root, state, str(attempt["attempt_id"]), reason)))
         except (KeyError, OSError, TypeError, ValueError):
             pass
     if attempt is not None and (code := receipts_warning(project, root, str(attempt["attempt_id"]), state)):

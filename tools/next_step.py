@@ -75,7 +75,8 @@ def _measured(root: Path) -> dict[str, int]:
 def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str, sizes: Mapping[str, int]) -> list[tuple[str, str | None, int]]:
     """``(stage, label of the session, input bytes)`` of the answered model steps of the attempt in the order of the journal; the label is None for a step the host named no session
     (the code's own label stands in its place) and for a step answered from another run (no model read it here).  ``[]`` when the step answered last has no label: nothing is
-    said for it, and the requests of the earlier steps are not read."""
+    said for it, and the requests of the earlier steps are not read.  A review whose label occurs in no other role is the session of an independent reviewer: it is not in the sum of the session of the agent,
+    and when it is the step answered last, nothing is said for it either."""
     events = [row for row in state["events"] if row.get("attempt_id") == attempt_id]
     answered = [str(row["stage_instance_id"]) for row in events if row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("stage_instance_id") in sizes]
 
@@ -88,7 +89,10 @@ def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str, sizes: 
 
     if not answered or label_of(answered[-1]) is None:
         return []
-    return [(stage, label_of(stage), sizes[stage]) for stage in answered]
+    labels = {stage: label_of(stage) for stage in answered}
+    others = {label for stage, label in labels.items() if label is not None and stage.partition(":")[0] not in step_size.REVIEW_ANSWER_BYTES}  # the labels of the session of the agent: the steps of the other roles
+    alone = {stage for stage in answered if stage.partition(":")[0] in step_size.REVIEW_ANSWER_BYTES and labels[stage] not in others}  # a review whose label no other role has: the session of an independent reviewer, not of the agent
+    return [] if answered[-1] in alone else [(stage, labels[stage], sizes[stage]) for stage in answered if stage not in alone]
 
 
 def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
@@ -107,7 +111,7 @@ def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
             state = derive_state(root)
             rows = _session_rows(root, state, str(state["attempts"][-1]["attempt_id"]), sizes)
         total = step_size.session_crossed(rows, step_size.SESSION_ADVICE_BYTES)
-    except Exception:  # an advice is never a reason to refuse an answer that was recorded
+    except (OSError, ValueError, KeyError, IndexError, TypeError):  # an advice is never a reason to refuse an answer that was recorded
         return None
     return None if total is None else SESSION_ADVICE.format(size=total // 1000, run_id=root.name)
 
@@ -115,7 +119,7 @@ def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
 def after_submit(run_root: Path, result: Mapping[str, Any], advise: bool = True) -> dict[str, Any]:
     """*advise* False: the call answered nothing new (a repeat, a reuse) — the advice of a session is said by the call that took the answer."""
     found = _as_status(run_root)
-    advice = session_advice(run_root, found) if advise else None
+    advice = session_advice(run_root, found) if advise and not result.get("answered") else None  # a repeat of a submit answered nothing new: the call that took the answer said it
     return _joined(result, {**found, **({"session_advice": advice} if advice else {})})
 
 

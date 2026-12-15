@@ -43,9 +43,10 @@ def test_the_estimate_over_the_step_budget_is_a_warning_and_its_measure_is_as_be
 
     assert AUTOTEST_PER_NUMBER == 13_000
     assert _found(tmp_path, 36, "java")[0] is False  # the set of A3: the plan went on
-    for language in ("java", "python"):
-        over = _found(tmp_path, 38, language)  # over the step budget: a warning, no stop (C5)
-        assert over and over[0] is False and "прогон идёт дальше" in over[1] and "не состоится" not in over[1], over
+    over = _found(tmp_path, 38, "python")  # over the step budget, within the window: a warning (C5)
+    assert over and over[0] is False and "прогон идёт дальше" in over[1] and "не поместится" not in over[1] and "не состоится" not in over[1], over
+    stops = _found(tmp_path, 38, "java")  # 38 × 23 000 B of the campaign of Java, the role and the answer of the review: over 85 % of the window
+    assert stops and stops[0] is False and "Ревью, скорее всего, не поместится в окно модели" in stops[1] and "прогон идёт дальше" not in stops[1], stops
 
 
 def test_the_hint_of_an_autotest_step_over_the_budget_is_about_requirements_not_a_module(tmp_path: Path) -> None:
@@ -104,7 +105,7 @@ def test_the_stop_of_a_java_run_with_autotests_names_runs_its_plan_will_not_warn
 
     text = "# Т\n\n" + "".join(f"## {c}. Глава {c}\n\n" + "".join(f"{c}.1.{n}. Утверждение {c}.{n}.\n\n" for n in range(1, 13)) for c in range(1, 5))
     found = large_document(_project(tmp_path, text), {"docs/requirements.md": text}, {}, True, 48, language="java")
-    assert found and found[0] is False and "прогон идёт дальше" in found[1], found
+    assert found and found[0] is False and "не поместится в окно модели" in found[1], found  # 48 numbers of Java: the review of the autotests does not fit the window
     sizes = [int(n) for n in re.findall(r"прогон \d+ \((\d+) ном\.\)", found[2])]
     assert sizes and max(sizes) <= 21 and large_document(_project(tmp_path, text), {}, {}, True, max(sizes), language="java") is None, (sizes, found[2])
 

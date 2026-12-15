@@ -423,13 +423,14 @@ def spent_abort(stage: str) -> str | None:
     return "REVIEW_UNUSABLE" if family == "tc-reviewer" else "REWORK_UNUSABLE" if family == "tc-generator" and name.startswith("rework-") else None
 
 
-def abort_command(run_root: object, stage: str) -> str | None:
-    """The command that ends ``stage`` without an answer once its retry is spent (the one table of ``spent_abort``); None where the stage has no abort."""
+def abort_command(run_root: object, stage: str, reason: str | None = None) -> str | None:
+    """The command that ends ``stage`` without an answer once its retry is spent (the one table of ``spent_abort``) or, with *reason*, for that reason (the window stop of the review of the
+    cases: ``WINDOW_ABORT``); None where the stage has no abort."""
     import sys
 
     from tools.run_scan import printed
 
-    reason = spent_abort(stage)
+    reason = reason or spent_abort(stage)
     return None if reason is None else f"{printed(sys.executable)} -m tools.api submit --run-root {printed(run_root)} --stage {printed(stage)}" + " --abort " + reason
 
 
@@ -503,7 +504,9 @@ OVER_BUDGET_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 
 # STEP_OVER_WINDOW of a review (C5): the stage is left without an answer by the command the fix names — the review of the cases by ``submit --abort`` and ``finish``, the review of the
 # autotests by ``finish --abandon`` (each run by a test as written); a new request names fewer requirements
-_WINDOW_NEW_RUN = "новый запрос — с меньшим числом требований: документ по разделам (`--docs путь#раздел`); окно настроено неверно — `.skillsrc limits.step_window_bytes`, 0 выключает остановку"
+WINDOW_ABORT, WINDOW_ABANDON = "REVIEW_CONTEXT_LIMIT", "STAGE_RETRY_EXHAUSTED"  # the ways out the fix below names: the abort of the review of the cases, the abandon of the autotest chain (each run by the commands as written)
+WINDOW_CLOSED_WHY = "ревью не поместилось в окно модели; новый запрос — с меньшим числом требований: документ по разделам (`--docs путь#раздел`)"  # the closing after this stop (no ``next_run``: the same request stops at the same place)
+_WINDOW_NEW_RUN = "новый запрос — с меньшим числом требований: документ по разделам (`--docs путь#раздел`); окно настроено неверно — изменить `limits.step_window_bytes` — только для нового прогона"
 _WINDOW_HUMAN = "Ревью не вместится в окно модели: вход шага слишком велик. Скажите агенту закрыть этот прогон и начать заново с меньшим числом требований — по разделам документа. "
 WINDOW_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("tc-reviewer", "ревью этого набора не вести: закрой стадию без ответа `python -m tools.api submit --run-root <run> --stage tc-reviewer:canonical --abort REVIEW_CONTEXT_LIMIT`, "

@@ -1252,12 +1252,12 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
     texts, automation, openspec = _named_texts(project, root, attempt, receipts), attempt.get("policy_profile") == PROFILE_LOCAL_PILOT, any(path.startswith("openspec/") for path in named)
     csv_only = not request.get("docs") and request.get("cases")  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
-    size = csv_import_size(project, count) if csv_only else large_document(project, texts, named, automation, count, openspec, _autotest_language(root, attempt) if automation else None,
-                                                                             _requirement_lines(found["requirements"]))
+    language, lines = _autotest_language(root, attempt) if automation else None, _requirement_lines(found["requirements"])
+    size = csv_import_size(project, count) if csv_only else large_document(project, texts, named, automation, count, openspec, language, lines)
     found_labels = {} if csv_only or not named or count < BLOAT_MIN_ROWS else _label_found(project, root, attempt, receipts, texts, named)  # the texts and the sections the plan already holds
-    bloat = bloated_marker(count, found_labels)  # more rows than the document has numbered statements: a marker that took paragraphs for requirements, whatever the size
+    bloat = bloated_marker(sum(len(rows) for path, rows in lines.items() if path in found_labels), found_labels)  # more rows of the numbered documents than they have numbered statements: a marker that took paragraphs for requirements, whatever the size
     if bloat and size:  # the estimate by the rows of such a marker is the estimate of its extra rows: the numbers of the document say whether the document itself is large
-        size = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec)
+        size = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec, language, lines)
     shown = {"plan": plan_view(item_plan), "header": {"digest": header_digest},
              "notes": [*plan.notes, *([f"ВНИМАНИЕ: {bloat}"] if bloat else []), *([f"ВНИМАНИЕ: {say(size[1], size[2])}"] if size else [])]}  # a warning, never a stop: the plan goes on
     if dry_run:

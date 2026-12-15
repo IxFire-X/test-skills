@@ -56,12 +56,12 @@ the only repeat) and prints the receipt (`result.path`, `content_digest`, `outpu
 2. **Pause.** Gaps without an observation channel, an expected result or access — `state: scope_pause` (`scope_gaps`). `prepare --stage scope` prints the gaps and the answer forms.
    Stop: show the human the list, ask «исключить или продолжать»; the human's words go into `answer_slot`, then `submit --stage scope`. Without an answer `submit --stage plan`
    refuses with `SCOPE_PENDING`. The decision is the human's (exclusion is possible without gaps too, before the plan), anything else is a new run; `scan --no-pause` is the human's request, you do not add it.
-3. **Plan** (`--stage plan`). In `answer_slot` — `{"subject": "<название предмета проверки по-русски>"}` and nothing more. Show the human `notes` and `context` of the output as is.
+3. **Plan** (`--stage plan`). In `answer_slot` — `{"subject": "<название предмета проверки по-русски>"}` and nothing more. Show the human `notes` and `context` of the output as is; a note with «Решите сейчас» is a question — wait for the answer (by sections or go on) before the next step.
 4. **Generator.** Batches in turn. `prepare` gets `--model-id` and `--invocation-id` of the session that writes the cases (the independence of the review depends on the label); `prepare` prints
    `nonce_note` once — do as it says. **The fragment** is a bare object without the `artifacts` envelope; the sample —
    [fragment-sample.md](references/fragment-sample.md), the schema — `schemas/candidate-fragment.schema.json`; `context_receipt` and the digest fields are put by the code, do not write them. Batch 2 onward: the fragment's `operation_capabilities` carry copies of the capabilities
    of past batches it uses (from the input `prior_capabilities`, word for word). The answer is a data file: build it in parts, case by case; write no scripts that import or call the package. A refusal — the only repeat, with `retry_prompt`.
-   Pass `--invocation-id` — the label of your session — on every `prepare` (not with `--reuse-from` and not for a review in the same session): the package counts the size of a session by it; no label — no advice.
+   Pass `--invocation-id` — the label of your session — on every `prepare` (not with `--reuse-from` and not for a review in the same session; an independent review takes its label by §4): the package counts the size of a session by it; no label — no advice.
 5. **Assembly.** It is done by `submit` of the last batch before the answer is written. `MANUAL_SHARE_HIGH` — tell the human: most steps are manual, there will be no autotests for them, the review may have no control errors — see the report. Check
    the completeness against the source document; what is not proven is a gap. Fields for the human — in Russian; conditions of the work on tests (stubs, run mode) are not written into preconditions, steps and expectations. Many numbered items — sections: [sections.md](references/sections.md).
 
@@ -86,9 +86,9 @@ At the end, once, `python -m tools.run_pipeline report --project <abs> --run <id
 
 ## Resume and drift
 
-If the answer has `session_advice`, pass it to the human word for word before your next model step; do not sum `budget.bytes` yourself. In the new session first run `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
+If the answer has `session_advice`, pass it to the human word for word and end your turn; do not sum `budget.bytes` yourself. In the new session first run `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
 go on from `state` and `next` (`waiting_for: model` — the answer to the request from `pending_request_path`; `human` — wait); `recovery` — tell the human. Do not repeat what the journal confirms. `state: left` (`RUN_LEFT`) —
-`finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. An answer's `drift` — before `report` pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself; `drift` alone is no stop, the run goes on by `state` and `waiting_for` (a cases-only run goes on by the snapshot). After `finish` with `next_run` — first `report` by `next_command`, then the command `next_run.command` as is.
+`finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. An answer's `drift` — before `report` pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself; `drift` alone is no stop, the run goes on by `state` and `waiting_for` (a cases-only run goes on by the snapshot). After `finish` with `next_run` — first `report` by `next_command`, then the command `next_run.command` as is; with `next_request` — tell the human its words and start nothing.
 
 ## Stop conditions
 

@@ -225,7 +225,7 @@ def test_the_number_for_the_human_of_a_review_over_the_budget_is_the_projects_ow
     from tools.build_context import review_cap
 
     run = _run(tmp_path, monkeypatch)
-    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 25_000)  # the budget of this project: less than the review of the run takes
+    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 20_000)  # the budget of this project: less than the role of the review alone takes
     code, out = _prepare(capsys, run)
     budget = out["result"]["budget"]
     assert code == 0 and budget["fits"] is False, out

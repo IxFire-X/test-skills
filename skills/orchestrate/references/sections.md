@@ -1,6 +1,6 @@
 # A document by sections, in one request
 
-When `ready` or `submit plan` printed `ВНИМАНИЕ` with runs: show the human the line; lead the runs from it one by one yourself only if the human asked for sections («веди по разделам»); otherwise the run goes on whole — the warning stops nothing.
+When `ready` or `submit plan` printed `ВНИМАНИЕ` with runs: show the human the line; lead the runs from it one by one yourself when the human chose sections (answered «Решите сейчас» so, or asked «веди по разделам»); otherwise the run goes on whole — and where the line said the review will not fit the window, it stops at the review (`STEP_OVER_WINDOW`).
 
 1. Where we are — not from memory: `python -m tools.assemble_sections --project <abs> --doc <document>` reads the journals and names per section `passed`, `no_csv` (with the code) or `not_started`. Ask it before each run and after the context is compacted.
 2. A run is full: `scan --docs "path#Section" [--docs …]` → … → `finish` → `report`. The rest of the document is context: requirements only from the named sections, the code refuses a line outside them.
