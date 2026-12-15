@@ -100,7 +100,7 @@ def test_a_jar_of_a_context_root_outside_the_module_is_not_bound(tmp_path: Path)
     }), encoding="utf-8")
     inventory = build_inventory(project, project / "mod")
     assert "shared/lib/x.jar" in {row["project_path"] for row in inventory["exclusions"]}
-    assert project_inventory._binary_execution_inputs(project, inventory) == ([], [])
+    assert project_inventory._execution_inputs(project, inventory, project_inventory._binary_exclusion_is_execution_significant) == ([], [])
 
 
 @pytest.mark.parametrize("change", ["edit", "add", "remove"])

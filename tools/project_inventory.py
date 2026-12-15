@@ -72,14 +72,20 @@ _EXECUTION_SOURCE_SUFFIXES = frozenset({
     ".py", ".java", ".kt", ".js", ".jsx", ".ts", ".tsx", ".go", ".rb", ".cs",
 })
 _EXECUTION_CONFIG_SUFFIXES = frozenset({".json", ".toml", ".yaml", ".yml", ".xml", ".ini", ".cfg"})
-# What the tests and the build TAKE after ``scan`` and the inventory leaves out by the look of the file (``_BINARY_SUFFIXES``): a library the test process
-# loads, and the pin of versions a build resolves by.  Not what they PRODUCE (``.class``, ``.pyc``, ``.o``, ``.a``, ``.exe``: a build or an IDE writes them
-# between ``scan`` and ``ingest``), no picture and no archive.  A pin is told by its name, not by ``.lock``: a running program leaves a ``*.lock`` of its
-# own (a database, an editor) and that stops nothing.  ``pnpm-lock.yaml``, ``package-lock.json`` and ``gradle.lockfile`` are inputs of the inventory already.
-_EXECUTION_BINARY_SUFFIXES = frozenset({".jar", ".so", ".dll", ".dylib"})
+# What the tests and the build TAKE after ``scan`` and the inventory leaves out by the look of the file (``_BINARY_SUFFIXES``) or by its content (a zero byte): a
+# library the test process loads (``.so`` also as ``libfoo.so.1``, ``.pyd``), and the pin of versions a build resolves by.  Not what they PRODUCE (``.class``,
+# ``.pyc``, ``.o``, ``.a``, ``.exe``: a build or an IDE writes them between ``scan`` and ``ingest``), no picture and no archive.  A pin is told by its name, not by
+# ``.lock``: a running program leaves a ``*.lock`` of its own (a database, an editor) and that stops nothing.  ``pnpm-lock.yaml``, ``package-lock.json`` and
+# ``gradle.lockfile`` are inputs of the inventory already.
+_EXECUTION_BINARY_SUFFIXES = frozenset({".jar", ".so", ".dll", ".dylib", ".pyd"})
+_SHARED_LIBRARY_VERSIONED = re.compile(r"\.so(\.[0-9]+)+$")
 _VERSION_PIN_NAMES = frozenset({
     "poetry.lock", "uv.lock", "pipfile.lock", "pdm.lock", "yarn.lock", "bun.lock", "cargo.lock", "gemfile.lock", "composer.lock", "flake.lock",
+    "requirements.lock", "requirements-dev.lock", "pixi.lock",
 })
+# What the build makes itself when it is not there: a wrapper downloads its jar at the first run, ``uv run`` and ``poetry install`` write their pin.  Such a file
+# that was not there at ``scan`` is no drift (one that was, and moved or went, is); from the root of the module.
+_MADE_BY_THE_BUILD_JARS = frozenset({".mvn/wrapper/maven-wrapper.jar", "gradle/wrapper/gradle-wrapper.jar"})
 
 
 def build_skillsrc_authority_receipt(
@@ -747,19 +753,36 @@ def _secret_exclusion_is_execution_significant(item: Mapping[str, Any], module: 
     )
 
 
-def _binary_exclusion_is_execution_significant(item: Mapping[str, Any], module: str) -> bool:
-    """A file the inventory left out by its look that the tests or the build take: a jar or a native library, a pin of versions — inside the module."""
-    raw_path = item.get("project_path")
-    if item.get("reason_code") != "BINARY_OR_GENERATED" or item.get("scanner_rule_id") != "binary-generated-v1" or not isinstance(raw_path, str):
-        return False
-    path = Path(raw_path)
-    if path.suffix.casefold() not in _EXECUTION_BINARY_SUFFIXES and path.name.casefold() not in _VERSION_PIN_NAMES:
+def _inside_module(raw_path: Any, module: str) -> bool:
+    if not isinstance(raw_path, str):
         return False
     try:
-        path.relative_to(Path() if module == "." else Path(module))
+        Path(raw_path).relative_to(Path() if module == "." else Path(module))
     except ValueError:
         return False
     return True
+
+
+def _binary_exclusion_is_execution_significant(item: Mapping[str, Any], module: str) -> bool:
+    """A file the inventory left out by its look or its content that the tests or the build take: a jar or a native library, a pin of versions — inside the module."""
+    raw_path = item.get("project_path")
+    if item.get("reason_code") != "BINARY_OR_GENERATED" or not _inside_module(raw_path, module):
+        return False
+    name = Path(raw_path).name.casefold()
+    return Path(name).suffix in _EXECUTION_BINARY_SUFFIXES or name in _VERSION_PIN_NAMES or bool(_SHARED_LIBRARY_VERSIONED.search(name))
+
+
+def _made_by_the_build(path: str, module: str) -> bool:
+    """A pin of versions, or the jar of a wrapper at the root of the module: what a build writes when it is not there."""
+    prefix = "" if module == "." else module.rstrip("/") + "/"
+    return Path(path).name.casefold() in _VERSION_PIN_NAMES or path in {prefix + jar for jar in _MADE_BY_THE_BUILD_JARS}
+
+
+def _reparse_paths(inventory: Mapping[str, Any]) -> list[str]:
+    """The links inside the module (paths only; the inventory told them without a look at the target)."""
+    module = str(inventory.get("module", "."))
+    return sorted({str(row["project_path"]) for row in inventory.get("exclusions", []) if isinstance(row, Mapping) and row.get("reason_code") == "REPARSE_ESCAPE"
+                   and _inside_module(row.get("project_path"), module)})
 
 
 def _validate_adapter_parameters(value: Any) -> None:
@@ -840,34 +863,18 @@ def _plain_project_file(root: Path, relative: str) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
-def _secret_execution_inputs(project_root: Path, inventory: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Fingerprints of the secret-suspected execution inputs, and the ones that are not a plain project file.
-
-    The bytes are read once, hashed and dropped; only the path, the digest and the size are kept.
-    """
-    module = str(inventory.get("module", "."))
-    fingerprints: list[dict[str, Any]] = []
-    unreadable: list[str] = []
-    root = Path(project_root).resolve()
-    for item in inventory.get("exclusions", []):
-        if not isinstance(item, Mapping) or not _secret_exclusion_is_execution_significant(item, module):
-            continue
-        relative = str(item["project_path"])
-        candidate = _plain_project_file(root, relative)
-        try:
-            if candidate is None:
-                raise ValueError
-            data = candidate.read_bytes()
-        except (OSError, ValueError):
-            unreadable.append(relative)
-            continue
-        fingerprints.append({"project_path": relative, "content_digest": "sha256:" + hashlib.sha256(data).hexdigest(), "byte_count": len(data)})
-        del data
-    return sorted(fingerprints, key=lambda row: row["project_path"]), sorted(unreadable)
+# The files the inventory leaves out that the run still depends on, frozen by fingerprint: (key of the baseline, what picks them from the exclusions, the blocker
+# of ``ready`` for one that cannot be read — reason and fix —, the refusal of the freeze).
+_FROZEN_LISTS = (
+    ("secret_inputs", _secret_exclusion_is_execution_significant, "файл исполнения с секретом не является обычным файлом проекта (ссылка или каталог)",
+     "замените ссылку обычным файлом внутри проекта", "secret-suspected execution input is not a regular project file"),
+    ("binary_inputs", _binary_exclusion_is_execution_significant, "файл, от которого зависит запуск тестов (.jar, .so, файл закрепления версий), не читается",
+     "дайте файлу право на чтение или уберите его из модуля и повторите ready", "an execution input the tests load (a jar, a native library, a pin of versions) cannot be read"),
+)
 
 
-def _binary_execution_inputs(project_root: Path, inventory: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Fingerprints of the jars, native libraries and pins of versions the inventory left out, and the ones that cannot be read as a plain project file.
+def _execution_inputs(project_root: Path, inventory: Mapping[str, Any], picks: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    """Fingerprints of the files ``picks`` takes from the exclusions of the inventory, and the ones that cannot be read as a plain project file.
 
     Read in blocks (a jar is large), hashed and dropped; only the path, the digest and the size are kept.
     """
@@ -876,7 +883,7 @@ def _binary_execution_inputs(project_root: Path, inventory: Mapping[str, Any]) -
     unreadable: list[str] = []
     root = Path(project_root).resolve()
     for item in inventory.get("exclusions", []):
-        if not isinstance(item, Mapping) or not _binary_exclusion_is_execution_significant(item, module):
+        if not isinstance(item, Mapping) or not picks(item, module):
             continue
         relative = str(item["project_path"])
         candidate = _plain_project_file(root, relative)
@@ -900,12 +907,8 @@ def baseline_blockers(project_root: Path, inventory: Mapping[str, Any], module: 
         detail = str(error).removeprefix("NOT_RUNNABLE/BASELINE_INCOMPLETE: ")
         reason, fix = _BLOCKER_TEXT.get(detail, (detail, "исправьте модуль в .skillsrc и повторите ready"))
         blockers.append({"file": ".skillsrc", "reason": reason, "fix": fix})
-    for relative in _secret_execution_inputs(Path(project_root), inventory)[1]:
-        blockers.append({"file": relative, "reason": "файл исполнения с секретом не является обычным файлом проекта (ссылка или каталог)",
-                         "fix": "замените ссылку обычным файлом внутри проекта"})
-    for relative in _binary_execution_inputs(Path(project_root), inventory)[1]:
-        blockers.append({"file": relative, "reason": "файл, от которого зависит запуск тестов (.jar, .so, файл закрепления версий), не читается",
-                         "fix": "дайте файлу право на чтение или уберите его из модуля и повторите ready"})
+    for _key, picks, reason, fix, _refusal in _FROZEN_LISTS:
+        blockers.extend({"file": relative, "reason": reason, "fix": fix} for relative in _execution_inputs(Path(project_root), inventory, picks)[1])
     return blockers
 
 
@@ -922,16 +925,13 @@ def build_execution_baseline(
     """Freeze controller-declared profile-applicable inputs; paths.context files are frozen as context, not build inputs."""
     if policy_profile not in {PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT}:
         raise InventoryError("baseline policy profile is invalid")
-    secret_inputs: list[dict[str, Any]] = []
-    binary_inputs: list[dict[str, Any]] = []
+    frozen: dict[str, list[dict[str, Any]]] = {}
     if policy_profile == PROFILE_LOCAL_PILOT:
         # a secret execution input, a jar, a native library and a pin of versions are bound by their fingerprints; the build reads the real file.
-        secret_inputs, unreadable = _secret_execution_inputs(Path(project_root), inventory)
-        if unreadable:
-            raise InventoryError("NOT_RUNNABLE/BASELINE_INCOMPLETE: secret-suspected execution input is not a regular project file")
-        binary_inputs, unreadable = _binary_execution_inputs(Path(project_root), inventory)
-        if unreadable:
-            raise InventoryError("NOT_RUNNABLE/BASELINE_INCOMPLETE: an execution input the tests load (a jar, a native library, a pin of versions) cannot be read")
+        for key, picks, _reason, _fix, refusal in _FROZEN_LISTS:
+            frozen[key], unreadable = _execution_inputs(Path(project_root), inventory, picks)
+            if unreadable:
+                raise InventoryError(f"NOT_RUNNABLE/BASELINE_INCOMPLETE: {refusal}")
     if not isinstance(requirements.get("requirement_id"), str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", requirements["requirement_id"]):
         raise InventoryError("requirements identity is unsafe")
     if not isinstance(requirements.get("digest"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", requirements["digest"]):
@@ -1022,8 +1022,8 @@ def build_execution_baseline(
         else:
             baseline["wrapper_path"] = wrapper_path
             baseline["wrapper_identity"] = wrapper_identity
-        # both lists are written, empty as well: what a file that comes after ``scan`` is compared with (a baseline without the keys is of 0.9.2)
-        baseline["secret_inputs"], baseline["binary_inputs"] = secret_inputs, binary_inputs
+        # the lists are written, empty as well: what a file or a link that comes after ``scan`` is compared with (a baseline without the keys is of 0.9.2)
+        baseline.update(frozen, reparse_paths=_reparse_paths(inventory))
     baseline["scanner_digest"] = scanner_digest()  # status takes the bytes this scanner passed as passed (drift_scan)
     baseline["digest"] = _digest(baseline)
     _validate_receipt_schema(baseline, "execution-baseline.schema.json", InventoryError)
@@ -1248,19 +1248,23 @@ def validate_execution_baseline(
         return {"status": "DECLARED_INPUT_DRIFT", "requires_child_attempt": True, "changed": changed}
     # the files frozen by fingerprint (secret ones, jars and libraries, pins) are compared by fingerprint only; the result names neither bytes nor digests.  A key the
     # baseline has is compared, an empty list as well (a file that came after ``scan`` is a drift); a baseline without the key is of 0.9.2 and is read as it was.
-    frozen = [(key, find) for key, find in (("secret_inputs", _secret_execution_inputs), ("binary_inputs", _binary_execution_inputs)) if key in baseline]
+    # A pin of versions or the jar of a wrapper that was not there at ``scan`` is what the build makes itself: it is no drift (``_made_by_the_build``).  A link that
+    # came into the module (pytest runs a ``conftest.py`` behind it) or went from it is: paths only, the target is not looked at.
+    frozen = [(key, picks) for key, picks, *_text in _FROZEN_LISTS if key in baseline]
+    module = str(inventory.get("module", "."))
+    changed = set(baseline["reparse_paths"]) ^ set(_reparse_paths(inventory)) if "reparse_paths" in baseline else set()
     if project_root is None:
-        if any(baseline[key] for key, _find in frozen):
+        if any(baseline[key] for key, _picks in frozen):
             return {"status": "NOT_RUNNABLE", "reason_code": "BASELINE_INCOMPLETE", "requires_child_attempt": True}
     else:
-        changed = set()
-        for key, find in frozen:
-            current, unreadable = find(Path(project_root), inventory)
+        for key, picks in frozen:
+            current, unreadable = _execution_inputs(Path(project_root), inventory, picks)
             if unreadable or current != baseline[key]:
                 before, after = ({row["project_path"]: row for row in rows} for rows in (baseline[key], current))
-                changed |= {*unreadable, *(path for path in {*before, *after} if before.get(path) != after.get(path))}
-        if changed:
-            return {"status": "DECLARED_INPUT_DRIFT", "requires_child_attempt": True, "changed": sorted(changed)}
+                moved = {*unreadable, *(path for path in {*before, *after} if before.get(path) != after.get(path))}
+                changed |= {path for path in moved if path in before or key != "binary_inputs" or not _made_by_the_build(path, module)}
+    if changed:
+        return {"status": "DECLARED_INPUT_DRIFT", "requires_child_attempt": True, "changed": sorted(changed)}
     return {"status": "UNCHANGED", "requires_child_attempt": False}
 
 

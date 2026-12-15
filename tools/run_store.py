@@ -142,12 +142,12 @@ def run_roots(project: Path) -> list[Path]:
             for entry in entries:
                 try:
                     details = entry.stat(follow_symlinks=False)
-                except OSError:
-                    continue
+                except (FileNotFoundError, NotADirectoryError):
+                    continue  # went between the listing and the look
                 if stat.S_ISDIR(details.st_mode) and not stat.S_ISLNK(details.st_mode) and not getattr(details, "st_file_attributes", 0) & 0x400:
                     found.append(runs / entry.name)
-    except OSError:
-        return []
+    except (FileNotFoundError, NotADirectoryError):
+        return []  # no ``.pilot-runs`` (or a file in its place): no runs; any other error of the listing goes out, as before ``run_roots``
     return sorted(found)
 
 
