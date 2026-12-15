@@ -328,7 +328,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("finish", "skillsrc"): 4,  # load_skillsrc x0 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("prepare context-marker", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("prepare context-marker", "inventory"): 4,  # each reader of a frozen inventory reads it again
-        ("prepare context-marker", "journal"): 28,  # a confined read per derive_state (x17: the key of the cache) and the two full reads (needed)
+        ("prepare context-marker", "journal"): 27,  # a confined read per derive_state (x16: the key of the cache) and the two full reads (needed)
         ("prepare context-marker", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare context-marker", "skillsrc"): 10,  # load_skillsrc x6 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("prepare plan", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -343,12 +343,12 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare scope", "skillsrc"): 1,
         ("prepare tc-generator", "docs"): 1,
         ("prepare tc-generator", "inventory"): 3,  # each reader of a frozen inventory reads it again
-        ("prepare tc-generator", "journal"): 45,  # a confined read per derive_state (x31: the key of the cache) and the two full reads (needed)
+        ("prepare tc-generator", "journal"): 43,  # a confined read per derive_state (x29: the key of the cache) and the two full reads (needed)
         ("prepare tc-generator", "project file"): 3,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare tc-generator", "skillsrc"): 10,  # load_skillsrc x5 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("prepare tc-reviewer", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("prepare tc-reviewer", "inventory"): 3,  # each reader of a frozen inventory reads it again
-        ("prepare tc-reviewer", "journal"): 106,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed); the window stop reads the frozen limits of the run once
+        ("prepare tc-reviewer", "journal"): 104,  # a confined read per derive_state (x75: the key of the cache) and the two full reads (needed); the state is handed to the budget, the window stop reads the frozen limits of the run once
         ("prepare tc-reviewer", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare tc-reviewer", "skillsrc"): 14,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the window stop: run_limits compares the file with the baseline (C5)
         ("ready", "docs"): 5,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -448,7 +448,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("finish", "derive_state"): 85,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare context-marker", "_derive_state"): 2,  # a miss after each event the command appends
         ("prepare context-marker", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare context-marker", "derive_state"): 17,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("prepare context-marker", "derive_state"): 16,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare context-marker", "load_skillsrc"): 6,  # each owner parses and checks .skillsrc again
         ("prepare plan", "_derive_state"): 1,
         ("prepare plan", "_events_full"): 2,  # the first and the final full read (needed)
@@ -458,11 +458,11 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare scope", "derive_state"): 7,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare tc-generator", "_derive_state"): 3,  # a miss after each event the command appends
         ("prepare tc-generator", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare tc-generator", "derive_state"): 31,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("prepare tc-generator", "derive_state"): 29,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare tc-generator", "load_skillsrc"): 5,  # each owner parses and checks .skillsrc again
         ("prepare tc-reviewer", "_derive_state"): 7,  # a miss after each event the command appends
         ("prepare tc-reviewer", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare tc-reviewer", "derive_state"): 77,  # callers derive the state instead of taking it; a hit reads the journal again; run_limits of the window stop (C5) derives the frozen baseline once
+        ("prepare tc-reviewer", "derive_state"): 75,  # callers derive the state instead of taking it; a hit reads the journal again; the state is handed to the budget, run_limits of the window stop (C5) derives the frozen baseline once
         ("prepare tc-reviewer", "load_skillsrc"): 8,  # each owner parses and checks .skillsrc again; run_limits of the window stop (C5): the file against the baseline of the run
         ("ready", "_build_inventory"): 1,
         ("ready", "load_skillsrc"): 13,  # each owner parses and checks .skillsrc again
