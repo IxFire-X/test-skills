@@ -132,10 +132,10 @@ def test_a_view_of_the_cases_of_a_child_attempt_is_written_again_from_its_bytes(
     project, root = _requirement_files(tmp_path, monkeypatch, f"password: {V}")
     assert _prepare(root, capsys)[0] == 0
     view = cases_import.cases_view(root)
-    assert view.is_file() and "<пароль>" in view.read_text(encoding="utf-8")
+    assert view.is_file() and "password: <пароль>" in view.read_text(encoding="utf-8")
     monkeypatch.setattr(cases_import, "run_csv", lambda _root, _attempt: ("cases/zephyr.csv", csv_row(data="—").encode("utf-8")))  # a child attempt: the CSV has no password now
     cases_import.write_cases_view(project, root)
-    assert view.is_file() and "<пароль>" not in view.read_text(encoding="utf-8") and cases_import.requirement_csv(project, root) == view  # v0.10: the view stands for the new bytes, never the file of the user
+    assert view.is_file() and "password: <пароль>" not in view.read_text(encoding="utf-8") and cases_import.requirement_csv(project, root) == view  # v0.10: the view stands for the new bytes, never the file of the user
 
 
 def test_the_section_of_readme_names_what_the_second_review_found() -> None:
