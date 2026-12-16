@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers_short import case_rows, full_rows, generated, shaped_document
+from tests.helpers_short import full_rows, generated, shaped_document
 from tools.automation_validation import validate_automation_artifact
 
 FILES = {"FILE-1": "def test_one():\n    assert True\n", "FILE-2": "def test_two():\n    assert 1 == 1\n", "FILE-3": "def test_three():\n    assert 2 == 2\n"}
