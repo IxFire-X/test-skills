@@ -255,15 +255,12 @@ def test_the_candidate_is_not_assembled_for_the_notes(monkeypatch: pytest.Monkey
     assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}]}, _EVENTS) == {"TC-A"}
 
 
-@pytest.mark.parametrize("events", [[], [{**_EVENTS[0], "attempt_id": "other"}]])
+@pytest.mark.parametrize("events", [[], [{**_EVENTS[0], "attempt_id": "other"}], [{**_EVENTS[0], "stage_instance_id": "tc-generator:BATCH-1"}]])
 def test_a_rework_that_left_no_answer_leaves_no_case_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path, events: list) -> None:
     from tools.run_report import _changed_cases
 
-    def fail() -> dict:
-        raise ValueError("no answer")
-
-    _rework_answer_with(monkeypatch, fail)
-    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}, events) == {"TC-A", "TC-B"}
+    calls = _rework_answer_with(monkeypatch, lambda: {"artifact": {"test_cases": [{"case_id": "TC-A"}]}})  # an answer that would name one case: no digest, no read
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}, events) == {"TC-A", "TC-B"} and calls == []
 
 
 def test_an_answer_that_cannot_be_read_leaves_no_case_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
