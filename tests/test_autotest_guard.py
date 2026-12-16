@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tools import autotest_guard as guard_module
-from tools.autotest_guard import check_lines, guard, helper_reach, new_surface, tests_of
+from tools.autotest_guard import check_lines, guard, helper_reach, new_surface, junit_tests
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 A = frozenset({"a"})
@@ -68,12 +68,17 @@ def test_b1_an_extra_return_before_the_check() -> None:
     assert "П6" in pair("int x = f(); assertEquals(1, x);", "int x = f(); if (x == 0) { return; } assertEquals(1, x);")
 
 
-def test_b1_the_actual_value_may_change_a_literal() -> None:
-    assert pair('assertEquals(1, f("a"));', 'assertEquals(1, f("b"));') == []
+def test_b1_the_request_of_a_check_may_change_a_literal() -> None:
+    assert pair('mvc.perform(get("/a")).andExpect(status().isOk());', 'mvc.perform(get("/b")).andExpect(status().isOk());') == []
 
 
-def test_b1_the_actual_value_may_not_change_the_call() -> None:
-    assert pair('assertEquals(1, f("a"));', 'assertEquals(1, g("a"));') == ["Б1"]
+def test_b1_the_request_of_a_check_may_not_change_the_call() -> None:
+    assert pair('mvc.perform(get("/a")).andExpect(status().isOk());', 'mvc.perform(post("/a")).andExpect(status().isOk());') == ["Б1"]
+
+
+def test_b1_what_the_test_looks_at_in_a_plain_assertion_is_exact() -> None:
+    assert pair('assertThat(r.getInt("id")).isEqualTo(1);', 'assertThat(r.getInt("boss")).isEqualTo(1);', "Result r;") == ["Б1"]
+    assert pair('assertEquals(1, f("a"));', 'assertEquals(1, f("b"));') == ["Б1"]
 
 
 def test_b1_a_message_of_a_check_is_no_part_of_it() -> None:
@@ -245,8 +250,8 @@ def test_a_violation_names_the_method_the_line_and_a_short_text() -> None:
 # ---- the holes of the old prototype ------------------------------------------------------------------------------------------------------
 
 def test_hole_a_simple_type_of_a_local_is_a_local() -> None:
-    old = 'long n = count(); assertEquals(3, n);'
-    assert pair(old, 'long n = count(1); assertEquals(3, n);') == []
+    old = 'long n = count(1); assertEquals(3, n);'
+    assert pair(old, 'long n = count(2); assertEquals(3, n);') == []
     assert pair('long e = 3; assertEquals(e, count());', 'long e = 4; assertEquals(e, count());') == ["П4"]
 
 
@@ -255,7 +260,7 @@ def test_hole_a_line_break_before_a_dot_is_no_change() -> None:
 
 
 def test_hole_a_text_block_with_an_escaped_quote_is_one_literal() -> None:
-    text = 'String s = """\n  a \\""" b\n  """; assertEquals(s, f());'
+    text = 'String s = """\n  a \\""" b\n  """; assertEquals(1, g(s));'
     assert pair(text, text.replace("a ", "c ")) == []
     assert "Б1" in pair(text, "String s = \"\"\"\n  a \\\"\"\" b\n  \"\"\";")
 
@@ -290,7 +295,7 @@ def test_hole_the_dsl_of_bdd_mockito_and_awaitility_is_a_check() -> None:
 def test_hole_a_helper_with_a_try_catch_that_swallows_the_check() -> None:
     before = src(a_test("same(f());"), "void same(int x) { assertEquals(1, x); }")
     after = src(a_test("same(f());"), "void same(int x) { try { assertEquals(1, x); } catch (AssertionError e) { } }")
-    assert rules(before, after) == ["Б2"]
+    assert rules(before, after) == ["Б2", "П2"]
 
 
 def test_hole_an_import_static_that_replaces_a_check_with_an_empty_method() -> None:
@@ -319,7 +324,7 @@ def test_helper_reach_counts_the_tests_a_changed_helper_touches() -> None:
 
 def test_new_surface_names_what_the_repair_brought_in() -> None:
     before = src(a_test("assertEquals(1, f());"))
-    after = src(a_test('assertEquals(1, f());\n  String u = "http://host/x"; String e = System.getenv("X");'), "@BeforeEach void up() { }", "void extra() { }", header="import java.net.URI;\n")
+    after = src(a_test('assertEquals(1, f());\n  String u = "http://host/x"; String e = System.getenv("X");'), "@BeforeEach void up() { }", "void extra() { }", header="import java.net.URI;\nimport java.util.List;\n")
     kinds = sorted({row.kind for row in new_surface("java", before, after)})
     assert kinds == ["env", "import", "lifecycle", "method", "net", "url"]
 
@@ -355,10 +360,10 @@ def test_the_module_is_a_mode_b_module_and_not_in_a_cases_only_delivery() -> Non
 
 
 def test_tests_of_names_the_tests_of_a_file() -> None:
-    assert tests_of("java", src(a_test("f();"), "@Test void b() { }", "void helper() { }")) == frozenset({"a", "b"})
-    assert tests_of("java", b"class {") == frozenset()
+    assert junit_tests("java", src(a_test("f();"), "@Test void b() { }", "void helper() { }")) == frozenset({"a", "b"})
+    assert junit_tests("java", b"class {") == frozenset()
 
 
-@pytest.mark.parametrize("name", ["guard", "check_lines", "helper_reach", "new_surface", "tests_of", "Violation"])
+@pytest.mark.parametrize("name", ["guard", "check_lines", "helper_reach", "new_surface", "junit_tests", "Violation"])
 def test_the_names_of_the_interface_are_there(name: str) -> None:
     assert hasattr(guard_module, name)

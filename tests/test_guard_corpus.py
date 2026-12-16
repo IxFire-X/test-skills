@@ -7,22 +7,31 @@ into ``CAUGHT`` / ``FALSE_REFUSALS`` in the same change.  A pair the guard canno
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
-from tools.autotest_guard import guard, tests_of
+from tools.autotest_guard import guard, junit_tests
 
 CORPUS = json.loads((Path(__file__).parent / "fixtures" / "guard_corpus.json").read_text(encoding="utf-8"))
 CAUGHT = 155  # of 171 weakenings (the guard of the first draft caught 123)
 FALSE_REFUSALS = 24  # of 45 legitimate repairs (the first draft refused 31)
 
 
+def whole(text: str) -> bytes:
+    """A pair of the corpus that is a piece of a file (members, or statements of a test) is put into a class, as it would stand in a file."""
+    if re.search(r"\b(class|interface|enum|record)\b", text):
+        return text.encode()
+    body = text if re.search(r"@Test|\bvoid\b", text) else "@Test void a() {\n" + text + "\n}"
+    return f"class T {{\n{body}\n}}\n".encode()
+
+
 def _verdicts() -> dict[str, list]:
     out: dict[str, list] = {}
     for row in CORPUS["pairs"]:
-        before, after = CORPUS["files"][row["before"]], CORPUS["files"][row["after"]]
-        found = guard("java", before.encode(), after.encode(), selected=tests_of("java", before.encode()), main_types=frozenset(), stand_env=None)
+        before, after = whole(CORPUS["files"][row["before"]]), whole(CORPUS["files"][row["after"]])
+        found = guard("java", before, after, selected=junit_tests("java", before), main_types=frozenset(), stand_env=None)
         out[row["id"]] = [row["claim"], [v.rule for v in found]]
     return out
 
@@ -50,6 +59,6 @@ def test_the_guard_refuses_no_more_legitimate_repairs_than_before(verdicts: dict
 
 def test_the_guard_reads_every_pair_of_the_corpus() -> None:
     for row in CORPUS["pairs"]:
-        before, after = CORPUS["files"][row["before"]].encode(), CORPUS["files"][row["after"]].encode()
+        before, after = whole(CORPUS["files"][row["before"]]), whole(CORPUS["files"][row["after"]])
         for found in guard("java", before, after, selected=frozenset(), main_types=frozenset(), stand_env=None):
             assert found.rule in {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11"} and 0 <= found.line and len(found.text) <= 120
