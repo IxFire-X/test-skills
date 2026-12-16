@@ -257,7 +257,7 @@ def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any], ev
     cannot be read leaves no case unchanged — a doubt hides the notes."""
     if not isinstance(effective.get("revision"), int) or effective["revision"] < 3:
         return set()
-    from tools import pilot_state as pilot  # as in review_notes
+    from tools.model_inputs import read_model_stage_artifact  # the owner of the reader
     from tools.revision_selection import REWORK_STAGE  # the stage of the generator's rework
 
     digest = next((str(row["artifact_digest"]) for row in events if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_RESPONSE_RECEIVED"
@@ -265,7 +265,7 @@ def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any], ev
     try:
         if digest is None:
             raise KeyError(REWORK_STAGE)  # the journal has no answer of the rework: no case is known to be unchanged
-        return {str(case["case_id"]) for case in pilot.read_model_stage_artifact(root, attempt_id, REWORK_STAGE, digest)["artifact"]["test_cases"]}
+        return {str(case["case_id"]) for case in read_model_stage_artifact(root, attempt_id, REWORK_STAGE, digest)["artifact"]["test_cases"]}
     except (KeyError, OSError, TypeError, ValueError):
         return {str(case["case_id"]) for case in effective["test_cases"]}
 
@@ -285,6 +285,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     journal-bound reviewer answer.  ``kept`` — the notes are of the cases kept as they were read, after cases went back.  The code never changes a case or recomputes the verdict.
     """
     from tools import pilot_state as pilot, review_canaries
+    from tools.model_inputs import read_model_stage_artifact  # the owner of the reader: the facade is not reached for more often (test_pilot_state_refs)
     from tools.revision_selection import case_owners
 
     root = Path(run_root)
@@ -300,7 +301,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     try:
         publication = pilot.read_model_stage_artifact(root, attempt_id, stage, str(responses[-1]["artifact_digest"]))
         rows = publication["artifact"]["artifacts"][key].get("findings") or []
-        first_publication = None if first is None else pilot.read_model_stage_artifact(root, attempt_id, FIRST_REVIEW, str(first["artifact_digest"]))
+        first_publication = None if first is None else read_model_stage_artifact(root, attempt_id, FIRST_REVIEW, str(first["artifact_digest"]))
         first_rows = rows if first_publication is None else first_publication["artifact"]["artifacts"][key].get("findings") or []
         if not any(row.get("severity") in _NOTE_SEVERITIES for row in [*rows, *first_rows]):
             return empty  # nothing to tell: nothing is read
