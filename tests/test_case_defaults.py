@@ -29,7 +29,7 @@ def test_a_case_with_a_folder_and_no_block_gets_the_block_with_empty_fields() ->
         case.pop("management")
         case["folder"] = "/Платежи"
     filled, summary = fill_fragment_mechanics(written)
-    assert filled["test_cases"] == expected["test_cases"] and any(item.startswith("management ×") for item in summary), summary
+    assert filled["test_cases"] == fill_fragment_mechanics(expected)[0]["test_cases"] and any(item.startswith("management ×") for item in summary), summary
     assert all("folder" not in case for case in filled["test_cases"])
 
 
@@ -121,4 +121,13 @@ def test_the_submit_of_a_batch_hands_the_variable_of_a_stand_module_to_the_mecha
     monkeypatch.setattr(batch_assembly, "fill_fragment_mechanics", lambda fragment, **options: (seen.append(options), real(fragment, **options))[1])
     monkeypatch.setattr(stand, "module_stand", lambda *_: {"service_url_env": "PETCLINIC_URL", "tests_only": True})
     pilot_state.publish_model_stage_artifact(run["root"], run["attempt_id"], _stage(run), _fragment(run), dry_run=True)
-    assert seen == [{"stand_name": "PETCLINIC_URL"}]
+    assert seen[0] == {"stand_name": "PETCLINIC_URL"}  # the later calls are the assembly of the answer already filled
+
+
+# ---- the sample of the fragment ---------------------------------------------------------------------------------------------------------------
+
+def test_the_sample_of_a_case_writes_a_folder_and_names_the_variable_of_the_stand_where_a_step_names_the_address() -> None:
+    text = (Path(__file__).parents[1] / "skills" / "orchestrate" / "references" / "fragment-sample.md").read_text(encoding="utf-8")
+    block = text.split("A case (fields for the human")[1].split("```json")[1].split("```")[0]
+    assert '"folder": "<папка>"' in block and '"management"' not in block
+    assert '"name": "BASE_URL"' not in text and text.count("stand.service_url_env") == 2  # a copy of the sample is a refusal at a stand (STAND_URL_NAME)

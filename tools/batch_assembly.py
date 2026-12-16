@@ -11,7 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_templates
+from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_templates, with_management, with_stand_name
 from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, validate_canonical_document_all
 from tools.carry import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
@@ -762,13 +762,14 @@ def _missing(item: Mapping[str, Any], key: str) -> bool:
     return item.get(key) in (None, "") if key in ("setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "display_order", "output_id") else key not in item
 
 
-def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def fill_fragment_mechanics(fragment: dict[str, Any], *, stand_name: str | None = None) -> tuple[dict[str, Any], list[str]]:
     """What the model need not write — the mechanics of a fragment that the code lays out by rule.
 
     ``display_order`` (the position, from 1) of requirements, cases, steps, inputs, outputs, expectations and assertions; the ids
     ``STEP-<tail of case_id>-<NN>``, ``INPUT-…-<NN>-<k>``, ``EXP-…-<NN>-<k>``, ``ASSERT-…-<NN>-<k>-<j>``; ``output_id`` = the source name;
     ``target.sensitive`` (true only for a secret_handle), ``manual_only`` false with ``manual_reason`` null, ``automation_blockers`` [],
-    ``diagnostics`` []; and the ``semantic_type`` the code can take without a guess: of a literal (its JSON type), of a step_output (the type of the
+    ``diagnostics`` []; the block ``management`` of a case written with a ``folder`` (``answer_normalizer.with_management``); the variable of the stand's address where a step names none
+    (*stand_name*, ``with_stand_name``); and the ``semantic_type`` the code can take without a guess: of a literal (its JSON type), of a step_output (the type of the
     output), of a capability argument or result, of http_status (integer) and http_header (string); and the example body of the response (``Пример тела:`` at the
     end of the text of an HTTP expectation) — the code's, from the ``http_body`` checks and the outputs of the step, in place of any the model wrote.
 
@@ -805,6 +806,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
         if not isinstance(case, dict): continue  # noqa: E701
         put(case, "display_order", case_number)
         quote_case_templates(case, counts)  # a bare «<…>» of a JSON template is put into quotes before the example body is laid out
+        with_management(case, counts)
         case_id = case.get("case_id")
         tail = case_id.removeprefix("TC-") if isinstance(case_id, str) else None
         outputs_by_step: dict[str, dict[str, Any]] = {}
@@ -891,13 +893,15 @@ def fill_fragment_mechanics(fragment: dict[str, Any]) -> tuple[dict[str, Any], l
                         place(assertion, a_position)
             if not is_imported(case):
                 lay_out_http_step(step, counts)  # the human texts of an HTTP step, once its inputs have their types
-    order = ["diagnostics", "display_order", "display_order_fixed", "setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "manual_only", "manual_reason",
+    if stand_name:
+        with_stand_name(value.get("test_cases"), stand_name, counts)
+    order = ["diagnostics", "management", "base_url_name", "display_order", "display_order_fixed", "setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "manual_only", "manual_reason",
              "automation_blockers", "sensitive", "semantic_type", "http_body_quoted", "http_body_placeholder", "http_status_line",
              "http_body_template", "http_body_replaced", "http_body_removed"]
     return value, [f"{name} ×{counts[name]}" for name in [*order, *sorted(counts.keys() - set(order))] if name in counts]  # a counter with no place in order is said last
 
 
-def fill_rework_mechanics(answer: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def fill_rework_mechanics(answer: dict[str, Any], *, stand_name: str | None = None) -> tuple[dict[str, Any], list[str]]:
     """The mechanics of the cases of the rework — those of a batch, by the same function, and the order of their ``categories``.  What is the identity of a case (its own ``display_order``) and the form of the
     answer (no ``diagnostics``) stays as the model wrote it, for ``check_rework``."""
     if not isinstance(answer, dict) or not isinstance(answer.get("test_cases"), list):
@@ -907,7 +911,7 @@ def fill_rework_mechanics(answer: dict[str, Any]) -> tuple[dict[str, Any], list[
     for case in held["test_cases"]:
         if isinstance(case, dict):
             case.setdefault("display_order", 0)  # present: the place of the case is not filled in
-    filled, summary = fill_fragment_mechanics(held)
+    filled, summary = fill_fragment_mechanics(held, stand_name=stand_name)
     if "diagnostics" not in answer:
         filled.pop("diagnostics", None)
     for given, case in zip(answer["test_cases"], filled["test_cases"]):

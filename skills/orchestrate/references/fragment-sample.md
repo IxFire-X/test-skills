@@ -25,15 +25,14 @@ answer); the code puts the mechanics itself (the list under the case sample). Wr
 }
 ```
 
-A case (fields for the human — in Russian, technical tokens — as in the schema):
+A case (fields for the human — in Russian, technical tokens — as in the schema; `folder` is the `management` block with empty fields, the code lays it out — write the block only to fill another field):
 
 ```json
 {
   "case_id": "TC-<ns>-001", "priority": "HIGH", "categories": ["positive", "functional"],
   "title": "<название>", "objective": "<цель>", "preconditions": ["<условие данных, не условие работы над тестами>"],
   "requirement_ids": ["CREQ-<ns>-001"],
-  "management": { "folder": "<папка>", "components": [], "labels": [], "owner": null, "status": null, "estimated_time": null,
-                  "custom_fields": {}, "external_keys": {}, "external_links": { "issues": [], "pages": [] } },
+  "folder": "<папка>",
   "steps": [
     {
       "action": "<что сделать>", "test_data": "<данные>",
@@ -67,12 +66,12 @@ Do not write the response body into the `text` of an expectation: the code build
 ```json
 [
   { "action": "POST /api/owners", "test_data": "{\n  \"lastName\": \"Davis\"\n}",
-    "operation": { "kind": "http", "binding_profile": "http-binding-v1", "base_url_source": { "kind": "environment", "name": "BASE_URL", "provenance": ["<source phrase>"] }, "method": "POST", "path": "/api/owners" },
+    "operation": { "kind": "http", "binding_profile": "http-binding-v1", "base_url_source": { "kind": "environment", "name": "<stand.service_url_env | BASE_URL>", "provenance": ["<source phrase>"] }, "method": "POST", "path": "/api/owners" },
     "inputs": [ { "target": { "location": "body", "pointer": "/lastName" }, "source": { "kind": "literal", "value": "Davis" } } ],
     "outputs": [ { "output_id": "ownerId", "source": { "kind": "http_body", "pointer": "/id" }, "semantic_type": { "kind": "json", "type": "integer" }, "type_provenance": ["<contract file: schema>"] } ],
     "expectations": [ { "text": "Владелец создан.\n\nHTTP 201 Created", "assertions": [ { "operator": "equals", "actual": { "kind": "http_status" }, "expected": { "kind": "literal", "value": 201 } } ] } ] },
   { "action": "GET /api/owners/{ownerId}", "test_data": "Тело запроса отсутствует.",
-    "operation": { "kind": "http", "binding_profile": "http-binding-v1", "base_url_source": { "kind": "environment", "name": "BASE_URL", "provenance": ["<source phrase>"] }, "method": "GET", "path": "/api/owners/{ownerId}" },
+    "operation": { "kind": "http", "binding_profile": "http-binding-v1", "base_url_source": { "kind": "environment", "name": "<stand.service_url_env | BASE_URL>", "provenance": ["<source phrase>"] }, "method": "GET", "path": "/api/owners/{ownerId}" },
     "inputs": [ { "target": { "location": "path", "name": "ownerId" }, "source": { "kind": "step_output", "step_id": "STEP-B1-001-01", "output_id": "ownerId" } } ],
     "outputs": [],
     "expectations": [ { "text": "Владелец найден, фамилия Davis.\n\nHTTP 200 OK", "assertions": [

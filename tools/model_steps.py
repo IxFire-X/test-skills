@@ -392,6 +392,14 @@ def publish_code_step_request(run_root: Path, attempt_id: str, stage_instance_id
                                  input_digests=input_digests)
 
 
+def _stand_option(project: Path, root: Path, state: Mapping[str, Any]) -> dict[str, str]:
+    """The variable of the stand's address of the module (``tools.stand.module_stand``) for the mechanics of a generator's answer — empty where the module has no stand."""
+    from tools import stand as stand_rules  # at the call, as ``stage_steps`` reads it for ``STAND_URL_NAME``: the file the run froze is read only for an answer of the generator
+
+    found = stand_rules.module_stand(project, root, state["attempts"][-1])
+    return {"stand_name": found["service_url_env"]} if found else {}
+
+
 def _record_step_size(project: Path, root: Path, run_id: str, stage_instance_id: str) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
     """The measurement of the step the request has just fixed, appended to ``step-sizes.jsonl`` (the report's section) —
     the same measure ``tools.step_size --run --stage`` makes, by the code at the one place every request passes, for every
@@ -612,13 +620,13 @@ def _publish_model_stage_artifact(
         from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
 
         value, normalized = normalize_fragment(value)
-        value, mechanics = fill_fragment_mechanics(value)  # ids, display_order, defaults, the types the code can take
+        value, mechanics = fill_fragment_mechanics(value, **_stand_option(project, root, state))  # ids, display_order, defaults, the types the code can take
     if stage_instance_id.startswith("tc-to-autotest:"):  # C18: the full table of relations and the whole second revision are the code's, before the digests and the schema
         value, mechanics = _expand_short_answer(project, root, state, attempt_id, stage_instance_id, value)
     if stage_instance_id == _REWORK_STAGE:  # a case of the rework is written like a case of a batch: the ids and orders of its steps are the code's
         from tools.batch_assembly import fill_rework_mechanics
 
-        value, mechanics = fill_rework_mechanics(value)
+        value, mechanics = fill_rework_mechanics(value, **_stand_option(project, root, state))
     if stage_instance_id.startswith("context-marker:"):
         from tools.answer_normalizer import with_marker_separators
 
