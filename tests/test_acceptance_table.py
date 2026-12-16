@@ -217,3 +217,7 @@ def test_a_row_of_a_new_answer_does_not_judge_a_recorded_one(tmp_path: Path, mon
     ids=["file-first", "folder-first", "case-of-folder", "the-same-path-is-its-own-refusal", "a-name-that-only-begins-alike", "a-chain"])
 def test_the_pairs_of_paths_where_a_file_stands_in_the_place_of_a_folder(paths: list[str], pairs: list[tuple[int, int]]) -> None:
     assert execution_gate.load_mode_b("generated_delta").component_collisions(paths) == pairs
+
+
+def test_the_checks_that_do_not_need_each_other_are_not_chained() -> None:
+    assert {row.name: row.needs for row in table.TABLE if row.needs} == {"runner": "relations", "command": "runner"}  # a path, a token, a status, a pair of paths: each seen beside the rest

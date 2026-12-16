@@ -305,9 +305,11 @@ def _refuse_rows(stage: str, rows: list[dict[str, Any]]) -> None:
     if rows:
         from tools.fixes import fix_for
 
-        own = "; ".join(dict.fromkeys(text for row in rows[:3] if (text := row.get("fix") or fix_for(row["code"]) or row.get("message"))))  # what the code of each refusal asks, before the general way out
+        firsts = [index for index, row in enumerate(rows) if row["code"] not in {earlier["code"] for earlier in rows[:index]}][:8]  # the first row of each code (eight at most: the size of the refusal) is shown, then the rest up to three
+        shown = [rows[index] for index in sorted((firsts + [index for index in range(len(rows)) if index not in firsts])[:max(3, len(firsts))])]
+        own = "; ".join(dict.fromkeys(text for row in shown if (text := row.get("fix") or fix_for(row["code"]) or row.get("message"))))  # what the code of each refusal asks, before the general way out
         raise pilot_state.ModelStageArtifactInvalid(
-            f"invalid model stage artifact: {stage}: " + "; ".join(f"{row['path'] or '/'} {row['code']}" for row in rows[:3]) + (f" and {len(rows) - 3} more" if len(rows) > 3 else "")
+            f"invalid model stage artifact: {stage}: " + "; ".join(f"{row['path'] or '/'} {row['code']}" for row in shown) + (f" and {len(rows) - len(shown)} more" if len(rows) > len(shown) else "")
             + "; fix: " + (own + "; " if own else "") + "исправь ответ в слоте по этим строкам и повтори submit (--dry-run проверяет, ничего не записывая); ничего не записано, "
             "единственный повтор стадии — submit --transport-attempts 2", row_codes=[str(row["code"]) for row in rows])
 

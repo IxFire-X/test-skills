@@ -137,12 +137,12 @@ TABLE = (
          "AUTOMATION_SOURCE_DOCUMENT AUTOMATION_SOURCE_REVISION AUTOMATION_UNKNOWN_ASSERTION AUTOMATION_UNKNOWN_CASE AUTOMATION_UNKNOWN_EXPECTATION AUTOMATION_UNKNOWN_FILE "
          "AUTOMATION_UNKNOWN_MANUAL_STEP AUTOMATION_UNKNOWN_SETUP AUTOMATION_UNKNOWN_STEP AUTOMATION_UNKNOWN_SYMBOL", "134", "model", _relations),
     _row("blocked", "AUTOMATION_BLOCKED_PARTIAL", "1", "model", _blocked, fresh=True),
-    _row("token", "AUTOMATION_PLACEHOLDER_LITERAL", "1", "model", _token, needs="relations"),
+    _row("token", "AUTOMATION_PLACEHOLDER_LITERAL", "1", "model", _token),
     _row("runner", "RUNNER_INPUT_TOO_LARGE RUNNER_LANGUAGE_FRAMEWORK RUNNER_FILE_CONFINEMENT RUNNER_CLASS_DISPLAY_NAME RUNNER_API_LEVEL RUNNER_LOCATOR RUNNER_NOT_A_TEST RUNNER_PARAM_ROWS "
-         "RUNNER_PARAMS_UNAVAILABLE RUNNER_COMPATIBILITY", "134", "model", _runner, needs="token"),
+         "RUNNER_PARAMS_UNAVAILABLE RUNNER_COMPATIBILITY", "134", "model", _runner, needs="relations"),
     _row("command", "RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE", "13", "model", _command, needs="runner"),
-    _row("paths", "MATERIALIZATION_CONFLICT", "13", "model", _paths, needs="command"),
-    _row("components", "MATERIALIZATION_CONFLICT", "13", "model", _components, needs="paths", fresh=True),
+    _row("paths", "MATERIALIZATION_CONFLICT", "13", "model", _paths),
+    _row("components", "MATERIALIZATION_CONFLICT", "13", "model", _components, fresh=True),
     _row("review_lists", "AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE", "234", "reviewer", _review_lists),
     _row("review_ids", "AUTOTEST_REVIEW_SOURCE AUTOTEST_REVIEW_ISOLATION", "234", "code", via="tools.model_inputs._response_bindings"),
     _row("chain", "AUTOMATION_CORRECTION_PREDECESSOR AUTOMATION_CORRECTION_REVIEW AUTOMATION_CORRECTION_VERDICT AUTOMATION_REVIEW_BUDGET AUTOMATION_REVIEW_CADENCE AUTOMATION_REVISION_BUDGET "
