@@ -221,6 +221,8 @@ def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: 
     root, attempt_id = _repeat(pack, source, _lines(2))
     code, planned = _plan_from(pack, root, source)
     assert code == 0 and planned["result"]["answered"] is True and planned["result"]["carry"] == {"carried": True}, planned
+    assert ("Кейсов переносится: 2 из 3; пишутся заново: 1. Не идут — изменено или удалено требование кейса: TC-B2-0002."
+            in planned["result"]["notes"]), planned["result"]["notes"]
     plan = published_plan_of(root, attempt_id)
     assert [(row["namespace"], row["owned_source_requirement_ids"]) for row in plan["batches"]] == [
         ("B1", ["SREQ-0001"]), ("B3", ["SREQ-0003"]), ("B4", ["SREQ-0002"])] and plan["order"] == "requirements"
@@ -265,8 +267,8 @@ def test_next_says_why_the_plan_is_written_anew_where_the_groups_do_not_carry(pa
     root = _repeat(pack, alone, _lines(1, 2))[0]
     status = flows._status(pack, alone["project"], root.name, "generator", "prepare")
     assert "--reuse-from" not in status["next_command"]
-    assert status["carry_reason"] == ("изменено или удалено требований: 2; кейсы прошлого прогона связывают с ними ещё 0 из 3 — "
-                                      "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+    assert status["carry_reason"] == ("изменено или удалено требований: 2 из 3; кейсов прошлого прогона 3, переносится 1 — "
+                                      "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
 
 
 def test_next_says_nothing_of_the_carry_where_the_plan_carries(pack: Path, alone: dict) -> None:

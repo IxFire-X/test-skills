@@ -337,13 +337,15 @@ def test_a_repeat_with_nothing_offered_says_why_the_cases_are_not_carried_where_
     assert said["run_id"] is None and (said["cases"]["code"], said["cases"]["reason"]) == ("NO_CARRY_CSV", carry.REASONS["NO_CARRY_CSV"]), said
 
 
-def test_a_repeat_of_a_run_with_autotests_says_why_the_cases_are_not_carried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_repeat_of_a_run_with_autotests_says_what_a_run_of_cases_says(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _source(tmp_path)
     run_root, attempt_id, _inputs = _fresh(tmp_path, changed=True)
+    plain = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
     real = pilot_state._attempt_of
     monkeypatch.setattr(pilot_state, "_attempt_of", lambda *args: {**real(*args), "policy_profile": "local-pilot-v1"})  # the profile of mode B
     said = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
-    assert said["run_id"] is None and (said["cases"]["code"], said["cases"]["reason"]) == ("NO_CARRY_AUTOTESTS", carry.REASONS["NO_CARRY_AUTOTESTS"]), said
+    assert said["run_id"] is None and said["cases"]["code"] != "NO_CARRY_AUTOTESTS"
+    assert (said["cases"]["code"], said["cases"]["reason"]) == (plain["cases"]["code"], plain["cases"]["reason"]), said  # the cases are carried by either profile
 
 
 def test_a_first_run_has_no_earlier_run_to_say_anything_about(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -50,7 +50,7 @@ def _says(offered: dict) -> tuple[str, str]:
 # ---- the table of reasons -------------------------------------------------------------------------------------------------------------
 
 def test_every_reason_has_one_text() -> None:
-    assert {"NO_CARRY_AUTOTESTS", "NO_CARRY_CSV", "NO_SOURCE", "OTHER_MODULE", "REVIEW_NOT_ACCEPTED", "DRIFT", "PACK_UPDATED", "INPUTS_DIFFER", "SAMPLES_DIFFER",
+    assert {"NO_CARRY_CSV", "NO_SOURCE", "OTHER_MODULE", "REVIEW_NOT_ACCEPTED", "DRIFT", "PACK_UPDATED", "INPUTS_DIFFER", "SAMPLES_DIFFER",
             "CODE_DIFFERS", "SECTION_DOC_EDITED", "SOURCE_CSV", "NO_BLOCKS", "DOC_EDITED_LATER", "CASES_OF_OTHER_RUN"} <= carry.REASONS.keys()
     bodies = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / "tools").glob("*.py")}
     for code, text in carry.REASONS.items():
@@ -116,14 +116,13 @@ def test_an_edited_document_and_another_file_say_code_differs_at_scan(pack: Path
     assert asked == (None, cases["reason"])
 
 
-@pytest.mark.parametrize("case", ["PACK_UPDATED", "NO_CARRY_CSV", "NO_CARRY_AUTOTESTS", "DRIFT", "REVIEW_NOT_ACCEPTED"])
+@pytest.mark.parametrize("case", ["PACK_UPDATED", "NO_CARRY_CSV", "DRIFT", "REVIEW_NOT_ACCEPTED"])
 def test_scan_and_next_refuse_in_the_same_words(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     sid = source["run_root"].name
     root, attempt_id = _repeat(pack, source, _lines(3))
     assert carry.plan_source(root, only=sid) == (sid, None)  # nothing patched: the cases are taken, so each refusal below is the patched condition's alone
     patch = {"PACK_UPDATED": lambda: monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f")),
              "NO_CARRY_CSV": lambda: monkeypatch.setattr(carry, "_csv_given", lambda _root: True),
-             "NO_CARRY_AUTOTESTS": lambda: monkeypatch.setattr(carry, "cases_never_carried", lambda _root, _attempt: carry.reason_for("NO_CARRY_AUTOTESTS")),
              "DRIFT": lambda: monkeypatch.setattr(model_inputs, "_has_drifted", lambda _state, _attempt: True),
              "REVIEW_NOT_ACCEPTED": lambda: monkeypatch.setattr(model_inputs, "_review_verdict", lambda *_args: None)}[case]
     patch()
@@ -168,7 +167,7 @@ def _whole_inventory_differs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(model_inputs, "_input_differences", lambda *_args, **_how: [{"input": "inventory (состав проекта тот же)", "given": "sha256:a", "source": "sha256:b"}])
 
 
-@pytest.mark.parametrize("never", ["NO_CARRY_AUTOTESTS", "NO_CARRY_CSV"])
+@pytest.mark.parametrize("never", ["NO_CARRY_CSV"])
 def test_the_same_documents_keep_the_reason_of_the_inputs_where_no_cases_are_ever_carried(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch, never: str) -> None:
     sid = source["run_root"].name
     root, attempt_id = _repeat(pack, source, _lines())  # the document as the accepted run read it

@@ -92,10 +92,9 @@ def _edited(source: dict[str, Any], number: int) -> dict[str, Any]:
                                for row in source["source_requirements"]])
 
 
-def test_a_case_that_calls_an_operation_cited_on_a_changed_line_is_written_again() -> None:
+def test_a_case_that_calls_an_operation_cited_on_a_changed_line_is_carried_and_the_reviewer_is_told() -> None:
     plan = _edited(_resting(call="docs/spec.md:6 — x"), 3)  # the line 6 stands in the block of the third requirement
-    assert _carried(plan) == ["TC-2", "TC-4", "TC-5"]
-    assert next(group for group in plan["left"] if "TC-1" in group["case_ids"])["reason"] == "кейс опирается на строку изменённого требования: SREQ-0003"
+    assert _carried(plan) == ["TC-1", "TC-2", "TC-4", "TC-5"] and plan["operations_to_check"] == {"OP-1": ["TC-1"]}
 
 
 def test_a_case_that_holds_a_type_described_on_a_changed_line_is_written_again() -> None:
@@ -110,7 +109,8 @@ def test_an_operation_cited_on_a_line_nothing_changed_at_is_carried_as_before() 
 def test_an_operation_no_carried_case_calls_asks_nothing() -> None:
     source = _resting(call="docs/spec.md:5 — x")
     source["test_cases"][0]["steps"] = []
-    assert _carried(_edited(source, 3)) == ["TC-1", "TC-2", "TC-4", "TC-5"]
+    plan = _edited(source, 3)
+    assert _carried(plan) == ["TC-1", "TC-2", "TC-4", "TC-5"] and plan["operations_to_check"] == {}
 
 
 @pytest.mark.parametrize("mark", ["docs/spec.md:4-6 — x", "docs/spec.md:2,6 — x", "docs/spec.md:2, 6 — x", "docs/spec.md:6", "docs/spec.md:3–6 — x",
@@ -119,12 +119,13 @@ def test_an_operation_no_carried_case_calls_asks_nothing() -> None:
                          ids=["range", "list", "list-with-space", "no-description", "en-dash-range", "dash-separator", "huge-range", "dot-slash", "backslash",
                               "in-brackets", "range-in-brackets"])
 def test_every_form_of_a_cited_line_is_read(mark: str) -> None:
-    assert _carried(_edited(_resting(call=mark), 3)) == ["TC-2", "TC-4", "TC-5"]
+    assert _carried(_edited(_resting(types=mark), 3)) == ["TC-2", "TC-4", "TC-5"]
+    assert _edited(_resting(call=mark), 3)["operations_to_check"] == {"OP-1": ["TC-1"]}
 
 
 @pytest.mark.parametrize("doc", ["docs/spec.rst", "docs/spec.adoc", "docs/spec.markdown", "docs/my spec.md"])
 def test_a_document_of_any_kind_the_package_takes_is_read(doc: str) -> None:
-    assert _carried(_edited(_resting(call=f"{doc}:6 — x", doc=doc), 3)) == ["TC-2", "TC-4", "TC-5"]
+    assert _carried(_edited(_resting(types=f"{doc}:6 — x", doc=doc), 3)) == ["TC-2", "TC-4", "TC-5"]
 
 
 def _lines_run_in_carry(source: dict[str, Any]) -> int:
@@ -159,8 +160,8 @@ def test_no_requirements_leave_the_share_at_one() -> None:
     assert plan["carried"] == [] and plan["affected"] == [] and plan["share"] == 1.0
 
 
-def test_an_operation_of_the_setup_is_read() -> None:
-    assert _carried(_edited(_resting(call="docs/spec.md:6 — x", setup=True), 3)) == ["TC-2", "TC-4", "TC-5"]
+def test_a_type_of_the_setup_is_read() -> None:
+    assert _carried(_edited(_resting(types="docs/spec.md:6 — x", setup=True), 3)) == ["TC-2", "TC-4", "TC-5"]
 
 
 def test_the_schema_a_check_cites_is_read() -> None:
@@ -174,8 +175,8 @@ def test_a_range_that_holds_no_changed_line_is_carried() -> None:
 def test_the_reason_of_a_carry_that_goes_nowhere_names_the_requirements_a_case_rests_on() -> None:
     rows, blocks = _read(TEXT_OF_PAGE)
     source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows,
-              "operation_capabilities": [{"capability_id": "OP-1", "provenance": [f"{PAGE}:11 — x"]}]}
-    source["test_cases"][0]["steps"] = [{"operation": {"capability_id": "OP-1"}}]
+              "operation_capabilities": [{"capability_id": "OP-1", "provenance": [f"{PAGE}:1 — x"]}]}
+    source["test_cases"][0]["steps"] = [{"operation": {"capability_id": "OP-1"}, "inputs": [{"type_provenance": [f"{PAGE}:11 — x"]}]}]
     chosen = carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("по фамилии", "по имени")))
     assert chosen["carried"] == [] and "опираются на строки изменённых требований (SREQ-0002)" in chosen["reason"], chosen
 
@@ -346,25 +347,25 @@ def test_a_change_of_a_document_outside_its_requirements_carries_nothing(old: st
     assert (chosen["carried"], chosen.get("reason")) == ([], reason)
 
 
-def test_where_no_group_has_its_lines_confirmed_the_reason_says_so() -> None:
+def test_where_no_case_has_its_lines_confirmed_the_reason_says_so() -> None:
     rows = [{**row, "text": "Иными словами: " + row["text"]} for row in _read(TEXT_OF_PAGE)[0]]  # no record stands word for word on its line
     blocks = requirement_blocks(rows, {PAGE: TEXT_OF_PAGE.encode("utf-8")})
     source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
-    assert carry_choice(source, blocks, rows, blocks)["reason"] == "ни у одной связанной группы требований не подтверждены те же строки документов"
+    assert carry_choice(source, blocks, rows, blocks)["reason"] == "ни у одного кейса прошлого прогона не подтверждены те же требования и строки документов"
 
 
 def test_with_over_half_of_the_requirements_affected_the_reason_says_so() -> None:
     changed = TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11").replace("по фамилии", "по имени")
-    assert _chosen(changed)["reason"] == ("изменено или удалено требований: 2; кейсы прошлого прогона связывают с ними ещё 0 из 3 — "
-                                          "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+    assert _chosen(changed)["reason"] == ("изменено или удалено требований: 2 из 3; кейсов прошлого прогона 3, переносится 1 — "
+                                          "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
 
 
-def test_the_reason_counts_the_requirements_the_cases_tie_to_the_changed_ones() -> None:
+def test_the_reason_counts_the_cases_a_changed_requirement_takes_with_it() -> None:
     rows, blocks = _read(TEXT_OF_PAGE)
     source = {**_document(["", "", ""], [(1, 2, 3)]), "source_requirements": rows}  # one case checks all three
     chosen = carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11")))
-    assert chosen["reason"] == ("изменено или удалено требований: 1; кейсы прошлого прогона связывают с ними ещё 2 из 3 — "
-                                "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+    assert chosen["reason"] == ("изменено или удалено требований: 1 из 3; кейсов прошлого прогона 1, переносится 0 — "
+                                "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
 
 
 def _wide(changed: str = "") -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -372,22 +373,24 @@ def _wide(changed: str = "") -> tuple[list[dict[str, Any]], dict[str, Any]]:
     return _read("# Документ\n\n" + "".join(f"FR-{n}. Правило {n}{changed if n == 1 else ''}.\n\n" for n in range(1, 11)))
 
 
-def test_the_rule_of_the_groups_and_its_limit_are_what_they_were() -> None:
+def test_the_limit_is_over_half_of_the_requirements_and_of_the_cases() -> None:
     from tools.carry import MOST_AFFECTED
 
     rows, blocks = _wide()
     source = {**_document([""] * 10, [tuple(range(1, 9)), (9,), (10,)]), "source_requirements": rows}  # one case checks the first eight
     assert MOST_AFFECTED == 0.5
     assert [(len(sources), len(cases)) for sources, cases in tied_groups(source)] == [(8, 1), (1, 1), (1, 1)]
-    chosen = carry_choice(source, blocks, *_wide(" и ещё"))
-    assert chosen["carried"] == [] and len(chosen["affected"]) == 10  # eight of ten are tied to the one changed: over half, nothing is carried
+    chosen = carry_choice(source, blocks, *_wide(" и ещё"))  # eight of ten requirements are affected, two of the three cases stay: carried
+    assert [group["case_ids"] for group in chosen["carried"]] == [["TC-2"], ["TC-3"]] and len(chosen["affected"]) == 8
     assert carry_choice(source, blocks, *_wide())["affected"] == []  # nothing changed: all is carried
 
 
-def test_the_reason_of_a_document_with_common_rules_says_how_many_the_cases_tie() -> None:
+def test_the_reason_of_a_document_with_common_rules_says_how_many_cases_stay() -> None:
     rows, blocks = _wide()
     source = {**_document([""] * 10, [tuple(range(1, 9)), (9,), (10,)]), "source_requirements": rows}
-    assert "изменено или удалено требований: 1; кейсы прошлого прогона связывают с ними ещё 7 из 10" in carry_choice(source, blocks, *_wide(" и ещё"))["reason"]
+    text = "# Документ\n\n" + "".join(f"FR-{n}. Правило {n}{' и ещё' if n in (1, 9, 10) else ''}.\n\n" for n in range(1, 11))
+    assert carry_choice(source, blocks, *_read(text))["reason"] == ("изменено или удалено требований: 3 из 10; кейсов прошлого прогона 3, переносится 0 — "
+                                                                    "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
 
 
 def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
@@ -654,8 +657,8 @@ def test_a_receipt_of_style_samples_of_the_source_that_does_not_read_carries_not
 def test_no_earlier_run_says_nothing_and_a_run_that_never_carries_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted(tmp_path, monkeypatch)
     run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
-    monkeypatch.setattr(carry, "cases_never_carried", lambda *_run: carry.reason_for("NO_CARRY_AUTOTESTS"))
-    assert carry.plan_source(run_root) == (None, carry.REASONS["NO_CARRY_AUTOTESTS"])
+    monkeypatch.setattr(carry, "cases_never_carried", lambda *_run: carry.reason_for("NO_CARRY_CSV"))
+    assert carry.plan_source(run_root) == (None, carry.REASONS["NO_CARRY_CSV"])
     assert carry.plan_source(run_root)[0] is None
 
 
@@ -691,17 +694,9 @@ def test_where_most_are_not_verbatim_the_reason_says_so_before_the_order() -> No
 def test_a_removed_requirement_is_no_change_of_none() -> None:
     text = "# Документ\n\n" + "".join(f"FR-{n}. Правило {n}.\n\n" for n in range(1, 11))
     rows, blocks = _read(text)
-    source = {**_document([""] * 10, [tuple(range(1, 9)), (9,), (10,)]), "source_requirements": rows}
+    source = {**_document([""] * 10, [tuple(range(1, 11))]), "source_requirements": rows}  # one case checks all ten
     reason = carry_choice(source, blocks, *_read(text.replace("FR-1. Правило 1.\n\n", "")))["reason"]
-    assert reason.startswith("изменено или удалено требований: 1; кейсы прошлого прогона связывают с ними ещё 7 из 9"), reason
-
-
-def test_requirements_no_case_checks_are_not_counted_as_tied_by_cases() -> None:
-    text = "# Документ\n\n" + "".join(f"FR-{n}. Правило {n}.\n\n" for n in range(1, 11))
-    rows, blocks = _read(text)
-    source = {**_document([""] * 10, [tuple(range(1, 6))]), "source_requirements": rows}  # one case checks five, the other five have none
-    reason = carry_choice(source, blocks, *_read(text.replace("Правило 1.", "Правило один.")))["reason"]
-    assert "ещё 4 из 10" in reason, reason
+    assert reason.startswith("изменено или удалено требований: 1 из 9; кейсов прошлого прогона 1, переносится 0"), reason
 
 
 def test_a_package_that_changed_is_said_in_a_short_phrase_without_the_fingerprints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -724,9 +719,12 @@ def test_the_reason_of_a_source_the_choice_refused_wins_over_a_newer_one_that_do
     assert newer.name != root.name and carry.plan_source(root) == (None, "y")
 
 
-def test_the_texts_describe_the_carry_by_groups_and_tell_the_agent_to_retell_the_reason() -> None:
+def test_the_texts_describe_the_carry_by_cases_and_tell_the_agent_to_retell_the_reason() -> None:
     root = Path(__file__).resolve().parents[1]
     how_to_use, scan_md = [(root / name).read_text(encoding="utf-8") for name in ("HOW-TO-USE.md", "skills/orchestrate/references/scan.md")]
-    assert "половины требований группы" not in how_to_use and "touches more than half" not in scan_md
-    assert "Группа, где изменено хоть одно требование, пишется заново целиком" in how_to_use
-    assert "a group with a changed requirement is written anew" in scan_md and "retell it to the human once" in scan_md
+    assert "Перенос идёт группами" not in how_to_use and "goes whole or not at all" not in scan_md
+    assert "Перенос идёт по кейсам: кейс переносится, если не изменились требования, которые он проверяет" in how_to_use
+    assert "Кейс, который зовёт операцию, описанную изменённой строкой, переносится" in how_to_use
+    assert "В прогоне с автотестами кейсы переносятся так же, а автотесты пишутся заново." in how_to_use
+    assert "the cases are carried one by one" in scan_md and "retell it to the human once" in scan_md
+    assert "into a run with autotests nothing is carried" not in scan_md and "a run with autotests carries its cases too" in scan_md
