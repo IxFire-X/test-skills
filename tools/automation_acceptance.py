@@ -30,6 +30,7 @@ class Row(NamedTuple):
     needs: str | None = None  # the row that must give no row before this one runs (a skipped row gives none to an answer that is not judged by it)
     late: str | None = None  # a row without ``submit`` in ``at``: one of ``LATE``
     fresh: bool = False  # only a new answer is judged by it: a recorded one (a reuse, a repeated ``submit``) is not
+    via: str | None = None  # a check at ``submit`` that is not run here: the function of the core that does it (the code puts the field, a value of the answer that is another is refused)
 
 
 def _row(name: str, codes: str, at: str, fixer: str, run: Callable | None = None, **more: Any) -> Row:
@@ -122,7 +123,7 @@ TABLE = (
     _row("command", "RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE", "13", "model", _command, needs="runner"),
     _row("paths", "MATERIALIZATION_CONFLICT", "13", "model", _paths, needs="command"),
     _row("review_lists", "AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE", "234", "reviewer", _review_lists),
-    _row("review_ids", "AUTOTEST_REVIEW_SOURCE AUTOTEST_REVIEW_ISOLATION", "34", "reviewer", late="guarded"),
+    _row("review_ids", "AUTOTEST_REVIEW_SOURCE AUTOTEST_REVIEW_ISOLATION", "234", "code", via="tools.model_inputs._response_bindings"),
     _row("chain", "AUTOMATION_CORRECTION_PREDECESSOR AUTOMATION_CORRECTION_REVIEW AUTOMATION_CORRECTION_VERDICT AUTOMATION_REVIEW_BUDGET AUTOMATION_REVIEW_CADENCE AUTOMATION_REVISION_BUDGET "
          "AUTOMATION_RUNTIME_FAIL_REGENERATION AUTOTEST_REVIEW_SESSION", "3", "code", late="guarded"),
     _row("owned_bytes", "RUNNER_FILE_DIGEST INGEST_TESTS_CHANGED", "34", "human", late="bytes"),

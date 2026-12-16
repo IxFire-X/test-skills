@@ -1541,8 +1541,10 @@ def _response_bindings(
             add("/artifacts/autotest_review/reviewed_relations_sha256", implementation_relations_sha256(automation["artifacts"]["implementation_relations"]),
                 f"digest массива implementation_relations ответа tc-to-autotest:{instance} (не digest артефакта)")
             add("/artifacts/autotest_review/host_isolation_sha256", str(boundary["digest"]), f"boundary.digest (квитанция automation-review-boundary-{instance})")
-            for key in ("source_digest", "effective_bundle_receipt_digest"):
-                add(f"/artifacts/autotest_review/source/{key}", str(automation["artifacts"]["source"][key]), f"source.{key} ответа tc-to-autotest:{instance}")
+            for key in ("source_digest", "effective_bundle_receipt_digest", "document_id", "revision"):  # the document and its revision are the generator's answer's too: the check of the chain refuses another at materialize
+                add(f"/artifacts/autotest_review/source/{key}", automation["artifacts"]["source"][key], f"source.{key} ответа tc-to-autotest:{instance}")
+            for key in ("reviewer_session_id", "generator_invocation_id", "reviewer_invocation_id"):  # the ids of the session are the boundary's (the host's), never the reviewer's
+                add(f"/artifacts/autotest_review/{key}", str(boundary[key]), f"boundary.{key} (квитанция automation-review-boundary-{instance})")
             files = {row["file_id"]: row["content_digest"] for row in automation["artifacts"]["generated_files"]}
             for index, row in enumerate(review["reviewed_files"]):
                 if row["file_id"] in files:

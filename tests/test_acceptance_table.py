@@ -36,7 +36,7 @@ def test_every_row_has_a_fixer_a_name_once_and_codes_of_its_own() -> None:
 def test_a_row_that_is_not_at_submit_names_why_and_a_row_at_submit_is_run_by_the_table() -> None:
     for row in table.TABLE:
         assert (row.late in table.LATE) is (not _early(row)), f"row {row.name}: «late» is a reason of a row that is not at submit, and only of it (one of {table.LATE})"
-        assert (row.run is not None) is _early(row), f"row {row.name}: a check at submit is run by the table; a check at materialize or ingest only is its owner's own function"
+        assert (row.run is not None or row.via is not None) is _early(row) and not (row.run and row.via), f"row {row.name}: a check at submit is run by the table or says by ``via`` which function of the core does it; a check at materialize or ingest only is its owner's own function"
 
 
 def test_every_moment_the_table_names_has_a_row_and_the_moments_with_a_builder_are_the_ones_of_submit() -> None:
@@ -171,3 +171,11 @@ def test_a_java_method_that_is_no_test_is_refused_by_the_runner_row_on_each_java
                                                       content_digest="sha256:" + hashlib.sha256(java.encode()).hexdigest())
     artifact["artifacts"]["generated_symbols"] = [{"file_id": "FILE-products", "symbol_id": "SYMBOL-products", "locator": _method("count")}]
     assert [row["code"] for row in table._runner({**context, "project": tmp_path, "attempt": {"module": "."}, "document": document, "value": artifact})] == ["RUNNER_NOT_A_TEST"]
+
+
+def test_a_check_at_submit_that_the_core_does_is_named_by_a_function_that_is_there() -> None:
+    import importlib
+
+    for row in (row for row in table.TABLE if row.via):
+        module, _, name = row.via.rpartition(".")
+        assert hasattr(importlib.import_module(module), name), f"row {row.name}: {row.via} is not there"
