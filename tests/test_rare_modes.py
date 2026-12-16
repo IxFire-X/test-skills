@@ -108,9 +108,9 @@ def test_prepare_of_a_batch_of_a_run_with_cases_names_the_import_insert(tmp_path
 @pytest.mark.parametrize(("stage", "mode"), [("tc-to-autotest:r1", "stand"), ("tc-generator:BATCH-a", "import"), ("autotest-reviewer:r1", "param-groups")])
 def test_the_budget_of_a_step_counts_the_bytes_of_its_insert(plain, stage: str, mode: str) -> None:
     role = stage.split(":", 1)[0]
-    plain.setattr(step_size, "step_modes", lambda _root, _stage: (mode,))
+    plain.setattr(step_size, "step_modes", lambda _root, _stage, *_rest: (mode,))  # the state and the attempt a caller hands on follow the stage
     budget = stage_steps._budget(ROOT, {"stage": stage}, {"files": [], "bindings": []})
-    plain.setattr(step_size, "step_modes", lambda _root, _stage: ())
+    plain.setattr(step_size, "step_modes", lambda _root, _stage, *_rest: ())
     plain_budget = stage_steps._budget(ROOT, {"stage": stage}, {"files": [], "bindings": []})
     assert budget["bytes"] - plain_budget["bytes"] == step_size.role_files(role, (mode,))[-1].stat().st_size
 

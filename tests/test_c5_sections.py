@@ -118,3 +118,34 @@ def test_the_run_of_a_plan_the_human_answered_by_sections_is_closed_by_the_aband
                           capture_output=True, text=True, encoding="utf-8", cwd=str(Path(__file__).resolve().parents[1]), check=False)  # the command as the reference prints it
     assert done.returncode == 0 and json.loads(done.stdout)["status"] == "ok", done.stdout
     assert "finish --project <abs> --run <id> --abandon LEFT_BEFORE_REVIEW" in (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "sections.md").read_text(encoding="utf-8")
+
+
+def _chapter_then_its_parts(project: Path, monkeypatch: pytest.MonkeyPatch, parts: tuple[int, ...]) -> tuple[str, list[str]]:
+    """The way after ``STEP_OVER_WINDOW``: the run of «Глава 1» ended without a set, the runs of its *parts* and of the chapters 2 and 3 have a CSV."""
+    chapter = _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    done = [_run(project, monkeypatch, f"{DOC}#Раздел 1.{number}") for number in parts] + [_run(project, monkeypatch, f"{DOC}#{number}. Глава {number}") for number in (2, 3)]
+    _outcomes(monkeypatch, csv=tuple(done), no_set=(chapter,))
+    return chapter, done
+
+
+def test_the_parts_of_a_chapter_that_passed_are_not_lost_where_the_run_of_the_chapter_ended_without_a_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((20, 20), (20, 20), (20, 20)))
+    _chapter_then_its_parts(project, monkeypatch, (1, 2))
+    assert _rows(project) == [("Раздел 1.1", 20, "passed"), ("Раздел 1.2", 20, "passed"), ("2. Глава 2", 40, "passed"), ("3. Глава 3", 40, "passed")]
+    assert where(project, DOC)["complete"] is True
+
+
+def test_a_part_of_a_chapter_whose_run_ended_without_a_set_is_not_started_where_no_run_took_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((20, 20), (20, 20), (20, 20)))
+    _chapter_then_its_parts(project, monkeypatch, (1,))
+    assert _rows(project) == [("Раздел 1.1", 20, "passed"), ("Раздел 1.2", 20, "not_started"), ("2. Глава 2", 40, "passed"), ("3. Глава 3", 40, "passed")]
+    with pytest.raises(AssembleRefused) as refused:
+        assemble(project, [], doc=DOC)
+    assert refused.value.code == "ASSEMBLE_SECTIONS_MISSING"
+
+
+def test_a_chapter_whose_run_ended_without_a_set_and_that_has_no_parts_is_no_csv_with_its_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((20, 20), (20, 20), (20, 20)))
+    chapter, _done = _chapter_then_its_parts(project, monkeypatch, ())
+    first = where(project, DOC)["sections"][0]
+    assert (first["section"], first["state"], first["code"], first["run_id"]) == ("1. Глава 1", "no_csv", "LEFT_BEFORE_REVIEW", chapter)
