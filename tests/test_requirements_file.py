@@ -33,7 +33,7 @@ WHOLE = """# Требования, взятые в прогон
 
 Строки ниже взяты кодом из ваших документов, какими они были в начале прогона (пароль в ячейке CSV с кейсами заменён на <пароль>), — это не пересказ модели. Файл только показывает разметку: прогон его не читает, правка файла ничего не меняет.
 
-Что дальше: прогон не останавливается, по требованиям с пометкой «в кейсы» пишутся кейсы. Если взято не то или чего-то не хватает, остановите агента и попросите начать новый прогон.
+Что дальше: прогон ждёт вашего ответа — в части требований пробелы. Назовите агенту, какие исключить, или скажите «продолжай».
 
 | Код | Строка документа | Где | Дальше |
 |---|---|---|---|
@@ -201,6 +201,7 @@ def test_a_run_left_by_abandon_says_it_stopped(tmp_path: Path, monkeypatch: pyte
 
 def test_the_file_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root, _said = _marked(tmp_path, monkeypatch, capsys)
+    assert submit_scope(capsys, root, {"decision": "continue"})[0] == 0  # the requirement the code leaves out (TBD) holds the pause: the human lets it go on
     (root / "requirements.md").write_text("| SREQ-9999 | своё | — | в кейсы |\n", encoding="utf-8")
     (root / "incoming" / "plan.json").write_text(json.dumps({"subject": "Клиника"}, ensure_ascii=False), encoding="utf-8")
     code, out = api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", "plan", "--dry-run"])
@@ -216,6 +217,7 @@ def test_a_file_that_cannot_be_written_stops_nothing(tmp_path: Path, monkeypatch
     (root / "requirements.md").mkdir()
     said = _submit_marker(capsys, root, _rows(tmp_path, ROWS), [])
     assert said["requirements_file_error"] and "requirements_file" not in said
+    assert submit_scope(capsys, root, {"decision": "continue"})[0] == 0
     code, out = submit_plan(capsys, root)
     assert code == 0 and out["result"]["requirements_file_error"], out
 

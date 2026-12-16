@@ -553,8 +553,9 @@ WINDOW_CLOSES = {"STAGE_RETRY_EXHAUSTED": ("autotest-reviewer:r1", "autotest-rev
 
 
 def window_closed(root: Path, state: Mapping[str, Any], attempt_id: str, reason_code: Any) -> bool:
-    """Whether the closing with *reason_code* is the one after the window stop: the same question for the review the closing leaves."""
-    return any(window_stop(root, state, attempt_id, stage) for stage in WINDOW_CLOSES.get(str(reason_code), ()))
+    """Whether the closing with *reason_code* is the one after the window stop: the same question for the review the closing leaves — and not for a review the journal answered: the answer
+    was taken, and what closed the run is another thing.  No attempt, no question.  The one place of it: ``run_pipeline`` (``next_request``) and ``run_report`` (the first line) ask it here."""
+    return bool(attempt_id) and any(window_stop(root, state, attempt_id, stage) for stage in WINDOW_CLOSES.get(str(reason_code), ()) if not _answered(state, attempt_id, stage))
 
 
 def _window_exit(root: Path, stage: str, message: str) -> dict[str, Any]:

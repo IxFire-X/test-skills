@@ -85,9 +85,15 @@ _CUT = re.compile("|".join((r"требует\s+уточнени\w*", r"откр�
 _BEFORE, _AFTER = re.compile(r"(?<!\w)(?:не|нет|без)\s+\Z", re.IGNORECASE), re.compile(r"\s*(?:закрыт[ыао]?(?!\w)|нет\s*(?:[.,;:!?—-]|$))", re.IGNORECASE)  # the denial next to a mark: «не требует уточнения», «открытых вопросов нет»
 
 
+def _cut_mark(text: str) -> str | None:
+    """The first mark of ``_CUT`` in the text that nothing denies right before or after it, as the text has it; None where there is none."""
+    return next((" ".join(found.group(0).split()) for found in _CUT.finditer(text)
+                 if not _BEFORE.search(text, max(0, found.start() - 8), found.start()) and not _AFTER.match(text, found.end())), None)
+
+
 def _cuts(text: str) -> bool:
     """The text carries a mark of ``_CUT`` that nothing denies right before or after it."""
-    return any(not _BEFORE.search(text, max(0, found.start() - 8), found.start()) and not _AFTER.match(text, found.end()) for found in _CUT.finditer(text))
+    return _cut_mark(text) is not None
 
 
 UNCLEAR_REASON = "ожидаемый результат не задан (в документе помечено неясным)"
@@ -114,10 +120,16 @@ def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
     return lines
 
 
+def unset_marks(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None) -> dict[str, str]:
+    """``{requirement: the mark}`` of the requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
+    lines = doc_lines(requirements, texts or {})
+    found = {str(row["source_requirement_id"]): _cut_mark(str(row.get("text") or "")) or _cut_mark(lines.get(str(row["source_requirement_id"]), "")) for row in requirements}
+    return {sid: mark for sid, mark in found.items() if mark}
+
+
 def unset_ids(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None) -> set[str]:
     """The requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
-    lines = doc_lines(requirements, texts or {})
-    return {str(row["source_requirement_id"]) for row in requirements if any(_cuts(part) for part in (str(row.get("text") or ""), lines.get(str(row["source_requirement_id"]), "")))}
+    return set(unset_marks(requirements, texts))
 
 
 def cut_rows(requirements: Sequence[Mapping[str, Any]], left: set[str], imported: Mapping[str, Any] | None = None, texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
@@ -181,6 +193,28 @@ def gap_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
                 continue
             rows.append({"requirement": token, "source_requirement_ids": owners, "missing": parts[1],
                          "blocks": parts[2], "question": parts[3], "warning": text})
+    return rows
+
+
+def cut_marks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
+    """``{requirement: the mark}`` the code found in the requirements of the marker of the attempt (``unset_marks``): the words the report gives for a requirement it left out; none before the marker."""
+    marker = _marker(Path(root).resolve(), state, attempt_id)
+    return unset_marks(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state)) if marker is not None else {}
+
+
+def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapping[str, Any], left: set[str]) -> list[dict[str, Any]]:
+    """The requirements the code leaves out of the plan (``cut_rows``) as gaps, in the form of the four-field warnings of the marker: they take the pause one the model left out takes
+    (``scope_state``), and the question to the human says who cut it and why.  *left*: those the human left out already."""
+    from tools.cases_import import run_skeleton  # a cycle at the top: cases_import takes the scope back
+
+    requirements, texts = requirements_of(marker), document_texts(root, attempt_id, state)
+    attempt = next((item for item in state.get("attempts") or [] if item.get("attempt_id") == attempt_id), {"attempt_id": attempt_id})
+    marks, rows = unset_marks(requirements, texts), []
+    for cut in cut_rows(requirements, left, run_skeleton(root, attempt), texts):
+        sid = cut["source_requirement_id"]
+        missing, blocks, question = f"в тексте «{marks[sid]}» ожидаемый результат не задан", "кейса не будет", "Оставить вне охвата или уточнить в документе?"
+        rows.append({"requirement": sid, "source_requirement_ids": [sid], "missing": missing, "blocks": blocks, "question": question,
+                     "warning": f"{sid}: вынесено кодом — {missing}; {blocks}. {question}"})
     return rows
 
 
@@ -305,8 +339,8 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     root = Path(run_root).resolve()
     state = state if state is not None else pilot_state.derive_state(root)
     marker = marker if marker is not None else _marker(root, state, attempt_id)
-    gaps = gap_rows(marker) if marker is not None else []
     decision = read_decision(root, attempt_id, state)
+    gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)})] if marker is not None else []
     no_pause = _no_pause(root)
     return {"pending": bool(gaps) and decision is None and not no_pause, "gaps": gaps, "decision": decision, "no_pause": no_pause,
             "known": marker is not None}
@@ -369,7 +403,7 @@ def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     root = Path(run_root).resolve()
     state = state if state is not None else pilot_state.derive_state(root)
     marker = _marker(root, state, attempt_id)
-    if marker is None or not gap_rows(marker):
+    if marker is None or not scope_state(root, attempt_id, state, marker)["gaps"]:
         return None
     from tools.confined_output import atomic_write_confined_bytes_at_root
 

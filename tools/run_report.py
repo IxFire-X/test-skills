@@ -1187,13 +1187,15 @@ def _generator_questions(root: Path, attempt_id: str | None) -> list[dict[str, A
 
 def _unconfirmed(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict[str, Any]:
     """``{"unconfirmed": {"count", "requirements"}}`` of the requirements the marker asks about (``scope_pause.unclear_rows``); nothing when none."""
-    from tools.scope_pause import unclear_rows
+    from tools.scope_pause import cut_marks, unclear_rows
 
     rows = unclear_rows(root, attempt_id, state) if attempt_id else []
     ids = sorted({row["source_requirement_id"] for row in rows})
     cut = sorted({row["source_requirement_id"] for row in rows if row.get("no_case")})  # the requirements left without a case: no expected result
+    marks = cut_marks(root, str(attempt_id), state) if cut else {}  # the words of the text that left each out: the first line of the report says them
     return {"unconfirmed": {"count": len(ids), "requirements": [item for item in map(_identifier, ids) if item],
-                            **({"without_case": [item for item in map(_identifier, cut) if item]} if cut else {})}} if ids else {}
+                            **({"without_case": [item for item in map(_identifier, cut) if item],
+                                "cut_marks": {item: marks.get(sid, "") for sid in cut if (item := _identifier(sid))}} if cut else {})}} if ids else {}
 
 
 def _boundary_fresh(pilot: Any, root: Path, attempt_id: str, revision: int) -> bool | None:
@@ -1579,16 +1581,12 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason_code: Any) -> bool:
-    """Whether the run was closed by the window stop (``stage_steps.window_stop``) — asked for the stages of the two closings such a stop leaves and no other, and not of a stage whose
-    answer the journal took: the review that did not fit the window but was answered is not what closed the run (``stage_steps.window_closed`` asks it too, and is not mine).  A
-    question that cannot be answered now leaves the words of the closing as they were, as in ``run_pipeline``."""
-    from tools.stage_steps import WINDOW_CLOSES, window_stop  # the heavy module, asked only for a closing a window stop leaves
+    """Whether the run was closed by the window stop: the question of its owner (``stage_steps.window_closed``, the one ``run_pipeline`` asks), for the two closings such a stop leaves and no
+    other.  A question that cannot be answered now leaves the words of the closing as they were, as in ``run_pipeline``."""
+    from tools.stage_steps import WINDOW_CLOSES, window_closed  # the heavy module, asked only for a closing a window stop leaves
 
     try:
-        if not attempt_id:
-            return False
-        answered = {str(row.get("stage_instance_id")) for row in state["events"] if row.get("attempt_id") == str(attempt_id) and row["event_type"] == "MODEL_RESPONSE_RECEIVED"}
-        return any(window_stop(root, state, str(attempt_id), stage) for stage in WINDOW_CLOSES.get(str(reason_code), ()) if stage not in answered)
+        return str(reason_code) in WINDOW_CLOSES and window_closed(root, state, attempt_id, reason_code)
     except (KeyError, OSError, TypeError, ValueError):
         return False
 
@@ -1643,6 +1641,22 @@ def _scope_lines(report: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _scope_headline(report: Mapping[str, Any]) -> list[str]:
+    """The line «Охват N из M» of the top of the report where the code left requirements out of the plan for the words of their text (the ones in ``unconfirmed.without_case``), with the
+    requirement and the words; the human's own exclusions are in the count and said by number.  Nothing where the code left none out."""
+    unconfirmed = report.get("unconfirmed") or {}
+    cut, total = unconfirmed.get("without_case") or [], (report.get("counts") or {}).get("requirements")
+    if not cut or not isinstance(total, int):
+        return []
+    marks, by_words = unconfirmed.get("cut_marks") or {}, {}
+    for item in cut:
+        by_words.setdefault(marks.get(item) or "", []).append(item)
+    said = "; ".join(f"{', '.join(items[:5]) + (f' и ещё {len(items) - 5}' if len(items) > 5 else '')} вынесено — " + (f"в тексте «{words}»" if words else "в тексте помечено неясным")
+                     for words, items in by_words.items())
+    excluded = len((report.get("scope") or {}).get("out_of_scope") or [])
+    return [f"Охват {total - len(cut) - excluded} из {total}: {said}" + (f"; ещё {excluded} — по решению человека" if excluded else "") + ".", ""]
+
+
 def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     """The «Итог» block at the top: the outcome of the review in a line, the warning when the reviewer missed a control error and, for a partial
     acceptance, the numbers, the files to work with and the requirements left without a case."""
@@ -1651,7 +1665,7 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
 
     acc = report.get("acceptance")
     if not acc:
-        return _label_lines(report)  # no review (a set the review could not hold): the warning of the numbers still stands first
+        return [*_scope_headline(report), *_label_lines(report)]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
     total, accepted, removed, rework = acc["generated"], acc["accepted"], acc["removed"], acc.get("rework")
     left, tests = total - accepted, _tests_clause(report)  # the cases not in the set
     done = (report.get("counts") or {}).get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
@@ -1668,7 +1682,7 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
         head = f"**ТРЕБУЕТ ДОРАБОТКИ:** отклонено {removed} из {total} кейсов — больше допустимого ({acc['share']} %)."
     else:
         head = "**ТРЕБУЕТ ДОРАБОТКИ:** замечание ревьюера относится ко всему набору."
-    lines = ["## Итог", "", head, ""]
+    lines = ["## Итог", "", *_scope_headline(report), head, ""]
     lines += [escape_inline(line), ""] if (line := next((line for line in report.get("openspec_scope") or [] if line.startswith(PARTIAL)), None)) else []  # never a clean «ПРИНЯТ» with a scope not whole
     one = _one_cause(report)
     if one:

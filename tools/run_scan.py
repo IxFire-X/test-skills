@@ -1276,15 +1276,42 @@ def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> lis
 
 def outside_task_problems(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> tuple[list[Path], list[tuple[str, HostStop]]]:
     """``(the files the flags of the scan name that lie in the project outside the module, [(path, the stop of each document the rules of the inventory leave out)])``.
-    A CSV of --cases they leave out (a secret, an excluded folder) is not a stop here and stays out of the inventory: the step that reads it then refuses it as changed
-    (IMPORT_CSV_CHANGED).  ``scan`` stops on the first of the stops, ``ready`` says them all."""
+    A CSV of --cases they leave out by its place or name (an excluded folder, a secret in the name) is the stop ``CASES_CSV_NOT_IN_INVENTORY``: it would stay out of the inventory, and the
+    step that reads it would refuse it as changed (IMPORT_CSV_CHANGED); one left out for what it holds (a cell like a password, hidden on scan) is taken, as before.  ``scan`` stops on the
+    first of the stops, ``ready`` says them all."""
     from tools.project_inventory import outside_task_documents
 
     files, problems = outside_task_documents(project, module_root, _flag_files(project, docs, cases), skill_pack_root=_scan_skill_pack_root(project))
-    stops = [(path, HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит", task_doc_fix(path, problem),
-                             cause=task_doc_cause(problem)))
-             for path, problem in problems.items() if not (path == cases and path not in [row["path"] for row in _docs_entries(project, docs)])]
+    named = [row["path"] for row in _docs_entries(project, docs)]
+    stops = [(path, cases_csv_stop(path, reason) if path == cases and path not in named else
+              HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит", task_doc_fix(path, problem), cause=task_doc_cause(problem)))
+             for path, problem in problems.items() if not (path == cases and path not in named and (reason := _csv_reason(project, path)) is None)]
     return files, stops
+
+
+def _csv_reason(project: Path, path: str) -> str | None:
+    """Why the CSV of ``--cases`` cannot join the inventory by its place or its name (a folder the rules leave out, a secret in the name) — never by what it holds: a cell that looks like a
+    password is hidden on scan and the CSV is taken, as it always was."""
+    from tools.project_inventory import task_document_problem  # as ``outside_task_problems`` takes it: asked only for a CSV the inventory lacks
+
+    return task_document_problem(project, path, skill_pack_root=_scan_skill_pack_root(project), contents=b"")
+
+
+def cases_csv_stop(path: str, reason: str) -> HostStop:
+    """``CASES_CSV_NOT_IN_INVENTORY``: the CSV of ``--cases`` is a file the run binds by the digest of its inventory; one the inventory leaves out cannot be told changed after ``scan``."""
+    return HostStop("CASES_CSV_NOT_IN_INVENTORY", f"CSV кейсов {path} не войдёт в опись прогона: {reason}; такой прогон не сможет проверить, что CSV не менялся после scan")
+
+
+def cases_left_out(project: Path, inventory: Mapping[str, Any], cases: str | None) -> HostStop | None:
+    """The stop for the CSV of ``--cases`` the built inventory does not hold — a folder the rules leave out in the module, the module itself at ``.`` included — with the reason a document
+    of ``--docs`` in the same place gets (``_csv_reason``, else the rule that excluded the folder); None where the inventory holds it, or leaves it out for what it holds (a cell like a password)."""
+    if not cases or any(isinstance(item, Mapping) and str(item["project_path"]) == cases for item in inventory.get("files", [])):
+        return None
+    reason = _csv_reason(project, cases)
+    if reason is None and any(row.get("project_path") == cases and row.get("reason_code") == "SECRET_SUSPECTED" and row.get("scanner_rule_id") not in _NAME_RULES
+                              for row in inventory.get("exclusions", [])):
+        return None
+    return cases_csv_stop(cases, reason or _exclusion_note(inventory, cases).strip(" ()"))
 
 
 def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> list[Path]:
@@ -1295,6 +1322,19 @@ def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None
     if stops:
         raise stops[0][1]
     return files
+
+
+def archive_without_cases(task_paths: Sequence[str], cases: bool) -> HostStop | None:
+    """The stop for an archived OpenSpec change named in ``--docs`` without ``--cases``: the archive is the change of the cases a CSV holds already — it is judged against them, never alone.
+    One function for the plan (the request, before any inventory) and for the scope of the task documents (``scan`` and the envelope)."""
+    from tools.build_context import openspec_archive_deltas  # a cycle at the top: build_context takes ``printed_or`` back from here
+    from tools.doc_sections import split_spec  # as ``_read_docs`` takes it: the section of a document is read only where documents are
+
+    archived = [] if cases else openspec_archive_deltas([split_spec(path)[0] for path in task_paths])
+    if not archived:
+        return None
+    shown = ", ".join(archived[:3]) + (f" и ещё {len(archived) - 3}" if len(archived) > 3 else "")
+    return HostStop("OPENSPEC_SOURCE_CONFLICT", f"в --docs назван архив OpenSpec ({shown}), а CSV кейсов не указан: архив идёт только вместе с CSV", cause="archive-without-cases")
 
 
 def left_out_documents(inventory: Mapping[str, Any], entries: Sequence[Mapping[str, str]]) -> list[tuple[str, HostStop]]:
@@ -1339,6 +1379,8 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     task_paths = [row["path"] for row in entries]
     if (left := left_out_documents(inventory, entries)):
         raise left[0][1]
+    if (archive := archive_without_cases(task_paths, bool(cases))) is not None:
+        raise archive
     task_ids = [str(by_path[path]["opaque_id"]) for path in task_paths]
     _bound_docs(inventory, raw)
     others = {str(item["opaque_id"]) for item in to_do if str(item["project_path"]) not in task_paths}

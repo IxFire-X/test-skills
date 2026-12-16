@@ -9,7 +9,7 @@ import pytest
 from tests import test_requirement_labels as labels
 from tests.test_openspec_selection import _scan
 from tests.test_requirement_labels import DOC, _marker, _project
-from tests.test_scope_pause import _published_plan_of, _submit_plan
+from tests.test_scope_pause import _published_plan_of, _record, _submit_plan
 from tests.test_sections import _plan
 from tests.test_unclear_questions import FIRST, _marked_run
 from tools import scope_pause
@@ -22,6 +22,7 @@ ROWS = [{"source_requirement_id": "SREQ-1", "text": TBD}, {"source_requirement_i
 
 def test_a_requirement_marked_unset_is_left_out_of_the_plan_and_keeps_its_question(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root, attempt_id = _marked_run(tmp_path, TBD)
+    _record(root, attempt_id, excluded=[], reason=None, proceed=True)  # the pause of a requirement the code cuts: the human lets it go on
     assert _submit_plan(capsys, root)[0] == 0
     plan = _published_plan_of(root, attempt_id)
     assert plan["out_of_scope"] == [{"source_requirement_id": FIRST, "reason": scope_pause.UNCLEAR_REASON}]
@@ -53,7 +54,8 @@ def test_a_document_marked_unset_in_every_requirement_is_not_cut() -> None:
 
 
 def test_the_report_says_in_one_line_how_many_requirements_have_no_case_and_why(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root, _attempt_id = _marked_run(tmp_path, TBD)
+    root, attempt_id = _marked_run(tmp_path, TBD)
+    _record(root, attempt_id, excluded=[], reason=None, proceed=True)
     assert _submit_plan(capsys, root)[0] == 0
     write_report(root.parent.parent, root.name)
     line = f"- без кейсов: 1 требование ({FIRST}) — ожидаемый результат не задан, в документе помечено неясным; вопросы аналитику — questions-for-analyst.md; прогон не останавливался"
@@ -64,6 +66,7 @@ def test_the_report_says_in_one_line_how_many_requirements_have_no_case_and_why(
 def test_a_mark_the_marker_worded_away_is_found_in_the_line_of_the_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     scan = _scan(_project(tmp_path, "1.1.1. Оплата картой.\n2.1.1. Размер страницы — TBD.\n"), monkeypatch, [DOC])
     assert _marker(tmp_path / "project", scan, 2, capsys)[0] == 0  # the rows say «Требование 2» without the mark
+    _record(Path(scan["run_root"]), scan["attempt_id"], excluded=[], reason=None, proceed=True)
     assert _plan(scan, capsys)[0] == 0
     plan = _published_plan_of(Path(scan["run_root"]), scan["attempt_id"])
     assert plan["out_of_scope"] == [{"source_requirement_id": "SREQ-0002", "reason": scope_pause.UNCLEAR_REASON}]

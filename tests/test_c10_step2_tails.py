@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_project import write
-from tests.test_scan_plan_table import _stops, agree
+from tests.test_scan_plan_table import _scan, _stops, agree
 from tests.test_sections import _doc, _size_row
 from tests.test_requirement_labels import DOC, _project
 from tools import build_context, fixes, ready, run_pipeline, run_report, stage_steps
@@ -26,7 +26,7 @@ def test_a_document_over_the_cap_by_a_few_is_split_in_two_halves_not_a_full_run_
 
 def test_a_run_is_never_smaller_than_its_largest_section_nor_over_the_cap() -> None:
     assert _sums([30, 5, 5], 36) == [30, 10]
-    assert _sums([25, 25, 20], 50) == [50, 20]
+    assert _sums([25, 25, 20], 50) == [25, 45]  # 50 + 20 is the greedy one; no section is cut, and the runs are as even as they can be
 
 
 def test_the_number_of_the_runs_stays_what_the_greedy_split_gave() -> None:
@@ -77,6 +77,13 @@ def test_the_whole_file_or_the_named_glossary_says_nothing(tmp_path: Path) -> No
     project = _project(tmp_path / "second", INTRO + TERMS + PAY)
     rows = [row["id"] for row in ready.check(project, [f"{DOC}#1. Платёж", f"{DOC}#Термины и определения", f"{DOC}#Требования"], "cases-only-v1")["checks"]]
     assert "docs:section" not in rows
+
+
+def test_scan_says_the_same_warning_in_its_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, INTRO + TERMS + PAY)
+    exit_code, answer = _scan(project, monkeypatch, docs=[f"{DOC}#1. Платёж"])
+    said = [line for line in answer.get("warnings") or [] if "модель увидит только названные разделы" in line]
+    assert exit_code == 0 and len(said) == 1 and said[0].endswith(f'добавьте раздел: --docs "{DOC}#Термины и определения"'), answer
 
 
 # ---- the window is the reason only when it was ---------------------------------------------------------------------------------------------

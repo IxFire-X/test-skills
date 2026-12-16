@@ -178,7 +178,7 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
     if module is None and (status == "conflict" or status == "needs_input" and not (Path(project) / ".skillsrc").is_file()) and module_choice(project):
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
     if status == "error" and receipt.get("_fix") and stack_catalog.NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop, with or without a .skillsrc: no module of a supported stack
-        return [_row("skillsrc", CASES, "STOP", str(receipt["_message"]), str(receipt["_fix"]), {"no_module": True})]
+        return [verdict("skillsrc", "STOP", "NO_SUPPORTED_MODULE", str(receipt["_message"]), str(receipt["_fix"]), details={"no_module": True})]
     if not (Path(project) / ".skillsrc").is_file():
         return [_row("skillsrc", CASES, "OK", ".skillsrc нет — первый scan создаст его по проекту")] if status in {"preview", "created"} else \
             [_row("skillsrc", CASES, "STOP", ".skillsrc не создаётся: " + (_question_text(receipt.get("questions")) if status == "needs_input"
@@ -399,8 +399,28 @@ def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str]
     return rows
 
 
+def section_rows(documents: Mapping[str, str], named: Mapping[str, Sequence[str]]) -> list[dict[str, Any]]:
+    """A warning for each document named by sections whose intro, or whose section of terms, the model will not see: it reads the lines of the sections named and nothing else of the file."""
+    rows = []
+    for path, titles in named.items():
+        text = documents[path]
+        try:
+            intro, defining = doc_sections.left_out_parts(text, [doc_sections.find_section(text, title, path) for title in titles])
+        except doc_sections.SectionMissing:
+            continue  # the docs row says it
+        if intro is None and not defining:
+            continue
+        parts = ([f"вступление ({'строка' if intro[0] == intro[1] else 'строки'} {intro[0]}–{intro[1]})"] if intro else []) + [f"«{title}»" for title in defining]
+        target = defining[0] if defining else next((title for _line, level, title in doc_sections.headings(text) if level == 1), None)
+        fix = ("если там определения или общие условия, добавьте раздел: --docs " + run_scan.printed_or(f"{path}#{target}", f'"{path}#…" (заголовок «{target}» с символом, который оболочка читает иначе: набери аргумент сам)')
+               if target else f"если там определения или общие условия, назовите файл целиком: --docs {run_scan.printed_or(path, path)}")
+        rows.append(_row("docs:section", CASES, "WARN", f"из {path} модель увидит только названные разделы; " + (", ".join(parts[:-1]) + " и " if len(parts) > 1 else "") + f"{parts[-1]} — нет", fix))
+    return rows
+
+
 def check_size(project: Path, docs: Sequence[str], automation: bool, language: str | None = None, state: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
-    """The numbers of the plain documents against what one review holds (``build_context.large_document``): a line, never a stop — the plan stops a run that cannot be reviewed."""
+    """The numbers of the plain documents against what one review holds (``build_context.large_document``): a line, never a stop — the plan stops a run that cannot be reviewed; and, for a
+    document named by sections, what the sections leave out (``section_rows``)."""
     root = Path(project).resolve()
     documents: dict[str, str] = {}
     named: dict[str, list[str]] = {}
@@ -416,7 +436,7 @@ def check_size(project: Path, docs: Sequence[str], automation: bool, language: s
         found = build_context.large_document(root, documents, named, automation, language=language)
     except (OSError, ValueError):  # a foreign .skillsrc (SkillsrcError is a ValueError): the skillsrc row says what is wrong
         return []
-    return [_row("docs:size", CASES, "WARN", build_context.say(found[1], found[2]))] if found else []
+    return [*([_row("docs:size", CASES, "WARN", build_context.say(found[1], found[2]))] if found else []), *section_rows(documents, named)]
 
 
 # ---- the stages of the plan -------------------------------------------------------------------------------------------------------------------------------
@@ -446,6 +466,8 @@ def check_module(project: Path, module_id: str | None) -> tuple[dict[str, Any], 
             held = _modules(project, None)
         except (OSError, ValueError):  # said below, by the choice itself
             held = None
+    if discovery is not None and discovery.get("status") == "error" and stack_catalog.NO_MODULE_ERRORS.issuperset(discovery.get("errors") or ["?"]):  # nothing of a supported stack to write a .skillsrc by
+        return verdict("module", "STOP", "NO_SUPPORTED_MODULE", *stack_catalog.no_module_text(Path(project).resolve())), None
     choice = module_choice(project, held, discovery) if module_id is None else None
     if choice:
         return verdict("module", "STOP", "MODULE_REQUIRED", choice, "повторите команду с --module <id> из этого списка"), None
@@ -505,6 +527,8 @@ def request_verdicts(project: Path, typed: Sequence[str], cases: str | None, ref
     except run_scan.HostStop as stop:
         state["halt"] = True
         return [*rows, stop_of(stop, "command")]
+    if (archive := run_scan.archive_without_cases(state["docs"], bool(cases))) is not None:  # said here, whatever stops the inventory later: the id is the one the scope of the documents gives it
+        rows.append(stop_of(archive, "context:openspec"))
     if state["docs"]:
         try:
             state["entries"], _raw, state["texts"] = run_scan.docs_full(project, state["docs"])
@@ -557,7 +581,7 @@ def preflight_verdicts(project: Path, state: dict[str, Any], cases_rel: str | No
 
 def _outside_row(path: str, stop: BaseException) -> dict[str, Any]:
     """The row of one document the inventory leaves out: its path is the input the row is about (a repeat is the same code about the same path)."""
-    row = stop_of(stop, "docs:outside")
+    row = stop_of(stop, "cases:inventory" if getattr(stop, "code", "") == "CASES_CSV_NOT_IN_INVENTORY" else "docs:outside")
     row["details"] = {"path": path}
     return row
 
@@ -605,9 +629,10 @@ def check_scan(project: Path, module: Mapping[str, Any], docs: Sequence[str] = (
     summary = scan_rules.exclusion_summary(inventory["exclusions"], module_root.relative_to(root).as_posix() or ".")
     details = {"files": len(inventory["files"]), "bytes": sum(int(item["size"]) for item in inventory["files"]), "seconds": seconds, "exclusion_summary": summary}
     message = f"скан: {details['files']} файлов, {details['bytes']} Б, {seconds} с; исключено {summary['total']}"
-    if summary["suspicious"]:
-        return [_row("scan", CASES, "WARN", message + "; есть подозрительные исключения", summary["hint"], details)], inventory
-    return [_row("scan", CASES, "OK", message, None, details)], inventory
+    rows = [_row("scan", CASES, "WARN", message + "; есть подозрительные исключения", summary["hint"], details) if summary["suspicious"] else _row("scan", CASES, "OK", message, None, details)]
+    if (left := run_scan.cases_left_out(root, inventory, cases_rel)) is not None:  # the CSV of --cases is bound by the digest of the inventory: one it leaves out is no input of the run
+        rows.append(_outside_row(str(cases_rel), left))
+    return rows, inventory
 
 
 def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str], inventory: Mapping[str, Any], target: str | None = None, cases: str | None = None,

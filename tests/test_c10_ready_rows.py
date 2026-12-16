@@ -144,3 +144,11 @@ def test_an_environment_with_xdist_put_in_after_the_scan_changes_neither_the_run
     write(project, ".venv/Lib/site-packages/pytest_xdist-3.5.0.dist-info/METADATA", "Name: pytest-xdist\n")
     assert project_inventory.runtime_identity(project, MODULE_PYTHON) == runtime
     assert json.dumps(project_inventory.build_inventory(project, project), sort_keys=True, default=str) == inventory
+
+
+def test_ready_prints_both_rows_beside_the_build_of_a_module_that_runs_tests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = csv_project(tmp_path)
+    for name in ("jdk_rows", "xdist_rows"):
+        monkeypatch.setattr(ready, name, lambda _project, _module, name=name: [{"id": f"execution:{name}", "block": "execution", "level": "WARN", "message": name}])
+    report = ready.check(project, [], "local-pilot-v1", None, None, "cases/zephyr.csv", None)
+    assert {"execution:jdk_rows", "execution:xdist_rows"} <= {row["id"] for row in report["checks"]}, [row["id"] for row in report["checks"]]

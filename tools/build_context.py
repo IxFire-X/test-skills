@@ -226,6 +226,25 @@ def _window_estimate(project: Path, total: int, automation: bool, language: str 
 OPENSPEC_ADVICE = "назовите меньше областей: --docs openspec/specs/<область> по одной-две на прогон (прогоны по очереди одним запросом; где мы и сборка — tools.assemble_sections)"
 
 
+def even_runs(leaves: Sequence[tuple[str, str | None, int]], cap: int) -> list[list[tuple[str, str | None, int]]]:
+    """The sections (*leaves*: path, heading, numbers) taken into runs, in the order of the document: as many runs as filling them up to *cap* one after another gives, and each run the
+    same size as the sections allow — the share is ``ceil(total / runs)``, not below the largest section and not above *cap* (39 numbers over a cap of 36: 20 and 19, not 36 and 3)."""
+    def pack(limit: int) -> list[list[tuple[str, str | None, int]]]:
+        runs: list[list[tuple[str, str | None, int]]] = []
+        for leaf in leaves:
+            if runs and sum(item[2] for item in runs[-1]) + leaf[2] <= limit:
+                runs[-1].append(leaf)
+            else:
+                runs.append([leaf])
+        return runs
+
+    count = len(pack(cap))
+    limit = min(cap, max(-(-sum(item[2] for item in leaves) // max(count, 1)), max((item[2] for item in leaves), default=0)))
+    while limit < cap and len(pack(limit)) > count:  # sections that do not fit the even share: the share grows until the runs are as few as they were
+        limit += 1
+    return pack(limit)
+
+
 def large_document(project: Path, documents: Mapping[str, str], named: Mapping[str, Any], automation: bool, requirements: int | None = None,
                    openspec: bool = False, language: str | None = None, requirement_lines: Mapping[str, Sequence[int]] | None = None) -> tuple[bool, str, str] | None:
     """The numbers of the plain documents (*documents*: shown path → text; *named*: path → the headings ``--docs`` names, none for the whole file) against what one review holds,
@@ -276,12 +295,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
             leaves = None
             break
         leaves += [(path, title, number) for title, number in found]
-    runs: list[list[tuple[str, str | None, int]]] = []
-    for leaf in leaves or []:
-        if runs and sum(item[2] for item in runs[-1]) + leaf[2] <= cap:
-            runs[-1].append(leaf)
-        else:
-            runs.append([leaf])
+    runs = even_runs(leaves or [], cap)
     head = (f"документ большой: {total} требований. Ревью, скорее всего, не поместится в окно модели (≈ {window[0] // 1000} КБ из {window[1] // 1000} КБ), "
             f"и прогон остановится после того, как {window[2]} уже написаны. Решите сейчас: вести по разделам или продолжать." if window else
             f"документ большой: {total} требований, вход {'ревью' if over == pairs[0] else 'ревью автотестов'} выйдет примерно {over[0] // 1000} КБ при бюджете шага {over[1] // 1000} КБ. "
@@ -497,6 +511,11 @@ def openspec_change_only(docs: list[str], paths: list[str], cases: bool = False)
 
 
 _ARCHIVE_DELTA = re.compile(r"^openspec/changes/archive/([^/]+)/specs/(.+)/spec\.md$")
+
+
+def openspec_archive_deltas(docs: Sequence[str]) -> list[str]:
+    """The files of ``docs`` that are the deltas of an archived change (``openspec/changes/archive/<change>/specs/<area>/spec.md``), in the order they are named."""
+    return [doc for doc in docs if _ARCHIVE_DELTA.fullmatch(doc)]
 
 
 def openspec_partial_archives(docs: list[str], paths: list[str]) -> list[str]:

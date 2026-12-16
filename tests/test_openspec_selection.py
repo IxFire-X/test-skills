@@ -80,11 +80,22 @@ def test_a_file_of_a_change_in_docs_selects_the_change(tmp_path: Path, monkeypat
     assert PROPOSAL in context and "openspec/changes/drop-fax/proposal.md" not in context
 
 
-def test_a_named_archive_file_stays_as_data_and_selects_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+CASES = "cases/owners.csv"  # the cases of the tester: a scan with them and no --docs asks no document, the live changes of the project are what it looks at
+
+
+def _cases_project(tmp_path: Path) -> Path:
+    from tests.helpers_project import CSV
+
     project = _project(tmp_path)
+    _write(project, CASES, CSV)
+    return project
+
+
+def test_a_named_archive_file_stays_as_data_and_selects_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _cases_project(tmp_path)  # an archive goes with the CSV of its cases (OPENSPEC_SOURCE_CONFLICT, archive-without-cases)
     other = "openspec/changes/archive/2026-10-02-other/specs/owners/spec.md"
     _write(project, other, ADDED)
-    context = _context_paths(_scan(project, monkeypatch, [BASE, ADD, ARCHIVE]))  # two changes named would refuse: the archive is no change
+    context = _context_paths(_scan(project, monkeypatch, [BASE, ADD, ARCHIVE], cases=CASES))  # two changes named would refuse: the archive is no change
     assert ARCHIVE in context and other not in context
     rows = lambda docs: build_context(project, docs_snapshot=_entries(project, docs))["artifacts"]["analytics_documentation"]["requirements"]
     assert rows([BASE, ARCHIVE]) == rows([BASE])
@@ -103,17 +114,6 @@ def test_without_docs_the_scan_is_refused_and_two_named_live_changes_stop_it_and
     stop = _scan(project, monkeypatch, [ADD, DROP], expect=2)
     assert stop["reason"] == "OPENSPEC_SOURCE_CONFLICT" and "--docs" in stop["fix"]
     _scan(project, monkeypatch, [BASE, ADD], new_run=False)  # the refusals made no run: the corrected scan goes on
-
-
-CASES = "cases/owners.csv"  # the cases of the tester: a scan with them and no --docs asks no document, the live changes of the project are what it looks at
-
-
-def _cases_project(tmp_path: Path) -> Path:
-    from tests.helpers_project import CSV
-
-    project = _project(tmp_path)
-    _write(project, CASES, CSV)
-    return project
 
 
 def test_with_cases_and_no_docs_two_live_changes_stop_the_scan_and_the_next_scan_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -171,10 +171,12 @@ def test_a_change_folder_is_its_deltas_and_its_proposal_and_selects_the_change(t
 
 
 def test_the_folder_of_an_archived_change_is_all_its_deltas(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    project = _project(tmp_path)
-    _write(project, ARCHIVE_VISITS, ADDED)
+    project = _cases_project(tmp_path)
+    created = "## ADDED Requirements\n### Requirement: Create\nCreate an owner.\n#### Scenario: Ok\n- WHEN saved\n- THEN stored\n"  # a name the specification holds: with a CSV the names of a delta are judged
+    _write(project, ARCHIVE, created)
+    _write(project, ARCHIVE_VISITS, created)
     _write(project, "openspec/changes/archive/2026-10-01-init/proposal.md", "# Proposal\n")
-    scan = _scan(project, monkeypatch, [BASE, "openspec/changes/archive/2026-10-01-init"])
+    scan = _scan(project, monkeypatch, [BASE, "openspec/changes/archive/2026-10-01-init"], cases=CASES)
     assert _docs_of(scan) == [BASE, ARCHIVE, ARCHIVE_VISITS]
 
 

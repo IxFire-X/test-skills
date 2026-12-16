@@ -2,9 +2,13 @@
 """Read-only deterministic inventory of runnable project modules."""
 from __future__ import annotations
 import hashlib, json, os, re, tomllib, xml.etree.ElementTree as ET
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+
+if __package__:  # as ``init_skillsrc`` takes its neighbours: by package or by the folder of the tools
+    from .clock import utc_now_z
+else:
+    from clock import utc_now_z
 
 if __package__:
     from .stack_catalog import (
@@ -168,6 +172,7 @@ _GRADLE_LEVEL = (
     (re.compile(r"\bjvmToolchain\(\s*(\d+)\s*\)"), "jvmToolchain {}"),
     (re.compile(r"\brelease(?:\.set\(\s*|\s*=\s*)(\d+)"), "options.release {}"),
 )
+GRADLE_TOOLCHAIN = (_GRADLE_LEVEL[1][0], _GRADLE_LEVEL[2][0])  # the two forms of a toolchain: the JDK a Gradle build asks for, whatever its source level (``ready`` names it against JAVA_HOME)
 def _java_version(value: str | None) -> int | None:
     """``1.8``/``8``/``VERSION_1_8`` → 8; anything else (an unresolved property) → None."""
     match = re.fullmatch(r"\s*(?:1[._])?(\d+)\s*", value or "")
@@ -486,7 +491,7 @@ def validate_report(report:dict[str,Any], unresolved_fields:set[str]|None=None)-
         if any(module.get("readiness") != "source_ready" for module in modules.values()): errors.append("ready report has module without source")
     if status in {"needs_input","needs_source"} and not questions: errors.append(f"{status} report has no questions")
     return errors
-def build_report(status,project_name,modules,questions,warnings,errors,fingerprint=None): return {"status":status,"project_name":project_name,"modules":modules,"questions":questions,"warnings":warnings,"errors":errors,"fingerprint":fingerprint or hashlib.sha256(b"").hexdigest(),"scanned_at":datetime.now(timezone.utc).isoformat()}
+def build_report(status,project_name,modules,questions,warnings,errors,fingerprint=None): return {"status":status,"project_name":project_name,"modules":modules,"questions":questions,"warnings":warnings,"errors":errors,"fingerprint":fingerprint or hashlib.sha256(b"").hexdigest(),"scanned_at":utc_now_z()}
 def _documents_module(root: Path, skill_pack_root: Path | None = None) -> dict[str, Any] | None:
     """A project of requirement documents only — no build manifest and no source file — is one module `documents`
     at the root: cases from its documents (cases-only-v1), nothing to build or run. Any source file keeps the old refusal."""

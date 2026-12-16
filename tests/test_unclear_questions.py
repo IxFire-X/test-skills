@@ -28,14 +28,22 @@ def _marked_run(tmp_path: Path, first: str, warnings: list[str] | None = None):
 
 @pytest.mark.parametrize("text", [
     "REQ-1 Отказ даёт 400. Неподтверждённое условие: код отказа не описан.",
-    "REQ-1 Размер страницы — TBD.",
-    "REQ-1 Формат даты требует уточнения.",
     "REQ-1 Точный код контракт не задаёт.",
-    "REQ-1 Лимит — открытый вопрос.",
 ])
 def test_a_marked_requirement_is_a_question_and_the_run_does_not_stop(tmp_path: Path, text: str) -> None:
     root, attempt_id = _marked_run(tmp_path, text, warnings=[GAP])  # even with a gap that names it
     assert scope_pause.scope_state(root, attempt_id)["pending"] is False
+    assert [row["source_requirement_id"] for row in scope_pause.unclear_rows(root, attempt_id)] == [FIRST]
+
+
+@pytest.mark.parametrize("text", [
+    "REQ-1 Размер страницы — TBD.",
+    "REQ-1 Формат даты требует уточнения.",
+    "REQ-1 Лимит — открытый вопрос.",
+])
+def test_a_requirement_the_code_cuts_is_a_question_and_the_run_stops_at_the_pause(tmp_path: Path, text: str) -> None:
+    root, attempt_id = _marked_run(tmp_path, text, warnings=[GAP])  # the mark of an unset result: the code leaves it out, and the human is asked first, as of one the model leaves out
+    assert scope_pause.scope_state(root, attempt_id)["pending"] is True
     assert [row["source_requirement_id"] for row in scope_pause.unclear_rows(root, attempt_id)] == [FIRST]
 
 

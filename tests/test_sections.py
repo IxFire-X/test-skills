@@ -52,7 +52,7 @@ def _marker_at(scan: dict, project: Path, lines: list[int], capsys: pytest.Captu
 def test_ready_names_the_runs_by_sections_for_a_document_of_many_numbers(tmp_path: Path) -> None:
     row = _size_row(_project(tmp_path, _doc(25, 25, 20)), [DOC])
     assert row and row["level"] == "WARN"
-    assert row["message"].count(f'--docs "{DOC}#') == 3 and "70 требований" in row["message"] and "прогон 1 (50 ном.)" in row["message"] and "прогон 2 (20 ном.)" in row["message"]
+    assert row["message"].count(f'--docs "{DOC}#') == 3 and "70 требований" in row["message"] and "прогон 1 (25 ном.)" in row["message"] and "прогон 2 (45 ном.)" in row["message"]  # the runs as even as the chapters allow: 25 + 45, not 50 + 20
 
 
 def test_ready_prints_no_size_row_where_the_set_fits(tmp_path: Path) -> None:
@@ -71,8 +71,8 @@ def test_ready_prints_no_size_row_for_a_section_within_the_limit(tmp_path: Path)
 
 
 def test_ready_takes_small_neighbours_into_one_run(tmp_path: Path) -> None:
-    row = _size_row(_project(tmp_path, _doc(10, 10, 10, 10, 10, 10, 10)), [DOC])  # 70 numbers: the runs are filled up to what the review of the step budget holds
-    assert row and "прогон 1 (50 ном.)" in row["message"] and "прогон 2 (20 ном.)" in row["message"]
+    row = _size_row(_project(tmp_path, _doc(10, 10, 10, 10, 10, 10, 10)), [DOC])  # 70 numbers: two runs, each as even as the chapters allow within what the review of the step budget holds
+    assert row and "прогон 1 (40 ном.)" in row["message"] and "прогон 2 (30 ном.)" in row["message"]
     assert row["message"].count(f'--docs "{DOC}#') == 7
 
 

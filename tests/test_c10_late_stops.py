@@ -5,12 +5,13 @@ Each test is red on the tip of the stack and says the behaviour in the words of 
 from __future__ import annotations
 
 import re
+import shutil
 from pathlib import Path
 
 import pytest
 
 from tests.helpers_project import ADD, ARCHIVE, BASE, CSV, SPEC, ADDED, NESTED_DOC, csv_project, python_project, write, write_source
-from tests.test_scan_plan_table import _scan, _stops, agree
+from tests.test_scan_plan_table import FIXTURE_MULTI, _scan, _stops, agree
 from tests.test_unclear_questions import FIRST, _marked_run
 from tools import clock, discover_project, fixes, project_inventory, ready, scope_pause
 
@@ -44,6 +45,13 @@ def test_a_csv_in_an_excluded_folder_of_a_module_below_the_root_is_a_stop_of_the
 
 def test_a_csv_in_a_folder_the_inventory_holds_is_no_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = csv_project(tmp_path)
+    exit_code, answer = _scan(project, monkeypatch, docs=[], cases="cases/zephyr.csv")
+    assert exit_code == 0 and answer["status"] == "ok", answer
+
+
+def test_a_csv_with_a_cell_like_a_password_is_taken_as_it_always_was(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pinned (green on the tip): the inventory leaves such a CSV out by what it holds, and ``scan`` hides the value and takes the file — no stop of the CSV."""
+    project = csv_project(tmp_path, CSV.replace('right = ""b""', "password=Qwerty123", 1))
     exit_code, answer = _scan(project, monkeypatch, docs=[], cases="cases/zephyr.csv")
     assert exit_code == 0 and answer["status"] == "ok", answer
 
@@ -89,6 +97,14 @@ def test_the_stop_of_the_archive_says_the_archive_and_asks_for_the_csv(tmp_path:
     assert "по архиву пакет обновляет готовые кейсы. Дайте файл с кейсами (CSV) и повторите." in row["message"]
 
 
+def test_an_archive_named_without_cases_is_said_before_the_module_is_chosen(tmp_path: Path) -> None:
+    project = tmp_path / "multi"
+    shutil.copytree(FIXTURE_MULTI, project)
+    _openspec_in(project)
+    messages = " | ".join(row["message"] for row in _stops(ready.check(project, [BASE, ARCHIVE], "cases-only-v1")))
+    assert "MODULE_REQUIRED" in messages and "архив идёт только вместе с CSV" in messages, messages
+
+
 def test_an_archive_named_with_its_cases_is_no_stop_of_the_archive_rule(tmp_path: Path) -> None:
     project = csv_project(tmp_path)
     _openspec_in(project)
@@ -129,6 +145,12 @@ def test_the_pause_names_the_cut_requirement_and_the_human_answer_keeps_it_cut(t
     record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)
     assert submit_plan(capsys, root)[0] == 0
     assert [row["source_requirement_id"] for row in published_plan_of(root, attempt_id)["out_of_scope"]] == [FIRST]
+
+
+def test_the_draft_of_the_questions_is_written_for_a_pause_a_cut_requirement_holds(tmp_path: Path) -> None:
+    root, attempt_id = _marked_run(tmp_path, TBD)
+    draft = scope_pause.write_draft(root, attempt_id)
+    assert draft is not None and "TBD" in draft.read_text(encoding="utf-8")
 
 
 def test_the_first_line_of_the_report_says_which_requirements_the_code_left_out_and_why(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

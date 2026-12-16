@@ -2,7 +2,7 @@
 
 ``python -m tools.ready --project <abs> --docs <path> [--docs …] [--profile …] [--module <ID>]`` only reads: it starts no process.  It never stops at the first problem.
 Its own rows are the machine and the build of the project: Python and the package dependencies, the pack itself (doctor), git, the style checks of the project, the
-Java level.  Everything the request itself brings — the documents, ``.skillsrc``, the module, the inventory with its exclusions, the context, the mode of the run and the build
+Java level, the JDK a Gradle build asks for against ``JAVA_HOME``, pytest-xdist where the settings ask for ``-n`` (warnings, read from files: nothing is started).  Everything the request itself brings — the documents, ``.skillsrc``, the module, the inventory with its exclusions, the context, the mode of the run and the build
 it needs (the wrapper, system ``mvn``, the JDK, the interpreter of the module) — is the plan of ``scan`` (``tools.scan_plan``): ``ready`` prints its verdicts, so it stops where
 ``scan`` stops.  The JSON report goes to stdout, a table to stderr; the exit code is 0 when cases can start.
 
@@ -12,8 +12,13 @@ of ``scan`` inside one ``try``, so a broken package is a row (``deps``, ``pack``
 
 from __future__ import annotations
 
+import configparser
 import json
+import os
+import re
+import shlex
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -141,6 +146,106 @@ def java_level_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, 
                  f"автотесты — только API Java {level['level']}, новее отклонит submit генератора (RUNNER_API_LEVEL)")]
 
 
+_JDK_IN_NAME = re.compile(r"(?<![0-9.])(?:1\.(\d{1,2})|(\d{1,2}))(?![0-9])")
+_N_OPTION = re.compile(r"-n(?:=?\S+)?|--numprocesses(?:=\S+)?")
+
+
+def jdk_major(folder: str) -> int | None:
+    """The major version of a JDK from the name of its folder (``jdk-17.0.9``, ``openjdk-24.0.1``, ``temurin-21``, ``jdk1.8.0_202``, ``java-17-openjdk-amd64``); None where the name has none.
+    Only the name: ``release`` of the folder is not read, nothing is started."""
+    found = _JDK_IN_NAME.search(folder)
+    major = int(found.group(1) or found.group(2)) if found else 0
+    return major if 8 <= major <= 40 else None
+
+
+def jdk_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The warning of a Gradle build that asks for a JDK (``jvmToolchain N``, ``JavaLanguageVersion.of(N)``) other than the one the folder of ``JAVA_HOME`` names: Gradle takes the JDK of its
+    toolchain only if the machine has it, and a build that fails for it fails on the first minute.  A warning, never a stop: Gradle finds a JDK beside ``JAVA_HOME`` too."""
+    stack = module.get("stack") if isinstance(module.get("stack"), Mapping) else {}
+    home = os.environ.get("JAVA_HOME", "").rstrip("\\/")
+    have = jdk_major(Path(home).name) if home else None
+    if stack.get("language") != "java" or stack.get("build_tool") != "gradle" or have is None:
+        return []
+    from tools.discover_project import GRADLE_TOOLCHAIN
+
+    root = Path(project).resolve() / str(module.get("root") or ".")
+    for name in ("build.gradle.kts", "build.gradle"):
+        try:
+            lines = (root / name).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if (found := next((match for pattern in GRADLE_TOOLCHAIN if (match := pattern.search(line))), None)) and int(found.group(1)) != have:
+                asked = int(found.group(1))
+                return [_row("execution:jdk", EXECUTION, "WARN", f"сборка просит JDK {asked} ({name}: {found.group(0)}), а в JAVA_HOME — JDK {have} (по имени папки JAVA_HOME); "
+                             f"Gradle возьмёт JDK {asked}, только если он установлен на машине", f"проверьте: gradlew -q javaToolchains; если JDK {asked} там нет — установите его")]
+    return []
+
+
+def _addopts_of(path: Path) -> list[str]:
+    """The words of ``addopts`` in a settings file of pytest (``pytest.ini``, ``pyproject.toml``, ``tox.ini``, ``setup.cfg``); none where the file has none or does not read."""
+    try:
+        text = path.read_text(encoding="utf-8")
+        if path.name == "pyproject.toml":
+            value = (((tomllib.loads(text).get("tool") or {}).get("pytest") or {}).get("ini_options") or {}).get("addopts")
+        else:
+            parser = configparser.ConfigParser(interpolation=None, strict=False)
+            parser.read_string(text)
+            value = parser.get("tool:pytest" if path.name == "setup.cfg" else "pytest", "addopts", fallback=None)
+        return [str(word) for word in value] if isinstance(value, list) else shlex.split(value) if isinstance(value, str) else []
+    except (OSError, ValueError, configparser.Error):
+        return []
+
+
+def _packages_visible(venv: Path, project: Path) -> list[Path] | None:
+    """The folders of packages the environment ``venv`` shows from inside the project (its ``site-packages`` and the project folders its ``.pth`` files add); None where it cannot be told
+    what the environment holds — it has no ``site-packages`` here, takes the packages of the system, or adds a folder outside the project."""
+    sites = [*venv.glob("Lib/site-packages"), *venv.glob("lib/python*/site-packages")]
+    try:
+        system = re.search(r"^include-system-site-packages[ \t]*=[ \t]*true", (venv / "pyvenv.cfg").read_text(encoding="utf-8"), re.IGNORECASE | re.MULTILINE) is not None
+    except OSError:
+        system = False
+    if not sites or system:
+        return None
+    folders = list(sites)
+    for site in sites:
+        for pth in site.glob("*.pth"):
+            try:
+                lines = [line.strip() for line in pth.read_text(encoding="utf-8", errors="replace").splitlines()]
+            except OSError:
+                return None
+            for line in lines:
+                if line and not line.startswith(("#", "import ", "import\t")):
+                    folder = (site / line).resolve()
+                    if project not in (folder, *folder.parents):
+                        return None
+                    folders.append(folder)
+    return folders
+
+
+def xdist_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The warning of pytest settings that ask for ``-n`` (``addopts`` of the module) while the environment of the module, as far as the project shows it, has no pytest-xdist: pytest
+    stops with code 4 on the unknown option.  A warning, never a lowering: the environment may be put right before the tests, and one the row cannot see says nothing."""
+    test = module.get("test") if isinstance(module.get("test"), Mapping) else {}
+    interpreter = str(test.get("interpreter") or "")
+    if test.get("framework") != "pytest" or not interpreter:
+        return []
+    root = Path(project).resolve() / str(module.get("root") or ".")
+    for name in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"):
+        words = _addopts_of(root / name)
+        if words:
+            break
+    else:
+        return []
+    if not any(_N_OPTION.fullmatch(word) for word in words):
+        return []
+    folders = _packages_visible((root / interpreter).parent.parent, Path(project).resolve())
+    if folders is None or any((folder / "xdist").is_dir() or any(folder.glob("pytest_xdist*")) for folder in folders):
+        return []
+    return [_row("execution:xdist", EXECUTION, "WARN", f"настройки pytest ({name}: addopts) требуют -n, а pytest-xdist в окружении модуля нет: запуск тестов упадёт с кодом 4",
+                 "до запуска тестов установите pytest-xdist в окружение модуля или уберите -n из addopts")]
+
+
 def _public(row: Mapping[str, Any]) -> dict[str, Any]:
     """The row as ``ready`` prints it: the code, the text and the cause of a verdict are the business of ``scan`` (its refusal), not of the table."""
     return {key: value for key, value in row.items() if key not in ("code", "detail", "cause")}
@@ -173,6 +278,8 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     if selected is not None and plan["profile"] == PROFILE_LOCAL_PILOT and not mode["stopped"]:  # the build of the module: the rows that are the machine's, not the plan's
         rows.extend(style_rows(project, selected))
         rows.extend(java_level_rows(project, selected))
+        rows.extend(jdk_rows(project, selected))
+        rows.extend(xdist_rows(project, selected))
     rows.extend(plan["notes"])
     rows = [_public(row) for row in rows]
     blocked = any(row["level"] == "STOP" and row["block"] == CASES for row in rows)
