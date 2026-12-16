@@ -137,12 +137,12 @@ def legacy_yaml_keys(project: Path) -> list[str] | None:
         stripped = line.strip()
         if depth is not None:  # the body of the key that was found: deeper lines, comments and blanks stay out of it
             if stripped and not stripped.startswith("#") and len(line) - len(line.lstrip()) > depth:
-                found.append(f"  {shown_word(line.rstrip()[:200], f'.skillsrc, строка {number}')}")
+                found.append(f"  {shown_word(line.rstrip(), f'.skillsrc, строка {number}')[:200]}")
                 continue
             depth = None
         match = _LEGACY_KEY_LINE.match(line)
         if match and match["key"] in _LEGACY_KEYS:
-            found.append(f"{_LEGACY_KEYS[match['key']]} (строка {number}): {shown_word(line.strip()[:200], '.skillsrc')}")
+            found.append(f"{_LEGACY_KEYS[match['key']]} (строка {number}): {shown_word(line.strip(), '.skillsrc')[:200]}")
             depth = len(match["indent"].replace("-", " "))
     return found[:60]
 
