@@ -894,6 +894,24 @@ def test_component_prefix_generated_paths_fail_before_ownership_or_project_write
         read_attempt_receipt(run_root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_folder_written_two_ways_fails_before_ownership_or_project_write(tmp_path: Path, reverse: bool):
+    def two_ways(automation: dict) -> None:
+        _add_second_file(automation)
+        files = automation["artifacts"]["generated_files"]
+        files[0]["path"], files[1]["path"] = "tests/Sub/test_products.py", "tests/sub/test_second.py"
+        if reverse:
+            files.reverse()
+
+    inputs = _inputs(tmp_path, mutate=two_ways)
+    _baseline, _automation, _review, _document, run_root, attempt_id = inputs
+    with pytest.raises(GeneratedDeltaError, match="component-colliding"):
+        _materialize(tmp_path, inputs)
+    assert not (tmp_path / "tests" / "Sub").exists() and not (tmp_path / "tests" / "sub").exists()
+    with pytest.raises(ValueError):
+        read_attempt_receipt(run_root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")
+
+
 def test_materialization_requires_preexisting_authoritative_test_root(tmp_path: Path):
     baseline, automation, review, document, run_root, attempt_id = _inputs(tmp_path)
     (tmp_path / "tests").rmdir()

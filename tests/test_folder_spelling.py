@@ -11,7 +11,7 @@ from tests.helpers_accept import GENERATOR, python_answer, python_run
 from tests.test_stage_steps import _events
 from tools import execution_gate
 
-HELD = {"tests/api/test_old.py": "def test_old():\n    pass\n", "tests/test_held.py": "def test_held():\n    pass\n"}
+HELD = {"tests/api/test_old.py": "def test_old():\n    pass\n", "tests/test_held.py": "def test_held():\n    pass\n", "tests/Test_Mixed.py": "def test_mixed():\n    pass\n"}
 
 
 def _refused(tmp_path: Path, paths: tuple[str, ...]) -> tuple[int, dict, list]:
@@ -40,11 +40,12 @@ def test_the_folder_of_the_project_written_as_the_project_writes_it_is_taken(tmp
     assert _refused(tmp_path, ("tests/api/test_new.py",))[0] == 0
 
 
-@pytest.mark.parametrize("path", ["tests/test_held.py/test_new.py", "tests/Test_Held.py/test_new.py"], ids=["same-case", "other-case"])
-def test_a_path_under_a_file_of_the_project_is_refused_with_the_file(tmp_path: Path, path: str) -> None:
+@pytest.mark.parametrize("path, held", [("tests/test_held.py/test_new.py", "tests/test_held.py"), ("tests/Test_Held.py/test_new.py", "tests/test_held.py"),
+                                         ("tests/test_mixed.py/test_new.py", "tests/Test_Mixed.py")], ids=["same-case", "other-case", "file-of-the-project-with-capitals"])
+def test_a_path_under_a_file_of_the_project_is_refused_with_the_file(tmp_path: Path, path: str, held: str) -> None:
     code, out, _ = _refused(tmp_path, (path,))
     assert code == 2 and "/artifacts/generated_files/0/path MATERIALIZATION_CONFLICT" in out["message"], out
-    assert "tests/test_held.py" in out["fix"] and "файл" in out["fix"], out["fix"]
+    assert held in out["fix"] and "файл" in out["fix"], out["fix"]
 
 
 def test_the_pairs_of_folders_written_two_ways() -> None:
