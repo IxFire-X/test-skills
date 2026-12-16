@@ -6,6 +6,7 @@ in ``test_carry.py``, ``test_marker_reuse.py`` and ``test_reuse_cases.py``.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -141,6 +142,18 @@ def test_an_older_run_that_fits_is_taken_when_the_newer_is_refused(pack: Path, s
     offered = marker_reuse_suggestion(root, attempt_id)
     assert offered["source_run_id"] == sid and offered["cases"]["taken"] == "later", offered  # the newest earlier run says «ревью нет»: the one that fits is the answer
     assert carry.plan_source(root) == (sid, None)
+
+
+def test_the_first_run_that_fits_wins_whatever_the_older_ones_say(pack: Path, source: dict) -> None:
+    sid = source["run_root"].name
+    _repeat(pack, source, _lines(2))  # a run beside the accepted one, never reviewed: it is refused
+    root, attempt_id = _repeat(pack, source, _lines())  # the document as the accepted run read it: its marker is offered
+    stamp = (source["run_root"] / "events.jsonl").stat().st_mtime - 3600
+    for other in source["project"].joinpath(".pilot-runs").iterdir():  # the search goes newest first by the journal: the accepted run is the newest earlier one, all the others are older
+        if other != source["run_root"] and other != root and (other / "events.jsonl").is_file():
+            os.utime(other / "events.jsonl", (stamp, stamp))
+    offered = marker_reuse_suggestion(root, attempt_id)
+    assert offered["run_id"] == sid, offered
 
 
 def test_a_command_searches_the_earlier_runs_once(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
