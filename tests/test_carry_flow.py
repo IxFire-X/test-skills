@@ -289,7 +289,9 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     lines = run_report.render_markdown(report).splitlines()
     assert line in lines
     assert "- Переписаны кейсы требований: 1 (SREQ-0002) — изменённых, новых и связанных с ними. Написано заново: кейсов 1 (TC-B4-0002)." in lines
-    assert len([row for row in lines if row.startswith("- CSV — весь набор.")]) == 1
+    advice = [row for row in lines if row.startswith("- CSV — весь набор.")]
+    assert len(advice) == 1 and "Прошлый CSV в Zephyr не загружали — загружайте этот целиком." in advice[0]
+    assert f"удалите в Zephyr кейсы, загруженные из CSV прогона {source['run_root'].name[:8]}, и загрузите этот целиком" in advice[0] and "ID" not in advice[0]  # no id the person cannot find
     assert not [row for row in lines if row.startswith("- Повтор: из прогона")]  # the run carries by groups: the line above says it
 
 

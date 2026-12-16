@@ -229,7 +229,7 @@ def test_the_differences_of_a_marker_are_ten_rows_and_a_count(pack: Path, source
     monkeypatch.setattr(model_inputs, "_marker_differences", lambda *_args, **_how: rows)
     offered = marker_reuse_suggestion(root, attempt_id, only=sid)
     assert offered["code"] == "INPUTS_DIFFER" and offered["differences"] == rows[:10] and offered["details"]["differences_count"] == 60
-    assert len(offered["details"]["inputs"]) <= 10 and offered["reason"].endswith("и ещё 52")
+    assert len(offered["details"]["inputs"]) <= 10 and offered["reason"].endswith("и ещё 52") and "квитанция контекста 9" not in offered["reason"]
 
 
 @pytest.fixture(scope="module")

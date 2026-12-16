@@ -43,3 +43,14 @@ def test_a_document_changed_after_scan_is_taken_by_a_new_scan_without_the_flag_f
     write(project, DOCS, "# Раздел\n\nПользователь видит список и пустое состояние.\n")
     code, second = scan_nested(project, monkeypatch)
     assert code == 0 and second["run_id"] != first["run_id"], second
+
+
+def test_the_guide_names_the_line_of_the_report_as_the_report_prints_it() -> None:
+    """§ 6 sends the person to a line of the report: the words are those the report prints, and the old name of the line is gone from every guide."""
+    from tools import run_report
+
+    root = Path(__file__).resolve().parents[1]
+    guide = (root / "HOW-TO-USE.md").read_text(encoding="utf-8")
+    assert "«Переписаны кейсы требований»" in guide and "Переписаны кейсы требований:" in Path(run_report.__file__).read_text(encoding="utf-8")
+    assert not [name for name in ("HOW-TO-USE.md", "HOW-TO-USE-MODE-B.md", "QUICKSTART.md") if "«Что изменилось»" in (root / name).read_text(encoding="utf-8")]
+    assert "все кейсы новые" in guide and "Прошлый CSV в Zephyr не загружали — загружайте этот целиком." in guide

@@ -1810,8 +1810,13 @@ def _carried_line(row: Mapping[str, Any]) -> str:  # the text the user approved
 
 
 _REUSED_KINDS = (("context-marker:", "разметка"), ("tc-generator:", "пачки кейсов"), ("tc-reviewer:", "ревью кейсов"), ("tc-to-autotest:", "автотесты"))
-CSV_ADVICE = ("- CSV — весь набор. В Zephyr загружайте только кейсы, написанные заново (ID — строкой выше, названия — в документе кейсов этого прогона); прежние версии этих кейсов там удалите. "
-              "Остальные уже загружены: повторная загрузка создаст дубли. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — тогда каждый кейс судится заново.")
+
+
+def _csv_advice(run_id: str) -> str:
+    """What to do with the CSV of a repeat in Zephyr.  The ids of the cases are the package's own: the document and the CSV do not hold them (the document says «ТК-n» by its
+    place, the CSV has the title and the folder), so the advice names the earlier run and the whole set, not a list of cases."""
+    return (f"- CSV — весь набор. Прошлый CSV в Zephyr не загружали — загружайте этот целиком. Загружали — удалите в Zephyr кейсы, загруженные из CSV прогона {run_id[:8]}, "
+            "и загрузите этот целиком: повторная загрузка поверх создаст дубли. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — тогда каждый кейс судится заново.")
 
 
 def _counted(ids: Sequence[str]) -> str:
@@ -1824,7 +1829,7 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     carried = report.get("carried_cases")
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
         return [_carried_line(carried), f"- Переписаны кейсы требований: {_counted(carried.get('affected') or [])} — изменённых, новых и связанных с ними. "
-                f"Написано заново: кейсов {_counted(carried.get('anew') or [])}.", CSV_ADVICE]
+                f"Написано заново: кейсов {_counted(carried.get('anew') or [])}.", _csv_advice(str(carried["run_id"]))]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []
