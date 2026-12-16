@@ -1267,7 +1267,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
            if (asked := _generator_questions(root, attempt_id)) else {}),  # what the generator asked instead of a case: the count and the requirements, no text
         "stops": {"stop_reason": status.get("stop_reason"), "reason_code": terminal.get("reason_code"),
                   "left": _left(root),
-                  "evidence_errors": sorted({row["code"] for row in status.get("evidence_errors") or []})},
+                  "evidence_errors": sorted({row["code"] for row in status.get("evidence_errors") or []}),
+                  **({"window_closed": True} if _window_closed(root, state, attempt_id, terminal.get("reason_code")) else {})},
         "counts": {
             "requirements": requirements,
             "source_requirements": source_count if source_count is not None else requirements,  # the document's: the marker's number counts the excluded too
@@ -1466,14 +1467,27 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
     return lines + [""]
 
 
+def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason_code: Any) -> bool:
+    """Whether the run was closed by the window stop (``stage_steps.window_closed``) — asked for the two closings such a stop leaves and no other; a question that cannot be answered
+    now leaves the words of the closing as they were, as in ``run_pipeline``."""
+    from tools.stage_steps import WINDOW_CLOSES, window_closed
+
+    try:
+        return bool(attempt_id) and str(reason_code) in WINDOW_CLOSES and window_closed(root, state, str(attempt_id), reason_code)
+    except (KeyError, OSError, TypeError, ValueError):
+        return False
+
+
 def _tests_clause(report: Mapping[str, Any]) -> str:
     """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
     invalid = counts.get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"  # a closing that does not read back accepts nothing, in either profile
     if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
         if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return "Прогон не принят." if invalid else ""
+        from tools.fixes import WINDOW_CLOSED_WHY
         from tools.run_pipeline import SECOND_PASS
-        why = SECOND_PASS.get(str((report.get("stops") or {}).get("reason_code")), "").partition(":")[0]
+        stops = report.get("stops") or {}
+        why = (WINDOW_CLOSED_WHY if stops.get("window_closed") else SECOND_PASS.get(str(stops.get("reason_code")), "")).partition(";" if stops.get("window_closed") else ":")[0]  # the review did not fit the window: no retry was spent
         return f"Автотесты: в проект не записаны{f' ({why})' if why else ''}. Прогон не принят."
     from tools.publish_test_case_bundle import plural
 
