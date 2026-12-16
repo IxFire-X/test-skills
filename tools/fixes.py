@@ -122,6 +122,7 @@ FIXES: dict[str, str] = {
     "ZEPHYR_CSV_PROFILE": "профиль CSV — zephyr-scale-step-row-24-v7 (по умолчанию: v6 и слово техники в Labels), zephyr-scale-step-row-24-v6 (текст человека и запрос HTTP-шага), "
                           "zephyr-scale-step-row-24-v5 (только текст человека) или zephyr-scale-step-row-24-v4 "
                           "(плюс машинные колонки шагов); профили v1–v3 только читаются; других значений нет",
+    "NAME_TEMPLATE_PROFILE": "приставку названия ставит только профиль CSV zephyr-scale-step-row-24-v7 (по умолчанию): возьми его или убери name_template из .skillsrc",
     # --- the host (HostStop without a fix at its raise site) ---
     "FINISH_FACT_UNDETERMINED": "у прогона нет попытки: finish закрывает попытку, а её нет — сначала дойди до prepare "
                                 "(run_pipeline status называет следующий шаг); для прогона, где работа не начата, "
