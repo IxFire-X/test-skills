@@ -232,3 +232,10 @@ def test_a_java_ingest_hands_the_classes_of_the_project_and_a_python_one_does_no
 def test_an_inventory_that_does_not_read_back_names_no_classes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(exec_commands, "_project_classes", lambda _coordinates: None)
     assert exec_commands._failure_context("java", {}) == {}
+
+
+def test_the_guide_of_the_agent_hands_the_new_lines_of_ingest_to_the_human() -> None:
+    from pathlib import Path
+
+    guide = (Path(__file__).resolve().parent.parent / "skills" / "orchestrate" / "references" / "mode-b.md").read_text(encoding="utf-8")
+    assert "`flaky_note`" in guide and "`stand_fail_note`" in guide and "pass them to the human as they are" in guide
