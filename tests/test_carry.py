@@ -545,7 +545,7 @@ def test_a_search_reads_the_files_of_the_run_that_carries_once(tmp_path: Path, m
     read: list[Path] = []
     monkeypatch.setattr(carry, "_frozen_files", lambda _project, root, *_rest, **_how: read.append(root) or {"src/app.py": [root.name]})  # no code is the same
     monkeypatch.setattr(model_inputs, "source_refusal", lambda *_source: None)  # the second earlier run, not accepted, is compared too
-    assert carry.source_for_plan(run_root) is None
+    assert carry.plan_source(run_root)[0] is None
     assert (read.count(run_root), len(read)) == (1, 3)
 
 
@@ -656,7 +656,7 @@ def test_no_earlier_run_says_nothing_and_a_run_that_never_carries_says_so(tmp_pa
     run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
     monkeypatch.setattr(carry, "cases_never_carried", lambda *_run: True)
     assert carry.plan_source(run_root) == (None, "в прогон с автотестами или с --cases кейсы не переносятся")
-    assert carry.source_for_plan(run_root) is None
+    assert carry.plan_source(run_root)[0] is None
 
 
 def test_a_source_that_does_not_carry_gives_its_reason_to_the_plan_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

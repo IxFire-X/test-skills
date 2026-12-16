@@ -662,11 +662,6 @@ def plan_source(run_root: Path) -> tuple[str | None, str | None]:
     return None, decided or said
 
 
-def source_for_plan(run_root: Path) -> str | None:
-    """The newest earlier run the plan of this run carries cases from (:func:`plan_source`), None where there is none."""
-    return plan_source(run_root)[0]
-
-
 def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
     """The attempt of the run and where it took its stages from, by its own journal: whether a model stage was asked, the run of the newest such request, None for
     an ordinary one.  A request of the code (an import, a carried batch) is no stage taken or done anew."""
@@ -689,14 +684,10 @@ def _has_earlier_runs(run_root: Path) -> bool:
     return any(path.name != run_root.name and (path / "events.jsonl").is_file() for path in run_roots(project_of(run_root)))
 
 
-def reuse_flag(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> str:
-    return reuse_advice(run_root, verb, stage, offer)[0]
-
-
 def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> tuple[str, str | None]:
     """What ``next`` adds to its command, and for the plan with no source the reason it carries nothing (:func:`plan_source`), as ``(flag, reason)``;
     the flag: ``--reuse-from`` of the run the suggestion of the scan (``marker_reuse_suggestion``) offers for *stage*, and for the
-    plan, where it offers none, the run the plan carries cases from (:func:`source_for_plan`).  Only the scan searches the earlier runs (its suggestion is
+    plan, where it offers none, the run the plan carries cases from (:func:`plan_source`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
     anew takes no flag on.  Before any model stage was asked the search is the scan's again.  No source, no flag."""
     from tools import pilot_state

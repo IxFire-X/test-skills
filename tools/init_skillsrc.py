@@ -235,172 +235,11 @@ def _keep_human_keys(proposed: dict[str, Any], existing: Mapping[str, Any], decl
     return kept
 
 
-def _question(question_id: str, field: str, operation: str) -> dict[str, Any]:
-    """Public reconciliation question: deliberately contains no manifest values."""
-    return {
-        "id": question_id,
-        "field": field,
-        "impact": "An existing manifest value would change",
-        "options": [
-            {"id": "keep-existing", "value": "keep-existing", "evidence": []},
-            {"id": "use-detected", "value": "use-detected", "evidence": []},
-        ],
-        "operation": operation,
-    }
-
-
-def _merge_additive(existing: Any, proposed: Any, field: str, questions: list[dict[str, Any]], path: list[str]) -> Any:
-    if isinstance(existing, dict) and isinstance(proposed, dict):
-        result = copy.deepcopy(existing)
-        for key, value in proposed.items():
-            result[key] = _merge_additive(result[key], value, f"{field}.{key}", questions, path + [key]) if key in result else copy.deepcopy(value)
-        return result
-    if existing == proposed or field.endswith(".detected_from"):
-        return copy.deepcopy(existing if existing != proposed else proposed)
-    question = _question(f"replace:{field}", field, "replace")
-    question["_path"] = path
-    question["_existing"] = copy.deepcopy(existing)
-    question["_detected"] = copy.deepcopy(proposed)
-    questions.append(question)
-    return copy.deepcopy(existing)
-
-
 def reconcile_skillsrc(existing: dict[str, Any] | None, proposed: dict[str, Any], answers: Mapping[str, str]) -> dict[str, Any]:
     if existing is None:
         if answers:
             raise InitError("answer_unknown", "answer does not match a current reconciliation question")
         return {"status": "created", "document": proposed, "questions": []}
-    normalized = normalize_skillsrc(existing)
-    existing_modules = normalized["modules"]
-    proposed_modules = proposed["modules"]
-    if existing.get("version") != "3.0":
-        unsupported = _v2_unsupported_fields(existing)
-        if unsupported:
-            question = _question("migrate-v2-preservation", "version", "replace")
-            question["impact"] = "This v2 manifest contains fields without a lossless v3 representation"
-            question["options"] = [{"id": "keep-existing", "value": "keep-existing", "evidence": []}]
-            if set(answers) - {question["id"]}:
-                raise InitError("answer_unknown", "answer does not match a current reconciliation question")
-            if question["id"] in answers:
-                if answers[question["id"]] != "keep-existing":
-                    raise InitError("answer_unknown", "unknown preservation option")
-                return {"status": "unchanged", "document": existing, "questions": []}
-            return {"status": "conflict", "document": existing, "questions": [question]}
-        if len(proposed_modules) == 1 and _v2_matches_detected(existing_modules[0], proposed_modules[0]):
-            if answers:
-                raise InitError("answer_unknown", "answer does not match a current reconciliation question")
-            return {"status": "unchanged", "document": existing, "questions": []}
-        migration = _question("migrate-v2-to-v3", "version", "replace")
-        if set(answers) - {migration["id"]}:
-            raise InitError("answer_unknown", "answer does not match a current reconciliation question")
-        answer = answers.get(migration["id"])
-        if answer is None:
-            return {"status": "conflict", "document": existing, "questions": [migration]}
-        if answer not in {"keep-existing", "use-detected"}:
-            raise InitError("answer_unknown", "unknown migration option")
-        if answer == "keep-existing":
-            return {"status": "unchanged", "document": existing, "questions": []}
-        migrated = copy.deepcopy(proposed)
-        migrated["project"]["name"] = existing["project"]["name"]
-        if "methodology" in existing:
-            migrated["project"]["methodology"] = copy.deepcopy(existing["methodology"])
-        for key in ("resolution", "contracts", "skills_registry"):
-            if key in existing:
-                migrated[key] = copy.deepcopy(existing[key])
-        return {"status": "updated", "document": migrated, "questions": []}
-    known = {module["id"]: module for module in existing_modules}
-    merged = copy.deepcopy(existing)
-    questions: list[dict[str, Any]] = []
-    output = []
-    for module in proposed_modules:
-        old = known.pop(module["id"], None)
-        output.append(copy.deepcopy(module) if old is None else _merge_additive(old, module, f"modules.{module['id']}", questions, ["modules", module["id"]]))
-    if known:
-        for module_id, module in known.items():
-            question = _question(f"remove:modules.{module_id}", f"modules.{module_id}", "remove")
-            question["_module_id"] = module_id
-            questions.append(question)
-            output.append(copy.deepcopy(module))
-    if questions:
-        if set(answers) - {question["id"] for question in questions}:
-            raise InitError("answer_unknown", "answer does not match a current reconciliation question")
-        for question in questions:
-            if question["id"] in answers and answers[question["id"]] not in {"keep-existing", "use-detected"}:
-                raise InitError("answer_unknown", f"unknown option for {question['id']}")
-        unanswered = [q for q in questions if q["id"] not in answers]
-        if unanswered:
-            return {"status": "conflict", "document": existing, "questions": [_explained_question(unanswered[0])]}
-        for question in questions:
-            if answers[question["id"]] == "use-detected":
-                if question["operation"] == "remove":
-                    output = [item for item in output if item["id"] != question["_module_id"]]
-                else:
-                    _set_document_path(output, question["_path"], question["_detected"])
-    elif answers:
-        raise InitError("answer_unknown", "answer does not match a current reconciliation question")
-    merged["modules"] = output
-    return {"status": "unchanged" if merged == existing else "updated", "document": merged, "questions": []}
-
-
-def _public_question(question: Mapping[str, Any]) -> dict[str, Any]:
-    return {key: copy.deepcopy(value) for key, value in question.items() if not key.startswith("_")}
-
-
-def _safe_summary(value: Any) -> str:
-    text = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
-    if len(text) > 120:
-        text = text[:117] + "..."
-    return text
-
-
-def _explained_question(question: Mapping[str, Any]) -> dict[str, Any]:
-    public = _public_question(question)
-    existing = question.get("_existing")
-    detected = question.get("_detected")
-    if detected is not None:
-        public["options"] = [
-            {"id": "keep-existing", "value": "keep-existing", "evidence": [f"keep existing {question.get('field')}: {_safe_summary(existing)}"]},
-            {"id": "use-detected", "value": "use-detected", "evidence": [f"use detected {question.get('field')}: {_safe_summary(detected)}"]},
-        ]
-    elif question.get("operation") == "remove":
-        public["options"] = [
-            {"id": "keep-existing", "value": "keep-existing", "evidence": [f"keep module {question.get('_module_id')}"]},
-            {"id": "use-detected", "value": "use-detected", "evidence": [f"remove module {question.get('_module_id')}"]},
-        ]
-    return public
-
-
-def _set_document_path(modules: list[dict[str, Any]], path: list[str], value: Any) -> None:
-    module = next(item for item in modules if item["id"] == path[1])
-    target: dict[str, Any] = module
-    for part in path[2:-1]:
-        target = target[part]
-    target[path[-1]] = copy.deepcopy(value)
-
-
-def _v2_matches_detected(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
-    """V2 has no module envelope; retain it when its core stack agrees."""
-    if old.get("id") != "root" or new.get("id") != "root" or old.get("root") != new.get("root"):
-        return False
-    for group in ("stack", "test", "paths", "feature_sources"):
-        old_group = old.get(group, {})
-        new_group = new.get(group, {})
-        if not isinstance(old_group, Mapping) or not isinstance(new_group, Mapping):
-            return False
-        if any(new_group.get(key) != value for key, value in old_group.items()):
-            return False
-    return True
-
-
-def _v2_unsupported_fields(document: Mapping[str, Any]) -> list[str]:
-    unsupported: list[str] = []
-    if "type" in document.get("project", {}):
-        unsupported.append("project.type")
-    for group, keys in (("paths", ("docs",)), ("test", ("api_client", "database")), ("sdd", ("asyncapi", "domain"))):
-        for key in keys:
-            if key in document.get(group, {}):
-                unsupported.append(f"{group}.{key}")
-    return unsupported
 
 
 def _payload(document: Mapping[str, Any]) -> bytes:
@@ -609,35 +448,6 @@ def _resolve_source_answer(root: Path, base: str, item: str) -> Path | None:
     if item != ".":
         return _resolve_explicit_target(root, item if base == "." else f"{base}/{item}")
     return root if base == "." else _resolve_explicit_target(root, base)
-
-
-def _valid_explicit_target(root: Path, modules: list[dict[str, Any]], value: str | None) -> bool:
-    resolved = _resolve_explicit_target(root, value)
-    if resolved is None:
-        return False
-    for module in modules:
-        module_root = root / str(module.get("root") or ".")
-        paths = module.get("paths") if isinstance(module.get("paths"), Mapping) else {}
-        feature_sources = module.get("feature_sources") if isinstance(module.get("feature_sources"), Mapping) else {}
-        language = (module.get("stack") or {}).get("language") if isinstance(module.get("stack"), Mapping) else None
-        suffixes = SOURCE_SUFFIXES.get(language, frozenset())
-        sources = list(paths.get("source") or []) + list(feature_sources.get("source") or [])
-        for source in sources:
-            source_root = module_root / str(source)
-            try:
-                source_parts = source_root.relative_to(root).parts
-            except ValueError:
-                continue
-            if is_ignored_path(source_parts) or _is_reparse(source_root):
-                continue
-            try:
-                resolved.relative_to(source_root.resolve(strict=True))
-            except (OSError, ValueError):
-                continue
-            if resolved.is_file():
-                return resolved.suffix.lower() in suffixes
-            return resolved.is_dir() and _source_dir_has_code(root, resolved, suffixes)
-    return False
 
 
 def _existing_discovery_answers(existing: Mapping[str, Any] | None, discovery: Mapping[str, Any], answers: Mapping[str, str]) -> dict[str, str]:
@@ -867,16 +677,16 @@ def module_absent(document: Mapping[str, Any] | None, selected_module: str | Non
         return False
 
 
-def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, explicit_target: str | None = None, replacement_approval: Mapping[str, Any] | None = None, immutable_evidence_dir: Path | None = None, selected_module: str | None = None) -> dict[str, Any]:
+def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None = None, immutable_evidence_dir: Path | None = None, selected_module: str | None = None) -> dict[str, Any]:
     notes: list[str] = []
-    receipt = _ensure_skillsrc(project_dir, answers, write, explicit_target=explicit_target, replacement_approval=replacement_approval,
+    receipt = _ensure_skillsrc(project_dir, answers, write, replacement_approval=replacement_approval,
                                immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes)
     if notes and receipt.get("status") in {"created", "updated", "preview", "unchanged"}:
         receipt["warnings"] = list(receipt.get("warnings") or []) + notes
     return receipt
 
 
-def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, explicit_target: str | None, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str]) -> dict[str, Any]:
+def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str]) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
     try:
         discovery = discover_project(root)
@@ -895,8 +705,6 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         if NO_MODULE_ERRORS.issuperset(errors):  # no module of a supported stack: said with what was found, not as a bare error
             receipt["_message"], receipt["_fix"] = no_module_text(root)
         return receipt
-    if explicit_target is not None and _resolve_explicit_target(root, explicit_target) is None:
-        return _receipt("error", root, False, modules, [], ["source_target_invalid"], fingerprint, 2)
     try:
         if destination.exists():
             if not destination.is_file():
@@ -916,8 +724,6 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             receipt.update(_message=str(error), _fix=str(error.fix))
         return receipt
     working_discovery = copy.deepcopy(discovery)
-    if explicit_target is not None and not _valid_explicit_target(root, existing_modules + modules, explicit_target):
-        return _receipt("error", root, False, modules, [], ["source_target_invalid"], fingerprint, 2)
     declared_existing = {
         str(module.get("id"))
         for module in existing_modules
