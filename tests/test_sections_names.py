@@ -46,3 +46,12 @@ def test_the_names_that_repeat_in_two_runs_are_counted_by_the_column_name(tmp_pa
     names = [row["Name"] for row in csv.DictReader(io.StringIO(Path(result["output"]).read_text(encoding="utf-8-sig"), newline=""))]
     summary = _summary(result)
     assert len(names) == 2 * len(set(names)) and [row["title_repeats"] for row in summary["runs"]] == [0, len(set(names))]
+
+
+@pytest.mark.parametrize(("one", "other"), [("За казы", "ЗА казы"), ("За казы", "За   казы")], ids=["case", "blanks"])
+def test_names_that_differ_in_their_case_or_blanks_only_are_the_same_name(tmp_path: Path, capsys: pytest.CaptureFixture[str], one: str, other: str) -> None:
+    from tools.assemble_sections import assemble
+
+    first, second = (_closed_run(tmp_path, capsys, (NAMING[0], system)) for system in (one, other))
+    summary = _summary(assemble(tmp_path, [first.name, second.name]))
+    assert [row["title_repeats"] for row in summary["runs"]] == [0, 1]
