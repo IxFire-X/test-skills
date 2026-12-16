@@ -83,6 +83,20 @@ def test_without_a_setting_v7_differs_from_v6_in_the_labels_only() -> None:
     assert {column for column in old if old[column] != new[column]} == {"Labels"}
 
 
+def test_the_example_with_http_steps_differs_from_v6_in_the_labels_only() -> None:  # the request block of an HTTP step is in v7 as it is in v6
+    import json
+
+    from tools.test_case_projections import render_zephyr_csv
+
+    document = json.loads((Path(__file__).resolve().parent.parent / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json").read_text(encoding="utf-8"))
+    for case in document["test_cases"]:
+        case["technique"] = "EP"
+    old, new = (list(csv.reader(io.StringIO(render_zephyr_csv(document, profile).payload.decode("utf-8-sig"), newline=""))) for profile in (V6, V7))
+    labels = old[0].index("Labels")
+    assert any("curl" in row[old[0].index("Test Script (Step-by-Step) - Test Data")] for row in new[1:])
+    assert [row[:labels] + row[labels + 1:] for row in old] == [row[:labels] + row[labels + 1:] for row in new] and old != new
+
+
 def test_a_v6_set_still_verifies_after_the_default_moved(tmp_path: Path) -> None:
     from tools.publish_test_case_bundle import publish_bundle, verify_bundle
 
