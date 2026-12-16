@@ -143,19 +143,20 @@ def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, An
     return [found[key] for key in sorted(found)]
 
 
-def _refine(text: str, lines: Sequence[int], leaf: tuple[str | None, int, int, int], named: Sequence[Any]) -> list[tuple[str | None, int, int, int]]:
-    """The leaf, or the sections below it: a section no run holds whole is told apart by its headings while a run names a part of it — each part by the same rule, so that
-    one chapter may be shown whole and its neighbour by its subsections (the cap of ``ready`` is no limit to it: the plan of a run with autotests cuts finer)."""
+def _refine(text: str, lines: Sequence[int], leaf: tuple[str | None, int, int, int], named: Sequence[Any], held: Sequence[Any]) -> list[tuple[str | None, int, int, int]]:
+    """The leaf, or the sections below it: a section no run with a CSV holds whole is told apart by its headings while a run names a part of it — each part by the same rule, so that
+    one chapter may be shown whole and its neighbour by its subsections (the cap of ``ready`` is no limit to it: the plan of a run with autotests cuts finer).  *named*: the sections
+    the runs name; *held*: those of them whose run has a CSV — a run that ended without a set holds nothing whole (its chapter was led by parts after the window stop)."""
     from tools.doc_sections import find_section, split_sections  # as ``_leaves``: read when a document is looked at
 
     title, first, last, number = leaf
-    if any(item.first <= first and last <= item.last for item in named) or not any(first <= item.first and item.last <= last for item in named):
+    if any(item.first <= first and last <= item.last for item in held) or not any(first <= item.first and item.last <= last and (item.first, item.last) != (first, last) for item in named):
         return [leaf]
     parts = split_sections(text, lines, number - 1, [find_section(text, title)] if title else ())  # one level down: the parts of this leaf alone
     if not parts or len(parts) < 2:
         return [leaf]
     below = [(name, find_section(text, str(name)), count) for name, count in parts]
-    return [done for name, part, count in below for done in _refine(text, lines, (name, part.first, part.last, count), named)]
+    return [done for name, part, count in below for done in _refine(text, lines, (name, part.first, part.last, count), named, held)]
 
 
 def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> tuple[str, list[tuple[str | None, int, int, int]]]:
@@ -177,8 +178,8 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
     cap = review_cap(project)  # the runs of ``ready`` are cut by the same number: what the review of the step budget holds
     found = split_sections(text, lines, cap) if len(lines) > cap else None
     leaves = [whole] if found is None else [(title, (section := find_section(text, str(title))).first, section.last, number) for title, number in found]
-    named = _named_by(project, rel, text, runs)
-    return rel, [part for leaf in leaves for part in _refine(text, lines, leaf, named)]
+    named, held = _named_by(project, rel, text, runs), _named_by(project, rel, text, [fact for fact in runs if fact.get("csv") is not None])
+    return rel, [part for leaf in leaves for part in _refine(text, lines, leaf, named, held)]
 
 
 def _covers(project: Path, fact: Mapping[str, Any], rel: str, text: str, first: int, last: int) -> bool:
