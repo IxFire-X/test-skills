@@ -1276,16 +1276,14 @@ def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> lis
 
 def outside_task_problems(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> tuple[list[Path], list[tuple[str, HostStop]]]:
     """``(the files the flags of the scan name that lie in the project outside the module, [(path, the stop of each document the rules of the inventory leave out)])``.
-    A CSV of --cases they leave out by its place or name (an excluded folder, a secret in the name) is the stop ``CASES_CSV_NOT_IN_INVENTORY``: it would stay out of the inventory, and the
-    step that reads it would refuse it as changed (IMPORT_CSV_CHANGED); one left out for what it holds (a cell like a password, hidden on scan) is taken, as before.  ``scan`` stops on the
-    first of the stops, ``ready`` says them all."""
+    A CSV of --cases they leave out is not a stop of a document here: it is the stop ``CASES_CSV_NOT_IN_INVENTORY`` of ``cases_left_out``, said by the plan once the inventory is built,
+    for the CSV inside the module and outside it alike.  ``scan`` stops on the first of the stops, ``ready`` says them all."""
     from tools.project_inventory import outside_task_documents
 
     files, problems = outside_task_documents(project, module_root, _flag_files(project, docs, cases), skill_pack_root=_scan_skill_pack_root(project))
-    named = [row["path"] for row in _docs_entries(project, docs)]
-    stops = [(path, cases_csv_stop(path, reason) if path == cases and path not in named else
-              HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит", task_doc_fix(path, problem), cause=task_doc_cause(problem)))
-             for path, problem in problems.items() if not (path == cases and path not in named and (reason := csv_place_reason(project, path)) is None)]
+    stops = [(path, HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит", task_doc_fix(path, problem),
+                             cause=task_doc_cause(problem)))
+             for path, problem in problems.items() if not (path == cases and path not in [row["path"] for row in _docs_entries(project, docs)])]
     return files, stops
 
 
