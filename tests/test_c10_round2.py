@@ -312,13 +312,13 @@ def test_the_third_form_is_only_continue_with_a_list_of_requirements(tmp_path: P
     assert code != 0 and refused["code"] == "SCOPE_ANSWER_INVALID", refused
 
 
-def test_the_kept_requirement_is_in_the_file_of_requirements_as_in_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_kept_requirement_is_in_the_file_of_requirements_as_one_in_cases_with_a_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.test_requirements_file import _marked, _table
     from tools import requirements_file
 
     root, _said = _marked(tmp_path, monkeypatch, capsys)
     assert submit_scope(capsys, root, {"decision": "continue", "keep": ["SREQ-0002"]})[0] == 0
-    assert _table(root)["SREQ-0002"][2] == requirements_file.IN_CASES
+    assert _table(root)["SREQ-0002"][2] == requirements_file.ASKED  # it has its cases; no answer hides the question of the analyst
 
 
 # ---- 12: the words of the pause --------------------------------------------------------------------------------------------------------------------

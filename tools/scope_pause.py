@@ -26,7 +26,8 @@ DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
 LISTED = 20  # the gaps `status` lists inline; the whole list is the draft questions-for-analyst.md
 _SEPARATOR = " — "
-FORMS = '{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"} или {"decision": "continue"}'  # the two answers of the slot
+FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
+         "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах)")  # the three answers of the slot
 
 
 class ScopePending(ValueError):
@@ -132,13 +133,19 @@ def unset_ids(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
     return set(unset_marks(requirements, texts))
 
 
-def cut_rows(requirements: Sequence[Mapping[str, Any]], left: set[str], imported: Mapping[str, Any] | None = None, texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
-    """The requirements that get no case: marked as unset (``unset_ids``), not left out by the human, not traced by a case of the human's CSV — and only
+def kept_of(decision: Mapping[str, Any] | None) -> set[str]:
+    """The requirements the human kept: the mark in their text is a word of the product, they get their cases."""
+    return set((decision or {}).get("keep") or [])
+
+
+def cut_rows(requirements: Sequence[Mapping[str, Any]], left: set[str], imported: Mapping[str, Any] | None = None, texts: Mapping[str, str] | None = None,
+             kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, str]]:
+    """The requirements that get no case: marked as unset (``unset_ids``), not left out by the human, not kept by the human, not traced by a case of the human's CSV — and only
     while one requirement is left to plan.  ``out_of_scope`` rows of the plan with the reason ``UNCLEAR_REASON``."""
     from tools.cases_import import case_sources
 
     traced = {source for case in (imported or {}).get("cases") or [] for source in case_sources(case)}
-    rows = [{"source_requirement_id": sid, "reason": UNCLEAR_REASON} for sid in sorted(unset_ids(requirements, texts) - left - traced)]
+    rows = [{"source_requirement_id": sid, "reason": UNCLEAR_REASON} for sid in sorted(unset_ids(requirements, texts) - left - traced - kept)]
     return rows if len(rows) + len(left) < len(requirements) else []
 
 
@@ -155,9 +162,9 @@ def question_row(warning: Any, known: Sequence[str] | set[str]) -> dict[str, str
     return {"source_requirement_id": token, "source": f"{token} {rest[len('вопрос'):].strip()}".strip(), "unclear": parts[1], "question": parts[2], "warning": text}
 
 
-def unclear_of(marker: Mapping[str, Any], left: set[str] | frozenset[str] = frozenset(), texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
+def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
     """The requirements the marker asks about, in the order of the document, one block each: the questions the model wrote, else the mark in the
-    text of the requirement (code, even when the model wrote nothing; a requirement left out of the scope in ``left`` gets none of its own)."""
+    text of the requirement (code, even when the model wrote nothing).  No answer of the human hides the question of the analyst: a requirement the human left out keeps it."""
     requirements = requirements_of(marker)
     known = {str(row["source_requirement_id"]) for row in requirements}
     asked: dict[str, list[dict[str, str]]] = {}
@@ -172,7 +179,7 @@ def unclear_of(marker: Mapping[str, Any], left: set[str] | frozenset[str] = froz
         mark = mark_of(requirement.get("text")) or mark_of(lines.get(sid))
         if sid in asked:
             rows.extend(asked[sid])
-        elif mark and sid not in left:
+        elif mark:
             rows.append({"source_requirement_id": sid, "source": sid, "mark": mark, "text": " ".join(str(requirement["text"]).split())})
     return rows
 
@@ -202,19 +209,19 @@ def cut_marks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str
     return unset_marks(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state)) if marker is not None else {}
 
 
-def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapping[str, Any], left: set[str]) -> list[dict[str, Any]]:
+def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapping[str, Any], left: set[str], kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
     """The requirements the code leaves out of the plan (``cut_rows``) as gaps, in the form of the four-field warnings of the marker: they take the pause one the model left out takes
-    (``scope_state``), and the question to the human says who cut it and why.  *left*: those the human left out already."""
+    (``scope_state``), and the question to the human says what the mark is and that it may be a word of the product.  *left*, *kept*: those the human left out or kept already."""
     from tools.cases_import import run_skeleton  # a cycle at the top: cases_import takes the scope back
 
     requirements, texts = requirements_of(marker), document_texts(root, attempt_id, state)
     attempt = next((item for item in state.get("attempts") or [] if item.get("attempt_id") == attempt_id), {"attempt_id": attempt_id})
     marks, rows = unset_marks(requirements, texts), []
-    for cut in cut_rows(requirements, left, run_skeleton(root, attempt), texts):
+    for cut in cut_rows(requirements, left, run_skeleton(root, attempt), texts, kept):
         sid = cut["source_requirement_id"]
-        missing, blocks, question = f"в тексте «{marks[sid]}» ожидаемый результат не задан", "кейса не будет", "Оставить вне охвата или уточнить в документе?"
-        rows.append({"requirement": sid, "source_requirement_ids": [sid], "missing": missing, "blocks": blocks, "question": question,
-                     "warning": f"{sid}: вынесено кодом — {missing}; {blocks}. {question}"})
+        missing, blocks, question = f"в тексте «{marks[sid]}» — похоже, результат не задан", "кейса не будет", "Так и оставить, уточнить в документе или это слово продукта и кейс нужен?"
+        rows.append({"requirement": sid, "source_requirement_ids": [sid], "missing": missing, "blocks": blocks, "question": question, "cut": True,
+                     "warning": f"{sid}: {missing}, {blocks}. {question}"})
     return rows
 
 
@@ -230,9 +237,12 @@ def unclear_rows(run_root: Path, attempt_id: str, state: Mapping[str, Any] | Non
         decision = read_decision(root, attempt_id, state)
     except (ScopeRefused, KeyError, OSError, TypeError, ValueError):
         return []
+    if marker is None:
+        return []
     left = {row["source_requirement_id"] for row in (published["out_of_scope"] if published is not None else out_of_scope(decision))}
-    cut = set(published["unclear_cut"]) if published is not None else set()  # no case is written for these
-    return [dict(row, no_case=True) if row["source_requirement_id"] in cut else row for row in unclear_of(marker, left, document_texts(root, attempt_id, state))] if marker is not None else []
+    texts = document_texts(root, attempt_id, state)
+    cut = (set(published["unclear_cut"]) if published is not None else set()) | (unset_ids(requirements_of(marker), texts) & left)  # no case is written for these: the code's cut, and the human's own
+    return [dict(row, no_case=True) if row["source_requirement_id"] in cut else row for row in unclear_of(marker, texts)]
 
 
 def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any] | None) -> dict[str, str]:
@@ -309,8 +319,10 @@ def read_decision(root: Path, attempt_id: str, state: Mapping[str, Any] | None =
         isinstance(row, dict) and set(row) == {"source_requirement_id", "reason"} and all(isinstance(item, str) and item.strip() for item in row.values())
         and re.fullmatch(_number_pattern(), row["source_requirement_id"]) for row in excluded)
     ids = [row["source_requirement_id"] for row in excluded] if rows_ok else []
-    valid = (isinstance(value, dict) and set(value) == {"schema_version", "kind", "decision", "excluded"} and value["schema_version"] == "1.0.0"
+    keep = value.get("keep", []) if isinstance(value, dict) else None
+    valid = (isinstance(value, dict) and set(value) - {"keep"} == {"schema_version", "kind", "decision", "excluded"} and value["schema_version"] == "1.0.0"
              and value["kind"] == "scope-decision" and rows_ok and len(set(ids)) == len(ids)
+             and isinstance(keep, list) and ("keep" not in value or value["decision"] == "continue" and bool(keep) and len(set(keep)) == len(keep) and all(isinstance(item, str) and re.fullmatch(_number_pattern(), item) for item in keep))
              and ((value["decision"] == "exclude" and bool(excluded)) or (value["decision"] == "continue" and not excluded)))
     if not valid:
         raise ScopeRefused("SCOPE_DECISION_INVALID", f"{DECISION_NAME} не имеет вида решения человека (schema_version, kind scope-decision, "
@@ -340,21 +352,23 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     state = state if state is not None else pilot_state.derive_state(root)
     marker = marker if marker is not None else _marker(root, state, attempt_id)
     decision = read_decision(root, attempt_id, state)
-    gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)})] if marker is not None else []
+    gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)}, kept_of(decision))] if marker is not None else []
     no_pause = _no_pause(root)
-    return {"pending": bool(gaps) and decision is None and not no_pause, "gaps": gaps, "decision": decision, "no_pause": no_pause,
+    held = bool(gaps) and decision is None and not no_pause
+    return {"pending": held and plan_of(root, attempt_id, state) is None, "gaps": gaps, "decision": decision, "no_pause": no_pause,  # the plan that is published closes the question: a run begun before the update has it and no answer, and none can be given to it
             "known": marker is not None}
 
 
 def pending_fix() -> str:
     return ("покажи человеку требования ниже (полный текст вопросов — questions-for-analyst.md в каталоге прогона) и спроси: "
-            "«исключить какие-то из них или продолжать как есть?»; ответ человека принимает стадия scope: `prepare --stage scope`, затем `submit --stage scope`; "
+            "«исключить какие-то из них или продолжать как есть?» (слово в тексте требования, которое код вынес из плана, может быть словом продукта — тогда ответ "
+            '{"decision": "continue", "keep": ["SREQ-…"]} оставит его в кейсах); ответ человека принимает стадия scope: `prepare --stage scope`, затем `submit --stage scope`; '
             "прогон без остановки — начни его с `scan --no-pause`")
 
 
 def recorded(decision: Mapping[str, Any], **flags: Any) -> dict[str, Any]:
     """What stands as the human's decision, for him to see (``decision`` and ``excluded``)."""
-    return {**flags, "decision": decision["decision"], "excluded": decision["excluded"]}
+    return {**flags, "decision": decision["decision"], "excluded": decision["excluded"], **({"keep": decision["keep"]} if decision.get("keep") else {})}
 
 
 def _refuse_after_plan(root: Path, attempt_id: str) -> None:
@@ -391,7 +405,10 @@ def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any
     named = [f"{', '.join(row['source_requirement_ids']) or row['requirement']}: {row['missing']}" for row in gaps[:LISTED]]
     unbound = (f" (файл {DECISION_NAME} лежит в прогоне без событий журнала — решением не считается)" if decision_file_unbound(root, attempt_id) else "")
     more = f" (и ещё {len(gaps) - LISTED})" if len(gaps) > LISTED else ""
-    return (f"SCOPE_PENDING: разметка оставила {len(gaps)} требований без наблюдаемого канала или другого пробела; "
+    cut = sum(1 for row in gaps if row.get("cut"))
+    said = [*([f"разметка оставила {len(gaps) - cut} требований без наблюдаемого канала или другого пробела"] if len(gaps) > cut else []),
+            *([f"код вынес из плана требований: {cut} (ожидаемый результат не задан)"] if cut else [])]
+    return (f"SCOPE_PENDING: {' и '.join(said)}; "
             f"человек ещё не решил, исключать ли их — {'; '.join(named)}{more}{unbound}; fix: {pending_fix()}")
 
 
@@ -419,9 +436,11 @@ def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, 
 
     exclude = isinstance(answer, Mapping) and answer.get("decision") == "exclude"
     excluded = answer.get("excluded") if exclude else None
+    keep = answer.get("keep") if isinstance(answer, Mapping) and answer.get("decision") == "continue" else None
     if not (isinstance(answer, Mapping) and (answer == {"decision": "continue"} or exclude and set(answer) == {"decision", "excluded", "reason"}
-            and isinstance(answer["reason"], str) and isinstance(excluded, list) and bool(excluded) and all(isinstance(item, str) for item in excluded))):
-        raise ScopeRefused("SCOPE_ANSWER_INVALID", f"ответ человека не в одной из двух форм; fix: файл ответа — {FORMS}; исправь файл и повтори submit --stage scope")
+            and isinstance(answer["reason"], str) and isinstance(excluded, list) and bool(excluded) and all(isinstance(item, str) for item in excluded)
+            or set(answer) == {"decision", "keep"} and isinstance(keep, list) and bool(keep) and all(isinstance(item, str) for item in keep))):
+        raise ScopeRefused("SCOPE_ANSWER_INVALID", f"ответ человека не в одной из трёх форм; fix: файл ответа — {FORMS}; исправь файл и повтори submit --stage scope")
     root = Path(run_root).resolve()
     state = pilot_state.derive_state(root)
     marker = _marker(root, state, attempt_id)
@@ -442,7 +461,10 @@ def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, 
         value: dict[str, Any] = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "exclude",
                                  "excluded": [{"source_requirement_id": item, "reason": text[:REASON_LIMIT]} for item in sorted(set(excluded))]}
     else:
-        value = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "continue", "excluded": []}
+        if keep and (unknown := sorted(set(keep) - {row["requirement"] for row in cut_gaps(marker, root, attempt_id, state, set())})):
+            raise ScopeRefused("SCOPE_UNKNOWN_REQUIREMENT", f"код не выносил из плана требования {', '.join(unknown)} (или их нет в разметке): оставить можно только вынесенное; "
+                               "fix: SREQ-id из списка status")
+        value = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "continue", "excluded": [], **({"keep": sorted(set(keep))} if keep else {})}
     existing = read_decision(root, attempt_id, state)
     if existing is not None and existing != value:
         raise ScopeRefused("SCOPE_DECISION_CONFLICT", f"решение уже записано ({existing['decision']}: "
@@ -499,13 +521,13 @@ def check_plan(run_root: Path, attempt_id: str, plan: Mapping[str, Any], state: 
                            "fix: повтори `submit --stage plan` — план строит код из записанного решения человека")
 
 
-def plan_of(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
+def plan_of(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Any] | None:
     """The published batch plan of the attempt, or None (a run before the plan was published as an input, or none yet)."""
     from tools import pilot_state
 
     root = Path(run_root).resolve()
     try:
-        return pilot_state.generator_input(project_of(root), root, pilot_state.derive_state(root), attempt_id, "plan")
+        return pilot_state.generator_input(project_of(root), root, state if state is not None else pilot_state.derive_state(root), attempt_id, "plan")
     except (pilot_state.ModelInputsMismatch, OSError, KeyError, ValueError, IndexError):
         return None
 

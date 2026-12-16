@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import sys
 import tomllib
 from pathlib import Path
@@ -147,13 +148,18 @@ def java_level_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, 
 
 
 _JDK_IN_NAME = re.compile(r"(?<![0-9.])(?:1\.(\d{1,2})|(\d{1,2}))(?![0-9])")
+_JDK_AFTER_WORD = re.compile(r"(?:jdk|java|jre|openjdk|temurin|corretto|zulu)[-_ ]?(?:1\.(\d{1,2})|(\d{1,2}))(?![0-9])", re.IGNORECASE)
 _N_OPTION = re.compile(r"-n(?:=?\S+)?|--numprocesses(?:=\S+)?")
 
 
 def jdk_major(folder: str) -> int | None:
-    """The major version of a JDK from the name of its folder (``jdk-17.0.9``, ``openjdk-24.0.1``, ``temurin-21``, ``jdk1.8.0_202``, ``java-17-openjdk-amd64``); None where the name has none.
+    """The major version of a JDK from the name of its folder (``jdk-17.0.9``, ``openjdk-24.0.1``, ``temurin-21``, ``jdk1.8.0_202``, ``java-17-openjdk-amd64``): the number after the word of a JDK (jdk, java, jre,
+    openjdk, temurin, corretto, zulu); without such a word the one number the name has; None where the name has none, or several and no such word.
     Only the name: ``release`` of the folder is not read, nothing is started."""
-    found = _JDK_IN_NAME.search(folder)
+    found = _JDK_AFTER_WORD.search(folder)
+    if found is None:
+        numbers = list(_JDK_IN_NAME.finditer(folder))
+        found = numbers[0] if len(numbers) == 1 else None
     major = int(found.group(1) or found.group(2)) if found else 0
     return major if 8 <= major <= 40 else None
 
@@ -171,10 +177,11 @@ def jdk_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
     root = Path(project).resolve() / str(module.get("root") or ".")
     for name in ("build.gradle.kts", "build.gradle"):
         try:
-            lines = (root / name).read_text(encoding="utf-8", errors="replace").splitlines()
+            text = (root / name).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for line in lines:
+        for line in re.sub(r"/\*.*?\*/", " ", text, flags=re.DOTALL).splitlines():  # a comment is no setting of the build
+            line = line.split("//", 1)[0]
             if (found := next((match for pattern in GRADLE_TOOLCHAIN if (match := pattern.search(line))), None)) and int(found.group(1)) != have:
                 asked = int(found.group(1))
                 return [_row("execution:jdk", EXECUTION, "WARN", f"сборка просит JDK {asked} ({name}: {found.group(0)}), а в JAVA_HOME — JDK {have} (по имени папки JAVA_HOME); "
@@ -182,65 +189,95 @@ def jdk_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
-def _addopts_of(path: Path) -> list[str]:
-    """The words of ``addopts`` in a settings file of pytest (``pytest.ini``, ``pyproject.toml``, ``tox.ini``, ``setup.cfg``); none where the file has none or does not read."""
+_SERVICE_PTH = frozenset({"distutils-precedence.pth", "_virtualenv.pth"})  # the two files every virtualenv holds: neither adds a folder
+
+
+def _plain(path: Path, project: Path) -> bool:
+    """The path lies below the project, with no ``..``, and no part of it is a link or a junction (a reparse point): what lies behind one is not the project's, and to look is to open a folder outside
+    it, a share too.  A part that cannot be looked at is no plain one."""
+    try:
+        parts = path.relative_to(project).parts
+    except ValueError:
+        return False
+    here = project
+    for part in parts:
+        here = here / part
+        try:
+            status = here.lstat()
+        except OSError:
+            return False
+        if part == ".." or stat.S_ISLNK(status.st_mode) or getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return False
+    return True
+
+
+def _pytest_settings(path: Path, project: Path) -> list[str] | None:
+    """The words of ``addopts`` of the section of pytest in a settings file — ``pytest.ini`` always has it (even empty), ``pyproject.toml`` as ``[tool.pytest.ini_options]``, ``tox.ini`` as ``[pytest]``,
+    ``setup.cfg`` as ``[tool:pytest]``; ``[]`` where the section has no ``addopts``, where the file is a link or does not read (what it says cannot be told: nothing after it is looked at either);
+    None where there is no such file or it has no section of pytest — pytest takes the first file that has one, and the next is looked at."""
+    if not os.path.lexists(path):
+        return None
+    if not _plain(path, project):
+        return []
     try:
         text = path.read_text(encoding="utf-8")
         if path.name == "pyproject.toml":
-            value = (((tomllib.loads(text).get("tool") or {}).get("pytest") or {}).get("ini_options") or {}).get("addopts")
+            tool = tomllib.loads(text).get("tool")
+            section = tool.get("pytest") if isinstance(tool, dict) else None
+            section = section.get("ini_options") if isinstance(section, dict) else None
+            value = section.get("addopts") if isinstance(section, dict) else None
+            if not isinstance(section, dict):
+                return None
         else:
             parser = configparser.ConfigParser(interpolation=None, strict=False)
             parser.read_string(text)
-            value = parser.get("tool:pytest" if path.name == "setup.cfg" else "pytest", "addopts", fallback=None)
+            heading = "tool:pytest" if path.name == "setup.cfg" else "pytest"
+            if path.name != "pytest.ini" and not parser.has_section(heading):
+                return None
+            value = parser.get(heading, "addopts", fallback=None)
         return [str(word) for word in value] if isinstance(value, list) else shlex.split(value) if isinstance(value, str) else []
     except (OSError, ValueError, configparser.Error):
         return []
 
 
 def _packages_visible(venv: Path, project: Path) -> list[Path] | None:
-    """The folders of packages the environment ``venv`` shows from inside the project (its ``site-packages`` and the project folders its ``.pth`` files add); None where it cannot be told
-    what the environment holds — it has no ``site-packages`` here, takes the packages of the system, or adds a folder outside the project."""
-    sites = [*venv.glob("Lib/site-packages"), *venv.glob("lib/python*/site-packages")]
-    try:
-        system = re.search(r"^include-system-site-packages[ \t]*=[ \t]*true", (venv / "pyvenv.cfg").read_text(encoding="utf-8"), re.IGNORECASE | re.MULTILINE) is not None
-    except OSError:
-        system = False
-    if not sites or system:
+    """The ``site-packages`` folders the environment ``venv`` shows from inside the project; None where it cannot be told what the environment holds: it has none here, it takes the packages of the system,
+    a link or a junction is on the way to them (not looked behind), or a ``.pth`` file is there that is no service file of a virtualenv — such a file adds folders, and what it names may lie outside the project
+    or on a share: it is not read.  The files of a folder are only listed."""
+    config = venv / "pyvenv.cfg"
+    if os.path.lexists(config) and (not _plain(config, project) or re.search(r"^include-system-site-packages[ \t]*=[ \t]*true", config.read_text(encoding="utf-8"), re.IGNORECASE | re.MULTILINE)):
         return None
-    folders = list(sites)
-    for site in sites:
-        for pth in site.glob("*.pth"):
-            try:
-                lines = [line.strip() for line in pth.read_text(encoding="utf-8", errors="replace").splitlines()]
-            except OSError:
-                return None
-            for line in lines:
-                if line and not line.startswith(("#", "import ", "import\t")):
-                    folder = (site / line).resolve()
-                    if project not in (folder, *folder.parents):
-                        return None
-                    folders.append(folder)
-    return folders
+    candidates = [venv / "Lib" / "site-packages"]
+    if _plain(venv / "lib", project):  # nothing below a link is listed
+        candidates += [folder / "site-packages" for folder in (venv / "lib").glob("python*")]
+    sites = [site for site in candidates if _plain(site, project)]
+    if not sites or any(pth.name not in _SERVICE_PTH for site in sites for pth in site.glob("*.pth")):
+        return None
+    return sites
 
 
 def xdist_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The warning of pytest settings that ask for ``-n`` (``addopts`` of the module) while the environment of the module, as far as the project shows it, has no pytest-xdist: pytest
-    stops with code 4 on the unknown option.  A warning, never a lowering: the environment may be put right before the tests, and one the row cannot see says nothing."""
+    stops with code 4 on the unknown option.  A warning, never a lowering: the environment may be put right before the tests, and one the row cannot see says nothing — what lies outside the project
+    is never opened for it."""
     test = module.get("test") if isinstance(module.get("test"), Mapping) else {}
     interpreter = str(test.get("interpreter") or "")
     if test.get("framework") != "pytest" or not interpreter:
         return []
-    root = Path(project).resolve() / str(module.get("root") or ".")
+    project = Path(project).resolve()
+    root = project / str(module.get("root") or ".")
     for name in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"):
-        words = _addopts_of(root / name)
-        if words:
-            break
+        if (words := _pytest_settings(root / name, project)) is not None:
+            break  # the first file that has the section of pytest is the file pytest reads
     else:
         return []
     if not any(_N_OPTION.fullmatch(word) for word in words):
         return []
-    folders = _packages_visible((root / interpreter).parent.parent, Path(project).resolve())
-    if folders is None or any((folder / "xdist").is_dir() or any(folder.glob("pytest_xdist*")) for folder in folders):
+    try:
+        folders = _packages_visible((root / interpreter).parent.parent, project)
+        if folders is None or any((folder / "xdist").is_dir() or any(folder.glob("pytest_xdist*")) for folder in folders):
+            return []
+    except OSError:  # an environment that does not read is one the row cannot see
         return []
     return [_row("execution:xdist", EXECUTION, "WARN", f"настройки pytest ({name}: addopts) требуют -n, а pytest-xdist в окружении модуля нет: запуск тестов упадёт с кодом 4",
                  "до запуска тестов установите pytest-xdist в окружение модуля или уберите -n из addopts")]

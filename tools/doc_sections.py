@@ -94,20 +94,22 @@ def find_section(text: str, heading: str, path: str = "") -> Section:
 _DEFINES = re.compile(r"термин|определени|сокращени|аббревиатур|общие\s+положени|глоссари|glossary|definitions?|terms|abbreviations|general\s+provisions", re.IGNORECASE)
 
 
-def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int] | None, list[str]]:
-    """What a view of the *named* sections hides that the rest of the document is read by: ``(the lines of the intro, the headings of the sections that define terms)``.  The intro is the
-    text before the first subsection (a heading of the second level or below) that no named section holds; a defining section is one whose heading says terms, definitions, abbreviations,
-    general provisions or a glossary and that no named section overlaps.  ``None`` and ``[]`` where nothing of the kind is left out."""
+def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int] | None, list[tuple[int, str]]]:
+    """What a view of the *named* sections hides that the rest of the document is read by: ``(the lines of the intro, (line, heading) of the sections that define terms)``.  The intro is the
+    text before the first subsection (a heading of the second level or below) that no named section holds — and, where the chapters are headings of the first level (more than one), the text
+    before the first heading, since a chapter's own text is no intro; a defining section is one whose heading says terms, definitions, abbreviations, general provisions or a glossary and that
+    no named section overlaps.  ``None`` and ``[]`` where nothing of the kind is left out."""
     found = headings(text)
     lines = text.removeprefix("\ufeff").splitlines()
 
     def held(first: int, last: int) -> bool:
         return any(section.first <= last and first <= section.last for section in named)
 
-    first_sub = next((line for line, level, _title in found if level >= 2), len(lines) + 1)
+    chapters = sum(1 for _line, level, _title in found if level == 1) > 1
+    first_sub = next((line for line, level, _title in found if chapters or level >= 2), len(lines) + 1)
     marks = {line for line, _level, _title in found}
     intro = [number for number in range(1, min(first_sub, len(lines) + 1)) if lines[number - 1].strip() and number not in marks and not held(number, number)]
-    defining = [title for index, (line, level, title) in enumerate(found)
+    defining = [(line, title) for index, (line, level, title) in enumerate(found)
                 if _DEFINES.search(title) and not held(line, next((later - 1 for later, later_level, _later in found[index + 1:] if later_level <= level), len(lines)))]
     return ((intro[0], intro[-1]) if intro else None), defining
 

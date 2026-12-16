@@ -29,6 +29,7 @@ NEXT_STOPPED = "Что дальше: прогон остановлен, кейс
 IN_CASES = "в кейсы"
 ASKED = "в кейсы, есть вопрос аналитику"
 WAITING = "ждёт вашего решения: пробел"
+WAITING_CUT = "ждёт вашего решения: ожидаемый результат помечен неясным"
 EXCLUDED = "без кейса: исключено вами"
 UNCLEAR = "без кейса: ожидаемый результат помечен неясным"
 MISSING = {"no_line": "— (разметка не назвала строку документа)", "csv_line": "— (разметка сослалась на строку CSV с кейсами, её текст здесь не показываем)", "empty": "— (на названной строке нет текста)", "unreadable": "— (документ не читается или изменён после начала прогона)"}
@@ -106,13 +107,13 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
         pending = scope["pending"]
         head = NEXT_PAUSE if pending else NEXT_GOING
         excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
-        cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, cases_import.run_skeleton(root, attempt), texts)}
+        cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, cases_import.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]))}
     gaps = {code for row in scope_pause.gap_rows(marker) for code in row["source_requirement_ids"]}
-    asked = gaps | {str(row["source_requirement_id"]) for row in scope_pause.unclear_of(marker, excluded, texts)}
+    asked = gaps | {str(row["source_requirement_id"]) for row in scope_pause.unclear_of(marker, texts)}
     status = {}
     for requirement in requirements:
         code = str(requirement["source_requirement_id"])
-        status[code] = (EXCLUDED if code in excluded else UNCLEAR if code in cut else WAITING if pending and code in gaps
+        status[code] = (EXCLUDED if code in excluded else WAITING if pending and code in gaps else WAITING_CUT if pending and code in cut else UNCLEAR if code in cut
                         else ASKED if code in asked else IN_CASES)
     return head, status
 

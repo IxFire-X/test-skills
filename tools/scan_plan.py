@@ -18,7 +18,7 @@ import shutil
 import sys
 import time
 import types
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Mapping, Sequence
 
 from tools import (
@@ -45,6 +45,7 @@ from tools import (
     stand,
 )
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.secret_rules import quoted_line_rule
 
 PACK = Path(__file__).resolve().parents[1]
 CASES, EXECUTION = "cases", "execution"
@@ -410,10 +411,14 @@ def section_rows(documents: Mapping[str, str], named: Mapping[str, Sequence[str]
             continue  # the docs row says it
         if intro is None and not defining:
             continue
-        parts = ([f"вступление ({'строка' if intro[0] == intro[1] else 'строки'} {intro[0]}–{intro[1]})"] if intro else []) + [f"«{title}»" for title in defining]
-        target = defining[0] if defining else next((title for _line, level, title in doc_sections.headings(text) if level == 1), None)
+        suffix = PurePosixPath(path).suffix or ".md"
+        shown = [(line, None if quoted_line_rule(suffix, title) else title) for line, title in defining]  # a heading is quoted as every line of a document is: the one check of the text a person is shown
+        place = "строка" if intro and intro[0] == intro[1] else "строки"
+        parts = ([f"вступление ({place} {intro[0]}" + ("" if intro[0] == intro[1] else f"–{intro[1]}") + ")"] if intro else []) + [f"«{title}»" if title else f"заголовок в строке {line}" for line, title in shown]
+        # the section that holds the named ones (the title of the document) is no advice: it brings back what ``docs:size`` split off; only a section of terms is
+        target = shown[0][1] if shown else None
         fix = ("если там определения или общие условия, добавьте раздел: --docs " + run_scan.printed_or(f"{path}#{target}", f'"{path}#…" (заголовок «{target}» с символом, который оболочка читает иначе: набери аргумент сам)')
-               if target else f"если там определения или общие условия, назовите файл целиком: --docs {run_scan.printed_or(path, path)}")
+               if target else "если там определения или общие условия, перенесите их в названный раздел или назовите файл целиком: --docs " + run_scan.printed_or(path, path))
         rows.append(_row("docs:section", CASES, "WARN", f"из {path} модель увидит только названные разделы; " + (", ".join(parts[:-1]) + " и " if len(parts) > 1 else "") + f"{parts[-1]} — нет", fix))
     return rows
 

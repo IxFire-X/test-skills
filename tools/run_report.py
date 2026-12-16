@@ -1168,7 +1168,8 @@ def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict
         return None
     answer = "пауза не снималась: ответа человека нет" if scope["pending"] and published is None else (
         "решение не подтверждено журналом (файл без событий)" if published is not None and published.get("unbound") and decision is None and not excluded else (
-            "без остановки (scan --no-pause)" if decision is None and not excluded else ("исключены" if excluded else "продолжить как есть")))
+            ("без остановки (scan --no-pause)" if scope.get("no_pause") else "пауза не ставилась: план опубликован до обновления пакета") if decision is None and not excluded
+            else ("исключены" if excluded else "продолжить как есть" + (f"; слово продукта, кейс нужен: {', '.join(decision['keep'])}" if decision and decision.get("keep") else ""))))
     result = {"gaps": len(scope["gaps"]), "answer": answer, "out_of_scope": excluded}
     if published is not None and published["mismatch"]:
         result["mismatch"] = published["note"]
@@ -1653,7 +1654,7 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
         by_words.setdefault(marks.get(item) or "", []).append(item)
     said = "; ".join(f"{', '.join(items[:5]) + (f' и ещё {len(items) - 5}' if len(items) > 5 else '')} вынесено — " + (f"в тексте «{words}»" if words else "в тексте помечено неясным")
                      for words, items in by_words.items())
-    excluded = len((report.get("scope") or {}).get("out_of_scope") or [])
+    excluded = len([row for row in (report.get("scope") or {}).get("out_of_scope") or [] if row.get("source_requirement_id") not in cut])  # the human's, besides the ones said by their words
     return [f"Охват {total - len(cut) - excluded} из {total}: {said}" + (f"; ещё {excluded} — по решению человека" if excluded else "") + ".", ""]
 
 
@@ -1873,7 +1874,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         from tools.publish_test_case_bundle import plural
         cut = unconfirmed.get("without_case")
         lines += ["## Неясности в требованиях", "", (f"- без кейсов: {len(cut)} {plural(len(cut), 'требование', 'требования', 'требований')} ({', '.join(cut)}) — ожидаемый результат не задан, "
-                  "в документе помечено неясным; вопросы аналитику — questions-for-analyst.md; прогон не останавливался" if cut else
+                  "в документе помечено неясным; вопросы аналитику — questions-for-analyst.md" if cut else
                   f"- неподтверждённых условий: {unconfirmed['count']}; требования: {', '.join(unconfirmed['requirements'])}; "
                   "вопросы — в questions-for-analyst.md, прогон не останавливался"), ""]
     if report.get("generator_questions"):

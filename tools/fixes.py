@@ -461,7 +461,7 @@ OPENSPEC_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("no-delta-operation", "в дельте требование лежит вне разделов `## ADDED Requirements`, `## MODIFIED Requirements`, `## REMOVED Requirements`; исправляет автор "
                                            "изменения: назови человеку файл и строку из сообщения, после правки повтори scan", _WRITTEN_WRONG),
     ("several-changes", _ONE_CHANGE, _TWO_CHANGES),
-    ("archive-without-cases", "добавьте --cases <CSV кейсов этого изменения>, остальные --docs оставьте",
+    ("archive-without-cases", "добавьте --cases <CSV кейсов этого изменения>, остальные --docs оставьте, или уберите архив из --docs",
      "Вы назвали архивное изменение, а файла с кейсами не дали: по архиву пакет обновляет готовые кейсы. Дайте файл с кейсами (CSV) и повторите."),
     ("several-changes-without-docs", None, _TWO_CHANGES),
     ("rename-mismatch", "в spec.md области должно быть только одно из двух имён переименования, старое или новое (в сообщении оба): назови человеку, что нашёл "
