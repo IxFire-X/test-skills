@@ -163,7 +163,7 @@ def test_ready_checks_the_section_of_a_doc(tmp_path: Path) -> None:
     from tools.ready import check
 
     project = _project_with_sections(tmp_path)
-    ok, = [row for row in check(project, [f"{DOCS}#{FUNCTIONAL}"], "cases-only-v1")["checks"] if row["id"].startswith("docs:")]
+    ok, = [row for row in check(project, [f"{DOCS}#{FUNCTIONAL}"], "cases-only-v1")["checks"] if row["id"].startswith("docs:") and row["id"] != "docs:section"]  # the row of the intro has its own tests
     assert ok["level"] == "OK" and "5–16" in ok["message"]
     missing, = [row for row in check(project, [f"{DOCS}#Интеграции"], "cases-only-v1")["checks"] if row["id"].startswith("docs:")]
     assert missing["level"] == "STOP" and FUNCTIONAL in missing["message"]
