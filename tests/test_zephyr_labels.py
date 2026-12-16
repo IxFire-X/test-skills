@@ -51,9 +51,26 @@ def test_the_labels_of_the_case_stay_and_the_word_comes_last() -> None:
     assert _labels(_document("BVA", ["smoke", "регресс"])) == "smoke, регресс, граничные-значения"
 
 
-@pytest.mark.parametrize("held", [["граничные-значения"], ["Граничные-Значения"], ["таблица-решений"]])
-def test_a_word_of_the_dictionary_among_the_labels_is_not_doubled_or_joined_by_another(held: list[str]) -> None:
+@pytest.mark.parametrize("held", [["граничные-значения"], ["Граничные-Значения"]])
+def test_the_word_of_the_same_technique_among_the_labels_is_not_doubled(held: list[str]) -> None:
     assert _labels(_document("BVA", ["smoke", *held])) == ", ".join(["smoke", *held])
+
+
+@pytest.mark.parametrize(("held", "technique", "labels"), [
+    (["граничные-значения"], "EP", "классы-эквивалентности"),  # a CSV of the package given back, the model named another technique: the word follows it
+    (["smoke", "граничные-значения"], "EP", "smoke, классы-эквивалентности"),
+    (["граничные-значения", "smoke"], "EP", "классы-эквивалентности, smoke"),  # in its place
+    (["таблица-решений"], "BVA", "граничные-значения"),
+    (["граничные-значения", "таблица-решений"], "EP", "классы-эквивалентности"),  # one technique to a case
+    (["граничные-значения", "таблица-решений"], "BVA", "граничные-значения"),
+], ids=["a word", "a word after a label", "a word before a label", "another word", "two words", "two words, one is the technique"])
+def test_the_word_of_the_technique_of_a_case_without_a_key_is_the_word_of_the_technique_of_today(held: list[str], technique: str, labels: str) -> None:
+    assert _labels(_document(technique, held)) == labels
+
+
+@pytest.mark.parametrize("technique", ["OTHER", None])
+def test_a_case_with_no_technique_today_keeps_the_word_it_has(technique: str | None) -> None:
+    assert _labels(_document(technique, ["smoke", "граничные-значения"])) == "smoke, граничные-значения"
 
 
 def test_every_word_is_one_word_without_a_space_or_a_comma() -> None:
@@ -68,6 +85,12 @@ def test_a_case_with_a_key_of_zephyr_keeps_its_labels_as_they_are(held: list[str
     document = _document("BVA", held)
     document["test_cases"][0]["management"]["external_keys"] = {"zephyr_scale": "PC-T1"}
     assert _labels(document) == ", ".join(held)
+
+
+def test_a_case_with_a_key_keeps_the_word_of_its_technique_whatever_the_model_says_now() -> None:
+    document = _document("EP", ["граничные-значения"])
+    document["test_cases"][0]["management"]["external_keys"] = {"zephyr_scale": "PC-T1"}
+    assert _labels(document) == "граничные-значения"
 
 
 def test_v7_is_the_default_profile() -> None:

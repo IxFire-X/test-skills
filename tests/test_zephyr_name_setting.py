@@ -172,6 +172,24 @@ def test_a_template_the_mask_ate_the_title_from_is_refused_without_the_value(tmp
 
 def test_the_how_to_says_which_codes_are_seen_how_long_a_name_may_be_and_when_to_change_the_setting() -> None:
     text = (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
-    for phrase in ("REQ-7", "FR-3.1", "G01.", "4.3.1", "берётся первое", "узнаётся только код, найденный сейчас", "Настройку меняйте между прогонами", "длиннее 255 знаков, остаётся без неё"):
+    for phrase in ("REQ-7", "FR-3.1", "G01.", "4.3.1", "берётся первое", "узнаётся только код, найденный сейчас", "Настройку меняйте между прогонами", "принятые кейсы повторить нельзя", "решите до первого прогона", "длиннее 255 знаков, остаётся без неё"):
         assert phrase in text, phrase
     assert "старая приставка остаётся, новая встаёт перед ней" not in text
+
+
+def test_the_how_to_and_the_usage_show_the_new_code_first_beside_the_old_one() -> None:
+    for name in ("HOW-TO-USE.md", "USAGE.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "REQ-5 REQ-7 Имя" not in text, name
+    assert "`REQ-7 REQ-5 Имя`" in (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
+
+
+def test_the_readme_names_the_profiles_the_import_reads() -> None:
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "профилей v5–v7" in text and "профилей v5 и v6" not in text
+
+
+def test_the_word_of_the_technique_is_the_word_of_the_package_in_a_case_without_a_key() -> None:
+    for name in ("HOW-TO-USE.md", "USAGE.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "при новой технике оно заменяется" in text, name
