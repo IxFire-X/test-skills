@@ -7,8 +7,6 @@ import json
 import shutil
 from pathlib import Path
 
-import pytest
-
 from tests.helpers_project import ADD, BASE, openspec_project, write
 from tests.test_scan_plan_table import DOC, FIXTURE_MULTI, _project, _scan, _skillsrc, _stops, agree
 from tools import ready
