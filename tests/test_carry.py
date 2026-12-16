@@ -11,7 +11,7 @@ import pytest
 
 from tests.helpers_canon import letter_digest
 from tests.helpers_project import CSV, python_project, write
-from tests.helpers_run import DOCS, build_generated_run, published_plan_of, scan_nested, stage_call, submit_plan, write_slot
+from tests.helpers_run import DOCS, build_generated_run, published_plan_of, scan_nested, stage_call, submit_plan, submit_scope, write_slot
 from tests.test_requirements_file import DOC, _marked
 from tests.test_review_canaries import _answer, _select
 from tests.test_reuse_cases import REVIEW, _follow, _new, _own_context, _source
@@ -392,6 +392,7 @@ def test_the_reason_of_a_document_with_common_rules_says_how_many_the_cases_tie(
 
 def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
     root, _said = _marked(tmp_path, monkeypatch, capsys)
+    assert submit_scope(capsys, root, {"decision": "continue"})[0] == 0  # the second requirement says TBD: the code leaves it out, and the human lets it go on
     code, said = submit_plan(capsys, root)
     assert code == 0, said
     return root
@@ -422,6 +423,7 @@ def test_the_repeat_of_a_plan_writes_the_receipt_a_cut_left_out(tmp_path: Path, 
 
 def test_a_receipt_that_cannot_be_written_is_said_in_the_answer_and_stops_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root, _said = _marked(tmp_path, monkeypatch, capsys)
+    assert submit_scope(capsys, root, {"decision": "continue"})[0] == 0
 
     def broken(*_args: Any) -> None:
         raise TypeError("поломка в нашем коде")
