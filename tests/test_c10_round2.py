@@ -92,6 +92,38 @@ def test_an_environment_reached_through_a_link_says_nothing(tmp_path: Path) -> N
     assert _rows(project, PYTEST, "xdist_rows") == []
 
 
+def test_nothing_below_a_link_to_the_environment_is_touched_to_say_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    write(project, "pyproject.toml", '[tool.pytest.ini_options]\naddopts = "-n auto"\n')
+    write(outside, "pyvenv.cfg", "include-system-site-packages = false\n")
+    write(outside, "Lib/site-packages/pytest/__init__.py", "")
+    link = project / ".venv"
+    _link(link, outside)
+    seen: list[str] = []
+    for owner, name in ((os.path, "lexists"), (Path, "read_text"), (Path, "glob"), (Path, "is_dir"), (Path, "exists")):
+        real = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *args, _real=real, **kwargs: (seen.append(str(args[0])), _real(*args, **kwargs))[1])
+    assert _rows(project, PYTEST, "xdist_rows") == []
+    assert [path for path in seen if path.startswith(str(link) + os.sep)] == []  # the link itself is looked at (lstat); what lies behind it is not
+
+
+def test_a_part_of_the_path_that_is_dotdot_is_refused_before_it_is_looked_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = tmp_path / "project"
+    (project / "a").mkdir(parents=True)
+    looked: list[str] = []
+    real = Path.lstat
+    monkeypatch.setattr(Path, "lstat", lambda self, *args, **kwargs: (looked.append(self.name), real(self, *args, **kwargs))[1])
+    assert ready._plain(project / "a" / ".." / ".." / "x", project) is False
+    assert ".." not in looked and looked == ["a"], looked
+
+
+def test_an_environment_whose_config_is_not_text_says_nothing_and_does_not_fail(tmp_path: Path) -> None:
+    write(tmp_path, "pyproject.toml", '[tool.pytest.ini_options]\naddopts = "-n auto"\n')
+    _env(tmp_path)
+    (tmp_path / ".venv" / "pyvenv.cfg").write_bytes(b"home = \xff\xfe\x80\n")
+    assert _rows(tmp_path, PYTEST, "xdist_rows") == []
+
+
 def test_an_environment_that_cannot_be_read_says_nothing_and_does_not_fail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     write(tmp_path, "pyproject.toml", '[tool.pytest.ini_options]\naddopts = "-n auto"\n')
     _env(tmp_path)
