@@ -428,6 +428,24 @@ def test_the_questions_say_that_the_notes_are_of_the_cases_kept_without_change(t
     assert "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md." in (run_root / "report.md").read_text(encoding="utf-8")
 
 
+def test_a_rework_given_up_leaves_the_notes_of_the_cases_kept_and_hides_those_of_the_case_taken_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.helpers_review import boundary_and_removed, finding
+    from tests.test_rework_stage import STAGE, _reviewed
+    from tests.test_stage_steps import _call
+    from tools import pilot_state
+
+    def findings(run: dict) -> list:
+        one, two = canary_cases(run)
+        return [*boundary_and_removed(run), finding("BLOCKING", [one], "Нет проверки состояния."), finding("WARNING", [two], FIRST_KEPT), finding("INFO", [one], FIRST_CHANGED)]
+
+    run = _reviewed(tmp_path, monkeypatch, findings=findings)[0]  # the rework is not answered: it can be given up
+    assert _call(capsys, "submit", run["run_root"], STAGE, "--abort", "REWORK_UNUSABLE")[0] == 0
+    assert pilot_state.read_effective_canonical_if_present(run["run_root"], run["attempt_id"]) is not None  # the set is out, without the case sent back
+    assert _texts(run) == [FIRST_KEPT]
+    assert review_notes(run["run_root"], run["attempt_id"])["kept"] is True
+
+
 def test_the_questions_of_a_set_accepted_whole_keep_their_words(caught_with_notes: dict) -> None:
     run_root = caught_with_notes["run_root"]
     write_report(run_root.parents[1], run_root.name)
