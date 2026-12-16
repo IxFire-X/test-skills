@@ -16,7 +16,7 @@ from tests.test_review_requested import _generated_run
 from tests.test_review_two_commands import _bundles, _cycle, _open, _select_verdict
 from tools import pilot_state, step_size
 from tools.orchestrate_test_case_revision import journal_assembly
-from tools.test_case_projections import render_markdown
+from tools.case_projections import render_markdown
 
 
 # ---- 1: a file that only names a digest binds nothing ---------------------------------------------------------------------------------------

@@ -10,7 +10,7 @@ from tests.helpers_canon import EXAMPLE, NAMES, grouped, document_codes as _code
 from tools.canonical_document import _design_variants, param_groups, validate_canonical_document
 from tools.fixes import FIXES, fix_for
 from tools.review_view import render
-from tools.test_case_projections import render_html_preview, render_markdown, render_zephyr_csv
+from tools.case_projections import render_html_preview, render_markdown, render_zephyr_csv
 
 
 # --- the canonical ------------------------------------------------------------------------------

@@ -17,7 +17,7 @@ from tools.batch_assembly import _SectionIndex, _section_of
 from tools.canonical_document import _NO_JSON, _trailing_json as canonical
 from tools.doc_sections import headings
 from tools.secret_rules import _TOKEN_SIGNATURES
-from tools.test_case_projections import _trailing_json as projected
+from tools.case_projections import _trailing_json as projected
 
 PIECES = ["{", "[", "}", "]", '"a"', '"', ":", ",", "1", "-1.5", "true", "null", "NaN", "x", "\n", "\n", " ", " ", "\t", "\x0b", "\x0c", "\xa0", " ", "\r\n", "\r",
           '{"a": 1}', "[1, 2]", '{"a": [1, {"b": null}]}', "\\", "é"]
@@ -73,7 +73,7 @@ def test_the_trailing_json_of_a_canonical_field_is_the_one_found_before() -> Non
 
 
 def test_the_trailing_json_of_a_projected_field_is_the_one_found_before() -> None:
-    from tools.test_case_projections import _trailing_json
+    from tools.case_projections import _trailing_json
 
     found = 0
     for text in _texts(20261106, 30000):

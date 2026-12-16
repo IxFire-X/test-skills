@@ -12,7 +12,7 @@ from tools.requirement_lines import document_lines, quoted_place, recorded_from_
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
 from tools.secret_rules import quoted_line_rule
-from tools.test_case_projections import escape_human
+from tools.case_projections import escape_human
 
 FILE_NAME = "requirements.md"
 CELL_LIMIT = 800  # characters of a line of a document the table shows

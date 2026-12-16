@@ -34,14 +34,14 @@ def _example() -> dict:
 
 
 def test_v4_bytes_are_unchanged_for_old_runs() -> None:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     assert hashlib.sha256(render_zephyr_csv(canonical_fixture(), V4).payload).hexdigest() == V4_FIXTURE_SHA256
 
 
 def test_v7_is_the_default_bundle_profile_and_v6_and_v5_still_publish(tmp_path: Path) -> None:
     from tools.publish_test_case_bundle import build_bundle, publish_bundle
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     document = _example()
     assert render_zephyr_csv(document).payload == render_zephyr_csv(document, V7).payload == build_bundle(document).csv_bytes
@@ -53,7 +53,7 @@ def test_v7_is_the_default_bundle_profile_and_v6_and_v5_still_publish(tmp_path: 
 
 
 def test_v5_bytes_of_one_step() -> None:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     document = canonical_fixture()
     header, row = _rows(render_zephyr_csv(document, V5).payload)
@@ -63,7 +63,7 @@ def test_v5_bytes_of_one_step() -> None:
 
 
 def test_v5_has_no_machine_lines_and_resolves_the_http_url_in_the_step() -> None:
-    from tools.test_case_projections import _human_action, render_zephyr_csv
+    from tools.case_projections import _human_action, render_zephyr_csv
 
     document = _example()
     payload = render_zephyr_csv(document, V5).payload.decode("utf-8-sig")
@@ -79,7 +79,7 @@ def test_v5_has_no_machine_lines_and_resolves_the_http_url_in_the_step() -> None
 
 
 def test_a_dynamic_url_value_names_the_output_of_the_earlier_step_and_a_secret_only_its_label() -> None:
-    from tools.test_case_projections import _human_action
+    from tools.case_projections import _human_action
 
     step = {"action": "Получить владельца: GET /owners/{ownerId}.", "operation": {"kind": "http", "method": "GET", "path": "/owners/{ownerId}"},
             "inputs": [
@@ -105,7 +105,7 @@ def _tricky(document: dict) -> dict:
 
 def test_the_parse_of_a_v6_csv_gives_back_what_the_human_sees() -> None:
     from tools.canonical_document import validate_canonical_document
-    from tools.test_case_projections import _human_action, render_zephyr_csv
+    from tools.case_projections import _human_action, render_zephyr_csv
     from tools.zephyr_csv import parse_zephyr_csv
 
     for document in (_example(), _tricky(_example()), canonical_fixture()):

@@ -87,7 +87,7 @@ def numbers_view(root: Path, attempt_id: str, state: Mapping[str, Any], written:
 
 def changed_document_lines(paths: Sequence[str]) -> list[str]:
     """«Предупреждения» of the report of a closed run: a line for each document it counts no number in and reads no mark of."""
-    from tools.test_case_projections import escape_human
+    from tools.case_projections import escape_human
 
     return [f"- {CHANGED_LINE.format(path=escape_human(' '.join(str(path).split())))}" for path in paths]
 

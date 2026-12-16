@@ -9,7 +9,7 @@ import json
 import shlex
 from pathlib import Path
 
-from tools.test_case_projections import REQUEST_HEAD, render_html_preview, render_zephyr_csv, request_block
+from tools.case_projections import REQUEST_HEAD, render_html_preview, render_zephyr_csv, request_block
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json"

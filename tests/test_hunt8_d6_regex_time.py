@@ -82,17 +82,17 @@ def test_control_trailing_json_still_finds_the_json_at_the_end() -> None:
 
 
 def test_projection_trailing_json_of_a_human_field_with_100k_lines_starting_with_a_brace_is_not_quadratic() -> None:
-    """test_case_projections._trailing_json (the Markdown / Zephyr export of a case): for every line that starts with ``{`` or ``[`` it joins the rest of the
+    """case_projections._trailing_json (the Markdown / Zephyr export of a case): for every line that starts with ``{`` or ``[`` it joins the rest of the
     lines (``"\\n".join(lines[index:])``) and tries ``json.loads``.  100 000 such lines (300 KB) = 100 000 joins of up to 300 KB: 200 KB takes 22 s, 400 KB 86 s."""
     _time("""
-        from tools.test_case_projections import _trailing_json
+        from tools.case_projections import _trailing_json
         TEXT = "{x\\n" * 100_000
         def run(): _trailing_json(TEXT)
     """, 2.0)
 
 
 def test_control_projection_trailing_json_still_splits_prose_and_body() -> None:
-    from tools.test_case_projections import _trailing_json
+    from tools.case_projections import _trailing_json
 
     assert _trailing_json('Тело запроса:\n{"a": 1}') == ("Тело запроса:", '{"a": 1}')
 

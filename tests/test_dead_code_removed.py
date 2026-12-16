@@ -19,7 +19,7 @@ def test_removed_functions_are_not_defined_in_tools() -> None:
     found = []
     for path in sorted(TOOLS.glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (node.name in REMOVED or (path.name == "test_case_projections.py" and node.name.startswith("_xml_"))):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (node.name in REMOVED or (path.name == "case_projections.py" and node.name.startswith("_xml_"))):
                 found.append(f"{path.name}:{node.name}")
             if isinstance(node, ast.Assign):  # an alias ``name = _name`` brings a removed name back too
                 found.extend(f"{path.name}:{target.id}" for target in node.targets if isinstance(target, ast.Name) and target.id in REMOVED)

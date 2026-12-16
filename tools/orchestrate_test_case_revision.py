@@ -486,7 +486,7 @@ def _partial_of(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], o
 def restored_tail(run_root: Path, attempt_id: str) -> bytes:
     """The records the CSV of the published set carries after its accepted cases (the human's cases the review left out; ``b""`` when none), derived again from the journal."""
     from tools.review_canaries import recorded_answer, verify
-    from tools.test_case_projections import restored_csv
+    from tools.case_projections import restored_csv
 
     report = (((recorded_answer(run_root, attempt_id) or {}).get("artifacts")) or {}).get("validation_report")
     if not isinstance(report, Mapping) or report.get("verdict") != "ТРЕБУЕТ ДОРАБОТКИ":

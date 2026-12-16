@@ -170,7 +170,7 @@ PLAIN, BDD = "Test Script (Plain Text)", "Test Script (BDD)"
 
 def _blocker(hidden: str, placement: str) -> bytes:
     """Row 2: a value the reader hides (``hidden``, itself a part of the key «password»); the real password under that key in a column outside the reader."""
-    from tools.test_case_projections import REQUEST_HEAD
+    from tools.case_projections import REQUEST_HEAD
 
     data = f"пароль: {hidden}"
     if placement == "curl":  # the block of a request after the head: the reader cuts it off the cell

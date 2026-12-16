@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from tests.test_setup_mode_b import setup_document
 from tools.review_view import render
-from tools.test_case_projections import _orders, render_html_preview, render_zephyr_csv, request_block
+from tools.case_projections import _orders, render_html_preview, render_zephyr_csv, request_block
 
 
 def _document() -> dict:

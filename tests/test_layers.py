@@ -18,7 +18,7 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 COMMANDS = ("api", "run_pipeline", "run_scan", "scan_plan", "run_facts", "run_report", "ready", "doctor", "assemble_sections", "zephyr_template_export")
 STEPS = ("stage_steps", "stages", "next_step", "scope_pause", "step_size", "requirements_file")
 SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry", "orchestrate_test_case_revision", "revision_selection", "review_view",
-           "review_canaries", "test_case_projections", "publish_test_case_bundle", "cases_import", "requirement_lines", "build_context",
+           "review_canaries", "case_projections", "publish_test_case_bundle", "cases_import", "requirement_lines", "build_context",
            "project_inventory", "existing_tests",
            # not named by § 2 (its «…»): placed by what they are
            "api_contract", "cases_scope", "code_skeleton", "context_marker_merge", "context_marker_parts", "discover_project", "drift_scan",

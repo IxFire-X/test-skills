@@ -11,7 +11,7 @@ import time
 import pytest
 
 from tests.test_requirement_traceability import canonical_fixture
-from tools.test_case_projections import (BODY_PLACEHOLDER, _folder, _human_action, escape_human, readable_expectation, render_html_preview, render_markdown,
+from tools.case_projections import (BODY_PLACEHOLDER, _folder, _human_action, escape_human, readable_expectation, render_html_preview, render_markdown,
                                          render_zephyr_csv)
 
 V5 = "zephyr-scale-step-row-24-v5"
@@ -63,7 +63,7 @@ def test_a_text_with_no_mark_is_returned_as_it_is() -> None:
 
 
 def test_the_files_print_an_example_body_without_the_mark() -> None:
-    from tools.test_case_projections import render_zephyr_csv_validated
+    from tools.case_projections import render_zephyr_csv_validated
 
     text = 'Ответ 200.\n\nПример тела:\n{\n  "id": "' + BODY_PLACEHOLDER + '",\n  "code": "0"\n}'
     document = canonical_fixture()

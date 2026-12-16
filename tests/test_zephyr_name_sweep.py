@@ -9,7 +9,7 @@ import itertools
 import pytest
 
 from tools.skillsrc_manifest import NAME_FIELDS, name_template_problem
-from tools.test_case_projections import _CODE, _around_title, _prefixed_title
+from tools.case_projections import _CODE, _around_title, _prefixed_title
 
 TEMPLATES = [
     "{система} {требование} — {название}", "{требование} {название}", "[{требование}]{название}", "[{требование}] {название}", "{название} ({требование})",

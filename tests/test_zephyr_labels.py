@@ -32,7 +32,7 @@ def _cells(data: bytes) -> dict[str, str]:
 
 
 def _labels(document: dict[str, Any], profile: str = V7) -> str:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     return _cells(render_zephyr_csv(document, profile).payload)["Labels"]
 
@@ -72,7 +72,7 @@ def test_a_case_with_a_key_of_zephyr_keeps_its_labels_as_they_are(held: list[str
 
 def test_v7_is_the_default_profile() -> None:
     from tools.publish_test_case_bundle import build_bundle
-    from tools.test_case_projections import DEFAULT_PROFILE, PUBLISHABLE_PROFILES
+    from tools.case_projections import DEFAULT_PROFILE, PUBLISHABLE_PROFILES
 
     assert DEFAULT_PROFILE == V7 and {V6, V7} <= PUBLISHABLE_PROFILES
     assert inspect.signature(build_bundle).parameters["csv_profile"].default == V7
@@ -83,7 +83,7 @@ def test_v6_does_not_carry_the_word() -> None:
 
 
 def test_without_a_setting_v7_differs_from_v6_in_the_labels_only() -> None:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     document = _document("EP", ["smoke"])
     old, new = (_cells(render_zephyr_csv(document, profile).payload) for profile in (V6, V7))
@@ -93,7 +93,7 @@ def test_without_a_setting_v7_differs_from_v6_in_the_labels_only() -> None:
 def test_the_example_with_http_steps_differs_from_v6_in_the_labels_only() -> None:  # the request block of an HTTP step is in v7 as it is in v6
     import json
 
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     document = json.loads((Path(__file__).resolve().parent.parent / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json").read_text(encoding="utf-8"))
     for case in document["test_cases"]:

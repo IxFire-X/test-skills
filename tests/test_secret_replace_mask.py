@@ -16,7 +16,7 @@ import pytest
 
 from tools import cases_import
 from tools.cases_import import CasesImportError, hide_passwords, read_cases, refuse_secrets
-from tools.test_case_projections import REQUEST_HEAD
+from tools.case_projections import REQUEST_HEAD
 from tools.zephyr_csv import parse_zephyr_csv
 
 S = "Qwerty12345678"  # invented; eight signs and more: refused under a key outside the cells the reader takes

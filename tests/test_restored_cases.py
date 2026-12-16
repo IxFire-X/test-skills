@@ -17,7 +17,7 @@ from tools.finalize_attempt import split_cases
 from tools.pilot_state import read_effective_canonical
 from tools.publish_test_case_bundle import build_bundle
 from tools.run_report import write_report
-from tools.test_case_projections import _HEADERS, restored_csv
+from tools.case_projections import _HEADERS, restored_csv
 from tools.zephyr_template_export import ZephyrTemplateError
 
 HEADER = ("Key,Name,Objective,Precondition,Priority,Folder,Labels,Test Script (Step-by-Step) - Step,Test Script (Step-by-Step) - Test Data,"

@@ -16,7 +16,7 @@ from tools.canonical_document import CanonicalDocumentError, canonical_bytes, do
 from tools.digests import digest_bytes as _digest
 from tools.names import VERDICT_REJECTED
 from tools.schema_validation import classify_version
-from tools.test_case_projections import (
+from tools.case_projections import (
     DEFAULT_PROFILE as _PROFILE,
     PUBLISHABLE_PROFILES as _CURRENT_PROFILES,
     escape_human,

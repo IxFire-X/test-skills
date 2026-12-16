@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from tests.test_param_groups import EXAMPLE, grouped
-from tools.test_case_projections import _data_label, render_html_preview, render_markdown
+from tools.case_projections import _data_label, render_html_preview, render_markdown
 
 
 def _example() -> dict:

@@ -373,7 +373,7 @@ def seed(document: Mapping[str, Any], human: Collection[str] = ()) -> tuple[dict
     case of one would be a view that is all control).  Each round takes the machine classes, then the text ones (steps without
     machine checks); as many twins as text errors follow, on other cases.  ``rows.wanted`` — what the size asked for."""
     from tools.canonical_document import document_sha256, param_groups
-    from tools.test_case_projections import SLOT
+    from tools.case_projections import SLOT
 
     digest = document_sha256(dict(document))
     work = copy.deepcopy(dict(document))

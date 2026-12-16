@@ -11,7 +11,7 @@ from tests.test_param_groups import EXAMPLE, grouped
 from tests.test_partial_publication import _markdown, _partial, _rejected_files
 from tools.publish_test_case_bundle import build_bundle, status_payloads
 from tools.review_view import render
-from tools.test_case_projections import SLOT, _html_test_data, requirement_label, template_texts
+from tools.case_projections import SLOT, _html_test_data, requirement_label, template_texts
 
 PROFILE = "zephyr-scale-step-row-24-v5"
 ESCAPES = "<b>x</b> | y"
@@ -24,13 +24,13 @@ def _doc(count: int = 4) -> dict:
 
 
 def _html(document: dict, extras: dict | None = None) -> str:
-    from tools.test_case_projections import _render_html_preview_validated
+    from tools.case_projections import _render_html_preview_validated
 
     return _render_html_preview_validated(document, PROFILE, extras).payload.decode("utf-8")
 
 
 def _md(document: dict, extras: dict | None = None) -> str:
-    from tools.test_case_projections import _render_markdown_validated
+    from tools.case_projections import _render_markdown_validated
 
     return _render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8")
 

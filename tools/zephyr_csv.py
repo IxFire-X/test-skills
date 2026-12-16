@@ -15,7 +15,7 @@ import io
 import re
 from typing import Any, Iterable
 
-from tools.test_case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, PRIORITIES as _PRIORITIES, REQUEST_HEAD
+from tools.case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, PRIORITIES as _PRIORITIES, REQUEST_HEAD
 
 _STEP, _DATA, _EXPECTED = (
     "Test Script (Step-by-Step) - Step", "Test Script (Step-by-Step) - Test Data", "Test Script (Step-by-Step) - Expected Result")
@@ -120,7 +120,7 @@ def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
     return cases
 
 
-# the first line the package's v4 profile puts into Test Data (``test_case_projections._operation_text``)
+# the first line the package's v4 profile puts into Test Data (``case_projections._operation_text``)
 _V4_FIRST_LINE = re.compile(r"^(?:(Операция:) не определена$|(HTTP:) [A-Z]+ \S.*; базовый URL: |(Действие проекта:) \S+; адаптер: )")
 
 

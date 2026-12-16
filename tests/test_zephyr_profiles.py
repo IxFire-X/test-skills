@@ -19,7 +19,7 @@ V7 = "zephyr-scale-step-row-24-v7"
 
 def test_publication_adds_readable_markdown_without_overwriting_a_changed_copy(tmp_path: Path) -> None:
     from tools.publish_test_case_bundle import BundleMismatchError, publish_bundle, verify_bundle
-    from tools.test_case_projections import render_markdown
+    from tools.case_projections import render_markdown
 
     document = canonical_fixture()
     original = json.dumps(document, ensure_ascii=False)
@@ -42,7 +42,7 @@ def test_new_projection_public_defaults_are_exact_v7_and_receipts_use_preview_na
     import inspect
 
     from tools.publish_test_case_bundle import build_bundle, publish_bundle
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     document = canonical_fixture()
     bundle = build_bundle(document)
@@ -59,7 +59,7 @@ def test_new_projection_public_defaults_are_exact_v7_and_receipts_use_preview_na
 
 def test_historical_profile_is_rejected_for_new_publication_but_allowed_only_by_explicit_verification(tmp_path: Path) -> None:
     from tools.publish_test_case_bundle import BundleMismatchError, publish_bundle, verify_bundle
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     document = canonical_fixture()
     with pytest.raises(ValueError, match="historical"):
@@ -72,7 +72,7 @@ def test_historical_profile_is_rejected_for_new_publication_but_allowed_only_by_
 
 def test_v4_csv_preserves_v3_transport_bytes() -> None:
     from tools.publish_test_case_bundle import build_bundle
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     document = canonical_fixture()
     assert render_zephyr_csv(document, V4).payload == build_bundle(document, V3, _allow_historical=True).csv_bytes

@@ -940,7 +940,7 @@ def other_questions(text: str) -> int:
 
 def _cause_lines(report: Mapping[str, Any]) -> list[str]:
     """The block «Причины» at the top of «Находки»: a line a group, its first three methods (the rest are in the list below)."""
-    from tools.test_case_projections import escape_inline
+    from tools.case_projections import escape_inline
 
     shown = 3
     return ["Причины:", *(f"- {group['count']} — {escape_inline(group['cause'])}; тесты: {', '.join(group['methods'][:shown])}"
@@ -1552,7 +1552,7 @@ def _scope_lines(report: Mapping[str, Any]) -> list[str]:
     """«Охват после разметки»: the scope of a run of the change only, then the answer of the human on the gaps of the marker."""
     if not report.get("scope") and not report.get("openspec_scope"):
         return []
-    from tools.test_case_projections import escape_inline
+    from tools.case_projections import escape_inline
 
     scope = report.get("scope")
     lines = ["## Охват после разметки", "", *(f"- {escape_inline(line)}" for line in report.get("openspec_scope") or [])]
@@ -1571,7 +1571,7 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     """The «Итог» block at the top: the outcome of the review in a line, the warning when the reviewer missed a control error and, for a partial
     acceptance, the numbers, the files to work with and the requirements left without a case."""
     from tools.publish_test_case_bundle import plural
-    from tools.test_case_projections import escape_inline
+    from tools.case_projections import escape_inline
 
     acc = report.get("acceptance")
     if not acc:
@@ -1662,7 +1662,7 @@ def _contract_lines(table: Mapping[str, Any]) -> list[str]:
     """«По контракту»: the texts approved by the user on 26.11 (v09/coverage-contract-plan.md §2); the rows without a test, then those the
     tests disagree with, then by name, at most ``CONTRACT_ROWS``."""
     from tools.publish_test_case_bundle import plural
-    from tools.test_case_projections import escape_inline
+    from tools.case_projections import escape_inline
 
     rows, unread, extra = table["rows"], table["unread"], table["extra"]
     cell = lambda row: (", ".join(row["checked"]) or "—") + (f" (тесты ждут {', '.join(row['extra'])} — не из контракта)" if row["extra"] else "")  # noqa: E731
@@ -1682,7 +1682,7 @@ def _contract_lines(table: Mapping[str, Any]) -> list[str]:
 
 def _coverage_lines(report: Mapping[str, Any]) -> list[str]:
     """«Покрытие существующими тестами»: the texts approved by the user on 26.11 (v09/coverage-map-plan.md §2, v09/coverage-contract-plan.md §2)."""
-    from tools.test_case_projections import escape_inline
+    from tools.case_projections import escape_inline
 
     found = report.get("existing_coverage")
     if not found or not (found.get("rows") or found.get("contracts") or found.get("unreadable_contracts")):

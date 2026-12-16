@@ -32,7 +32,7 @@ from tools.pilot_state import read_model_stage_artifact, read_terminal_result
 from tools.review_view import IMPORT_NOTE, render
 from tools.run_report import build_report
 from tools.schema_validation import schema_diagnostics
-from tools.test_case_projections import render_zephyr_csv
+from tools.case_projections import render_zephyr_csv
 
 pytestmark = pytest.mark.contract
 

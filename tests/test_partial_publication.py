@@ -10,7 +10,7 @@ from tests.test_partial_acceptance import _finding, _grouped, _group_ids, _outco
 from tools.publish_test_case_bundle import BundleMismatchError, build_bundle, gap_rows, partial_context, publish_bundle
 from tools.publish_test_case_bundle import verify_bundle
 from tools.revision_selection import review_outcome
-from tools.test_case_projections import requirement_label, section_labels
+from tools.case_projections import requirement_label, section_labels
 
 PROFILE = "zephyr-scale-step-row-24-v5"
 

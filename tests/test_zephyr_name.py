@@ -30,7 +30,7 @@ def _document(code: str | None = "REQ-7", *, title: str | None = None, key: str 
 
 
 def _record(document: dict[str, Any], naming: tuple[str, str] | None) -> dict[str, str]:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     rows = list(csv.reader(io.StringIO(render_zephyr_csv(document, V7, naming=naming).payload.decode("utf-8-sig"), newline="")))
     return dict(zip(rows[0], rows[1]))
@@ -95,14 +95,14 @@ def test_the_code_of_the_first_requirement_of_the_case_wins_over_a_later_one() -
 
 
 def test_the_name_is_set_by_v7_only() -> None:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     with pytest.raises(ValueError, match="NAME_TEMPLATE_PROFILE"):
         render_zephyr_csv(_document(), V6, naming=NAMING)
 
 
 def test_without_a_setting_no_code_of_a_requirement_is_looked_for(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import test_case_projections as projections
+    from tools import case_projections as projections
 
     def not_called(_document: dict[str, Any]) -> None:
         raise AssertionError("the codes are read for a project without the setting")
@@ -117,7 +117,7 @@ def test_a_title_that_already_starts_with_the_prefix_is_not_prefixed_again() -> 
 
 
 def test_a_csv_read_back_through_cases_keeps_its_name_and_its_labels_when_it_is_written_again() -> None:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
     from tools.zephyr_csv import parse_zephyr_csv
 
     document = _document()
@@ -131,7 +131,7 @@ def test_a_csv_read_back_through_cases_keeps_its_name_and_its_labels_when_it_is_
 
 
 def test_a_name_over_the_limit_of_zephyr_loses_the_prefix_and_says_so() -> None:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     document = _document(title="я" * 250)
     projection = render_zephyr_csv(document, V7, naming=NAMING)
@@ -249,13 +249,13 @@ def test_a_prefix_of_this_template_is_known_by_any_label_in_the_place_of_the_cod
     ("{название} {требование}", "3.1", "Оплата до 2.5", "Оплата до 2.5 3.1"),
 ], ids=["head: a standard in the title", "head: a size in the title", "tail: a standard at its end", "tail: a number at its end"])
 def test_where_only_the_code_stands_beside_the_title_a_label_of_the_title_is_part_of_it(template: str, code: str, title: str, name: str) -> None:
-    from tools.test_case_projections import _prefixed_title
+    from tools.case_projections import _prefixed_title
 
     assert _prefixed_title({"case_id": "TC-1", "title": title}, (template, ""), code, []) == name
 
 
 def test_where_only_the_code_stands_beside_the_title_only_the_code_found_now_is_known() -> None:
-    from tools.test_case_projections import _prefixed_title
+    from tools.case_projections import _prefixed_title
 
     once = lambda template, code, title: _prefixed_title({"case_id": "TC-1", "title": title}, (template, ""), code, [])  # noqa: E731 - one call, two templates
     assert once("{требование} {название}", "REQ-7", "Имя") == "REQ-7 Имя" and once("{требование} {название}", "REQ-7", "REQ-7 Имя") == "REQ-7 Имя"
@@ -271,7 +271,7 @@ def _sources(*texts: str) -> dict[str, Any]:
 
 
 def test_a_single_label_of_another_kind_than_the_numbering_of_the_document_is_no_code() -> None:
-    from tools.test_case_projections import _requirement_codes
+    from tools.case_projections import _requirement_codes
 
     code = _requirement_codes(_sources("REQ-1 a", "REQ-2 b", "UTF-8 c", "1.5 d"))
     assert [code({"requirement_ids": [f"C{n}"]}) for n in range(4)] == ["REQ-1", "REQ-2", "", ""]
@@ -284,7 +284,7 @@ def test_a_single_label_of_another_kind_than_the_numbering_of_the_document_is_no
 
 
 def test_a_document_without_a_numbering_keeps_the_labels_it_has() -> None:
-    from tools.test_case_projections import _requirement_codes
+    from tools.case_projections import _requirement_codes
 
     assert _requirement_codes(_sources("REQ-7 a"))({"requirement_ids": ["C0"]}) == "REQ-7"
     two = _requirement_codes(_sources("REQ-7 a", "3.1 b"))
@@ -292,7 +292,7 @@ def test_a_document_without_a_numbering_keeps_the_labels_it_has() -> None:
 
 
 def test_a_title_that_is_the_whole_prefix_twice_is_a_title_not_a_prefix() -> None:
-    from tools.test_case_projections import _prefixed_title
+    from tools.case_projections import _prefixed_title
 
     made = _prefixed_title({"case_id": "TC-1", "title": "REQ-7 REQ-7"}, ("{требование} {название} {требование}", ""), "REQ-7", [])
     assert made == "REQ-7 REQ-7 REQ-7 REQ-7"  # the head and the tail would overlap in it: nothing of it is cut away

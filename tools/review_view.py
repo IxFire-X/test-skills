@@ -36,7 +36,7 @@ from typing import Any, Collection, Iterable, Mapping, Sequence
 from tools.json_cli import JsonArgumentParser, cli_error
 from tools.reference_match import reference_match
 from tools.style_samples import hint_lines as style_hint_lines
-from tools.test_case_projections import SLOT, add_middles, shown_groups, template_texts
+from tools.case_projections import SLOT, add_middles, shown_groups, template_texts
 from tools.run_store import project_of
 
 VIEW_VERSION = "review-view-v2"

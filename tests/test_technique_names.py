@@ -5,7 +5,7 @@ import copy
 import json
 
 from tests.test_review_view import _example
-from tools.test_case_projections import render_html_preview, render_markdown
+from tools.case_projections import render_html_preview, render_markdown
 from tools.test_design_hints import TECHNIQUES, TECHNIQUE_NAMES, technique_name
 
 

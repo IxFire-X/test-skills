@@ -26,7 +26,7 @@ from tools.json_cli import JsonArgumentParser, error_envelope, error_fields
 from tools.pilot_state import create_run, read_model_stage_artifact
 from tools.run_pipeline import HostStop
 from tools.run_report import step_sizes
-from tools.test_case_projections import _reject_unknown_profile
+from tools.case_projections import _reject_unknown_profile
 
 pytestmark = pytest.mark.contract
 

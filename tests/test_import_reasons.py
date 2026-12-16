@@ -74,7 +74,7 @@ KNOWN = {
     "stand.py": 8,
     "step_size.py": 55,
     "style_samples.py": 1,
-    "test_case_projections.py": 1,
+    "case_projections.py": 1,
     "trace_check.py": 5,
     "validate_artifact.py": 4,
     "zephyr_template_export.py": 11,

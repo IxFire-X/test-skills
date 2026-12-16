@@ -13,8 +13,8 @@ from tools.canonical_document import document_sha256, validate_canonical_documen
 from tools.orchestrate_test_case_revision import _mode_b
 from tools.publish_test_case_bundle import planned_receipt
 from tools.review_view import render
-from tools.test_case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated
-from tools.test_case_projections import render_markdown_validated, render_zephyr_csv
+from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated
+from tools.case_projections import render_markdown_validated, render_zephyr_csv
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json"

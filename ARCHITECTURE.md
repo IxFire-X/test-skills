@@ -31,7 +31,7 @@
 шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
                requirements_file
 предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
-               test_case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  project_inventory
+               case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  project_inventory
                existing_tests …
 журнал прогона run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад) < model_records < effective_canonical
   (ядро)       < run_closure < model_inputs < model_steps < execution_journal (только mode-b)
@@ -111,7 +111,7 @@
 | `review_canaries` | обе | канарейки в виде ревьюера, кодовое слово генератора |
 | `review_edits` | обе | AUTO_FIX ревьюера — точные правки полей; применяет код |
 | `test_design_hints` | обе | подсказки по тест-дизайну в ответе генератора, без остановки |
-| `test_case_projections` | обе | превью для человека и CSV Zephyr фиксированного профиля |
+| `case_projections` | обе | превью для человека и CSV Zephyr фиксированного профиля |
 | `publish_test_case_bundle` | обе | публикация набора: JSON, HTML, CSV и Markdown |
 | **проект и контекст** | | |
 | `discover_project` | обе | опись запускаемых модулей проекта, только чтение |
@@ -191,7 +191,7 @@
 | новая стадия или шаг | `stages.py`, `stage_steps.py`, `contracts/pipeline.json` (`stage_registry`) | `render_contract_docs`, `test_stages` |
 | новый вид квитанции | `run_receipts.RECEIPT_KINDS` + `RECEIPT_CHECKS` модуля-владельца | строка `published_artifacts` в `pipeline.json` (`contract_check` сверяет путь `receipts/<attempt>.<вид>.json`) |
 | правило OpenSpec | `build_context` (разбор), `openspec_scope` (объём), `model_steps` (код-шаг разметки) | `ready` печатает объём |
-| проекция кейсов в Zephyr | `test_case_projections` (профили `zephyr-scale-step-row-24-v*`), `zephyr_csv` (чтение), `zephyr_template_export` | профиль — и в `contracts/pipeline.json`, `contract_check` |
+| проекция кейсов в Zephyr | `case_projections` (профили `zephyr-scale-step-row-24-v*`), `zephyr_csv` (чтение), `zephyr_template_export` | профиль — и в `contracts/pipeline.json`, `contract_check` |
 | роль модели | `skills/<роль>/SKILL.md`, `references/` | бюджет — `tests/contract/role_bytes.py` |
 | ключ `.skillsrc` | `skillsrc_manifest`, `schemas/skillsrc.schema.json` | `init_skillsrc`, `ready` |
 | ключ вывода CLI | модуль команды | снимок `tests/contract/api-result-keys.json` |

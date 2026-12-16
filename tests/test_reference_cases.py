@@ -15,7 +15,7 @@ from tests.test_review_view import _example as example
 from tools import pilot_state, run_pipeline, run_report
 from tools.reference_match import reference_label, reference_match
 from tools.review_view import render
-from tools.test_case_projections import _PROFILE_V4, render_zephyr_csv
+from tools.case_projections import _PROFILE_V4, render_zephyr_csv
 from tools.zephyr_csv import own_v4_marker, parse_zephyr_csv
 
 
@@ -24,7 +24,7 @@ def _example() -> dict:
 
 
 def _csv(document: dict) -> bytes:
-    from tools.test_case_projections import render_zephyr_csv
+    from tools.case_projections import render_zephyr_csv
 
     return render_zephyr_csv(document).payload
 

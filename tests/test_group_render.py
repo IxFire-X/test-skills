@@ -12,7 +12,7 @@ from tests.test_partial_acceptance import _finding, _grouped, _group_ids
 from tests.test_partial_publication import _markdown, _partial
 from tools.publish_test_case_bundle import partial_context
 from tools.review_view import _group_lines, render
-from tools.test_case_projections import render_html_preview, render_markdown, shown_groups
+from tools.case_projections import render_html_preview, render_markdown, shown_groups
 
 
 def _members(document: dict) -> list[dict]:

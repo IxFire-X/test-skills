@@ -664,6 +664,22 @@ pytest-xdist и execnet с контрольными суммами: с ними 
 </details>
 
 
+### `tools/case_projections.py`
+
+**Представление кейсов в удобных форматах.**
+
+Превращает основной документ с кейсами в HTML, Markdown, CSV или XML. Сохраняет порядок действий, данные и ожидаемые результаты, а специальные символы записывает так, чтобы они не ломали формат. Изменения смысла кейсов должны происходить в основном документе, а не отдельно в каждой выгрузке.
+
+[Открыть файл](../tools/case_projections.py)
+
+<details>
+<summary>Технические подробности</summary>
+
+**Основные определения в коде:** `Projection`, `escape_inline`, `render_html_preview`, `render_markdown`, `render_zephyr_csv`.
+
+</details>
+
+
 ### `tools/ci_gate.py`
 
 **Одна команда для проверки самого пакета.**
@@ -1175,22 +1191,6 @@ Markdown сверяется при публикации, но не входит 
 **Основные определения в коде:** `measure`, `step_budget`, `request_files`, `record`.
 
 </details>
-
-### `tools/test_case_projections.py`
-
-**Представление кейсов в удобных форматах.**
-
-Превращает основной документ с кейсами в HTML, Markdown, CSV или XML. Сохраняет порядок действий, данные и ожидаемые результаты, а специальные символы записывает так, чтобы они не ломали формат. Изменения смысла кейсов должны происходить в основном документе, а не отдельно в каждой выгрузке.
-
-[Открыть файл](../tools/test_case_projections.py)
-
-<details>
-<summary>Технические подробности</summary>
-
-**Основные определения в коде:** `Projection`, `escape_inline`, `render_html_preview`, `render_markdown`, `render_zephyr_csv`.
-
-</details>
-
 
 ### `tools/trace_check.py`
 
@@ -2414,6 +2414,7 @@ flowchart LR
     m5["tools/build_context.py"]
     m6["tools/build_trace_document.py"]
     m7["tools/canonical_document.py"]
+    m37["tools/case_projections.py"]
     m8["tools/ci_gate.py"]
     m11["tools/confined_output.py"]
     m12["tools/contract_check.py"]
@@ -2436,7 +2437,6 @@ flowchart LR
     m34["tools/schema_validation.py"]
     m35["tools/skillsrc_manifest.py"]
     m36["tools/stack_catalog.py"]
-    m37["tools/test_case_projections.py"]
     m38["tools/trace_check.py"]
     m39["tools/validate_artifact.py"]
     m3 --> m7
@@ -2550,6 +2550,7 @@ flowchart LR
 | [tools/build_context.py](../tools/build_context.py) | [json_cli](../tools/json_cli.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/build_trace_document.py](../tools/build_trace_document.py) | [automation_validation](../tools/automation_validation.py), [canonical_document](../tools/canonical_document.py), [json_cli](../tools/json_cli.py), [run_tests](../tools/run_tests.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/canonical_document.py](../tools/canonical_document.py) | [schema_validation](../tools/schema_validation.py) |
+| [tools/case_projections.py](../tools/case_projections.py) | [canonical_document](../tools/canonical_document.py) |
 | [tools/ci_gate.py](../tools/ci_gate.py) | Нет |
 | [tools/confined_output.py](../tools/confined_output.py) | Нет |
 | [tools/contract_check.py](../tools/contract_check.py) | [json_cli](../tools/json_cli.py), [pilot_state](../tools/pilot_state.py), [release_manifest](../tools/release_manifest.py), [render_contract_docs](../tools/render_contract_docs.py) |
@@ -2563,7 +2564,7 @@ flowchart LR
 | [tools/orchestrate_test_case_revision.py](../tools/orchestrate_test_case_revision.py) | [automation_validation](../tools/automation_validation.py), [build_trace_document](../tools/build_trace_document.py), [canonical_document](../tools/canonical_document.py), [pilot_state](../tools/pilot_state.py), [publish_test_case_bundle](../tools/publish_test_case_bundle.py), [revision_selection](../tools/revision_selection.py), [schema_validation](../tools/schema_validation.py), [trace_check](../tools/trace_check.py) |
 | [tools/pilot_state.py](../tools/pilot_state.py) | [automation_validation](../tools/automation_validation.py), [build_trace_document](../tools/build_trace_document.py), [canonical_document](../tools/canonical_document.py), [confined_output](../tools/confined_output.py), [execution_adapters](../tools/execution_adapters.py), [finalize_attempt](../tools/finalize_attempt.py), [generated_delta](../tools/generated_delta.py), [project_inventory](../tools/project_inventory.py), [revision_selection](../tools/revision_selection.py), [run_tests](../tools/run_tests.py), [schema_validation](../tools/schema_validation.py), [trace_check](../tools/trace_check.py) |
 | [tools/project_inventory.py](../tools/project_inventory.py) | [schema_validation](../tools/schema_validation.py), [skillsrc_manifest](../tools/skillsrc_manifest.py), [stack_catalog](../tools/stack_catalog.py) |
-| [tools/publish_test_case_bundle.py](../tools/publish_test_case_bundle.py) | [canonical_document](../tools/canonical_document.py), [json_cli](../tools/json_cli.py), [schema_validation](../tools/schema_validation.py), [test_case_projections](../tools/test_case_projections.py) |
+| [tools/publish_test_case_bundle.py](../tools/publish_test_case_bundle.py) | [canonical_document](../tools/canonical_document.py), [case_projections](../tools/case_projections.py), [json_cli](../tools/json_cli.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/release_manifest.py](../tools/release_manifest.py) | [contract_check](../tools/contract_check.py), [json_cli](../tools/json_cli.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/render_contract_docs.py](../tools/render_contract_docs.py) | [json_cli](../tools/json_cli.py) |
 | [tools/revision_selection.py](../tools/revision_selection.py) | [canonical_document](../tools/canonical_document.py) |
@@ -2572,7 +2573,6 @@ flowchart LR
 | [tools/schema_validation.py](../tools/schema_validation.py) | Нет |
 | [tools/skillsrc_manifest.py](../tools/skillsrc_manifest.py) | Нет |
 | [tools/stack_catalog.py](../tools/stack_catalog.py) | Нет |
-| [tools/test_case_projections.py](../tools/test_case_projections.py) | [canonical_document](../tools/canonical_document.py) |
 | [tools/trace_check.py](../tools/trace_check.py) | [build_trace_document](../tools/build_trace_document.py), [json_cli](../tools/json_cli.py), [run_tests](../tools/run_tests.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/validate_artifact.py](../tools/validate_artifact.py) | [schema_validation](../tools/schema_validation.py) |
 
@@ -2612,7 +2612,7 @@ flowchart LR
 | Что хотим улучшить | Где начать |
 |---|---|
 | Понятность целей, шагов и ожидаемых результатов | Инструкции генератора кейсов, правила ревью |
-| Вид кейсов в Markdown, HTML или выгрузке | test_case_projections.py и publish_test_case_bundle.py |
+| Вид кейсов в Markdown, HTML или выгрузке | case_projections.py и publish_test_case_bundle.py |
 | Потерю требований или неудачное разделение задачи | build_context.py и batch_assembly.py |
 | Определение технологий и выбор модуля проекта | stack_catalog.py, discover_project.py и init_skillsrc.py |
 | Состав данных, передаваемых модели | project_inventory.py |

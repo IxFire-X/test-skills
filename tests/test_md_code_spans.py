@@ -6,7 +6,7 @@ import copy
 import pytest
 
 from tests.test_review_view import _example
-from tools.test_case_projections import escape_inline, render_markdown
+from tools.case_projections import escape_inline, render_markdown
 
 
 @pytest.mark.parametrize(("given", "expected"), [
