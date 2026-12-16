@@ -1,0 +1,151 @@
+"""c10, step 2: what stops a run late and is seen early is a row of the plan — one test for each: the CSV of the cases the inventory leaves out, an OpenSpec archive without its CSV,
+a requirement the code cuts (the same pause as one the model cuts), the JDK of the build against ``JAVA_HOME``, ``-n`` without pytest-xdist, an even split, the one clock.
+
+Each test is red on the tip of the stack and says the behaviour in the words of the person who reads the row."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from tests.helpers_project import ADD, ARCHIVE, BASE, CSV, SPEC, ADDED, NESTED_DOC, csv_project, python_project, write, write_source
+from tests.test_scan_plan_table import _scan, _stops, agree
+from tests.test_unclear_questions import FIRST, _marked_run
+from tools import clock, discover_project, fixes, project_inventory, ready, scope_pause
+
+CSV_BUILD = "build/cases.csv"
+CAUSE = "исключён правилом"
+
+
+# ---- 1. the CSV of --cases the inventory leaves out ------------------------------------------------------------------------------------------
+
+def _csv_in(project: Path, where: str) -> None:
+    write(project, where, CSV)
+
+
+def test_a_csv_in_an_excluded_folder_of_the_module_is_a_stop_of_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = csv_project(tmp_path)
+    _csv_in(project, CSV_BUILD)
+    agree(project, monkeypatch, "CASES_CSV_NOT_IN_INVENTORY", docs=[], cases=CSV_BUILD)
+
+
+def test_a_csv_in_an_excluded_folder_outside_the_module_is_a_stop_of_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = python_project(tmp_path, runtime=False)
+    _csv_in(project, CSV_BUILD)
+    agree(project, monkeypatch, "CASES_CSV_NOT_IN_INVENTORY", docs=[NESTED_DOC], cases=CSV_BUILD, module="nested")
+
+
+def test_a_csv_in_an_excluded_folder_of_a_module_below_the_root_is_a_stop_of_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = python_project(tmp_path, runtime=False)
+    _csv_in(project, "services/api/build/cases.csv")
+    agree(project, monkeypatch, "CASES_CSV_NOT_IN_INVENTORY", docs=[NESTED_DOC], cases="services/api/build/cases.csv", module="nested")
+
+
+def test_a_csv_in_a_folder_the_inventory_holds_is_no_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = csv_project(tmp_path)
+    exit_code, answer = _scan(project, monkeypatch, docs=[], cases="cases/zephyr.csv")
+    assert exit_code == 0 and answer["status"] == "ok", answer
+
+
+def test_the_stop_of_the_csv_says_the_reason_the_document_stop_says_and_what_to_do(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    _csv_in(project, CSV_BUILD)
+    row = _stops(ready.check(project, [], "cases-only-v1", None, None, CSV_BUILD, None))[0]
+    reason = project_inventory.task_document_problem(project, CSV_BUILD)
+    assert reason and CAUSE in reason
+    assert f"CSV кейсов {CSV_BUILD} не войдёт в опись прогона: {reason}; такой прогон не сможет проверить, что CSV не менялся после scan" in row["message"], row["message"]
+    assert row["fix"] == ("положите CSV в папку проекта, которую пакет не исключает (не .git, build, node_modules и т. п.), "
+                          "или уберите названную причину и повторите команду")
+    assert "Файл с кейсами лежит там, куда пакет не заглядывает" in row["message"] and "Переложите его в другую папку проекта и скажите агенту новый путь." in row["message"]
+    assert fixes.FAMILY["CASES_CSV_NOT_IN_INVENTORY"] == "ASK_HUMAN"
+
+
+# ---- 2. an OpenSpec archive without the CSV of its cases -------------------------------------------------------------------------------------
+
+def _openspec_in(project: Path) -> None:
+    for path, text in ((BASE, SPEC), (ADD, ADDED), (ARCHIVE, ADDED)):
+        write_source(project, path, text)
+
+
+def test_an_archive_named_without_cases_is_a_stop_of_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = csv_project(tmp_path)
+    _openspec_in(project)
+    agree(project, monkeypatch, "OPENSPEC_SOURCE_CONFLICT", docs=[BASE, ARCHIVE])
+
+
+def test_a_live_change_and_an_archive_named_without_cases_are_the_same_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = csv_project(tmp_path)
+    _openspec_in(project)
+    agree(project, monkeypatch, "OPENSPEC_SOURCE_CONFLICT", docs=[BASE, ADD, ARCHIVE])
+
+
+def test_the_stop_of_the_archive_says_the_archive_and_asks_for_the_csv(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    _openspec_in(project)
+    row = _stops(ready.check(project, [BASE, ARCHIVE], "cases-only-v1"))[0]
+    assert f"в --docs назван архив OpenSpec ({ARCHIVE}), а CSV кейсов не указан: архив идёт только вместе с CSV" in row["message"], row["message"]
+    assert row["fix"] == "добавьте --cases <CSV кейсов этого изменения>, остальные --docs оставьте"
+    assert "по архиву пакет обновляет готовые кейсы. Дайте файл с кейсами (CSV) и повторите." in row["message"]
+
+
+def test_an_archive_named_with_its_cases_is_no_stop_of_the_archive_rule(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    _openspec_in(project)
+    report = ready.check(project, [BASE, ARCHIVE], "cases-only-v1", None, None, "cases/zephyr.csv", None)
+    assert "архив идёт только вместе с CSV" not in " | ".join(row["message"] for row in report["checks"]), report["checks"]
+
+
+# ---- 3. a requirement the code cuts takes the pause of one the model cuts ----------------------------------------------------------------------
+
+TBD = "REQ-1 Размер страницы — TBD."
+ASKED = f"{FIRST}: вынесено кодом — в тексте «TBD» ожидаемый результат не задан; кейса не будет. Оставить вне охвата или уточнить в документе?"
+
+
+def test_a_requirement_the_code_cuts_for_its_tbd_holds_the_run_at_the_pause(tmp_path: Path) -> None:
+    root, attempt_id = _marked_run(tmp_path, TBD)
+    state = scope_pause.scope_state(root, attempt_id)
+    assert state["pending"] is True and [row["warning"] for row in state["gaps"]] == [ASKED], state
+
+
+def test_the_pause_of_a_cut_requirement_is_lifted_by_the_flag_as_any_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, attempt_id = _marked_run(tmp_path, TBD)
+    monkeypatch.setattr(scope_pause, "_no_pause", lambda _root: True)
+    state = scope_pause.scope_state(root, attempt_id)
+    assert state["pending"] is False and len(state["gaps"]) == 1, state
+
+
+def test_a_requirement_with_a_mark_of_a_detail_does_not_hold_the_run(tmp_path: Path) -> None:
+    root, attempt_id = _marked_run(tmp_path, "REQ-1 Отказ даёт 400. Неподтверждённое условие: код отказа не описан.")
+    assert scope_pause.scope_state(root, attempt_id)["pending"] is False
+
+
+def test_the_pause_names_the_cut_requirement_and_the_human_answer_keeps_it_cut(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.helpers_run import published_plan_of, record_scope, submit_plan
+
+    root, attempt_id = _marked_run(tmp_path, TBD)
+    code, refusal = submit_plan(capsys, root)
+    assert code != 0 and refusal["code"] == "SCOPE_PENDING" and FIRST in refusal["message"], refusal
+    record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)
+    assert submit_plan(capsys, root)[0] == 0
+    assert [row["source_requirement_id"] for row in published_plan_of(root, attempt_id)["out_of_scope"]] == [FIRST]
+
+
+def test_the_first_line_of_the_report_says_which_requirements_the_code_left_out_and_why(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.helpers_run import record_scope, submit_plan
+    from tools.run_report import write_report
+
+    root, attempt_id = _marked_run(tmp_path, TBD)
+    record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)
+    assert submit_plan(capsys, root)[0] == 0
+    write_report(root.parent.parent, root.name)
+    report = (root / "report.md").read_text(encoding="utf-8").splitlines()
+    assert f"Охват 1 из 2: {FIRST} вынесено — в тексте «TBD»." in report[:6], report[:12]  # before «Гарантия», with or without the block of the review
+
+
+# ---- 9. one clock -----------------------------------------------------------------------------------------------------------------------------
+
+def test_the_discovery_stamps_its_report_in_the_one_form_of_a_moment_of_the_pack() -> None:
+    report = discover_project.build_report("ok", "p", [], [], [], [])
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z", report["scanned_at"]), report["scanned_at"]
+    assert clock.parse_z(report["scanned_at"]).utcoffset().total_seconds() == 0
