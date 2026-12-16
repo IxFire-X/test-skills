@@ -75,7 +75,22 @@
       }
     },
     "affected": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
-    "share": {"type": "number", "minimum": 0, "maximum": 1}
+    "share": {"type": "number", "minimum": 0, "maximum": 1},
+    "operations_to_check": {
+      "description": "the operations whose description rests on a line the edit changed, with the carried cases that call them: the reviewer is told of them (CV_CARRIED_OPERATION); absent where there are none",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["capability_id", "case_ids"],
+        "properties": {
+          "capability_id": {"$ref": "#/$defs/name"},
+          "case_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}}
+        }
+      }
+    }
   },
   "$defs": {
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},

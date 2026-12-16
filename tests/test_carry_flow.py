@@ -221,7 +221,7 @@ def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: 
     root, attempt_id = _repeat(pack, source, _lines(2))
     code, planned = _plan_from(pack, root, source)
     assert code == 0 and planned["result"]["answered"] is True and planned["result"]["carry"] == {"carried": True}, planned
-    assert ("Кейсов переносится: 2 из 3; пишутся заново: 1. Не идут — изменено или удалено требование кейса: TC-B2-0002."
+    assert ("Кейсов переносится: 2 из 3; требований пишется заново: 1. Не идут — изменено или удалено требование кейса: TC-B2-0002."
             in planned["result"]["notes"]), planned["result"]["notes"]
     plan = published_plan_of(root, attempt_id)
     assert [(row["namespace"], row["owned_source_requirement_ids"]) for row in plan["batches"]] == [

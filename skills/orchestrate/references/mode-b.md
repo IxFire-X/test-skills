@@ -15,7 +15,7 @@ The request «Напиши автотесты по кейсам изменени
 
 ## 2. Cases and review
 
-The same stages as in `SKILL.md`. A refusal of the review or an abort before the verdict — do not call the automation: close the branch by `finish` (`materialization=execution=NOT_APPLICABLE`, `accepted=false`). `existing-tests.md` in `read` of a generator batch — give it to the generator together with the inputs.
+The same stages as in `SKILL.md`. A refusal of the review or an abort before the verdict — do not call the automation: close the branch by `finish` (`materialization=execution=NOT_APPLICABLE`, `accepted=false`). `existing-tests.md` in `read` of a generator batch — give it to the generator together with the inputs. Кейсы переносятся и здесь: после правки документа перенесённые кейсы берёт код, автотесты пишутся заново.
 
 ## 3. Autotests
 

@@ -44,6 +44,8 @@ AUTOTEST_VIEW_VERSION = "autotest-view-v1"
 PROFILES = ("review", "autotest", "autotest-review")
 DATA_MISMATCH = "CV_DATA_MISMATCH"
 NO_END_TO_END = "CV_NO_END_TO_END"
+CARRIED_OPERATION = "CV_CARRIED_OPERATION"
+CARRIED_SHOWN = 60  # the ids of the cases one such line names; the count of the rest stands beside them
 MIN_LITERAL = 3
 LITERAL_LIMIT = 200
 _PLACEHOLDER = re.compile(r"\{[^{}]*\}")
@@ -370,6 +372,20 @@ def _existing_lines(document: Mapping[str, Any], existing: Mapping[str, Any]) ->
     return ([line] if line else []) + ["- Существующие тесты проекта (справка, не вердикт):"] + ["  " + row for row in body.splitlines()]
 
 
+def _carried_lines(document: Mapping[str, Any], carried: Mapping[str, Sequence[str]]) -> list[str]:
+    """``CV_CARRIED_OPERATION`` — a line per operation whose description the edit of the document touched, with the carried cases of the document that call it: they
+    were not written again, so the reviewer reads the operation once more with them.  None where no such case is in the document (the bytes of the view of before)."""
+    held = {case["case_id"] for case in document["test_cases"]}
+    lines = []
+    for name, ids in sorted(carried.items()):
+        here = [case_id for case_id in ids if case_id in held]
+        if here:
+            lines.append(f"- {CARRIED_OPERATION}: операция {name} описана по строке документа, которую правка изменила; её зовут перенесённые кейсы ({len(here)}): "
+                         + ", ".join(here[:CARRIED_SHOWN]) + (f" и ещё {len(here) - CARRIED_SHOWN}" if len(here) > CARRIED_SHOWN else "")
+                         + ". Проверь, что они ещё верны: они перенесены как были.")
+    return lines
+
+
 def _hint_lines(hints: list[dict[str, Any]]) -> list[str]:
     lines = [f"- {hint['code']} {hint['case_id']} {hint['step_id']}: нет в действии и данных шага — "
              + ", ".join(_json(value) for value in hint["values"]) + (f" и ещё {hint['count'] - _SHOWN}" if hint["count"] > _SHOWN else "")
@@ -541,7 +557,8 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
            reference: Iterable[Mapping[str, Any]] | None = None, *, imported: bool = False, normalized: int = 0,
            context: str | None = None, import_gaps: tuple[list[str], list[str]] | None = None,
            basis: Mapping[str, Any] | None = None, moved: Iterable[tuple[str, str, str]] = (),
-           style: Mapping[str, Sequence[str]] | None = None, human: Collection[str] | None = None, only: Collection[str] | None = None) -> bytes:
+           style: Mapping[str, Sequence[str]] | None = None, human: Collection[str] | None = None, only: Collection[str] | None = None,
+           carried: Mapping[str, Sequence[str]] | None = None) -> bytes:
     """The deterministic view of a valid canonical document: ``review`` for the reviewer, ``autotest`` for the
     automation generator. With the requirement *groups* (and *batches*) the review view adds ``CV_NO_END_TO_END``;
     without them the bytes are the same as before. With the map of *existing* project tests the hints add
@@ -551,7 +568,8 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     digest and every hint of the code are the real candidate's, only the cases show the control errors.
     *human* — the cases of an import whose text a person wrote (``tools.review_view._human_cases``, the set ``seed`` takes too): with *imported*
     a line names the other cases, the generator's, whose text is judged as always; without it no line (the bytes of before).
-    *only* — the profile ``autotest-review`` of the second review: the cases it holds whole; the others are named in one line."""
+    *only* — the profile ``autotest-review`` of the second review: the cases it holds whole; the others are named in one line.
+    *carried* — ``{operation id → carried case ids}`` of a repeat whose edit touched the description of the operation: ``CV_CARRIED_OPERATION``; none, the same bytes."""
     from tools.canonical_document import document_sha256, require_valid_canonical_document
 
     if profile not in PROFILES:
@@ -570,6 +588,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     path_hint += _existing_lines(real, existing or {})
     path_hint += _reference_lines(None if reference is None else reference_match(real, list(reference)))
     path_hint += style_hint_lines(style or {})  # CV_STYLE_SAMPLE: none without a carried fact
+    path_hint += _carried_lines(real, carried or {})  # CV_CARRIED_OPERATION: none where the repeat carries no such case
     lines = [
         f"# Вид для ревью {document['document_id']} r{document['revision']}", "",
         f"- Вид: {VIEW_VERSION}, построен кодом из кандидата; одинаковый кандидат — одинаковые байты.",
@@ -709,6 +728,7 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     """``(bytes, grouping, reference)``: the view of *document* with the hints of the run.  *basis* — the real candidate when
     *document* is its copy with canaries (the hints of the code are the real candidate's).  *human* — the set of ``_human_cases`` the seeding took
     (the view names the other cases as the generator's); not given, it is counted here."""
+    from tools.carry import operations_to_check  # the receipt of a carry is read through its owner, which reads the journal and the plan
     from tools.cases_import import cases_path
     from tools.pilot_state import read_reference_cases
 
@@ -732,12 +752,16 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
         style = None if not review or attempt_id is None else run_style_hint(root, attempt_id, dict(real))
     except (OSError, ValueError, KeyError, TypeError):
         style = None
+    try:  # the operations of carried cases whose line the edit changed — a hint too, never a stop
+        carried = None if not review or attempt_id is None else operations_to_check(Path(root), attempt_id, state)
+    except (OSError, ValueError, KeyError, TypeError):
+        carried = None
     imported = review and cases_path(root) is not None
     data = render(document, profile, *(grouping or (None, None)), existing=existing,
                   reference=None if reference is None else reference["cases"],
                   imported=imported, human=(_human_cases(root, state, real) if human is None else human) if imported else None,
                   normalized=_normalized(root, state) if imported else 0,
-                  context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style)
+                  context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style, carried=carried)
     return data, grouping, reference
 
 
