@@ -286,6 +286,30 @@ def test_a_setup_helper_in_a_changed_file_shows_the_cases_that_call_it_and_their
     assert _cases(rows) == ["TC-batch-a-002", "TC-batch-a-003"] and _code(rows) == ["FILE-2", "FILE-3"]  # the case 3 is tested in FILE-3 and set up by FILE-2
 
 
+def test_a_setup_symbol_that_a_blocking_finding_names_shows_the_cases_that_call_it_and_the_cases_of_its_file() -> None:
+    document = shaped_document(*({"steps": [1], "setups": 1 if number == 3 else 0} for number in range(1, 5)))
+    helper = {("TC-batch-a-003", document["test_cases"][2]["setup"][0]["setup_id"]): ("FILE-2", "SYMBOL-SETUP")}
+    first = generated(document, dict(FILES), METHODS, extra_symbols=(("FILE-2", "SYMBOL-SETUP", "prepare_two"),))
+    first["artifacts"]["implementation_relations"] = full_rows(document, METHODS, helper)
+    second = copy.deepcopy(first)
+    second["artifacts"]["automation_revision"] = 2
+    _edit(second, "FILE-4", lambda text: text + "# corrected\n")
+    rows = _render(document, first, second, _review(blocking=(["SYMBOL-SETUP"],)))
+    assert _cases(rows) == ["TC-batch-a-002", "TC-batch-a-003", "TC-batch-a-004"] and _code(rows) == ["FILE-2", "FILE-3", "FILE-4"]
+
+
+def test_a_new_file_is_a_changed_file_and_what_it_names_is_shown_whole() -> None:
+    document, first, second = _pair()
+    new = "def test_5():\n    assert test_1 is not None\n"  # the new file calls the method of FILE-1
+    body = second["artifacts"]
+    body["generated_files"].append({"file_id": "FILE-5", "path": "tests/test_5.py", "language": "python", "framework": "pytest", "content": new,
+                                    "content_digest": "sha256:" + hashlib.sha256(new.encode("utf-8")).hexdigest()})
+    body["generated_symbols"].append({"file_id": "FILE-5", "symbol_id": "SYMBOL-005", "locator": {"kind": "python_module_function", "function_name": "test_5"}})
+    body["implementation_relations"] += [{**row, "file_id": "FILE-5", "symbol_id": "SYMBOL-005"} for row in body["implementation_relations"] if row["case_id"] == "TC-batch-a-004" and row["kind"] != "setup"]
+    rows = _render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))
+    assert _code(rows) == ["FILE-1", "FILE-2", "FILE-4", "FILE-5"] and _cases(rows) == ["TC-batch-a-002", "TC-batch-a-004"]
+
+
 def test_a_name_both_files_declare_is_no_reference_from_one_to_the_other() -> None:
     files = {key: text + "\nclass Resp:\n    pass\n" for key, text in FILES.items()}  # every module of a Java run carries a nested class of this kind
     document, first, second = _pair(files=files)

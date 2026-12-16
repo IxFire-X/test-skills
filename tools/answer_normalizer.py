@@ -33,10 +33,10 @@ def is_imported(case: Mapping[str, Any]) -> bool:
 
 def with_management(case: dict[str, Any], counts: dict[str, int]) -> None:
     """C18: a case the model wrote with ``"folder": "<папка>"`` and no ``management`` gets the block of the canon with its other fields empty (419 KB of nulls and empty arrays on
-    3 050 cases, written by hand and accepted 153 of 153).  A block the model wrote stays — beside a ``folder`` too, the schema refuses the pair; a case of a CSV stays; so does a
-    case with neither, for the check to name."""
+    3 050 cases, written by hand and accepted 153 of 153).  A block the model wrote stays — beside a ``folder`` too, the schema refuses the pair (a case of a CSV has its block); so
+    does a case with neither, for the check to name."""
     folder = case.get("folder")
-    if "management" in case or is_imported(case) or not (isinstance(folder, str) or ("folder" in case and folder is None)):
+    if "management" in case or not (isinstance(folder, str) or ("folder" in case and folder is None)):
         return
     case["management"] = {"status": None, "folder": case.pop("folder"), "components": [], "labels": [], "owner": None, "estimated_time": None, "external_keys": {},
                           "external_links": {"issues": [], "pages": []}, "custom_fields": {}}

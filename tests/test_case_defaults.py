@@ -124,6 +124,18 @@ def test_the_submit_of_a_batch_hands_the_variable_of_a_stand_module_to_the_mecha
     assert seen[0] == {"stand_name": "PETCLINIC_URL"}  # the later calls are the assembly of the answer already filled
 
 
+def test_the_submit_of_the_rework_hands_the_variable_of_a_stand_module_to_the_mechanics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_cases_import_new import NEW, _rework
+    from tools import batch_assembly, stand
+
+    seen: list[dict] = []
+    real = batch_assembly.fill_rework_mechanics
+    monkeypatch.setattr(batch_assembly, "fill_rework_mechanics", lambda value, **options: (seen.append(options), real(value, **options))[1])
+    monkeypatch.setattr(stand, "module_stand", lambda *_: {"service_url_env": "PETCLINIC_URL", "tests_only": True})
+    _rework(tmp_path, monkeypatch, capsys, NEW + 1)  # the answer may be refused after the mechanics (the case has no HTTP step): what is asked is what the mechanics were given
+    assert seen[0] == {"stand_name": "PETCLINIC_URL"}
+
+
 # ---- the sample of the fragment ---------------------------------------------------------------------------------------------------------------
 
 def test_the_sample_of_a_case_writes_a_folder_and_names_the_variable_of_the_stand_where_a_step_names_the_address() -> None:

@@ -140,6 +140,13 @@ def test_a_first_revision_with_no_row_of_a_step_and_no_case_symbols_names_every_
     assert "TC-batch-a-001" in text and "TC-batch-a-003" in text and "TC-batch-a-002" not in refused.value.detail and "case_symbols" in text
 
 
+def test_a_step_with_a_blocker_gets_no_row_in_a_case_that_is_named() -> None:
+    document = shaped_document({"steps": [1, 1], "blocked": [2]})
+    built, _notes = _expand(_short(document, {"TC-batch-a-001": ("FILE-1", "SYMBOL-001")}), document)
+    steps = {row["step_id"] for row in built["artifacts"]["implementation_relations"]}
+    assert steps == {document["test_cases"][0]["steps"][0]["step_id"]}  # the check names the case that is not excluded; the code does not write a row for what the canon blocks
+
+
 def test_an_answer_in_the_old_form_is_passed_as_it_is() -> None:
     document = shaped_document({"steps": [2, 1]}, {"steps": [1]})
     methods = {key: METHODS[key] for key in ("TC-batch-a-001", "TC-batch-a-002")}

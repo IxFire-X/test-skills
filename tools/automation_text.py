@@ -8,7 +8,7 @@ import json
 import re
 from functools import partial
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from tools import review_view
 
@@ -162,9 +162,9 @@ def _names_by(file: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
     return _named_in(_names(file) - _names(other), str(other["content"]))
 
 
-def _named_by_review(review: Any, document: Mapping[str, Any], files: set[str], symbol_file: Mapping[str, str], pairs: Mapping[str, set[tuple[str, str]]]) -> tuple[set[str], set[str]] | None:
-    """The cases and files the BLOCKING findings and the corrections of the first review name (``related_ids``: a case, a step, an expectation, an assertion, a setup, a symbol, a file);
-    None where one of them names neither a case nor a file, or there is none: the reader then sees it all."""
+def _named_by_review(review: Any, document: Mapping[str, Any], files: set[str], symbol_file: Mapping[str, str], rows: Sequence[Mapping[str, Any]]) -> set[str] | None:
+    """The cases the BLOCKING findings and the corrections of the first review name: by a case, a step, an expectation, an assertion or a setup (``related_ids``) — that case; by a symbol — the
+    cases that point to it and every case of its file; by a file — every case of it.  None where one of them names no case, no symbol and no file, or there is none: the reader then sees it all."""
     try:
         found = review["artifacts"]["autotest_review"]
         entries = [row["related_ids"] for row in found["findings"] if row["severity"] == "BLOCKING"] + [row["related_ids"] for row in found["corrections"]]
@@ -179,15 +179,21 @@ def _named_by_review(review: Any, document: Mapping[str, Any], files: set[str], 
             for expectation in step["expectations"]:
                 case_of[expectation["expectation_id"]] = case["case_id"]
                 case_of.update({assertion["assertion_id"]: case["case_id"] for assertion in expectation["assertions"]})
-    cases, named = set(), set()
+    by_symbol: dict[str, set[str]] = {}
+    by_file: dict[str, set[str]] = {}
+    for row in rows:
+        by_symbol.setdefault(row["symbol_id"], set()).add(row["case_id"])
+        if row["kind"] != "setup":
+            by_file.setdefault(row["file_id"], set()).add(row["case_id"])
+    cases: set[str] = set()
     for ids in entries:
-        got_cases = {case_of[item] for item in ids if item in case_of}
-        got_files = {item for item in ids if item in files} | {symbol_file[item] for item in ids if item in symbol_file}
-        if not got_cases and not got_files:
+        named_cases, named_files = {case_of[item] for item in ids if item in case_of}, {item for item in ids if item in files}
+        symbols = [item for item in ids if item in symbol_file]
+        if not named_cases and not named_files and not symbols:
             return None
-        cases |= got_cases | {case for case, held in pairs.items() if any(symbol in ids for _file, symbol in held)}
-        named |= got_files
-    return cases | {case for case, held in pairs.items() if any(file in named for file, _symbol in held)}, named
+        cases |= named_cases | {case for symbol in symbols for case in by_symbol.get(symbol, ())}
+        cases |= {case for file in named_files | {symbol_file[symbol] for symbol in symbols} for case in by_file.get(file, ())}
+    return cases
 
 
 def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any], review: Any, document: Mapping[str, Any]) -> tuple[set[str], set[str]] | None:
@@ -213,12 +219,12 @@ def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any],
         for row in table:
             if row["kind"] != "setup":
                 target.setdefault(row["case_id"], set()).add((row["file_id"], row["symbol_id"]))
-    named = _named_by_review(review, document, set(files), {row["symbol_id"]: row["file_id"] for row in body["generated_symbols"]}, pairs)
+    named = _named_by_review(review, document, set(files), {row["symbol_id"]: row["file_id"] for row in body["generated_symbols"]}, rows)
     if named is None:
         return None
     served = {row["case_id"] for row in rows if row["kind"] == "setup" and row["file_id"] in changed}  # the cases a changed setup helper is called by
-    cases = {case for case, held in pairs.items() if before_pairs.get(case) != held or any(file in changed for file, _symbol in held)} | named[0] | served
-    shown = changed | named[1] | {file for case in cases for file, _symbol in pairs.get(case, ())}
+    cases = {case for case, held in pairs.items() if before_pairs.get(case) != held or any(file in changed for file, _symbol in held)} | named | served
+    shown = changed | {file for case in cases for file, _symbol in pairs.get(case, ())}
     tests = {file for file, _symbol in (pair for held in pairs.values() for pair in held)}
     shown |= {file_id for file_id in unchanged if Path(str(files[file_id]["path"])).name in _ALWAYS or file_id not in tests
               or any(_names_by(files[file_id], files[other]) for other in changed)}
