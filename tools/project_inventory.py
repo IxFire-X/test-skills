@@ -1149,6 +1149,24 @@ def _read_json_receipt(project_root: Path, run_root: Path, path: Path, label: st
     return value
 
 
+_JAVA_CLASS = re.compile(r"(?:^|/)(?:java|kotlin)/(.+)\.java$")
+
+
+def java_classes(inventory: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
+    """``(main, test)`` — the Java classes of a frozen inventory: the main code and the configuration of the project (``source``, ``config``), and its test
+    classes (``test``), by the path of each file; the inventory of the run is read, the disk is not (U11)."""
+    main: set[str] = set()
+    tests: set[str] = set()
+    for row in inventory.get("files") or []:
+        if not isinstance(row, Mapping) or row.get("language") != "java" or row.get("kind") not in {"source", "config", "test"}:
+            continue
+        path = str(row.get("project_path") or "").replace("\\", "/")
+        found = _JAVA_CLASS.search(path) if len(path) <= 1024 else None
+        if found:
+            (tests if row["kind"] == "test" else main).add(found.group(1).replace("/", "."))
+    return frozenset(main), frozenset(tests)
+
+
 def read_inventory_receipt(project_root: Path, run_root: Path, path: Path) -> dict[str, Any]:
     receipt = _read_json_receipt(project_root, run_root, path, "inventory receipt")
     _inventory_index(receipt)

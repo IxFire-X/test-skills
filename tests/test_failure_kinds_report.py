@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from tests.test_report_first_line import CASES_ONLY, CLOSED, MODE_B, RED, WHOLE
-from tools import exec_commands, exec_runner, quarantine, run_report, stand
+from tools import exec_commands, exec_runner, project_inventory, quarantine, run_report, stand
 from tools.run_pipeline import build_parser
 from tools.run_report import _acceptance_lines
 
@@ -194,18 +194,18 @@ def test_the_project_classes_come_from_the_inventory_without_a_walk(monkeypatch:
     monkeypatch.setattr(os, "scandir", refuse)
     monkeypatch.setattr(Path, "rglob", refuse)
     monkeypatch.setattr(Path, "iterdir", refuse)
-    main, tests = exec_runner.java_classes(_inventory(
+    main, tests = project_inventory.java_classes(_inventory(
         ("src/main/java/com/x/OwnerService.java", "source", "java"), ("src/main/java/com/x/JwtConfig.java", "config", "java"),
         ("src/test/java/com/x/OwnerTest.java", "test", "java"), ("src/main/resources/application.yml", "config", "yaml"), ("app/service.py", "source", "python")))
     assert (main, tests) == (frozenset({"com.x.OwnerService", "com.x.JwtConfig"}), frozenset({"com.x.OwnerTest"}))
 
 
 def test_a_path_of_two_thousand_characters_names_no_class() -> None:
-    assert exec_runner.java_classes(_inventory(("a/" * 1000 + "java/p/X.java", "source", "java"))) == (frozenset(), frozenset())
+    assert project_inventory.java_classes(_inventory(("a/" * 1000 + "java/p/X.java", "source", "java"))) == (frozenset(), frozenset())
 
 
 def test_the_classes_of_a_neighbour_module_are_the_classes_of_the_project() -> None:
-    main, _tests = exec_runner.java_classes(_inventory(("api/src/main/java/com/a/Api.java", "source", "java"), ("core/src/main/java/com/b/Core.java", "source", "java")))
+    main, _tests = project_inventory.java_classes(_inventory(("api/src/main/java/com/a/Api.java", "source", "java"), ("core/src/main/java/com/b/Core.java", "source", "java")))
     assert main == frozenset({"com.a.Api", "com.b.Core"})
 
 

@@ -4,7 +4,6 @@ bytes alone.  The package starts no process; the evidence, the receipts and the 
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import AbstractSet, Any, Callable, Mapping
 
@@ -63,24 +62,6 @@ def _has_one_new_durable_execution_start(run_root: Path | None, attempt_id: str 
         return False
     starts = _durable_execution_start_events(run_root, attempt_id)
     return starts is not None and len(starts) == 1 and starts[0].get("artifact_digest") == expected
-
-
-_JAVA_CLASS = re.compile(r"(?:^|/)(?:java|kotlin)/(.+)\.java$")
-
-
-def java_classes(inventory: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
-    """``(main, test)`` — the Java classes of a frozen inventory: the main code and the configuration of the project (``source``, ``config``), and its test
-    classes (``test``), by the path of each file; the inventory of the run is read, the disk is not (U11)."""
-    main: set[str] = set()
-    tests: set[str] = set()
-    for row in inventory.get("files") or []:
-        if not isinstance(row, Mapping) or row.get("language") != "java" or row.get("kind") not in {"source", "config", "test"}:
-            continue
-        path = str(row.get("project_path") or "").replace("\\", "/")
-        found = _JAVA_CLASS.search(path) if len(path) <= 1024 else None
-        if found:
-            (tests if row["kind"] == "test" else main).add(found.group(1).replace("/", "."))
-    return frozenset(main), frozenset(tests)
 
 
 def generated_sources(compatibility: Any, automation: Mapping[str, Any]) -> dict[str, list[str]]:

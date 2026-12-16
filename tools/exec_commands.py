@@ -1010,8 +1010,7 @@ def _record_late_drift(coordinates: Mapping[str, Any], request: Any, report: Map
 def _project_classes(coordinates: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]] | None:
     """``(main, test)`` Java classes of the inventory the attempt's baseline froze at ``scan`` (U11: the receipt is read, the disk is not walked); None when
     the receipt does not read back — the failures are then named by their type only."""
-    from tools.exec_runner import java_classes  # loaded when ingest runs, like ingest_reports
-    from tools.project_inventory import InventoryError, read_execution_baseline, read_inventory_receipt  # the inventory is read only for a Java run
+    from tools.project_inventory import InventoryError, java_classes, read_execution_baseline, read_inventory_receipt  # the inventory is read only for a Java run
 
     root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]
     project = Path(str(coordinates["manifest"]["project"]))
