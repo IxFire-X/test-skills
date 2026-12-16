@@ -688,3 +688,30 @@ def test_each_answer_is_read_once_with_the_journal_the_command_has(first_only: t
     assert review_notes(root, attempt, "autotests")["count"] == 1
     mine = sorted(row for row in seen if row[0].startswith(("autotest-reviewer:", "tc-to-autotest:")))  # what the notes of the automation read; the effective document is read by its owner
     assert mine == [("autotest-reviewer:r1", True), ("autotest-reviewer:r2", True), ("tc-to-autotest:r1", True), ("tc-to-autotest:r2", True)]  # the two reviews and the two automations: once each
+
+
+def test_the_first_automation_is_not_read_when_only_the_second_review_has_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import model_inputs
+
+    root, attempt = _autotest_rounds(tmp_path, [FIRST_FINDINGS[0]], [_a_note(SECOND_AUTO, "TC-batch-a-001", code="SECOND")])
+    seen: list[str] = []
+    real = model_inputs.read_model_stage_artifact
+
+    def watching(run: Path, attempt_id: str, stage: str, digest: str, *rest: object, **named: object) -> object:
+        seen.append(stage)
+        return real(run, attempt_id, stage, digest, *rest, **named)
+
+    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
+    notes = review_notes(root, attempt, "autotests")
+    assert [row["message"] for row in notes["texts"]] == [SECOND_AUTO] and "paths" not in notes
+    assert "tc-to-autotest:r1" not in seen and seen.count("tc-to-autotest:r2") == 1  # no note of the first review: no plan; the automation of the second only for the IDs
+
+
+def test_the_review_of_the_automation_asks_for_no_control_errors(first_only: tuple[Path, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import review_canaries
+
+    def refused(*_args: object, **_kwargs: object) -> list:
+        raise AssertionError("the control errors are those of the review of the cases")
+
+    monkeypatch.setattr(review_canaries, "verify", refused)
+    assert review_notes(*first_only, "autotests")["count"] == 1

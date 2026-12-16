@@ -605,3 +605,15 @@ def test_an_id_the_document_knows_but_which_is_no_place_does_not_hide_a_note_tha
     assert _unread_notes([note], case_owners(document), second, plan) == []  # nobody knows CREQ-7
     assert _unread_notes([note], case_owners(document), second, plan, {"CREQ-7"}) == [note]  # the document does
     assert _unread_notes([_autotest_note("Слабо.", "CREQ-7")], case_owners(document), second, plan, {"CREQ-7"}) == []  # no place named
+
+
+def test_a_case_the_second_review_read_that_no_file_holds_any_more_is_read() -> None:
+    from tests.test_second_review_view import _pair, _review
+    from tools.automation_text import unchanged_plan
+    from tools.run_report import _unread_notes
+
+    document, first, second = _pair()
+    second["artifacts"]["implementation_relations"] = [row for row in second["artifacts"]["implementation_relations"] if row["case_id"] != "TC-batch-a-003"]  # no method tests it now
+    plan = unchanged_plan(second, first, _review(corrections=(["TC-batch-a-002"],)), document)
+    assert plan is not None and "TC-batch-a-003" in plan[1]  # the case did not stay: the second review reads it
+    assert _unread_notes([_autotest_note("Слабо.", "TC-batch-a-003")], case_owners(document), second, plan) == []
