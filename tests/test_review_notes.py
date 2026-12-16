@@ -634,7 +634,7 @@ def test_the_note_reaches_status_the_report_and_the_questions(first_only: tuple[
     assert FIRST_AUTO not in markdown and "## Замечания ревью\n" not in markdown  # no text of a model in the report, no section of the cases
 
 
-def test_both_reviews_speak_each_of_the_places_it_read_in_two_groups_with_both_answers(tmp_path: Path) -> None:
+def test_both_reviews_speak_each_of_the_places_it_read_in_two_groups_with_both_answers(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root, attempt = _autotest_rounds(tmp_path, FIRST_FINDINGS, [_a_note(SECOND_AUTO, "TC-batch-a-001", code="SECOND")])
     notes = review_notes(root, attempt, "autotests")
     assert [(row["message"], row.get("kept"), row.get("rework")) for row in notes["texts"]] == [(FIRST_AUTO, True, None), (SECOND_AUTO, None, True)]
@@ -642,6 +642,8 @@ def test_both_reviews_speak_each_of_the_places_it_read_in_two_groups_with_both_a
     write_report(root.parents[1], root.name)
     questions = (root / "questions-for-analyst.md").read_text(encoding="utf-8")
     assert questions.index(KEPT_AUTO) < questions.index(FIRST_AUTO) < questions.index(REWORK_AUTO) < questions.index(SECOND_AUTO)
+    cmd_status(SimpleNamespace(project=str(root.parents[1]), run=root.name))
+    assert json.loads(capsys.readouterr().out)["autotest_review_notes"] == {"count": 2, "path": notes["path"], "paths": notes["paths"]}  # status names the answers of both reviews
 
 
 def test_a_second_review_that_read_everything_speaks_alone(tmp_path: Path) -> None:
