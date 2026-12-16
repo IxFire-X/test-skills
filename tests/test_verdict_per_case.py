@@ -79,6 +79,14 @@ def test_a_canonical_requirement_without_a_case_left_sends_its_requirement_out()
     assert _carried(plan) == ["TC-4", "TC-5"] and plan["affected"] == ["SREQ-0001", "SREQ-0002"] and _left(plan)["TC-1"] == "CASE_NO_COVER"
 
 
+def test_a_requirement_that_maps_to_no_canonical_requirement_is_written_anew() -> None:
+    source = _cross()
+    source["source_to_canonical_mappings"] = [row for row in source["source_to_canonical_mappings"] if row["source_requirement_id"] != "SREQ-0003"]
+    source["test_cases"] = [case for case in source["test_cases"] if case["case_id"] != "TC-4"]  # the one case that checked the third canonical requirement
+    plan = _after(source)
+    assert plan["affected"] == ["SREQ-0003"] and _carried(plan) == ["TC-1", "TC-2", "TC-3", "TC-5"]
+
+
 def test_a_param_group_goes_whole_or_not_at_all() -> None:
     plan = _after(_document(["а", "б", "в"], [(1, 2), (1,), (1,), (3,)], TC1="PG-1", TC2="PG-1"), 2)
     assert _carried(plan) == ["TC-3", "TC-4"] and _left(plan) == {"TC-1": "CASE_REQ_CHANGED", "TC-2": "CASE_VARIANT"}
