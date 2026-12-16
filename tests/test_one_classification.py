@@ -173,5 +173,5 @@ def test_a_note_on_the_case_of_a_twin_without_its_place_lives() -> None:
 
 
 def test_a_note_on_a_control_place_and_a_real_case_lives_with_the_place_cut() -> None:
-    kept = _live([_note("EXP-S1 и TC-R считают срок по-разному.", "EXP-S1", "TC-R")])
+    kept = _live([_note("EXP-S1: срок указан иначе, чем в TC-R.", "TC-R")])  # the place in the text, a colon after it: the count does not take it, the filter does
     assert [row["related_ids"] for row in kept] == [["TC-R"]] and "EXP-S1" not in kept[0]["message"]

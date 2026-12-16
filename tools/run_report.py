@@ -40,6 +40,8 @@ SEPARATOR = " — "
 _REVIEWS = {"cases": ("tc-reviewer:", "validation_report", "Замечания ревью", "Ревью приняло кейсы; это мелочи, кейсы код не менял."),
             "autotests": ("autotest-reviewer:", "autotest_review", "Замечания ревью автотестов",
                           "Ревью приняло автотесты; это мелочи, автотесты код не менял.")}
+_KEPT_NOTES = ("Замечания ревью к кейсам, которые вошли в набор без изменений (часть кейсов ревью вернуло на доработку или убрало). "
+               "Это мелочи; кейсы код не менял.")  # the words over the notes of a set that cases went back from, instead of «Ревью приняло кейсы …»
 _NOTE_SEVERITIES = ("WARNING", "INFO")
 _SAFE_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,39}$")
 _ROLES = ROLES
@@ -169,7 +171,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         lines += ["## Прочее", "", *(f"- {text}" for text in loose), ""]
     for kind, rows in (("cases", notes), ("autotests", autotest_notes)):
         if rows:
-            lines += [f"## {_REVIEWS[kind][2]}", "", _REVIEWS[kind][3], ""]
+            lines += [f"## {_REVIEWS[kind][2]}", "", _KEPT_NOTES if kind == "cases" and any(row.get("kept") for row in rows) else _REVIEWS[kind][3], ""]
             lines += [f"- [{row['severity']} {row['code']}] {', '.join(row['related_ids'])}: {' '.join(str(row['message']).split())}"
                       for row in rows]
             lines.append("")
@@ -226,18 +228,57 @@ def _without_controls(row: dict[str, Any], controls: Sequence[Mapping[str, Any]]
     # a doubt hides the note: the value of a control error beside the place it names, or an ID of a place the cut did not see (``EXP-…:STEP-…``)
     if any(review_canaries.note_names_place(item, row) and any(review_canaries.names_marker(str(marker), text) for marker in item.get("markers") or []) for item in controls):
         return None
-    if any(value in text for value in places):
+    if any(value in text for value in places) or any(review_canaries.folded(value) in review_canaries.folded(text) for value in places):  # an ID of another form (capitals, a dash) that the cut did not see
         return None
     return {**row, "message": text, "related_ids": [value for value in related if value not in places and owners.get(value) not in control_cases]}
 
 
+def _marked(row: Mapping[str, Any], controls: Sequence[Mapping[str, Any]]) -> bool:
+    """A note to the person is dropped when it names the place of a control error by an ID (the strict rule is for refusing a case: a doubt there refuses, here it would let the text through)."""
+    from tools import review_canaries
+
+    return any(review_canaries.note_names_place(item, {**row, "related_ids": [value for value in row.get("related_ids") or [] if value != item["case_id"]]}) for item in controls)
+
+
+def _live_notes(rows: Sequence[Mapping[str, Any]], controls: Sequence[Mapping[str, Any]], owners: Mapping[str, str], changed: set[str]) -> list[dict[str, Any]]:
+    """The notes of a review that sent cases back, as the person may read them once the set is released: those the filter of the control errors and the twins leaves, that name
+    no case but one of the released set (*owners*) that nobody changed after the review (*changed*) and no ID the set does not know — a note about the requirements names none.
+    A doubt hides the note: ``named_cases`` gives an unknown ID back as itself, and it is no case of the set."""
+    from tools import review_canaries
+
+    released = set(owners.values()) - set(changed)
+    found = [_without_controls(row, controls, owners) if _marked(row, controls) else row for row in rows if row.get("severity") in _NOTE_SEVERITIES]
+    return [row for row in found if row is not None and review_canaries.named_cases(row, owners, review_canaries.FOR_NOTE) <= released]
+
+
+def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any]) -> set[str]:
+    """The cases of the released set that are no longer as the first review read them: after a rework (r3) the cases whose bytes are not the candidate's.  r1 is the candidate and r2
+    keeps its cases byte for byte (``check_subtraction``): nothing is read for them.  A candidate that cannot be read leaves no case unchanged — a doubt hides the notes."""
+    if not isinstance(effective.get("revision"), int) or effective["revision"] < 3:
+        return set()
+    from tools.digests import json_bytes
+    from tools.orchestrate_test_case_revision import journal_assembly
+
+    try:
+        before = {case["case_id"]: json_bytes(case) for case in journal_assembly(root, attempt_id)[0]["test_cases"]}
+    except (KeyError, OSError, TypeError, ValueError):
+        return {str(case["case_id"]) for case in effective["test_cases"]}
+    return {str(case["case_id"]) for case in effective["test_cases"] if before.get(case["case_id"]) != json_bytes(case)}
+
+
+FIRST_REVIEW = "tc-reviewer:canonical"
+
+
 def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict[str, Any]:
     """The WARNING/INFO findings of the review that selected the set (``cases`` or the newest ``autotests``), those of a control error
-    (``canary_finding``) excepted; the word of the verdict does not decide, a blocking finding of a real case silences them.  Only reads the journal.
+    (``canary_finding``) or of a twin excepted; the word of the verdict does not decide, a blocking finding of a real case silences them.  Only reads the journal.
+
+    A first review that sent cases back (a real blocking finding) keeps its notes beside the rework's: a note lives while the cases it names stand in the released set as the
+    review read them (``_live_notes``); the review of the rework is read as before, its own blocking finding silences its own notes only.
 
     ``items`` may leave the workplace: a code only when it is an identifier, related IDs only those of the effective
     document, and for the autotest review also of the reviewed automation (the others are counted).  ``texts`` keep the model text for the analyst questions only.  ``path`` is the
-    journal-bound reviewer answer.  The code never changes a case or recomputes the verdict.
+    journal-bound reviewer answer.  ``kept`` — the notes are of the cases kept as they were read, after cases went back.  The code never changes a case or recomputes the verdict.
     """
     from tools import pilot_state as pilot, review_canaries
     from tools.revision_selection import case_owners
@@ -250,28 +291,37 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     if not responses:
         return empty
     stage = str(responses[-1]["stage_instance_id"])
+    first = next((row for row in responses if row["stage_instance_id"] == FIRST_REVIEW), None) if review == "cases" and stage != FIRST_REVIEW else None  # a rework review is the last one
     try:
         publication = pilot.read_model_stage_artifact(root, attempt_id, stage, str(responses[-1]["artifact_digest"]))
-        report = publication["artifact"]["artifacts"][key]
-        rows = report.get("findings") or []
-        if not any(row.get("severity") in _NOTE_SEVERITIES for row in rows):
+        rows = publication["artifact"]["artifacts"][key].get("findings") or []
+        first_publication = None if first is None else pilot.read_model_stage_artifact(root, attempt_id, FIRST_REVIEW, str(first["artifact_digest"]))
+        first_rows = rows if first_publication is None else first_publication["artifact"]["artifacts"][key].get("findings") or []
+        if not any(row.get("severity") in _NOTE_SEVERITIES for row in [*rows, *first_rows]):
             return empty  # nothing to tell: nothing is read
-        canaries = (review_canaries.verify(root, attempt_id) or []) if stage == "tc-reviewer:canonical" else []  # only the review that saw them: the rework review has none
+        canaries = (review_canaries.verify(root, attempt_id) or []) if stage == FIRST_REVIEW or first is not None else []  # only the review that saw them: the rework review has none
     except (AttributeError, KeyError, OSError, TypeError, ValueError):  # CanaryMismatch too: the control errors unknown, nothing is told
         return empty
     try:
-        document = pilot.read_effective_canonical(root, attempt_id)["document"]
-        known, owners = _document_ids(document), case_owners(document)
+        effective = pilot.read_effective_canonical(root, attempt_id)["document"]
+        known, owners = _document_ids(effective), case_owners(effective)
     except (KeyError, OSError, TypeError, ValueError):
-        known, owners = set(), {}  # no effective document yet: no ID is confirmed, all are counted as dropped
-    own = _own_by_canaries(canaries, rows, owners)
-    if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
-        return empty  # the review sent real cases back: the set is not accepted as it stands
-    # a note to the person is dropped when it names the place of a control error by an ID (the strict rule is for refusing a case: a doubt there refuses, here it would let the text through)
-    controls = [item for item in canaries if item["class"] != review_canaries.TWIN]
-    marked = lambda row: any(review_canaries.note_names_place(item, {**row, "related_ids": [value for value in row.get("related_ids") or [] if value != item["case_id"]]}) for item in controls)
-    findings = [row if not marked(row) else _without_controls(row, controls, owners) for row in rows if row.get("severity") in _NOTE_SEVERITIES]
-    findings = [row for row in findings if row is not None]  # a note that names no real case but a control error is left out
+        effective, known, owners = None, set(), {}  # no effective document yet: no ID is confirmed, all are counted as dropped
+    controls = list(canaries)  # the twins too: a note on the place of a harmless rewording is no question about the case
+    kept, source = False, publication
+    if first is not None:
+        before = [] if effective is None else _live_notes(first_rows, controls, owners, _changed_cases(root, attempt_id, effective))
+        after = [] if any(row.get("severity") == "BLOCKING" for row in rows) else [row for row in rows if row.get("severity") in _NOTE_SEVERITIES]  # a blocking finding of the rework silences its own notes
+        findings, kept, source = [*before, *after], True, publication if after or not before else first_publication
+    else:
+        own = _own_by_canaries(canaries, rows, owners)
+        if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
+            if review != "cases" or effective is None:
+                return empty  # the review sent real cases back: the set is not accepted as it stands
+            findings, kept = _live_notes(rows, controls, owners, _changed_cases(root, attempt_id, effective)), True  # a partial set: the cases kept as they were read
+        else:
+            findings = [row if not _marked(row, controls) else _without_controls(row, controls, owners) for row in rows if row.get("severity") in _NOTE_SEVERITIES]
+            findings = [row for row in findings if row is not None]  # a note that names no real case but a control error is left out
     if not findings:
         return empty
     if review == "autotests":
@@ -279,11 +329,11 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     items, texts = [], []
     for row in findings:
         related = [str(value) for value in row.get("related_ids") or []]
-        kept = [value for value in related if value in known]
+        kept_ids = [value for value in related if value in known]
         code = row.get("code") if isinstance(row.get("code"), str) and _SAFE_CODE.fullmatch(row["code"]) else None
-        items.append({"severity": row["severity"], "code": code, "related_ids": kept, "dropped_ids": len(related) - len(kept)})
-        texts.append({"severity": row["severity"], "code": code or "—", "related_ids": kept or ["—"], "message": row.get("message", "")})
-    return {"count": len(items), "path": str(root / publication["path"]), "items": items, "texts": texts}
+        items.append({"severity": row["severity"], "code": code, "related_ids": kept_ids, "dropped_ids": len(related) - len(kept_ids)})
+        texts.append({"severity": row["severity"], "code": code or "—", "related_ids": kept_ids or ["—"], "message": row.get("message", ""), **({"kept": True} if kept else {})})
+    return {"count": len(items), "path": str(root / source["path"]), "items": items, "texts": texts, **({"kept": True} if kept else {})}
 
 
 # --- model calls --------------------------------------------------------------------------------
@@ -1240,7 +1290,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "execution_source": ({**execution["execution_source"], "note": HUMAN_RESULT_NOTE} if execution.get("execution_source") else None),
         "acceptance": acceptance, "review_canaries": canaries, "review_codeword": None if codeword is None else {"state": codeword, "note": review_canaries.CODEWORD_NOTES[codeword]},
         "review_model": next((call["model_id"] for call in calls if call.get("stage") == "tc-reviewer:canonical" and call.get("by") == "model" and call.get("model_id")), None),
-        "review_notes": {"count": notes["count"], "items": notes["items"]},
+        "review_notes": {"count": notes["count"], "items": notes["items"], **({"kept": True} if notes.get("kept") else {})},
         "autotest_review_notes": {"count": autotest_notes["count"], "items": autotest_notes["items"]},
         "execution_stats": execution.get("stats"),
         "quarantine": [{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
@@ -1322,7 +1372,8 @@ def _note_line(row: Mapping[str, Any]) -> str:
 def _notes_section(title: str, subject: str, notes: Mapping[str, Any] | None) -> list[str]:
     if not (notes or {}).get("count"):
         return []
-    return [f"## {title}", "", f"Ревью приняло {subject} с замечаниями-мелочами; текст — в questions-for-analyst.md.", "",
+    return [f"## {title}", "", f"Замечания ревью к {subject}, которые вошли в набор без изменений; текст — в questions-for-analyst.md." if notes.get("kept")
+            else f"Ревью приняло {subject} с замечаниями-мелочами; текст — в questions-for-analyst.md.", "",
             *(_note_line(row) for row in notes["items"]), ""]
 
 
