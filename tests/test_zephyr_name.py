@@ -87,8 +87,10 @@ def test_a_case_with_a_key_keeps_its_name() -> None:
 
 
 def test_the_code_of_the_first_requirement_of_the_case_wins_over_a_later_one() -> None:
-    document = _document()  # REQ-7 on the first requirement
+    document = _document()  # REQ-7 on the first source requirement, 3.1 on the second; each canonical requirement has its own source (the ids of a case follow their display order)
     document["source_requirements"][1]["text"] = "3.1 " + document["source_requirements"][1]["text"]
+    for row, canonical in zip(document["source_to_canonical_mappings"], ("CREQ-batch-a-001", "CREQ-batch-a-002")):
+        row["canonical_requirement_ids"] = [canonical]
     assert _name(document).startswith("Заказы REQ-7 — ")
 
 
