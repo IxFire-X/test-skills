@@ -506,10 +506,10 @@ def send_to_rework(project: Path, scan: dict) -> None:
 
 # ---- from tests/test_openspec_selection.py -------------------------------------------------------
 
-def openspec_scan(project: Path, monkeypatch: pytest.MonkeyPatch, docs: list[str], expect: int = 0, new_run: bool = True) -> dict:
+def openspec_scan(project: Path, monkeypatch: pytest.MonkeyPatch, docs: list[str], expect: int = 0, new_run: bool = True, cases: str | None = None) -> dict:
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
-    args = SimpleNamespace(project=str(project), module=None, target=None, docs=docs, profile="cases-only-v1", new_run=new_run)
+    args = SimpleNamespace(project=str(project), module=None, target=None, docs=docs, profile="cases-only-v1", new_run=new_run, cases=cases)
     assert run_pipeline.cmd_scan(args) == expect, payloads[-1]
     return payloads[-1]
 

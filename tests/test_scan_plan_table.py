@@ -13,17 +13,17 @@ import pytest
 
 from tests.helpers_project import csv_project, csv_row
 from tests.test_c4_links import _link
-from tools import ready, run_pipeline, run_scan
+from tools import ready, run_pipeline, run_scan, scan_plan
 
 FIXTURE_MULTI = Path(__file__).parent / "fixtures" / "maven-multimodule"
 DOC = "docs/req.md"
 
 
 def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, *, docs: list[str], module: str | None = None, target: str | None = None,
-          cases: str | None = None, reference: str | None = None, profile: str = "cases-only-v1") -> tuple[int, dict[str, Any]]:
+          cases: str | None = None, reference: str | None = None, profile: str = "cases-only-v1", flags: tuple[str, ...] = ()) -> tuple[int, dict[str, Any]]:
     printed: list[dict[str, Any]] = []
     monkeypatch.setattr(run_pipeline, "_print", printed.append)
-    args = ["scan", "--project", str(project), "--profile", profile, "--new-run"]
+    args = ["scan", "--project", str(project), "--profile", profile, "--new-run", *flags]
     for doc in docs:
         args += ["--docs", doc]
     for flag, value in (("--module", module), ("--target", target), ("--cases", cases), ("--reference", reference)):
@@ -48,6 +48,10 @@ def agree(project: Path, monkeypatch: pytest.MonkeyPatch, code: str, *, docs: li
     assert report["status"] == "BLOCKED" and stops, report["checks"]
     assert exit_code == 2 and refusal["status"] == "error" and refusal["reason"] == code, refusal
     first = stops[0]
+    assert first.get("fix"), first  # a stop without a fix leaves the person with nothing to do
+    plan = scan_plan.build_plan(project, docs, profile=profile, module=request.get("module"), target=request.get("target"), cases=request.get("cases"),
+                                reference=request.get("reference"), full=False)
+    assert all(row.get("code") for row in plan["verdicts"] if row["level"] == "STOP"), plan["verdicts"]  # scan refuses by the code: a stop of the plan made for scan has one
     detail = str(refusal["detail"]).removeprefix(f"{code}: ")
     assert first["message"].count(code) == 1 and detail in first["message"], (first["message"], refusal["detail"])
     assert first.get("fix") == refusal["fix"], (first.get("fix"), refusal["fix"])

@@ -105,6 +105,36 @@ def test_without_docs_the_scan_is_refused_and_two_named_live_changes_stop_it_and
     _scan(project, monkeypatch, [BASE, ADD], new_run=False)  # the refusals made no run: the corrected scan goes on
 
 
+CASES = "cases/owners.csv"  # the cases of the tester: a scan with them and no --docs asks no document, the live changes of the project are what it looks at
+
+
+def _cases_project(tmp_path: Path) -> Path:
+    from tests.helpers_project import CSV
+
+    project = _project(tmp_path)
+    _write(project, CASES, CSV)
+    return project
+
+
+def test_with_cases_and_no_docs_two_live_changes_stop_the_scan_and_the_next_scan_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _cases_project(tmp_path)
+    stop = _scan(project, monkeypatch, [], expect=2, cases=CASES)
+    assert stop["reason"] == "OPENSPEC_SOURCE_CONFLICT" and "--docs" in stop["fix"]
+    _scan(project, monkeypatch, [BASE, ADD], new_run=False, cases=CASES)  # the refusal made no run: the corrected scan goes on
+
+
+def test_an_excluded_change_is_no_live_change_with_cases_and_no_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.init_skillsrc import _payload
+    from tools.skillsrc_manifest import load_skillsrc
+
+    project = _cases_project(tmp_path)
+    _scan(project, monkeypatch, [BASE, ADD], cases=CASES)  # writes the .skillsrc
+    document = load_skillsrc(project / ".skillsrc")
+    document["modules"][0].setdefault("paths", {})["exclude"] = ["openspec/changes/drop-fax/**"]
+    (project / ".skillsrc").write_bytes(_payload(document))
+    _scan(project, monkeypatch, [], cases=CASES)  # the model would get one change: add-search
+
+
 def test_a_row_of_an_unselected_change_is_still_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _project(tmp_path)
     scan = _model_scan(project, monkeypatch, [BASE])
