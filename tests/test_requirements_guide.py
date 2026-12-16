@@ -10,7 +10,7 @@ from tools import pack_registry
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "REQUIREMENTS-GUIDE.md"
-APPROVED = "8074c1a7a89aa847e965043b51ca7b4a1b61e7ef25195552926f98332e3a6f01"  # SHA-256 of the approved text, line ends LF
+APPROVED = "eaedfb7b954e660ecf615c6c561ac9fcd53a2080b302f07c603efd91f7f9424e"  # SHA-256 of the approved text, line ends LF; the row of «TBD» says the pause of v0.10
 
 
 def test_the_page_is_the_approved_text() -> None:
