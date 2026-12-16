@@ -254,6 +254,10 @@ def test_a_single_label_of_another_kind_than_the_numbering_of_the_document_is_no
     assert [code({"requirement_ids": [f"C{n}"]}) for n in range(4)] == ["REQ-1", "REQ-2", "", ""]
     sections = _requirement_codes(_sources("1.1 a", "1.2 b", "REQ-7 c"))
     assert [sections({"requirement_ids": [f"C{n}"]}) for n in range(3)] == ["1.1", "1.2", ""]
+    numbers = _requirement_codes(_sources("REQ-1 a", "REQ-2 b", "1.5 c", "2.5 d"))  # two of the numbers of sections are a numbering of their own kind
+    assert [numbers({"requirement_ids": [f"C{n}"]}) for n in range(4)] == ["REQ-1", "REQ-2", "1.5", "2.5"]
+    again = _requirement_codes(_sources("REQ-7 a", "REQ-7 b", "UTF-8 c"))  # one label twice is one label: no numbering
+    assert [again({"requirement_ids": [f"C{n}"]}) for n in range(3)] == ["REQ-7", "REQ-7", "UTF-8"]
 
 
 def test_a_document_without_a_numbering_keeps_the_labels_it_has() -> None:
@@ -262,6 +266,13 @@ def test_a_document_without_a_numbering_keeps_the_labels_it_has() -> None:
     assert _requirement_codes(_sources("REQ-7 a"))({"requirement_ids": ["C0"]}) == "REQ-7"
     two = _requirement_codes(_sources("REQ-7 a", "3.1 b"))
     assert [two({"requirement_ids": [f"C{n}"]}) for n in range(2)] == ["REQ-7", "3.1"]
+
+
+def test_a_title_that_is_the_whole_prefix_twice_is_a_title_not_a_prefix() -> None:
+    from tools.test_case_projections import _prefixed_title
+
+    made = _prefixed_title({"case_id": "TC-1", "title": "REQ-7 REQ-7"}, ("{требование} {название} {требование}", ""), "REQ-7", [])
+    assert made == "REQ-7 REQ-7 REQ-7 REQ-7"  # the head and the tail would overlap in it: nothing of it is cut away
 
 
 def test_the_length_of_a_name_is_the_length_of_its_cell() -> None:

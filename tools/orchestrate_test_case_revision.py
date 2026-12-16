@@ -112,7 +112,7 @@ def _run_setting(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], 
         bound = None  # no review is open yet
     found = today
     if bound is not None:
-        for profile, naming in (today, *((older, None) for older in (_PROFILE_V6, _PROFILE_V5, _PROFILE_V4))):
+        for profile, naming in (today, *((older, None) for older in sorted(_PROFILES - {_PROFILE}, reverse=True))):  # the newest of the older ones first
             if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=_mode_b(run_root, attempt_id), naming=naming)) == bound:
                 found = (profile, naming)
                 break

@@ -107,6 +107,12 @@ def test_an_empty_or_null_setting_is_off_not_a_refusal(tmp_path: Path, zephyr: d
     assert name_setting(_project(tmp_path, **zephyr)) == expected
 
 
+def test_the_length_of_the_setting_is_counted_after_the_blanks_collapse(tmp_path: Path) -> None:
+    from tools.skillsrc_manifest import name_setting
+
+    assert name_setting(_project(tmp_path, name_template="{название}" + " " * 10 + "x" * 109)) == ("{название} " + "x" * 109, "")  # 129 signs in the file, 120 in the setting
+
+
 def test_blanks_at_the_edges_and_inside_are_one_space(tmp_path: Path) -> None:
     from tools.skillsrc_manifest import name_setting
 

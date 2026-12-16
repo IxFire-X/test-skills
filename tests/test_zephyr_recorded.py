@@ -10,7 +10,7 @@ import pytest
 from tests.test_restored_cases import _export, _rejected
 from tests.test_zephyr_name import SETTING
 
-V6, V7 = "zephyr-scale-step-row-24-v6", "zephyr-scale-step-row-24-v7"
+V4, V6, V7 = "zephyr-scale-step-row-24-v4", "zephyr-scale-step-row-24-v6", "zephyr-scale-step-row-24-v7"
 
 
 def _rewrite_setting(project: Path, **zephyr: str) -> None:
@@ -36,8 +36,8 @@ def test_a_closed_run_with_cases_sent_back_is_assembled_and_exported_after_the_s
     assert export(run["project"], run["root"].name, bundle)["status"] == "ok"
 
 
-def _open_as_0_9_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
-    """A run whose review was opened by the version before this one: the profile v6 and no setting of the name."""
+def _open_as_0_9_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str = V6) -> dict:
+    """A run whose review was opened by the version before this one: its profile (v6) and no setting of the name."""
     from tests.helpers_review import open_with_canaries
     from tests.test_review_requested import _generated_run
     from tools import orchestrate_test_case_revision as orchestrate
@@ -45,26 +45,27 @@ def _open_as_0_9_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     run = _generated_run(tmp_path)
     real = orchestrate.review_inputs
     with pytest.MonkeyPatch.context() as old:
-        old.setattr(orchestrate, "_PROFILE", V6)
+        old.setattr(orchestrate, "_PROFILE", profile)
         old.setattr(orchestrate, "_naming", lambda _root: None)
-        old.setattr(orchestrate, "review_inputs", lambda *args, **kwargs: real(*args, **{**kwargs, "csv_profile": V6}))
+        old.setattr(orchestrate, "review_inputs", lambda *args, **kwargs: real(*args, **{**kwargs, "csv_profile": profile}))
         open_with_canaries(run, monkeypatch)
     return run
 
 
-def test_a_review_opened_by_0_9_2_is_closed_by_its_profile_and_the_set_is_v6(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("profile", [V6, V4], ids=["the one before", "an old one"])
+def test_a_review_opened_by_0_9_2_is_closed_by_its_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], profile: str) -> None:
     from tests.helpers_review import canary_answer, submit_review
     from tests.test_finish import _finish
     from tools import pilot_state
     from tools.publish_test_case_bundle import build_bundle
 
-    run = _open_as_0_9_2(tmp_path, monkeypatch)
+    run = _open_as_0_9_2(tmp_path, monkeypatch, profile)
     done = submit_review(run, canary_answer(run))
     assert done["status"] == "EFFECTIVE_SELECTED", done
     effective = pilot_state.read_effective_canonical(run["run_root"], run["attempt_id"])
-    assert effective["effective_bundle_receipt"]["csv_profile"] == V6 and "naming" not in effective["effective_bundle_receipt"]
+    assert effective["effective_bundle_receipt"]["csv_profile"] == profile and "naming" not in effective["effective_bundle_receipt"]
     [csv_path] = (run["run_root"] / "published").glob("*.zephyr-scale.csv")
-    assert csv_path.read_bytes() == build_bundle(effective["document"], V6).csv_bytes
+    assert csv_path.read_bytes() == build_bundle(effective["document"], profile).csv_bytes
     assert _finish(run["project"], run["run_root"], capsys)[1]["completion"] == "COMPLETE"
 
 
