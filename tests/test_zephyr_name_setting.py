@@ -166,6 +166,6 @@ def test_a_template_the_mask_ate_the_title_from_is_refused_without_the_value(tmp
 
 def test_the_how_to_says_which_codes_are_seen_how_long_a_name_may_be_and_when_to_change_the_setting() -> None:
     text = (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
-    for phrase in ("REQ-7", "FR-3.1", "G01.", "4.3.1", "первый", "меняйте между прогонами", "длиннее 255 знаков, остаётся без неё"):
+    for phrase in ("REQ-7", "FR-3.1", "G01.", "4.3.1", "берётся первое", "Настройку меняйте между прогонами", "длиннее 255 знаков, остаётся без неё"):
         assert phrase in text, phrase
     assert "старая приставка остаётся, новая встаёт перед ней" not in text
