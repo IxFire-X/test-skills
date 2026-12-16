@@ -93,24 +93,27 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
     fact: dict[str, Any] = {"run_id": run_id, "docs": docs, "started": str(state["events"][0]["observed_at"]), "csv": None, "code": None, "titles": []}
     if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
         return {**fact, "code": "NOT_CLOSED"}
+    from tools.model_records import as_recorded  # a closed run is read as it was recorded (like its report): a file of the project edited since is no part of it; lazy: read by this command only
+
     attempt = str(state["attempts"][-1]["attempt_id"])
-    try:
-        effective = pilot.read_effective_canonical_if_present(root, attempt)
-        result = pilot.read_terminal_result(root, attempt)
-    except (OSError, ValueError, KeyError):
-        return {**fact, "code": "RUN_DAMAGED"}
-    if not effective:
-        return {**fact, "code": str(result.get("reason_code") or result.get("completion") or "NO_ACCEPTED_SET"), **(_numbers(root, attempt) if numbers else {})}
-    receipt, document = effective["effective_bundle_receipt"], effective["document"]
-    try:  # the set is the one the journal published; its CSV is the file of the publication, and must be what the set and its tail of the human's cases build and the receipt names
-        data = output_guard.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
-        valid = data == published_csv_of(root, attempt, document, receipt) and "sha256:" + hashlib.sha256(data).hexdigest() == receipt["csv_sha256"]
-    except Exception:  # noqa: BLE001 - a missing, linked or historical-profile bundle is a CSV that does not stand
-        valid = False
-    if not valid:
-        return {**fact, "code": "CSV_MISMATCH"}
-    return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]],
-            **(_numbers(root, attempt) if numbers else {}), **_uncovered(document)}
+    with as_recorded(root):
+        try:
+            effective = pilot.read_effective_canonical_if_present(root, attempt)
+            result = pilot.read_terminal_result(root, attempt)
+        except (OSError, ValueError, KeyError):
+            return {**fact, "code": "RUN_DAMAGED"}
+        if not effective:
+            return {**fact, "code": str(result.get("reason_code") or result.get("completion") or "NO_ACCEPTED_SET"), **(_numbers(root, attempt) if numbers else {})}
+        receipt, document = effective["effective_bundle_receipt"], effective["document"]
+        try:  # the set is the one the journal published; its CSV is the file of the publication, and must be what the set and its tail of the human's cases build and the receipt names
+            data = output_guard.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
+            valid = data == published_csv_of(root, attempt, document, receipt) and "sha256:" + hashlib.sha256(data).hexdigest() == receipt["csv_sha256"]
+        except Exception:  # noqa: BLE001 - a missing, linked or historical-profile bundle is a CSV that does not stand
+            valid = False
+        if not valid:
+            return {**fact, "code": "CSV_MISMATCH"}
+        return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]],
+                **(_numbers(root, attempt) if numbers else {}), **_uncovered(document)}
 
 
 def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:

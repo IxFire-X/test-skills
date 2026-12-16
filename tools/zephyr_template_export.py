@@ -8,6 +8,7 @@ is «Автоматизирован» known.  The template's values stay in that
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import io
@@ -226,51 +227,54 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
     from tools.run_pipeline import read_run_coordinate as _read_run_coordinate
 
     root, _run, state = _read_run_coordinate(project, run_id)
-    try:  # the cases are a file of the bundle this run published: <run>/published, judged by its text and place before it is opened
-        bundle_csv = output_guard.input_file(bundle_csv, root)
-        if (root / "published") not in bundle_csv.parents:
-            raise ValueError
-        base = bundle_csv.name.removesuffix(".zephyr-scale.csv")
-        if base == bundle_csv.name:
-            raise ValueError
-        document = json.loads(output_guard.input_file(bundle_csv.with_name(base + ".json"), root).read_text(encoding="utf-8"))
-        cases_bytes = bundle_csv.read_bytes()
-    except (OSError, ValueError):  # OutputRefused is a ValueError
-        raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None
-    # case IDs repeat between runs, so the set must be one this run published.
-    if document_sha256(document) not in _published_digests(root, state):
-        raise ZephyrTemplateError("ZEPHYR_EXPORT_RUN_MISMATCH", str(bundle_csv))
-    closed, automated = _automation_facts(root)
-    if not closed:
-        raise ZephyrTemplateError("ZEPHYR_EXPORT_NOT_CLOSED")
-    from tools.orchestrate_test_case_revision import published_csv, published_csv_of
+    from tools.model_records import as_recorded  # a closed run is read as it was recorded (like its report): a file of the project edited since is no part of it; lazy: read by this command only
 
-    attempt_id = state["attempts"][-1]["attempt_id"]
-    receipt = (read_effective_canonical_if_present(root, attempt_id) or {}).get("effective_bundle_receipt")  # how the file was built: its profile and the setting of the name it carries
-    try:  # the CSV the rows are copied from is the CSV of the document the run published — the same check the JSON has; the cases of the human the review rejected follow, derived again from the journal
-        expected = published_csv_of(root, attempt_id, document, receipt) if receipt and receipt.get("document_sha256") == document_sha256(document) else published_csv(root, attempt_id, document)
-    except Exception:  # noqa: BLE001 - a document that cannot build its bundle is not a document to export
-        raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None
-    if expected != cases_bytes:
-        raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", f"{bundle_csv}: файл не соответствует документу рядом (.json); пересоберите bundle: submit --stage tc-reviewer:canonical")
-    from tools.cases_import import run_hidden_cases
+    with as_recorded(root) if state["attempts"] and state["attempts"][-1]["state"] == "TERMINAL" else contextlib.nullcontext():
+        try:  # the cases are a file of the bundle this run published: <run>/published, judged by its text and place before it is opened
+            bundle_csv = output_guard.input_file(bundle_csv, root)
+            if (root / "published") not in bundle_csv.parents:
+                raise ValueError
+            base = bundle_csv.name.removesuffix(".zephyr-scale.csv")
+            if base == bundle_csv.name:
+                raise ValueError
+            document = json.loads(output_guard.input_file(bundle_csv.with_name(base + ".json"), root).read_text(encoding="utf-8"))
+            cases_bytes = bundle_csv.read_bytes()
+        except (OSError, ValueError):  # OutputRefused is a ValueError
+            raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None
+        # case IDs repeat between runs, so the set must be one this run published.
+        if document_sha256(document) not in _published_digests(root, state):
+            raise ZephyrTemplateError("ZEPHYR_EXPORT_RUN_MISMATCH", str(bundle_csv))
+        closed, automated = _automation_facts(root)
+        if not closed:
+            raise ZephyrTemplateError("ZEPHYR_EXPORT_NOT_CLOSED")
+        from tools.orchestrate_test_case_revision import published_csv, published_csv_of
 
-    hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])
-    data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld={item["key"] for item in hidden["withheld"]})
-    target = bundle_csv.with_name(base + ".zephyr-import.csv")
-    _install(project, root, target, data)
-    added = [column for column in template.header if column not in _HEADERS]
-    named = [column for column in added if len(column) <= 80 and column == " ".join(column.split())]  # a long or many-line name of the human's template is counted, not printed
-    result = {
-        "status": "ok", "output": str(target), "template_path": template.path, "template_digest": template.digest,
-        "delimiter": template.delimiter, "columns_added": named, **({"columns_added_other": len(added) - len(named)} if len(added) > len(named) else {}),
-        "rows": sum(1 for _ in csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), delimiter=template.delimiter)) - 1,
-        **({"withheld": hidden["withheld"]} if hidden["withheld"] else {}), **({"to_check": hidden["check"]} if hidden["check"] else {}),  # by Key and row, never a value
-    }
-    record = {key: result[key] for key in ("output", "template_path", "template_digest", "columns_added", "columns_added_other", "rows", "withheld", "to_check") if key in result}
-    atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
-                                        json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
-    return result
+        attempt_id = state["attempts"][-1]["attempt_id"]
+        receipt = (read_effective_canonical_if_present(root, attempt_id) or {}).get("effective_bundle_receipt")  # how the file was built: its profile and the setting of the name it carries
+        try:  # the CSV the rows are copied from is the CSV of the document the run published — the same check the JSON has; the cases of the human the review rejected follow, derived again from the journal
+            expected = published_csv_of(root, attempt_id, document, receipt) if receipt and receipt.get("document_sha256") == document_sha256(document) else published_csv(root, attempt_id, document)
+        except Exception:  # noqa: BLE001 - a document that cannot build its bundle is not a document to export
+            raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None
+        if expected != cases_bytes:
+            raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", f"{bundle_csv}: файл не соответствует документу рядом (.json); пересоберите bundle: submit --stage tc-reviewer:canonical")
+        from tools.cases_import import run_hidden_cases
+
+        hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])
+        data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld={item["key"] for item in hidden["withheld"]})
+        target = bundle_csv.with_name(base + ".zephyr-import.csv")
+        _install(project, root, target, data)
+        added = [column for column in template.header if column not in _HEADERS]
+        named = [column for column in added if len(column) <= 80 and column == " ".join(column.split())]  # a long or many-line name of the human's template is counted, not printed
+        result = {
+            "status": "ok", "output": str(target), "template_path": template.path, "template_digest": template.digest,
+            "delimiter": template.delimiter, "columns_added": named, **({"columns_added_other": len(added) - len(named)} if len(added) > len(named) else {}),
+            "rows": sum(1 for _ in csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), delimiter=template.delimiter)) - 1,
+            **({"withheld": hidden["withheld"]} if hidden["withheld"] else {}), **({"to_check": hidden["check"]} if hidden["check"] else {}),  # by Key and row, never a value
+        }
+        record = {key: result[key] for key in ("output", "template_path", "template_digest", "columns_added", "columns_added_other", "rows", "withheld", "to_check") if key in result}
+        atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
+                                            json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
+        return result
 
 
 def main(argv: list[str] | None = None) -> int:
