@@ -54,3 +54,15 @@ def test_a_window_question_that_cannot_be_answered_leaves_the_retry_words(tmp_pa
     monkeypatch.setattr(stage_steps, "window_closed", busy)
     report = build_report(Path(run["root"]).parents[1], Path(run["root"]).name)[0]
     assert "window_closed" not in report["stops"] and _tests_clause(report) == RETRY
+
+
+def test_the_window_is_asked_for_the_closings_a_window_stop_leaves_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import stage_steps
+    from tools.run_report import _window_closed
+
+    def asked(*_args: object, **_kwargs: object) -> bool:
+        raise AssertionError("the window question was asked")
+
+    monkeypatch.setattr(stage_steps, "window_closed", asked)
+    assert [_window_closed(Path("."), {}, "attempt", code) for code in ("REWORK", "AUTOMATION_REJECTED", None)] == [False, False, False]
+    assert _window_closed(Path("."), {}, None, "STAGE_RETRY_EXHAUSTED") is False  # no attempt: nothing to ask

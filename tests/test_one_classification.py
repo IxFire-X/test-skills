@@ -252,3 +252,7 @@ def test_a_candidate_that_cannot_be_read_leaves_no_case_unchanged(monkeypatch: p
 
     _candidate_with(monkeypatch, fail)
     assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}) == {"TC-A", "TC-B"}
+
+
+def test_the_filter_of_the_notes_sees_a_lowercase_case_id_beside_the_value() -> None:
+    assert rc.note_names_place(_canary("S", "6"), _finding("Названо 6.", "tc-s"))
