@@ -342,6 +342,16 @@ def test_the_kept_requirement_is_in_the_file_of_requirements_as_one_in_cases_wit
     assert _table(root)["SREQ-0002"][2] == requirements_file.ASKED  # it has its cases; no answer hides the question of the analyst
 
 
+@pytest.mark.parametrize("text", ["Код TBD-12 отображается в карточке.", "Задача TBC-7 закрыта.", "Номер TBD-0 не меняется."])
+def test_a_number_of_a_ticket_with_the_letters_of_a_mark_is_no_mark(text: str) -> None:
+    assert scope_pause._cut_mark(text) is None and scope_pause.mark_of(text) is None
+
+
+@pytest.mark.parametrize("text, mark", [("Размер страницы — TBD.", "TBD"), ("Размер — TBC, уточнить позже.", "TBC"), ("Размер TBD - уточнить.", "TBD"), ("Размер (TBD-)", "TBD")])
+def test_the_letters_of_a_mark_with_no_digit_right_after_a_hyphen_are_still_a_mark(text: str, mark: str) -> None:
+    assert scope_pause._cut_mark(text) == mark
+
+
 # ---- 12: the words of the pause --------------------------------------------------------------------------------------------------------------------
 
 def test_the_refusal_of_the_pause_says_the_code_cut_the_requirement(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
