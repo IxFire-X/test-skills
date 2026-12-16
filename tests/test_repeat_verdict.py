@@ -75,8 +75,10 @@ def test_a_refusal_keeps_its_code_and_says_one_text() -> None:
     (["SREQ-0004", "SREQ-0005", "SREQ-0006", "SREQ-0009"], "SREQ-0004…0006, SREQ-0009"),
     (["TC-B2-0007", "TC-B1-0001", "TC-B1-0002", "TC-B1-0003"], "TC-B2-0007, TC-B1-0001…0003"),
     (["TC-1", "TC-2", "TC-3"], "TC-1…3"),
+    (["ТК-9", "ТК-10", "ТК-11", "ТК-12"], "ТК-9…12"),
+    (["TC-0009", "TC-10", "TC-0011"], "TC-0009, TC-10, TC-0011"),
     ([], ""),
-], ids=["a-run", "a-gap", "two-are-no-range", "requirements", "order-kept", "short-numbers", "none"])
+], ids=["a-run", "a-gap", "two-are-no-range", "requirements", "order-kept", "short-numbers", "numbers-of-the-document", "padded-and-not", "none"])
 def test_ids_print_as_ranges(ids: list[str], said: str) -> None:
     assert carry.id_ranges(ids) == said
 

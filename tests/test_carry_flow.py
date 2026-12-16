@@ -288,10 +288,13 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
             "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")
     lines = run_report.render_markdown(report).splitlines()
     assert line in lines
-    assert "- Переписаны кейсы требований: 1 (SREQ-0002) — изменённых, новых и связанных с ними. Написано заново: кейсов 1 (TC-B4-0002)." in lines
-    advice = [row for row in lines if row.startswith("- CSV — весь набор.")]
-    assert len(advice) == 1 and "Прошлый CSV в Zephyr не загружали — загружайте этот целиком." in advice[0]
-    assert f"удалите в Zephyr кейсы, загруженные из CSV прогона {source['run_root'].name[:8]}, и загрузите этот целиком" in advice[0] and "ID" not in advice[0]  # no id the person cannot find
+    assert "- Переписаны кейсы требований: 1 (SREQ-0002) — изменённых, новых и связанных с ними. Написано заново: кейсов 1 (ТК-2)." in lines  # the number of the document of cases
+    assert [row for row in lines if row.startswith("- CSV — весь набор.")] == [(
+        "- CSV — весь набор, вместе с перенесёнными кейсами. Прошлый CSV в Zephyr не загружали — загружайте этот целиком. Загружали — повторная загрузка создаст дубли: "
+        "загрузите только кейсы, написанные заново (номера — строкой выше, названия — в документе кейсов этого прогона). Прежние кейсы по тем же требованиям остались в Zephyr: "
+        f"какие из них лишние, видно по документу кейсов прогона {source['run_root'].name[:8]}. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — "
+        "тогда каждый кейс судится заново.")]
+    assert "TC-B" not in "\n".join(lines) and report["carried_cases"]["anew"] == ["TC-B4-0002"]  # the ids of the package stay in the record, not in the text for the person
     assert not [row for row in lines if row.startswith("- Повтор: из прогона")]  # the run carries by groups: the line above says it
 
 
@@ -306,7 +309,9 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
     assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
     assert any(row.startswith("- Переписаны кейсы требований:") and row.endswith("Написано заново: кейсов 0.") for row in lines), lines
-    assert len([row for row in lines if row.startswith("- CSV — весь набор.")]) == 1
+    advice = next(row for row in lines if row.startswith("- CSV — весь набор."))
+    assert "загружайте этот целиком. Загружали — повторная загрузка создаст дубли: новых кейсов нет, загружать нечего. Прежние кейсы по тем же требованиям остались в Zephyr:" in advice
+    assert "удалите" not in advice and "загрузите только" not in advice
 
 
 def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pack: Path, source: dict) -> None:
@@ -334,3 +339,36 @@ def test_a_receipt_read_as_recorded_is_checked_live_again_in_the_same_closure(so
                 read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
     finally:
         changed.write_bytes(original)
+
+
+@pytest.fixture(scope="module")
+def limited(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """``source`` in a project whose ``.skillsrc`` has no rework round and lets the first review take half of the set out: a review that sends a case back publishes the rest."""
+    real, patch = flows._skillsrc, pytest.MonkeyPatch()
+
+    def with_limits(project: Path, window: int | None) -> None:
+        real(project, window)
+        written = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+        (project / ".skillsrc").write_text(json.dumps({**written, "limits": {**written.get("limits", {}), "rework_rounds": 0, "review_reject_share": 50}}, ensure_ascii=False), encoding="utf-8")
+
+    patch.setattr(flows, "_skillsrc", with_limits)
+    try:
+        run = flows._front(pack, tmp_path_factory.mktemp("carry-limited"), "cases-only-v1", requirements=3)
+    finally:
+        patch.undo()
+    flows._cases_to_effective(pack, run)
+    return run
+
+
+def test_the_numbers_of_the_report_are_those_of_the_document_where_the_code_took_cases_out(pack: Path, limited: dict) -> None:
+    """The first review sent a case back and nothing is reworked: the set is the rest, its document keeps the numbers of the set the reviewer read — so does the report."""
+    root, attempt_id = _answered(pack, limited)  # B1 and B3 carried, the case of B4 written anew: ТК-1, ТК-2, ТК-3 to the reviewer
+    code, opened = _prepare(pack, root, "tc-reviewer:canonical", "--invocation-id", "reviewer-subagent-1", "--fresh-context", "yes")
+    assert code == 0, opened
+    sent_back = Path(verdict_file({"run_root": root, "attempt_id": attempt_id, "tmp": root / "tmp"}, "ТРЕБУЕТ ДОРАБОТКИ")).read_bytes()  # the first case goes back
+    assert _submit(pack, root, "tc-reviewer:canonical", opened["result"]["answer_slot"], sent_back)["status"] == "EFFECTIVE_SELECTED"
+    (limited["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
+    report = run_report.build_report(limited["project"], root.name)[0]
+    document = next((root / "published").glob("*.md")).read_text(encoding="utf-8")
+    assert "## ТК-2. " in document and "## ТК-1. " not in document  # the document of the rest keeps ТК-2 and ТК-3
+    assert "Написано заново: кейсов 1 (ТК-2)." in run_report.render_markdown(report)
