@@ -23,7 +23,7 @@ from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
-from tools.secret_rules import secret_rule
+from tools.secret_rules import secret_rule, shown_word
 from tools.run_facts import durable_status_facts as _durable_status_facts
 from tools.run_store import CLOSURE_CACHE, earlier_run_note, run_roots
 from tools.project_inventory import (
@@ -73,7 +73,7 @@ def command_token(token: str) -> str:
     bad = sorted({char for char in token if not (char.isalnum() or char in _QUOTABLE_MARKS)} | ({"\\"} if token.endswith("\\") or "\\\\" in token else set()))
     shown = " ".join(repr(char)[1:-1] if not char.isprintable() else char for char in bad)
     raise HostStop("COMMAND_NOT_PRINTABLE", f"в команде для человека есть символ(ы) {shown}: cmd.exe, PowerShell или sh прочтут их как подстановку, экранирование или кавычку "
-                   f"(в «{token[:80]}»)",
+                   f"(в «{shown_word(token, 'значение для команды')[:80]}»)",
                    f"переименуйте или переместите проект (или интерпретатор, модуль, документ) в каталог, в имени которого нет {shown}, и начните прогон заново "
                    "(scan --new-run): путь входит в напечатанную команду; для --docs файл#Раздел — раздел без этих символов в заголовке "
                    "или документ целиком")
@@ -1214,8 +1214,8 @@ def _skillsrc_defaults(project: Path, module: Mapping[str, Any]) -> dict[str, An
     if framework is None or module_test_evidenced(project, module):
         return {}
     return {"skillsrc_defaults": [
-        f"{module.get('id')}: test.framework={framework} указан в .skillsrc, а в сборке модуля нет признака тестового "
-        f"фреймворка; проверьте, что тесты модуля на {framework}, иначе исправьте .skillsrc"]}
+        f"{shown_word(module.get('id'), '.skillsrc: id модуля')}: test.framework={shown_word(framework, '.skillsrc: test.framework')} указан в .skillsrc, а в сборке модуля нет признака тестового "
+        f"фреймворка; проверьте, что тесты модуля на {shown_word(framework, '.skillsrc: test.framework')}, иначе исправьте .skillsrc"]}
 
 
 TASK_DOC_FIX = ("документ задачи должен лежать внутри проекта, вне исключённых папок (.git, build, node_modules и т. п.), "

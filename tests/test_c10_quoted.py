@@ -4,6 +4,8 @@ rules of the secrets do not read it as a password or a token; at the place that 
 Every test is built with a token (by its signature) and a password (by its word), the two forms the rules read, in pieces: no source line holds one."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import types
 from pathlib import Path
@@ -11,7 +13,8 @@ from typing import Any, Callable
 
 import pytest
 
-from tools import execution_gate, ready, run_pipeline, run_scan, scan_plan, skillsrc_manifest
+from tests.helpers_project import csv_project, csv_row
+from tools import execution_gate, init_skillsrc, module_ids, ready, run_pipeline, run_scan, scan_plan, skillsrc_manifest
 from tools.secret_rules import shown_word
 
 TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x"
@@ -103,7 +106,7 @@ def test_a_refusal_of_scan_over_the_levels_of_a_module_does_not_print_its_id(tmp
 
 @pytest.mark.parametrize("form", FORMS)
 def test_the_question_about_a_module_does_not_print_its_id(form: str) -> None:
-    said = [scan_plan._question_text([{"field": f"modules.{form}.{tail}", "options": [{"id": "pytest"}]}]) for tail in ("paths.source", "test.framework")]
+    said = [scan_plan._question_text([{"field": f"modules.{form}.{tail}", "options": [{"id": "pytest"}]}]) for tail in ("paths.source", "test.framework", "test.level")]
     assert _clean(_said(said))
 
 
@@ -116,7 +119,7 @@ def test_the_derived_level_of_a_module_does_not_print_its_id(monkeypatch: pytest
 
 @pytest.mark.parametrize("form", FORMS)
 def test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework(tmp_path: Path, form: str) -> None:
-    said = run_scan._skillsrc_defaults(tmp_path, {"id": form, "test": {"framework": form}})
+    said = run_scan._skillsrc_defaults(tmp_path, {"id": form, "stack": {"language": "python"}, "test": {"framework": form}})
     assert said and _clean(_said(said))
 
 
@@ -184,3 +187,123 @@ def test_a_module_that_is_unknown_is_not_said_back_when_it_is_a_secret(form: str
     with pytest.raises(skillsrc_manifest.SkillsrcError) as caught:
         skillsrc_manifest.select_module({"modules": [{"id": "app"}, {"id": "lib"}]}, form)
     assert _clean(str(caught.value))
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_an_id_a_person_asked_for_that_is_a_secret_is_not_said_back_by_the_check_of_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str) -> None:
+    project = _project(tmp_path)
+    asked = {"status": "preview", "_appended": form}
+    monkeypatch.setattr(init_skillsrc, "ensure_skillsrc", lambda *_args, **_kwargs: asked)
+    appended = scan_plan.check_skillsrc(project, form)
+    monkeypatch.setattr(init_skillsrc, "ensure_skillsrc", lambda *_args, **_kwargs: {**asked, "status": "needs_input", "questions": [{"field": f"modules.{form}.paths.source"}]})
+    assert _clean(_said([row["message"] for row in [*appended, *scan_plan.check_skillsrc(project, form)]]))
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_text_of_an_error_of_the_file_is_not_said_when_it_holds_a_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str) -> None:
+    project = _project(tmp_path)
+    monkeypatch.setattr(init_skillsrc, "ensure_skillsrc", lambda *_args, **_kwargs: {"status": "error", "errors": ["source_root_invalid"], "_message": f"корень {form}", "_fix": "поправьте"})
+    rows = scan_plan.check_skillsrc(project)
+    assert _clean(_said(rows)) and rows[0]["message"].startswith(".skillsrc невалиден: <.skillsrc: текст ошибки разбора")
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_questions_of_a_file_that_is_not_there_are_not_said_when_they_hold_a_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str) -> None:
+    project = _project(tmp_path)
+    (project / ".skillsrc").unlink()
+    monkeypatch.setattr(init_skillsrc, "ensure_skillsrc", lambda *_args, **_kwargs: {"status": "error", "errors": [], "questions": [{"field": f"modules.{form}.x"}]})
+    assert _clean(_said(scan_plan.check_skillsrc(project)))
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_an_error_of_the_file_that_scan_meets_is_not_said_when_it_holds_a_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str) -> None:
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise ValueError(f"корень {form}")
+
+    project = _project(tmp_path)
+    monkeypatch.setattr(scan_plan, "check_skillsrc", boom)
+    assert _clean(_ready(project))
+    monkeypatch.undo()
+    monkeypatch.setattr(scan_plan, "check_module", boom)
+    assert _clean(_ready(project))
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_module_whose_root_is_no_folder_is_named_by_its_place_when_its_id_is_a_secret(tmp_path: Path, form: str) -> None:
+    said = _ready(_project(tmp_path, _with(id=form, root="no-such-folder")))
+    assert _clean(said) and "MODULE_ROOT_INVALID" in said
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_an_old_form_of_the_id_does_not_print_the_id_that_is_a_secret(tmp_path: Path, form: str) -> None:
+    project = _project(tmp_path, _with(id=form, root="sub"))
+    (project / "sub").mkdir()
+    old = module_ids.legacy_module_id("sub")
+    assert _clean(_ready(project, module=old))
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_module_found_twice_is_not_said_back_when_it_is_a_secret(form: str) -> None:
+    with pytest.raises(skillsrc_manifest.SkillsrcError) as caught:
+        skillsrc_manifest.select_module({"modules": [{"id": form}, {"id": form}]}, form)
+    assert _clean(str(caught.value)) and caught.value.code == "module_ambiguous"
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_lowering_over_a_stand_does_not_print_the_id_that_is_a_secret(tmp_path: Path, form: str) -> None:
+    [found] = scan_plan.lowering(tmp_path, {"id": form, "paths": {"context": ["app"]}, "stack": {"language": "python"}, "test": {"adapter_id": "pytest:selected-symbols-v1", "interpreter": "i"}})[:1]
+    assert _clean(_said(found)) and found["id"] == "test:level"
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_value_no_shell_takes_is_not_said_back_when_it_is_a_secret(form: str) -> None:
+    with pytest.raises(run_scan.HostStop) as caught:
+        run_scan.command_token(f"{form} ;")
+    assert _clean(str(caught.value))
+
+
+def test_a_value_no_shell_takes_is_said_as_it_was() -> None:
+    with pytest.raises(run_scan.HostStop) as caught:
+        run_scan.command_token("a;b")
+    assert "(в «a;b»)" in str(caught.value)
+
+
+def test_a_module_that_is_a_secret_is_left_out_of_the_command_that_writes_the_file(tmp_path: Path) -> None:
+    command = scan_plan._init_command(tmp_path, TOKEN)
+    assert TOKEN not in command and "--module" not in command and '--module "python-pytest"' in scan_plan._init_command(tmp_path, "python-pytest")
+
+
+# ---- the files a request names: said by the carrier, hidden where they are judged ---------------------------------------------------------
+
+STEPS = [f"Test Script (Step-by-Step) - {name}" for name in ("Step", "Test Data", "Expected Result")]
+
+
+def _csv(rows: list[list[str]]) -> bytes:
+    out = io.StringIO(newline="")
+    csv.writer(out).writerows(rows)
+    return out.getvalue().encode()
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_header_that_is_a_secret_is_not_said_by_the_samples_of_style(tmp_path: Path, form: str) -> None:
+    project = _project(tmp_path, lambda document: document.update(style={"samples": "s.csv"}))
+    (project / "s.csv").write_bytes(_csv([[form, *STEPS], ["Вход", "x", "—", "ok"]]))
+    with pytest.raises(run_scan.HostStop) as caught:
+        run_scan._style_samples(project)
+    assert _clean(_said([str(caught.value), caught.value.fix]))
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_header_that_is_a_secret_is_not_said_by_the_reference(tmp_path: Path, form: str) -> None:
+    project = _project(tmp_path)
+    (project / "s.csv").write_bytes(_csv([[form, *STEPS], ["Вход", "x", "—", "ok"]]))
+    with pytest.raises(run_scan.HostStop) as caught:
+        run_scan._reference_cases(project, "s.csv")
+    assert _clean(_said([str(caught.value), caught.value.fix]))
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_cell_of_the_cases_that_is_a_secret_is_not_said_by_the_row_of_the_cases(tmp_path: Path, form: str) -> None:
+    project = csv_project(tmp_path, csv_row(data=f"пароль {form}"))
+    said = _said(ready.check(project, ["docs/req.md"], "local-pilot-v1", None, None, "cases/zephyr.csv")["checks"])
+    assert _clean(said) and '"id": "cases"' in said

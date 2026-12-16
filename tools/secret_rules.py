@@ -205,6 +205,13 @@ def quoted_line_rule(suffix: str, line: str) -> str | None:
     return _content_rule(Path("line" + suffix), line.encode("utf-8", errors="replace"), source=False, settings=suffix.casefold() in _SETTINGS_SUFFIXES)
 
 
+def shown_word(text: object, place: str) -> str:
+    """A word of a file of the person — a module id, an interpreter, a line of an older ``.skillsrc``, the text of an error of its parse — as a message may carry it: the word itself, or
+    ``place`` (the file and the field or the line a person looks at) where the rules read it as a password or a token.  The check is ``quoted_line_rule``'s: nothing else is hidden."""
+    word = str(text)
+    return word if quoted_line_rule("", word) is None else f"<{place}: значение скрыто>"
+
+
 def secret_rule(path: Path, contents: bytes, project_path: str | None = None) -> tuple[str, str] | None:
     name = path.name.casefold()
     if project_path is not None and not is_source(path.name) and any(

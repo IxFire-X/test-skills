@@ -13,10 +13,12 @@ try:
     from tools.confined_output import is_reparse as _is_reparse
     from tools.schema_engine import Draft202012Validator
     from tools.schema_validation import StrictJsonError, loads_json_strict
+    from tools.secret_rules import shown_word
 except ImportError:  # direct execution from tools/
     from confined_output import is_reparse as _is_reparse
     from schema_engine import Draft202012Validator
     from schema_validation import StrictJsonError, loads_json_strict
+    from secret_rules import shown_word
 
 
 class SkillsrcError(ValueError):
@@ -59,7 +61,7 @@ def level_derived_note(module: Mapping[str, Any]) -> tuple[str, str] | None:
     found = module_test_level(module)
     if found is None or found[1] != "derived":
         return None
-    value, name = found[0], module.get("id")
+    value, name = found[0], shown_word(module.get("id"), ".skillsrc: id модуля")
     why = "есть paths.context: исходники приложения лежат отдельно" if value == "stand" else "paths.context нет"
     fix = f"укажите в .skillsrc у модуля {name} test.level: {value}"
     if value == "in-process":
@@ -73,7 +75,7 @@ def _validate_test_levels(document: Mapping[str, Any]) -> None:
     for module in document.get("modules") or []:
         if not isinstance(module, Mapping) or not isinstance(module.get("test"), Mapping) or module["test"].get("level") not in _TEST_LEVELS:
             continue
-        level, name = module["test"]["level"], module.get("id")
+        level, name = module["test"]["level"], shown_word(module.get("id"), ".skillsrc: id модуля")
         has_env, has_context = bool(module.get("service_url_env")), bool((module.get("paths") or {}).get("context"))
         if level == "stand" and not has_env:
             raise SkillsrcError("test_level_conflict", f"модуль {name}: test.level: stand, но service_url_env не задан",
@@ -375,11 +377,11 @@ def select_module(normalized: Mapping[str, Any], module_id: str | None) -> dict[
         alias = alias_match(modules, module_id)
         if alias is not None:
             return alias
-        raise SkillsrcError("module_unknown", f"unknown module: {module_id}")
+        raise SkillsrcError("module_unknown", f"unknown module: {shown_word(module_id, '--module')}")
     if len(matches) > 1:
         raise SkillsrcError(
             "module_ambiguous",
-            f"ambiguous module: {module_id}",
+            f"ambiguous module: {shown_word(module_id, '--module')}",
             [{"path": "/modules", "id": module_id, "indices": [index for index, _ in matches]}],
         )
     return matches[0][1]

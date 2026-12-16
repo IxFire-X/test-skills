@@ -45,7 +45,7 @@ from tools import (
     stand,
 )
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
-from tools.secret_rules import quoted_line_rule
+from tools.secret_rules import quoted_line_rule, shown_word
 
 PACK = Path(__file__).resolve().parents[1]
 CASES, EXECUTION = "cases", "execution"
@@ -101,7 +101,14 @@ def _pack_root_in(root: Path) -> Path | None:
 
 
 def _init_command(project: Path, module: str | None = None) -> str:
-    return f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + (f" --module {run_scan.printed(module)}" if module else "")
+    """The command that writes ``.skillsrc``; a module the rules read as a secret is left out of it (the command then names no module: the person adds the one the file holds)."""
+    named = module if module and quoted_line_rule("", module) is None else None
+    return f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + (f" --module {run_scan.printed(named)}" if named else "")
+
+
+def _id(module: Mapping[str, Any]) -> str:
+    """The id of a module as a message says it: the word of the ``.skillsrc``, or its place where the rules read it as a password or a token."""
+    return shown_word(module.get("id"), ".skillsrc: id модуля")
 
 
 _LEGACY_KEYS = {"limits": "limits", "review": "review", "service_url_env": "service_url_env", "include": "paths.include",
@@ -130,12 +137,12 @@ def legacy_yaml_keys(project: Path) -> list[str] | None:
         stripped = line.strip()
         if depth is not None:  # the body of the key that was found: deeper lines, comments and blanks stay out of it
             if stripped and not stripped.startswith("#") and len(line) - len(line.lstrip()) > depth:
-                found.append(f"  {line.rstrip()[:200]}")
+                found.append(f"  {shown_word(line.rstrip()[:200], f'.skillsrc, строка {number}')}")
                 continue
             depth = None
         match = _LEGACY_KEY_LINE.match(line)
         if match and match["key"] in _LEGACY_KEYS:
-            found.append(f"{_LEGACY_KEYS[match['key']]} (строка {number}): {line.strip()[:200]}")
+            found.append(f"{_LEGACY_KEYS[match['key']]} (строка {number}): {shown_word(line.strip()[:200], '.skillsrc')}")
             depth = len(match["indent"].replace("-", " "))
     return found[:60]
 
@@ -145,11 +152,11 @@ def _question_text(questions: Any) -> str:
     first = next((item for item in questions or [] if isinstance(item, Mapping)), {})
     field = str(first.get("field", "?"))
     if field.endswith(".paths.source"):
-        return f"пакет не нашёл, где лежит исходный код модуля {field.removeprefix('modules.').removesuffix('.paths.source')}. Скажите агенту папку исходников (от корня модуля)."
+        return f"пакет не нашёл, где лежит исходный код модуля {shown_word(field.removeprefix('modules.').removesuffix('.paths.source'), '.skillsrc: id модуля')}. Скажите агенту папку исходников (от корня модуля)."
     if not field.endswith(".test.framework"):
-        return f"пакет не смог сам определить настройку проекта ({field}). Скажите агенту, что указать."
+        return f"пакет не смог сам определить настройку проекта ({shown_word(field, '.skillsrc: поле вопроса')}). Скажите агенту, что указать."
     options = ", ".join(str(item.get("id")) for item in first.get("options") or [] if isinstance(item, Mapping))
-    return f"пакет не смог сам выбрать, чем запускать тесты модуля {field.removeprefix('modules.').removesuffix('.test.framework')}. Скажите агенту вариант из списка: {options}."
+    return f"пакет не смог сам выбрать, чем запускать тесты модуля {shown_word(field.removeprefix('modules.').removesuffix('.test.framework'), '.skillsrc: id модуля')}. Скажите агенту вариант из списка: {options}."
 
 
 def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, Any]]:
@@ -173,8 +180,8 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
     status = receipt.get("status")
     if receipt.get("_appended") and status in {"preview", "needs_input"}:  # the file has no module of the task: scan adds it, the written ones stay
         if status == "preview":
-            return [_row("skillsrc", CASES, "OK", f".skillsrc валиден; модуля {receipt['_appended']} в нём нет — первый scan допишет его по проекту, записанные модули не тронет")]
-        return [_row("skillsrc", CASES, "STOP", f"в .skillsrc нет модуля {receipt['_appended']}: " + _question_text(receipt.get("questions")),
+            return [_row("skillsrc", CASES, "OK", f".skillsrc валиден; модуля {shown_word(receipt['_appended'], '--module')} в нём нет — первый scan допишет его по проекту, записанные модули не тронет")]
+        return [_row("skillsrc", CASES, "STOP", f"в .skillsrc нет модуля {shown_word(receipt['_appended'], '--module')}: " + _question_text(receipt.get("questions")),
                      init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module), {"questions": receipt.get("questions")})]
     if module is None and (status == "conflict" or status == "needs_input" and not (Path(project) / ".skillsrc").is_file()) and module_choice(project):
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
@@ -183,7 +190,7 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
     if not (Path(project) / ".skillsrc").is_file():
         return [_row("skillsrc", CASES, "OK", ".skillsrc нет — первый scan создаст его по проекту")] if status in {"preview", "created"} else \
             [_row("skillsrc", CASES, "STOP", ".skillsrc не создаётся: " + (_question_text(receipt.get("questions")) if status == "needs_input"
-                                                                         else f"{status} {receipt.get('errors') or receipt.get('questions')}"),
+                                                                         else f"{status} {shown_word(receipt.get('errors') or receipt.get('questions'), '.skillsrc: вопросы разбора')}"),
                   init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module) if status == "needs_input" else _init_command(project, module))]
     if status in {"unchanged", "preview"}:
         return [_row("skillsrc", CASES, "OK", ".skillsrc валиден и совпадает с проектом")]
@@ -210,7 +217,7 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
         return [_row("skillsrc", CASES, "STOP", f".skillsrc требует ответа ({status})", init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module),
                      {"questions": receipt.get("questions")})]
     if receipt.get("_fix"):  # a foreign file — what is wrong in it (the key or the line) and the way out
-        return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {receipt.get('_message')}", str(receipt["_fix"]))]
+        return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {shown_word(receipt.get('_message'), '.skillsrc: текст ошибки разбора')}", str(receipt["_fix"]))]
     return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {', '.join(map(str, receipt.get('errors') or [status]))}", _init_command(project, module) + " --write")]
 
 
@@ -263,7 +270,7 @@ def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = N
             discovery if discovery is not None else discover_project.discover_project(Path(project).resolve()))["modules"]
     except (OSError, ValueError):  # the other rows say what is wrong with the project
         return None
-    ids = [str(item["id"]) for item in found]
+    ids = [shown_word(item["id"], ".skillsrc: id модуля") for item in found]
     return f"назовите модуль: --module <id>; модули: {', '.join(ids[:12])}" + (f" …и ещё {len(ids) - 12}" if len(ids) > 12 else "") if len(ids) > 1 else None
 
 
@@ -280,7 +287,7 @@ def check_shared_data(module: Mapping[str, Any]) -> dict[str, Any] | None:
     if "shared_data" in module or (skillsrc_manifest.module_test_level(module) or ("",))[0] == "stand":
         return None
     said, fix = SHARED_ROWS[stand.SHARED_DATA_DEFAULT]
-    return _row("data:shared", CASES, "OK", said, fix.format(id=module.get("id")))
+    return _row("data:shared", CASES, "OK", said, fix.format(id=_id(module)))
 
 
 def _docs_rels(root: Path, docs: Sequence[str]) -> list[str]:
@@ -317,18 +324,18 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     else:
         adapter = str(test.get("adapter_id"))
         if adapter in {"maven-wrapper:selected-symbols-v1", "gradle-wrapper:selected-symbols-v1"}:
-            wrapper = module_root / str(test.get("wrapper") or "")
+            wrapper, said = module_root / str(test.get("wrapper") or ""), shown_word(test.get("wrapper"), ".skillsrc: test.wrapper")
             usable = wrapper.is_file() and (os.name == "nt" or os.access(wrapper, os.X_OK))
             if not usable:
                 state = "не исполняемый" if wrapper.is_file() else "нет"
                 if adapter.startswith("gradle"):
-                    problems.append((f"{test.get('wrapper')}: {state}; системный gradle не поддерживается, нужен wrapper",
+                    problems.append((f"{said}: {state}; системный gradle не поддерживается, нужен wrapper",
                                      "добавьте gradle wrapper (gradlew) в проект или сделайте его исполняемым (chmod +x gradlew); агент wrapper не создаёт"))
                 elif shutil.which("mvn"):
-                    problems.append((f"{test.get('wrapper')}: {state}, но системный mvn есть",
+                    problems.append((f"{said}: {state}, но системный mvn есть",
                                      "переключите .skillsrc на системный mvn (проверка execution:skillsrc-switch)"))
                 else:
-                    problems.append((f"{test.get('wrapper')}: {state}, системного mvn нет",
+                    problems.append((f"{said}: {state}, системного mvn нет",
                                      "установите Maven (mvn в PATH) или добавьте mvnw в проект (chmod +x mvnw); агент его не создаёт"))
         elif adapter == "maven:selected-symbols-v1":
             try:
@@ -338,7 +345,7 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
         elif adapter == "pytest:selected-symbols-v1":
             interpreter = module_root / str(test.get("interpreter") or "")
             if not interpreter.is_file():
-                problems.append((f"интерпретатор модуля {test.get('interpreter')} не найден",
+                problems.append((f"интерпретатор модуля {shown_word(test.get('interpreter'), '.skillsrc: test.interpreter')} не найден",
                                  f"создайте окружение модуля: python -m venv {run_scan.printed_or(module_root / '.venv', '<папка модуля>/.venv')} и установите его тестовые зависимости"))
     if language == "java" and not (os.environ.get("JAVA_HOME") or shutil.which("java")):
         problems.append(("JDK не найден (нет JAVA_HOME и java в PATH)", "установите JDK и задайте JAVA_HOME"))
@@ -353,8 +360,8 @@ def check_test_level(module: Mapping[str, Any]) -> dict[str, Any]:
     if found is None:
         return _row("test:level", CASES, "OK", "у модуля нет блока test: уровня автотестов нет")
     if (module.get("paths") or {}).get("context") and not module.get("service_url_env"):  # before the derived «stand»: it needs the variable
-        return _row("test:level", CASES, "WARN", f"у модуля {module.get('id')} есть paths.context, но нет service_url_env: {BUILD_FAILS_TO_CASES}",
-                    f"если нужны автотесты против стенда — впишите в .skillsrc у модуля {module.get('id')} service_url_env: <ИМЯ> — переменную "
+        return _row("test:level", CASES, "WARN", f"у модуля {_id(module)} есть paths.context, но нет service_url_env: {BUILD_FAILS_TO_CASES}",
+                    f"если нужны автотесты против стенда — впишите в .skillsrc у модуля {_id(module)} service_url_env: <ИМЯ> — переменную "
                     "окружения с адресом поднятого стенда")
     note = skillsrc_manifest.level_derived_note(module)
     if note is not None:
@@ -457,9 +464,9 @@ def select_module(modules: Sequence[Mapping[str, Any]], module_id: str | None) -
 
 def module_unknown(modules: Sequence[Mapping[str, Any]], module_id: str | None) -> tuple[str, str]:
     """``(text, fix)`` of ``MODULE_UNKNOWN`` — the one text of ``ready`` and ``scan``."""
-    known = ", ".join(f"{row['id']} (root {row.get('root')})" for row in modules)
-    ids = [str(row["id"]) for row in modules]
-    return (f"модуля {module_id} нет в .skillsrc: --module — id модуля или путь его папки; модули: {known}",
+    known = ", ".join(f"{_id(row)} (root {shown_word(row.get('root'), '.skillsrc: root модуля')})" for row in modules)
+    ids = [_id(row) for row in modules]
+    return (f"модуля {shown_word(module_id, '--module')} нет в .skillsrc: --module — id модуля или путь его папки; модули: {known}",
             f"--module {run_scan.printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids))
 
 
@@ -486,12 +493,12 @@ def check_module(project: Path, module_id: str | None) -> tuple[dict[str, Any], 
 
     problem = run_journal.module_path_problem(Path(project).resolve(), module.get("root"))  # what create_attempt checks, before the scan meets it
     if problem is not None:
-        return verdict("module", "STOP", "MODULE_ROOT_INVALID", f"модуль {module.get('id')}: {problem}",
+        return verdict("module", "STOP", "MODULE_ROOT_INVALID", f"модуль {_id(module)}: {problem}",
                        "в .skillsrc у модуля root — путь его папки от корня проекта (папка есть, без «..» и ссылок); поправьте и повторите команду"), None
     legacy = module_ids.legacy_warning(module, module_id)
     if legacy is not None:  # the old hex id works; the row says what to write instead
-        return _row("module", CASES, "WARN", f"модуль {module.get('id')} ({module.get('root')}); {legacy}", legacy.split("пишите ", 1)[1]), module
-    return _row("module", CASES, "OK", f"модуль {module.get('id')} ({module.get('root')})"), module
+        return _row("module", CASES, "WARN", f"модуль {_id(module)} ({module.get('root')}); {legacy}", legacy.split("пишите ", 1)[1]), module
+    return _row("module", CASES, "OK", f"модуль {_id(module)} ({module.get('root')})"), module
 
 
 def _docs_id(error: BaseException, typed: Sequence[str]) -> str:
@@ -681,8 +688,8 @@ def lowering(project: Path, module: Mapping[str, Any], inventory: Mapping[str, A
     found: list[dict[str, str]] = []
     if (module.get("paths") or {}).get("context") and not module.get("service_url_env"):  # the tests call an application the package does not start
         found.append({"id": "test:level", "reason": "модуль только с тестами: приложение поднимает человек, адрес стенда не объявлен",
-                      "message": f"у модуля {module.get('id')} есть paths.context, но нет service_url_env: {BUILD_FAILS_TO_CASES}",
-                      "fix": f"если нужны автотесты против стенда — впишите в .skillsrc у модуля {module.get('id')} service_url_env: <ИМЯ> — переменную "
+                      "message": f"у модуля {_id(module)} есть paths.context, но нет service_url_env: {BUILD_FAILS_TO_CASES}",
+                      "fix": f"если нужны автотесты против стенда — впишите в .skillsrc у модуля {_id(module)} service_url_env: <ИМЯ> — переменную "
                              "окружения с адресом поднятого стенда"})
     facts = execution_facts(project, module)
     if not facts["ready"]:
@@ -817,7 +824,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         except skillsrc_manifest.SkillsrcError as error:
             out.append(stop_of(error, "skillsrc"))
         except (OSError, ValueError) as error:  # a file that does not read, an answer init cannot give
-            out.append(_row("skillsrc", CASES, "STOP", f"{type(error).__name__}: {error}", _init_command(project, module)))
+            out.append(_row("skillsrc", CASES, "STOP", f"{type(error).__name__}: {shown_word(error, '.skillsrc: текст ошибки разбора')}", _init_command(project, module)))
     no_module = any(row["id"] == "skillsrc" and (row.get("details") or {}).get("no_module") for row in out)  # the skillsrc row said it; no second stop
     if skillsrc_stopped or no_module:
         return
@@ -827,7 +834,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         if not full:
             plan["halt"] = "module"
             return
-        said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if isinstance(error, init_skillsrc.NeedsInput) else f".skillsrc не читается: {type(error).__name__}: {error}"
+        said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if isinstance(error, init_skillsrc.NeedsInput) else f".skillsrc не читается: {type(error).__name__}: {shown_word(error, '.skillsrc: текст ошибки разбора')}"
         module_row, selected = _row("module", CASES, "STOP", said, _init_command(project, module)), None
     out.append(module_row)
     plan["module"] = selected

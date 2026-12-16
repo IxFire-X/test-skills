@@ -27,6 +27,7 @@ OWNERS = {"hide_text", "quoted_line_rule", "hide_passwords"}
 SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template_export cases_scope openspec_scope style_samples "
          "reference_match requirement_lines").split()
 B, S, R, T = "test_secret_bypasses::", "test_secret_replace_third::", "test_cases_import::", "test_message_registry::"
+Q = "test_c10_quoted::"
 # (kind, "module:function,function", the owner a closed row calls, the tests that hold it, why, the number of its quoting interpolations).  Kinds: closed — through the owner; upstream — the text
 # of a file the inventory or ``refuse_secrets`` judged first; id — numbers, digests, codes, closed words, paths; carrier — the error class; pattern — no message; debt — v0.10.
 ROWS = (
@@ -48,6 +49,34 @@ ROWS = (
     ("carrier", "zephyr_csv:__init__", "", (), "code and detail are judged where raised", 1),
     ("carrier", "zephyr_template_export:__init__", "", (), "code and detail are judged where raised", 1),
     ("pattern", "cases_import:_alternation,_masked,_quoted,hide_passwords,tree", "", (), "builds a regex or a view, no message", 6),
+    # c10, the plan of scan and its stops (scan_plan, run_scan): a text of the person's own files — a module id, an interpreter, a wrapper, a line of an older .skillsrc, the text of its error — passes ``shown_word``
+    ("closed", "scan_plan:_id,check_module,check_shared_data,check_test_level,lowering,module_choice,module_unknown", "shown_word",
+     (Q + "test_an_id_of_a_module_that_is_a_secret_is_in_no_row_of_ready", Q + "test_ids_that_are_secrets_are_not_listed_when_the_module_is_not_named", Q + "test_ids_that_are_secrets_are_not_listed_when_the_module_is_unknown",
+      Q + "test_a_module_named_on_the_command_line_that_is_a_secret_is_not_said_back", Q + "test_a_module_whose_root_is_no_folder_is_named_by_its_place_when_its_id_is_a_secret", Q + "test_an_old_form_of_the_id_does_not_print_the_id_that_is_a_secret",
+      Q + "test_the_lowering_over_a_stand_does_not_print_the_id_that_is_a_secret"),
+     "the id of a module, the one of .skillsrc and the one typed; the rest of these functions: the root folder (debt: file names), codes, closed words, the text of a refusal judged where raised", 28),
+    ("closed", "scan_plan:_question_text,check_skillsrc,legacy_yaml_keys,_stages,_init_command,execution_facts", "shown_word",
+     (Q + "test_the_question_about_a_module_does_not_print_its_id", Q + "test_an_id_a_person_asked_for_that_is_a_secret_is_not_said_back_by_the_check_of_the_file", Q + "test_the_text_of_an_error_of_the_file_is_not_said_when_it_holds_a_secret",
+      Q + "test_the_questions_of_a_file_that_is_not_there_are_not_said_when_they_hold_a_secret", Q + "test_an_error_of_the_file_that_scan_meets_is_not_said_when_it_holds_a_secret", Q + "test_a_line_of_an_older_yaml_that_is_a_secret_is_named_by_its_place",
+      Q + "test_the_row_of_an_older_yaml_does_not_print_a_secret_of_it", Q + "test_an_interpreter_that_is_a_secret_is_not_in_the_row_of_the_build", Q + "test_a_wrapper_that_is_a_secret_is_not_in_the_facts_of_the_build",
+      Q + "test_a_module_that_is_a_secret_is_left_out_of_the_command_that_writes_the_file"),
+     "fields, ids, lines and error texts of .skillsrc, the interpreter, the wrapper; a secret module is left out of the command (quoted_line_rule); the rest: the project path, codes, digests, the tail of the questions in details (ids of folders: debt, file names)", 35),
+    ("closed", "run_scan:_skillsrc_defaults,command_token", "shown_word", (Q + "test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework", Q + "test_a_value_no_shell_takes_is_not_said_back_when_it_is_a_secret", Q + "test_a_value_no_shell_takes_is_said_as_it_was"),
+     "the id and the framework of .skillsrc; the value no shell takes (a path, a heading of --docs), judged whole and then cut", 5),
+    ("closed", "scan_plan:section_rows", "quoted_line_rule", ("test_c10_round2::test_a_defining_heading_with_a_value_like_a_password_is_named_by_its_line_and_never_shown", T + "test_a_document_with_a_token_is_refused_by_its_name_alone"),
+     "a heading left out is named by its line where the rules read it; the rest: the path (debt: file names), the line numbers, the heading the person typed", 10),
+    ("closed", "run_scan:skillsrc_left_out", "quoted_line_rule", ("test_c10_skillsrc::test_the_stop_names_the_file_the_line_and_the_reason_and_never_the_value",), "the line of .skillsrc the rules read, never the value; the rest: a rule id", 3),
+    ("upstream", "run_scan:_module_warnings", "", (Q + "test_the_derived_level_of_a_module_does_not_print_its_id",), "the note is made by level_derived_note, which names the module through shown_word", 2),
+    ("upstream", "scan_plan:request_verdicts", "", (Q + "test_a_cell_of_the_cases_that_is_a_secret_is_not_said_by_the_row_of_the_cases",), "the note of the hidden passwords of --cases: places (row, column), never a value", 2),
+    ("upstream", "run_scan:_task_document_scope", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "the names of a delta that are gone come from a document the inventory judged first; the rest: paths of the project, counts, names of OpenSpec folders", 21),
+    ("carrier", "run_scan:_style_samples,_reference_cases", "", (Q + "test_a_header_that_is_a_secret_is_not_said_by_the_samples_of_style", Q + "test_a_header_that_is_a_secret_is_not_said_by_the_reference"),
+     "the text of ZephyrCsvError and CasesImportError, judged where raised (parse_zephyr_csv, refuse_secrets); the path of the CSV", 3),
+    ("carrier", "run_scan:_inventory_invalid_detail,_marker_reuse", "", (), "ModulePathError is a reason that carries nothing of the project's text, the schema cause is fixed; the error of the journals of a run is the package's own", 3),
+    ("carrier", "scan_plan:verdict", "", (), "the detail and the fix of a stop are judged where the stop is raised", 3),
+    ("id", "run_scan:project_not_found,printed,_next_command,_local_input,_missing_path_fix,_input_files,expand_docs,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_command,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
+     "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids", 61),
+    ("id", "run_scan:_durable_status,_section_entry,_init_skillsrc_run,_open_run_of,_scan_cut,_name_fix", "", (), "a count, a run id, a number of lines, a closed word of the rule of a file name, a folder of the closed list SECRET_DIRS", 11),
+    ("id", "scan_plan:check_openspec_base,_docs_id,_doc_rows,_each_document,early_document_verdicts,check_scan,check_context", "", (), "paths of --docs, names of OpenSpec folders (debt: file names), rule ids, counts, sizes, the closed list of suffixes", 32),
     ("debt", "cases_import:_verdict_errors,require_case_links", "", (), "v0.10: ids of the model answer returned in IMPORT_CASE_LINKS (answers are not scanned)", 8),
     ("debt", "requirements_file:write_requirements_file", "", (), "v0.10: the text of an exception of the render in requirements_file_error", 2),
     ("debt", "*:Key", "", (), "v0.10: a password under six characters is no secret; as a Key it is printed by the repeat of a Key", None),
