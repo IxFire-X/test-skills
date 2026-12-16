@@ -870,7 +870,7 @@ def validate_execution_evidence(verdict: str, run_id: str | None, source: Mappin
     if verdict == "FAIL" and run_id is not None and not any(value in {"FAILED", "ERROR"} for value in statuses.values()) and not process_evidence:
         diagnostics.append(_diag("/execution_evidence", "RUNNER_FAIL_EVIDENCE", "FAIL requires FAILED or ERROR current evidence."))
     covered = not diagnostics and not process_evidence and len(statuses) == len(required)
-    complete = covered and "SKIPPED" not in statuses.values()
+    complete = covered and not any(value in {"SKIPPED", "FLAKY"} for value in statuses.values())
     # an exact framework failure is authoritative beside a skipped test (classify_evidence, trace_check): a skip hides a pass, not a failure
     failed = covered and any(value in {"FAILED", "ERROR"} for value in statuses.values())
     zero_collect = (
@@ -894,8 +894,8 @@ def validate_execution_evidence(verdict: str, run_id: str | None, source: Mappin
     if authoritative != (complete or failed or zero_collect): diagnostics.append(_diag("/evidence_authoritative", "RUNNER_EVIDENCE_AUTHORITATIVE", "Authoritative flag does not match current execution evidence."))
     if run_id is not None and stats is not None:
         current = [row for row in evidence if row.get("run_id") == run_id]
-        expected_stats = {"total": len(current), **{name: sum(row.get("status") == status for row in current) for name, status in (("passed", "PASSED"), ("failed", "FAILED"), ("errors", "ERROR"), ("skipped", "SKIPPED"))}}
-        if any(stats.get(name) != value for name, value in expected_stats.items()):
+        expected_stats = {"total": len(current), **{name: sum(row.get("status") == status for row in current) for name, status in (("passed", "PASSED"), ("failed", "FAILED"), ("errors", "ERROR"), ("skipped", "SKIPPED"), ("flaky", "FLAKY"))}}
+        if any(stats.get(name, 0 if name == "flaky" else None) != value for name, value in expected_stats.items()):  # «flaky» is written only when there are some
             diagnostics.append(_diag("/stats", "RUNNER_STATS", "Stats must exactly equal current execution evidence."))
     if run_id is not None and reported_diagnostics is not None:
         expected_rows = sorted(
@@ -939,6 +939,8 @@ def _testcase_status(item: ET.Element) -> str:
         return "FAILED"
     if item.find("error") is not None:
         return "ERROR"
+    if item.find("flakyFailure") is not None or item.find("flakyError") is not None:
+        return "FLAKY"  # failed, then passed on a rerun (Surefire): a test that passes by luck is not a pass; a rerunFailure beside a failure is still a failure
     if item.find("skipped") is not None:
         return "SKIPPED"
     return "PASSED"
@@ -1045,7 +1047,7 @@ def classify_evidence(evidence: Sequence[Mapping[str, Any]], *, controller_timed
     even after a controller timeout; a clean report after it is not (the process end is unknown), nor is a skipped test."""
     if any(row["status"] in {"FAILED", "ERROR"} for row in evidence):
         return "FAIL"
-    if controller_timed_out or any(row["status"] == "SKIPPED" for row in evidence):
+    if controller_timed_out or any(row["status"] in {"SKIPPED", "FLAKY"} for row in evidence):
         return "UNKNOWN"
     return "PASS"
 
@@ -1130,7 +1132,7 @@ def match_junit_cases(
         missing = [pair for pair, values in observed.items() if not values]
         if missing:
             errors.append("missing required pair")
-    severity = {"PASSED": 0, "SKIPPED": 1, "FAILED": 2, "ERROR": 3}
+    severity = {"PASSED": 0, "SKIPPED": 1, "FLAKY": 2, "FAILED": 3, "ERROR": 4}
     rows = []
     for pair, values in observed.items():
         if values:
@@ -1201,7 +1203,7 @@ def _normalize_durable_junit_report(content: bytes) -> bytes:
                     if key in child.attrib
                 }
                 case = ET.SubElement(result, "testcase", case_attributes)
-                for status in ("failure", "error", "skipped"):
+                for status in ("failure", "error", "flakyFailure", "flakyError", "rerunFailure", "rerunError", "skipped"):
                     if child.find(status) is not None:
                         ET.SubElement(case, status)
         return result
@@ -1342,6 +1344,11 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
     ]
 
 
+def _flaky_methods(evidence: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """One row per generated method that failed and passed on a rerun: ``{"nodeid"}``, in the order of the evidence."""
+    return [{"nodeid": f"{row['file_id']}::{row['symbol_id']}"} for row in evidence if row["status"] == "FLAKY"]
+
+
 def _post_run_file_digests(compatibility: RunnerCompatibility) -> Mapping[str, str]:
     """Re-read every executed generated file before accepting its evidence."""
     values: dict[str, str] = {}
@@ -1372,8 +1379,9 @@ def _process_row(kind: str, outcome: ProcessOutcome, run_id: str, source: Mappin
 
 
 def _stats(evidence: Sequence[Mapping[str, Any]], duration_sec: float | None = None) -> dict[str, Any]:
-    count = {value: sum(row["status"] == value for row in evidence) for value in ("PASSED", "FAILED", "ERROR", "SKIPPED")}
-    return {"total": sum(count.values()), "passed": count["PASSED"], "failed": count["FAILED"], "errors": count["ERROR"], "skipped": count["SKIPPED"], "duration_sec": duration_sec}
+    count = {value: sum(row["status"] == value for row in evidence) for value in ("PASSED", "FAILED", "ERROR", "SKIPPED", "FLAKY")}
+    stats = {"total": sum(count.values()), "passed": count["PASSED"], "failed": count["FAILED"], "errors": count["ERROR"], "skipped": count["SKIPPED"], "duration_sec": duration_sec}
+    return {**stats, "flaky": count["FLAKY"]} if count["FLAKY"] else stats  # a run without flaky tests has the stats it always had
 
 
 def _execution_receipt(request: Any, report_evidence: Sequence[Mapping[str, str]], artifact_evidence: Sequence[Mapping[str, str]], *, run_root: Path | None = None, attempt_id: str | None = None) -> dict[str, Any]:
@@ -1410,7 +1418,7 @@ def _execution_receipt(request: Any, report_evidence: Sequence[Mapping[str, str]
     }
 
 
-def _report(verdict: str, project: Path, language: str, source: Mapping[str, Any], automation_digest: str, review_digest: str, diagnostics: Sequence[Mapping[str, str]] = (), run_id: str | None = None, evidence: Sequence[Mapping[str, Any]] = (), process_evidence: Sequence[Mapping[str, Any]] = (), authoritative: bool = False, exit_code: int | None = None, runner: str = "not_applicable", interpreter: str | None = None, command_profile: str | None = None, duration_sec: float | None = None, safe_key_labels: Sequence[str] = (), *, request: Any = None, report_evidence: Sequence[Mapping[str, str]] = (), artifact_evidence: Sequence[Mapping[str, str]] = (), run_root: Path | None = None, attempt_id: str | None = None, failed_methods: Sequence[Mapping[str, str]] | None = None, execution_source: Mapping[str, Any] | None = None, ran_at: str | None = None) -> dict[str, Any]:
+def _report(verdict: str, project: Path, language: str, source: Mapping[str, Any], automation_digest: str, review_digest: str, diagnostics: Sequence[Mapping[str, str]] = (), run_id: str | None = None, evidence: Sequence[Mapping[str, Any]] = (), process_evidence: Sequence[Mapping[str, Any]] = (), authoritative: bool = False, exit_code: int | None = None, runner: str = "not_applicable", interpreter: str | None = None, command_profile: str | None = None, duration_sec: float | None = None, safe_key_labels: Sequence[str] = (), *, request: Any = None, report_evidence: Sequence[Mapping[str, str]] = (), artifact_evidence: Sequence[Mapping[str, str]] = (), run_root: Path | None = None, attempt_id: str | None = None, failed_methods: Sequence[Mapping[str, str]] | None = None, execution_source: Mapping[str, Any] | None = None, ran_at: str | None = None, flaky_methods: Sequence[Mapping[str, str]] | None = None) -> dict[str, Any]:
     from tools.execution_adapters import GRADLE, MAVEN, SYSTEM_MAVEN, PYTEST
 
     prestart = verdict == "NOT_RUNNABLE" and run_id is None
@@ -1427,7 +1435,8 @@ def _report(verdict: str, project: Path, language: str, source: Mapping[str, Any
     source = dict(source)
     source.setdefault("effective_bundle_receipt_digest", "sha256:" + "0" * 64)
     report = {"schema_version": "5.0.0", "stage": "run-tests", "source": source, "automation_sha256": automation_digest, "autotest_review_sha256": review_digest, "verdict": verdict, "target": {"language": language, "framework": "pytest" if language == "python" else "junit5", "runner": runner, "command": command_profile}, "environment": {"status": "ready" if request_backed or not prestart else "partial", "interpreter": interpreter, "interpreter_path": interpreter, "working_dir": str(project), "missing": None if request_backed or not prestart else ["runner_precondition"], "safe_key_labels": sorted(set(safe_key_labels))}, "execution": _execution_receipt(request, report_evidence, artifact_evidence, run_root=run_root, attempt_id=attempt_id), "stats": _stats(evidence, duration_sec) if run_id else None, "failed_methods": [dict(row) for row in failed_methods] if failed_methods else None, "root_cause": None, "raw_output_excerpt": None, "ran_at": ran_at or datetime.now(timezone.utc).isoformat(), "exit_code": exit_code, "run_id": run_id, "execution_evidence": [dict(row) for row in sorted(evidence, key=lambda row: (row["file_id"], row["symbol_id"]))], "process_evidence": [dict(row) for row in process_evidence], "evidence_authoritative": authoritative, "diagnostics": [dict(row) for row in sorted(diagnostics, key=lambda row: (row["path"], row["code"], row["message"]))],
-              **({"execution_source": dict(execution_source)} if execution_source is not None else {})}  # the run was a human's, not ours
+              **({"execution_source": dict(execution_source)} if execution_source is not None else {}),  # the run was a human's, not ours
+              **({"flaky_methods": [dict(row) for row in flaky_methods]} if flaky_methods else {})}
     from tools.schema_validation import schema_diagnostics
     if schema_diagnostics(report, _ROOT / "schemas" / "run-tests-output.schema.json", _ROOT):
         raise RuntimeError("RUNNER_REPORT_SCHEMA")
@@ -1690,3 +1699,4 @@ durable_delta_allows_execution = _durable_delta_allows_execution
 changed_file_ids = _changed_file_ids
 post_run_file_digests = _post_run_file_digests
 failed_methods = _failed_methods
+flaky_methods = _flaky_methods

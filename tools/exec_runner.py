@@ -19,6 +19,7 @@ from tools.run_tests import (
     durable_delta_allows_execution as _durable_delta_allows_execution,
     durable_execution_artifacts as _durable_execution_artifacts,
     failed_methods as _failed_methods,
+    flaky_methods as _flaky_methods,
     post_run_file_digests as _post_run_file_digests,
     process_evidence_row as _process_row,
     records_from_snapshots as _records_from_snapshots,
@@ -175,5 +176,5 @@ def ingest_reports(request: Any, authorization_receipt: Mapping[str, Any], canon
         process_evidence = [row for row in process_evidence if row.get("kind") == "SOURCE_CHANGED"]
         process_evidence.append(_process_row("JUNIT_INVALID", outcome, run_id, source, target[1], duration_sec))
     failed_methods = _failed_methods(dict(snapshots), compatibility, evidence, java=language == "java") if classified == "FAIL" and authoritative else None
-    return _report(classified, project, language, source, automation_digest, review_digest, (), run_id, evidence, process_evidence, authoritative, None, target[0], request.executable, target[1], duration_sec, request.environment_labels, request=request, report_evidence=report_evidence, artifact_evidence=artifact_evidence, run_root=run_root, attempt_id=attempt_id, failed_methods=failed_methods, execution_source=execution_source, ran_at=ran_at)
+    return _report(classified, project, language, source, automation_digest, review_digest, (), run_id, evidence, process_evidence, authoritative, None, target[0], request.executable, target[1], duration_sec, request.environment_labels, request=request, report_evidence=report_evidence, artifact_evidence=artifact_evidence, run_root=run_root, attempt_id=attempt_id, failed_methods=failed_methods, execution_source=execution_source, ran_at=ran_at, flaky_methods=_flaky_methods(evidence))
 

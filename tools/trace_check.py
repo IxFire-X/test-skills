@@ -222,7 +222,7 @@ def _internal(trace: Any, require_execution: bool, subtraction: bool | None = No
         rows.extend(validate_process_evidence(process, execution["run_id"], trace["source"], execution.get("exit_code"), execution.get("duration_sec"), execution.get("target"), "TRACE", tuple(file_id for file_id, _ in required)))
         evidence_structural_error = any(row["code"] in {"TRACE_EVIDENCE_SOURCE", "TRACE_EVIDENCE_PAIR", "TRACE_DUPLICATE_EVIDENCE", "TRACE_SOURCE_CHANGED_EVIDENCE"} for row in rows)
         process_structural_error = any(row["code"].startswith("TRACE_PROCESS_") or row["code"] == "TRACE_STALE_PROCESS_EVIDENCE" for row in rows)
-        derived = "FAIL" if evidence_structural_error or process_structural_error or process or any(status in {"FAILED", "ERROR"} for status in statuses.values()) else "NOT_RUNNABLE" if len(statuses) != len(required) or "SKIPPED" in statuses.values() else "PASS"
+        derived = "FAIL" if evidence_structural_error or process_structural_error or process or any(status in {"FAILED", "ERROR"} for status in statuses.values()) else "NOT_RUNNABLE" if len(statuses) != len(required) or any(status in {"SKIPPED", "FLAKY"} for status in statuses.values()) else "PASS"
         if execution["verdict"] != "UNKNOWN" and execution["verdict"] != derived: rows.append(_diag("/execution/verdict", "TRACE_EXECUTION_VERDICT"))
         if execution["verdict"] == "UNKNOWN" and execution["evidence_authoritative"]:
             rows.append(_diag("/execution/evidence_authoritative", "TRACE_UNKNOWN_EVIDENCE"))
