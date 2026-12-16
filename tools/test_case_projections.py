@@ -1154,19 +1154,26 @@ def _around_title(template: str, values: dict[str, str]) -> tuple[str, str]:
 _LABEL_ENDS = (" ", ". ", ") ", ": ")  # what may follow a label in a document: a blank, or a mark and a blank (the reader of the labels hands the label back without the mark)
 
 
-def _unprefixed(title: str, template: str, system: str) -> tuple[str, bool]:
+def _unprefixed(title: str, template: str, system: str, code: str) -> tuple[str, bool]:
     """``(the title without a prefix of this template, whether there was one)``: the template of this system with any label in the place of the code (the same one wherever the template
-    puts it), or none (the prefix made where no code was found); a word that is no label is no code (``Заказы онлайн — …``).  The system itself changed: the old prefix is a title as any other."""
+    puts it), or none (the prefix made where no code was found); a word that is no label is no code (``Заказы онлайн — …``).  On a side that holds the code and blanks only nothing beside
+    the code tells a prefix from a title, so only the code found now is known there: any other label is a word of the title (``UTF-8 …``, ``… 2.5``).  The system itself changed: the
+    old prefix is a title as any other."""
     from tools.build_context import document_labels  # the one reader of what a label is; lazy as in ``_requirement_codes``
 
     def label(text: str) -> bool:
         return bool(text) and any(document_labels(text + end) == [text] for end in _LABEL_ENDS)
+
+    def bare_code(side: str) -> bool:
+        return _CODE in side and not side.replace(_CODE, "").strip()
 
     system_field, requirement, _title = NAME_FIELDS
     held = _around_title(template, {system_field: system, requirement: _CODE})
     bare = _around_title(template, {system_field: system, requirement: ""})
 
     def head() -> str:
+        if bare_code(held[0]):
+            return held[0].replace(_CODE, code) if code and title.startswith(held[0].replace(_CODE, code)) else ""
         pre = held[0].partition(_CODE)[0]
         if _CODE in held[0] and title.startswith(pre):
             for end in range(min(len(title) - len(pre), 24), 0, -1):  # the longest label first
@@ -1176,6 +1183,8 @@ def _unprefixed(title: str, template: str, system: str) -> tuple[str, bool]:
         return bare[0] if title.startswith(bare[0]) else ""
 
     def tail() -> str:
+        if bare_code(held[1]):
+            return held[1].replace(_CODE, code) if code and title.endswith(held[1].replace(_CODE, code)) else ""
         post = held[1].rpartition(_CODE)[2]
         if _CODE in held[1] and title.endswith(post):
             core = len(title) - len(post)
@@ -1198,7 +1207,7 @@ def _prefixed_title(case: dict[str, Any], naming: tuple[str, str], code: str, wa
 
     system, requirement, _title = NAME_FIELDS
     values = {system: cases_import.hide_text(naming[1]), requirement: cases_import.hide_text(code)}
-    essence, seen = _unprefixed(case["title"], naming[0], values[system])
+    essence, seen = _unprefixed(case["title"], naming[0], values[system], values[requirement])
     if seen and not code:
         return case["title"]
     head, tail = _around_title(naming[0], values)
