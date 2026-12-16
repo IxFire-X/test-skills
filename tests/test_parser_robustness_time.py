@@ -241,3 +241,13 @@ dashes = {"message": "TC-" + "-" * 190_000, "evidence": [("EXP-" + "-" * 20 + " 
 def run():
     named_cases(dashes, {"TC-S": "TC-S"}, FOR_NOTE)
 """, 0.5)
+
+
+def test_c7_the_lists_and_ranges_of_cases_in_the_text_of_a_note() -> None:
+    _time(r"""
+from tools.review_canaries import FOR_NOTE, named_cases
+texts = ["TC-" + "1" * 190_000, "TC-" + "1-" * 95_000 + "1", "TC-1" + ".." * 90_000 + "1", "TC-001, 002 и 003; " * 9_000, "TC-001" + " " * 190_000 + "и", "TC-001/" + "-002/" * 40_000]
+def run():
+    for text in texts:
+        named_cases({"message": text, "evidence": [], "related_ids": []}, {"TC-001": "TC-001", "TC-002": "TC-002"}, FOR_NOTE)
+""", 0.5)

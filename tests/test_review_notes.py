@@ -448,17 +448,39 @@ def test_the_rows_of_the_two_reviews_carry_their_group_and_the_two_answers(tmp_p
     assert all(Path(path).is_file() for path in notes["paths"])
 
 
-def test_the_notes_of_the_rework_review_stay_when_the_map_of_the_control_errors_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    from tools import review_canaries
+@pytest.mark.parametrize("gone", ["the map of the control errors", "the answer of the first review"])
+def test_the_notes_of_the_rework_review_stay_when_what_the_first_review_needs_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], gone: str) -> None:
+    from tools import model_inputs, review_canaries
 
     run = _after_rework(tmp_path, monkeypatch, capsys)
+    real = model_inputs.read_model_stage_artifact
 
-    def gone(*_args: object) -> list:
-        raise OSError("the map is gone")
+    def missing(*_args: object, **_kwargs: object) -> list:
+        raise OSError("gone")
 
-    monkeypatch.setattr(review_canaries, "verify", gone)
+    def first_gone(root: Path, attempt: str, stage: str, digest: str, state: object = None) -> object:
+        if stage == "tc-reviewer:canonical":
+            raise OSError("gone")
+        return real(root, attempt, stage, digest, state)
+
+    monkeypatch.setattr(*((review_canaries, "verify", missing) if gone.startswith("the map") else (model_inputs, "read_model_stage_artifact", first_gone)))
     notes = review_notes(run["run_root"], run["attempt_id"])
-    assert [(row["message"], row.get("rework")) for row in notes["texts"]] == [(SECOND, True)] and "paths" not in notes  # they do not depend on the map
+    assert [(row["message"], row.get("rework")) for row in notes["texts"]] == [(SECOND, True)] and "paths" not in notes  # they depend on neither
+
+
+def test_the_first_review_is_read_with_the_journal_the_command_has(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import model_inputs
+
+    run = _after_rework(tmp_path, monkeypatch, capsys)
+    real, seen = model_inputs.read_model_stage_artifact, []
+
+    def watching(root: Path, attempt: str, stage: str, digest: str, *rest: object, **named: object) -> object:
+        seen.append((stage, named.get("state") is not None))
+        return real(root, attempt, stage, digest, *rest, **named)
+
+    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
+    review_notes(run["run_root"], run["attempt_id"])
+    assert ("tc-reviewer:canonical", True) in seen and ("tc-generator:rework-1", True) in seen  # the two new reads are handed the journal the command derived
 
 
 def test_a_rework_given_up_leaves_the_notes_of_the_cases_kept_and_hides_those_of_the_case_taken_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

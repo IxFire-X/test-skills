@@ -449,3 +449,8 @@ def test_a_note_on_a_range_of_cases_nobody_changed_lives_and_one_on_a_changed_ca
     row = {"severity": "WARNING", "code": "X", "message": "В TC-B1-036..039 нет данных.", "evidence": [], "related_ids": []}
     assert _live_notes([row], [], LISTED, set()) == [row]
     assert _live_notes([row], [], LISTED, {"TC-B1-038"}) == []
+
+
+def test_a_token_too_long_to_be_an_id_is_neither_a_list_nor_a_range() -> None:
+    token = "TC-B1-" + "0" * 60 + "36..039"
+    assert _opened(f"В {token} нет данных.") == {token}  # as it stands: an ID of no case, a doubt

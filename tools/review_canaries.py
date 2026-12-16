@@ -534,6 +534,7 @@ FOR_REFUSAL, FOR_NOTE = "refusal", "note"  # FOR_REFUSAL: the selection of the r
 _DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
 _CASE_IDS = ("TC-", "STEP-", "EXP-", "ASSERT-", "SETUP-")  # the IDs that belong to a case: a requirement (CREQ, SREQ) is none
 _ID_IN_TEXT = re.compile(r"(?<![A-Z0-9_.:-])(?:TC|STEP|EXP|ASSERT|SETUP)-[A-Z0-9_.:-]*[A-Z0-9_]")  # on a folded text: an ID glued to a letter of another script is seen too
+_LONGEST_ID = 48  # the longest ID the lists and ranges are opened for
 _RANGE = re.compile(r"^(?P<head>TC-.*?)(?P<first>\d+)\.{2,3}(?P=head)?(?P<last>\d+)$")  # «TC-B1-036..039», «TC-B1-036...TC-B1-039»
 _HEAD = re.compile(r"^(?P<head>TC-.*?)(?P<number>\d+)$")  # a case ID that ends in a number: the head and the number it can be shortened from
 _NEXT = re.compile(r"(?:\s*(?P<slash>/)\s*|\s*[,;]\s*|\s+(?:И|ИЛИ|AND|OR)\s+)-?(?P<number>\d+)(?!\w)")  # «/-004», «, 013», « и 014» after a case ID
@@ -568,6 +569,8 @@ def named_cases(finding: Mapping[str, Any], owners: Mapping[str, str], purpose: 
 def _opened(token: re.Match[str], text: str, exist: Collection[str]) -> list[str]:
     """The IDs a token of a folded text stands for: itself, or the cases of its range, and the cases the list that follows it shortens."""
     name, found = token.group(), []
+    if len(name) > _LONGEST_ID:
+        return [name]  # not an ID anyone wrote: neither shortened nor a range (the patterns below backtrack on a long run of digits)
     if (span := _RANGE.match(name)) is not None:
         first, last, width = int(span["first"]), int(span["last"]), len(span["first"])
         ids = [f"{span['head']}{number:0{width}d}" for number in range(first, last + 1)] if len(span["last"]) == width and first <= last < first + 200 else []
