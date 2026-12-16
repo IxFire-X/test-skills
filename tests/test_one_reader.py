@@ -348,8 +348,8 @@ def _readme() -> str:
     return " ".join((Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8").split())
 
 
-def test_the_readme_names_the_profiles_v5_and_v6_for_the_import_of_cases() -> None:
-    assert "или CSV Камертона профилей v5 и v6 (выгрузку профиля v4 пакет не принимает). CSV без единого кейса пакет не примет" in _readme()
+def test_the_readme_names_the_profiles_v5_to_v7_for_the_import_of_cases() -> None:
+    assert "или CSV Камертона профилей v5–v7 (выгрузку профиля v4 пакет не принимает). CSV без единого кейса пакет не примет" in _readme()
 
 
 def test_the_readme_lists_what_of_the_cases_the_package_does_not_check() -> None:
