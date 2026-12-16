@@ -8,7 +8,9 @@ import io
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
+from itertools import takewhile
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import quote, urlencode
 
@@ -1089,15 +1091,25 @@ def render_zephyr_csv(document: dict[str, Any], profile: str = _PROFILE, naming:
     return _render_zephyr_csv_validated(document, profile, naming)
 
 
-NAME_LIMIT = 255  # the longest name of a case Zephyr takes
+NAME_LIMIT = 255  # the longest name of a case Zephyr takes, counted as its cell will be (a leading apostrophe too)
+_CODE = "\x00"  # stands for the code where a prefix of the template is looked for in a title: no text of a title holds it
 
 
 def _requirement_codes(document: dict[str, Any]):
     """case → the code of its requirement in the team's document: the first label at the start of the first line of the text of a source requirement the case traces to,
-    the requirements of the case in their order.  The package's own numbers (CREQ-, SREQ-) are never a code; none — an empty string."""
+    the requirements of the case in their order.  The package's own numbers (CREQ-, SREQ-) are never a code; none — an empty string.  Where the document has a numbering (two labels
+    or more of one kind: ``REQ-1`` ``REQ-2``, or ``1.1`` ``1.2``) a lone label of another kind (``UTF-8``, ``1.5``) is a name, not a code."""
     from tools.build_context import document_labels  # the one reader of what a label is; lazy: it takes the context of a run, which this module need not load
 
-    texts = {row["source_requirement_id"]: row["text"] for row in document["source_requirements"]}
+    def kind(label: str) -> str:
+        return "".join(takewhile(str.isalpha, label))  # the letters in front of the number: REQ, FR, G; none for 1.5
+
+    first = {row["source_requirement_id"]: (document_labels(row["text"].strip().split("\n", 1)[0]) or [""])[0] for row in document["source_requirements"]}
+    kinds = Counter(kind(label) for label in {label for label in first.values() if label})
+    numbered = any(count > 1 for count in kinds.values())
+
+    def sure(label: str) -> bool:
+        return not numbered or kinds[kind(label)] > 1
     sources: dict[str, list[str]] = {}
     for row in document["source_to_canonical_mappings"]:
         for requirement_id in row["canonical_requirement_ids"]:
@@ -1106,52 +1118,98 @@ def _requirement_codes(document: dict[str, Any]):
     def code(case: dict[str, Any]) -> str:
         for requirement_id in case["requirement_ids"]:
             for source_id in sources.get(requirement_id, ()):
-                found = document_labels(texts[source_id].strip().split("\n", 1)[0])
-                if found:
-                    return found[0]
+                if first[source_id] and sure(first[source_id]):
+                    return first[source_id]
         return ""
 
     return code
 
 
+def _fill(word: str, values: dict[str, str]) -> str:
+    """The fields of a word of the template by their values, once: a value that looks like a field is a value."""
+    system, requirement, _title = NAME_FIELDS
+    return values[system].join(part.replace(requirement, values[requirement]) for part in word.split(system))
+
+
 def _around_title(template: str, values: dict[str, str]) -> tuple[str, str]:
-    """The text of the template before and after the title.  A word with a field that has no value drops; a side whose fields all dropped drops with its words of no field (no lonely «—»)."""
+    """The text of the template before and after the title.  A word, or the piece of a word that touches the title, with a field that has no value drops; a side whose fields all
+    dropped drops with its words of no field (no lonely «—»)."""
     system, requirement, title = NAME_FIELDS
     words = template.split(" ")
     at = next(index for index, word in enumerate(words) if title in word)
-
-    def side(part: list[str]) -> list[str]:
-        kept = [word for word in part if not any(field in word and not values[field] for field in (system, requirement))]
-        if any(system in word or requirement in word for word in part) and not any(system in word or requirement in word for word in kept):
-            return []
-        return [word.replace(system, values[system]).replace(requirement, values[requirement]) for word in kept]
-
-    head, tail = side(words[:at]), side(words[at + 1:])
     before, _, after = words[at].partition(title)
-    return " ".join([*head, before]) if head or before else "", " ".join([after, *tail]) if tail or after else ""
+
+    def side(part: list[str], edge: int) -> str:
+        def names_a_field(word: str) -> bool:
+            return system in word or requirement in word
+
+        kept = [word if not any(field in word and not values[field] for field in (system, requirement)) else ("" if index == edge else None) for index, word in enumerate(part)]
+        kept = [word for word in kept if word is not None]  # a word with an empty field drops; the piece that touches the title leaves its place, the blank before it stays
+        return "" if any(map(names_a_field, part)) and not any(map(names_a_field, kept)) else " ".join(_fill(word, values) for word in kept)
+
+    return side([*words[:at], before], at), side([after, *words[at + 1:]], 0)
+
+
+def _unprefixed(title: str, template: str, system: str) -> tuple[str, bool]:
+    """``(the title without a prefix of this template, whether there was one)``: the template of this system with any label in the place of the code, or none (the prefix made where no code
+    was found); a word that is no label is no code (``Заказы онлайн — …``).  The system itself changed: the old prefix is a title as any other."""
+    from tools.build_context import document_labels  # the one reader of what a label is; lazy as in ``_requirement_codes``
+
+    def label(text: str) -> bool:
+        return bool(text) and document_labels(text + " ") == [text]  # one label and no more (the reader wants a blank after it)
+
+    system_field, requirement, _title = NAME_FIELDS
+    held = _around_title(template, {system_field: system, requirement: _CODE})
+    bare = _around_title(template, {system_field: system, requirement: ""})
+
+    def head() -> str:
+        pre, _, post = held[0].partition(_CODE)
+        if held[0].count(_CODE) == 1 and title.startswith(pre):
+            for end in range(min(len(title) - len(pre), 24), 0, -1):  # the longest label first
+                if label(title[len(pre):len(pre) + end]) and title.startswith(pre + title[len(pre):len(pre) + end] + post):
+                    return pre + title[len(pre):len(pre) + end] + post
+        return bare[0] if title.startswith(bare[0]) else ""
+
+    def tail() -> str:
+        pre, _, post = held[1].partition(_CODE)
+        if held[1].count(_CODE) == 1 and title.endswith(post):
+            core = len(title) - len(post)
+            for start in range(max(core - 24, 0), core):
+                if label(title[start:core]) and title[:start].endswith(pre):
+                    return title[start - len(pre):]
+        return bare[1] if title.endswith(bare[1]) else ""
+
+    before, after = head(), tail()
+    if len(before) + len(after) > len(title):
+        before = after = ""
+    return title[len(before):len(title) - len(after)], bool(before or after)
 
 
 def _prefixed_title(case: dict[str, Any], naming: tuple[str, str], code: str, warnings: list[str]) -> str:
-    """The name of a case by the setting: the system and the code before its title.  The title stays whole — a name over the limit of Zephyr loses the prefix, and says so; a title that
-    already starts so (a CSV of this package read back) is not prefixed again."""
+    """The name of a case by the setting: the system and the code before its title.  The title stays whole — a name over the limit of Zephyr loses the prefix, and says so.  A prefix of
+    this template already there (a CSV of this package read back) is taken for the new one: the code now found stands in its place; no code found now — the name stays as it is."""
     from tools import cases_import  # the one reader of passwords: the words of the project that reach a name are passed by it, replaced, never refused (lazy: it takes this module)
 
     system, requirement, _title = NAME_FIELDS
-    head, tail = _around_title(naming[0], {system: cases_import.hide_text(naming[1]), requirement: cases_import.hide_text(code)})
-    title = case["title"]
-    if not (head or tail) or (title.startswith(head) and title.endswith(tail) and len(title) >= len(head) + len(tail)):
-        return title
-    if len(head + title + tail) > NAME_LIMIT:
+    values = {system: cases_import.hide_text(naming[1]), requirement: cases_import.hide_text(code)}
+    essence, seen = _unprefixed(case["title"], naming[0], values[system])
+    if seen and not code:
+        return case["title"]
+    head, tail = _around_title(naming[0], values)
+    name = head + essence + tail
+    if len(_formula_safe(name)) > NAME_LIMIT:
         warnings.append(f"ZEPHYR_NAME_TOO_LONG: case_id={json.dumps(case['case_id'], ensure_ascii=False)}")
-        return title
-    return head + title + tail
+        return case["title"]
+    return name
 
 
 def _case_of_v7(case: dict[str, Any], naming: tuple[str, str] | None, codes, warnings: list[str]) -> dict[str, Any]:
     """The case as v7 shows it in the CSV: the word of its technique last among its labels and, by the setting, the prefix before its name — the document keeps what the model wrote.
-    A case with a Key of Zephyr keeps its name: it is the person's."""
+    A case with a Key of Zephyr is the person's: its name and its labels are as they are."""
+    if case["management"]["external_keys"].get("zephyr_scale"):
+        return case
     shown = {**case, "management": {**case["management"], "labels": with_technique_label(case["management"]["labels"], case.get("technique"))}}
-    if naming is not None and not case["management"]["external_keys"].get("zephyr_scale"):
+    if naming is not None:
         shown["title"] = _prefixed_title(case, naming, codes(case), warnings)
     return shown
 

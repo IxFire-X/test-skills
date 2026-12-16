@@ -106,6 +106,8 @@ def name_template_problem(template: str, system: str) -> str | None:
         return f"в шаблоне названия «{{» и «}}» стоят только в полях: {_KNOWN_FIELDS}"
     if template.count("{название}") != 1:
         return "в шаблоне названия должно быть ровно одно {название}"
+    if "{требование}{название}" in template or "{название}{требование}" in template:
+        return "в шаблоне названия {требование} и {название} не должны стоять вплотную: между ними нужен пробел или знак"
     if "{система}" in template and not system:
         return "в шаблоне есть {система}, а projection.zephyr.system не задан: впишите название системы так, как его пишет ваша команда"
     return None
@@ -116,25 +118,57 @@ def _zephyr_settings(document: Mapping[str, Any]) -> Mapping[str, Any]:
     return zephyr if isinstance(zephyr, Mapping) else {}
 
 
+def _one_space(value: Any) -> str:
+    """A value of the setting with its blanks, tabs and line ends told as one space; none (``null``) is empty."""
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+_NAME_LIMITS = (("name_template", 120), ("system", 40))
+
+
+def _setting_problem(zephyr: Mapping[str, Any]) -> tuple[str, str] | None:
+    """``(field, why)`` of the first thing wrong with the setting of the name, or None: a field that is no string, one that is too long, a system with braces, a template that cannot be filled.
+    The text goes to the person; nothing of the values is said back.  An empty or ``null`` field is no setting."""
+    for field, limit in _NAME_LIMITS:
+        value = zephyr.get(field)
+        if value is not None and not isinstance(value, str):
+            return field, "нужна строка"
+        if len(_one_space(value)) > limit:
+            return field, f"длиннее {limit} знаков"
+    system, template = _one_space(zephyr.get("system")), _one_space(zephyr.get("name_template"))
+    if "{" in system or "}" in system:
+        return "system", "в названии системы нет места фигурным скобкам"
+    problem = name_template_problem(template, system) if template else None
+    return ("name_template", problem) if problem else None
+
+
+def name_setting_refusal(zephyr: Mapping[str, Any]) -> SkillsrcError | None:
+    """The refusal a setting of the name deserves — its field and its cause, a fix that says nothing of renaming the file — or None where it can be used."""
+    found = _setting_problem(zephyr)
+    if found is None:
+        return None
+    field, problem = found
+    cause = f"projection.zephyr.{field}: {problem}"
+    return SkillsrcError("schema_invalid", cause, [{"path": f"/projection/zephyr/{field}", "message": problem}],
+                         fix=f"причина: {cause}. Исправьте это поле в .skillsrc или уберите его: без name_template названия кейсов не меняются; остальное в файле оставьте как есть")
+
+
 def _validate_projection_name(document: Mapping[str, Any]) -> None:
-    """A template of the name that cannot be filled is refused where the file is read — by ``ready``, ``scan`` and every other reader — with its cause."""
-    zephyr = _zephyr_settings(document)
-    problem = name_template_problem(str(zephyr["name_template"]), str(zephyr.get("system") or "")) if zephyr.get("name_template") else None
-    if problem:
-        cause = "projection.zephyr.name_template: " + problem
-        raise SkillsrcError("schema_invalid", cause, [{"path": "/projection/zephyr/name_template", "message": problem}],
-                            fix=f"причина: {cause}. Исправьте это поле в .skillsrc или уберите его: без name_template названия кейсов не меняются; остальное в файле оставьте как есть")
+    """A setting of the name that cannot be used is refused where the file is read — by ``ready``, ``scan`` and every other reader — with its field and its cause."""
+    refusal = name_setting_refusal(_zephyr_settings(document))
+    if refusal is not None:
+        raise refusal
 
 
 def name_setting(project: Path) -> tuple[str, str] | None:
-    """``(template, system)`` of the name of a case from the ``.skillsrc`` of *project*; None where there is no file or no template (off: the names stay what they were).
-    The system is empty where the template does not use it."""
+    """``(template, system)`` of the name of a case from the ``.skillsrc`` of *project*, their blanks told as one space; None where there is no file or no template (off: the names stay
+    what they were).  The system is empty where the template does not use it."""
     path = Path(project) / ".skillsrc"
     if not path.is_file():
         return None
     zephyr = _zephyr_settings(load_skillsrc(path))
-    template = zephyr.get("name_template")
-    return (str(template), str(zephyr.get("system") or "") if "{система}" in str(template) else "") if template else None
+    template = _one_space(zephyr.get("name_template"))
+    return (template, _one_space(zephyr.get("system")) if "{система}" in template else "") if template else None
 
 
 def skillsrc_file_problem(path: Path) -> str | None:
