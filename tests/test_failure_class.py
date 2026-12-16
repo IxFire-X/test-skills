@@ -375,3 +375,18 @@ def test_a_pass_of_a_trace_over_a_flaky_test_is_refused(status: str, refused: bo
     execution["evidence"] = [{"run_id": execution["run_id"], "source_digest": trace["source"]["source_digest"], "file_id": "FILE-products", "symbol_id": "SYMBOL-products",
                               "file_digest": trace["files"][0]["file_digest"], "status": status}]
     assert ("TRACE_EXECUTION_VERDICT" in check(copy.deepcopy(trace))["trace_audit"]["errors"]) is refused
+
+
+TOKEN = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2"  # a token by its signature, built in pieces
+
+
+def test_a_type_the_scanner_reads_as_a_secret_is_not_kept_and_the_failure_is_unclear() -> None:
+    type_ = f"com.x.{TOKEN}"
+    rows = _classified(_gradle(_case("a", type_=type_, text=_text(f"{type_}: x", f"{CLS}.a(GenTest.java:4)"))), "a")
+    assert [(row["failure_class"], "failure_type" in row) for row in rows] == [("unclear", False)] and TOKEN not in json.dumps(rows)
+
+
+def test_a_place_the_scanner_reads_as_a_secret_is_not_kept() -> None:
+    frame = f"{OWNER}.find({TOKEN}.java:88)"
+    rows = _classified(_gradle(_case("a", type_="java.lang.IllegalStateException", text=_text("java.lang.IllegalStateException: x", frame))), "a")
+    assert [(row["failure_class"], "place" in row) for row in rows] == [("project", False)] and TOKEN not in json.dumps(rows)

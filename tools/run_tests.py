@@ -1016,6 +1016,14 @@ def trace_frames(text: str) -> list[TraceFrame]:
     return frames
 
 
+def _plain(word: str) -> bool:
+    """A word of the report (a type, a place) that may go into the receipt as it stands: short, and neither a token by its signature nor a value of a password (U4в).
+    Not ``masked_failure_text``: it reads every dotted name of three words, a Java type among them, as a token."""
+    from tools.secret_rules import shown_word, token_signature_rule
+
+    return 0 < len(word) <= 200 and token_signature_rule(word.encode("utf-8")) is None and shown_word(word, "") == word
+
+
 def is_check_type(type_: str) -> bool:
     """The type of a failure of a check that did not match: the name of the type says it, the trace does not (rule J, condition 1)."""
     return type_.rsplit(".", 1)[-1].rsplit("$", 1)[-1].endswith(CHECK_TYPE_SUFFIXES) or type_.startswith(CHECK_TYPE_PACKAGES)
@@ -1434,8 +1442,9 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
         if java and case is not None and case.failure_type:
             kind = "assertion_failed" if is_check_type(case.failure_type) else "error"
             if classify:
-                failure, place = failure_class(case.failure_type, case.failure_text, project_classes or frozenset(), generated or {}, test_classes=test_classes, namespaces=namespaces)
-                found = {"failure_class": failure, "failure_type": case.failure_type[:200], **({"place": place} if place else {})}
+                type_ = case.failure_type if _plain(case.failure_type) else ""  # a type the scanner reads as a secret is no type: the failure is unclear
+                failure, place = failure_class(type_, case.failure_text, project_classes or frozenset(), generated or {}, test_classes=test_classes, namespaces=namespaces)
+                found = {"failure_class": failure, **({"failure_type": type_} if type_ else {}), **({"place": place} if place and _plain(place) else {})}
         elif classify and case is not None:
             found = {"failure_class": "unclear"}  # no type in the report: nothing to say of the kind
         rows.append({"nodeid": f"{row['file_id']}::{row['symbol_id']}", "kind": kind, "message": case.message if case is not None else "", **found,
