@@ -180,7 +180,9 @@ def test_story_materialize_refusals_then_a_real_run_cut_planted_and_repeated(tmp
     except (OSError, NotImplementedError):
         pass
     else:
-        assert _reason(_ingest(project, run_root, capsys, reports=str(project / "linked-reports"))) == "INGEST_REPORT_OUTSIDE_MODULE"
+        # a link that came into the module after scan is a change of the project, told by its path before the reports are looked for
+        code, output = _ingest(project, run_root, capsys, reports=str(project / "linked-reports"))
+        assert code == 2 and output["reason"] == "INGEST_REQUEST_CHANGED" and "linked-reports" in output["message"], output
         link = project / "linked-reports"
         os.rmdir(link) if os.name == "nt" else link.unlink()  # a directory link: rmdir on Windows, unlink elsewhere
     # row: a run of the command without its word, and with the word of another run
@@ -323,3 +325,18 @@ def test_the_commands_are_in_the_parser_and_exec_still_parses_so_that_it_can_ans
     for command in ("materialize", "ingest", "exec"):
         assert parser.parse_args([command, "--project", str(tmp_path), "--run", "RUN-x"]).command == command
     assert parser.parse_args(["ingest", "--project", str(tmp_path), "--run", "r", "--no-reports", "--reason", "BUILD_FAILED"]).reason == "BUILD_FAILED"
+
+
+def test_a_link_on_the_way_to_the_reports_is_never_read(tmp_path: Path) -> None:
+    from tools.exec_commands import HostStop, _report_files
+
+    _write(tmp_path / "elsewhere" / "pytest.xml", "<testsuite/>")
+    module = tmp_path / "module"
+    module.mkdir()
+    try:
+        os.symlink(tmp_path / "elsewhere", module / "test-results", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("no right to make a link here")
+    with pytest.raises(HostStop) as refused:
+        _report_files(module / "test-results", [module])
+    assert refused.value.code == "INGEST_REPORT_OUTSIDE_MODULE"
