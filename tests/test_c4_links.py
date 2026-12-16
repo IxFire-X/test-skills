@@ -16,7 +16,7 @@ import pytest
 
 from tests.helpers_mode_b import shared_autotest_run
 from tests.helpers_project import junction
-from tools import assemble_sections, carry, existing_tests, init_skillsrc, model_inputs, project_inventory, ready, run_scan, run_store, run_tests
+from tools import assemble_sections, carry, existing_tests, init_skillsrc, model_inputs, project_inventory, run_scan, run_store, run_tests, scan_plan
 
 HEX = "0" * 32
 SETTING = "[pytest]\npython_functions = check_*\n"
@@ -309,6 +309,6 @@ def test_ready_names_a_linked_module_in_its_own_row(tmp_path: Path, tmp_path_fac
         "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
         "modules": [{"id": "mod", "root": "mod", "stack": {"language": "python", "build_tool": "pip"}, "paths": {"source": ["src"], "tests": ["tests"]}, "detected_from": ["pyproject.toml"]}],
     }), encoding="utf-8")
-    row, module = ready.check_module(tmp_path, None)
+    row, module = scan_plan.check_module(tmp_path, None)
     assert module is None and row["id"] == "module" and row["level"] == "STOP"
     assert "папка модуля — ссылка (junction или symlink)" in row["message"]

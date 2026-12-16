@@ -22,10 +22,15 @@ def _prior(project: Path, *, quarantined: bool = True) -> tuple[Path, str, str]:
     return run_root, attempt_id, delta["files"][0]["path"]
 
 
-def _scan(project: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[int, dict]:
+DOC = "docs/req.md"
+
+
+def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, *more: str) -> tuple[int, dict]:
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
-    return run_pipeline.main(["scan", "--project", str(project), "--new-run"]), payloads[-1]
+    (project / DOC).parent.mkdir(parents=True, exist_ok=True)
+    (project / DOC).write_text("Требование: пользователь видит список.\n", encoding="utf-8")  # a scan without a document is refused (DOCS_REQUIRED)
+    return run_pipeline.main(["scan", "--project", str(project), "--docs", DOC, "--new-run", *more]), payloads[-1]
 
 
 @pytest.fixture(scope="module")
@@ -132,9 +137,8 @@ def test_a_run_that_does_not_read_whole_hides_nothing_and_is_said(tmp_path: Path
 
 def test_a_target_where_a_past_run_wrote_its_tests_stops_and_names_paths_include(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _run_root, _attempt_id, path = _prior(tmp_path)
-    payloads: list[dict] = []
-    monkeypatch.setattr(run_pipeline, "_print", payloads.append)
-    code = run_pipeline.main(["scan", "--project", str(tmp_path), "--new-run", "--target", str(Path(path).parent)])
+    code, answer = _scan(tmp_path, monkeypatch, "--target", str(Path(path).parent))
+    payloads = [answer]
     assert code == 2 and payloads[-1]["reason"] == "CONTEXT_ALL_SKIPPED", payloads[-1]
     assert "CONTEXT_OWN_TEST" in payloads[-1]["fix"] and "paths.include" in payloads[-1]["fix"] and "paths.exclude" not in payloads[-1]["fix"], payloads[-1]
 

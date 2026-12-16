@@ -11,7 +11,7 @@ from tests.test_context_filter import MODULE, _project as _python_module, _recei
 from tests.test_context_batches import _requirements
 from tests.test_first_run import _write
 from tools.project_inventory import build_inventory, select_context_batches
-from tools.ready import check_context
+from tools.scan_plan import check_context
 from tools.run_scan import context_preview
 
 VIEW = 'def show():\n    return render("owners/detail")\n'

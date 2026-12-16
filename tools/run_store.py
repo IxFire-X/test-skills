@@ -151,7 +151,7 @@ def run_roots(project: Path) -> list[Path]:
     return sorted(found)
 
 
-_UNSAFE_RUN_ROOT = "RUN_ROOT_UNSAFE: unsafe run root: .pilot-runs (or the run folder in it) is a link"
+_UNSAFE_RUN_ROOT = "RUN_ROOT_UNSAFE: .pilot-runs в проекте — ссылка (junction или симлинк): прогоны по ссылкам не пишутся"
 
 
 def _project_root(project: Path) -> Path:

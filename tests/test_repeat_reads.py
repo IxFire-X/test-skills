@@ -309,11 +309,11 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare context-marker", "journal"): 70,  # a confined read per derive_state (x51: the key of the cache) and the two full reads (needed)
         ("prepare context-marker", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare context-marker", "skillsrc"): 11,  # load_skillsrc x6 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
-        ("scan", "cases"): 5,  # check_cases, the baseline and two inventory walks
+        ("scan", "cases"): 6,  # check_cases, the baseline and two inventory walks; + the walk of the plan of scan (a first scan: the run folder is not there, the plan cannot be the first build)
         ("scan", "inventory"): 9,  # each reader of a frozen inventory reads it again
         ("scan", "journal"): 43,  # a confined read per derive_state (x18: the key of the cache) and the two full reads (needed)
-        ("scan", "project file"): 8,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("scan", "skillsrc"): 32,  # load_skillsrc x11 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+        ("scan", "project file"): 10,  # each inventory build and each context check by bytes (scan: the window, needed); + the build and the context preview of the plan of scan
+        ("scan", "skillsrc"): 45,  # load_skillsrc x11 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; + the plan of scan (tools.scan_plan) reads it before a run is made: no refusal leaves a run (x16 load_skillsrc, the walk, the context preview, the size of the documents)
         ("status", "cases"): 1,
         ("status", "inventory"): 3,  # each reader of a frozen inventory reads it again
         ("status", "journal"): 29,  # a confined read per derive_state (x24: the key of the cache) and the two full reads (needed)
@@ -351,19 +351,19 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare tc-reviewer", "journal"): 104,  # a confined read per derive_state (x75: the key of the cache) and the two full reads (needed); the state is handed to the budget, the window stop reads the frozen limits of the run once
         ("prepare tc-reviewer", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare tc-reviewer", "skillsrc"): 15,  # load_skillsrc x9 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the window stop: run_limits compares the file with the baseline (C5)
-        ("ready", "docs"): 5,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+        ("ready", "docs"): 2,  # the one read of the request by the plan of scan and the walk of its inventory (was 5: check_docs, the walk, the task document scope, the parse of scan, the size)
         ("ready", "project file"): 7,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("ready", "skillsrc"): 27,  # load_skillsrc x13 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+        ("ready", "skillsrc"): 25,  # load_skillsrc x12 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("report", "inventory"): 5,  # each reader of a frozen inventory reads it again
         ("report", "journal"): 86,  # a confined read per derive_state (x79: the key of the cache) and the two full reads (needed)
         ("report", "project file"): 1,
         ("report", "skillsrc"): 13,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
-        ("scan", "docs"): 9,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+        ("scan", "docs"): 10,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again; + the walk of the plan of scan
         ("scan", "inventory"): 9,  # each reader of a frozen inventory reads it again
         ("scan", "journal"): 43,  # a confined read per derive_state (x18: the key of the cache) and the two full reads (needed)
-        ("scan", "project file"): 8,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("scan", "skillsrc"): 31,  # load_skillsrc x11 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+        ("scan", "project file"): 10,  # each inventory build and each context check by bytes (scan: the window, needed); + the build and the context preview of the plan of scan
+        ("scan", "skillsrc"): 44,  # load_skillsrc x11 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; + the plan of scan (tools.scan_plan) reads it before a run is made: no refusal leaves a run
         ("status", "docs"): 4,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("status", "inventory"): 3,  # each reader of a frozen inventory reads it again
         ("status", "journal"): 47,  # a confined read per derive_state (x42: the key of the cache) and the two full reads (needed)
@@ -396,18 +396,18 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("submit tc-reviewer", "skillsrc"): 8,  # load_skillsrc x4 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
     },
     "inputs": {
-        ("ready", "docs"): 5,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+        ("ready", "docs"): 2,  # the one read of the request by the plan of scan and the walk of its inventory (was 5: check_docs, the walk, the task document scope, the parse of scan, the size)
         ("ready", "project file"): 7,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("ready", "reference"): 3,  # the preflight and the plan of the context each read it, and the inventory walks
-        ("ready", "skillsrc"): 26,  # load_skillsrc x12 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+        ("ready", "skillsrc"): 25,  # load_skillsrc x12 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("ready", "style"): 3,  # the preflight and the plan of the context each read it, and the inventory walks
-        ("scan", "docs"): 9,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+        ("scan", "docs"): 10,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again; + the walk of the plan of scan
         ("scan", "inventory"): 9,  # each reader of a frozen inventory reads it again
         ("scan", "journal"): 56,  # a confined read per derive_state (x23: the key of the cache) and the two full reads (needed)
-        ("scan", "project file"): 8,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("scan", "reference"): 5,  # the preflight and the plan of the context each read it, and the inventory walks
-        ("scan", "skillsrc"): 31,  # load_skillsrc x11 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
-        ("scan", "style"): 5,  # the preflight and the plan of the context each read it, and the inventory walks
+        ("scan", "project file"): 10,  # each inventory build and each context check by bytes (scan: the window, needed); + the build and the context preview of the plan of scan
+        ("scan", "reference"): 7,  # the preflight and the plan of the context each read it, and the inventory walks; + the walk and the context preview of the plan of scan
+        ("scan", "skillsrc"): 44,  # load_skillsrc x11 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; + the plan of scan (tools.scan_plan) reads it before a run is made: no refusal leaves a run
+        ("scan", "style"): 7,  # the preflight and the plan of the context each read it, and the inventory walks; + the walk and the context preview of the plan of scan
         ("status", "docs"): 4,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("status", "inventory"): 3,  # each reader of a frozen inventory reads it again
         ("status", "journal"): 28,  # a confined read per derive_state (x23: the key of the cache) and the two full reads (needed)
@@ -427,11 +427,11 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare context-marker", "parse_zephyr_csv"): 10,  # each reader parses the CSV bytes again
         ("prepare context-marker", "secret_rule"): 1,
         ("prepare context-marker", "secret_rule same text"): 1,
-        ("scan", "_build_inventory"): 2,  # the second build by bytes (needed: the scan window)
+        ("scan", "_build_inventory"): 3,  # the second build by bytes (needed: the scan window); + the build of the plan of scan: the first build of the scan itself when .skillsrc and .pilot-runs are there (a second scan: 2), a first scan builds it again
         ("scan", "_derive_state"): 4,  # a miss after each event the command appends
         ("scan", "_events_full"): 2,  # the first and the final full read (needed)
         ("scan", "derive_state"): 18,  # callers derive the state instead of taking it; a hit reads the journal again
-        ("scan", "load_skillsrc"): 11,  # each owner parses and checks .skillsrc again
+        ("scan", "load_skillsrc"): 16,  # each owner parses and checks .skillsrc again; + the stages of the plan of scan (the file, the module, the size of the documents, the budget of the context)
         ("scan", "parse_zephyr_csv"): 1,
         ("scan", "secret_rule"): 2,  # each file of the inputs
         ("scan", "secret_rule same text"): 2,  # the preflight and the plan check the same file again
@@ -465,17 +465,17 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare tc-reviewer", "derive_state"): 75,  # callers derive the state instead of taking it; a hit reads the journal again; the state is handed to the budget, run_limits of the window stop (C5) derives the frozen baseline once
         ("prepare tc-reviewer", "load_skillsrc"): 9,  # each owner parses and checks .skillsrc again; run_limits of the window stop (C5): the file against the baseline of the run; the setting of the name of a case (C9): the receipt of the candidate says how its CSV is built, once for the command
         ("ready", "_build_inventory"): 1,
-        ("ready", "load_skillsrc"): 13,  # each owner parses and checks .skillsrc again
-        ("ready", "parse_zephyr_csv"): 2,  # each reader parses the CSV bytes again
+        ("ready", "load_skillsrc"): 12,  # each owner parses and checks .skillsrc again
+        ("ready", "parse_zephyr_csv"): 1,  # each reader parses the CSV bytes again
         ("report", "_derive_state"): 1,
         ("report", "_events_full"): 2,  # the first and the final full read (needed)
         ("report", "derive_state"): 79,  # callers derive the state instead of taking it; a hit reads the journal again
         ("report", "load_skillsrc"): 8,  # each owner parses and checks .skillsrc again
-        ("scan", "_build_inventory"): 2,  # the second build by bytes (needed: the scan window)
+        ("scan", "_build_inventory"): 3,  # the second build by bytes (needed: the scan window); + the build of the plan of scan: the first build of the scan itself when .skillsrc and .pilot-runs are there (a second scan: 2), a first scan builds it again
         ("scan", "_derive_state"): 4,  # a miss after each event the command appends
         ("scan", "_events_full"): 2,  # the first and the final full read (needed)
         ("scan", "derive_state"): 18,  # callers derive the state instead of taking it; a hit reads the journal again
-        ("scan", "load_skillsrc"): 11,  # each owner parses and checks .skillsrc again
+        ("scan", "load_skillsrc"): 17,  # each owner parses and checks .skillsrc again; + the stages of the plan of scan (the file, the module, the size of the documents, the budget of the context)
         ("scan", "parse_zephyr_csv"): 1,
         ("status", "_build_inventory"): 1,
         ("status", "_derive_state"): 1,
@@ -505,14 +505,14 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
     "inputs": {
         ("ready", "_build_inventory"): 1,
         ("ready", "load_skillsrc"): 12,  # each owner parses and checks .skillsrc again
-        ("ready", "parse_zephyr_csv"): 4,  # each reader parses the CSV bytes again
+        ("ready", "parse_zephyr_csv"): 3,  # each reader parses the CSV bytes again
         ("ready", "secret_rule"): 2,  # each file of the inputs
         ("ready", "secret_rule same text"): 1,
-        ("scan", "_build_inventory"): 2,  # the second build by bytes (needed: the scan window)
+        ("scan", "_build_inventory"): 3,  # the second build by bytes (needed: the scan window); + the build of the plan of scan: the first build of the scan itself when .skillsrc and .pilot-runs are there (a second scan: 2), a first scan builds it again
         ("scan", "_derive_state"): 6,  # a miss after each event the command appends
         ("scan", "_events_full"): 2,  # the first and the final full read (needed)
         ("scan", "derive_state"): 23,  # callers derive the state instead of taking it; a hit reads the journal again
-        ("scan", "load_skillsrc"): 11,  # each owner parses and checks .skillsrc again
+        ("scan", "load_skillsrc"): 17,  # each owner parses and checks .skillsrc again; + the stages of the plan of scan (the file, the module, the size of the documents, the budget of the context)
         ("scan", "parse_zephyr_csv"): 5,  # each reader parses the CSV bytes again
         ("scan", "secret_rule"): 4,  # each file of the inputs
         ("scan", "secret_rule same text"): 2,  # the preflight and the plan check the same file again

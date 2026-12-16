@@ -10,7 +10,7 @@ import pytest
 
 from tests.test_skillsrc_authority import _patch_discovery
 from tools import init_skillsrc
-from tools.ready import check_skillsrc, legacy_yaml_keys
+from tools.scan_plan import check_skillsrc, legacy_yaml_keys
 from tools.skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 
 ROOT = Path(__file__).resolve().parents[1]

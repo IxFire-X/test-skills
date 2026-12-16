@@ -85,16 +85,17 @@ def test_a_cases_delivery_still_answers_status_of_a_run_of_its_own_profile(tmp_p
 
 def test_the_advice_of_the_fix_works_a_new_run_of_cases_only_starts_beside_a_run_of_the_full_delivery(
         tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_project import NESTED_DOC
     from tests.test_phase2_scan import _project
     from tools import run_pipeline
     from tools.pilot_state import read_run
 
     project, _module = _project(tmp_path)
-    assert run_pipeline.main(["scan", "--project", str(project), "--module", "nested"]) == 0
+    assert run_pipeline.main(["scan", "--project", str(project), "--module", "nested", "--docs", NESTED_DOC]) == 0
     first = _answer(capsys.readouterr().out)
     assert read_run(Path(first["run_root"]))["manifest"]["policy_profile"] == "local-pilot-v1"
     _without_mode_b(monkeypatch)
 
-    assert run_pipeline.main(["scan", "--project", str(project), "--module", "nested", "--new-run"]) == 0
+    assert run_pipeline.main(["scan", "--project", str(project), "--module", "nested", "--docs", NESTED_DOC, "--new-run"]) == 0
     second = _answer(capsys.readouterr().out)
     assert second["run_id"] != first["run_id"] and read_run(Path(second["run_root"]))["manifest"]["policy_profile"] == "cases-only-v1"

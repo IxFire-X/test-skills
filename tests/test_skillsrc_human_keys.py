@@ -12,7 +12,7 @@ from pathlib import Path
 from tests.test_first_run import _write
 from tests.helpers_cli import run_cli
 from tools.init_skillsrc import ensure_skillsrc
-from tools.ready import check_skillsrc
+from tools.scan_plan import check_skillsrc
 
 HUMAN_TOP = {"limits": {"context_batch_bytes": 1000000}, "review": {"self": False}, "disposition_policy": "cleanup"}
 HUMAN_PATHS = {"exclude": ["src/generated/**"], "include": ["src/vendored/Keep.py"]}

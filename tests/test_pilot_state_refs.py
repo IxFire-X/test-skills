@@ -34,7 +34,6 @@ KNOWN: dict[str, int] = {
     "model_steps.py": 23,
     "orchestrate_test_case_revision.py": 86,
     "output_guard.py": 2,
-    "ready.py": 2,
     "requirement_lines.py": 1,
     "reuse_evidence.py": 3,
     "review_canaries.py": 20,

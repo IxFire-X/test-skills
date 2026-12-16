@@ -97,11 +97,12 @@ def test_a_proposal_in_docs_gives_no_requirement_rows(tmp_path: Path) -> None:
     assert any(PROPOSAL in item and "контекст" in item for item in envelope["warnings"])
 
 
-def test_without_docs_two_live_changes_stop_the_scan_and_the_next_scan_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_without_docs_the_scan_is_refused_and_two_named_live_changes_stop_it_and_the_next_scan_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
-    stop = _scan(project, monkeypatch, [], expect=2)
+    assert _scan(project, monkeypatch, [], expect=2)["reason"] == "DOCS_REQUIRED"  # no live change is picked by itself any more: the document is named
+    stop = _scan(project, monkeypatch, [ADD, DROP], expect=2)
     assert stop["reason"] == "OPENSPEC_SOURCE_CONFLICT" and "--docs" in stop["fix"]
-    _scan(project, monkeypatch, [BASE, ADD], new_run=False)  # the dead run does not block the corrected scan
+    _scan(project, monkeypatch, [BASE, ADD], new_run=False)  # the refusals made no run: the corrected scan goes on
 
 
 def test_a_row_of_an_unselected_change_is_still_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -159,7 +160,7 @@ def test_a_folder_the_code_does_not_open_stops_the_scan_with_a_fix(tmp_path: Pat
 def test_a_path_that_is_not_there_is_named_missing_with_the_nearest_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
     stop = _scan(project, monkeypatch, ["openspec/specs/ownerz"], expect=2)
-    assert stop["reason"] == "SNAPSHOT_DOCS" and "does not exist" in stop["detail"]
+    assert stop["reason"] == "SNAPSHOT_DOCS" and "не найден" in stop["detail"]
     assert "ближайшие: openspec/specs/owners" in stop["fix"] and "openspec/changes/<имя>" in stop["fix"] and "junction" not in stop["fix"]
 
 
@@ -198,7 +199,7 @@ def test_a_missing_path_under_a_link_out_of_the_project_shows_no_names_of_the_ou
         except OSError:
             pytest.skip("no symbolic links here")
     stop = _scan(project, monkeypatch, ["openspec/specs/linked/foreign-nam.md"], expect=2)
-    assert stop["reason"] == "SNAPSHOT_DOCS" and "outside the project" in stop["detail"] and "foreign-name" not in stop["detail"] + stop["fix"]  # refused before the names are looked at
+    assert stop["reason"] == "SNAPSHOT_DOCS" and "вне проекта" in stop["detail"] and "foreign-name" not in stop["detail"] + stop["fix"]  # refused before the names are looked at
 
 
 def test_a_folder_over_the_documents_limit_stops_the_scan_before_a_run_exists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -236,18 +237,6 @@ def test_a_delta_of_a_second_area_of_the_selected_change_stops_the_scan_before_t
     _write(project, "openspec/changes/add-search/specs/visits/spec.md", REMOVED)
     stop = _scan(project, monkeypatch, [BASE, ADD], expect=2)  # one delta named, the change touches visits too
     assert stop["reason"] == "OPENSPEC_SOURCE_CONFLICT" and VISITS in stop["fix"]
-
-
-def test_an_excluded_change_is_no_live_change_without_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools.init_skillsrc import _payload
-    from tools.skillsrc_manifest import load_skillsrc
-
-    project = _project(tmp_path)
-    _scan(project, monkeypatch, [BASE, ADD])  # writes the .skillsrc
-    document = load_skillsrc(project / ".skillsrc")
-    document["modules"][0].setdefault("paths", {})["exclude"] = ["openspec/changes/drop-fax/**"]
-    (project / ".skillsrc").write_bytes(_payload(document))
-    _scan(project, monkeypatch, [])  # the model would get one change: add-search
 
 
 def test_the_folders_of_docs_are_over_the_limit_together(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -289,7 +278,7 @@ def test_ready_stops_on_a_file_of_a_folder_out_of_the_inventory_as_scan_does(tmp
     project = _project(tmp_path)
     _write(project, VISITS, "## Requirements\n### Requirement: Login\npassword = 'hunter2hunter2'\n")  # a suspected secret: not a file of the inventory
     report = ready.check(project, ["openspec/specs"], "cases-only-v1", None)
-    assert [row["message"] for row in report["checks"] if row["level"] == "STOP" and row["id"] == f"docs:{VISITS}"], report
+    assert [row["message"] for row in report["checks"] if row["level"] == "STOP" and row["id"].startswith("docs") and VISITS in row["message"]], report
 
 
 def test_ready_stops_with_the_exact_fix_where_scan_stops_on_an_area_not_named(tmp_path: Path) -> None:

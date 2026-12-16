@@ -118,7 +118,7 @@ def test_step_size_reads_the_context_marker_input_from_the_journal(tmp_path: Pat
 
     project, module = _project(tmp_path)
     (module / "src" / "app.py").write_text("X = 1\n" * 100, encoding="utf-8")
-    (module / "docs").mkdir()
+    (module / "docs").mkdir(exist_ok=True)
     (module / "docs" / "feature.md").write_text("Требование.\n", encoding="utf-8")
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
@@ -144,7 +144,7 @@ def test_prepare_of_a_step_over_the_budget_carries_the_phrase_for_the_tester_in_
     document = parse_skillsrc_bytes(_skillsrc())
     document["limits"] = {"step_input_bytes": 1500}  # less than the role of the marker alone
     (project / ".skillsrc").write_bytes(_payload(document))
-    (module / "docs").mkdir()
+    (module / "docs").mkdir(exist_ok=True)
     (module / "docs" / "feature.md").write_text("Требование.\n", encoding="utf-8")
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)

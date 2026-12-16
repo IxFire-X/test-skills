@@ -33,8 +33,11 @@ def nested_skillsrc() -> bytes:
     return _payload(document)
 
 
+NESTED_DOC = "services/api/docs/feature.md"  # the requirements of the nested module: a scan without a document is refused (DOCS_REQUIRED)
+
+
 def nested_args(project: Path, target: str | None = None) -> SimpleNamespace:
-    return SimpleNamespace(project=str(project), module="nested", target=target, docs=None)
+    return SimpleNamespace(project=str(project), module="nested", target=target, docs=[NESTED_DOC])
 
 
 def nested_project(tmp_path: Path) -> tuple[Path, Path]:
@@ -43,6 +46,8 @@ def nested_project(tmp_path: Path) -> tuple[Path, Path]:
     (module / "src").mkdir(parents=True)
     (project / ".skillsrc").write_bytes(nested_skillsrc())
     (module / "pyproject.toml").write_text("[project]\nname = 'api'\n", encoding="utf-8")
+    (project / NESTED_DOC).parent.mkdir(parents=True, exist_ok=True)
+    (project / NESTED_DOC).write_text("Требование: пользователь видит список.\n", encoding="utf-8")
     runtime = module / ".venv" / "Scripts" / "python.exe"
     runtime.parent.mkdir(parents=True)
     runtime.write_bytes(b"fixture-runtime-v1")

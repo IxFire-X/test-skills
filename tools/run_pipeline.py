@@ -13,6 +13,7 @@ from typing import Any, Mapping, Sequence
 
 from tools import call_trace, execution_gate
 from tools.fixes import envelope_human, family_of, fix_for
+from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.run_facts import (
@@ -35,11 +36,11 @@ from tools.project_inventory import (
 )
 from tools.run_scan import (  # what scan computes (C2); the command scan below prints it
     baseline_check as _baseline_check,
-    check_cases,
+    check_cases,  # noqa: F401  # the tests of the CSV take it from here
     docs_entries as _docs_entries,  # noqa: F401  # the tests of the documents take it from here
     durable_status as _durable_status,
     next_command,
-    expand_docs,
+    expand_docs,  # noqa: F401  # the tests of the documents take it from here
     HostStop,
     init_skillsrc_run as _init_skillsrc_run,
     inventory_invalid_detail as _inventory_invalid_detail,
@@ -47,7 +48,6 @@ from tools.run_scan import (  # what scan computes (C2); the command scan below 
     open_run_of as _open_run_of,
     outside_task_files as _outside_task_files,
     printed,
-    project_not_found,
     publish_context as _publish_context,
     read_skillsrc_binding as _read_skillsrc_binding,
     resolve_scan_module as _resolve_scan_module,
@@ -57,10 +57,8 @@ from tools.run_scan import (  # what scan computes (C2); the command scan below 
     scan_cut as _scan_cut,
     scan_execution_baseline as _scan_execution_baseline,
     scan_payload as _scan_payload,
-    scan_profile as _scan_profile,
     scan_request as _scan_request,
     scan_skill_pack_root as _scan_skill_pack_root,
-    scan_preflight,
     task_document_scope as _task_document_scope,
 )
 
@@ -109,10 +107,20 @@ def _envelope(payload: Mapping[str, Any]) -> dict[str, Any]:
             "fix": payload.get("fix"), "next": payload.get("next"), "family": family_of(code, fix), "human": envelope_human(code, fix, str(payload.get("cause") or ""))}
 
 
+def _skillsrc_stamp(project: Path) -> tuple[str | None, bool]:
+    """``(the digest of the bytes of .skillsrc — None where there is none, whether .pilot-runs is there)``: what the inventory of a project depends on that the scan itself changes.  A scan that
+    finds the stamp of its plan again takes the inventory of the plan as its first build; the first scan of a project (no .skillsrc, no .pilot-runs yet) builds it again."""
+    try:
+        written = digest_bytes((project / ".skillsrc").read_bytes())
+    except OSError:
+        written = None
+    return written, (project / ".pilot-runs").is_dir()
+
+
 def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, Any], module: str | None = None) -> int | None:
     status = receipt.get("status")
     if status in {"needs_input", "conflict"}:
-        from tools.ready import module_choice
+        from tools.scan_plan import module_choice
 
         choice = module_choice(project) if module is None else None  # several modules and none named: that is the answer asked for, not a question about one of them
         _print(_durable_status(project, run_root, stage="skillsrc", status=status, reason=status, **({"fix": choice} if choice else {})))
@@ -219,51 +227,27 @@ def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attemp
     return {"drift": _drift_report(project, manifest, result.get("changed") or [], closing, stops_on_drift(attempt.get("policy_profile")))}
 
 
-def _scan_cases(project: Path, args: Any) -> int | None:
-    """``--cases`` — the Zephyr CSV is checked before anything is written and becomes the document of the run."""
-    from tools.cases_import import CasesImportError
-
-    cases = getattr(args, "cases", None)
-    if not cases:
-        return None
-    try:
-        rel, args.cases_read, args.cases_hidden, args.cases_sha256 = check_cases(project, cases)
-    except HostStop as stop:
-        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix, **_cause_of(stop)})
-        return 2
-    except CasesImportError as error:
-        _print({"status": "error", "stage": "scan", "reason": error.code, "detail": str(error), "fix": error.fix, **_cause_of(error)})
-        return 2
-    args.cases = rel
-    return None
-
-
 @one_closure
 def cmd_scan(args: Any) -> int:
     """Scan, then ``run_id: <id>`` as the last line of the output."""
-    _PRINTED.clear()
-    try:
-        _scan_profile(args)
-        if missing := project_not_found(Path(args.project).resolve()):  # not «docs path does not exist» for a project that is not there
-            raise missing
-        args.docs = expand_docs(Path(args.project).resolve(), getattr(args, "docs", None))  # a folder is the files under it, before any reader sees the request
-    except HostStop as stop:
-        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix, **_cause_of(stop)})
-        return 2
-    refused = _scan_cases(Path(args.project).resolve(), args)
-    if refused is not None:
-        return refused
-    # --docs and --reference are read before the run is created, as --cases: a refusal leaves no orphan run
-    from tools.skillsrc_manifest import SkillsrcError
+    from tools import scan_plan
 
-    try:
-        scan_preflight(Path(args.project).resolve(), getattr(args, "docs", None), getattr(args, "cases", None), getattr(args, "reference", None))
-    except HostStop as stop:
-        _print({"status": "error", "stage": "scan", "reason": stop.code, "detail": str(stop), "fix": stop.fix, **_cause_of(stop)})
+    _PRINTED.clear()
+    project = Path(args.project).resolve()
+    # The plan of scan: every refusal that is known before a run is made — the request, .skillsrc, the module, the inventory, the documents, the context, the mode — is said here, by the first stop
+    # of the plan, and no run or file of the project is written for it.  The plan reads the files of the request once; the command goes on with what it found.
+    plan = scan_plan.build_plan(project, list(getattr(args, "docs", None) or []), profile=getattr(args, "profile", None), module=getattr(args, "module", None),
+                                target=getattr(args, "target", None), cases=getattr(args, "cases", None), reference=getattr(args, "reference", None), full=False)
+    if refusals := scan_plan.refusals(plan):
+        _print(scan_plan.refusal_payload(refusals[0]))
         return 2
-    except SkillsrcError as error:  # a foreign .skillsrc — its code, message and fix, and no run
-        _print({"status": "error", "stage": "scan", "reason": error.code, "code": error.code, "message": str(error), "fix": error.fix})
-        return 2
+    args.profile, args.docs = plan["profile"], plan["docs"]
+    if plan["cases"]:
+        args.cases, args.cases_read, args.cases_hidden, args.cases_sha256 = plan["cases"]
+    args.plan_notes = scan_plan.plan_note_rows(plan)
+    args.plan_inventory, args.plan_inventory_key = plan.get("inventory"), plan.get("inventory_key")  # the first build of the scan, when nothing it writes before it changes the tree
+    args.plan_skillsrc = _skillsrc_stamp(project)
+    args.plan_warnings = [row["message"] for row in plan["verdicts"] if row["id"] == "docs:size" and row["level"] == "WARN"]
     code = _scan(args)
     run_id = _PRINTED[-1].get("run_id") if _PRINTED else None
     if run_id:
@@ -318,7 +302,9 @@ def _scan(args: Any) -> int:
         module_root, module = _resolve_scan_module(project, getattr(args, "module", None), skillsrc_document)
         module_path = module_root.resolve().relative_to(project).as_posix() or "."
         scope["module"] = module_path
-        task_files = _outside_task_files(project, module_root, getattr(args, "docs", None), getattr(args, "cases", None))
+        planned = getattr(args, "plan_inventory_key", None)
+        task_files = ([Path(path) for path in planned[1]] if planned and planned[0] == str(module_root.resolve())  # the plan found them for this module: not looked for again
+                      else _outside_task_files(project, module_root, getattr(args, "docs", None), getattr(args, "cases", None)))
         append_event(
             run_root,
             "MODULE_SELECTED",
@@ -326,13 +312,20 @@ def _scan(args: Any) -> int:
             artifact_digest=module_selection_digest(project, module_path),
         )
         pack = _scan_skill_pack_root(project)
-        inventory = build_inventory(
-            project,
-            module_root,
-            skill_pack_root=pack,
-            generated_roots=(project / ".pilot-runs",),
-            proved_dependency_files=task_files,
-        )
+        held = getattr(args, "plan_inventory", None)  # the plan built it for this very module and these documents, before .skillsrc was written or kept: the second build below compares it by the bytes
+        planned_stamp = getattr(args, "plan_skillsrc", None)
+        if (held is not None and planned_stamp is not None and planned_stamp[1] and getattr(args, "plan_inventory_key", None) == (str(module_root.resolve()), tuple(sorted(map(str, task_files))))
+                and _skillsrc_stamp(project) == planned_stamp):  # the run folder is a left-out folder of the inventory once it is there: a plan made before it lies elsewhere
+            inventory = held
+        else:  # the first scan of the project (.skillsrc or .pilot-runs made by this scan), or the module is another one: built again, the secret scanner skips the bytes the plan judged
+            inventory = build_inventory(
+                project,
+                module_root,
+                skill_pack_root=pack,
+                generated_roots=(project / ".pilot-runs",),
+                proved_dependency_files=task_files,
+                scanned=(held or {}).get("files") or None,
+            )
         prefix = "" if module_path == "." else module_path + "/"
         scope["parent_files"] = [item["project_path"] for item in inventory["files"] if prefix and item.get("origin") != "context" and not item["project_path"].startswith(prefix)]
         baseline = _scan_execution_baseline(project, module_root, module, inventory, args)

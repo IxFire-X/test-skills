@@ -120,11 +120,11 @@ def test_the_over_budget_hint_names_the_target_and_the_exclude() -> None:
 
 
 def _context_cases_of_ready(project: Path, monkeypatch: pytest.MonkeyPatch, typed: str) -> list:
-    from tools import ready
+    from tools import ready, scan_plan
 
     seen: list = []
-    real = ready.check_context
-    monkeypatch.setattr(ready, "check_context", lambda *args, **kwargs: (seen.append(args[-1]), real(*args, **kwargs))[1])
+    real = scan_plan.check_context
+    monkeypatch.setattr(scan_plan, "check_context", lambda *args, **kwargs: (seen.append(args[-1]), real(*args, **kwargs))[1])
     ready.check(project, ["docs/req.md"], "cases-only-v1", None, None, typed)
     return seen
 

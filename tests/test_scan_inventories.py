@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_p6a_multimodule import DOC, FIXTURE
-from tools import project_inventory, run_journal, run_pipeline, run_scan
+from tools import project_inventory, run_journal, run_pipeline, run_scan, scan_plan
 
 MODULE = "api"
 SOURCE = "api/src/main/java/demo/api/Greeter.java"
@@ -32,16 +32,28 @@ def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, *, expect: int = 0) ->
     return json.loads(json.dumps(printed[-1], ensure_ascii=False))
 
 
-def _digests(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def _digests(monkeypatch: pytest.MonkeyPatch, with_the_plan: bool = False) -> list[str]:
+    """The digests of the builds the scan makes itself; ``with_the_plan``: also the build of the plan of scan (``tools.scan_plan``), which is the scan's first build when the scan leaves ``.skillsrc`` as it was."""
     seen: list[str] = []
     real = project_inventory._build_inventory
+    planning: list[int] = []
 
     def counted(*args, **kwargs):
         built = real(*args, **kwargs)
-        seen.append(built["digest"])
+        if with_the_plan or not planning:
+            seen.append(built["digest"])
         return built
 
+    def planned(*args, **kwargs):
+        planning.append(1)
+        try:
+            return real_plan(*args, **kwargs)
+        finally:
+            planning.pop()
+
+    real_plan = scan_plan.build_plan
     monkeypatch.setattr(project_inventory, "_build_inventory", counted)
+    monkeypatch.setattr(scan_plan, "build_plan", planned)
     return seen
 
 
@@ -57,6 +69,22 @@ def test_a_scan_without_a_change_gets_one_digest_from_both_builds_of_the_invento
     seen = _digests(monkeypatch)
     _scan(project, monkeypatch)
     assert len(seen) == 2 and seen[0] == seen[1], seen
+
+
+def test_the_plan_of_scan_is_the_first_build_when_scan_leaves_skillsrc_as_it_was(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _scan(project, monkeypatch)  # the first scan makes .skillsrc
+    seen = _digests(monkeypatch, with_the_plan=True)
+    _scan(project, monkeypatch)
+    assert len(seen) == 2 and seen[0] == seen[1], seen  # the plan and the second build of the scan: no third walk of the project
+
+
+def test_the_first_scan_of_a_project_makes_skillsrc_and_builds_what_the_plan_built_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    assert not (project / ".skillsrc").exists()
+    seen = _digests(monkeypatch, with_the_plan=True)
+    _scan(project, monkeypatch)
+    assert len(seen) == 3 and seen[0] != seen[1] and seen[1] == seen[2], seen  # .skillsrc is a file of the inventory: the plan could not know it
 
 
 def test_a_scan_builds_the_inventory_at_most_twice_with_the_package_inside_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

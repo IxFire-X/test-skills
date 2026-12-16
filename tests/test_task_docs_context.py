@@ -28,11 +28,12 @@ def _context_paths(payload: dict) -> set[str]:
     return selected
 
 
-def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, docs: list[str] | None, target: str | None = None, expect: int = 0) -> dict:
+def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, docs: list[str] | None, target: str | None = None, expect: int = 0, cases: str | None = None) -> dict:
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
     args = _args(project, target)
     args.docs = docs
+    args.cases = cases
     args.profile = "cases-only-v1"
     assert run_pipeline.cmd_scan(args) == expect, payloads[-1]
     return payloads[-1]
@@ -103,8 +104,11 @@ def test_a_secret_task_document_is_out_of_the_inventory_and_stops_with_its_rule(
 
 
 def test_without_docs_the_selection_is_unchanged_and_warns_about_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_project import CSV
+
     project, _module = _two_tasks(tmp_path)
-    scan = _scan(project, monkeypatch, None)
+    _write(project, "cases/zephyr.csv", CSV)  # a scan without --docs is refused (DOCS_REQUIRED); the CSV of --cases is the requirement document of the run
+    scan = _scan(project, monkeypatch, None, cases="cases/zephyr.csv")
     context = _context_paths(scan)
     assert {"services/api/docs/to_do/T1/spec.md", "services/api/docs/to_do/T2/spec.md"} <= context
     warning = next(item for item in scan["warnings"] if "to_do" in str(item))

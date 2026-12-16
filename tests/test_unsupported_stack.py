@@ -100,6 +100,6 @@ def test_slnx_is_a_dotnet_sign(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert ".NET: *.slnx" in stop["message"]
 
 
-def test_an_existing_skillsrc_does_not_make_it_invalid(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_skillsrc_that_is_no_schema_is_said_first_by_the_words_of_scan(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     [stop] = _stops(_run_ready(capsys, _project(tmp_path, {".skillsrc": "{}", "src/App.csproj": "<Project/>", "Program.cs": "class P {}\n"})))
-    assert "невалиден" not in stop["message"] and ".NET: *.csproj" in stop["message"]
+    assert stop["message"].startswith("schema_invalid") and ".skillsrc" in stop["fix"]  # the first stop of scan: the stack is looked at after the file reads

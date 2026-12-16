@@ -160,10 +160,10 @@ def test_a_whole_file_scan_is_unchanged(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_ready_checks_the_section_of_a_doc(tmp_path: Path) -> None:
-    from tools.ready import check_docs
+    from tools.ready import check
 
     project = _project_with_sections(tmp_path)
-    ok, = check_docs(project, [f"{DOCS}#{FUNCTIONAL}"])
+    ok, = [row for row in check(project, [f"{DOCS}#{FUNCTIONAL}"], "cases-only-v1")["checks"] if row["id"].startswith("docs:")]
     assert ok["level"] == "OK" and "5–16" in ok["message"]
-    missing, = check_docs(project, [f"{DOCS}#Интеграции"])
+    missing, = [row for row in check(project, [f"{DOCS}#Интеграции"], "cases-only-v1")["checks"] if row["id"].startswith("docs:")]
     assert missing["level"] == "STOP" and FUNCTIONAL in missing["message"]

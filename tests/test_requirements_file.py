@@ -97,12 +97,12 @@ def test_a_row_without_a_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
                             "SREQ-0002": (requirements_file.MISSING["empty"], f"{DOC}:2", requirements_file.IN_CASES)}
 
 
-def test_a_run_without_docs_quotes_the_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_run_quotes_the_document_of_a_task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     task, line = "docs/to_do/task.md", "FR-01. Телефон владельца — 10 цифр."
     (tmp_path / "docs" / "to_do").mkdir(parents=True)
     (tmp_path / task).write_text(f"# Задача\n\n{line}\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("# Проект\n", encoding="utf-8")  # a project: the scan reads nothing of to_do to find its module
-    root = Path(openspec_scan(tmp_path, monkeypatch, [])["run_root"])
+    root = Path(openspec_scan(tmp_path, monkeypatch, [task])["run_root"])  # a scan without --docs is refused (DOCS_REQUIRED): the task is named
     capsys.readouterr()
     digest = "sha256:" + hashlib.sha256((tmp_path / task).read_bytes()).hexdigest()
     row = {"source_requirement_id": "SREQ-0001", "display_order": 1, "text": line, "provenance": [f"{task}:3"], "digest": digest}

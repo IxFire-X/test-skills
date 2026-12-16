@@ -228,7 +228,7 @@ def test_an_archived_delta_named_with_a_section_stops_the_scan(tmp_path: Path, m
 def test_a_large_file_outside_the_project_is_refused_as_outside_not_as_too_large(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "huge.md").write_bytes(b"x" * (2 * 1024 * 1024))  # beside the project folder
     refusal = _scan_refused(tmp_path, monkeypatch, {BASE: SPEC}, [BASE, "../huge.md"], capsys)
-    assert refusal["reason"] == "SNAPSHOT_DOCS" and "outside the project" in refusal["detail"], refusal
+    assert refusal["reason"] == "SNAPSHOT_DOCS" and "вне проекта" in refusal["detail"], refusal
 
 
 SECOND = "openspec/changes/archive/2026-11-01-update/specs/other/spec.md"

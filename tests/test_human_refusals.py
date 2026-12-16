@@ -10,7 +10,7 @@ import pytest
 
 from tools import run_pipeline
 from tools.fixes import FAMILY_HUMAN, HUMAN, REASONS, human_for
-from tools.ready import _question_text
+from tools.scan_plan import _question_text
 
 # words of the package's inside: the tester does not know them
 INTERNAL = ("батч", "пачк", "квитанц", "digest", "канон", "стади", "журнал", "слот", "p7", "sreq", "creq", "описи")

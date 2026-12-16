@@ -9,7 +9,7 @@ import pytest
 from tests.test_openspec_applied import ADD, BASE, DELTA, DOCS, MODIFY, SEARCH, _entries, _project, _scan
 from tests.test_stage_steps import _junction
 from tests.test_task_docs_context import _write
-from tools import ready, run_pipeline
+from tools import ready, run_pipeline, scan_plan
 from tools.build_context import RequirementConflict, openspec_applied
 from tools.fixes import human_for
 
@@ -71,4 +71,4 @@ def test_a_spec_behind_a_link_out_of_the_project_is_not_read(tmp_path: Path) -> 
     _write(project, DELTA, ADD + SEARCH)
     (project / "openspec" / "specs").mkdir(parents=True)
     _junction(project / "openspec" / "specs" / "owners", outside)
-    assert ready.check_openspec_base(project, [BASE, "openspec/changes/add-search"]) == []
+    assert scan_plan.check_openspec_base(project, [BASE, "openspec/changes/add-search"]) == []

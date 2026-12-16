@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import pytest
 
@@ -214,7 +214,7 @@ def test_the_requirements_document_is_parsed_once_by_ready(tmp_path: Path, monke
         return real(*args, **kwargs)
 
     monkeypatch.setattr(run_scan, "_read_docs", counting)
-    assert ready.check(project, [DOC], "cases-only-v1")["status"] == "READY"
+    assert not _stops(ready.check(project, [DOC], "cases-only-v1"))
     assert count["parsed"] == 1
 
 

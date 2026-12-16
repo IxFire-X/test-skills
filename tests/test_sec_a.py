@@ -126,12 +126,12 @@ def test_a_typographic_quote_or_an_exclamation_mark_is_not_printed(token: str) -
 
 
 def _builders():
-    from tools import ready, run_pipeline
+    from tools import run_pipeline, scan_plan
 
     return {
         "scan": lambda bad: run_pipeline._scan_command(Path("project"), {"docs": [bad]}),
         "fix": lambda bad: run_pipeline._exact_fix("python -m tools.run_pipeline status --project <project>", Path(bad), Path("run"), "a" * 32),
-        "self-review": lambda bad: ready._self_review_scan(Path(bad), [], "cases-only-v1", None),
+        "self-review": lambda bad: scan_plan._self_review_scan(Path(bad), [], "cases-only-v1", None),
     }
 
 

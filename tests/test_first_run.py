@@ -155,7 +155,7 @@ def test_ready_offers_the_system_mvn_for_a_missing_wrapper(tmp_path: Path, monke
 
 
 def test_a_gradle_project_without_wrapper_is_a_warning(tmp_path: Path) -> None:
-    from tools.ready import execution_facts
+    from tools.scan_plan import execution_facts
 
     project = tmp_path / "gradle"
     _write(project, "build.gradle", "dependencies { testImplementation 'org.junit.jupiter:junit-jupiter:5.10.0' }\n")

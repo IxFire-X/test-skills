@@ -22,7 +22,6 @@ from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import SECRET_DIRS
-from tools.stack_catalog import NO_AUTOTEST_FIX, no_autotest_message
 from tools.secret_rules import secret_rule
 from tools.run_facts import durable_status_facts as _durable_status_facts
 from tools.run_store import earlier_run_note, run_roots
@@ -219,7 +218,7 @@ def _local_input(raw: str, flag: str) -> None:
     from tools.output_guard import local_path_text
 
     if not local_path_text(str(raw)):
-        raise HostStop("SNAPSHOT_DOCS", f"{flag.removeprefix('--')} path is not a local path: {raw}",
+        raise HostStop("SNAPSHOT_DOCS", f"{raw}: не локальный путь (UNC или устройство)" if flag == "--docs" else f"{flag.removeprefix('--')} path is not a local path: {raw}",
                        fix=f"укажите {flag} путём внутри проекта, не UNC и не путём устройства")
 
 
@@ -248,10 +247,10 @@ def _input_files(project: Path, paths: Sequence[str] | None, flag: str, *, outsi
         try:
             confined = _confined(project, candidate if candidate.is_absolute() else project / candidate)
         except ValueError:
-            raise HostStop("SNAPSHOT_DOCS", f"{flag.removeprefix('--')} path is outside the project: {raw}",
-                           fix=outside_fix or f"укажите {flag} путём внутри проекта") from None
+            raise HostStop("SNAPSHOT_DOCS", f"{raw} вне проекта" if flag == "--docs" else f"{flag.removeprefix('--')} path is outside the project: {raw}",
+                           fix=outside_fix or ("положите документ внутрь проекта и укажите путь от его корня" if flag == "--docs" else f"укажите {flag} путём внутри проекта")) from None
         if not os.path.lexists(confined):  # no such path: a typo, or an area a change only adds — not the link the table's fix is about
-            raise HostStop("SNAPSHOT_DOCS", f"{flag.removeprefix('--')} path does not exist: {raw}", fix=_missing_path_fix(project, confined, flag))
+            raise HostStop("SNAPSHOT_DOCS", f"{raw} не найден" if flag == "--docs" else f"{flag.removeprefix('--')} path does not exist: {raw}", fix=_missing_path_fix(project, confined, flag))
         if _is_reparse(confined) or not confined.is_file():
             raise HostStop("SNAPSHOT_DOCS", f"{flag.removeprefix('--')} path is missing or a reparse point: {raw}")
         rel = confined.relative_to(project.resolve()).as_posix()
@@ -321,10 +320,10 @@ def _docs_entries(project: Path, docs: list[str] | None) -> list[dict[str, str]]
     return _docs_read(project, docs)[0]
 
 
-def _docs_read(project: Path, docs: list[str] | None) -> tuple[list[dict[str, str]], dict[str, str]]:
-    """``(the entries of --docs, the sha256 of the raw bytes of each file by its path)`` — the second is what the inventory binds a document by.
-    The files are read once for the same ``docs`` in one command (the closure keeps the result, never a refusal); each reader that holds an inventory
-    compares the raw digests with it (``_bound_docs``)."""
+def _docs_full(project: Path, docs: list[str] | None) -> tuple[list[dict[str, str]], dict[str, str], dict[str, str]]:
+    """``(the entries of --docs, the sha256 of the raw bytes of each file by its path, the whole text of each file by its path)`` — the second is what the inventory binds
+    a document by, the third what a sectioned entry leaves out (the size of a document is judged by the whole of it).  The files are read once for the same ``docs`` in one
+    command (the closure keeps the result, never a refusal); each reader that holds an inventory compares the raw digests with it (``_bound_docs``)."""
     from tools.run_store import CLOSURE_CACHE
 
     cache = CLOSURE_CACHE.get()
@@ -333,14 +332,21 @@ def _docs_read(project: Path, docs: list[str] | None) -> tuple[list[dict[str, st
         return _read_docs(project, docs)
     if key not in cache:
         cache[key] = _read_docs(project, docs)
-    entries, raw = cache[key]
-    return [dict(row) for row in entries], dict(raw)
+    entries, raw, texts = cache[key]
+    return [dict(row) for row in entries], dict(raw), dict(texts)
 
 
-def _read_docs(project: Path, docs: list[str] | None) -> tuple[list[dict[str, str]], dict[str, str]]:
+def _docs_read(project: Path, docs: list[str] | None) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """``(the entries of --docs, the sha256 of the raw bytes of each file by its path)``: ``_docs_full`` without the whole texts."""
+    entries, raw, _texts = _docs_full(project, docs)
+    return entries, raw
+
+
+def _read_docs(project: Path, docs: list[str] | None) -> tuple[list[dict[str, str]], dict[str, str], dict[str, str]]:
     from tools.doc_sections import resolve_spec
 
     entries: list[dict[str, str]] = []
+    texts: dict[str, str] = {}
     sections: dict[str, list[str] | None] = {}  # --docs path#Section — the sections of the file, their headings by path (None: the whole file)
     files: list[tuple[str, bytes]] = []
     for raw in docs or []:
@@ -363,7 +369,8 @@ def _read_docs(project: Path, docs: list[str] | None) -> tuple[list[dict[str, st
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError as error:
-            raise ValueError(f"DOCS_ENCODING: docs file is not UTF-8: {rel}; fix: сохрани документ в UTF-8 и повтори scan") from error
+            raise ValueError(f"DOCS_ENCODING: {rel} не в UTF-8; fix: сохраните документ в кодировке UTF-8 и повторите команду") from error
+        texts[rel] = text
         entry = {"path": rel, "sha256": _digest_bytes(data), "content": text}
         if sections[rel] is not None:
             entry.update(_section_entry(rel, text, list(sections[rel] or [])))
@@ -374,7 +381,7 @@ def _read_docs(project: Path, docs: list[str] | None) -> tuple[list[dict[str, st
 
     if len(named := sorted(openspec_selected_changes([row["path"] for row in entries]))) > 1:  # one change per run; before any run exists
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "в --docs названы файлы нескольких живых изменений OpenSpec: " + ", ".join(named), cause="several-changes")
-    return entries, {rel: _digest_bytes(data) for rel, data in files}
+    return entries, {rel: _digest_bytes(data) for rel, data in files}, texts
 
 
 def _bound_docs(inventory: Mapping[str, Any], raw: Mapping[str, str]) -> None:
@@ -478,39 +485,22 @@ def _docs_projection(snapshot: list[dict[str, str]]) -> list[dict[str, str]]:
 
 
 def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
-    """``{"reason", "fix"}`` when the module of a local-pilot request cannot be built and tested by the package."""
+    """``{"reason", "fix"}`` when the module of a local-pilot request cannot be built and tested by the package (the reasons are those of the plan of ``scan``)."""
     from tools.init_skillsrc import InitError, NeedsInput
-    from tools.discover_project import kotlin_tests  # imported where used, as the ones below
-    from tools.ready import execution_facts, run_modules, select_module
+    from tools.scan_plan import lowering, mode_stop, run_modules, select_module
     from tools.skillsrc_manifest import SkillsrcError
 
     try:
-        modules = run_modules(project, getattr(args, "module", None))  # the one answer of `ready`: the module the file lacks is added
+        modules = run_modules(project, getattr(args, "module", None))  # the one answer of the plan: the module the file lacks is added
     except (NeedsInput, InitError, SkillsrcError, OSError, ValueError, KeyError, TypeError):
         return None  # .skillsrc and discovery problems are reported by the scan itself
     module, _problem = select_module(modules, getattr(args, "module", None))
     if module is None:
         return None
-    if (module.get("stack") or {}).get("language") == "documents":
-        # a project of documents only has nothing to build — local-pilot is refused, not lowered
-        raise HostStop("NO_BUILD_MODULE", "в проекте только документы, сборки и тестов нет: local-pilot-v1 недоступен",
-                       "повтори scan с --profile cases-only-v1 — кейсы по документам без автотестов")
-
-    language = (module.get("stack") or {}).get("language")
-    if (said := no_autotest_message(language, language == "java" and kotlin_tests(module))) is not None:
-        raise HostStop("NO_AUTOTEST_LANGUAGE", said, NO_AUTOTEST_FIX)  # the package has no adapter for the language: refused, not lowered
-    if (module.get("paths") or {}).get("context") and not module.get("service_url_env"):
-        # the tests call an application the package does not start; without the stand's address — cases only
-        return {"reason": "модуль только с тестами: приложение поднимает человек, адрес стенда не объявлен",
-                "fix": "укажите в .skillsrc у модуля service_url_env: <ИМЯ> — переменную окружения с адресом поднятого стенда"}
-    facts = execution_facts(project, module)
-    if not facts["ready"]:
-        return {"reason": str(facts["reason"]), "fix": str(facts["fix"])}
-    # the same baseline blockers the freeze would meet, known before the run is created.
-    blockers = _baseline_blockers(project, module)
-    if not blockers:
-        return None
-    return {"reason": "; ".join(f"{row['file']}: {row['reason']}" for row in blockers), "fix": "; ".join(row["fix"] for row in blockers)}
+    if (stop := mode_stop(module)) is not None:  # a project of documents, a language with no autotests: refused, not lowered
+        raise HostStop(stop[0], stop[1], stop[2])
+    found = lowering(project, module)
+    return {"reason": "; ".join(row["message"] for row in found), "fix": "; ".join(row["fix"] for row in found)} if found else None
 
 
 def _baseline_blockers(project: Path, module: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -589,11 +579,10 @@ def _resolve_scan_module(project: Path, module_id: str | None, skillsrc_document
     except SkillsrcError as error:
         if error.code != "module_unknown":
             raise
-        # --module takes the id of .skillsrc, or the folder of that module (the id of a plain folder is its path)
-        known = ", ".join(f"{row['id']} (root {row.get('root')})" for row in normalized["modules"])
-        ids = [str(row["id"]) for row in normalized["modules"]]
-        raise HostStop("MODULE_UNKNOWN", f"модуля {module_id} нет в .skillsrc: --module — id модуля или путь его папки; модули: {known}",
-                       f"--module {printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids)) from error
+        from tools.scan_plan import module_unknown  # --module takes the id of .skillsrc, or the folder of that module (the id of a plain folder is its path)
+
+        detail, fix = module_unknown(normalized["modules"], module_id)
+        raise HostStop("MODULE_UNKNOWN", detail, fix) from error
     return resolve_module_root(project, module), module
 
 
@@ -614,15 +603,15 @@ def _context_scope_ids(inventory: Mapping[str, Any], project: Path, module_root:
     raw = str(target).replace("\\", "/").strip()
     candidate = Path(raw)
     if not raw or candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts) or ":" in raw:
-        raise HostStop("SOURCE_TARGET_INVALID", "target must stay inside selected module")
+        raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target must stay inside selected module")
     target_path = module_root / Path(*candidate.parts)
     if _is_reparse(target_path) or not target_path.exists():
-        raise HostStop("SOURCE_TARGET_INVALID", "target is missing or a reparse point")
+        raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target is missing or a reparse point")
     try:
         target_rel = target_path.resolve().relative_to(project.resolve()).as_posix()
         target_path.resolve().relative_to(module_root.resolve())
     except ValueError as error:
-        raise HostStop("SOURCE_TARGET_INVALID", "target escapes selected module") from error
+        raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target escapes selected module") from error
     prefix = target_rel + "/"
     selected = [
         str(item["opaque_id"])
@@ -633,7 +622,7 @@ def _context_scope_ids(inventory: Mapping[str, Any], project: Path, module_root:
         and (item["project_path"] == target_rel or item["project_path"].startswith(prefix))
     ]
     if not selected:
-        raise HostStop("SOURCE_TARGET_INVALID", "target contains no eligible inventory file")
+        raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target contains no eligible inventory file")
     return selected
 
 
@@ -1140,6 +1129,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
     """The answer of a scan that made (or finished) the run."""
     context_skipped = plan["context_skipped"]
     unread = plan["own_runs_unread"]
+    context_warnings = [*context_warnings, *(text for text in getattr(args, "plan_warnings", ()) if text not in context_warnings)]  # what the plan of scan warns of beside it (the size of the document)
     if getattr(args, "cases_read", None):
         context_warnings = [*context_warnings, f"CSV {args.cases}: кейсов {args.cases_read}", *filter(None, [getattr(args, "cases_hidden", "")])]
     context_warnings = [*context_warnings, *(plan.get("style_samples") or (0, 0, 0, []))[3], *filter(None, [(plan.get("reference") or (0, 0, 0, ""))[3]])]
@@ -1167,6 +1157,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **({"warnings": list(context_warnings)} if context_warnings else {}),
         **_skillsrc_defaults(project, module),
         **({"abandoned_runs": list(abandoned)} if abandoned else {}),
+        **({"plan_notes": list(notes)} if (notes := getattr(args, "plan_notes", None)) else {}),
         **extra,
         reuse=_marker_reuse(run_root, attempt_id),
     )
@@ -1281,7 +1272,7 @@ def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None
     for path, problem in problems.items():
         if path == cases and path not in [row["path"] for row in _docs_entries(project, docs)]:
             continue
-        raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem}", task_doc_fix(path, problem), cause=task_doc_cause(problem))
+        raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит", task_doc_fix(path, problem), cause=task_doc_cause(problem))
     return files
 
 
@@ -1317,7 +1308,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
         item = by_path.get(path)
         if item is None:
             note = _exclusion_note(inventory, path)
-            raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не входит в inventory выбранного модуля" + note, task_doc_fix(path, note),
+            raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не входит в inventory выбранного модуля{note} — модель его не получит", task_doc_fix(path, note),
                            cause=task_doc_cause(note))
         task_ids.append(str(item["opaque_id"]))
     _bound_docs(inventory, raw)
@@ -1390,12 +1381,11 @@ def _left_mark(root: Path) -> str | None:
 # Public names for run_pipeline (the command scan and status) and the modules that take them: the same objects under names
 # without an underscore (P1).
 baseline_check = _baseline_check
-digest_bytes = _digest_bytes
 durable_status = _durable_status
 read_skillsrc_binding = _read_skillsrc_binding
 docs_entries = _docs_entries
-reference_cases = _reference_cases
-style_samples = _style_samples
+docs_full = _docs_full
+skillsrc_preflight = _skillsrc_preflight
 init_skillsrc_run = _init_skillsrc_run
 resolve_scan_module = _resolve_scan_module
 scan_skill_pack_root = _scan_skill_pack_root

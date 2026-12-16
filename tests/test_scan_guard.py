@@ -226,4 +226,4 @@ def test_a_target_is_a_path_from_the_root_of_the_module_and_the_advice_says_so(t
     assert code == 2 and refused["reason"] == "SOURCE_TARGET_INVALID", refused
     code, taken = _scan(project, monkeypatch, target="src/app.py")  # from the root of the module (run_scan: module_root / target)
     assert code == 0, taken
-    assert "относительно корня модуля" in fix_for("SOURCE_TARGET_INVALID") and "корня проекта" not in fix_for("SOURCE_TARGET_INVALID")
+    assert "(от его корня)" in fix_for("SOURCE_TARGET_INVALID") and "корня проекта" not in fix_for("SOURCE_TARGET_INVALID")

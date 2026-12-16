@@ -25,7 +25,7 @@ DOC = "docs/token-decoding-requirements.md"
 
 def _ready_row(project: Path, doc: str, **kwargs) -> dict:
     report = check(project, [doc], profile="cases-only-v1", **kwargs)
-    return next(item for item in report["checks"] if item["id"] == f"docs:{doc}")
+    return next((item for item in report["checks"] if item["level"] == "STOP" and item["id"].startswith("docs")), None) or next(item for item in report["checks"] if item["id"] == f"docs:{doc}")
 
 
 def test_ready_and_scan_give_one_fix_for_the_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,7 +108,7 @@ def _no_module(tmp_path: Path, doc: str, text: str) -> Path:
 def _row(project: Path, doc: str) -> dict:
     report = check(project, [doc], profile="cases-only-v1")
     assert not any(item["id"] == "scan" for item in report["checks"]), "a module was chosen"
-    return next(item for item in report["checks"] if item["id"] == f"docs:{doc}")
+    return next(item for item in report["checks"] if item["level"] == "STOP" and item["id"].startswith("docs"))
 
 
 def test_ready_stops_while_no_module_can_be_chosen(tmp_path: Path) -> None:

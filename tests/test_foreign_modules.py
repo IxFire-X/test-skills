@@ -307,7 +307,7 @@ def test_ready_and_the_first_scan_say_the_same_of_a_module_the_file_lacks(tmp_pa
 
 
 def test_the_hint_of_a_failed_skillsrc_check_names_the_module(tmp_path: Path, monkeypatch) -> None:
-    import tools.ready as ready
+    from tools import scan_plan
 
     project = _click_like(tmp_path)
     module = _ids(project)["app"]
@@ -315,6 +315,6 @@ def test_the_hint_of_a_failed_skillsrc_check_names_the_module(tmp_path: Path, mo
     def broken(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(ready, "check_skillsrc", broken)
+    monkeypatch.setattr(scan_plan, "check_skillsrc", broken)
     rows = {row["id"]: row for row in check(project, ["app/docs/req.md"], "cases-only-v1", module)["checks"]}
     assert f"--module {module}" in rows["skillsrc"]["fix"].replace('"', ""), rows["skillsrc"]

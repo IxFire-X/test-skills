@@ -427,7 +427,7 @@ def test_run_and_module_reparse_components_never_escape(tmp_path: Path) -> None:
     else:
         unsafe_runs.symlink_to(outside, target_is_directory=True)
     try:
-        with pytest.raises(ValueError, match="unsafe run root"):
+        with pytest.raises(ValueError, match="прогоны по ссылкам не пишутся"):
             create_run(tmp_path, "cases-only-v1", AUTHORIZATION)
         assert not list(outside.iterdir())
     finally:

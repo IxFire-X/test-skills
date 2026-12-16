@@ -135,7 +135,10 @@ FIXES: dict[str, str] = {
                            "(или права на чтение) и повторите scan; нужен новый — `python -m tools.init_skillsrc --project <проект> --write`",
     "RUN_ROOT_UNSAFE": ".pilot-runs в проекте (или папка прогона в нём) — ссылка: junction или симлинк, прогоны по ссылкам не пишутся. Удалите ссылку "
                        "(rmdir для junction, rm для симлинка — содержимое целевой папки останется) и повторите команду: прогоны создаются в самом проекте",
-    "SOURCE_TARGET_INVALID": "--target — путь внутри выбранного модуля проекта (относительно корня модуля), без «..»",
+    "SOURCE_TARGET_INVALID": "укажите --target путём внутри модуля (от его корня), который существует",
+    "DOCS_REQUIRED": "добавьте --docs <путь внутри проекта>",
+    "MODULE_REQUIRED": "повторите команду с --module <id> из этого списка",
+    "MODULE_ROOT_INVALID": "в .skillsrc у модуля root — путь его папки от корня проекта (папка есть, без «..» и ссылок); поправьте и повторите команду",
     "SNAPSHOT_DOCS": "--docs и --reference — пути внутри проекта к существующим файлам или папкам, не ссылкам и не junction",
     "EXECUTION_COORDINATES": "--run — один точный run_id этого проекта из run_pipeline status; --project — корень проекта прогона",
     "EXECUTION_RECEIPT": "выполнение закончилось, а квитанция не записана или не читается: повтори команду (она идемпотентна), "
@@ -569,7 +572,7 @@ _FAMILY_CODES = {
     "ASK_HUMAN": """INDEPENDENCE_UNVERIFIED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
         OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT TASK_DOC_SECTION_CONFLICT
         TASK_DOC_SECTION_MISSING CONTEXT_ALL_SKIPPED CONTEXT_EXCLUDE_TASK_DOCUMENT CONTEXT_FILE_TOO_LARGE CONTEXT_ROOT_INVALID CONTEXT_TASK_DOCUMENT_TOO_LARGE
-        GENERATOR_CONTEXT_NOT_IMPLEMENTED PROJECT_NOT_FOUND MODULE_UNKNOWN NO_BUILD_MODULE NO_AUTOTEST_LANGUAGE SOURCE_TARGET_INVALID SKILLSRC_UNREADABLE INVENTORY_INVALID
+        GENERATOR_CONTEXT_NOT_IMPLEMENTED PROJECT_NOT_FOUND MODULE_UNKNOWN NO_BUILD_MODULE NO_AUTOTEST_LANGUAGE SOURCE_TARGET_INVALID SKILLSRC_UNREADABLE INVENTORY_INVALID DOCS_REQUIRED MODULE_REQUIRED MODULE_ROOT_INVALID
         COMMAND_NOT_PRINTABLE RUN_ROOT_UNSAFE OUTPUT_DIR_OUTSIDE_RUN OUTPUT_DIRECTORY_ERROR HARDLINK_UNAVAILABLE PARTIAL_HEADER_NOT_PLACED
         STATUS_HEADER_NOT_PLACED REUSE_SOURCE_INVALID CANDIDATE_REVISION IMPORT_CSV_SECRET IMPORT_CSV_V4 ZEPHYR_CSV_COLUMNS ZEPHYR_CSV_DELIMITER
         ZEPHYR_CSV_ENCODING ZEPHYR_CSV_NOT_CSV ZEPHYR_CSV_PROFILE NAME_TEMPLATE_PROFILE ZEPHYR_CSV_ROWS ZEPHYR_EXPORT_CASES ZEPHYR_EXPORT_CONFLICT ZEPHYR_EXPORT_RUN_MISMATCH

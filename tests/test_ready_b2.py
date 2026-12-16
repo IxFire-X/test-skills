@@ -17,7 +17,8 @@ from tests.test_context_filter import BIG, DOCS, MODULE, _project, _scan
 from tests.test_first_run import _python_project, _write
 from tests.test_secret_inputs import _two_test_roots
 from tests.helpers_cli import run_cli
-from tools.ready import _table, check, check_scan
+from tools.ready import _table, check
+from tools.scan_plan import check_scan
 
 
 
@@ -98,4 +99,4 @@ def test_ready_cases_without_docs_has_no_docs_stop(tmp_path: Path) -> None:
 def test_ready_without_cases_and_docs_keeps_the_docs_stop(tmp_path: Path) -> None:
     report = check(_project(tmp_path), [], profile="cases-only-v1")
     [row] = [row for row in report["checks"] if row["id"] == "docs"]
-    assert (row["level"], row["message"], row["fix"]) == ("STOP", "не указан ни один документ требований", "добавьте --docs <путь внутри проекта>")
+    assert (row["level"], row["message"], row["fix"]) == ("STOP", "DOCS_REQUIRED: не указан ни один документ требований", "добавьте --docs <путь внутри проекта>")  # scan refuses with the same code and words

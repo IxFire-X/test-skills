@@ -11,7 +11,7 @@ import pytest
 
 from tests.helpers_project import csv_project
 from tests.helpers_run import csv_scan
-from tools import doc_sections, run_pipeline
+from tools import doc_sections, run_scan
 from tools.cases_import import CasesImportError, read_cases, refuse_repeated_keys, refuse_secrets
 
 TOKEN = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2"  # a token by its signature, built in pieces
@@ -86,14 +86,14 @@ def test_a_plain_key_next_to_a_hidden_value_is_taken() -> None:
 def test_a_csv_changed_after_the_check_is_judged_by_the_bytes_the_run_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bad = _csv(_case(key="pass:" + VALUE))
     project = csv_project(tmp_path, _csv(_case(key="K-1")))
-    check = run_pipeline.check_cases
+    check = run_scan.check_cases  # the plan of scan makes the check
 
     def changed_after_the_check(path: Path, cases: str):
         out = check(path, cases)
         (path / cases).write_bytes(bad.encode("utf-8"))
         return out
 
-    monkeypatch.setattr(run_pipeline, "check_cases", changed_after_the_check)
+    monkeypatch.setattr(run_scan, "check_cases", changed_after_the_check)
     code, scan = csv_scan(project, monkeypatch, profile="cases-only-v1")
     assert code == 0, scan.get("reason")  # the window is in the scan: it takes the file, the run refuses it
     from tools import api

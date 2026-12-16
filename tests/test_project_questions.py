@@ -77,7 +77,7 @@ def test_a_one_option_question_is_closed_by_its_answer(tmp_path: Path) -> None:
 
 
 def test_the_stop_of_ready_prints_the_format_of_the_answers_and_the_command(tmp_path: Path) -> None:
-    from tools.ready import check_skillsrc
+    from tools.scan_plan import check_skillsrc
 
     _module(tmp_path, "app")
     _module(tmp_path, "scripts", sources=None)

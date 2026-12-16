@@ -138,7 +138,15 @@ def _scan_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change) -> dict
     project, module = _project(tmp_path)
     (module / "src" / "unit.py").write_text("VALUE = 1\n", encoding="utf-8")
     original = run_scan.context_filter
-    monkeypatch.setattr(run_scan, "context_filter", lambda *args, **kwargs: (change(module / "src" / "unit.py"), original(*args, **kwargs))[1])
+    calls: list[int] = []
+
+    def changed_in_the_scan(*args, **kwargs):
+        calls.append(1)
+        if len(calls) > 1:  # the first look is the plan's, before a run is made; the change comes after it, in the scan itself
+            change(module / "src" / "unit.py")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(run_scan, "context_filter", changed_in_the_scan)
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
     assert run_pipeline.cmd_scan(_args(project, "src/unit.py")) == 2

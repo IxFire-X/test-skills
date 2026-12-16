@@ -92,23 +92,16 @@ def test_scan_rejects_an_oversized_context_file_without_silent_truncation(tmp_pa
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
 
     assert run_pipeline.cmd_scan(_args(project, "src/large.py")) == 2
-    from tools.pilot_state import derive_state
-
-    run_root, attempt_id = _durable(payloads[-1])
-    assert not (run_root / "context-selections" / attempt_id).exists()
-    assert [event["event_type"] for event in derive_state(run_root)["events"]] == [
-        "RUN_CREATED", "MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "ATTEMPT_CREATED",
-    ]
-    # FaT-A: an oversized source is a named stop with a fix, no longer the anonymous CONTEXT_SELECTION_INVALID.
+    # The plan of scan refuses an oversized source before a run is made (FaT-A: a named stop with a fix, not the anonymous CONTEXT_SELECTION_INVALID); nothing is left in the project.
     assert payloads[-1]["reason"] == "CONTEXT_FILE_TOO_LARGE" and "paths.exclude" in payloads[-1]["fix"]
+    assert "run_id" not in payloads[-1] and not (project / ".pilot-runs").exists()
 
 
-def test_scan_denied_directory_keeps_diagnostic_run_without_inventory_ready(tmp_path: Path, monkeypatch) -> None:
+def test_scan_refuses_a_denied_directory_before_a_run_is_made(tmp_path: Path, monkeypatch) -> None:
     import os
 
     import pytest
 
-    from tools.pilot_state import derive_state
     from tools.project_inventory import InventoryError, build_inventory
 
     project, module = _project(tmp_path)
@@ -128,17 +121,11 @@ def test_scan_denied_directory_keeps_diagnostic_run_without_inventory_ready(tmp_
 
     assert run_pipeline.cmd_scan(_args(project)) == 2
 
-    scan = payloads[-1]
-    run_root, attempt_id = _durable(scan)
-    assert attempt_id is None
-    assert [event["event_type"] for event in derive_state(run_root)["events"]] == [
-        "RUN_CREATED", "MODULE_SELECTED",
-    ]
+    scan = payloads[-1]  # the plan refuses it: there is no inventory to keep, so no run is made either
     assert scan["reason"] == "INVENTORY_INVALID"
     assert scan["detail"] == "inventory directory is unreadable: services/api/src"
-    assert scan["scope"]["module"] == "services/api"
+    assert "run_id" not in scan and not (project / ".pilot-runs").exists()
     assert "raw-secret-never-publish" not in json.dumps(payloads)
-    assert run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=scan["run_id"])) == 0
 
 
 def test_cases_only_scan_needs_no_runtime_and_cannot_supply_local_execution_proof(tmp_path: Path, monkeypatch) -> None:

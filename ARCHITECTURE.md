@@ -27,7 +27,7 @@
 ловит `tests/test_journal_facade.py` (свежий интерпретатор).
 Направление импортов наверху модуля держит `tests/test_layers.py`: таблица слоёв — в самом тесте (модули, которых ниже нет, поставлены по такой же форме), вверх и вправо по цепочке журнала краснеет; три нынешних нарушения (`run_journal`, `model_records`, `model_steps` → `project_inventory`) записаны в `KNOWN`, список только убывает. Не видны тесту импорт в теле класса или цикла и через `importlib`; импорт под `if TYPE_CHECKING:` не считается.
 ```
-команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  ready  doctor
+команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  scan_plan (план scan: что остановит прогон, до первой записи)  ready  doctor
 шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
                requirements_file
 предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
@@ -71,6 +71,7 @@
 | `api` | обе | JSON-команды `prepare`/`submit` стадий для агента |
 | `run_pipeline` | обе | CLI `scan`/`status`/`finish`/`report`; `materialize`/`ingest` передаёт режиму Б |
 | `run_scan` | обе | что вычисляет `scan`: входы и документы, выбор прогона, контекст и база, `state`/`next` |
+| `scan_plan` | обе | план `scan`: вердикты (стоп или предупреждение: код, текст, fix), опись, режим прогона — только чтение, до первой записи; по нему `scan` отказывает, а `ready` печатает те же вердикты |
 | `run_facts` | обе | факты прогона только чтением — общие для `status`, `finish`, отчёта и команд исполнения |
 | `stages` | обе | стадии прогона и одно правило «следующий шаг по фактам» |
 | `stage_steps` | обе | цикл агента: `status` → `prepare` → модель → `incoming/<стадия>.json` → `submit` |
@@ -80,7 +81,7 @@
 | `step_size` | обе | размер входа шага модели до вызова против бюджета шага; лимиты `.skillsrc` |
 | `call_trace` | обе | счёт вызовов прогона для кампании: с `TRASSA_TRACE=1` — строка на команду в `.pilot-runs/.trace/`, сводка `calls` в `report.json`; без флага ничего |
 | `stand` | обе | стенд модуля и общая среда: правила кейсов и тестов на стенде, модуль попытки по замороженному `.skillsrc`, строка `ingest` о тестах, пропущенных без адреса |
-| `ready` | обе | готовность проекта к первому прогону: все проверки сразу, у каждой — команда исправления |
+| `ready` | обе | готовность проекта к первому прогону: строки машины и сборки (Python, пакет, git, стиль, уровень Java) и вердикты плана `scan`; у каждой — команда исправления |
 | `doctor` | обе | целостность копии пакета: файлы, SHA-256, концы строк |
 | `json_cli` | обе | общий argparse для JSON-команд, один вывод ответа |
 | `fixes` | обе | одна таблица `код отказа → что сделать` |

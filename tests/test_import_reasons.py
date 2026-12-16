@@ -49,7 +49,7 @@ KNOWN = {
     "project_inventory.py": 5,
     "publish_test_case_bundle.py": 2,
     "quarantine.py": 2,
-    "ready.py": 65,
+    "ready.py": 6,
     "release_manifest.py": 1,
     "requirement_lines.py": 2,
     "reuse_evidence.py": 1,

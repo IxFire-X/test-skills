@@ -14,7 +14,8 @@ import pytest
 from tools import run_pipeline
 from tools.module_ids import module_id_for
 from tools.project_inventory import read_execution_baseline
-from tools.ready import check, module_choice
+from tools.ready import check
+from tools.scan_plan import module_choice
 
 FIXTURE = Path(__file__).parent / "fixtures" / "maven-multimodule"
 DOC = "docs/feature.md"
@@ -183,7 +184,7 @@ def test_ready_passes_a_document_of_the_root_for_a_submodule(tmp_path: Path) -> 
 def test_ready_stops_on_a_secret_document_outside_the_module_with_its_rule(tmp_path: Path) -> None:
     project = _project(tmp_path)
     (project / DOC).write_text('# Требования\n\npassword="secret123456"\n', encoding="utf-8")
-    row = next(item for item in check(project, [DOC], profile="cases-only-v1", module="api")["checks"] if item["id"] == f"docs:{DOC}")
+    row = _docs_row(project, DOC)
     assert row["level"] == "STOP" and "token-assignment-v1" in row["message"] and "сузьте" not in row["fix"], row
 
 
@@ -195,8 +196,8 @@ SECTION = DOC + "#Приветствие"
 def _docs_row(project: Path, spec: str) -> dict:
     from tools.ready import check
 
-    report = check(project, [spec], profile="cases-only-v1", module="api")
-    return next(item for item in report["checks"] if item["id"] == f"docs:{spec}")
+    report = check(project, [spec], profile="cases-only-v1", module="api")  # the stop of the document (the plan says it in one row), else its own row
+    return next((item for item in report["checks"] if item["level"] == "STOP" and item["id"].startswith("docs")), None) or next(item for item in report["checks"] if item["id"] == f"docs:{spec}")
 
 
 def test_ready_passes_a_section_of_a_document_of_the_root_for_a_submodule(tmp_path: Path) -> None:

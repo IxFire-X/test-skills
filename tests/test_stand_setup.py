@@ -9,7 +9,7 @@ import pytest
 from tools import stand
 from tools.discover_project import discover_project
 from tools.init_skillsrc import ensure_skillsrc
-from tools.ready import check_shared_data, check_test_level
+from tools.scan_plan import check_shared_data, check_test_level
 from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc
 
 POM = "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>{}</artifactId><version>1</version></project>"

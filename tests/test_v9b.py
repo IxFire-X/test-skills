@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_f5_first_run import _project, _ready, _row, _runs, _scan
-from tools.ready import check_skillsrc, legacy_yaml_keys
+from tools.scan_plan import check_skillsrc, legacy_yaml_keys
 from tools.skillsrc_manifest import SkillsrcError, json_with_comments, parse_skillsrc_bytes
 
 

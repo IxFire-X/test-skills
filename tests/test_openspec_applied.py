@@ -73,9 +73,9 @@ OTHER = SEARCH.replace("Find an owner.", "Find an owner by name.")
 def test_a_real_difference_stops_the_scan_before_any_run_with_its_phrase(tmp_path: Path, capsys: pytest.CaptureFixture[str], spec: str, delta: str, said: str, phrase: str) -> None:
     project = _project(tmp_path, spec, delta)
     assert run_pipeline.main(["scan", "--project", str(project), "--docs", DOCS[0], "--docs", DOCS[1], "--profile", "cases-only-v1"]) == 2
-    stop = json.JSONDecoder().raw_decode(capsys.readouterr().out)[0]  # the run id follows the JSON on the next line
+    stop = json.JSONDecoder().raw_decode(capsys.readouterr().out)[0]
     assert stop["reason"] == CONFLICT and said in stop["detail"] and stop["human"].startswith(phrase), stop
-    assert stop["attempt_id"] is None and stop["fix"] != fix_for(CONFLICT)  # no attempt: the model was not asked
+    assert "run_id" not in stop and "attempt_id" not in stop and not (project / ".pilot-runs").exists() and stop["fix"] != fix_for(CONFLICT)  # the plan refuses: no run, no attempt, the model was not asked
 
 
 def _said(project: Path) -> str:
