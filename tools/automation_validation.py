@@ -371,6 +371,7 @@ def validate_automation_artifact(artifact: Any, document: dict[str, Any]) -> lis
     status = artifacts["automation_status"]
     arrays = ("generated_files", "generated_symbols", "implementation_relations", "manual_dispositions")
     partial = status == "GENERATED" and excluded_rows is not None and bool(blocked_ids)
+    blocked_is_the_answer = status == "BLOCKED" and not automatable_cases(document)  # BLOCKED beside a case to automate is the one refusal of ``automation_acceptance`` (BLOCKED_PARTIAL): no second, other advice here
     if excluded_rows is not None:
         listed = [str(row["case_id"]) for row in excluded_rows]
         for index, case_id in enumerate(listed):
@@ -380,20 +381,21 @@ def validate_automation_artifact(artifact: Any, document: dict[str, Any]) -> lis
             diagnostics.append(_diagnostic("AUTOMATION_EXCLUSION_ORDER", "/artifacts/excluded_cases"))
         elif len(set(listed)) != len(listed):
             diagnostics.append(_diagnostic("AUTOMATION_EXCLUSION_ORDER", "/artifacts/excluded_cases"))
-        if status == "BLOCKED" and listed:
+        if blocked_is_the_answer and listed and blocked_ids:
             diagnostics.append(_diagnostic("AUTOMATION_BLOCKED_CONTENT", "/artifacts/excluded_cases"))
     if partial:
-        for case_id in blocked_ids:
-            if case_id not in excluded:
-                diagnostics.append(_diagnostic("AUTOMATION_EXCLUSION_MISSING", _pointer("test_cases", cases[case_id][0])))
-        if set(blocked_ids) == set(cases):
+        if set(blocked_ids) == set(cases):  # nothing to exclude from: BLOCKED is the answer, not a list
             diagnostics.append(_diagnostic("AUTOMATION_NOTHING_TO_AUTOMATE", "/artifacts/excluded_cases"))
+        else:
+            for case_id in blocked_ids:
+                if case_id not in excluded:
+                    diagnostics.append(_diagnostic("AUTOMATION_EXCLUSION_MISSING", _pointer("test_cases", cases[case_id][0])))
         if artifacts["diagnostics"]:
             diagnostics.append(_diagnostic("AUTOMATION_GENERATED_DIAGNOSTICS", "/artifacts/diagnostics"))
     elif blocked:
         if status != "BLOCKED":
             diagnostics.append({**_diagnostic("AUTOMATION_BLOCKER_REQUIRES_BLOCKED", "/artifacts/automation_status"), "fix": _requires_blocked_fix(document)})
-        if not artifacts["diagnostics"] or any(artifacts[name] for name in arrays):
+        if blocked_is_the_answer and (not artifacts["diagnostics"] or any(artifacts[name] for name in arrays)):
             diagnostics.append(_diagnostic("AUTOMATION_BLOCKED_CONTENT", "/artifacts"))
     elif status == "BLOCKED":
         diagnostics.append(_diagnostic("AUTOMATION_BLOCKED_WITHOUT_BLOCKER", "/artifacts/automation_status"))
