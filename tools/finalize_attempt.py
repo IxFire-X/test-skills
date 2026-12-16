@@ -1008,6 +1008,12 @@ def _coverage_and_blockers(document: Mapping[str, Any]) -> tuple[str, int]:
     return coverage, canonical_blocker_count(document)
 
 
+def nothing_to_automate(effective: Mapping[str, Any] | None, answered: bool) -> bool:
+    """No case has a step to automate and the generator has not answered — a reading of the document alone, with no chain and no precheck of ``materialize`` (the run of an older version that
+    answered goes the way it went)."""
+    return effective is not None and not answered and not automatable_cases(effective["document"])
+
+
 def automation_outcome(run_root: Path, attempt_id: str, effective: Mapping[str, Any] | None) -> tuple[str, str | None]:
     """The automation outcome of a local-pilot attempt, read from the r1/r2 model stages (only reads); *effective* is its effective canonical, None where it is not there.
 
@@ -1021,8 +1027,8 @@ def automation_outcome(run_root: Path, attempt_id: str, effective: Mapping[str, 
     """
     stages = pilot_state.model_lifecycle_projection(run_root, attempt_id)["stages"]
     canonical_blockers = _coverage_and_blockers(effective["document"])[1] if effective is not None else 0
-    if effective is not None and "MODEL_RESPONSE_RECEIVED" not in stages.get("tc-to-autotest:r1", {}) and not automatable_cases(effective["document"]):
-        return "NOTHING_TO_AUTOMATE", None  # a run whose generator already answered (an older version) goes the way it always went
+    if nothing_to_automate(effective, "MODEL_RESPONSE_RECEIVED" in stages.get("tc-to-autotest:r1", {})):
+        return "NOTHING_TO_AUTOMATE", None
     for revision in (1, 2):
         generator = stages.get(f"tc-to-autotest:r{revision}", {})
         if "CANDIDATE_PUBLISHED" not in generator:  # a response alone is a cut submit: its repeat writes the candidate

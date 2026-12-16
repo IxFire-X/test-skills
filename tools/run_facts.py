@@ -376,6 +376,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             unreadable(path)
     named_receipts = 0
     # These readers are read-only; the similarly named recovery helpers may write events.
+    nothing = False  # the document holds no step to automate (``finalize_attempt.nothing_to_automate``)
     for kind, next_artifact in (
         ("rework-round", GENERATOR),
         ("effective-canonical", CLOSURE if attempt["policy_profile"] == PROFILE_CASES_ONLY else AUTOMATION),
@@ -397,10 +398,11 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         try:
             receipt = pilot.read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")
             value, facts = receipt["record"], {}
-            if kind == "effective-canonical" and next_artifact == AUTOMATION:  # no step to automate: the next step is the closing
-                from tools.finalize_attempt import automation_next  # the closing sits above this module
+            if kind == "effective-canonical" and next_artifact == AUTOMATION:  # no step to automate: the closing is next, whatever request of the generator an older version left
+                from tools.finalize_attempt import nothing_to_automate  # the closing sits above this module
 
-                next_artifact = CLOSURE if automation_next(root, attempt_id)[0] == "NOTHING_TO_AUTOMATE" else AUTOMATION
+                nothing = nothing_to_automate(value, any(row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("attempt_id") == attempt_id and row.get("stage_instance_id") == "tc-to-autotest:r1" for row in events))
+                next_artifact = CLOSURE if nothing else AUTOMATION
             if kind == "generated-delta" and value["delta"]["facts"]["completion"] != "COMPLETE":
                 next_artifact, facts["stop_reason"] = CLOSURE, "MATERIALIZATION_INCOMPLETE"
             if kind == "execution-receipt":
@@ -439,7 +441,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
     if confirmed:
         result.update(max(confirmed, key=lambda row: row[0])[1])
     pending = [row for row in events if row["event_type"] == "MODEL_REQUESTED" and not any(response.get("stage_instance_id") == row.get("stage_instance_id") for response in responses)
-               and not (aborted and row.get("stage_instance_id") == "tc-reviewer:canonical")
+               and not (aborted and row.get("stage_instance_id") == "tc-reviewer:canonical") and not (nothing and row.get("stage_instance_id") == "tc-to-autotest:r1")
                and not (row.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE) and pilot.read_effective_canonical_if_present(root, attempt_id) is not None)]  # a rework closed unfinished waits for nothing
     if pending:
         request = pending[-1]
