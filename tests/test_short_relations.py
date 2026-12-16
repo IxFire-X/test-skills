@@ -19,7 +19,7 @@ def _codes(answer: dict, document: dict) -> list[str]:
 
 
 def _short(document: dict, methods: dict, *, setups: bool = False, **more) -> dict:
-    answer = generated(document, methods=methods, extra_symbols=HELPER if setups else (), **more)
+    answer = generated(document, methods=methods, **{**more, "extra_symbols": (*more.get("extra_symbols", ()), *(HELPER if setups else ()))})
     answer["artifacts"]["implementation_relations"] = [row for row in full_rows(document, methods) if row["kind"] == "setup"]
     answer["artifacts"]["case_symbols"] = case_rows(methods)
     return answer

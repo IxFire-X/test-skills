@@ -65,6 +65,7 @@ def _relations(rows: list[Any], facts: Mapping[tuple[str, str, str], str]) -> st
     return "\n".join(lines)
 
 
+LEFT_LEGEND = "остальные файлы первое ревью читало, с тех пор не менялись; в `reviewed_files` назови и их"
 PART_BYTES, PART_LINES = 60_000, 1_800  # a part of the view of the cases: an agent's read is cut near 25 thousand tokens (about 65 KB of this text) and at 2 000 lines
 
 
@@ -140,23 +141,113 @@ def readability_hints(files: list[Mapping[str, Any]]) -> list[str]:
     return lines
 
 
-def render(artifact: Mapping[str, Any], digest: str, document: Mapping[str, Any] | None = None) -> list[tuple[str, str, bytes]] | None:
+_TYPE_NAME = re.compile(r"\b(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)")  # Java: every type of the file, an inner one too
+_DEF_NAME = re.compile(r"^[^\S\n]*(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)", re.M)
+_ALWAYS = ("conftest.py",)  # a file a test reads without being told to: whole, changed or not
+
+
+def _names(row: Mapping[str, Any]) -> set[str]:
+    """What another file calls this one by: the name of the file and the types (Java) or the functions and classes (Python) it declares."""
+    path = Path(str(row["path"]))
+    return {path.stem, *(_TYPE_NAME if path.suffix == ".java" else _DEF_NAME).findall(str(row["content"]))}
+
+
+def _named_in(names: set[str], text: str) -> bool:
+    return any(re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text) for name in names)
+
+
+def _named_by_review(review: Any, document: Mapping[str, Any], files: set[str], symbol_file: Mapping[str, str], pairs: Mapping[str, set[tuple[str, str]]]) -> tuple[set[str], set[str]] | None:
+    """The cases and files the BLOCKING findings and the corrections of the first review name (``related_ids``: a case, a step, an expectation, an assertion, a setup, a symbol, a file);
+    None where one of them names neither a case nor a file, or there is none: the reader then sees it all."""
+    try:
+        found = review["artifacts"]["autotest_review"]
+        entries = [row["related_ids"] for row in found["findings"] if row["severity"] == "BLOCKING"] + [row["related_ids"] for row in found["corrections"]]
+    except (KeyError, TypeError):
+        return None
+    case_of = {}
+    for case in document["test_cases"]:
+        case_of[case["case_id"]] = case["case_id"]
+        case_of.update({item["setup_id"]: case["case_id"] for item in case.get("setup", [])})
+        for step in case["steps"]:
+            case_of[step["step_id"]] = case["case_id"]
+            for expectation in step["expectations"]:
+                case_of[expectation["expectation_id"]] = case["case_id"]
+                case_of.update({assertion["assertion_id"]: case["case_id"] for assertion in expectation["assertions"]})
+    cases, named = set(), set()
+    for ids in entries:
+        got_cases = {case_of[item] for item in ids if item in case_of}
+        got_files = {item for item in ids if item in files} | {symbol_file[item] for item in ids if item in symbol_file}
+        if not got_cases and not got_files:
+            return None
+        cases |= got_cases | {case for case, held in pairs.items() if any(symbol in ids for _file, symbol in held)}
+        named |= got_files
+    return cases | {case for case, held in pairs.items() if any(file in named for file, _symbol in held)}, named
+
+
+def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any], review: Any, document: Mapping[str, Any]) -> tuple[set[str], set[str]] | None:
+    """The files and the cases the second review reads whole, the rest being what the first review read and nothing changed; None — it reads it all (as it did).
+
+    Whole: the files that changed or are new; the cases whose method is in one of them or moved; what a BLOCKING finding or a correction of the first review names; an unchanged file a
+    changed one names (one level); a ``conftest.py`` and a file none of whose symbols is a test.  All of it where the code can tell: a file removed, a changed file that an unchanged one names
+    or that holds a setup helper, other ``excluded_cases`` or ``manual_dispositions``, tables the code cannot read, a finding that names no case and no file, no first review."""
+    body, before = artifact["artifacts"], predecessor["artifacts"]
+    files = {row["file_id"]: row for row in body["generated_files"]}
+    old = {row["file_id"]: row for row in before["generated_files"]}
+    rows = body["implementation_relations"]
+    if (set(old) - set(files) or body.get("excluded_cases") != before.get("excluded_cases") or body.get("manual_dispositions") != before.get("manual_dispositions")
+            or _relations(rows, {}) is None or _symbols(body["generated_symbols"]) is None):
+        return None
+    changed = {file_id for file_id, row in files.items() if file_id not in old or old[file_id]["content"] != row["content"]}
+    if any(row["kind"] == "setup" and row["file_id"] in changed for row in rows):
+        return None
+    unchanged = [file_id for file_id in files if file_id not in changed]
+    if any(_named_in(_names(files[file_id]), files[other]["content"]) for file_id in changed for other in unchanged):
+        return None
+    pairs: dict[str, set[tuple[str, str]]] = {}
+    before_pairs: dict[str, set[tuple[str, str]]] = {}
+    for table, target in ((rows, pairs), (before["implementation_relations"], before_pairs)):
+        for row in table:
+            if row["kind"] != "setup":
+                target.setdefault(row["case_id"], set()).add((row["file_id"], row["symbol_id"]))
+    named = _named_by_review(review, document, set(files), {row["symbol_id"]: row["file_id"] for row in body["generated_symbols"]}, pairs)
+    if named is None:
+        return None
+    cases = {case for case, held in pairs.items() if before_pairs.get(case) != held or any(file in changed for file, _symbol in held)} | named[0]
+    shown = changed | named[1] | {file for case in cases for file, _symbol in pairs.get(case, ())}
+    tests = {file for file, _symbol in (pair for held in pairs.values() for pair in held)}
+    shown |= {file_id for file_id in unchanged if Path(str(files[file_id]["path"])).name in _ALWAYS or file_id not in tests
+              or _named_in(_names(files[file_id]), "\n".join(files[other]["content"] for other in changed))}
+    return shown, cases
+
+
+def render(artifact: Mapping[str, Any], digest: str, document: Mapping[str, Any] | None = None, predecessor: Mapping[str, Any] | None = None, review: Any = None) -> list[tuple[str, str, bytes]] | None:
     """``(file name, basis, bytes)`` of the files the reviewer reads instead of the JSON of the answer ``digest``; None leaves it whole.
-    With the effective *document* the files hold its view of the cases in the short form too (the generator's view is not changed)."""
+    With the effective *document* the files hold its view of the cases in the short form too (the generator's view is not changed).
+    With the first revision (*predecessor*) and the review of it the second review reads what changed (``_unchanged_plan``); the rest is named by its digest."""
     stem, body, files = digest.removeprefix("sha256:"), artifact["artifacts"], artifact["artifacts"]["generated_files"]
     names = [f"{stem}.{re.sub(r'[^A-Za-z0-9._-]', '_', row['file_id'])}{re.sub(r'[^A-Za-z0-9.]', '', Path(row['path']).suffix)[:12]}.txt" for row in files]  # .txt: inert text, no file of a language is written before the review
     if len({name.casefold() for name in names}) != len(names):  # a case-blind file system keeps FILE-A and FILE-a as one file
         return None
     rest = {**artifact, "artifacts": {**{key: item for key, item in body.items() if key not in ("generated_symbols", "implementation_relations")},
                                       "generated_files": [{key: item for key, item in row.items() if key != "content"} for row in files]}}
+    plan = None
+    if document is not None and predecessor is not None:
+        try:
+            plan = _unchanged_plan(artifact, predecessor, review, document)
+        except (KeyError, TypeError, ValueError, AttributeError):  # a shape the plan does not know is read whole
+            plan = None
+    shown_files, shown_cases = plan if plan is not None else ({row["file_id"] for row in files}, None)
+    relation_rows = body["implementation_relations"] if shown_cases is None else [row for row in body["implementation_relations"] if row["case_id"] in shown_cases]
     facts = {} if document is None else review_view.autotest_facts(document)
-    relations = _relations(body["implementation_relations"], facts)
-    parts = (("символы", _symbols(body["generated_symbols"]), body["generated_symbols"]), ("связи", relations, body["implementation_relations"]))
+    relations = _relations(relation_rows, facts)
+    parts = (("символы", _symbols(body["generated_symbols"]), body["generated_symbols"]), ("связи", relations, relation_rows))
+    left = [row for row in files if row["file_id"] not in shown_files]
     tables = "\n".join([f"# Автоматизация r{body['automation_revision']}, id полные; код — файлы {stem}.FILE-… байт в байт; символы: SYMBOL FILE вид класс#метод; связи: SYMBOL FILE TC STEP | "
                         "операция (capability), под ней `  EXP` и `    ASSERT актуальное оператор ожидаемое` — то, чего нет в виде кейсов (запись вида — в его части 1)\n",
+                        *([f"## не менялись с r1\n{LEFT_LEGEND}\n" + "\n".join(f"{row['file_id']} {row['path']} {row['content_digest']} не менялся с r1" for row in left) + "\n"] if left else []),
                         f"## прочие поля (JSON)\n{_json(rest)}\n",
                         *(f"## {title}\n{text}\n" if text is not None else f"## {title} (JSON)\n{_json(rows)}\n" for title, text, rows in parts),
-                        *(["## подсказки кода (читаемость)\n" + "\n".join(hints) + "\n"] if (hints := readability_hints(files)) else [])])
-    moved = [key for row in body["implementation_relations"] if relations is not None and (key := _key(row)) in facts]  # what the tables hold, the view leaves out
-    view = [] if document is None else _view_parts(stem, review_view.render(document, "autotest-review", moved=moved).decode("utf-8"))
-    return [*((name, "код", row["content"].encode("utf-8")) for name, row in zip(names, files)), (f"{stem}.tables.txt", "таблицы", tables.encode("utf-8")), *view]
+                        *(["## подсказки кода (читаемость)\n" + "\n".join(hints) + "\n"] if (hints := readability_hints([row for row in files if row["file_id"] in shown_files])) else [])])
+    moved = [key for row in relation_rows if relations is not None and (key := _key(row)) in facts]  # what the tables hold, the view leaves out
+    view = [] if document is None else _view_parts(stem, review_view.render(document, "autotest-review", moved=moved, only=shown_cases).decode("utf-8"))
+    return [*((name, "код", row["content"].encode("utf-8")) for name, row in zip(names, files) if row["file_id"] in shown_files), (f"{stem}.tables.txt", "таблицы", tables.encode("utf-8")), *view]

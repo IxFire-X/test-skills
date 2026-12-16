@@ -78,6 +78,7 @@ from tools.model_inputs import (  # the names of the inputs of a step these bodi
     codeword_lost_note as _codeword_lost_note,
     expected_model_inputs as _expected_model_inputs,
     fill_response_bindings as _fill_response_bindings,
+    expand_short_answer as _expand_short_answer,
     generator_input as _generator_input,
     imported_for_answer as _imported_for_answer,
     inputs_mismatch as _inputs_mismatch,
@@ -612,6 +613,8 @@ def _publish_model_stage_artifact(
 
         value, normalized = normalize_fragment(value)
         value, mechanics = fill_fragment_mechanics(value)  # ids, display_order, defaults, the types the code can take
+    if stage_instance_id.startswith("tc-to-autotest:"):  # C18: the full table of relations and the whole second revision are the code's, before the digests and the schema
+        value, mechanics = _expand_short_answer(project, root, state, attempt_id, stage_instance_id, value)
     if stage_instance_id == _REWORK_STAGE:  # a case of the rework is written like a case of a batch: the ids and orders of its steps are the code's
         from tools.batch_assembly import fill_rework_mechanics
 

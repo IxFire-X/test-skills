@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import hashlib
 import keyword
@@ -585,3 +586,165 @@ def _self_review_accepted(run_root: Path) -> bool:
         return self_review_accepted(Path(run_root))
     except (KeyError, TypeError, ValueError):
         return False
+
+
+# ---- the short form of an answer: what the code knows it lays out itself (C18) -----------------------------------------------------------------
+#
+# The model writes one row ``case → (file, symbol)`` where the full answer has an operation row and an assertion row for every ready step of the case, and in
+# the second revision only the files that changed and the rows of the cases whose method changed; the code gives the full artifact — the one the journal keeps,
+# the review binds and every check reads.  An answer in the old form (none of the keys, a row of a step in the second revision) is not touched.
+
+SHORT_KEYS = ("case_symbols", "removed_files")  # the keys of the slot that the artifact does not have
+_LISTED = 12  # the cases a refusal names; the rest by their number
+
+
+class ShortFormError(ValueError):
+    """A short form the code cannot lay out: *detail* says what is wrong, *fix* how to say it again."""
+
+    def __init__(self, detail: str, fix: str) -> None:
+        super().__init__(detail)
+        self.detail, self.fix = detail, fix
+
+
+_CASE_ROW = '{"case_id": "TC-…", "file_id": "FILE-…", "symbol_id": "SYMBOL-…"}'
+
+
+def case_symbols_of(relations: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """The rows ``case → (file, symbol)`` of a full table, in the order the cases and their pairs first stand: what ``expand_short`` builds the table back from."""
+    rows: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for row in relations:
+        key = (row["case_id"], row["file_id"], row["symbol_id"])
+        if row["kind"] != "setup" and key not in seen:
+            seen.add(key)
+            rows.append({"case_id": key[0], "file_id": key[1], "symbol_id": key[2]})
+    return rows
+
+
+def _objects(value: Any, name: str) -> list[Mapping[str, Any]]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(row, Mapping) for row in value):
+        raise ShortFormError(f"{name}: нужен массив объектов", f"{name} — массив объектов, как в полном ответе")
+    return value
+
+
+def _case_rows(value: Any, cases: Mapping[str, Any]) -> list[Mapping[str, str]]:
+    rows = []
+    for index, row in enumerate(value if isinstance(value, list) else [None]):
+        if not isinstance(row, Mapping) or set(row) != {"case_id", "file_id", "symbol_id"} or not all(isinstance(item, str) for item in row.values()):
+            raise ShortFormError(f"case_symbols[{index}]: строка — ровно три строковых поля case_id, file_id, symbol_id, дано {json.dumps(row, ensure_ascii=False)[:120]}",
+                                 f"по строке на кейс: {_CASE_ROW}")
+        if row["case_id"] not in cases:
+            raise ShortFormError(f"case_symbols[{index}]: кейса {row['case_id']} нет в документе", f"case_id — из вида документа, целиком: {_CASE_ROW}")
+        rows.append(row)
+    return rows
+
+
+def _built_rows(rows: Sequence[Mapping[str, str]], cases: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """For every ready step of the case of a row — its operation and a row for every assertion, all on the (file, symbol) of the row."""
+    built = []
+    for row in rows:
+        pair = {"file_id": row["file_id"], "symbol_id": row["symbol_id"]}
+        for step in cases[row["case_id"]]["steps"]:
+            if step["manual_only"] or step["automation_blockers"]:
+                continue
+            built.append({"kind": "operation", "case_id": row["case_id"], "step_id": step["step_id"], **pair})
+            built += [{"kind": "assertion", "case_id": row["case_id"], "step_id": step["step_id"], "expectation_id": expectation["expectation_id"],
+                       "assertion_id": assertion["assertion_id"], **pair} for expectation in step["expectations"] for assertion in expectation["assertions"]]
+    return built
+
+
+def _relation_key(document: Mapping[str, Any]):
+    """The order the check wants the rows in (``validate_automation_artifact``): by case, setups first, then by step, the operation before its assertions."""
+    order = {case["case_id"]: (index, {item["setup_id"]: position for position, item in enumerate(case.get("setup", []))},
+                               {step["step_id"]: (position, {expectation["expectation_id"]: (at, {assertion["assertion_id"]: place for place, assertion in enumerate(expectation["assertions"])})
+                                                              for at, expectation in enumerate(step["expectations"])}) for position, step in enumerate(case["steps"])})
+             for index, case in enumerate(document["test_cases"])}
+    unknown = (len(order), 0, 0, 0, 0)
+
+    def key(row: Any) -> tuple[Any, ...]:
+        found = order.get(row.get("case_id")) if isinstance(row, Mapping) else None
+        if found is None:
+            return (*unknown, "", "")
+        index, setups, steps = found
+        where = (str(row.get("file_id")), str(row.get("symbol_id")))
+        if row.get("kind") == "setup":
+            return (index, -1, setups.get(row.get("setup_id"), len(setups)), -1, -1, *where)
+        position, expectations = steps.get(row.get("step_id"), (len(steps), {}))
+        if row.get("kind") == "operation":
+            return (index, position, 0, -1, -1, *where)
+        at, assertions = expectations.get(row.get("expectation_id"), (len(expectations), {}))
+        return (index, position, 1, at, assertions.get(row.get("assertion_id"), len(assertions)), *where)
+
+    return key
+
+
+def _unnamed_cases(document: Mapping[str, Any], named: set[str], excluded: set[str]) -> list[str]:
+    """The cases with a ready step that the answer neither names nor excludes (a blocked case outside the exclusions is the check's)."""
+    return [case["case_id"] for case in document["test_cases"] if case["case_id"] not in named | excluded
+            and any(not step["manual_only"] and not step["automation_blockers"] for step in case["steps"]) and not any(step["automation_blockers"] for step in case["steps"])]
+
+
+def expand_short(answer: Any, document: Mapping[str, Any], predecessor: Any = None, revision: int = 1) -> tuple[Any, list[str]]:
+    """The full answer of the short one, and what the code did (the lines ``submit`` prints in ``filled``).
+
+    The short form is ``artifacts.case_symbols`` (a row per case: its operation and assertion rows are built for every ready step), ``artifacts.removed_files`` (second
+    revision) and, in the second revision, an answer with no row of a step at all: what the answer leaves out is the first revision's — a file it does not send (with its
+    symbols, unless the answer names symbols of that file), a case it does not name (its steps; its setups unless the answer has a setup row of it), a field it does not
+    have.  Anything else — the old form, a blocked answer — comes back as it is."""
+    artifacts = answer.get("artifacts") if isinstance(answer, Mapping) else None
+    if not isinstance(artifacts, Mapping) or artifacts.get("automation_status") == "BLOCKED":
+        return answer, []
+    given = _objects(artifacts.get("implementation_relations"), "implementation_relations")
+    delta = isinstance(predecessor, Mapping) and revision > 1 and not any(row.get("kind") in ("operation", "assertion") for row in given)
+    if not delta and not any(key in artifacts for key in SHORT_KEYS):
+        return answer, []
+    prior = predecessor["artifacts"] if isinstance(predecessor, Mapping) and revision > 1 else None
+    out = copy.deepcopy(dict(answer))
+    art, notes = out["artifacts"], []
+    cases = {case["case_id"]: case for case in document["test_cases"]}
+    rows = _case_rows(art.pop("case_symbols"), cases) if "case_symbols" in art else []
+    removed = art.pop("removed_files", None)
+    if removed is not None and (prior is None or not isinstance(removed, list) or not all(isinstance(item, str) for item in removed)):
+        raise ShortFormError("removed_files: " + ("в первой ревизии убирать нечего" if prior is None else "нужен массив file_id"), "removed_files — только во второй ревизии, массив file_id файлов первой")
+    if prior is not None:
+        sent = _objects(art.get("generated_files"), "generated_files")
+        taken = {row["file_id"] for row in prior["generated_files"]}
+        sent_ids = {row.get("file_id") for row in sent}
+        for file_id in removed or []:
+            if file_id not in taken:
+                raise ShortFormError(f"removed_files: файла {file_id} нет в первой ревизии", "removed_files — file_id файлов первой ревизии")
+            if file_id in sent_ids:
+                raise ShortFormError(f"removed_files: {file_id} назван в removed_files и прислан в generated_files", f"файл либо убран (removed_files), либо прислан (generated_files): оставь {file_id} в одном")
+        by_id = {row["file_id"]: row for row in sent}
+        art["generated_files"] = [by_id.get(row["file_id"], row) for row in prior["generated_files"] if row["file_id"] not in (removed or [])] + [row for row in sent if row["file_id"] not in taken]
+        same = [row["file_id"] for row in art["generated_files"] if row["file_id"] in taken and row == next(old for old in prior["generated_files"] if old["file_id"] == row["file_id"])]
+        symbols = _objects(art.get("generated_symbols"), "generated_symbols")
+        named = {row.get("file_id") for row in symbols}
+        art["generated_symbols"] = [row for row in prior["generated_symbols"] if row["file_id"] not in named and row["file_id"] not in (removed or [])] + symbols
+        steps_named = {row["case_id"] for row in rows} | {row.get("case_id") for row in given if row.get("kind") in ("operation", "assertion")}
+        setups_named = {row.get("case_id") for row in given if row.get("kind") == "setup"}
+        carried = [row for row in prior["implementation_relations"] if row["case_id"] not in (setups_named if row["kind"] == "setup" else steps_named)]
+        art.setdefault("automation_revision", revision)  # the number is the stage's, never the first revision's
+        for key, value in prior.items():  # a field the answer leaves out is the first revision's
+            art.setdefault(key, copy.deepcopy(value))
+        for key in ("schema_version", "stage"):
+            out.setdefault(key, predecessor[key])
+        if same:
+            notes.append("из r1 без изменений: " + ", ".join(same))
+    else:
+        carried = []
+        if rows:
+            missing = _unnamed_cases(document, {row["case_id"] for row in rows} | {row.get("case_id") for row in given if row.get("kind") in ("operation", "assertion")},
+                                     {str(item.get("case_id")) for item in _objects(art.get("excluded_cases"), "excluded_cases")})
+            if missing:
+                named = ", ".join(missing[:_LISTED]) + (f" и ещё {len(missing) - _LISTED}" if len(missing) > _LISTED else "")
+                raise ShortFormError(f"кейсы без строки в case_symbols: {named}",
+                                     f"допиши в artifacts.case_symbols по строке на кейс, например {_CASE_ROW.replace('TC-…', missing[0])}; кейс с блокером внеси в excluded_cases, кейс из одних ручных шагов — в manual_dispositions")
+    built = _built_rows(rows, cases)
+    table = [*carried, *given, *built]
+    art["implementation_relations"] = sorted(table, key=_relation_key(document)) if rows or delta else table
+    if built:
+        notes.append(f"/artifacts/implementation_relations (из case_symbols: {len(built)} строк)")
+    return out, notes

@@ -554,7 +554,8 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
             continue
         if position in views:
             files.append({"digest": digest, "path": str(views[position]), "bytes": views[position].stat().st_size, "basis": "вид"})
-        elif position == 0 and stage.startswith("autotest-reviewer:") and (text := automation_text_rows(project, root, journal.files.get(digest, []), digest, write_views, effective and effective["document"])) is not None:
+        elif position == 0 and stage.startswith("autotest-reviewer:") and (text := automation_text_rows(project, root, journal.files.get(digest, []), digest, write_views, effective and effective["document"],
+                                                                                                         *(_first_revision(project, root, journal, state, attempt_id) if stage == "autotest-reviewer:r2" else ()))) is not None:
             files.extend(text)  # the answer of the automation as files of code and tables, not its JSON
         elif digest == journal.inventory_digest:  # the model reads the projection of the inventory, not the receipt
             data = inventory_view_bytes(project, root, digest)
@@ -842,9 +843,26 @@ def _write_view(project: Path, root: Path, target: Path, data: bytes, write: boo
         atomic_write_confined_bytes_at_root(project, root, target, data)
 
 
-def automation_text_rows(project: Path, root: Path, paths: Iterable[Path], digest: str, write: bool, document: Any = None) -> list[dict[str, Any]] | None:
+def _first_revision(project: Path, root: Path, journal: Any, state: Mapping[str, Any], attempt_id: str) -> tuple[Any, Any]:
+    """The first revision of the automation and the review of it as the second review reads them (``automation_text.render``: it reads what changed): the answers of the journal; None for one
+    that cannot be read — the review then reads it all."""
+    from tools.confined_output import read_confined_bytes  # read at the call, as ``automation_text_rows`` does: a file of the run goes through the core of the confinement
+
+    found = []
+    for source, event_type in (("tc-to-autotest:r1", "CANDIDATE_PUBLISHED"), ("autotest-reviewer:r1", "MODEL_RESPONSE_RECEIVED")):
+        answer = next((str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == source and event["event_type"] == event_type), None)
+        paths = [path for path in journal.files.get(answer or "", []) if path.is_file()]
+        try:
+            raw = (read_confined_bytes(project, root, paths[0]) or b"") if len(paths) == 1 else b""
+            found.append(json.loads(raw) if "sha256:" + hashlib.sha256(raw).hexdigest() == answer else None)
+        except (OSError, ValueError):
+            found.append(None)
+    return found[0], found[1]
+
+
+def automation_text_rows(project: Path, root: Path, paths: Iterable[Path], digest: str, write: bool, document: Any = None, predecessor: Any = None, review: Any = None) -> list[dict[str, Any]] | None:
     """The rows of ``tools.automation_text`` for the answer ``digest`` (and the effective *document*, whose view of the cases they hold), written like the other views;
-    None: its JSON stays (not one file, bytes not its digest, no render)."""
+    None: its JSON stays (not one file, bytes not its digest, no render).  *predecessor* and *review*: the first revision and its review, for the second review (it reads what changed)."""
     paths = list(paths)
     try:
         from tools.execution_gate import from_mode_b
@@ -852,7 +870,7 @@ def automation_text_rows(project: Path, root: Path, paths: Iterable[Path], diges
         from tools.confined_output import read_confined_bytes
 
         raw = (read_confined_bytes(project, root, paths[0]) or b"") if len(paths) == 1 else b""  # a file of the run is read through the core
-        parts = render(json.loads(raw), digest, document) if "sha256:" + hashlib.sha256(raw).hexdigest() == digest else None
+        parts = render(json.loads(raw), digest, document, predecessor, review) if "sha256:" + hashlib.sha256(raw).hexdigest() == digest else None
     except (RuntimeError, OSError, ValueError):  # RuntimeError: a delivery without mode B; OSError: unreadable; ValueError: not JSON, or the core refused the path
         return None
     for name, _basis, data in parts or []:

@@ -94,11 +94,10 @@ def test_the_tables_keep_every_file_and_every_symbol_for_the_review_to_list() ->
 
 def test_a_case_whose_method_moved_is_shown_though_neither_file_changed() -> None:
     document, first, second = _pair()
-    for row in second["artifacts"]["implementation_relations"]:
-        if row["case_id"] == "TC-batch-a-004":
-            row.update(file_id="FILE-3", symbol_id="SYMBOL-003")
+    relations = second["artifacts"]["implementation_relations"]
+    relations += [{**row, "file_id": "FILE-3", "symbol_id": "SYMBOL-003"} for row in relations if row["case_id"] == "TC-batch-a-004"]  # the case 4 is tested by a method of FILE-3 too
     rows = _render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))
-    assert _cases(rows) == ["TC-batch-a-002", "TC-batch-a-004"] and _code(rows) == ["FILE-2", "FILE-3"]
+    assert _cases(rows) == ["TC-batch-a-002", "TC-batch-a-004"] and _code(rows) == ["FILE-2", "FILE-3", "FILE-4"]
 
 
 # ---- the whole view, as before ----------------------------------------------------------------------------------------------------------------
@@ -184,48 +183,44 @@ def test_without_the_review_of_the_first_the_view_is_whole() -> None:
 
 # ---- an unchanged file that a changed one names, or that has no test of its own: whole -----------------------------------------------------------
 
-JAVA = {"FILE-1": "package app;\nclass Helper {\n    static class Inner {}\n    static String address() { return \"x\"; }\n}\n",
-        "FILE-2": "package app;\nclass Test2 {\n    @Test void a() { String x = Helper.address(); }\n}\n",
-        "FILE-3": "package app;\nclass Test3 {\n    @Test void b() {}\n}\n", "FILE-4": "package app;\nclass Test4 {\n    @Test void c() {}\n}\n"}
-JAVA_METHODS = {"TC-batch-a-002": ("FILE-2", "SYMBOL-002"), "TC-batch-a-003": ("FILE-3", "SYMBOL-003"), "TC-batch-a-004": ("FILE-4", "SYMBOL-004")}
+JAVA = {"FILE-1": "package app;\nclass Helper {\n    static class Inner {}\n    static String address() { return \"x\"; }\n    @Test void a() {}\n}\n",
+        "FILE-2": "package app;\nclass Test2 {\n    @Test void b() { String x = Helper.address(); }\n}\n",
+        "FILE-3": "package app;\nclass Test3 {\n    @Test void c() {}\n}\n", "FILE-4": "package app;\nclass Test4 {\n    @Test void d() {}\n}\n"}
 
 
-def _java(files: dict[str, str], methods: dict = JAVA_METHODS, **options) -> tuple[dict, dict, dict]:
-    document = shaped_document(*({"steps": [2, 1]} for _ in methods))
-    methods = {f"TC-batch-a-00{n}": pair for n, pair in enumerate(methods.values(), 1)}
-    first = generated(document, files, methods, java=True, extra_symbols=(("FILE-1", "SYMBOL-HELP", "address"),), **options)
-    first["artifacts"]["implementation_relations"] = full_rows(document, methods)
-    first["artifacts"]["implementation_relations"].append({"kind": "operation", "case_id": "TC-batch-a-001", "step_id": "STEP-batch-a-001-01", "file_id": "FILE-1", "symbol_id": "SYMBOL-HELP"})
+def _java(files: dict[str, str]) -> tuple[dict, dict, dict]:
+    """The four cases of ``METHODS`` in Java files; r2 is r1 with FILE-2 (the file of the case 2) changed."""
+    document = shaped_document(*({"steps": [2, 1]} for _ in METHODS))
+    first = generated(document, files, METHODS, java=True)
+    first["artifacts"]["implementation_relations"] = full_rows(document, METHODS)
     second = copy.deepcopy(first)
     second["artifacts"]["automation_revision"] = 2
+    _edit(second, "FILE-2", lambda text: text + "// corrected\n")
     return document, first, second
 
 
 def test_an_unchanged_helper_named_by_a_changed_java_file_is_shown_whole() -> None:
     document, first, second = _java(JAVA)
-    _edit(second, "FILE-2", lambda text: text + "// corrected\n")
-    assert _code(_render(document, first, second, _review(corrections=(["TC-batch-a-001"],)))) == ["FILE-1", "FILE-2"]
+    rows = _render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))
+    assert _code(rows) == ["FILE-1", "FILE-2"] and _cases(rows) == ["TC-batch-a-002"]
 
 
 @pytest.mark.parametrize("named", ["Inner", "Fixtures"])
 def test_the_names_of_an_inner_class_and_of_a_second_class_of_the_file_count_as_the_name_of_the_file(named: str) -> None:
     files = dict(JAVA, **{"FILE-1": JAVA["FILE-1"] + "class Fixtures {}\n", "FILE-2": JAVA["FILE-2"].replace("Helper.address()", f"new {named}()")})
     document, first, second = _java(files)
-    _edit(second, "FILE-2", lambda text: text + "// corrected\n")
-    assert _code(_render(document, first, second, _review(corrections=(["TC-batch-a-001"],)))) == ["FILE-1", "FILE-2"]
+    assert _code(_render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))) == ["FILE-1", "FILE-2"]
 
 
 def test_a_name_only_a_shown_helper_holds_is_not_followed_further() -> None:
-    files = dict(JAVA, **{"FILE-1": JAVA["FILE-1"] + "// uses Later\n", "FILE-3": "package app;\nclass Later {\n    @Test void b() {}\n}\n"})
+    files = dict(JAVA, **{"FILE-1": JAVA["FILE-1"] + "// uses Test3\n"})
     document, first, second = _java(files)
-    _edit(second, "FILE-2", lambda text: text + "// corrected\n")
-    assert _code(_render(document, first, second, _review(corrections=(["TC-batch-a-001"],)))) == ["FILE-1", "FILE-2"]
+    assert _code(_render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))) == ["FILE-1", "FILE-2"]
 
 
 def test_a_word_that_is_only_a_part_of_a_name_names_nothing() -> None:
     files = dict(JAVA, **{"FILE-2": JAVA["FILE-2"].replace("Helper.address()", "HelperOfOthers.address()")})
     document, first, second = _java(files)
-    _edit(second, "FILE-2", lambda text: text + "// corrected\n")
     assert _code(_render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))) == ["FILE-2"]
 
 
@@ -258,3 +253,26 @@ def test_a_file_none_of_whose_symbols_is_a_test_is_always_shown_whole() -> None:
     second = copy.deepcopy(first)
     _edit(second, "FILE-3", lambda text: text + "# corrected\n")
     assert _code(_render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))) == ["FILE-1", "FILE-3"]
+
+
+# ---- through the commands of the agent --------------------------------------------------------------------------------------------------------
+
+def test_the_review_of_the_second_revision_is_given_the_first_revision_and_its_review_and_the_first_review_is_not(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers import prepare_stage
+    from tests.helpers_mode_b import INDEPENDENT, run_generator, run_reviewer, shared_autotest_run
+    from tools import automation_text, step_size
+
+    run = shared_autotest_run(tmp_path)
+    assert run_generator(run)[0] == 0
+    seen: list[tuple] = []
+    real = automation_text.render
+    monkeypatch.setattr(automation_text, "render", lambda *args: (seen.append(args), real(*args))[1])
+    assert prepare_stage(run["root"], "autotest-reviewer:r1", *INDEPENDENT)[0] == 0
+    step_size.stage_inputs(run["root"], "autotest-reviewer:r1", write_views=False)
+    assert seen and all(args[3] is None and args[4] is None for args in seen)
+    assert run_reviewer(run, "ТРЕБУЕТ ДОРАБОТКИ")[0] == 0
+    assert run_generator(run, 2)[0] == 0
+    seen.clear()
+    assert prepare_stage(run["root"], "autotest-reviewer:r2", "--invocation-id", "autotest-reviewer-subagent-2", "--fresh-context", "yes")[0] == 0
+    step_size.stage_inputs(run["root"], "autotest-reviewer:r2", write_views=False)
+    assert seen and seen[-1][3] == run["answers"][1][0] and seen[-1][4] == run["answers"][1][1]

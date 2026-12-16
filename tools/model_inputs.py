@@ -1631,6 +1631,31 @@ def _fill_response_bindings(
     return value, filled
 
 
+def _expand_short_answer(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage_instance_id: str,
+                         value: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """C18: the full answer of the generator of the automation of a short one (``tools.automation_validation.expand_short``) — before the digests and the schema, so that the journal, the review
+    and every check read the full artifact.  What it cannot lay out is the refusal of the answer (the one retry stays); an answer in the old form, a stage that is not the automation's, a run
+    whose document or first revision cannot be read: as they are (the checks name them)."""
+    if not stage_instance_id.startswith("tc-to-autotest:") or not isinstance(value.get("artifacts"), Mapping):
+        return value, []
+    try:
+        expand_short, short_error = execution_gate.from_mode_b("automation_validation", "expand_short", "ShortFormError")
+    except RuntimeError:  # a delivery without mode B
+        return value, []
+    revision = int(stage_instance_id.rsplit(":r", 1)[1])
+    try:
+        document = _read_effective_canonical_with_state(project, root, state, attempt_id)["document"]
+        events = [event for event in state["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == "tc-to-autotest:r1" and event["event_type"] == "CANDIDATE_PUBLISHED"]
+        first = _read_model_stage_artifact_with_state(project, root, state, attempt_id, "tc-to-autotest:r1", str(events[-1]["artifact_digest"]))["artifact"] if revision == 2 and events else None
+    except (KeyError, TypeError, IndexError, ValueError, OSError):
+        return value, []
+    try:
+        return expand_short(value, document, first, revision)
+    except short_error as error:
+        raise ValueError(f"MODEL_STAGE_ARTIFACT_INVALID: {stage_instance_id}: {error.detail}; fix: {error.fix}; ничего не записано, отдай ответ единственным повтором стадии "
+                         "(--transport-attempts 2)") from error
+
+
 generator_input = _generator_input  # the published plan or header of the attempt (step_size, for the projection of the plan)
 
 
@@ -1654,6 +1679,7 @@ attempt_of = _attempt_of
 automation_inputs = _automation_inputs
 expected_model_inputs = _expected_model_inputs
 fill_response_bindings = _fill_response_bindings
+expand_short_answer = _expand_short_answer
 imported_for_answer = _imported_for_answer
 inputs_mismatch = _inputs_mismatch
 is_source_answer = _is_source_answer

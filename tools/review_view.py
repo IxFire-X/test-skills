@@ -473,7 +473,7 @@ REVIEW_LEGEND = ("- Вид для ревьюера, короткая запис�
                  " у символа: у такого шага в виде нет строк `Операция:` и `ASSERT-…`. Остальное — как в JSON.")
 
 
-def _autotest(document: Mapping[str, Any], digest: str, short: bool = False, moved: Iterable[tuple[str, str, str]] = ()) -> list[str]:
+def _autotest(document: Mapping[str, Any], digest: str, short: bool = False, moved: Iterable[tuple[str, str, str]] = (), only: Collection[str] | None = None) -> list[str]:
     hidden: dict[tuple[str, str], set[str]] = {}
     for case_id, step_id, part in moved:
         hidden.setdefault((case_id, step_id), set()).add(part)
@@ -500,7 +500,12 @@ def _autotest(document: Mapping[str, Any], digest: str, short: bool = False, mov
                   *(f"- {row['case_id']}: " + "; ".join(f"{step['step_id']} {', '.join(str(code) for code in step['codes'])}" for step in row["steps"])
                     for row in blocked), ""]
     lines.append("## Кейсы")
+    left = [case["case_id"] for case in document["test_cases"] if only is not None and case["case_id"] not in only]
+    if left:  # the second review of the automation: what the first review read and no change touched is named, not shown
+        lines += ["", f"- Кейсы без изменений с первого ревью ({len(left)}): {', '.join(left)}"]
     for case in document["test_cases"]:
+        if only is not None and case["case_id"] not in only:
+            continue
         lines += ["", f"### {case['case_id']} {case['title']}", "", f"- требования {', '.join(case['requirement_ids'])}",
                   *([f"- param_group: {case['param_group']}"] if case.get("param_group") else []), f"- Цель: {case['objective']}"]
         lines += [f"- Предусловие {index}: {text}" for index, text in enumerate(case["preconditions"])]
@@ -536,7 +541,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
            reference: Iterable[Mapping[str, Any]] | None = None, *, imported: bool = False, normalized: int = 0,
            context: str | None = None, import_gaps: tuple[list[str], list[str]] | None = None,
            basis: Mapping[str, Any] | None = None, moved: Iterable[tuple[str, str, str]] = (),
-           style: Mapping[str, Sequence[str]] | None = None, human: Collection[str] | None = None) -> bytes:
+           style: Mapping[str, Sequence[str]] | None = None, human: Collection[str] | None = None, only: Collection[str] | None = None) -> bytes:
     """The deterministic view of a valid canonical document: ``review`` for the reviewer, ``autotest`` for the
     automation generator. With the requirement *groups* (and *batches*) the review view adds ``CV_NO_END_TO_END``;
     without them the bytes are the same as before. With the map of *existing* project tests the hints add
@@ -545,7 +550,8 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     *basis* is the real candidate when *document* is its copy with canaries (``tools.review_canaries.seed``): the header, the
     digest and every hint of the code are the real candidate's, only the cases show the control errors.
     *human* — the cases of an import whose text a person wrote (``tools.review_view._human_cases``, the set ``seed`` takes too): with *imported*
-    a line names the other cases, the generator's, whose text is judged as always; without it no line (the bytes of before)."""
+    a line names the other cases, the generator's, whose text is judged as always; without it no line (the bytes of before).
+    *only* — the profile ``autotest-review`` of the second review: the cases it holds whole; the others are named in one line."""
     from tools.canonical_document import document_sha256, require_valid_canonical_document
 
     if profile not in PROFILES:
@@ -553,7 +559,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     real = document if basis is None else basis
     require_valid_canonical_document(dict(real))
     if profile in ("autotest", "autotest-review"):  # the second is the reviewer's: the same facts in the short form (the generator's view is not changed)
-        return ("\n".join(_autotest(document, document_sha256(dict(document)), profile == "autotest-review", moved)) + "\n").encode("utf-8")
+        return ("\n".join(_autotest(document, document_sha256(dict(document)), profile == "autotest-review", moved, only)) + "\n").encode("utf-8")
     sources: dict[str, list[str]] = {}
     for mapping in document["source_to_canonical_mappings"]:
         for requirement_id in mapping["canonical_requirement_ids"]:
