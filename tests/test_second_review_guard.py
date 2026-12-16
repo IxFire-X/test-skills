@@ -104,6 +104,26 @@ def test_the_helper_file_of_a_shown_case_is_shown_whole_even_when_it_stands_amon
     assert "TC-batch-a-003" in _cases(shown) and {"FILE-2", "FILE-3"} <= set(_code(shown))
 
 
+def test_a_new_file_that_no_row_leads_to_is_shown_whole_not_named_as_unchanged() -> None:
+    document, first, second = _base()
+    second["artifacts"]["generated_files"].append({"file_id": "FILE-6", "path": "tests/data6.py", "language": "python", "framework": "pytest", "content": "DATA = 1\n", "content_digest": "sha256:" + "6" * 64})
+    shown = _render(document, first, second, _review())
+    assert "FILE-6" in _code(shown) and "FILE-6" not in _text(shown, "таблицы").split("## не менялись с r1")[1].split("\n## ")[0]
+
+
+def test_a_changed_symbol_that_no_row_leads_to_makes_the_view_whole() -> None:
+    document, first, second = _base()
+    second["artifacts"]["generated_symbols"].append({"file_id": "FILE-3", "symbol_id": "SYMBOL-LOOSE", "locator": {"kind": "python_module_function", "function_name": "loose"}})
+    assert _render(document, first, second, _review()) == render(second, DIGEST, document)
+
+
+def test_the_legend_stands_when_every_file_changed_too() -> None:
+    document, first, second = _base()
+    for number in range(1, 5):
+        _edit(second, f"FILE-{number}", lambda text: text + "# corrected\n")
+    assert LEGEND in _text(_render(document, first, second, _review()), "таблицы")
+
+
 @pytest.mark.parametrize("name", ["conftest.py", "__init__.py"])
 def test_a_changed_shared_file_makes_the_view_whole(name: str) -> None:
     document, first, second = _base()

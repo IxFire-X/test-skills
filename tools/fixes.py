@@ -250,7 +250,7 @@ FIXES: dict[str, str] = {
     "AUTOMATION_MISSING_SETUP_COVERAGE": "Автотест не выполняет подготовку <SETUP-id> кейса <TC-id>: вызови помощник подготовки до первого шага, проверять её не нужно",
     "AUTOMATION_SETUP_ASSERTED": "Подготовка <SETUP-id> кейса <TC-id> проверяется в автотесте: убери проверку, помощник сам падает, если подготовка не удалась",
     "AUTOMATION_RELATION_ORDER": "строки implementation_relations — в порядке документа кейсов: по кейсу, внутри кейса сначала строки подготовки (setup) по её порядку, затем по шагу, у шага строка операции (operation) раньше строк проверок (assertion), затем по ожиданию и по проверке, при равенстве по file_id и symbol_id",
-    "AUTOTEST_REVIEW_COVERAGE": "reviewed_symbol_pairs — каждая пара (file_id, symbol_id) из generated_symbols, у которой есть строка implementation_relations, ровно один раз: ни пропущенной, ни лишней, ни повтора; порядок не важен",
+    "AUTOTEST_REVIEW_COVERAGE": "reviewed_symbol_pairs — каждая пара (file_id, symbol_id) таблицы «символы» (generated_symbols) ровно один раз, из какого бы текста вида ты их ни собрал: ни пропущенной, ни лишней, ни повтора; порядок не важен",
     "AUTOTEST_REVIEW_FILE_COVERAGE": "reviewed_files — каждый файл из generated_files (file_id и его content_digest) ровно один раз: ни пропущенного, ни лишнего, ни повтора; порядок не важен",
     "RUNNER_COMMAND_TOO_LONG": "команда запуска тестов длиннее предела строки (длина и предел — в строке отказа): Java — меньше классов, без вложенных классов с тестами, без методов с @Test, не связанных с кейсами, помощник подготовки без @Test; "
                                "pytest — меньше файлов с тестами, без функций и методов test_*, не связанных с кейсами, помощник подготовки без префикса test_",
