@@ -1164,7 +1164,7 @@ def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict
         return None
     decision = scope["decision"]
     excluded = published["out_of_scope"] if published is not None else [dict(row) for row in (decision or {}).get("excluded") or []]
-    if not scope["gaps"] and not excluded and not (published and published["mismatch"]):  # an exclusion needs no gap: the human may leave a requirement out of a marker without any
+    if not scope["gaps"] and not excluded and not (decision and decision.get("keep")) and not (published and published["mismatch"]):  # an exclusion needs no gap: the human may leave a requirement out of a marker without any
         return None
     answer = "пауза не снималась: ответа человека нет" if scope["pending"] and published is None else (
         "решение не подтверждено журналом (файл без событий)" if published is not None and published.get("unbound") and decision is None and not excluded else (

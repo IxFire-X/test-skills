@@ -128,11 +128,30 @@ def test_a_file_without_the_section_of_pytest_is_passed_over(tmp_path: Path, fil
     assert f"({taken}: addopts)" in _rows(tmp_path, PYTEST, "xdist_rows")[0]["message"]
 
 
-@pytest.mark.parametrize("text", ["[tool]\npytest = 'x'\n", "[tool.pytest]\nini_options = 5\n"])
+@pytest.mark.parametrize("text", ["tool = 5\n", "[tool]\npytest = 'x'\n", "[tool.pytest]\nini_options = 5\n", '[tool.pytest.ini_options]\naddopts = 5\n'])
 def test_a_pyproject_whose_pytest_is_no_table_has_no_section_and_does_not_fail(tmp_path: Path, text: str) -> None:
     write(tmp_path, "pyproject.toml", text)
     _env(tmp_path)
     assert _rows(tmp_path, PYTEST, "xdist_rows") == []
+
+
+def test_a_settings_file_that_is_a_link_is_not_read_and_stops_the_search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write(tmp_path, "pytest.ini", "[pytest]\naddopts = -n auto\n")
+    write(tmp_path, "pyproject.toml", '[tool.pytest.ini_options]\naddopts = "-n auto"\n')
+    _env(tmp_path)
+    assert len(_rows(tmp_path, PYTEST, "xdist_rows")) == 1  # the same settings, plain files: the row
+    real = ready._plain
+    monkeypatch.setattr(ready, "_plain", lambda path, project: path.name != "pytest.ini" and real(path, project))
+    assert _rows(tmp_path, PYTEST, "xdist_rows") == []  # pytest.ini is a link: not read, and the file after it is not the one pytest reads
+
+
+def test_an_environment_named_by_a_path_that_leaves_the_project_says_nothing(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    write(project, "pyproject.toml", '[tool.pytest.ini_options]\naddopts = "-n auto"\n')
+    write(tmp_path, "outside/pyvenv.cfg", "include-system-site-packages = false\n")
+    write(tmp_path, "outside/Lib/site-packages/pytest/__init__.py", "")
+    module = {**PYTEST, "test": {"framework": "pytest", "interpreter": "../outside/Scripts/python.exe"}}
+    assert _rows(project, module, "xdist_rows") == []
 
 
 # ---- 10: the JDK ------------------------------------------------------------------------------------------------------------------------------
@@ -290,6 +309,8 @@ def test_a_kept_requirement_is_not_cut_and_the_pause_is_answered(tmp_path: Path,
     assert submit_plan(capsys, root)[0] == 0
     plan = published_plan_of(root, attempt_id)
     assert "out_of_scope" not in plan and FIRST in [item for batch in plan["batches"] for item in batch["owned_source_requirement_ids"]], plan
+    write_report(root.parent.parent, root.name)
+    assert f"ответ человека: продолжить как есть; слово продукта, кейс нужен: {FIRST}" in (root / "report.md").read_text(encoding="utf-8")
 
 
 def test_the_keep_of_a_requirement_the_code_did_not_cut_or_does_not_know_is_refused_with_a_code(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
