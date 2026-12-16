@@ -23,7 +23,7 @@ from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUND
 from tools.review_edits import reviewer_successor
 from tools.schema_validation import classify_version, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
-from tools.run_store import project_of
+from tools.run_store import CLOSURE_CACHE as _NAMING_CACHE, project_of
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,10 +75,9 @@ def _receipt_copy(value: Receipt) -> Receipt:
 def _naming(run_root: Path) -> tuple[str, str] | None:
     """The setting of the name of a case of the project of the run (``(template, system)``; None where the project sets none).  A publication reads it here once and its receipt keeps
     it: the file is rebuilt from the receipt after that, so a template edited later does not make a finished set «not the document's»."""
-    from tools.run_store import CLOSURE_CACHE as _CLOSURE_CACHE
     from tools.skillsrc_manifest import name_setting  # read only by a publication, not by every reader of the set
 
-    kept, key = _CLOSURE_CACHE.get(), ("naming", str(Path(run_root)))  # one read of the file for a command, however many receipts it builds
+    kept, key = _NAMING_CACHE.get(), ("naming", str(Path(run_root)))  # one read of the file for a command, however many receipts it builds
     if kept is not None and key in kept:
         return kept[key]
     naming = name_setting(Path(run_root).parent.parent)  # <project>/.pilot-runs/<run>
