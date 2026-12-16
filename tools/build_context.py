@@ -161,13 +161,31 @@ NOT_DIVISIBLE_ADVICE = (NOT_DIVISIBLE + "; можно разделить тре�
 AS_IS = " — прогон идёт как есть"  # the end of that advice where the run goes on (the review fits the window); where it will not, the head says the run stops
 
 
-def review_cap(project: Path | None, automation: bool = False, language: str | None = None, *, budget: int | None = None) -> int:
-    """How many requirements one run may name so that the review of its set fits the step budget — the one place the advices, the runs by sections and the
-    sentences for the tester take their number from (the budget of the project less the texts of the role, over the bytes per requirement); with autotests the
-    lower of the review of the cases and of the autotests, and of the measure of the campaign of the language.  ``project`` None: the default budget."""
-    from tools.step_size import DEFAULT_BUDGET, MODES, role_files, step_budget  # step_size reads this module at call time: a cycle at the top
+def _question_per_number(language: str | None) -> int:
+    """B of the input of the review of the autotests per requirement that the question of the plan is asked by: the one of the step budget (``AUTOTEST_PER_NUMBER``) for Java and any language
+    but Python, the measure of its own campaign for Python.  The campaign's maximum for Java (23 000) is only the warning of the level below: it is no ground to stop a person."""
+    return AUTOTEST_CAMPAIGN_PER_NUMBER["python"] if str(language).lower() == "python" else AUTOTEST_PER_NUMBER
 
-    budget = budget if budget is not None else DEFAULT_BUDGET if project is None else step_budget(project)
+
+def _window_room(window: int, role: str) -> int | None:
+    """What the input of the review of *role* may take of a *window*: the share the stop of ``prepare`` keeps to, less the texts of the role and the answer the review is expected to write;
+    None where the window is 0 (no stop, no limit)."""
+    from tools.batch_assembly import WINDOW_SHARE  # step_size is read at call time: a cycle at the top
+    from tools.step_size import MODES, REVIEW_ANSWER_BYTES, role_files  # a cycle at the top, as in ``review_cap``
+
+    return int(window * WINDOW_SHARE) - sum(item.stat().st_size for item in role_files(role, MODES)) - REVIEW_ANSWER_BYTES[role] if window else None
+
+
+def review_cap(project: Path | None, automation: bool = False, language: str | None = None, *, budget: int | None = None, limits: Mapping[str, Any] | None = None) -> int:
+    """How many requirements one run may name so that the review of its set fits the step budget and the window of the model — the one place the advices, the runs by sections and the
+    sentences for the tester take their number from (the budget of the project less the texts of the role, over the bytes per requirement; the share of the window the stop of ``prepare``
+    keeps to less the role and the expected answer, over the measure of the question of the plan, unless the window is 0); with autotests the lower of the review of the cases and of
+    the autotests, and of the measure of the campaign of the language.  ``project`` None: the default budget and window.  *limits*: the ``.skillsrc`` limits the caller has read."""
+    from tools.step_size import DEFAULT_BUDGET, DEFAULT_WINDOW, MODES, live_limits, role_files, step_budget, step_window  # step_size reads this module at call time: a cycle at the top
+
+    limits = (live_limits(project) if project is not None else {}) if limits is None else limits  # one read of the .skillsrc for the budget and the window
+    budget = budget if budget is not None else DEFAULT_BUDGET if project is None else step_budget(project, limits)
+    window = DEFAULT_WINDOW if project is None else step_window(project, limits)
 
     def room(role: str) -> int:
         return budget - sum(item.stat().st_size for item in role_files(role, MODES))
@@ -176,14 +194,18 @@ def review_cap(project: Path | None, automation: bool = False, language: str | N
     if automation:
         campaign = AUTOTEST_CAMPAIGN_PER_NUMBER.get(str(language).lower(), AUTOTEST_CAMPAIGN_PER_NUMBER["java"])
         caps += [room("autotest-reviewer") // AUTOTEST_PER_NUMBER, room("autotest-reviewer") // campaign]
+    if (held := _window_room(window, "tc-reviewer")) is not None:
+        caps.append(held // REVIEW_PER_NUMBER)
+        if automation:
+            caps.append(_window_room(window, "autotest-reviewer") // _question_per_number(language))
     return max(1, min(caps))
 
 
 def _window_estimate(project: Path, total: int, automation: bool, language: str | None, per_number: int = REVIEW_PER_NUMBER, limits: Mapping[str, Any] | None = None) -> tuple[int, int, str] | None:
     """The third state of the plan: ``(estimated bytes, limit, what is written by then)`` of the first review whose estimated input, role and expected answer are over the share of the window
     the stop of ``prepare`` keeps to (``step_size.window_refusal``); None where all fit, or the project froze a window of 0.  The input is *total* numbers of *per_number* bytes (the review of
-    the cases), and with autotests of the measure of the campaign of the language (the review of the autotests) — in the text and in the comparison alike.  An estimate is no proof: the
-    plan does not stop, it asks the human."""
+    the cases), and with autotests of the measure of the question (``_question_per_number``: the review of the autotests) — in the text and in the comparison alike.  An estimate is no
+    proof: the plan does not stop, it asks the human."""
     from tools.batch_assembly import WINDOW_SHARE  # step_size is read at call time: a cycle at the top
     from tools.step_size import MODES, REVIEW_ANSWER_BYTES, role_files, step_window  # a cycle at the top, as in ``review_cap``
 
@@ -193,7 +215,7 @@ def _window_estimate(project: Path, total: int, automation: bool, language: str 
     limit = int(window * WINDOW_SHARE)
     reviews = [("tc-reviewer", total * per_number, "кейсы")]
     if automation:
-        reviews.append(("autotest-reviewer", total * AUTOTEST_CAMPAIGN_PER_NUMBER.get(str(language).lower(), AUTOTEST_CAMPAIGN_PER_NUMBER["java"]), "автотесты"))
+        reviews.append(("autotest-reviewer", total * _question_per_number(language), "автотесты"))
     for role, size, written in reviews:
         size += sum(item.stat().st_size for item in role_files(role, MODES)) + REVIEW_ANSWER_BYTES[role]
         if size > limit:
@@ -246,7 +268,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     window = _window_estimate(project, total, automation, language, limits=limits)  # the third state: with its role and its answer the review is over the window, the run stops there
     if over is None and not tight and window is None:
         return None
-    cap = review_cap(project, automation, language, budget=budget)  # a run with autotests: the runs the advice names are those its plan will not warn of
+    cap = review_cap(project, automation, language, budget=budget, limits=limits)  # a run with autotests: the runs the advice names are those its plan will not warn of
     leaves: list[tuple[str, str | None, int]] | None = []
     for path, (text, lines, within) in marks.items():
         found = split_sections(text, lines, cap, within) if within or len(lines) > cap else [(None, len(lines))]
@@ -322,17 +344,19 @@ def numbering_view(documents: Mapping[str, str], project: Path) -> str | None:
 def csv_import_size(project: Path, cases: int) -> tuple[bool, str, str] | None:
     """An import of cases without documents: its requirements are the cases of the CSV (4.3 KB of the view a case on the live run, not the 8 KB of a numbered statement), so
     a warning only, and only where the view of that many cases is over what the step budget leaves the review."""
-    from tools.step_size import MODES, live_limits, role_files, step_budget  # a cycle at the top, as in review_cap
+    from tools.step_size import MODES, live_limits, role_files, step_budget, step_window  # a cycle at the top, as in review_cap
 
     limits = live_limits(project)  # one read of the .skillsrc for the budget and the window
     room = step_budget(project, limits) - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
+    held = _window_room(step_window(project, limits), "tc-reviewer")  # what the window holds of the review: the advice names no more cases than that
+    fits = max(1, (room if held is None else min(room, held)) // IMPORT_PER_CASE)
     if window := _window_estimate(project, cases, False, None, IMPORT_PER_CASE, limits):
         return (False, f"CSV большой: {cases} кейсов. Ревью, скорее всего, не поместится в окно модели (≈ {window[0] // 1000} КБ из {window[1] // 1000} КБ), и прогон остановится на ревью. "
-                       f"Решите сейчас: выгрузить меньше кейсов или продолжать.", f"выгрузите из Zephyr меньше кейсов за раз (до {room // IMPORT_PER_CASE} на прогон)")
+                       f"Решите сейчас: выгрузить меньше кейсов или продолжать.", f"выгрузите из Zephyr меньше кейсов за раз (до {fits} на прогон)")
     if cases * IMPORT_PER_CASE <= room:
         return None
     return (False, f"CSV большой: {cases} кейсов, вход ревью выйдет примерно {cases * IMPORT_PER_CASE // 1000} КБ при бюджете шага {room // 1000} КБ. Это оценка по числу кейсов; прогон идёт дальше",
-            f"выгрузите из Zephyr меньше кейсов за раз (до {room // IMPORT_PER_CASE} на прогон)")
+            f"выгрузите из Zephyr меньше кейсов за раз (до {fits} на прогон)")
 
 
 def say(head: str, advice: str | None) -> str:

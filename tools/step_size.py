@@ -121,7 +121,7 @@ def step_budget(project: Path, limits: Mapping[str, Any] | None = None) -> int:
 
 
 def step_window(project: Path, limits: Mapping[str, Any] | None = None) -> int:
-    """The model window in bytes (``.skillsrc`` ``limits.step_window_bytes``, or of *limits*); 0 turns the tc-generator split off."""
+    """The model window in bytes (``.skillsrc`` ``limits.step_window_bytes``, or of *limits*); 0 turns off the split of the batches and the stop of the reviews."""
     return _limit(project, "step_window_bytes", DEFAULT_WINDOW, zero=True, limits=limits)
 
 
@@ -1111,7 +1111,7 @@ def session_crossed(rows: Sequence[tuple[str, str | None, int]], limit: int) -> 
 
 def measure(project: Path, files: Iterable[Path], role: str | None = None, *, tokens_per_byte: float = TOKENS_PER_BYTE,
             budget: int | None = None, extra_bytes: int = 0, modes: tuple[str, ...] = (),
-            language_of: Callable[[], str | None] | None = None) -> dict[str, Any]:
+            language_of: Callable[[], str | None] | None = None, limits: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """``extra_bytes``: what a step reads beyond the listed files — bindings inside a carrier, the map of existing
     project tests before its file is written; ``modes``: the inserts of the step's rare modes (``step_modes``), part of the role it reads;
     ``language_of``: the language of the run's autotests, asked only for the number of the hint of an autotest step that does not fit."""
@@ -1123,7 +1123,8 @@ def measure(project: Path, files: Iterable[Path], role: str | None = None, *, to
     instructions = role_files(role, modes) if role else []
     role_bytes = sum(path.stat().st_size for path in instructions)
     total = input_bytes + role_bytes
-    budget_bytes = step_budget(project) if budget is None else budget
+    limits = live_limits(project) if limits is None and budget is None else limits  # one read of the .skillsrc for the budget and the number of the hint
+    budget_bytes = step_budget(project, limits) if budget is None else budget
     fits = total <= budget_bytes
     hint = None if fits else (f"вход шага {total} Б больше бюджета {budget_bytes} Б: сузьте контекст — --target <путь> модуля, "
                               "paths/include модуля в .skillsrc, файлы, которые модели не нужны, — в .skillsrc paths.exclude (только контекст; опись их держит) "
@@ -1132,7 +1133,7 @@ def measure(project: Path, files: Iterable[Path], role: str | None = None, *, to
         from tools.build_context import review_cap  # a cycle at the top, as in over_budget_human
 
         language = language_of() if language_of is not None and role in AUTOTEST_ROLES else None
-        hint = (f"вход шага {total} Б больше бюджета {budget_bytes} Б: в следующий раз меньше требований за прогон (не больше {review_cap(project, role in AUTOTEST_ROLES, language, budget=budget_bytes)}) — "
+        hint = (f"вход шага {total} Б больше бюджета {budget_bytes} Б: в следующий раз меньше требований за прогон (не больше {review_cap(project, role in AUTOTEST_ROLES, language, budget=budget_bytes, limits=limits)}) — "
                 "документ по разделам (--docs путь#раздел); бюджет — .skillsrc limits.step_input_bytes")
     return {"bytes": total, "input_bytes": input_bytes, "role_bytes": role_bytes, "role": role, "files": len(paths),
             "tokens_est": round(total * tokens_per_byte), "tokens_per_byte": tokens_per_byte, "budget_bytes": budget_bytes,

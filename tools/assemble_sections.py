@@ -124,14 +124,12 @@ def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
     return {"uncovered": gaps} if gaps else {}
 
 
-def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, Any]]) -> list[int]:
-    """The numbers (of the document's lines) of the sections the runs name of this document with ``path#heading``, one count for each section."""
-    from tools.build_context import counted_labels  # the heavy modules are read when a document is looked at, as in ``_leaves``
+def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, Any]]) -> list[Any]:
+    """The sections the runs name of this document with ``path#heading`` (a name of the whole file is none), in the order of the document."""
     from tools.doc_sections import SectionMissing, find_section, resolve_spec  # as ``_covers``
     from tools.run_scan import relative_to_project  # as ``_covers``
 
-    lines = sorted(line for line, _label in counted_labels(text))
-    sizes: list[int] = []
+    found = {}
     for fact in runs:
         for spec in fact["docs"]:
             try:
@@ -141,13 +139,29 @@ def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, An
                 section = find_section(text, heading)
             except (OSError, ValueError, SectionMissing):
                 continue  # a path or a heading of the old run that no longer resolves names no section
-            sizes.append(sum(1 for line in lines if section.first <= line <= section.last))
-    return sizes
+            found[section.first, section.last] = section
+    return [found[key] for key in sorted(found)]
+
+
+def _refine(text: str, lines: Sequence[int], leaf: tuple[str | None, int, int, int], named: Sequence[Any]) -> list[tuple[str | None, int, int, int]]:
+    """The leaf, or the sections below it: a section no run holds whole is told apart by its headings while a run names a part of it — each part by the same rule, so that
+    one chapter may be shown whole and its neighbour by its subsections (the cap of ``ready`` is no limit to it: the plan of a run with autotests cuts finer)."""
+    from tools.doc_sections import find_section, split_sections  # as ``_leaves``: read when a document is looked at
+
+    title, first, last, number = leaf
+    if any(item.first <= first and last <= item.last for item in named) or not any(first <= item.first and item.last <= last for item in named):
+        return [leaf]
+    parts = split_sections(text, lines, number - 1, [find_section(text, title)] if title else ())  # one level down: the parts of this leaf alone
+    if not parts or len(parts) < 2:
+        return [leaf]
+    below = [(name, find_section(text, str(name)), count) for name, count in parts]
+    return [done for name, part, count in below for done in _refine(text, lines, (name, part.first, part.last, count), named)]
 
 
 def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> tuple[str, list[tuple[str | None, int, int, int]]]:
     """The document's path in the project and the sections ``ready`` tells it apart by: ``(heading or None for the whole file, first line, last line, numbers)``.
-    A document one run holds is one section — unless the runs of the project name its sections (``path#heading``): the human led it by them, and they are the sections shown, whatever the cap."""
+    The cap of one run cuts it; where the runs of the project name sections (``path#heading``) the human led it by them, and they are the sections shown, whatever the cap — down to
+    the depth each went.  A run of the whole file with a CSV is the document: it is not told apart."""
     from tools.build_context import counted_labels, review_cap
     from tools.doc_sections import find_section, split_sections
 
@@ -157,21 +171,22 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
     except (OSError, ValueError):
         raise AssembleRefused("ASSEMBLE_DOC", doc) from None
     lines = sorted(line for line, _label in counted_labels(text))
+    rel, whole = path.relative_to(project.resolve()).as_posix(), (None, 1, len(text.splitlines()), len(lines))
+    if any(fact["csv"] is not None and _covers(project, fact, rel, text, 1, whole[2]) for fact in runs):
+        return rel, [whole]
     cap = review_cap(project)  # the runs of ``ready`` are cut by the same number: what the review of the step budget holds
     found = split_sections(text, lines, cap) if len(lines) > cap else None
-    rel = path.relative_to(project.resolve()).as_posix()
-    if found is None and runs and (sizes := [size for size in _named_by(project, rel, text, runs) if 0 < size < len(lines)]):
-        found = split_sections(text, lines, max(sizes))  # cut as far as the largest section the runs name
-    if found is None:
-        return rel, [(None, 1, len(text.splitlines()), len(lines))]
-    return rel, [(title, (section := find_section(text, str(title))).first, section.last, number) for title, number in found]
+    leaves = [whole] if found is None else [(title, (section := find_section(text, str(title))).first, section.last, number) for title, number in found]
+    named = _named_by(project, rel, text, runs)
+    return rel, [part for leaf in leaves for part in _refine(text, lines, leaf, named)]
 
 
 def _covers(project: Path, fact: Mapping[str, Any], rel: str, text: str, first: int, last: int) -> bool:
-    """Whether a run's ``--docs`` named the file whole or a section that holds the lines *first*–*last*."""
+    """Whether a run's ``--docs`` named the file whole or a section that holds the lines *first*–*last*; a run without a CSV answers for what it named itself, those very lines, and for no part of it."""
     from tools.doc_sections import SectionMissing, find_section, resolve_spec
     from tools.run_scan import relative_to_project
 
+    exact = fact.get("csv") is None  # a run with no CSV answers for the lines it named
     for doc in fact["docs"]:
         try:
             path, heading = resolve_spec(project, doc)
@@ -180,12 +195,14 @@ def _covers(project: Path, fact: Mapping[str, Any], rel: str, text: str, first: 
         except (OSError, ValueError):
             continue  # a path of the old run that no longer resolves in the project covers nothing
         if heading is None:
-            return True
+            if not exact or (first, last) == (1, len(text.splitlines())):
+                return True
+            continue
         try:
             section = find_section(text, heading)
         except SectionMissing:
             continue  # the document has changed since: that run names a section it no longer has
-        if section.first <= first and last <= section.last:
+        if section.first <= first and last <= section.last and (not exact or (section.first, section.last) == (first, last)):
             return True
     return False
 
@@ -210,7 +227,7 @@ def where(project: Path, doc: str) -> dict[str, Any]:
             except (AssembleRefused, JournalRefusal) as error:  # a run that cannot be read now (busy, damaged) may have been the answer to a section: said, with its code
                 unreadable.append({"run_id": item.name, "code": str(getattr(error, "code", "ASSEMBLE_RUN"))})
     runs.sort(key=lambda fact: fact["started"])
-    if len(leaves) == 1 and leaves[0][0] is None and runs:  # the document is one section by the cap: the sections the runs name, if there are some, are the ones shown
+    if runs:  # the sections the runs name, and a run of the whole file with a CSV, decide what is shown
         rel, leaves = _leaves(project, doc, runs)
     sections = []
     for title, first, last, number in leaves:

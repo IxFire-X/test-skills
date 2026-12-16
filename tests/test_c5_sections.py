@@ -101,3 +101,20 @@ def test_a_run_of_the_whole_file_with_a_csv_is_the_document_whatever_was_rerun_a
     _outcomes(monkeypatch, csv=(whole, rerun))
     found = where(project, DOC)
     assert [(row["section"], row["numbers"], row["state"], row["run_id"]) for row in found["sections"]] == [(None, 128, "passed", whole)] and found["complete"] is True
+
+
+def test_the_run_of_a_plan_the_human_answered_by_sections_is_closed_by_the_abandon_the_reference_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import json
+    import subprocess
+    import sys
+
+    from tests.test_requirement_labels import _marker
+    from tests.test_sections import _plan
+
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    scan = _scan(project, monkeypatch, [DOC])
+    assert _marker(project, scan, 128, capsys)[0] == 0 and _plan(scan, capsys)[0] == 0  # the plan with its question is published
+    done = subprocess.run([sys.executable, "-B", "-m", "tools.run_pipeline", "finish", "--project", str(project), "--run", Path(scan["run_root"]).name, "--abandon", "LEFT_BEFORE_REVIEW"],
+                          capture_output=True, text=True, encoding="utf-8", cwd=str(Path(__file__).resolve().parents[1]), check=False)  # the command as the reference prints it
+    assert done.returncode == 0 and json.loads(done.stdout)["status"] == "ok", done.stdout
+    assert "finish --project <abs> --run <id> --abandon LEFT_BEFORE_REVIEW" in (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "sections.md").read_text(encoding="utf-8")

@@ -6,6 +6,7 @@ the rest.  A request just opened waits for the answer: ``submit`` of the same st
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -24,7 +25,12 @@ REVIEWER_ID_ADVICE = "добавь --model-id с ID модели той сесс
 _MODEL_STATES = tuple(stages.state_of(role) for role in stages.ROLES)  # the steps a model answers (what the table of the stages names); the plan and the scope pause take no model
 SESSION_ADVICE = ("Эта сессия агента уже прочитала {size} КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию "
                   "и напишите: «продолжай test-skills {run_id}»")
-_OWN_LABELS = ("tc-generator-", "tc-to-autotest-", "autotest-review-self-", "openspec-")  # the labels the code gives a step when the host names none
+_CODE_LABEL = re.compile(r"tc-generator-(B[1-9][0-9]*|rework-[1-9][0-9]*)|tc-to-autotest-r[1-9][0-9]*|autotest-review-self-r[1-9][0-9]*|openspec-[0-9a-f]{12}")  # the labels the code gives a step when the host names none, in the very form it writes them (a batch B<n>, a revision r<n>, twelve hex digits of the attempt)
+
+
+def code_label(label: str) -> bool:
+    """Whether *label* is one the code gave a step itself — never a label of the host that only begins like it (``tc-generator-main``)."""
+    return _CODE_LABEL.fullmatch(label) is not None
 
 
 def model_id_advice(found: Mapping[str, Any]) -> str | None:
@@ -84,7 +90,7 @@ def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str, sizes: 
         asked = [row for row in events if row["event_type"] == "MODEL_REQUESTED" and row.get("stage_instance_id") == stage]
         request = read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"])) if asked else {}
         label = request.get("invocation_id")
-        own = not isinstance(label, str) or label == stage.replace(":", "-") or label.startswith(_OWN_LABELS) or "reuse" in request
+        own = not isinstance(label, str) or label == stage.replace(":", "-") or code_label(label) or "reuse" in request
         return None if own else str(label)
 
     if not answered or label_of(answered[-1]) is None:

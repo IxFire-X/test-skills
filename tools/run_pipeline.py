@@ -195,7 +195,10 @@ def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: str, reason
     """Whether the run was closed by the window stop: the question ``prepare`` asks, for the review the closing leaves (a reason that no window stop leaves is not asked)."""
     from tools.stage_steps import WINDOW_CLOSES, window_closed  # the steps are read only for the two closings a window stop leaves
 
-    return str(reason_code) in WINDOW_CLOSES and window_closed(root, state, attempt_id, reason_code)
+    try:
+        return str(reason_code) in WINDOW_CLOSES and window_closed(root, state, attempt_id, reason_code)
+    except (KeyError, OSError, TypeError, ValueError):  # the field of what next is no ground to refuse a closing already made (status says the same): the old field, the second scan
+        return False
 
 
 def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attempt: Mapping[str, Any], closing: bool = False) -> dict[str, Any]:
