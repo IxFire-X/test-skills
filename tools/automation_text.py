@@ -198,8 +198,15 @@ def _named_by_review(review: Any, document: Mapping[str, Any], files: set[str], 
     return cases
 
 
-def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any], review: Any, document: Mapping[str, Any]) -> tuple[set[str], set[str]] | None:
+def _file_names(stem: str, files: Sequence[Mapping[str, Any]]) -> list[str] | None:
+    """The names of the files of code the reviewer reads; None where a case-blind file system would keep two of them as one (FILE-A and FILE-a)."""
+    names = [f"{stem}.{re.sub(r'[^A-Za-z0-9._-]', '_', row['file_id'])}{re.sub(r'[^A-Za-z0-9.]', '', Path(row['path']).suffix)[:12]}.txt" for row in files]  # .txt: inert text, no file of a language is written before the review
+    return names if len({name.casefold() for name in names}) == len(names) else None
+
+
+def unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any], review: Any, document: Mapping[str, Any]) -> tuple[set[str], set[str]] | None:
     """The files and the cases the second review reads whole, the rest being what the first review read and nothing changed; None — it reads it all (as it did).
+    The one answer to «what did the second review read»: ``render`` lays out its files by it, and the report keeps by it the notes of the first review about what the second did not read.
 
     A case did not change only when everything that leads to it equals r1: its rows of every kind (a ``setup`` too), the rows of its symbols whole (locator, kind, file) and the rows of their files
     whole (``path``, ``framework``, the text).  Any doubt — it is shown.  Whole: the files that changed or are new (a row that differs in any field); the cases that did not stay; what a BLOCKING
@@ -207,6 +214,8 @@ def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any],
     file none of whose symbols is a test.  The whole view where the code cannot tell: a file removed, a changed ``conftest.py`` or ``__init__.py``, a changed file that an unchanged one names,
     other ``excluded_cases`` or ``manual_dispositions``, tables the code cannot read, a changed symbol no row leads to, a finding that names no case and no file, no first review."""
     body, before = artifact["artifacts"], predecessor["artifacts"]
+    if _file_names("", body["generated_files"]) is None:  # ``render`` leaves such an answer whole: the reviewer read its JSON
+        return None
     files = {row["file_id"]: row for row in body["generated_files"]}
     old = {row["file_id"]: row for row in before["generated_files"]}
     rows = body["implementation_relations"]
@@ -250,17 +259,16 @@ def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any],
 def render(artifact: Mapping[str, Any], digest: str, document: Mapping[str, Any] | None = None, predecessor: Mapping[str, Any] | None = None, review: Any = None) -> list[tuple[str, str, bytes]] | None:
     """``(file name, basis, bytes)`` of the files the reviewer reads instead of the JSON of the answer ``digest``; None leaves it whole.
     With the effective *document* the files hold its view of the cases in the short form too (the generator's view is not changed).
-    With the first revision (*predecessor*) and the review of it the second review reads what changed (``_unchanged_plan``); the rest is named by its digest."""
+    With the first revision (*predecessor*) and the review of it the second review reads what changed (``unchanged_plan``); the rest is named by its digest."""
     stem, body, files = digest.removeprefix("sha256:"), artifact["artifacts"], artifact["artifacts"]["generated_files"]
-    names = [f"{stem}.{re.sub(r'[^A-Za-z0-9._-]', '_', row['file_id'])}{re.sub(r'[^A-Za-z0-9.]', '', Path(row['path']).suffix)[:12]}.txt" for row in files]  # .txt: inert text, no file of a language is written before the review
-    if len({name.casefold() for name in names}) != len(names):  # a case-blind file system keeps FILE-A and FILE-a as one file
+    if (names := _file_names(stem, files)) is None:
         return None
     rest = {**artifact, "artifacts": {**{key: item for key, item in body.items() if key not in ("generated_symbols", "implementation_relations")},
                                       "generated_files": [{key: item for key, item in row.items() if key != "content"} for row in files]}}
     plan = None
     if document is not None and predecessor is not None:
         try:
-            plan = _unchanged_plan(artifact, predecessor, review, document)
+            plan = unchanged_plan(artifact, predecessor, review, document)
         except (KeyError, TypeError, ValueError, AttributeError):  # a shape the plan does not know is read whole
             plan = None
     shown_files, shown_cases = plan if plan is not None else ({row["file_id"] for row in files}, None)

@@ -46,6 +46,15 @@ _KEPT_NOTES = ("Замечания ревью к кейсам, которые в
 _REWORK_NOTES = "Замечания ревью после доработки. Это мелочи; кейсы код не менял."
 _KEPT_IN_REPORT = "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md."
 _REWORK_IN_REPORT = "Замечания ревью после доработки; текст — в questions-for-analyst.md."
+# the same for the automation: the first review's notes of the places the second review did not read (it reads what changed), the notes of the review of the correction
+_KEPT_NOTES_AUTOTESTS = ("Замечания первого ревью автотестов к местам, которых второе ревью не читало (с тех пор они не менялись). "
+                         "Это мелочи; автотесты код не менял.")
+_REWORK_NOTES_AUTOTESTS = "Замечания ревью автотестов после доработки. Это мелочи; автотесты код не менял."
+_KEPT_IN_REPORT_AUTOTESTS = "Замечания первого ревью автотестов к местам, которых второе ревью не читало; текст — в questions-for-analyst.md."
+_REWORK_IN_REPORT_AUTOTESTS = "Замечания ревью автотестов после доработки; текст — в questions-for-analyst.md."
+# what is said over a group of notes, by what was reviewed: (the first review's, the rework's) in the questions, then in the report
+_GROUP_WORDS = {"cases": (_KEPT_NOTES, _REWORK_NOTES, _KEPT_IN_REPORT, _REWORK_IN_REPORT),
+                "autotests": (_KEPT_NOTES_AUTOTESTS, _REWORK_NOTES_AUTOTESTS, _KEPT_IN_REPORT_AUTOTESTS, _REWORK_IN_REPORT_AUTOTESTS)}
 _NOTE_SEVERITIES = ("WARNING", "INFO")
 _SAFE_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,39}$")
 _ROLES = ROLES
@@ -176,7 +185,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     for kind, rows in (("cases", notes), ("autotests", autotest_notes)):
         if rows:
             lines += [f"## {_REVIEWS[kind][2]}", ""]
-            for words, group in _note_groups(rows, _KEPT_NOTES, _REWORK_NOTES, _REVIEWS[kind][3]):  # the first review's notes, the rework's, the whole set's: each its words
+            for words, group in _note_groups(rows, *_GROUP_WORDS[kind][:2], _REVIEWS[kind][3]):  # the first review's notes, the rework's, the whole set's: each its words
                 lines += [words, "", *(f"- [{row['severity']} {row['code']}] {', '.join(row['related_ids'])}: {' '.join(str(row['message']).split())}" for row in group), ""]
     return "\n".join(lines)
 
@@ -206,16 +215,76 @@ def _document_ids(value: Any, found: set[str] | None = None) -> set[str]:
     return found
 
 
-def _automation_ids(root: Path, attempt_id: str, stage: str, before: int) -> set[str]:
-    """IDs of the automation answer the autotest review read: the newest one of its revision before the review."""
-    from tools import pilot_state as pilot
+def _automation_answer(root: Path, attempt_id: str, stage: str, before: int, state: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The automation answer an autotest review read: the newest one of its revision (*stage*, ``tc-to-autotest:rN``) before the review; None where there is none or it cannot be read."""
+    from tools.model_inputs import read_model_stage_artifact  # the owner of the reader
 
-    answers = [row for row in pilot.derive_state(root)["events"] if row.get("attempt_id") == attempt_id and row["seq"] < before
+    answers = [row for row in state["events"] if row.get("attempt_id") == attempt_id and row["seq"] < before
                and row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("stage_instance_id") == stage]
     try:
-        return _document_ids(pilot.read_model_stage_artifact(root, attempt_id, stage, str(answers[-1]["artifact_digest"]))["artifact"]) if answers else set()
+        return read_model_stage_artifact(root, attempt_id, stage, str(answers[-1]["artifact_digest"]), state=state)["artifact"] if answers else None
     except (KeyError, OSError, TypeError, ValueError):
-        return set()
+        return None
+
+
+def _mentions(text: str, name: str) -> bool:
+    """*name* stands in *text* whole, not inside a longer ID (FILE-2 is not in FILE-21); a doubt counts as a mention."""
+    start = text.find(name)
+    while start != -1:
+        end = start + len(name)
+        if (start == 0 or not (text[start - 1].isalnum() or text[start - 1] in "_.:-")) and (end == len(text) or not (text[end].isalnum() or text[end] in "_-")):
+            return True
+        start = text.find(name, start + 1)
+    return False
+
+
+def _unread_notes(rows: Sequence[Mapping[str, Any]], owners: Mapping[str, str], automation: Mapping[str, Any], plan: tuple[set[str], set[str]], known: Collection[str] = ()) -> list[Mapping[str, Any]]:
+    """The WARNING/INFO notes of the first review of the automation that name places the second review did not read — *plan* is ``automation_text.unchanged_plan``: the files and the cases the
+    second review read whole, the one source of that.  A place is a case (by its ID, its step, expectation, assertion or setup), a file or a symbol of the *automation* of the second revision.
+    A note stays when it names a place and every place it names — in ``related_ids``, the text or the evidence, a path too — is unread; a case counts as read when its file was.  A doubt hides
+    it: no place named, an ID nobody knows (neither *known* nor a place), a case the set does not hold, a place the second review read."""
+    from tools import review_canaries
+
+    read_files, read_cases = plan
+    body = automation["artifacts"]
+    path_of = {str(row["file_id"]): str(row["path"]) for row in body["generated_files"]}
+    file_of = {str(row["symbol_id"]): str(row["file_id"]) for row in body["generated_symbols"]}
+    files_of: dict[str, set[str]] = {}
+    for relation in body["implementation_relations"]:
+        files_of.setdefault(str(relation["case_id"]), set()).add(str(relation["file_id"]))
+    cases = set(owners.values())
+
+    def unread(row: Mapping[str, Any]) -> bool:
+        related = [str(item) for item in row.get("related_ids") or []]
+        text = " ".join([str(row.get("message", "")), *(str(item) for item in row.get("evidence") or [])])
+        named = review_canaries.named_cases(row, owners, review_canaries.FOR_NOTE)  # an ID the set does not know comes back as itself: it is no case of the set
+        files = {item for item in related if item in path_of} | {file_of[item] for item in related if item in file_of}
+        files |= {file for file, path in path_of.items() if _mentions(text, file) or _mentions(text, path)} | {file_of[symbol] for symbol in file_of if _mentions(text, symbol)}
+        nobody_knows = [item for item in related if item not in owners and item not in path_of and item not in file_of and item not in known]
+        if nobody_knows or not (named or files) or not named <= cases:
+            return False
+        return not (named & read_cases) and not (files & read_files) and not any(files_of.get(case, set()) & read_files for case in named)
+
+    return [row for row in rows if row.get("severity") in _NOTE_SEVERITIES and unread(row)]
+
+
+def _first_notes_after_a_short_second_review(root: Path, attempt_id: str, state: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], publication: Mapping[str, Any] | None,
+                                             document: Mapping[str, Any] | None, owners: Mapping[str, str], known: Collection[str], seqs: tuple[Any, Any]) -> tuple[list[Mapping[str, Any]], Mapping[str, Any] | None]:
+    """The notes of the first review of the automation that stay, and the automation answer of the second revision read on the way (None where it was not needed).  The second review
+    reads what changed (``automation_text.unchanged_plan``): a note about a place it did not read has no other speaker.  The plan is made only when the first review gave a note and there
+    is a second answer; where the code cannot tell what was read (no plan, no answer of the first revision, no mode B) the second review speaks alone, as it did."""
+    if document is None or publication is None or not any(row.get("severity") in _NOTE_SEVERITIES for row in rows):
+        return [], None
+    second = _automation_answer(root, attempt_id, "tc-to-autotest:r2", seqs[1], state)
+    first = _automation_answer(root, attempt_id, "tc-to-autotest:r1", seqs[0], state)
+    if second is None or first is None:
+        return [], second
+    try:
+        (unchanged_plan,) = execution_gate.from_mode_b("automation_text", "unchanged_plan")
+        plan = unchanged_plan(second, first, publication["artifact"], document)
+        return ([] if plan is None else _unread_notes(rows, owners, second, plan, {*known, *_document_ids(second)})), second
+    except (execution_gate.ModeBMissing, KeyError, TypeError, ValueError, AttributeError):  # a delivery without mode B; a shape the plan does not know: the second review read it all
+        return [], second
 
 
 def _without_controls(row: dict[str, Any], controls: Sequence[Mapping[str, Any]], owners: Mapping[str, str]) -> dict[str, Any] | None:
@@ -282,6 +351,7 @@ def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any], st
 
 
 FIRST_REVIEW = "tc-reviewer:canonical"
+FIRST_AUTOTEST_REVIEW = "autotest-reviewer:r1"
 
 
 def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict[str, Any]:
@@ -310,23 +380,24 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     if not responses:
         return empty
     stage = str(responses[-1]["stage_instance_id"])
-    first = next((row for row in responses if row["stage_instance_id"] == FIRST_REVIEW), None) if review == "cases" and stage != FIRST_REVIEW else None  # a rework review is the last one
+    first_stage = FIRST_REVIEW if review == "cases" else FIRST_AUTOTEST_REVIEW
+    first = next((row for row in responses if row["stage_instance_id"] == first_stage), None) if stage != first_stage else None  # the last review speaks, the first beside it
     try:
-        publication = pilot.read_model_stage_artifact(root, attempt_id, stage, str(responses[-1]["artifact_digest"]))
+        publication = read_model_stage_artifact(root, attempt_id, stage, str(responses[-1]["artifact_digest"]), state=state)
         rows = publication["artifact"]["artifacts"][key].get("findings") or []
     except (AttributeError, KeyError, OSError, TypeError, ValueError):
         return empty
     first_publication, first_rows = None, rows
     if first is not None:
         try:
-            first_publication = read_model_stage_artifact(root, attempt_id, FIRST_REVIEW, str(first["artifact_digest"]), state=state)
+            first_publication = read_model_stage_artifact(root, attempt_id, first_stage, str(first["artifact_digest"]), state=state)
             first_rows = first_publication["artifact"]["artifacts"][key].get("findings") or []
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
             first_publication, first_rows = None, []  # the notes of the rework review do not depend on the first answer
     if not any(row.get("severity") in _NOTE_SEVERITIES for row in [*rows, *first_rows]):
         return empty  # nothing to tell: nothing is read
     try:
-        canaries = (review_canaries.verify(root, attempt_id) or []) if stage == FIRST_REVIEW or first is not None else []  # only the review that saw them: the rework review has none
+        canaries = (review_canaries.verify(root, attempt_id) or []) if review == "cases" and (stage == FIRST_REVIEW or first is not None) else []  # only the review that saw them: the rework review has none, nor has the review of the automation
     except (AttributeError, KeyError, OSError, TypeError, ValueError):  # CanaryMismatch too: the control errors unknown, nothing is told of the review that saw them
         if first is None:
             return empty
@@ -339,8 +410,12 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     controls = list(canaries)  # the twins too: a note on the place of a harmless rewording is no question about the case
     read = {str(item) for row in first_rows for item in row.get("related_ids") or [] if str(item).startswith("TC-")}  # the cases the review named: the removed ones among them
     shown: list[tuple[Mapping[str, Any], str | None]] = []  # a note and its group: the first review's notes of a set that cases went back from, the rework review's, or none
+    automation = None  # the answer of the automation the last review of it read, once read: the second review's plan and the IDs of the notes
     if first is not None:
-        before = [] if effective is None or not first_rows else _live_notes(first_rows, controls, owners, _changed_cases(root, attempt_id, effective, state), read)
+        if review == "cases":
+            before = [] if effective is None or not first_rows else _live_notes(first_rows, controls, owners, _changed_cases(root, attempt_id, effective, state), read)
+        else:  # the second review of the automation reads what changed: of the places it did not read the first review speaks
+            before, automation = _first_notes_after_a_short_second_review(root, attempt_id, state, first_rows, first_publication, effective, owners, known, (first["seq"], responses[-1]["seq"]))
         after = [] if any(row.get("severity") == "BLOCKING" for row in rows) else [row for row in rows if row.get("severity") in _NOTE_SEVERITIES]  # a blocking finding of the rework silences its own notes
         shown = [*((row, "kept") for row in before), *((row, "rework") for row in after)]
         sources = [first_publication if before else None, publication if after else None]
@@ -357,7 +432,8 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     if not shown:
         return empty
     if review == "autotests":
-        known |= _automation_ids(root, attempt_id, stage.replace("autotest-reviewer:", "tc-to-autotest:"), responses[-1]["seq"])
+        automation = automation or _automation_answer(root, attempt_id, stage.replace("autotest-reviewer:", "tc-to-autotest:"), responses[-1]["seq"], state)
+        known |= _document_ids(automation) if automation is not None else set()
     items, texts = [], []
     for row, group in shown:
         related = [str(value) for value in row.get("related_ids") or []]
@@ -1408,7 +1484,7 @@ def _notes_section(title: str, subject: str, notes: Mapping[str, Any] | None) ->
     if not (notes or {}).get("count"):
         return []
     lines = [f"## {title}", ""]
-    for words, group in _note_groups(notes["items"], _KEPT_IN_REPORT, _REWORK_IN_REPORT, f"Ревью приняло {subject} с замечаниями-мелочами; текст — в questions-for-analyst.md."):
+    for words, group in _note_groups(notes["items"], *_GROUP_WORDS["autotests" if subject == "автотесты" else "cases"][2:], f"Ревью приняло {subject} с замечаниями-мелочами; текст — в questions-for-analyst.md."):
         lines += [words, "", *(_note_line(row) for row in group), ""]
     return lines
 

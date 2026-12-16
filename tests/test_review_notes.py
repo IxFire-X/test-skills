@@ -686,4 +686,5 @@ def test_each_answer_is_read_once_with_the_journal_the_command_has(first_only: t
 
     monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
     assert review_notes(root, attempt, "autotests")["count"] == 1
-    assert sorted(seen) == [("autotest-reviewer:r1", True), ("tc-to-autotest:r1", True), ("tc-to-autotest:r2", True)]  # the first review, its automation, the automation of the second: once each
+    mine = sorted(row for row in seen if row[0].startswith(("autotest-reviewer:", "tc-to-autotest:")))  # what the notes of the automation read; the effective document is read by its owner
+    assert mine == [("autotest-reviewer:r1", True), ("autotest-reviewer:r2", True), ("tc-to-autotest:r1", True), ("tc-to-autotest:r2", True)]  # the two reviews and the two automations: once each

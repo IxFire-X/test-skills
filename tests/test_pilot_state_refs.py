@@ -41,7 +41,7 @@ KNOWN: dict[str, int] = {
     "run_closure.py": 20,
     "run_facts.py": 51,
     "run_pipeline.py": 30,
-    "run_report.py": 55,
+    "run_report.py": 51,
     "run_scan.py": 21,
     "run_tests.py": 7,
     "scope_pause.py": 26,

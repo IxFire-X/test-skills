@@ -260,3 +260,16 @@ text = "{" * 100_000 + "}" * 100_000 + "{a" * 50_000
 def run():
     assert name_template_problem(text, "")
 """, 1.0)
+
+
+def test_the_unread_notes_of_the_first_review_of_the_automation_over_long_texts_and_many_files() -> None:
+    _time(r"""
+from tools.run_report import _unread_notes
+files = [{"file_id": f"FILE-{n}", "path": f"tests/test_{n}.py"} for n in range(300)]
+symbols = [{"file_id": f"FILE-{n}", "symbol_id": f"SYMBOL-{n}"} for n in range(300)]
+automation = {"artifacts": {"generated_files": files, "generated_symbols": symbols, "implementation_relations": [{"case_id": f"TC-{n}", "file_id": f"FILE-{n}"} for n in range(300)]}}
+owners = {f"TC-{n}": f"TC-{n}" for n in range(300)}
+rows = [{"severity": "WARNING", "message": text, "evidence": [text], "related_ids": ["TC-299"]} for text in ("FILE-1" * 30_000, "FILE-" * 40_000 + "1", "tests/test_" * 20_000, "a" * 190_000)]
+def run():
+    _unread_notes(rows, owners, automation, ({"FILE-0"}, {"TC-0"}))
+""", 1.0)

@@ -578,3 +578,12 @@ def test_the_words_of_the_cases_stay_for_the_cases() -> None:
 
     text = analyst_questions([], notes=_rows("kept"), autotest_notes=_rows("kept"))
     assert text.count("Замечания ревью к кейсам, которые вошли в набор без изменений") == 1 and text.count(KEPT_AUTOTESTS) == 1
+
+
+def test_the_role_and_the_orchestrator_tell_what_the_reviewer_may_not_see_and_where_both_answers_are() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    contract = (root / "skills/autotest-reviewer/references/autotest-review-contract.md").read_text(encoding="utf-8")
+    assert "A file the tables list under «не менялись с r1» is not missing declared content" in contract
+    assert "`paths`" in (root / "skills/orchestrate/SKILL.md").read_text(encoding="utf-8") and "`paths` — оба ответа" in (root / "USAGE.md").read_text(encoding="utf-8")
