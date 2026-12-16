@@ -1110,6 +1110,7 @@ def _requirement_codes(document: dict[str, Any]):
 
     def sure(label: str) -> bool:
         return not numbered or kinds[kind(label)] > 1
+
     sources: dict[str, list[str]] = {}
     for row in document["source_to_canonical_mappings"]:
         for requirement_id in row["canonical_requirement_ids"]:
