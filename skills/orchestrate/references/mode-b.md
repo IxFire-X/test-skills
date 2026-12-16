@@ -33,7 +33,7 @@ The same cycle as for cases: `prepare --run-root <run> --stage <id>` → the ans
 After an accepted static review call `materialize` at once (no accepted review — `EXECUTION_NOT_PREPARED`). It publishes the execution-inputs itself and materializes the accepted automation into the project, builds the closed execution request and prints the command for the **human**.
 Do not run the command from `materialize` yourself in any form (`command`, `command_text`, `command_text_powershell`). Show the human `files_to_review`, `note`, `service_note` and both forms of the command as is: `command_text` — for cmd and sh,
 `command_text_powershell` — for PowerShell. A path with `% ^ " ! $` does not get into the command (`COMMAND_NOT_PRINTABLE`, before the tests are written): the project is moved to another directory and the run is started anew (`scan --new-run`).
-Show the human `own_tests_left` of `materialize` (and `own_tests` of `scan`) as is: the tests of earlier runs lie in the project and run beside the new ones; the package never deletes them, the human decides.
+Show the human `own_tests_left` of `materialize` (and `own_tests` of `scan`) as is: the tests of earlier runs lie in the project and run beside the new ones; the package never deletes them, the human decides: if the earlier ones are not needed, delete them when this run is closed and start a new `scan` (a deletion inside the run is a drift of its inventory).
 
 ## 5. The run by the human and `ingest`
 

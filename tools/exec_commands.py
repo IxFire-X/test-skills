@@ -772,7 +772,7 @@ def _restore_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -
 
 
 _OWN_TESTS_NOTE = ("тесты прошлых прогонов лежат в проекте с момента scan и запускаются вместе с новыми: обычная сборка видит и те, и другие, а счёт пакета — только новые; "
-                   "если прежние не нужны, удалите их сами до следующего scan")
+                   "если прежние не нужны, удалите, когда этот прогон закрыт, и начните новый scan")
 
 
 def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], *, repeated: bool, restored: Sequence[str] = (), stuck: Sequence[str] = ()) -> int:

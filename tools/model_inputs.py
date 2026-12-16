@@ -839,10 +839,13 @@ def _other_pack(source: Mapping[str, Any], stage: str, pack: str | None) -> Refu
     return None if pack is not None and have == pack else reason_for("PACK_UPDATED", source_pack=have, this_pack=pack)
 
 
+_NAMED_INPUTS = 8  # so many inputs «входы иные» names, the count of the rest after them (the same number as ``carry._NAMED``): sixty receipts of a context are no sentence
+
+
 def _inputs_refusal(differences: Sequence[Mapping[str, Any]]) -> Refusal:
     """«входы иные»: the names of the inputs apart in ``details`` for whoever wants them as a list."""
     names = [str(row["input"]) for row in differences]
-    return reason_for("INPUTS_DIFFER", names=", ".join(names), inputs=names)
+    return reason_for("INPUTS_DIFFER", names=", ".join(names[:_NAMED_INPUTS]) + (f" и ещё {len(names) - _NAMED_INPUTS}" if len(names) > _NAMED_INPUTS else ""), inputs=names[:_NAMED_INPUTS + 2])
 
 
 def _pack_refusal(source: Mapping[str, Any], stages: Sequence[str], pack: str | None) -> Refusal | None:

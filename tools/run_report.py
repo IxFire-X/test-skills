@@ -1819,12 +1819,12 @@ def _counted(ids: Sequence[str]) -> str:
 
 
 def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
-    """What a repeat took and what it wrote anew — from the records of this run alone, no earlier run is read.  A carry by groups: the approved line, what changed (the ids,
+    """What a repeat took and what it wrote anew — from the records of this run alone, no earlier run is read.  A carry by groups: the approved line, whose cases were rewritten and what was written anew (the ids,
     all of them, no titles: the report holds no text of the project) and the advice for the CSV; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
     carried = report.get("carried_cases")
-    if carried:
-        anew = carried.get("anew") or []
-        return [_carried_line(carried), *([f"- Что изменилось: требований {_counted(carried.get('affected') or [])}. Написано заново: кейсов {_counted(anew)}.", CSV_ADVICE] if anew else [])]
+    if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
+        return [_carried_line(carried), f"- Переписаны кейсы требований: {_counted(carried.get('affected') or [])} — изменённых, новых и связанных с ними. "
+                f"Написано заново: кейсов {_counted(carried.get('anew') or [])}.", CSV_ADVICE]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []

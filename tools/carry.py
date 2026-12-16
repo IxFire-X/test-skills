@@ -13,9 +13,10 @@ from __future__ import annotations
 import contextlib
 import functools
 import hashlib
+import itertools
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -37,7 +38,9 @@ _CARRIED_SCHEMA = _PACK_ROOT / "schemas" / "carried-cases.schema.json"
 CARRY_MODEL_ID = "controller:carry"  # the label of the request of a carried batch: the report counts it as a step of the code; whether a batch is carried, the receipt says
 _CONTENT = ("source_to_canonical_mappings", "requirements", "operation_capabilities", "test_cases", "analyst_questions", "diagnostics")
 _NAMED = 8  # so many of the differing inputs a reason names
-_NAMED_IDS = 5  # so many ids of the items not taken a reason prints; the rest is «и ещё N»
+_PATHS = 10  # so many paths — and rows of differences — an answer carries, the count of the rest beside them: a project of six hundred changed files is no answer of forty thousand characters
+_UNREADABLE = (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError)  # a journal, a receipt, a lock, a refusal that does not read: that run says nothing and the search goes on
+_NAMED_IDS = 5  # so many ids a reason prints; the rest is «и ещё N»
 SAMPLES_INPUT = "образцы стиля"  # the name of the style samples among the inputs the cases of two runs are compared by (``model_inputs.input_differences``)
 
 # ---- the reasons why nothing — or only part — is taken from an earlier run: a code, one text, the details apart ---------------------------------
@@ -77,11 +80,11 @@ REASONS = {
     "SOURCE_INVALID": "{text}",  # REUSE_SOURCE_INVALID: the file of the source that does not read as the journal binds it, with its own words
     "PATH_UNPRINTABLE": "путь файла ответа источника нельзя записать в команде",
     "SEARCH_FAILED": "поиск не удался: {error}",
-    "WHOLE_SET_REVIEW": "Ревью — всего набора.",
+    "CASES_OF_OTHER_RUN": "кейсы — из прогона {run}: какие перенесутся, скажет `next` после разметки",
 }
 _LEANING = "; кейсы групп опираются на строки изменённых требований ({ids})"
 _OF_THE_RUN = frozenset({"NO_CARRY_AUTOTESTS", "NO_CARRY_CSV", "NO_SOURCE", "DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "DOC_GONE", "CANON_BROKEN", "MOSTLY_PARAPHRASED",
-                         "NO_GROUP_CONFIRMED", "OVER_HALF_CHANGED", "SEARCH_FAILED"})  # said as they are: no earlier run is named, the reason is about this run or about the groups
+                         "NO_GROUP_CONFIRMED", "OVER_HALF_CHANGED", "SEARCH_FAILED", "CASES_OF_OTHER_RUN"})  # said as they are: no earlier run is named, the reason is about this run or about the groups
 
 
 class Refusal(NamedTuple):
@@ -114,17 +117,6 @@ def reason_line(run_id: str, refused: Refusal) -> str:
 def _few(ids: Sequence[str]) -> str:
     """At most ``_NAMED_IDS`` of *ids*, then the count of the rest."""
     return ", ".join(ids[:_NAMED_IDS]) + (f" и ещё {len(ids) - _NAMED_IDS}" if len(ids) > _NAMED_IDS else "")
-
-
-def aggregate(items: Sequence[Mapping[str, Any]]) -> str:
-    """What a kind takes of its *items* (``{id, taken, code, text}``): ``all``, ``part`` or ``none``.  The unit is the group of requirements, one case in a repeat by case."""
-    taken = sum(1 for row in items if row["taken"])
-    return "none" if not taken else "all" if taken == len(items) else "part"
-
-
-def say_items(items: Sequence[Mapping[str, Any]]) -> str:
-    """The ids of the *items* not taken, at most five and «и ещё N» for the rest: a thousand rows do not fill an answer."""
-    return _few([str(row["id"]) for row in items if not row["taken"]])
 
 
 _NUMBERED = re.compile(r"^(.*?)(\d+)$")
@@ -671,9 +663,10 @@ def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: M
     changed = code_differences(project, root, state, attempt, source, files)
     samples, changed = SAMPLES_INPUT in changed, [item for item in changed if item != SAMPLES_INPUT]
     if changed and not set(changed) - (section_documents(project, root) | section_documents(project, source["root"])):
-        return reason_for("SECTION_DOC_EDITED", path=changed[0], paths=changed)
+        return reason_for("SECTION_DOC_EDITED", path=changed[0], paths=changed[:_PATHS], count=len(changed))
     if changed:
-        return reason_for("CODE_DIFFERS", names=", ".join(changed[:_NAMED]) + (f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""), files=changed)
+        return reason_for("CODE_DIFFERS", names=", ".join(changed[:_NAMED]) + (f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""),
+                          files={"count": len(changed), "paths": changed[:_PATHS]})
     return reason_for("SAMPLES_DIFFER") if samples else None
 
 
@@ -788,9 +781,8 @@ def plan_source(run_root: Path, only: str | None = None, runs: Sequence[Path] | 
     from tools.batch_assembly import in_scope_requirements
     from tools.run_store import project_of
 
-    failures = (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError)  # a journal, a receipt, a lock, a refusal
     root, said, decided = Path(run_root).resolve(), None, None
-    with contextlib.suppress(*failures), pilot_state.closure_cache():
+    with contextlib.suppress(*_UNREADABLE), pilot_state.closure_cache():
         project, state = project_of(root), pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
         found = earlier_runs(project, root, only) if runs is None else [path for path in runs if only in (None, path.name)]
@@ -802,7 +794,7 @@ def plan_source(run_root: Path, only: str | None = None, runs: Sequence[Path] | 
         wanted = in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]})
         own = _own(project, root, state, attempt)
         for path in found:
-            with contextlib.suppress(*failures):
+            with contextlib.suppress(*_UNREADABLE):
                 got = carry_from(project, root, state, attempt, path.name, wanted, wait=1.0, own=own)
                 if "reason" not in got:
                     return path.name, None
@@ -859,9 +851,9 @@ KINDS = ("marker", "cases", "review", "automation")  # what an earlier run gives
 _REVIEW_STAGES = ("tc-reviewer:canonical", "tc-generator:rework-1", "tc-reviewer:rework-1")
 
 
-def _kind(taken: str, refused: Refusal | None = None, stages: Sequence[Mapping[str, Any]] = (), items: Sequence[Mapping[str, Any]] = (), **details: Any) -> dict[str, Any]:
+def _kind(taken: str, refused: Refusal | None = None, stages: Sequence[Mapping[str, Any]] = (), **details: Any) -> dict[str, Any]:
     return {"taken": taken, "code": refused.code if refused else None, "text": say(refused) if refused else None,
-            "details": {**(refused.details if refused else {}), **details}, "items": list(items), "stages": list(stages)}
+            "details": {**(refused.details if refused else {}), **details}, "stages": list(stages)}
 
 
 def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str | None = None, runs: Sequence[Path] | None = None) -> dict[str, Any]:
@@ -869,9 +861,9 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
     (:func:`cheap_refusal`) and in the same words (``REASONS``):
 
     ``{run_id, tried, kinds}`` — ``run_id``: the run whose marker (and what follows it) the scan offers, None where none is; ``tried``: the earlier run the answer is about —
-    the one offered, else the newest that fits a carry of groups, else the newest that read —; ``kinds``: of each of ``KINDS`` ``{taken, code, text, details, items, stages}``,
-    ``taken`` — ``all``, ``part``, ``none``, or ``later``: the inputs differ — an edited document —, the groups are told by ``next`` once the marking is there.  ``items``: the
-    units a kind is decided on, a group of requirements today — see :func:`aggregate`, :func:`say_items`.  The first run that fits wins; a reason is told only where none does.
+    the one offered, else the newest that fits a carry of groups, else the newest that read —; ``kinds``: of each of ``KINDS`` ``{taken, code, text, details, stages}``,
+    ``taken`` — ``all``, ``none``, or ``later``: the inputs differ — an edited document —, or the cases are an older run's: the groups are told by ``next`` once the marking is
+    there.  The first run that fits wins; a reason is told only where none does.
     *only*: that one earlier run; *runs*: the earlier runs a caller has searched already."""
     from tools import model_inputs  # up the layers only inside a function
     from tools.model_records import as_recorded  # the owners of the names (the facade only counts)
@@ -884,12 +876,17 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
         attempt = model_inputs.attempt_of(state, attempt_id) if attempt_id else state["attempts"][-1]
         found = earlier_runs(project, root, only) if runs is None else [path for path in runs if only in (None, path.name)]
         current, pack = model_inputs.marker_inputs(root, state, attempt), model_inputs.skill_pack_digest()
-        reads: list[dict[str, Any]] = []
-        for path in found:
-            if (read := model_inputs.marker_offer(project, root, state, attempt, path.name, current, pack)) is not None:
-                reads.append(read)
-                if read["refusal"] is None:
-                    break
+
+        def read_all() -> Iterator[dict[str, Any]]:  # the earlier runs one after the other, newest first, each read when it is asked for
+            for path in found:
+                if (read := model_inputs.marker_offer(project, root, state, attempt, path.name, current, pack)) is not None:
+                    yield read
+
+        older, reads = read_all(), []  # ``older``: the runs not read yet — what the first loop leaves of the generator
+        for read in older:
+            reads.append(read)
+            if read["refusal"] is None:
+                break
         offered = reads[-1] if reads and reads[-1]["refusal"] is None else None
         never = cases_never_carried(root, attempt) if found else None
         own = _Own(functools.cache(lambda: _frozen_files(project, root, state, attempt, live=True)), lambda: None)  # no marking yet: its documents are told by ``next``
@@ -903,16 +900,26 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
             except model_inputs.ReuseSourceInvalid as error:
                 return reason_for("SOURCE_INVALID", text=str(error))
 
-        answered, why = offered, None
+        answered, why, other = offered, None, None
         if offered is not None:
             why = offered["flag"].get("cases")
-            if why is not None and why.code == "INPUTS_DIFFER":  # whole reuse needs the same inputs; the groups of a carry need the same code
-                why = carries(offered)
+            # the whole reuse needs the same inputs, the groups of a carry the same code; where the cases of the run are refused — or no carry of its own — ``next`` asks the runs one by one, so does this.
+            # Where no case is ever carried (``never``) the reason of the whole reuse stays: the documents are the same, nothing was edited
+            for read in itertools.chain(reads, older) if why is not None and never is None else ():
+                try:
+                    here = carries(read)
+                except _UNREADABLE:  # a source that does not read says nothing: the offer of the marker stays
+                    continue
+                if here is None:
+                    why, other = (None, None) if read is offered else (why, read["run_id"])
+                    break
+                if read is offered and why.code == "INPUTS_DIFFER":
+                    why = here
         else:
             for read in reads:
                 try:
                     here = carries(read)
-                except (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError):  # a source that does not read says nothing and the search goes on
+                except _UNREADABLE:  # a source that does not read says nothing and the search goes on
                     continue
                 if answered is None or here is None:
                     answered, why = read, here
@@ -920,12 +927,13 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
                     break
         if answered is None:
             why = never
-        return _verdict(project, root, attempt, offered, answered, why)
+        return _verdict(project, root, attempt, offered, answered, why, other)
 
 
-def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dict[str, Any] | None, answered: dict[str, Any] | None, why: Refusal | None) -> dict[str, Any]:
+def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dict[str, Any] | None, answered: dict[str, Any] | None, why: Refusal | None,
+             other: str | None = None) -> dict[str, Any]:
     """The ``kinds`` of :func:`repeat_verdict` from what the earlier runs said: *offered* the run whose marker is taken, *answered* the run the answer is about, *why* the
-    refusal of a carry that needs no marking — None: there is none, the groups are told after it."""
+    refusal of a carry that needs no marking — None: there is none, the groups are told after it —, *other* the older run whose groups carry where the offered run's cases do not."""
     from tools import model_inputs  # up the layers only inside a function
 
     rows, flag = (offered["rows"], offered["flag"]) if offered else ([], {})
@@ -938,6 +946,8 @@ def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dic
     by_inputs = by_inputs if by_inputs is not None and by_inputs.code == "INPUTS_DIFFER" else None
     if offered is not None and flag.get("cases") is None:
         taken, said_why = "all", None
+    elif other is not None:
+        taken, said_why = "later", reason_for("CASES_OF_OTHER_RUN", run=other)
     elif why is None and by_inputs is not None:
         taken, said_why = "later", reason_for("DOC_EDITED_LATER", **by_inputs.details)
     else:
@@ -947,7 +957,8 @@ def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dic
     automation_rows = [row for row in rows if row["stage"] == "tc-to-autotest:r1"]
     cases_rows = [row for row in rows if not (row in marker_rows or row in review_rows or row in automation_rows)]
     kinds = {
-        "marker": _kind("all" if offered else "none", marker_refused, marker_rows, **({"differences": differences} if differences else {}), **({"files": files} if files else {})),
+        "marker": _kind("all" if offered else "none", marker_refused, marker_rows, **({"differences": differences[:_PATHS]} if differences else {}),
+                         **({"differences_count": len(differences)} if len(differences) > _PATHS else {}), **({"files": files} if files else {})),
         "cases": _kind(taken, said_why, cases_rows),
         "review": _kind("all" if offered and flag.get("cases") is None else "none", None, review_rows),
         "automation": _kind("all" if automation_rows else "none", flag.get("automation"), automation_rows),

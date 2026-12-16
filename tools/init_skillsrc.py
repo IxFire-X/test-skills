@@ -240,6 +240,7 @@ def reconcile_skillsrc(existing: dict[str, Any] | None, proposed: dict[str, Any]
         if answers:
             raise InitError("answer_unknown", "answer does not match a current reconciliation question")
         return {"status": "created", "document": proposed, "questions": []}
+    raise InitError("existing_not_reconciled", "an existing .skillsrc is not reconciled here: its proposal is made on the path before this one")
 
 
 def _payload(document: Mapping[str, Any]) -> bytes:
@@ -862,8 +863,6 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         actual_modules = normalize_skillsrc(reconciled["document"])["modules"]
     except (SkillsrcError, TypeError, ValueError, KeyError) as error:
         return _receipt("error", root, False, modules, [], [getattr(error, "code", "invalid_shape")], fingerprint, 2)
-    if reconciled["status"] == "conflict": return _receipt("conflict", root, False, actual_modules, reconciled["questions"], [], fingerprint)
-    if reconciled["status"] == "unchanged": return _receipt("unchanged", root, False, actual_modules, [], [], fingerprint)
     if not write: return _receipt("preview", root, False, actual_modules, [], [], fingerprint)
     try:
         read_back = atomic_write_skillsrc(root, destination, reconciled["document"], fingerprint, original)

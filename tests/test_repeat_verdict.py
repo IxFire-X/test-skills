@@ -302,7 +302,7 @@ def test_the_report_of_a_reused_run_says_whence_without_reading_the_earlier_run(
     (src["run_root"] / "events.jsonl").rename(src["run_root"] / "events.gone")  # whoever reads the earlier run for the line breaks
     lines = run_report.render_markdown(run_report.build_report(run["project"], run["run_root"].name)[0]).splitlines()
     assert f"- Повтор: из прогона {src['run_root'].name[:8]} взято без вызова модели — разметка, пачки кейсов, ревью кейсов." in lines
-    assert not [row for row in lines if row.startswith("- Что изменилось") or row.startswith("- CSV — весь набор")]  # nothing is carried by groups: no list of what is written anew
+    assert not [row for row in lines if row.startswith("- Переписаны кейсы") or row.startswith("- CSV — весь набор")]  # nothing is carried by groups: no list of what is written anew
 
 
 def test_a_run_that_takes_nothing_from_an_earlier_one_has_no_line_of_it(tmp_path: Path) -> None:
