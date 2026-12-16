@@ -102,9 +102,6 @@ def _run_setting(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], 
     binds (a run begun by an older version has the profile of that version and no setting); a run before its review has those of today.  The set the review ends in is built by them."""
     from tools.review_ledger import read_reviewer_session_ledger  # the ledger of the review the run has opened; lazy: read only where a set is built
 
-    kept, key = _NAMING_CACHE.get(), ("setting", str(Path(run_root)), attempt_id)  # once for a command
-    if kept is not None and key in kept:
-        return kept[key]
     today: tuple[str, tuple[str, str] | None] = (_PROFILE, _naming(run_root))
     try:
         bound = read_reviewer_session_ledger(Path(run_root), attempt_id)["package_binding"]["candidate_receipt_digest"]
@@ -112,12 +109,10 @@ def _run_setting(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], 
         bound = None  # no review is open yet
     found = today
     if bound is not None:
-        for profile, naming in (today, *((older, None) for older in sorted(_PROFILES - {_PROFILE}, reverse=True))):  # the newest of the older ones first
+        for profile, naming in (today, *((older, None) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names the profile: which one is tried first changes nothing
             if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=_mode_b(run_root, attempt_id), naming=naming)) == bound:
                 found = (profile, naming)
                 break
-    if kept is not None:
-        kept[key] = found
     return found
 
 
