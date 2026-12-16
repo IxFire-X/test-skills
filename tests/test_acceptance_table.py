@@ -203,7 +203,14 @@ def test_a_check_at_submit_that_the_core_does_is_named_by_a_function_that_is_the
 
 # --- the rows of a new answer -----------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", [row.name for row in table.TABLE if row.fresh])
+FRESH = ("blocked", "components")  # the checks that are new in this version judge a new answer only: a record made by an older version stays as it was taken
+
+
+def test_the_checks_of_a_new_answer_are_the_two_that_are_new() -> None:
+    assert tuple(row.name for row in table.TABLE if row.fresh) == FRESH
+
+
+@pytest.mark.parametrize("name", FRESH)
 def test_a_row_of_a_new_answer_does_not_judge_a_recorded_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     moment, run, answer = WITNESS[name](tmp_path, monkeypatch)
     judged = [item["code"] for item in execution_gate.acceptance_rows(moment, run["root"], GENERATOR, answer)]
