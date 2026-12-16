@@ -117,11 +117,35 @@ def test_a_changed_symbol_that_no_row_leads_to_makes_the_view_whole() -> None:
     assert _render(document, first, second, _review()) == render(second, DIGEST, document)
 
 
-def test_the_legend_stands_when_every_file_changed_too() -> None:
+def test_a_view_that_leaves_nothing_out_is_the_whole_view_without_the_legend() -> None:
     document, first, second = _base()
     for number in range(1, 5):
         _edit(second, f"FILE-{number}", lambda text: text + "# corrected\n")
-    assert LEGEND in _text(_render(document, first, second, _review()), "таблицы")
+    assert _render(document, first, second, _review()) == render(second, DIGEST, document)
+
+
+def test_the_legend_stands_when_no_file_is_left_but_a_case_stayed() -> None:
+    document, first, second = _base()
+    for number in (2, 3, 4):
+        _edit(second, f"FILE-{number}", lambda text: text + "# test_1\n")  # FILE-2 names the method of FILE-1, which stays: it is shown whole, no file is left, the case 1 stays
+    rows = _render(document, first, second, _review())
+    assert _cases(rows) == ["TC-batch-a-002", "TC-batch-a-003", "TC-batch-a-004"] and "FILE-1" in _code(rows) and LEGEND in _text(rows, "таблицы")
+
+
+def test_a_file_that_no_row_leads_to_and_that_moved_is_shown_though_its_text_stayed() -> None:
+    document, first, _ = _base()
+    for answer in (first,):
+        answer["artifacts"]["generated_files"].append({"file_id": "FILE-6", "path": "tests/data6.py", "language": "python", "framework": "pytest", "content": "DATA = 1\n", "content_digest": "sha256:" + "6" * 64})
+    second = copy.deepcopy(first)
+    second["artifacts"]["automation_revision"] = 2
+    next(row for row in second["artifacts"]["generated_files"] if row["file_id"] == "FILE-6")["path"] = "tests/moved6.py"
+    assert "FILE-6" in _code(_render(document, first, second, _review()))
+
+
+def test_a_file_that_is_a_conftest_now_makes_the_view_whole_though_its_text_stayed() -> None:
+    document, first, second = _base()
+    next(row for row in second["artifacts"]["generated_files"] if row["file_id"] == "FILE-3")["path"] = "tests/conftest.py"
+    assert _render(document, first, second, _review()) == render(second, DIGEST, document)
 
 
 @pytest.mark.parametrize("name", ["conftest.py", "__init__.py"])

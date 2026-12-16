@@ -242,6 +242,8 @@ def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any],
     tests = {row["file_id"] for held in by_case.values() for row in held if row["kind"] != "setup"}
     shown |= {file_id for file_id in unchanged if Path(str(files[file_id]["path"])).name in _ALWAYS or file_id not in tests
               or any(_names_by(files[file_id], files[other]) for other in changed)}
+    if shown >= set(files) and cases >= set(by_case):  # nothing is left out: the whole view, with nothing said about what the first review read
+        return None
     return shown, cases
 
 
