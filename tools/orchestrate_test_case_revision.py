@@ -97,23 +97,16 @@ def _receipt_digest(receipt: Receipt) -> str:
     return "sha256:" + hashlib.sha256(canonical_bytes(_receipt_value(receipt))).hexdigest()
 
 
-def _run_setting(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str]) -> tuple[str, tuple[str, str] | None]:
-    """The profile and the setting of the name a run builds its sets by.  A run whose review is open has them in its ledger: the ones whose receipt of the candidate is the one its package
-    binds (a run begun by an older version has the profile of that version and no setting); a run before its review has those of today.  The set the review ends in is built by them."""
-    from tools.review_ledger import read_reviewer_session_ledger  # the ledger of the review the run has opened; lazy: read only where a set is built
-
+def _run_setting(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None) -> tuple[str, tuple[str, str] | None]:
+    """The profile and the setting of the name a run builds its sets by.  *bound* is the ``candidate_receipt_digest`` of the ledger of the run's review (None before the review is open): the profile
+    and the setting are those whose receipt of the candidate is the one the package binds (a run begun by an older version has the profile of that version and no setting); a run before its
+    review has those of today.  The set the review ends in is built by them."""
     today: tuple[str, tuple[str, str] | None] = (_PROFILE, _naming(run_root))
-    try:
-        bound = read_reviewer_session_ledger(Path(run_root), attempt_id)["package_binding"]["candidate_receipt_digest"]
-    except (KeyError, TypeError, ValueError, OSError):
-        bound = None  # no review is open yet
-    found = today
     if bound is not None:
         for profile, naming in (today, *((older, None) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names the profile: which one is tried first changes nothing
             if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=_mode_b(run_root, attempt_id), naming=naming)) == bound:
-                found = (profile, naming)
-                break
-    return found
+                return profile, naming
+    return today
 
 
 def _naming_json(naming: tuple[str, str] | None) -> dict[str, Any]:
@@ -795,12 +788,13 @@ def _publish_final(run_root: Path, attempt_id: str, data: Mapping[str, Any], fin
     them).  Every case came back: the set alone (r3), no file of the rejected; else the set, ``REJECTED-CASES`` and the effective canonical."""
     from tools.pilot_state import publish_effective_canonical, read_reviewer_session_ledger
 
+    ledger = read_reviewer_session_ledger(Path(run_root), attempt_id)
     candidate, outcome, published = data["candidate"], data["outcome"], published_dir(run_root)
     effective = final["effective"] if final else outcome["effective"]
     partial = None if final and final["kind"] == "ALL" else partial_context(candidate, outcome, {"state": "reviewed", "final": final} if final else {"state": rework_state(run_root, attempt_id)},
                                                                               _run_imported(run_root, attempt_id))
     mode_b = _mode_b(run_root, attempt_id)
-    profile, naming = _run_setting(run_root, attempt_id, candidate, published)  # the set the review was opened for, not the one of today
+    profile, naming = _run_setting(run_root, attempt_id, candidate, published, (ledger.get("package_binding") or {}).get("candidate_receipt_digest"))  # the set the review was opened for, not the one of today
     receipt = publish_bundle(effective, published, profile, partial=partial, mode_b=mode_b, naming=naming)
     if verify_bundle(effective, published, profile, partial=partial, mode_b=mode_b, naming=naming) != receipt:
         raise OrchestrationError("ORCHESTRATION_RECEIPT", [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
@@ -808,7 +802,7 @@ def _publish_final(run_root: Path, attempt_id: str, data: Mapping[str, Any], fin
     if partial is not None:
         shown, extras, intro = rejected_cases(candidate, partial, Path(run_root).name)
         files = write_status_files(run_root, shown, published, profile, "REJECTED-CASES", extras=extras, intro=intro, mode_b=mode_b)
-    publish_effective_canonical(Path(run_root), attempt_id, effective, _receipt_value(receipt), str(read_reviewer_session_ledger(Path(run_root), attempt_id)["digest"]))
+    publish_effective_canonical(Path(run_root), attempt_id, effective, _receipt_value(receipt), str(ledger["digest"]))
     return files
 
 
@@ -1746,8 +1740,11 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
             missing[key] = str(error).removeprefix("MODEL_INPUTS_MISMATCH: ").removeprefix("REVIEW_INPUTS_UNAVAILABLE: candidate: ")
     baseline = frozen_baseline(resolved, attempt)
     journal["inventory_receipt"] = read_inventory_receipt(project, resolved, resolved / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
+    bound = None  # the digest of the candidate receipt the open review binds: the profile and the setting of the set are those of that receipt
     try:
-        digests = list(read_reviewer_session_ledger(root, attempt_id)["package_binding"]["context_receipt_digests"])
+        binding = read_reviewer_session_ledger(root, attempt_id)["package_binding"]
+        digests = list(binding["context_receipt_digests"])
+        bound = binding.get("candidate_receipt_digest")
     except (KeyError, TypeError, ValueError):
         digests = list(dict.fromkeys(str(event["artifact_digest"]) for event in state["events"]
                                      if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"))
@@ -1759,7 +1756,7 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
     candidate = journal.get("candidate")
     if output_dir is not None and candidate is not None:
         try:
-            profile, naming = (csv_profile, _naming(run_root)) if csv_profile else _run_setting(run_root, attempt_id, candidate, output_dir)
+            profile, naming = (csv_profile, _naming(run_root)) if csv_profile else _run_setting(run_root, attempt_id, candidate, output_dir, bound)
             journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=_mode_b(run_root, attempt_id), naming=naming)
         except (OSError, ValueError) as error:
             missing["candidate_receipt"] = f"bundle кандидата в {output_dir} не проверен ({error})"
