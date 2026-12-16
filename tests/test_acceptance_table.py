@@ -3,6 +3,7 @@ has a row; every check that stands at ``submit`` has a witness: an answer that t
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 import re
 from pathlib import Path
@@ -11,12 +12,13 @@ from typing import Callable
 import pytest
 
 from tests.helpers import prepare_stage, submit_stage
-from tests.helpers_mode_b import INDEPENDENT, add_second_file, automation, boundary_of, review, shared_autotest_run
+from tests.helpers_mode_b import INDEPENDENT, add_second_file, autotest_run, automation, boundary_of, review, shared_autotest_run
+from tests.helpers_short import generated, shaped_document
 from tools import automation_acceptance as table
 from tools import execution_gate
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-FILES = ("automation_validation", "run_tests", "generated_delta", "exec_commands", "exec_runner")
+FILES = ("automation_validation", "run_tests", "generated_delta", "exec_commands", "exec_runner", "automation_acceptance")  # the table too: a code only it makes is a literal of it
 FAMILIES = re.compile(r"^(AUTOMATION_|AUTOTEST_REVIEW_|RUNNER_|MATERIALIZATION_|INGEST_)[A-Z0-9_]+$")
 GENERATOR, REVIEWER = "tc-to-autotest:r1", "autotest-reviewer:r1"
 EARLY = (table.M1, table.M2)
@@ -125,6 +127,15 @@ def _components(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, 
     return table.M1, run, artifact
 
 
+def _blocked(tmp_path: Path, patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
+    document = shaped_document({"blocked": [1]}, {"steps": [1]})  # a blocker at one case, a step to automate at the other
+    patch.setattr("tests.helpers_canon.automated_document", lambda: copy.deepcopy(document))
+    run = autotest_run(tmp_path)  # not the shared one: the document is its own
+    answer = generated(run["document"], bundle=run["bundle"])
+    answer["artifacts"].update(automation_status="BLOCKED", generated_files=[], generated_symbols=[], diagnostics=[{"path": "/artifacts", "code": "AUTOMATION_BLOCKED", "message": "Шаг заблокирован."}])
+    return table.M1, run, answer
+
+
 def _review_lists(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
     run, artifact = _generated(tmp_path)
     assert prepare_stage(run["root"], GENERATOR, "--model-id", "model-automation")[0] == 0 and submit_stage(run["root"], GENERATOR, artifact)[0] == 0
@@ -136,7 +147,7 @@ def _review_lists(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict
 
 
 WITNESS: dict[str, Callable[[Path, pytest.MonkeyPatch], tuple[str, dict, dict]]] = {
-    "relations": _relations, "token": _token, "runner": _runner, "command": _command, "paths": _paths, "components": _components, "review_lists": _review_lists}
+    "relations": _relations, "token": _token, "runner": _runner, "command": _command, "blocked": _blocked, "paths": _paths, "components": _components, "review_lists": _review_lists}
 
 
 def test_every_check_at_submit_has_a_witness() -> None:
@@ -192,11 +203,12 @@ def test_a_check_at_submit_that_the_core_does_is_named_by_a_function_that_is_the
 
 # --- the rows of a new answer -----------------------------------------------------------------------------------------------------
 
-def test_a_row_of_a_new_answer_does_not_judge_a_recorded_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    moment, run, answer = _components(tmp_path, monkeypatch)
+@pytest.mark.parametrize("name", [row.name for row in table.TABLE if row.fresh])
+def test_a_row_of_a_new_answer_does_not_judge_a_recorded_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    moment, run, answer = WITNESS[name](tmp_path, monkeypatch)
     judged = [item["code"] for item in execution_gate.acceptance_rows(moment, run["root"], GENERATOR, answer)]
     recorded = [item["code"] for item in execution_gate.acceptance_rows(moment, run["root"], GENERATOR, answer, fresh=False)]
-    assert judged == ["MATERIALIZATION_CONFLICT"] and recorded == []
+    assert judged == list(next(row for row in table.TABLE if row.name == name).codes) and recorded == []
 
 
 @pytest.mark.parametrize(("paths", "pairs"), [

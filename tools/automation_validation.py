@@ -12,7 +12,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
-from tools.canonical_document import blocked_cases, document_sha256, validate_canonical_document
+from tools.canonical_document import automatable_cases, blocked_cases, document_sha256, validate_canonical_document
 from tools.digests import json_digest
 from tools.schema_validation import classify_version, diagnostic as _diagnostic_row, schema_diagnostics  # validate_automation_artifact has a local diagnostic
 
@@ -392,7 +392,7 @@ def validate_automation_artifact(artifact: Any, document: dict[str, Any]) -> lis
             diagnostics.append(_diagnostic("AUTOMATION_GENERATED_DIAGNOSTICS", "/artifacts/diagnostics"))
     elif blocked:
         if status != "BLOCKED":
-            diagnostics.append(_diagnostic("AUTOMATION_BLOCKER_REQUIRES_BLOCKED", "/artifacts/automation_status"))
+            diagnostics.append({**_diagnostic("AUTOMATION_BLOCKER_REQUIRES_BLOCKED", "/artifacts/automation_status"), "fix": _requires_blocked_fix(document)})
         if not artifacts["diagnostics"] or any(artifacts[name] for name in arrays):
             diagnostics.append(_diagnostic("AUTOMATION_BLOCKED_CONTENT", "/artifacts"))
     elif status == "BLOCKED":
@@ -596,6 +596,20 @@ def _self_review_accepted(run_root: Path) -> bool:
 
 SHORT_KEYS = ("case_symbols", "removed_files")  # the keys of the slot that the artifact does not have
 _LISTED = 12  # the cases a refusal names; the rest by their number
+
+
+def named_cases(ids: Sequence[str]) -> str:
+    """The cases a phrase for the model names: the first ``_LISTED`` of them, then how many more."""
+    return ", ".join(ids[:_LISTED]) + (f" и ещё {len(ids) - _LISTED}" if len(ids) > _LISTED else "")
+
+
+def _requires_blocked_fix(document: Mapping[str, Any]) -> str:
+    """What to answer instead of GENERATED over a blocker: ``BLOCKED`` only when no case has a step to automate, else GENERATED with the blocked cases excluded (the answer ``BLOCKED_PARTIAL`` refuses)."""
+    ready = automatable_cases(document)
+    if not ready:
+        return "автоматизировать нечего: статус BLOCKED, diagnostics не пуст, четыре массива пусты, excluded_cases не нужен"
+    return (f"блокер есть у кейсов {named_cases([str(row['case_id']) for row in blocked_cases(document)])}, а у кейсов {named_cases(ready)} блокера нет и есть шаги, которые можно автоматизировать: "
+            "статус GENERATED, кейсы с блокером внеси в artifacts.excluded_cases (в порядке документа), этим кейсам напиши автотесты; BLOCKED — только когда автоматизировать нечего")
 
 
 class ShortFormError(ValueError):

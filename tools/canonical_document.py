@@ -1045,6 +1045,14 @@ def blocker_count(document: Mapping[str, Any]) -> int:
     return sum(len(step["codes"]) for case in blocked_cases(document) for step in case["steps"])
 
 
+def automatable_cases(document: Mapping[str, Any]) -> list[str]:
+    """The ids of the cases an automation writes tests for, in canonical order: no blocker at any step and a step that is not ``manual_only``.  The one reading of «``BLOCKED`` only when nothing
+    can be automated» and of the closing of a run that has nothing to automate."""
+    blocked, cases = {row["case_id"] for row in blocked_cases(document)}, document.get("test_cases")
+    return [str(case.get("case_id")) for case in (cases if isinstance(cases, list) else []) if isinstance(case, Mapping) and case.get("case_id") not in blocked
+            and any(isinstance(step, Mapping) and not step.get("manual_only") for step in case.get("steps", []))]
+
+
 _VALIDATED: dict[tuple[str, str], tuple[dict[str, str], ...]] = {}
 _VALIDATED_LIMIT = 8
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from tests.helpers_short import full_rows, generated, shaped_document
+from tools import automation_acceptance
 from tools.automation_validation import validate_automation_artifact
 
 BLOCKER, MANUAL, READY = {"blocked": [1]}, {"manual": [1]}, {"steps": [1]}
@@ -9,7 +10,8 @@ NOTE = {"path": "/artifacts", "code": "AUTOMATION_BLOCKED", "message": "Шаг �
 
 
 def _rows(artifact: dict, document: dict) -> list[dict]:
-    return validate_automation_artifact(artifact, document)
+    """What is refused at submit for the document: the checks of the validator and the row of the table that judges a new answer only."""
+    return validate_automation_artifact(artifact, document) + automation_acceptance._blocked({"value": artifact, "document": document})
 
 
 def _blocked(document: dict) -> dict:

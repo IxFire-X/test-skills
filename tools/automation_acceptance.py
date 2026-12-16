@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Mapping, NamedTuple
 
-from tools import effective_canonical, execution_gate, model_inputs, run_journal
+from tools import canonical_document, effective_canonical, execution_gate, model_inputs, run_journal
 from tools.fixes import PATH_FIXES
 from tools.run_store import project_of
 
@@ -110,6 +110,16 @@ def _components(c: dict[str, Any]) -> list[dict[str, Any]]:
             for folder, later in execution_gate.load_mode_b("generated_delta").component_collisions(paths)]
 
 
+def _blocked(c: dict[str, Any]) -> list[dict[str, Any]]:
+    """``BLOCKED`` beside a case with no blocker and a step to automate: the answer that closes the attempt without tests for that case.  Not in the validator: it reads recorded answers too (the trace)."""
+    ready = canonical_document.automatable_cases(c["document"])
+    if c["value"]["artifacts"]["automation_status"] != "BLOCKED" or not ready or not canonical_document.blocked_cases(c["document"]):
+        return []
+    return [{"path": "/artifacts/automation_status", "code": "AUTOMATION_BLOCKED_PARTIAL", "message": "BLOCKED requires that nothing can be automated",
+             "fix": (f"статус BLOCKED — только когда автоматизировать нечего, а у кейсов {execution_gate.load_mode_b('automation_validation').named_cases(ready)} блокера нет и есть шаги, "
+                     "которые можно автоматизировать: ответь GENERATED — кейсы с блокером внеси в artifacts.excluded_cases (в порядке документа), этим кейсам напиши автотесты")}]
+
+
 def _review_lists(c: dict[str, Any]) -> list[dict[str, Any]]:
     """The lists the reviewer writes itself (pairs, files), by the very check of ``materialize`` (``review_binding_rows``); the digests and the boundary are no business of its answer."""
     rows = execution_gate.load_mode_b("automation_validation").review_binding_rows(
@@ -126,6 +136,7 @@ TABLE = (
          "AUTOMATION_NOTHING_TO_AUTOMATE AUTOMATION_ORPHAN_FILE AUTOMATION_ORPHAN_SYMBOL AUTOMATION_PORTABLE_PATH AUTOMATION_RELATION_ORDER AUTOMATION_SETUP_ASSERTED AUTOMATION_SOURCE_DIGEST "
          "AUTOMATION_SOURCE_DOCUMENT AUTOMATION_SOURCE_REVISION AUTOMATION_UNKNOWN_ASSERTION AUTOMATION_UNKNOWN_CASE AUTOMATION_UNKNOWN_EXPECTATION AUTOMATION_UNKNOWN_FILE "
          "AUTOMATION_UNKNOWN_MANUAL_STEP AUTOMATION_UNKNOWN_SETUP AUTOMATION_UNKNOWN_STEP AUTOMATION_UNKNOWN_SYMBOL", "134", "model", _relations),
+    _row("blocked", "AUTOMATION_BLOCKED_PARTIAL", "1", "model", _blocked, fresh=True),
     _row("token", "AUTOMATION_PLACEHOLDER_LITERAL", "1", "model", _token, needs="relations"),
     _row("runner", "RUNNER_INPUT_TOO_LARGE RUNNER_LANGUAGE_FRAMEWORK RUNNER_FILE_CONFINEMENT RUNNER_CLASS_DISPLAY_NAME RUNNER_API_LEVEL RUNNER_LOCATOR RUNNER_NOT_A_TEST RUNNER_PARAM_ROWS "
          "RUNNER_PARAMS_UNAVAILABLE RUNNER_COMPATIBILITY", "134", "model", _runner, needs="token"),
