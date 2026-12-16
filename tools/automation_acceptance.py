@@ -6,10 +6,11 @@ shows is refused at ``submit``, while the answer can be given again: nothing is 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Mapping, NamedTuple
+from typing import Any, Callable, Mapping, NamedTuple, Sequence
 
 from tools import canonical_document, effective_canonical, execution_gate, model_inputs, run_journal
-from tools.fixes import PATH_FIXES
+from tools.fixes import COMPONENT_FIXES, PATH_FIXES, SELECTOR_FIX
+from tools.secret_rules import shown_word
 from tools.run_store import project_of
 
 M1, M2, M3, M4 = "submit:generator", "submit:reviewer", "materialize", "ingest"
@@ -92,22 +93,33 @@ def _command_length_rows(commands: Any, root: Path, attempt: Mapping[str, Any], 
     except (commands.HostStop, KeyError, TypeError, ValueError, OSError):  # a request that cannot be rebuilt here is ``materialize``'s refusal, never a reason to refuse the answer
         return []
     row = commands.command_too_long_row(project, module_root, str(attempt["module"]), request, value["artifacts"])
-    return [row] if row else []
+    return _selector_rows(request.selectors, value["artifacts"]["generated_files"]) + ([row] if row else [])
+
+
+def _selector_rows(selectors: Sequence[str], files: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """A selector the request of ``materialize`` refuses (``execution_adapters.unsafe_selector``, the very check): the file whose path names it, or the symbols."""
+    paths = [str(file["path"]) for file in files]
+    unsafe = execution_gate.load_mode_b("execution_adapters").unsafe_selector
+    return [{"path": f"/artifacts/generated_files/{paths.index(file)}/path" if (file := selector.partition("::")[0]) in paths else "/artifacts/generated_symbols", "code": "RUNNER_REQUEST",
+             "fix": SELECTOR_FIX.replace("{selector}", shown_word(selector.partition("::")[0] if file in paths else selector, "имя в ответе"))} for selector in selectors if unsafe(selector)]
 
 
 def _paths(c: dict[str, Any]) -> list[dict[str, Any]]:
     """A path that ``materialize`` refuses for good (held by the inventory, outside the test root, a file no run owns)."""
     refused = execution_gate.load_mode_b("generated_delta").path_refusals(c["project"], c["project"] / str(c["attempt"]["module"]), c["frozen"], c["value"]["artifacts"]["generated_files"])
-    return [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT", "fix": PATH_FIXES[kind].replace("{root}", str(c["frozen"]["test_root"]).rstrip("/"))} for index, kind in refused]
+    return [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT",
+             "fix": PATH_FIXES[kind.partition(":")[0]].replace("{root}", str(c["frozen"]["test_root"]).rstrip("/")).replace("{detail}", shown_word(kind.partition(":")[2], "путь в описи проекта"))}
+            for index, kind in refused]
 
 
 def _components(c: dict[str, Any]) -> list[dict[str, Any]]:
-    """A file where the folder of another file stands: ``materialize`` refuses the set for good (``_plan_files``); the answer can be given again now."""
+    """A file where the folder of another file stands, a folder written two ways: ``materialize`` refuses the set for good (``_plan_files``, the same two functions); the answer can be given again now."""
     paths = [str(file["path"]) for file in c["value"]["artifacts"]["generated_files"]]
-    root = str(c["frozen"]["test_root"]).rstrip("/")
+    delta, root = execution_gate.load_mode_b("generated_delta"), str(c["frozen"]["test_root"]).rstrip("/")
+    found = [("file", first, later) for first, later in delta.component_collisions(paths)] + [("spelling", first, later) for first, later in delta.spelling_clashes(paths)]
     return [{"path": f"/artifacts/generated_files/{later}/path", "code": "MATERIALIZATION_CONFLICT",
-             "fix": f"путь {paths[folder]} — каталог для файла {paths[later]}: файл и каталог не могут называться одинаково; смени путь одного из них (под {root}/)"}
-            for folder, later in execution_gate.load_mode_b("generated_delta").component_collisions(paths)]
+             "fix": COMPONENT_FIXES[kind].replace("{first}", shown_word(paths[first], "путь в ответе")).replace("{second}", shown_word(paths[later], "путь в ответе")).replace("{root}", root)}
+            for kind, first, later in sorted(found, key=lambda item: item[2])]
 
 
 def _blocked(c: dict[str, Any]) -> list[dict[str, Any]]:
@@ -140,7 +152,7 @@ TABLE = (
     _row("token", "AUTOMATION_PLACEHOLDER_LITERAL", "1", "model", _token),
     _row("runner", "RUNNER_INPUT_TOO_LARGE RUNNER_LANGUAGE_FRAMEWORK RUNNER_FILE_CONFINEMENT RUNNER_CLASS_DISPLAY_NAME RUNNER_API_LEVEL RUNNER_LOCATOR RUNNER_NOT_A_TEST RUNNER_PARAM_ROWS "
          "RUNNER_PARAMS_UNAVAILABLE RUNNER_COMPATIBILITY", "134", "model", _runner, needs="relations"),
-    _row("command", "RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE", "13", "model", _command, needs="runner"),
+    _row("command", "RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE RUNNER_REQUEST", "13", "model", _command, needs="runner"),
     _row("paths", "MATERIALIZATION_CONFLICT", "13", "model", _paths),
     _row("components", "MATERIALIZATION_CONFLICT", "13", "model", _components, fresh=True),
     _row("review_lists", "AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE", "234", "reviewer", _review_lists),

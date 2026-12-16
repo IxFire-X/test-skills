@@ -22,7 +22,7 @@ FILES = ("automation_validation", "run_tests", "generated_delta", "exec_commands
 FAMILIES = re.compile(r"^(AUTOMATION_|AUTOTEST_REVIEW_|RUNNER_|MATERIALIZATION_|INGEST_)[A-Z0-9_]+$")
 GENERATOR, REVIEWER = "tc-to-autotest:r1", "autotest-reviewer:r1"
 EARLY = (table.M1, table.M2)
-SHARED = {"MATERIALIZATION_CONFLICT": ("paths", "components")}  # one code of ``materialize``, two checks: the row of the answer says which (its path and its fix)
+SHARED = {"MATERIALIZATION_CONFLICT": ("paths", "components"), "RUNNER_REQUEST": ("command", "run_state")}  # one code of ``materialize``, more than one check: the row of the answer says which (its path and its fix)
 
 
 def _early(row: table.Row) -> bool:
@@ -34,7 +34,7 @@ def test_every_row_has_a_fixer_a_name_once_and_codes_of_its_own() -> None:
     assert len(names) == len(set(names)) and all(row.fixer in table.FIXERS and row.codes for row in table.TABLE)
     codes = [code for row in table.TABLE for code in row.codes if code not in SHARED]
     assert len(codes) == len(set(codes)), sorted({code for code in codes if codes.count(code) > 1})
-    assert {name for row in table.TABLE for code in row.codes if code in SHARED for name in [row.name]} == set(SHARED["MATERIALIZATION_CONFLICT"])
+    assert {code: tuple(row.name for row in table.TABLE if code in row.codes) for code in SHARED} == SHARED
 
 
 def test_a_row_that_is_not_at_submit_names_why_and_a_row_at_submit_is_run_by_the_table() -> None:

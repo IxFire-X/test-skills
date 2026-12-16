@@ -144,7 +144,8 @@ def _portable(path: str) -> bool:
         return False
     if any(ord(character) <= 0x1F or ord(character) == 0x7F for character in path):
         return False
-    return all(segment and segment not in {".", ".."} and not segment.endswith((".", " ")) and not _WINDOWS_RESERVED.fullmatch(segment) for segment in path.split("/"))
+    return len(path.rsplit("/", 1)[-1]) <= 200 and all(  # the temporary name of the write is 38 signs longer than the name, and a name holds 255
+        segment and segment not in {".", ".."} and not segment.endswith((".", " ")) and not _WINDOWS_RESERVED.fullmatch(segment) for segment in path.split("/"))
 
 
 def _python_name(name: str) -> bool:

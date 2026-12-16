@@ -355,15 +355,15 @@ FIXES: dict[str, str] = {
     "AUTOMATION_DUPLICATE_FILE": "у каждого файла в generated_files свой file_id (FILE-1, FILE-2, …): повтор переименуй",
     "AUTOMATION_DUPLICATE_PATH": "у каждого файла свой path, регистр букв путь не различает (Tests/A.java и tests/a.java — один путь): слей файлы в один или дай классам разные имена",
     "AUTOMATION_MIXED_LANGUAGE": "у всех файлов ответа один language — язык модуля (adapter в read): файл другого языка убери",
-    "AUTOMATION_PORTABLE_PATH": "path — относительный путь от папки модуля, начинается с корня тестов модуля, через «/», без «..», «:» и «\\», без пустых сегментов, сегментов с точкой или пробелом на конце и имён con, prn, aux, nul, com1–9, lpt1–9; для Java — класс по FQN под этим корнем",
+    "AUTOMATION_PORTABLE_PATH": "path — относительный путь от папки модуля, начинается с корня тестов модуля, через «/», без «..», «:» и «\\», без пустых сегментов, сегментов с точкой или пробелом на конце и имён con, prn, aux, nul, com1–9, lpt1–9; имя файла не длиннее 200 знаков; для Java — класс по FQN под этим корнем",
     "RUNNER_LANGUAGE_FRAMEWORK": "language и framework каждого файла — как у модуля: Java — java и junit5, Python — python и pytest",
     "AUTOMATION_UNKNOWN_FILE": "file_id символа в generated_symbols — только из generated_files этого ответа; символ неизвестного файла убери",
     "AUTOMATION_DUPLICATE_SYMBOL": "symbol_id уникален в пределах файла: у двух символов одного файла разные id",
     "AUTOMATION_DUPLICATE_LOCATOR": "один метод объявляется один раз: два символа одного файла с одним locator слей в один",
-    "AUTOMATION_INVALID_JAVA_IDENTIFIER": "в locator Java class_fqn (имена через точки) и method_name — обычные идентификаторы, не ключевые слова и не начинаются с цифры",
+    "AUTOMATION_INVALID_JAVA_IDENTIFIER": "в locator Java class_fqn (имена через точки) и method_name — только латинские буквы, цифры, _ и $, не начинаются с цифры и не ключевые слова",
     "AUTOMATION_INVALID_PYTHON_IDENTIFIER": "в locator Python function_name, qualified_class_name (имена через точки) и method_name — идентификаторы, не ключевые слова",
     "AUTOMATION_LOCATOR_LANGUAGE": "locator.kind — по language файла: java_class_method для Java; python_module_function или python_class_method для Python",
-    "RUNNER_LOCATOR": "locator указывает на метод, который есть в тексте этого файла ровно один раз: Java — class_fqn = package файла + имя файла (класс назван как файл и объявлен один раз), method_name без перегрузок; Python — функция верхнего уровня или qualified_class_name и method_name, каждое имя объявлено один раз",
+    "RUNNER_LOCATOR": "locator указывает на метод, который есть в тексте этого файла ровно один раз: Java — class_fqn = package файла + имя файла (класс назван как файл и объявлен один раз), method_name без перегрузок; Python — функция верхнего уровня или qualified_class_name и method_name, каждое имя объявлено один раз; или файл не разбирается: исправь синтаксис",
     "AUTOMATION_ORPHAN_SYMBOL": "каждый символ из generated_symbols назван в строке case_symbols или setup: нужный свяжи с кейсом, лишний убери из generated_symbols",
     "AUTOMATION_UNKNOWN_CASE": "case_id строки setup в implementation_relations — только из вида документа (TC-…)",
     "AUTOMATION_UNKNOWN_SETUP": "setup_id строки setup — подготовка того же кейса из вида (SETUP-…)",
@@ -392,7 +392,19 @@ HELD_PATH_FIX = ("путь файла уже занят в проекте (он 
 OUTSIDE_PATH_FIX = "путь файла вне корня тестов модуля, `materialize` его не запишет: путь пишется от каталога модуля и начинается с `{root}/`: назови такой путь"
 UNWRITABLE_PATH_FIX = ("путь файла `materialize` не запишет: он идёт через ссылку на папку или занят файлом или папкой вне описи прогона: "
                        "в ответе назови другой путь от каталога модуля, под `{root}/`, и другое имя класса")
-PATH_FIXES = {"held": HELD_PATH_FIX, "outside": OUTSIDE_PATH_FIX, "unwritable": UNWRITABLE_PATH_FIX}  # by the kind ``generated_delta.path_refusals`` gives; ``{root}`` is its ``test_root``
+FOLDER_CASE_PATH_FIX = ("папка этого пути в проекте уже пишется {detail}: на Windows регистр букв в имени папки не различается, `materialize` не запишет её под другим написанием — пиши "
+                        "{detail} (путь от каталога модуля, под `{root}/`)")
+UNDER_FILE_PATH_FIX = "путь идёт под файлом проекта {detail}: файл не может быть папкой — назови другой путь, не под этим файлом (от каталога модуля, под `{root}/`)"
+PATH_FIXES = {"held": HELD_PATH_FIX, "outside": OUTSIDE_PATH_FIX, "unwritable": UNWRITABLE_PATH_FIX, "folder_case": FOLDER_CASE_PATH_FIX, "under_file": UNDER_FILE_PATH_FIX}
+# by the kind ``generated_delta.path_refusals`` gives (the part before the colon); ``{root}`` is its ``test_root``, ``{detail}`` the part after it — how the project writes the folder, or the file
+# the path runs under.  The two texts of a set of paths of the answer itself, by its kind: ``{first}`` and ``{second}`` are the paths (the folder written first, and the other path).
+SELECTOR_FIX = ("в имени файла тестов или метода {selector} стоят символы из | > < ; & $ ` % ^ \" ( ) ! — командная строка прочтёт их как подстановку, запрос запуска их не примет: "
+                "назови файл (и метод) буквами, цифрами, _, - и точкой")
+COMPONENT_FIXES = {
+    "file": "путь {first} — каталог для файла {second}: файл и каталог не могут называться одинаково; смени путь одного из них (под {root}/)",
+    "spelling": "папка в пути {second} пишется иначе, чем в пути {first}: на Windows регистр букв в имени папки не различается, `materialize` не запишет два написания одной папки — пиши её одинаково, "
+                "как в {first}",
+}
 
 _SCHEMA_GENERIC = "приведи значение по пути path к схеме: что именно не так, сказано в message"
 

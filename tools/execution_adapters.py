@@ -117,13 +117,18 @@ def _runtime(module_root: Path, test: Mapping[str, Any], adapter_id: str) -> Pat
     return runtime
 
 
+def unsafe_selector(selector: str) -> bool:
+    """A selector that no shell takes as it is: the request refuses it, and ``submit`` of the automation asks the very same check, so that what is refused there is refused here first."""
+    return any(char in _UNSAFE_TOKEN_CHARS for char in selector)
+
+
 def _selectors(reviewed_targets: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
     values: list[str] = []
     for target in reviewed_targets:
         if not isinstance(target, Mapping) or set(target) != {"selector"}:
             raise AdapterRequestError("reviewed targets must contain only exact selectors")
         selector = target["selector"]
-        if not isinstance(selector, str) or not selector or any(char in _UNSAFE_TOKEN_CHARS for char in selector):
+        if not isinstance(selector, str) or not selector or unsafe_selector(selector):
             raise AdapterRequestError("reviewed selector is unsafe")
         if selector not in values:
             values.append(selector)

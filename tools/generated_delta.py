@@ -95,14 +95,53 @@ def _components_collide(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
 def component_collisions(paths: Sequence[str]) -> list[tuple[int, int]]:
     """The pairs (index of the path that stands where a folder is needed, index of the path whose folder it is) of the paths of a generated file set: what ``_plan_files`` refuses at
     ``materialize``, told from the paths alone (a pure function: the table of acceptance asks it at ``submit``)."""
-    heads = [tuple(part.casefold() for part in str(path).split("/")) for path in paths]
+    heads = [tuple(part.casefold() for part in str(path).replace("\\", "/").split("/")) for path in paths]
     return [(i, j) if len(heads[i]) < len(heads[j]) else (j, i) for j in range(len(heads)) for i in range(j)
             if len(heads[i]) != len(heads[j]) and _components_collide(heads[i], heads[j])]
 
 
+def spelling_clashes(paths: Sequence[str]) -> list[tuple[int, int]]:
+    """The pairs (the first path that writes a folder, a later path that writes the same folder otherwise): ``tests/Api/a.py`` and ``tests/api/b.py``.  A case-blind file system holds one folder, the second
+    spelling is a change of the project the baseline did not hold; one pair for each later path.  A pure function over the paths (the table of acceptance asks it at ``submit``, ``materialize`` here)."""
+    parts = [str(path).replace("\\", "/").split("/") for path in paths]
+    folded = [[part.casefold() for part in row] for row in parts]
+    clashes = []
+    for later, row in enumerate(parts):
+        for earlier in range(later):
+            depth = min(len(row), len(parts[earlier])) - 1  # the folders: the name of a file is the check of the same path twice
+            if any(row[:k] != parts[earlier][:k] and folded[later][:k] == folded[earlier][:k] for k in range(1, depth + 1)):
+                clashes.append((earlier, later))
+                break
+    return clashes
+
+
+def _written_otherwise(frozen: Mapping[str, Any], generated: Sequence[Any]) -> list[tuple[int, str]]:
+    """The generated paths that run into what the project holds under its test root, from the frozen inventory: ``folder_case:<how the project writes the folder>`` (one folder, written otherwise) and
+    ``under_file:<the file>`` (a path under a file: a file is no folder).  The case of the letters is not told apart, as a case-blind file system does not."""
+    files, folders = {}, {}
+    for path in occupied_paths(frozen):
+        files[path.casefold()] = path
+        parts = path.split("/")
+        for depth in range(1, len(parts)):
+            folders.setdefault("/".join(parts[:depth]).casefold(), "/".join(parts[:depth]))
+    found = []
+    for index, row in enumerate(generated):
+        parts = row["path"].replace("\\", "/").split("/") if isinstance(row, Mapping) and isinstance(row.get("path"), str) else []
+        for depth in range(1, len(parts)):
+            head = "/".join(parts[:depth])
+            if head.casefold() in files:
+                found.append((index, f"under_file:{files[head.casefold()]}"))
+                break
+            if folders.get(head.casefold(), head) != head:
+                found.append((index, f"folder_case:{folders[head.casefold()]}"))
+                break
+    return found
+
+
 def path_refusals(project: Path, module: Path, frozen: Mapping[str, Any], generated: Sequence[Any]) -> list[tuple[int, str]]:
     """The rows of the generated files whose path ``materialize`` refuses for good before it writes, with the kind: ``held`` (the frozen inventory holds it), ``outside`` (not
-    below the test root of the module) or ``unwritable`` (a link, a folder or a file no run owns lies there).  The path refusals of ``submit`` of the generator and of the write are these: both take them from ``held_indexes`` and ``_checked_target``."""
+    below the test root of the module), ``unwritable`` (a link, a folder or a file no run owns lies there), ``folder_case:<how the project writes it>`` (a folder of the inventory written otherwise)
+    or ``under_file:<the file>`` (a path under a file of the inventory).  The path refusals of ``submit`` of the generator and of the write are these: both take them from ``held_indexes`` and ``_checked_target``."""
     test_root = str(frozen.get("test_root") or "")
     refused = [(index, "held") for index in held_indexes(frozen, generated)]
     for index, row in enumerate(generated):
@@ -117,6 +156,7 @@ def path_refusals(project: Path, module: Path, frozen: Mapping[str, Any], genera
             _checked_target(project, module, module / test_root, test_root, row["path"], False)
         except (GeneratedDeltaError, OutputConfinementError, OSError):  # a folder in the place of the file is a refusal too: ``materialize`` would stop on it
             refused.append((index, "unwritable"))
+    refused += [(index, kind) for index, kind in _written_otherwise(frozen, generated) if all(index != known for known, _kind in refused)]
     return sorted(refused)
 
 
@@ -355,7 +395,6 @@ def _plan_files(
     baseline_paths = _baseline_test_paths(frozen)
     planned: list[tuple[str, str, bytes, Path]] = []
     seen_paths: set[str] = set()
-    seen_components: list[tuple[str, ...]] = []
     try:
         from tools.pilot_state import read_attempt_receipt
 
@@ -376,13 +415,12 @@ def _plan_files(
                 raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated file set has a case-colliding path")
             seen_paths.add(path.casefold())
             target, existing = _checked_target(project, module, root, test_root, path, ownership is not None)
-            components = tuple(part.casefold() for part in target.relative_to(module).parts)
-            if any(_components_collide(components, previous) for previous in seen_components):
-                raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated file set has component-colliding paths")
-            seen_components.append(components)
             if existing is not None and existing != content:
                 raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "existing owned file content conflicts")
             planned.append((file_id, path, content, target))
+        written = [row[1] for row in planned]
+        if component_collisions(written) or spelling_clashes(written):  # a file where a folder is needed, a folder written two ways: the same functions ``submit`` asks
+            raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated file set has component-colliding paths")
     except OutputConfinementError as error:
         raise _conflict(error) from error
     return planned, ownership

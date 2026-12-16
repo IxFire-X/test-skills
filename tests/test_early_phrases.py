@@ -11,7 +11,7 @@ from tools import automation_acceptance as table
 from tools import fixes
 from tools.finalize_attempt import NEW_RUN_FIX
 
-PUT_BY_THE_ROW = {"AUTOMATION_BLOCKER_REQUIRES_BLOCKED", "AUTOMATION_BLOCKED_PARTIAL", "MATERIALIZATION_CONFLICT"}  # the row (or the validator) writes the fix itself: the cases, the paths
+PUT_BY_THE_ROW = {"AUTOMATION_BLOCKER_REQUIRES_BLOCKED", "AUTOMATION_BLOCKED_PARTIAL", "MATERIALIZATION_CONFLICT", "RUNNER_REQUEST"}  # the row (or the validator) writes the fix itself: the cases, the paths
 NO_PHRASE = {
     "the code puts the field, another value is refused earlier as MODEL_RESPONSE_DIGEST_MISMATCH": "AUTOMATION_SOURCE_DIGEST AUTOMATION_CONTENT_DIGEST AUTOTEST_REVIEW_SOURCE AUTOTEST_REVIEW_ISOLATION",
     "the code lays out the rows of operations and assertions from the document, the model does not write them":
