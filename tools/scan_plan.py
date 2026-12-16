@@ -208,7 +208,7 @@ def _test_change(project: Path) -> tuple[Mapping[str, Any] | None, Mapping[str, 
     try:
         existing = normalize_skillsrc(load_skillsrc(Path(project) / ".skillsrc"))["modules"]
         proposed = proposed_modules(project)
-    except Exception:  # the diff values are a courtesy; the structural diff above is the binding part
+    except Exception:  # noqa: BLE001 - the diff values are a courtesy; the structural diff above is the binding part
         return None, None
     by_id = {str(module.get("id")): module for module in proposed}
     for module in existing:
@@ -261,7 +261,7 @@ def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = N
 
     try:
         found = (modules if modules is not None else _modules(project)) if (Path(project) / ".skillsrc").is_file() else discover_project(Path(project).resolve())["modules"]
-    except Exception:  # the other rows say what is wrong with the project
+    except Exception:  # noqa: BLE001 - the other rows say what is wrong with the project
         return None
     ids = [str(item["id"]) for item in found]
     return f"назовите модуль: --module <id>; модули: {', '.join(ids[:12])}" + (f" …и ещё {len(ids) - 12}" if len(ids) > 12 else "") if len(ids) > 1 else None
@@ -406,7 +406,7 @@ def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str]
     root = Path(project).resolve()
     try:
         files = list((state or {}).get("docs") or expand_docs(root, list(docs)))
-    except Exception:  # the docs rows and the context row say what does not read
+    except Exception:  # noqa: BLE001 - the docs rows and the context row say what does not read
         return []
     named = _docs_rels(root, files)
 
@@ -489,7 +489,7 @@ def check_module(project: Path, module_id: str | None) -> tuple[dict[str, Any], 
     if module_id is None and (Path(project) / ".skillsrc").is_file():  # the file is read once for the question and for the choice
         try:
             held = _modules(project, None)
-        except Exception:  # said below, by the choice itself
+        except Exception:  # noqa: BLE001 - said below, by the choice itself
             held = None
     choice = module_choice(project, held) if module_id is None else None
     if choice:
@@ -807,14 +807,14 @@ def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None
         if full and not skillsrc_stopped:
             try:
                 out.extend(check_skillsrc(project, module))
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - a broken .skillsrc is the STOP row of the plan, not a traceback
                 out.append(_row("skillsrc", CASES, "STOP", f"{type(error).__name__}: {error}", _init_command(project, module)))
         no_module = any(row["id"] == "skillsrc" and (row.get("details") or {}).get("no_module") for row in out)  # the skillsrc row said it; no second stop
         if skillsrc_stopped or no_module:
             return plan
         try:
             module_row, selected = check_module(project, module)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - a module that cannot be chosen is the STOP row of the plan, not a traceback
             said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if type(error).__name__ == "NeedsInput" else f".skillsrc не читается: {type(error).__name__}: {error}"
             module_row, selected = _row("module", CASES, "STOP", said, _init_command(project, module)), None
         out.append(module_row)
@@ -843,7 +843,7 @@ def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None
                 out.append(stop_of(error, "scan"))
             else:
                 out.append(verdict("scan", "STOP", "INVENTORY_INVALID", run_scan.inventory_invalid_detail(error), _fix("INVENTORY_INVALID")))
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - whatever stops the first scan is the STOP row of the plan, not a traceback
             out.append(_row("scan", CASES, "STOP", f"скан не прошёл: {type(error).__name__}: {error}", "исправьте причину и повторите команду"))
         rows, plan["mode"] = mode_verdicts(project, selected, effective, requested, inventory)
         out.extend(rows)

@@ -28,7 +28,7 @@
  "tools/model_steps.py": {"F401": 1},
  "tools/next_step.py": {"BLE001": 3},
  "tools/orchestrate_test_case_revision.py": {"BLE001": 3},
- "tools/ready.py": {"BLE001": 8},
+ "tools/ready.py": {"BLE001": 3},
  "tools/run_pipeline.py": {"BLE001": 2},
  "tools/run_scan.py": {"BLE001": 2}
 }
