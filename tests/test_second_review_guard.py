@@ -148,6 +148,18 @@ def test_a_file_that_is_a_conftest_now_makes_the_view_whole_though_its_text_stay
     assert _render(document, first, second, _review()) == render(second, DIGEST, document)
 
 
+def test_an_unchanged_file_with_no_test_in_it_is_shown_whole_though_the_case_that_calls_it_stayed() -> None:
+    document = shaped_document(*({"steps": [2, 1], "setups": 1 if number == 1 else 0} for number in range(1, 5)))
+    helper = {("TC-batch-a-001", document["test_cases"][0]["setup"][0]["setup_id"]): ("FILE-5", "SYMBOL-SETUP-5")}
+    first = generated(document, {**FILES, "FILE-5": "def prepare():\n    return 1\n"}, METHODS, extra_symbols=(("FILE-5", "SYMBOL-SETUP-5", "prepare"),))
+    first["artifacts"]["implementation_relations"] = full_rows(document, METHODS, helper)
+    second = copy.deepcopy(first)
+    second["artifacts"]["automation_revision"] = 2
+    _edit(second, "FILE-3", lambda text: text + "# corrected\n")
+    shown = _render(document, first, second, _review())
+    assert _cases(shown) == ["TC-batch-a-003"] and _code(shown) == ["FILE-3", "FILE-5"]
+
+
 @pytest.mark.parametrize("name", ["conftest.py", "__init__.py"])
 def test_a_changed_shared_file_makes_the_view_whole(name: str) -> None:
     document, first, second = _base()

@@ -154,7 +154,7 @@ def _refused(answer: dict, document: dict, first: dict | None = None, revision: 
 
 
 @pytest.mark.parametrize(("row", "needles"), [
-    ({"case_id": "TC-batch-a-001", "file_id": "FILE-9", "symbol_id": "SYMBOL-001"}, ["case_symbols[0]", "TC-batch-a-001", "FILE-9"]),  # a file the answer has not
+    ({"case_id": "TC-batch-a-001", "file_id": "FILE-9", "symbol_id": "SYMBOL-001"}, ["case_symbols[0]", "TC-batch-a-001", "файл FILE-9 не прислан и его нет в r1"]),  # a file the answer has not
     ({"case_id": "TC-batch-a-001", "file_id": "FILE-1", "symbol_id": "SYMBOL-404"}, ["case_symbols[0]", "TC-batch-a-001", "SYMBOL-404"]),  # a symbol it has not
     ({"case_id": "TC-batch-a-001", "file_id": "FILE-1", "symbol_id": "SYMBOL-002"}, ["case_symbols[0]", "SYMBOL-002", "FILE-2"]),  # a symbol of another file: where it stands
 ])
@@ -170,7 +170,25 @@ def test_a_row_for_a_file_that_the_answer_removes_is_refused_with_the_index_and_
     delta = _delta(first)
     delta["artifacts"]["case_symbols"] = [{"case_id": "TC-batch-a-004", "file_id": "FILE-4", "symbol_id": "SYMBOL-004"}]
     text = _refused(delta, document, first, 2)
-    assert "case_symbols[0]" in text and "TC-batch-a-004" in text and "FILE-4" in text and "removed_files" in text
+    assert "case_symbols[0]" in text and "TC-batch-a-004" in text and "файл FILE-4 убран в removed_files" in text
+
+
+def test_an_explicit_setup_row_that_names_no_file_or_no_symbol_of_the_answer_is_refused_at_its_row_and_its_case() -> None:
+    document, short = _short_first()
+    row = short["artifacts"]["implementation_relations"][0]  # the setup of the case 3
+    row["file_id"] = "FILE-9"
+    text = _refused(short, document)
+    assert "implementation_relations[0]" in text and row["case_id"] in text and "файл FILE-9 не прислан и его нет в r1" in text, text
+    row.update(file_id="FILE-2", symbol_id="SYMBOL-404")
+    assert "implementation_relations[0]" in _refused(short, document) and "SYMBOL-404" in _refused(short, document)
+
+
+def test_an_answer_of_the_old_form_whose_table_is_no_table_is_left_to_the_schema_as_it_is() -> None:
+    document, first = _first()
+    for table in (7, "x", {"a": 1}):
+        answer = copy.deepcopy(first)
+        answer["artifacts"]["implementation_relations"] = table
+        assert expand_short(answer, document, None, 1) == (answer, [])
 
 
 def test_a_removed_file_that_cases_still_point_to_is_refused_with_the_cases_and_what_to_write() -> None:

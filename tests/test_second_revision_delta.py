@@ -115,7 +115,7 @@ def test_a_file_both_removed_and_sent_is_refused() -> None:
     document, first = _document(), _first()
     with pytest.raises(ShortFormError) as refused:
         _expand(_delta(first, files=(_file("FILE-2", "x = 1\n", "tests/test_2.py"),), removed_files=["FILE-2"]), first, document)
-    assert "FILE-2" in refused.value.detail
+    assert "removed_files[0]" in refused.value.detail and "прислан в generated_files" in refused.value.detail  # the answer's own words, not the cases of r1 that still point to the file
 
 
 def test_the_first_revision_has_nothing_to_remove() -> None:
