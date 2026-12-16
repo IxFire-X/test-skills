@@ -1010,8 +1010,8 @@ def _record_late_drift(coordinates: Mapping[str, Any], request: Any, report: Map
 def _project_classes(coordinates: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]] | None:
     """``(main, test)`` Java classes of the inventory the attempt's baseline froze at ``scan`` (U11: the receipt is read, the disk is not walked); None when
     the receipt does not read back — the failures are then named by their type only."""
-    from tools.exec_runner import java_classes
-    from tools.project_inventory import InventoryError, read_execution_baseline, read_inventory_receipt
+    from tools.exec_runner import java_classes  # loaded when ingest runs, like ingest_reports
+    from tools.project_inventory import InventoryError, read_execution_baseline, read_inventory_receipt  # the inventory is read only for a Java run
 
     root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]
     project = Path(str(coordinates["manifest"]["project"]))
@@ -1043,10 +1043,10 @@ def _stand_fail_note(project: Any, root: Any, attempt: Mapping[str, Any], report
     """The line of ``ingest`` for a module at a stand whose tests broke before any check, all alike: the same type and the same text — an address or an access
     to the stand, not a fault of the tests.  At least two failures of the generated tests themselves (``test_code``); the checks and the exceptions of the
     project are other failures and say nothing of the stand.  The name of the variable is a word of the file of the person."""
-    from tools import stand
-    from tools.publish_test_case_bundle import plural
-    from tools.quarantine import NEW_RUN_ADVICE
-    from tools.secret_rules import shown_word
+    from tools import stand  # a module of the mode-B delivery, as stand_skip_note's
+    from tools.publish_test_case_bundle import plural  # the line is built only for a run that has the failures
+    from tools.quarantine import NEW_RUN_ADVICE  # loaded when the line is built
+    from tools.secret_rules import shown_word  # the name of the variable is a word of the file of the person
 
     setup = [row for row in report.get("failed_methods") or [] if isinstance(row, Mapping) and row.get("failure_class") == "test_code"]
     if len(setup) < 2 or len({(row.get("failure_type"), row.get("message")) for row in setup}) != 1:
@@ -1061,7 +1061,7 @@ def _stand_fail_note(project: Any, root: Any, attempt: Mapping[str, Any], report
 
 def _flaky_note(report: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, str]:
     """The line of ``ingest`` for the tests that failed and passed on a rerun (*names*: node id → the name of the method)."""
-    from tools.quarantine import flaky_line
+    from tools.quarantine import flaky_line  # loaded when the line is built
 
     nodes = [str(row["nodeid"]) for row in report.get("flaky_methods") or [] if isinstance(row, Mapping) and row.get("nodeid")]
     return {"flaky_note": flaky_line([names.get(node, node) for node in nodes], len(nodes))} if nodes else {}
@@ -1069,9 +1069,9 @@ def _flaky_note(report: Mapping[str, Any], names: Mapping[str, str]) -> dict[str
 
 def _method_names(root: Path) -> dict[str, str]:
     """``node id -> the name of the method`` of the generated tests of the run, for the lines that name them."""
-    from tools import pilot_state as pilot
-    from tools.generated_delta import method_name
-    from tools.run_report import automation_artifact
+    from tools import pilot_state as pilot  # the journal is read only for a run with flaky tests
+    from tools.generated_delta import method_name  # as run_facts reads the names
+    from tools.run_report import automation_artifact  # as run_facts reads the automation
 
     try:
         automation = automation_artifact(root, pilot.derive_state(root)["events"])

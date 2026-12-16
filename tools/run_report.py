@@ -1021,7 +1021,7 @@ _FINDING_KINDS = {"test_code": "ошибка кода теста", "check": "п�
 def _finding_line(row: Mapping[str, Any]) -> str:
     """One finding of the list «Находки»: the method, the check it is for, the kind of its failure (the old words of a run that did not class its failures);
     the place in the code of the project is a word of the person's file."""
-    from tools.secret_rules import shown_word
+    from tools.secret_rules import shown_word  # a place of the code is a word of the file of the person
 
     failure = row.get("failure_class")
     kind = (f"исключение в коде проекта{': ' + shown_word(row['place'], 'место в трассе') if row.get('place') else ''}" if failure == "project"
@@ -1646,7 +1646,7 @@ def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason
 def _kinds_clause(kinds: Mapping[str, int]) -> str:
     """`` (77 тестов сломались сами, до проверки; 16 нашли расхождение)``: the kinds of the failures of a Java run in the words of a person who reads them for the
     first time (the terms are in the paragraph «Находки»); empty when the run did not class its failures."""
-    from tools.publish_test_case_bundle import plural
+    from tools.publish_test_case_bundle import plural  # as _tests_clause, which calls this
 
     words = (("test_code", ("тест сломался сам, до проверки", "теста сломались сами, до проверки", "тестов сломались сами, до проверки")),
              ("check", ("нашёл расхождение", "нашли расхождение", "нашли расхождение")),

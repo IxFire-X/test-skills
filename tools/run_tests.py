@@ -1019,7 +1019,7 @@ def trace_frames(text: str) -> list[TraceFrame]:
 def _plain(word: str) -> bool:
     """A word of the report (a type, a place) that may go into the receipt as it stands: short, and neither a token by its signature nor a value of a password (U4в).
     Not ``masked_failure_text``: it reads every dotted name of three words, a Java type among them, as a token."""
-    from tools.secret_rules import shown_word, token_signature_rule
+    from tools.secret_rules import shown_word, token_signature_rule  # loaded when a failure has a type, as the durable copy loads it
 
     return 0 < len(word) <= 200 and token_signature_rule(word.encode("utf-8")) is None and shown_word(word, "") == word
 
