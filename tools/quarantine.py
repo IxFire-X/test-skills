@@ -150,9 +150,21 @@ def failure_cause(kind: str, text: str, whole: bool, reads_status: bool | None =
     return "text", re.sub(r"\d{4,}", "#", text)[:CAUSE_LIMIT].rstrip(), None
 
 
-def failure_texts(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[tuple[str, str], str]:
-    """``(path, method) -> text`` of each failure before its note: ``failed_methods[].message`` of the execution receipt (masked, the
-    quotes whole), tied to its method by the symbols of the automation; nothing when the automation is not the one the run executed."""
+NEW_RUN_ADVICE = "scan с теми же --module, --docs, --profile и флагом --new-run"  # a closed attempt gives no second run of the same command: the way on is a new run
+FLAKY_NAMED = 5  # the flaky tests the line names; the rest are counted
+
+
+def flaky_line(names: Sequence[str], count: int) -> str:
+    """The line about the tests that failed and passed on a rerun — for ``ingest`` and the report: a flaky test is no pass, the run has no result, and the
+    attempt is closed (its result is written once), so the way on is a new run."""
+    shown = list(names)[:FLAKY_NAMED]
+    more = f" и ещё {count - len(shown)}" if count > len(shown) else ""
+    return (f"Нестабильных тестов: {count} (упали, на повторе прошли): {', '.join(shown)}{more}. Нестабильный тест не считается прошедшим, поэтому результат запуска не определён. "
+            f"Результат этой попытки записан и не меняется: разберитесь с этими тестами и начните новый прогон — {NEW_RUN_ADVICE}.")
+
+
+def _method_index(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[str, tuple[str, str]]:
+    """``node id -> (path, method)`` of the generated methods of *automation*; nothing when it is not the one the run executed."""
     from tools.automation_validation import automation_sha256
     from tools.generated_delta import method_name
 
@@ -161,11 +173,31 @@ def failure_texts(execution: Mapping[str, Any], automation: Mapping[str, Any] | 
             return {}
         artifacts = automation["artifacts"]
         paths = {row["file_id"]: row["path"] for row in artifacts["generated_files"]}
-        names = {f"{row['file_id']}::{row['symbol_id']}": (paths[row["file_id"]], method_name(row["locator"])) for row in artifacts["generated_symbols"]}
+        return {f"{row['file_id']}::{row['symbol_id']}": (paths[row["file_id"]], method_name(row["locator"])) for row in artifacts["generated_symbols"]}
     except (KeyError, TypeError, ValueError):
         return {}
+
+
+def failure_texts(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[tuple[str, str], str]:
+    """``(path, method) -> text`` of each failure before its note: ``failed_methods[].message`` of the execution receipt (masked, the
+    quotes whole), tied to its method by the symbols of the automation; nothing when the automation is not the one the run executed."""
+    names = _method_index(execution, automation)
     return {names[row["nodeid"]]: str(row.get("message") or "") for row in execution.get("failed_methods") or []
             if isinstance(row, Mapping) and row.get("nodeid") in names}
+
+
+def failure_places(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[tuple[str, str], dict[str, str]]:
+    """``(path, method) -> {"failure_class", "place"}`` of each failure the receipt classed (a Java run of this version), by the same ties as
+    ``failure_texts``; the place only where the class names one."""
+    names = _method_index(execution, automation)
+    return {names[row["nodeid"]]: {key: str(row[key]) for key in ("failure_class", "place") if row.get(key)} for row in execution.get("failed_methods") or []
+            if isinstance(row, Mapping) and row.get("nodeid") in names and row.get("failure_class")}
+
+
+def flaky_names(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> list[str]:
+    """The names of the methods that failed and passed on a rerun, in the order of the receipt; a node the automation does not know is left out."""
+    names = _method_index(execution, automation)
+    return [names[row["nodeid"]][1] for row in execution.get("flaky_methods") or [] if isinstance(row, Mapping) and row.get("nodeid") in names]
 
 
 def status_checks(document: Mapping[str, Any] | None) -> dict[str, bool]:
