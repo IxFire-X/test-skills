@@ -98,7 +98,7 @@ def test_a_note_keeps_an_unknown_id_as_itself() -> None:
     assert _named(_finding("Есть TC-NOPE и EXP-GONE-1."), rc.FOR_NOTE) == {"TC-NOPE", "EXP-GONE-1"}
 
 
-@pytest.mark.parametrize("text", ["в exp-r1 пусто", "в EXP\u2011R1 пусто", "в EXP\u2013R1 пусто", "в EXP-R1 пусто"])
+@pytest.mark.parametrize("text", ["в exp-r1 пусто", "в EXP\u2011R1 пусто", "в EXP\u2013R1 пусто", "в EXP-R1 пусто", "в \uff25\uff38\uff30-R1 пусто"])  # the last: full-width capitals
 def test_a_note_folds_the_case_and_the_dashes_of_an_id(text: str) -> None:
     assert _named(_finding(text), rc.FOR_NOTE) == {"TC-R"}
 
@@ -256,3 +256,12 @@ def test_a_candidate_that_cannot_be_read_leaves_no_case_unchanged(monkeypatch: p
 
 def test_the_filter_of_the_notes_sees_a_lowercase_case_id_beside_the_value() -> None:
     assert rc.note_names_place(_canary("S", "6"), _finding("Названо 6.", "tc-s"))
+
+
+def test_the_filter_of_the_notes_folds_the_case_of_the_control_error_too() -> None:
+    canary = _canary("S", "6", case_id="TC\u2011S")  # the document wrote the dash of another form: the finding names it as TC-S
+    assert rc.note_names_place(canary, _finding("Названо 6.", "TC-S"))
+
+
+def test_a_lowercase_place_in_the_text_is_no_note_to_a_person() -> None:
+    assert _live([_note("шаг exp-s1 пуст", "TC-R")]) == []  # the cut of the sentence knows the place as written, the final check as folded
