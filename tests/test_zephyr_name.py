@@ -227,6 +227,7 @@ def test_a_field_next_to_the_title_is_filled_or_drops_with_its_piece() -> None:
     assert _name(_document(None), ("{система} [{требование}]{название}", "Заказы")) == "Заказы " + title
     assert _name(_document(), ("{название}[{требование}]", "")) == title + "[REQ-7]"
     assert _name(_document(None), ("{название}[{требование}]", "")) == title
+    assert _name(_document(None), ("{название}[{требование}] ({система})", "Заказы")) == title + " (Заказы)"  # the piece that dropped leaves the blank before the next word
 
 
 @pytest.mark.parametrize(("title", "code", "name"), [
