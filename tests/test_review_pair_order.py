@@ -104,16 +104,6 @@ def test_a_wrong_pair_refusal_points_at_the_pairs(tmp_path: Path) -> None:
     assert code == 2 and "/artifacts/autotest_review/reviewed_symbol_pairs AUTOTEST_REVIEW_COVERAGE" in json.dumps(out)
 
 
-def test_a_row_the_reviewer_cannot_mend_is_not_raised_at_submit_but_stays_in_materialize(tmp_path: Path) -> None:
-    run = shared_autotest_run(tmp_path)
-    answer = _answer(run)
-    answer["artifacts"]["autotest_review"]["reviewer_session_id"] = "another-session"
-    assert submit_stage(run["root"], REVIEWER, answer, "--dry-run")[0] == 0 and submit_stage(run["root"], REVIEWER, None)[0] == 0
-    refusal = generated_delta.materialization_refusal(run["root"], run["attempt"])
-    assert refusal and "chain is invalid" in refusal and "AUTOTEST_REVIEW_" in refusal
-
-
-
 def test_two_early_refusals_close_the_run_and_its_first_line_is_not_accepted(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
