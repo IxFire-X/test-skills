@@ -113,7 +113,8 @@ def _gradle(*cases: str, flaky: bool = False) -> bytes:
 
 def _case(name: str, outcome: str = "", type_: str = "", text: str = "", tag: str = "failure") -> str:
     inner = f'<{tag} message="m" type="{type_}">{text}</{tag}>' if tag else ""
-    return f'<testcase name="{name}()" classname="{CLS}" time="0.01">{inner}{outcome}</testcase>'
+    out = f"<system-out><![CDATA[{CANARY}-case-out]]></system-out><system-err><![CDATA[{CANARY}-case-err]]></system-err>"  # Surefire writes them inside the testcase
+    return f'<testcase name="{name}()" classname="{CLS}" time="0.01">{inner}{outcome}{out}</testcase>'
 
 
 def test_the_xml_reader_takes_only_type_and_text() -> None:

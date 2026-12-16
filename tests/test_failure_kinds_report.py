@@ -96,8 +96,9 @@ def test_the_line_about_the_flaky_tests_says_what_to_do() -> None:
 
 
 def test_the_line_about_the_flaky_tests_shows_five_names_and_the_count() -> None:
-    line = quarantine.flaky_line([f"T.m{index}" for index in range(5)], 8)
-    assert "T.m0, T.m1, T.m2, T.m3, T.m4 и ещё 3." in line and line.startswith("Нестабильных тестов: 8 ")
+    line = quarantine.flaky_line([f"T.m{index}" for index in range(7)], 7)
+    assert "T.m0, T.m1, T.m2, T.m3, T.m4 и ещё 2." in line and "T.m5" not in line and line.startswith("Нестабильных тестов: 7 ")
+    assert "и ещё 3." in quarantine.flaky_line([f"T.m{index}" for index in range(5)], 8)  # more flaky tests than the receipt named
 
 
 def test_the_advice_of_the_flaky_line_is_a_command_the_scan_takes() -> None:
@@ -197,6 +198,10 @@ def test_the_project_classes_come_from_the_inventory_without_a_walk(monkeypatch:
         ("src/main/java/com/x/OwnerService.java", "source", "java"), ("src/main/java/com/x/JwtConfig.java", "config", "java"),
         ("src/test/java/com/x/OwnerTest.java", "test", "java"), ("src/main/resources/application.yml", "config", "yaml"), ("app/service.py", "source", "python")))
     assert (main, tests) == (frozenset({"com.x.OwnerService", "com.x.JwtConfig"}), frozenset({"com.x.OwnerTest"}))
+
+
+def test_a_path_of_two_thousand_characters_names_no_class() -> None:
+    assert exec_runner.java_classes(_inventory(("a/" * 1000 + "java/p/X.java", "source", "java"))) == (frozenset(), frozenset())
 
 
 def test_the_classes_of_a_neighbour_module_are_the_classes_of_the_project() -> None:
