@@ -282,7 +282,12 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
     line = (f"- Перенесено без переписывания: 2 из 3 кейсов — их требования и относящиеся к ним строки документов не изменились (прогон {source['run_root'].name[:8]}, "
             "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")
-    assert line in run_report.render_markdown(report).splitlines()
+    lines = run_report.render_markdown(report).splitlines()
+    assert line in lines
+    assert "- Что изменилось: требований 1 (SREQ-0002). Написано заново: кейсов 1 (TC-B4-0002)." in lines
+    assert ("- CSV — весь набор. В Zephyr загружайте только кейсы, написанные заново (ID — строкой выше, названия — в документе кейсов этого прогона); прежние версии этих кейсов там "
+            "удалите. Остальные уже загружены: повторная загрузка создаст дубли. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — тогда каждый кейс судится заново.") in lines
+    assert not [row for row in lines if row.startswith("- Повтор: из прогона")]  # the run carries by groups: the line above says it
 
 
 def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pack: Path, source: dict) -> None:

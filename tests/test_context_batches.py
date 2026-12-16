@@ -160,9 +160,9 @@ def test_the_plan_that_takes_every_context_batch_keeps_the_step_inside_the_windo
 
 
 def test_plan_batches_estimates_the_volume_of_the_whole_run(three) -> None:
-    """P9: the output says how many batches and requirements, and a rough number of cases (2–3 per requirement)."""
+    """P9: the output says how many batches and requirements, and a rough number of cases (1,5–4 per requirement)."""
     from tools.batch_assembly import plan_batches_for_project
 
     project, _root, _attempt, _baseline, receipts = three
     plan = plan_batches_for_project(_requirements(), _grouping(receipts[:1]), project, [], receipts[0])
-    assert plan.notes[-1] == f"пачек {len(plan['batches'])}, требований 2, ориентировочно кейсов 2×2–3 (4–6)", plan.notes
+    assert plan.notes[-1] == f"пачек {len(plan['batches'])}, требований 2, ориентировочно кейсов 2×1,5–4 (3–8)", plan.notes
