@@ -101,3 +101,12 @@ def test_the_limits_of_the_template_and_of_the_system_are_inclusive(tmp_path: Pa
 
     template = "{система}" + "x" * 101 + "{название}"
     assert name_setting(_project(tmp_path, name_template=template, system="я" * 40)) == (template, "я" * 40)
+
+
+def test_the_example_of_the_how_to_is_a_setting_the_reader_takes(tmp_path: Path) -> None:
+    from tools.skillsrc_manifest import name_setting
+
+    text = (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
+    start = text.index('"projection": {"zephyr": {"name_template"')
+    example = json.loads("{" + text[start:text.index("}}", start) + 2] + "}")["projection"]["zephyr"]
+    assert name_setting(_project(tmp_path, **example)) == (example["name_template"], example["system"])

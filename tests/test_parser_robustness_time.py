@@ -251,3 +251,12 @@ def run():
     for text in texts:
         named_cases({"message": text, "evidence": [], "related_ids": []}, {"TC-001": "TC-001", "TC-002": "TC-002"}, FOR_NOTE)
 """, 0.5)
+
+
+def test_the_template_of_the_name_over_long_runs_of_braces() -> None:  # covers: _BRACED, _FIELD_WORD; a template of 100 KB of open and of closed braces (the schema stops it at 120 signs, the check does not rely on it)
+    _time(r"""
+from tools.skillsrc_manifest import name_template_problem
+text = "{" * 100_000 + "}" * 100_000 + "{a" * 50_000
+def run():
+    assert name_template_problem(text, "")
+""", 1.0)

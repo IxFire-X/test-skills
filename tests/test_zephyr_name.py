@@ -199,3 +199,29 @@ def test_a_set_is_assembled_and_exported_from_its_receipt_whatever_the_setting_i
     assert Path(assemble(tmp_path, [run_root.name])["output"]).read_bytes() == bundle.read_bytes()
     result = export_import_csv(tmp_path, run_root.name, bundle)
     assert result["status"] == "ok" and ("Заказы — " in Path(result["output"]).read_text(encoding="utf-8-sig")) is prefixed
+
+
+# --- a whole run: the setting is read where the set is published, and kept ------------------------------------------------
+
+SETTING = {"name_template": "{система} — {название}", "system": "Заказы"}
+
+
+@pytest.mark.parametrize("rounds", [0, 1])
+def test_a_run_of_a_project_with_the_setting_publishes_the_prefix_and_the_receipt_keeps_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], rounds: int) -> None:
+    from tests.test_restored_cases import CSV, _cases, _published, _rejected
+    from tools.effective_canonical import read_effective_canonical
+
+    run = _rejected(tmp_path, monkeypatch, capsys, 1, rounds=rounds, zephyr=SETTING)  # PC-T1 is rejected and comes back as the person had it; the other two are accepted
+    titles = [case["title"] for case in _cases(_published(run).read_bytes())]
+    assert len(titles) == 3 and titles[-1] == [case["title"] for case in _cases(CSV.encode("utf-8"))][0] and all(title.startswith("Заказы — ") for title in titles[:-1])
+    receipt = read_effective_canonical(run["root"], run["attempt_id"])["effective_bundle_receipt"]
+    assert receipt["csv_profile"] == V7 and receipt["naming"] == {"template": SETTING["name_template"], "system": "Заказы"}
+
+
+def test_the_set_of_such_a_run_is_exported_by_its_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_restored_cases import _export, _rejected
+
+    run = _rejected(tmp_path, monkeypatch, capsys, 1, profile="cases-only-v1", zephyr=SETTING)
+    bundle, export = _export(run, capsys)
+    result = export(run["project"], run["root"].name, bundle)
+    assert result["status"] == "ok" and "Заказы — " in Path(result["output"]).read_text(encoding="utf-8-sig")

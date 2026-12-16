@@ -75,9 +75,16 @@ def _receipt_copy(value: Receipt) -> Receipt:
 def _naming(run_root: Path) -> tuple[str, str] | None:
     """The setting of the name of a case of the project of the run (``(template, system)``; None where the project sets none).  A publication reads it here once and its receipt keeps
     it: the file is rebuilt from the receipt after that, so a template edited later does not make a finished set «not the document's»."""
+    from tools.run_store import CLOSURE_CACHE as _CLOSURE_CACHE
     from tools.skillsrc_manifest import name_setting  # read only by a publication, not by every reader of the set
 
-    return name_setting(Path(run_root).parent.parent)  # <project>/.pilot-runs/<run>
+    kept, key = _CLOSURE_CACHE.get(), ("naming", str(Path(run_root)))  # one read of the file for a command, however many receipts it builds
+    if kept is not None and key in kept:
+        return kept[key]
+    naming = name_setting(Path(run_root).parent.parent)  # <project>/.pilot-runs/<run>
+    if kept is not None:
+        kept[key] = naming
+    return naming
 
 
 def _naming_json(naming: tuple[str, str] | None) -> dict[str, Any]:

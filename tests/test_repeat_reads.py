@@ -350,7 +350,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare tc-reviewer", "inventory"): 3,  # each reader of a frozen inventory reads it again
         ("prepare tc-reviewer", "journal"): 104,  # a confined read per derive_state (x75: the key of the cache) and the two full reads (needed); the state is handed to the budget, the window stop reads the frozen limits of the run once
         ("prepare tc-reviewer", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("prepare tc-reviewer", "skillsrc"): 14,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the window stop: run_limits compares the file with the baseline (C5)
+        ("prepare tc-reviewer", "skillsrc"): 15,  # load_skillsrc x9 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the window stop: run_limits compares the file with the baseline (C5)
         ("ready", "docs"): 5,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("ready", "project file"): 7,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("ready", "skillsrc"): 27,  # load_skillsrc x13 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
@@ -393,7 +393,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("submit tc-reviewer", "inventory"): 4,  # each reader of a frozen inventory reads it again
         ("submit tc-reviewer", "journal"): 126,  # a confined read per derive_state (x109: the key of the cache) and the two full reads (needed)
         ("submit tc-reviewer", "project file"): 1,
-        ("submit tc-reviewer", "skillsrc"): 7,  # load_skillsrc x3 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+        ("submit tc-reviewer", "skillsrc"): 8,  # load_skillsrc x4 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
     },
     "inputs": {
         ("ready", "docs"): 5,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -463,7 +463,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare tc-reviewer", "_derive_state"): 7,  # a miss after each event the command appends
         ("prepare tc-reviewer", "_events_full"): 2,  # the first and the final full read (needed)
         ("prepare tc-reviewer", "derive_state"): 75,  # callers derive the state instead of taking it; a hit reads the journal again; the state is handed to the budget, run_limits of the window stop (C5) derives the frozen baseline once
-        ("prepare tc-reviewer", "load_skillsrc"): 8,  # each owner parses and checks .skillsrc again; run_limits of the window stop (C5): the file against the baseline of the run
+        ("prepare tc-reviewer", "load_skillsrc"): 9,  # each owner parses and checks .skillsrc again; run_limits of the window stop (C5): the file against the baseline of the run; the setting of the name of a case (C9): the receipt of the candidate says how its CSV is built, once for the command
         ("ready", "_build_inventory"): 1,
         ("ready", "load_skillsrc"): 13,  # each owner parses and checks .skillsrc again
         ("ready", "parse_zephyr_csv"): 2,  # each reader parses the CSV bytes again
@@ -500,7 +500,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("submit tc-reviewer", "_derive_state"): 4,  # a miss after each event the command appends
         ("submit tc-reviewer", "_events_full"): 2,  # the first and the final full read (needed)
         ("submit tc-reviewer", "derive_state"): 109,  # callers derive the state instead of taking it; a hit reads the journal again
-        ("submit tc-reviewer", "load_skillsrc"): 3,  # each owner parses and checks .skillsrc again
+        ("submit tc-reviewer", "load_skillsrc"): 4,  # each owner parses and checks .skillsrc again; the setting of the name of a case (C9): the receipt of the set a review publishes, once for the command
     },
     "inputs": {
         ("ready", "_build_inventory"): 1,

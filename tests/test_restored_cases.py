@@ -32,7 +32,8 @@ STAGE = "tc-generator:rework-1"
 FINDING = "Нет проверки состояния."
 
 
-def _rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], number: int, rounds: int = 1, profile: str = "local-pilot-v1", passes: bool = False) -> dict:
+def _rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], number: int, rounds: int = 1, profile: str = "local-pilot-v1", passes: bool = False,
+              zephyr: dict | None = None) -> dict:
     """An import run whose review rejects case ``number`` (1-based; 3 is the new one); with a round of rework its generator gives it up, without one the set is published
     at once: the set is published."""
     from tests.test_review_canaries import _answer, _boundary_and_removed, _candidate, _finding, _open, _select
@@ -50,7 +51,7 @@ def _rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
         (project / "zephyr").mkdir()
         (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes())
         skillsrc = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
-        (project / ".skillsrc").write_text(json.dumps({**skillsrc, "projection": {"zephyr": {"template": "zephyr/stubs.csv"}}}), encoding="utf-8")
+        (project / ".skillsrc").write_text(json.dumps({**skillsrc, "projection": {"zephyr": {"template": "zephyr/stubs.csv", **(zephyr or {})}}}), encoding="utf-8")
         return project
 
     monkeypatch.setattr(helpers_run, "csv_project", project_with_template)
