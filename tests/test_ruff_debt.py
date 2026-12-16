@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 RECORD = Path(__file__).resolve().parent / "ruff_debt.json"
-DEBT_CEILING = 59
+DEBT_CEILING = 53
 
 
 def _record() -> dict[str, dict[str, int]]:
