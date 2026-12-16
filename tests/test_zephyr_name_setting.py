@@ -88,7 +88,7 @@ def test_a_value_in_the_braces_is_never_printed(tmp_path: Path) -> None:
     assert "Zq9xK2mWp1" not in str(caught.value) + caught.value.fix
 
 
-@pytest.mark.parametrize("zephyr", [{"name_template": ""}, {"system": "a\nb"}, {"name_template": "x" * 121}, {"system": "x" * 41}, {"naming": "x"}])
+@pytest.mark.parametrize("zephyr", [{"name_template": ""}, {"system": "a\nb"}, {"name_template": "{название}" + "x" * 111}, {"system": "x" * 41}, {"naming": "x"}])
 def test_the_schema_refuses_an_empty_a_long_or_an_unknown_key(tmp_path: Path, zephyr: dict[str, str]) -> None:
     project = _project(tmp_path, **zephyr)
     with pytest.raises(SkillsrcError) as caught:
