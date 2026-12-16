@@ -49,6 +49,8 @@ def with_technique_label(labels: Sequence[str], technique: str | None) -> list[s
     (their own or a person's): no word twice, one technique to a case, and nothing the person wrote is taken away."""
     word = TECHNIQUE_LABELS.get(technique or "")
     return [*labels, word] if word and not any(label.casefold() in _LABEL_WORDS for label in labels) else list(labels)
+
+
 _COMBINING = {"DT", "PAIRWISE"}
 _BOUND_SIDES = {"min": ("min", "below_min"), "max": ("max", "above_max")}
 # A leading requirement ID or section number ("3.1", "O01.", "REQ-7") is not a bound.
