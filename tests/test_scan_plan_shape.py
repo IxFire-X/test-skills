@@ -101,3 +101,16 @@ def test_the_fix_of_a_delivery_without_the_execution_names_a_document() -> None:
 
     fix = fixes.fix_for("MODE_B_NOT_IN_PACKAGE")
     assert fix is not None and "--docs" in fix, fix
+
+
+def test_a_stop_of_the_plan_made_for_scan_always_has_a_code(tmp_path: Path, monkeypatch) -> None:
+    """The questions of .skillsrc are ready's: where the module cannot be chosen, the plan made for scan says no row (scan asks its own), the plan made for ready says the row."""
+    def refuses(*_args, **_kwargs):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(scan_plan, "check_module", refuses)
+    project = _project(tmp_path)
+    for_scan = scan_plan.build_plan(project, [DOC], profile="cases-only-v1", full=False)
+    assert not [row for row in for_scan["verdicts"] if row["level"] == "STOP" and not row.get("code")], for_scan["verdicts"]
+    for_ready = scan_plan.build_plan(project, [DOC], profile="cases-only-v1")
+    assert any(row["id"] == "module" and row["level"] == "STOP" for row in for_ready["verdicts"])

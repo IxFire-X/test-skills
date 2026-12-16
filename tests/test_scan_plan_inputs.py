@@ -60,6 +60,26 @@ def test_every_document_is_a_row_of_ready_while_no_module_is_chosen(tmp_path: Pa
     assert any("MODULE_REQUIRED" in row["message"] for row in _stops(report))
 
 
+def test_documents_outside_the_module_that_the_rules_leave_out_are_every_one_a_row(tmp_path: Path, monkeypatch) -> None:
+    project = tmp_path / "multi"
+    shutil.copytree(FIXTURE_MULTI, project)
+    _put(project, "docs/api_key-a.md", "docs/api_key-b.md")  # the module api has its own folder: both lie outside it
+    names = ["docs/api_key-a.md", "docs/api_key-b.md"]
+    rows = _rows(ready.check(project, names, "cases-only-v1", "api"))
+    assert [sum(name in row["message"] for row in rows) for name in names] == [1, 1], rows
+    exit_code, refusal = _scan(project, monkeypatch, docs=names, module="api")
+    assert exit_code == 2 and refusal["reason"] == "TASK_DOC_OUTSIDE_CONTEXT" and names[0] in refusal["detail"]
+
+
+def test_a_document_that_does_not_read_hides_no_other_while_no_module_is_chosen(tmp_path: Path) -> None:
+    project = tmp_path / "multi"
+    shutil.copytree(FIXTURE_MULTI, project)
+    (project / "docs" / "w.md").write_bytes("Случай\n".encode("cp1251"))
+    _put(project, "docs/api_key-a.md")
+    report = ready.check(project, ["docs/w.md", "docs/api_key-a.md"], "cases-only-v1")
+    assert "DOCS_ENCODING" in " ".join(row["message"] for row in _stops(report)) and len(_rows(report)) == 1 and "docs/api_key-a.md" in _rows(report)[0]["message"], _stops(report)
+
+
 def test_a_document_that_is_no_stop_is_no_row(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _put(project, "build/a.md")
