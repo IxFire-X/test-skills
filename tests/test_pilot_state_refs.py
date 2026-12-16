@@ -45,7 +45,7 @@ KNOWN: dict[str, int] = {
     "run_scan.py": 21,
     "run_tests.py": 7,
     "scope_pause.py": 26,
-    "stage_steps.py": 82,
+    "stage_steps.py": 75,
     "stand.py": 2,
     "step_size.py": 33,
     "zephyr_template_export.py": 7,

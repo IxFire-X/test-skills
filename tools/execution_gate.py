@@ -4,7 +4,7 @@ Everything that starts a build or a test process, or opens a connection to the s
 files; the core never imports them.  The profile of a delivery is the presence of those files — a file cannot be "enabled"
 without copying the code — so a delivery without them is cases-only, and ``local-pilot-v1`` is not offered by it.
 
-The eleven modules of mode B (generation and run of automated tests) are the same kind of thing: a delivery of cases does not carry
+The twelve modules of mode B (generation and run of automated tests) are the same kind of thing: a delivery of cases does not carry
 them, and the core reaches one only through ``load_mode_b`` — the module, or ``ModeBMissing`` with a code and a fix.
 
 This module is the only place that loads a module by name (``find_spec`` and ``import_module``), and only ``tools.<name>`` for
@@ -22,7 +22,7 @@ from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 
 EXEC_MODULES = ("exec_commands", "exec_runner")
 MODE_B_MODULES = ("run_tests", "generated_delta", "automation_validation", "execution_adapters", "autotest_hints", "trace_check",
-                  "build_trace_document", "quarantine", "code_slices", "automation_text", "execution_journal")
+                  "build_trace_document", "quarantine", "code_slices", "automation_text", "execution_journal", "automation_acceptance")
 LOCAL_PILOT = PROFILE_LOCAL_PILOT
 CASES_ONLY = PROFILE_CASES_ONLY
 NOT_OFFERED = "в этой поставке нет файлов исполнения (tools/exec_*.py): local-pilot-v1 она не предлагает"
@@ -62,7 +62,7 @@ def resolve_profile(requested: str | None) -> tuple[str, str | None]:
 
 
 def mode_b_available() -> bool:
-    """Whether the package has all eleven modules of mode B."""
+    """Whether the package has all twelve modules of mode B."""
     return all(_present(name) for name in MODE_B_MODULES)
 
 
@@ -91,3 +91,8 @@ def from_mode_b(name: str, *attributes: str) -> tuple[Any, ...]:
     """What ``from tools.<name> import a, b`` would give, for a module of mode B: ``a, b = from_mode_b("<name>", "a", "b")``."""
     module = load_mode_b(name)
     return tuple(getattr(module, attribute) for attribute in attributes)
+
+
+def acceptance_rows(moment: str, root: Any, stage: str, value: Any, *, fresh: bool = True) -> list[dict[str, Any]]:
+    """The rows of the table of acceptance (``tools.automation_acceptance``) of an answer of the automation at a moment of its flow; *fresh* False: a recorded answer."""
+    return load_mode_b("automation_acceptance").rows(moment, root, stage, value, fresh=fresh)

@@ -1,0 +1,173 @@
+"""С19: the table of acceptance (``tools/automation_acceptance.py``) read as a whole — every row has its fixer and, when it is not at ``submit``, its reason; every code of the files that refuse an answer
+has a row; every check that stands at ``submit`` has a witness: an answer that the table refuses there for the reason of the row."""
+from __future__ import annotations
+
+import ast
+import hashlib
+import re
+from pathlib import Path
+from typing import Callable
+
+import pytest
+
+from tests.helpers import prepare_stage, submit_stage
+from tests.helpers_mode_b import INDEPENDENT, automation, boundary_of, review, shared_autotest_run
+from tools import automation_acceptance as table
+from tools import execution_gate
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+FILES = ("automation_validation", "run_tests", "generated_delta", "exec_commands", "exec_runner")
+FAMILIES = re.compile(r"^(AUTOMATION_|AUTOTEST_REVIEW_|RUNNER_|MATERIALIZATION_|INGEST_)[A-Z0-9_]+$")
+GENERATOR, REVIEWER = "tc-to-autotest:r1", "autotest-reviewer:r1"
+EARLY = (table.M1, table.M2)
+
+
+def _early(row: table.Row) -> bool:
+    return any(moment in EARLY for moment in row.at)
+
+
+def test_every_row_has_a_fixer_a_name_once_and_codes_of_its_own() -> None:
+    names = [row.name for row in table.TABLE]
+    assert len(names) == len(set(names)) and all(row.fixer in table.FIXERS and row.codes for row in table.TABLE)
+    codes = [code for row in table.TABLE for code in row.codes]
+    assert len(codes) == len(set(codes)), sorted({code for code in codes if codes.count(code) > 1})
+
+
+def test_a_row_that_is_not_at_submit_names_why_and_a_row_at_submit_is_run_by_the_table() -> None:
+    for row in table.TABLE:
+        assert (row.late in table.LATE) is (not _early(row)), f"row {row.name}: «late» is a reason of a row that is not at submit, and only of it (one of {table.LATE})"
+        assert (row.run is not None) is _early(row), f"row {row.name}: a check at submit is run by the table; a check at materialize or ingest only is its owner's own function"
+
+
+def test_every_moment_the_table_names_has_a_row_and_the_moments_with_a_builder_are_the_ones_of_submit() -> None:
+    assert {moment for row in table.TABLE for moment in row.at} == set(table.MOMENTS)
+    assert {moment for moment, build in table.MOMENTS.items() if build is not None} == set(EARLY)
+
+
+def test_nothing_that_is_judged_in_the_answer_stands_at_ingest_alone() -> None:
+    for row in table.TABLE:
+        assert table.M4 not in row.at or row.fixer != "model" or table.M3 in row.at, f"row {row.name}: a check of the answer of the generator that is at ingest is at materialize too"
+
+
+def _literals() -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for name in FILES:
+        for node in ast.walk(ast.parse((TOOLS / f"{name}.py").read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and FAMILIES.match(node.value):
+                found.setdefault(node.value, set()).add(f"tools/{name}.py")
+    return found
+
+
+def test_every_code_of_the_files_that_refuse_an_answer_has_a_row_or_is_the_mechanics_of_a_step() -> None:
+    known = {code for row in table.TABLE for code in row.codes} | set(table.MECHANICS)
+    lost = {code: sorted(files) for code, files in _literals().items() if code not in known}
+    assert not lost, (f"a code without a row: {lost}. Add each to ``codes`` of the row of the check that refuses it (a new check: a new row of TABLE in tools/automation_acceptance.py, "
+                      "with its moments, its fixer and a witness in tests/test_acceptance_table.py), or to MECHANICS when the code is a digest, the revision or an outcome of the flow")
+
+
+def test_a_code_the_table_names_is_still_in_the_files() -> None:
+    gone = sorted({code for row in table.TABLE for code in row.codes} - set(_literals()))
+    assert not gone, f"a code of a row that no file has any more: {gone} — take it out of ``codes``"
+
+
+# --- a witness for each check at submit ---------------------------------------------------------------------------------------
+
+def _generated(tmp_path: Path) -> tuple[dict, dict]:
+    run = shared_autotest_run(tmp_path)
+    return run, automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
+
+
+def _content(artifact: dict, text: str) -> None:
+    file = artifact["artifacts"]["generated_files"][0]
+    file.update(content=text, content_digest="sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest())
+
+
+def _relations(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
+    run, artifact = _generated(tmp_path)
+    artifact["artifacts"]["implementation_relations"][0]["case_id"] = "TC-unknown"
+    return table.M1, run, artifact
+
+
+def _token(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
+    run, artifact = _generated(tmp_path)
+    _content(artifact, artifact["artifacts"]["generated_files"][0]["content"] + "# <метка прогона>\n")
+    return table.M1, run, artifact
+
+
+def _runner(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
+    run, artifact = _generated(tmp_path)
+    _content(artifact, "def helper():\n    assert True\n\n\ndef test_other():\n    assert True\n")
+    artifact["artifacts"]["generated_symbols"][0]["locator"] = {"kind": "python_module_function", "function_name": "helper"}
+    return table.M1, run, artifact
+
+
+def _command(tmp_path: Path, patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
+    from tools import exec_commands
+
+    run, artifact = _generated(tmp_path)
+    _content(artifact, artifact["artifacts"]["generated_files"][0]["content"] + "\n\ndef test_extra():\n    assert True\n")  # a test no relation names: the file cannot be listed by itself
+    patch.setattr(exec_commands, "_LINE_LIMIT", 10)
+    return table.M1, run, artifact
+
+
+def _paths(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
+    run, artifact = _generated(tmp_path)
+    artifact["artifacts"]["generated_files"][0]["path"] = "other/test_products.py"
+    return table.M1, run, artifact
+
+
+def _review_lists(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
+    run, artifact = _generated(tmp_path)
+    assert prepare_stage(run["root"], GENERATOR, "--model-id", "model-automation")[0] == 0 and submit_stage(run["root"], GENERATOR, artifact)[0] == 0
+    assert prepare_stage(run["root"], REVIEWER, *INDEPENDENT)[0] == 0
+    record = boundary_of(run)
+    answer = review(run["document"], artifact, record, "ПРИНЯТО", session_id=record["reviewer_session_id"])
+    answer["artifacts"]["autotest_review"]["reviewed_symbol_pairs"] = []
+    return table.M2, run, answer
+
+
+WITNESS: dict[str, Callable[[Path, pytest.MonkeyPatch], tuple[str, dict, dict]]] = {
+    "relations": _relations, "token": _token, "runner": _runner, "command": _command, "paths": _paths, "review_lists": _review_lists}
+
+
+def test_every_check_at_submit_has_a_witness() -> None:
+    assert sorted(row.name for row in table.TABLE if row.run is not None) == sorted(WITNESS), "a row at submit without a witness (or a witness of no row): WITNESS of tests/test_acceptance_table.py"
+
+
+@pytest.mark.parametrize("name", sorted(WITNESS))
+def test_the_witness_of_a_row_is_refused_at_submit_by_a_code_of_that_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    moment, run, answer = WITNESS[name](tmp_path, monkeypatch)
+    row = next(row for row in table.TABLE if row.name == name)
+    got = {item["code"] for item in execution_gate.acceptance_rows(moment, run["root"], GENERATOR if moment == table.M1 else REVIEWER, answer)}
+    assert got and got <= set(row.codes), (name, got)
+
+
+# --- Java first: the language of the runner row is the one of the adapter the baseline froze --------------------------------------------
+
+JAVA_ADAPTERS = ("MAVEN", "SYSTEM_MAVEN", "GRADLE")
+
+
+@pytest.mark.parametrize(("adapter", "language"), [(name, "java") for name in JAVA_ADAPTERS] + [("PYTEST", "python")])
+def test_the_runner_row_takes_its_language_from_the_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adapter: str, language: str) -> None:
+    from tools import execution_adapters, run_journal
+
+    run = shared_autotest_run(tmp_path)
+    monkeypatch.setattr(run_journal, "frozen_baseline", lambda *args, **kwargs: {"adapter_id": getattr(execution_adapters, adapter)})
+    assert table._generator(run["root"], GENERATOR, {})["language"] == language
+
+
+@pytest.mark.parametrize("adapter", JAVA_ADAPTERS)
+def test_a_java_method_that_is_no_test_is_refused_by_the_runner_row_on_each_java_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adapter: str) -> None:
+    from tests.helpers_canon import automated_document
+    from tests.test_runner_test_pairs import _java, _method
+    from tools import execution_adapters, run_journal
+
+    run = shared_autotest_run(tmp_path)
+    monkeypatch.setattr(run_journal, "frozen_baseline", lambda *args, **kwargs: {"adapter_id": getattr(execution_adapters, adapter)})
+    context = table._generator(run["root"], GENERATOR, {})
+    document, artifact = automated_document(), automation(automated_document())
+    java = _java("  @Test void t() { count(); }\n  private static int count() { return 1; }")
+    artifact["artifacts"]["generated_files"][0].update(path="src/test/java/sample/ProductsTest.java", language="java", framework="junit5", content=java,
+                                                      content_digest="sha256:" + hashlib.sha256(java.encode()).hexdigest())
+    artifact["artifacts"]["generated_symbols"] = [{"file_id": "FILE-products", "symbol_id": "SYMBOL-products", "locator": _method("count")}]
+    assert [row["code"] for row in table._runner({**context, "project": tmp_path, "attempt": {"module": "."}, "document": document, "value": artifact})] == ["RUNNER_NOT_A_TEST"]

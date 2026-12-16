@@ -70,7 +70,7 @@ KNOWN = {
     "run_tests.py": 25,
     "scope_pause.py": 20,
     "skillsrc_manifest.py": 4,
-    "stage_steps.py": 17,
+    "stage_steps.py": 16,
     "stand.py": 8,
     "step_size.py": 55,
     "style_samples.py": 1,

@@ -283,66 +283,19 @@ def _materialization_began(root: Path, attempt_id: str) -> bool:
 
 
 def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
-    """After every check of the answer of the generator, before its write (the dry run too): what is counted without a build — the meaning
-    (``validate_automation_artifact``) and the static compatibility with the runner of the module.  A refusal leaves the answer unwritten."""
+    """After every check of the answer of the generator, before its write (the dry run too): the rows of the table of acceptance for the moment ``submit`` of the generator
+    (``tools.automation_acceptance``).  A refusal leaves the answer unwritten."""
     from tools import execution_gate
 
-    attempt = pilot_state.derive_state(root)["attempts"][-1]
-    document = pilot_state.read_effective_canonical(root, str(attempt["attempt_id"]))["document"]
-    rows = execution_gate.load_mode_b("automation_validation").validate_automation_artifact(dict(value), dict(document))
-    if not rows:  # the token of the run label is no data of a test: a closed list (not every «<…>»: a generic type and «<пароль>» are text), the new answer only
-        rows = [{"path": f"/artifacts/generated_files/{index}/content", "code": "AUTOMATION_PLACEHOLDER_LITERAL"}
-                for index, file in enumerate(value["artifacts"]["generated_files"]) if any(literal in file["content"] for literal in PLACEHOLDER_LITERALS)]
-    adapters = execution_gate.load_mode_b("execution_adapters")
-    frozen = pilot_state.frozen_baseline(root, attempt)
-    adapter = frozen["adapter_id"]
-    language = "python" if adapter == adapters.PYTEST else "java" if adapter in {adapters.MAVEN, adapters.SYSTEM_MAVEN, adapters.GRADLE} else None
-    if not rows and language is not None:
-        compatibility = execution_gate.load_mode_b("run_tests").validate_artifact_runner_compatibility(
-            project_of(root) / str(attempt["module"]), language, document, value, materialized=False, project_root=project_of(root))
-        rows = list(compatibility.diagnostics)
-        if not rows and (commands := execution_gate.load("exec_commands")) is not None:  # the command ``materialize`` would print, before anything is written: too long, the model redoes the answer
-            rows = _command_length_rows(commands, root, attempt, document, value)
-    if not rows:  # a path that ``materialize`` refuses for good (held by the inventory, outside the test root, a file no run owns) is refused after two stages of the model: refused here, while the answer can be given again
-        refused = execution_gate.load_mode_b("generated_delta").path_refusals(project_of(root), project_of(root) / str(attempt["module"]), frozen, value["artifacts"]["generated_files"])
-        from tools.fixes import PATH_FIXES
-
-        rows = [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT", "fix": PATH_FIXES[kind].replace("{root}", str(frozen["test_root"]).rstrip("/"))} for index, kind in refused]
-    _refuse_rows(stage, rows)
-
-
-def _command_length_rows(commands: Any, root: Path, attempt: Mapping[str, Any], document: Mapping[str, Any], value: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The row of an automation whose command cannot be printed - too long or unprintable (``exec_commands.command_too_long_row``).  The request is the one ``ingest`` rebuilds from the baseline,
-    bound to the one ``materialize`` closes by its digest; a launcher not there yet counts by its shortest name, so the length is a lower bound."""
-    project = project_of(root)
-    module_root = (project / str(attempt["module"])).resolve()
-    coordinates = {"run_root": root, "attempt": attempt, "module_root": str(module_root), "manifest": {"project": str(project)}}
-    try:
-        request, _language = commands._durable_request(coordinates, {"automation": value, "document": document}, lower_bound=True)
-    except (commands.HostStop, KeyError, TypeError, ValueError, OSError):  # a request that cannot be rebuilt here is ``materialize``'s refusal, never a reason to refuse the answer
-        return []
-    row = commands.command_too_long_row(project, module_root, str(attempt["module"]), request, value["artifacts"])
-    return [row] if row else []
-
-
-PLACEHOLDER_LITERALS = ("<метка прогона>",)  # the token of shared-data.md
-_MENDED_BY_REVIEWER = frozenset({"AUTOTEST_REVIEW_COVERAGE", "AUTOTEST_REVIEW_FILE_COVERAGE"})  # the two lists the reviewer writes itself; the digests are the code's, the boundary the host's
+    _refuse_rows(stage, execution_gate.acceptance_rows("submit:generator", root, stage, value))
 
 
 def _automation_review_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
-    """After every check of the answer of the reviewer, before its write (the dry run too): the lists (pairs, files) of the very check of ``materialize`` (``review_binding_rows``): the one row the
-    reviewer mends in its own answer; the digests and the boundary are no business of the answer, ``materialize`` checks them.  A refusal leaves the answer unwritten; the reviewer mends it in its own step."""
+    """After every check of the answer of the reviewer, before its write (the dry run too): the rows of the table of acceptance for the moment ``submit`` of the reviewer — the lists
+    (pairs, files) it mends in its own answer.  A refusal leaves the answer unwritten; the reviewer mends it in its own step."""
     from tools import execution_gate
 
-    revision = int(stage.rpartition(":r")[2])
-    attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
-    generator = f"tc-to-autotest:r{revision}"
-    sent = _events(pilot_state.derive_state(root), attempt_id, generator, "MODEL_RESPONSE_RECEIVED")
-    artifact = pilot_state.read_model_stage_artifact(root, attempt_id, generator, str(sent[-1]["artifact_digest"]))["artifact"]
-    document = pilot_state.read_effective_canonical(root, attempt_id)["document"]
-    rows = execution_gate.load_mode_b("automation_validation").review_binding_rows(
-        dict(value), artifact, dict(document), boundary_of_revision(root, attempt_id, revision), run_root=root, attempt_id=attempt_id)
-    _refuse_rows(stage, [row for row in rows if row["code"] in _MENDED_BY_REVIEWER])  # only what the reviewer mends in its answer; the rest stays for materialize
+    _refuse_rows(stage, execution_gate.acceptance_rows("submit:reviewer", root, stage, value))
 
 
 def _refuse_rows(stage: str, rows: list[dict[str, Any]]) -> None:

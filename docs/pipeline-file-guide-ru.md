@@ -569,6 +569,22 @@ pytest-xdist и execnet с контрольными суммами: с ними 
 
 </details>
 
+### `tools/automation_acceptance.py`
+
+**Таблица приёмки ответа автотестов по моментам.**
+
+Одна таблица: каждая проверка ответа генератора и ревьюера, коды её отказов, моменты (`submit` генератора, `submit` ревьюера, `materialize`, `ingest`), кто чинит отказ и — если проверки нет на `submit` — почему она позже. Всё, что видно по самому ответу, отказывается на `submit`, пока ответ можно дать ещё раз: ничего не записано, процессов нет, модель не зовётся. Ядро спрашивает таблицу одной функцией `execution_gate.acceptance_rows`; проверки `materialize` и `ingest` остаются у своих владельцев, таблица их называет. Новый момент — одна строка в `MOMENTS`, новая проверка — одна строка в `TABLE`.
+
+[Открыть файл](../tools/automation_acceptance.py)
+
+<details>
+<summary>Технические подробности</summary>
+
+**Основные определения в коде:** `MOMENTS`, `TABLE`, `Row`, `rows`, `LATE`, `MECHANICS`.
+
+</details>
+
+
 ### `tools/automation_validation.py`
 
 **Проверка кода перед запуском.**
@@ -2545,6 +2561,7 @@ flowchart LR
 
 | Модуль | Импортирует внутри пакета |
 |---|---|
+| [tools/automation_acceptance.py](../tools/automation_acceptance.py) | [execution_gate](../tools/execution_gate.py), [fixes](../tools/fixes.py), [pilot_state](../tools/pilot_state.py), [run_store](../tools/run_store.py) |
 | [tools/automation_validation.py](../tools/automation_validation.py) | [canonical_document](../tools/canonical_document.py), [pilot_state](../tools/pilot_state.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/batch_assembly.py](../tools/batch_assembly.py) | [canonical_document](../tools/canonical_document.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/build_context.py](../tools/build_context.py) | [json_cli](../tools/json_cli.py), [schema_validation](../tools/schema_validation.py) |
