@@ -323,7 +323,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
     "cases-only": {
         ("finish", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("finish", "inventory"): 2,  # each reader of a frozen inventory reads it again
-        ("finish", "journal"): 102,  # a confined read per derive_state (x85: the key of the cache) and the two full reads (needed)
+        ("finish", "journal"): 101,  # a confined read per derive_state (x84: the key of the cache) and the two full reads (needed)
         ("finish", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("finish", "skillsrc"): 4,  # load_skillsrc x0 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("prepare context-marker", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -356,7 +356,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("ready", "skillsrc"): 25,  # load_skillsrc x12 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("report", "inventory"): 5,  # each reader of a frozen inventory reads it again
-        ("report", "journal"): 86,  # a confined read per derive_state (x79: the key of the cache) and the two full reads (needed)
+        ("report", "journal"): 84,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed)
         ("report", "project file"): 1,
         ("report", "skillsrc"): 13,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("scan", "docs"): 10,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again; + the walk of the plan of scan
@@ -366,7 +366,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("scan", "skillsrc"): 44,  # load_skillsrc x11 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; + the plan of scan (tools.scan_plan) reads it before a run is made: no refusal leaves a run
         ("status", "docs"): 4,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("status", "inventory"): 3,  # each reader of a frozen inventory reads it again
-        ("status", "journal"): 47,  # a confined read per derive_state (x42: the key of the cache) and the two full reads (needed)
+        ("status", "journal"): 46,  # a confined read per derive_state (x41: the key of the cache) and the two full reads (needed)
         ("status", "project file"): 3,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("status", "skillsrc"): 9,  # load_skillsrc x3 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("submit context-marker", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -391,7 +391,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("submit tc-generator", "skillsrc"): 3,  # load_skillsrc x1 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("submit tc-reviewer", "docs"): 1,
         ("submit tc-reviewer", "inventory"): 4,  # each reader of a frozen inventory reads it again
-        ("submit tc-reviewer", "journal"): 126,  # a confined read per derive_state (x109: the key of the cache) and the two full reads (needed)
+        ("submit tc-reviewer", "journal"): 125,  # a confined read per derive_state (x108: the key of the cache) and the two full reads (needed)
         ("submit tc-reviewer", "project file"): 1,
         ("submit tc-reviewer", "skillsrc"): 8,  # load_skillsrc x4 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
     },
@@ -445,7 +445,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("finish", "_build_inventory"): 1,
         ("finish", "_derive_state"): 4,  # a miss after each event the command appends
         ("finish", "_events_full"): 2,  # the first and the final full read (needed)
-        ("finish", "derive_state"): 85,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("finish", "derive_state"): 84,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare context-marker", "_derive_state"): 2,  # a miss after each event the command appends
         ("prepare context-marker", "_events_full"): 2,  # the first and the final full read (needed)
         ("prepare context-marker", "derive_state"): 16,  # callers derive the state instead of taking it; a hit reads the journal again
@@ -469,7 +469,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("ready", "parse_zephyr_csv"): 1,  # each reader parses the CSV bytes again
         ("report", "_derive_state"): 1,
         ("report", "_events_full"): 2,  # the first and the final full read (needed)
-        ("report", "derive_state"): 79,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("report", "derive_state"): 77,  # callers derive the state instead of taking it; a hit reads the journal again
         ("report", "load_skillsrc"): 8,  # each owner parses and checks .skillsrc again
         ("scan", "_build_inventory"): 3,  # the second build by bytes (needed: the scan window); + the build of the plan of scan: the first build of the scan itself when .skillsrc and .pilot-runs are there (a second scan: 2), a first scan builds it again
         ("scan", "_derive_state"): 4,  # a miss after each event the command appends
@@ -480,7 +480,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("status", "_build_inventory"): 1,
         ("status", "_derive_state"): 1,
         ("status", "_events_full"): 2,  # the first and the final full read (needed)
-        ("status", "derive_state"): 42,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("status", "derive_state"): 41,  # callers derive the state instead of taking it; a hit reads the journal again
         ("status", "load_skillsrc"): 3,  # each owner parses and checks .skillsrc again
         ("submit context-marker", "_derive_state"): 2,  # a miss after each event the command appends
         ("submit context-marker", "_events_full"): 2,  # the first and the final full read (needed)
@@ -499,7 +499,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("submit tc-generator", "load_skillsrc"): 1,
         ("submit tc-reviewer", "_derive_state"): 4,  # a miss after each event the command appends
         ("submit tc-reviewer", "_events_full"): 2,  # the first and the final full read (needed)
-        ("submit tc-reviewer", "derive_state"): 109,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("submit tc-reviewer", "derive_state"): 108,  # callers derive the state instead of taking it; a hit reads the journal again
         ("submit tc-reviewer", "load_skillsrc"): 4,  # each owner parses and checks .skillsrc again; the setting of the name of a case (C9): the receipt of the set a review publishes, once for the command
     },
     "inputs": {
