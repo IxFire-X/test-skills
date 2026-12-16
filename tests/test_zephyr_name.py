@@ -242,6 +242,28 @@ def test_a_prefix_of_this_template_is_known_by_any_label_in_the_place_of_the_cod
     assert _name(_document(code, title=title)) == name
 
 
+@pytest.mark.parametrize(("template", "code", "title", "name"), [
+    ("{требование} {название}", "REQ-7", "UTF-8 имя файла сохраняется", "REQ-7 UTF-8 имя файла сохраняется"),
+    ("{требование} {название}", "3.1", "2.5 МБ файл загружается", "3.1 2.5 МБ файл загружается"),
+    ("{название} {требование}", "REQ-7", "Загрузка файла в UTF-8", "Загрузка файла в UTF-8 REQ-7"),
+    ("{название} {требование}", "3.1", "Оплата до 2.5", "Оплата до 2.5 3.1"),
+], ids=["head: a standard in the title", "head: a size in the title", "tail: a standard at its end", "tail: a number at its end"])
+def test_where_only_the_code_stands_beside_the_title_a_label_of_the_title_is_part_of_it(template: str, code: str, title: str, name: str) -> None:
+    from tools.test_case_projections import _prefixed_title
+
+    assert _prefixed_title({"case_id": "TC-1", "title": title}, (template, ""), code, []) == name
+
+
+def test_where_only_the_code_stands_beside_the_title_only_the_code_found_now_is_known() -> None:
+    from tools.test_case_projections import _prefixed_title
+
+    once = lambda template, code, title: _prefixed_title({"case_id": "TC-1", "title": title}, (template, ""), code, [])  # noqa: E731 - one call, two templates
+    assert once("{требование} {название}", "REQ-7", "Имя") == "REQ-7 Имя" and once("{требование} {название}", "REQ-7", "REQ-7 Имя") == "REQ-7 Имя"
+    assert once("{требование} {название}", "REQ-5", "REQ-7 Имя") == "REQ-5 REQ-7 Имя"  # the old code is seen beside the new one, nothing is lost quietly
+    assert once("{название} {требование}", "REQ-5", "Имя REQ-7") == "Имя REQ-7 REQ-5"
+    assert once("{требование} {название}", "", "REQ-7 Имя") == "REQ-7 Имя"
+
+
 def _sources(*texts: str) -> dict[str, Any]:
     """The part of a document the readers of the codes look at: each source requirement is of its own canonical one."""
     return {"source_requirements": [{"source_requirement_id": f"S{n}", "text": text} for n, text in enumerate(texts)],
