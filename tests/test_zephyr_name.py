@@ -56,6 +56,11 @@ def test_only_the_name_column_changes_with_a_setting() -> None:
     assert {column for column in old if old[column] != new[column]} == {"Name"}
 
 
+def test_coverage_of_issues_is_not_filled_by_the_code_of_the_requirement() -> None:  # D16: the links of a case are the person's, the package does not make them
+    record = _record(_document(), NAMING)
+    assert record["Coverage (Issues)"] == record["Coverage (Pages)"] == ""
+
+
 def test_the_internal_number_of_the_package_is_never_the_code() -> None:
     document = _document(None)
     name = _name(document)
@@ -86,12 +91,38 @@ def test_a_title_that_already_starts_with_the_prefix_is_not_prefixed_again() -> 
     assert _name(document) == "Заказы REQ-7 — Проверка суммы"
 
 
+def test_a_csv_read_back_through_cases_keeps_its_name_and_its_labels_when_it_is_written_again() -> None:
+    from tools.test_case_projections import render_zephyr_csv
+    from tools.zephyr_csv import parse_zephyr_csv
+
+    document = _document()
+    document["test_cases"][0]["technique"] = "BVA"
+    document["test_cases"][0]["management"]["labels"] = ["smoke"]
+    first = render_zephyr_csv(document, V7, NAMING).payload
+    [read] = parse_zephyr_csv(first)
+    assert read["management"]["labels"] == ["smoke", "граничные-значения"] and read["title"].startswith("Заказы REQ-7 — ")  # read as before: one label, the name as it stands
+    document["test_cases"][0]["title"], document["test_cases"][0]["management"]["labels"] = read["title"], read["management"]["labels"]  # what the person's CSV hands back
+    assert render_zephyr_csv(document, V7, NAMING).payload == first
+
+
 def test_a_name_over_the_limit_of_zephyr_loses_the_prefix_and_says_so() -> None:
     from tools.test_case_projections import render_zephyr_csv
 
     document = _document(title="я" * 250)
     projection = render_zephyr_csv(document, V7, naming=NAMING)
     assert _name(document) == "я" * 250 and any(line.startswith("ZEPHYR_NAME_TOO_LONG: case_id=") for line in projection.warnings)
+
+
+def test_a_name_of_exactly_255_signs_keeps_its_prefix_and_one_more_loses_it() -> None:
+    head = "Заказы REQ-7 — "
+    assert _name(_document(title="я" * (255 - len(head)))) == head + "я" * (255 - len(head))
+    assert _name(_document(title="я" * (256 - len(head)))) == "я" * (256 - len(head))
+
+
+def test_a_code_on_a_later_line_of_a_requirement_is_not_its_code() -> None:
+    document = _document(None)
+    document["source_requirements"][0]["text"] = "Каталог товаров\nREQ-9 строка внутри требования"
+    assert _name(document) == "Заказы — " + document["test_cases"][0]["title"]
 
 
 def test_a_password_in_the_system_is_hidden_before_it_reaches_the_name() -> None:
