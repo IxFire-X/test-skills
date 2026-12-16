@@ -21,6 +21,7 @@ from tools.confined_output import is_reparse as _is_reparse, read_confined_bytes
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.existing_tests import own_tests
 from tools.fixes import fix_for
+from tools.carry import own_tests_from
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
 from tools.secret_rules import secret_rule, shown_word
@@ -1116,6 +1117,7 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
         raise ContextSelectionError("the scan selected no context batch")
     return {"batches": batches, "context_skipped": context_skipped, "reference": reference, "own_runs_unread": unread,
             "own_files": sum(row["reason"] == "CONTEXT_OWN_TEST" for row in skipped),  # the files hidden, not the files that are own
+            "own_tests": own_tests_from(skipped),  # the same, named: the paths and the total
             **({"style_samples": samples} if samples else {})}
 
 
@@ -1166,6 +1168,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         context_summary=context_summary,
         **({"context_skipped": context_skipped} if context_skipped["files"] else {}),
         **({"own_files": plan["own_files"]} if plan["own_files"] else {}),
+        **({"own_tests": plan["own_tests"]} if plan["own_tests"] else {}),
         **({"own_runs_unread": len(unread)} if unread else {}),
         **({"warnings": list(context_warnings)} if context_warnings else {}),
         **_skillsrc_defaults(project, module),

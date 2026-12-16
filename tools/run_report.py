@@ -1343,7 +1343,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         review = "; ".join(filter(None, [review, "автотесты проверены в той же сессии (SELF); независимость не засчитана"]))
     scope = _scope(root, attempt_id, state)
     refused = refusals(root, events)
-    from tools.carry import report_facts as carry_facts
+    from tools.carry import own_tests_left, report_facts as carry_facts
 
     report = {
         "schema_version": "1.0.0", "run_id": run["manifest"]["run_id"], "policy_profile": run["manifest"]["policy_profile"], "test_level": test_level(project, root, attempt),
@@ -1375,6 +1375,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"openspec_scope": found} if (found := openspec_scope_lines(pilot.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if (moved := carry_facts(root, attempt_id, state, document if canon_basis is None else None)) else {}),  # a run that carries only
+        **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **_unconfirmed(root, attempt_id, state),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
            if (asked := _generator_questions(root, attempt_id)) else {}),  # what the generator asked instead of a case: the count and the requirements, no text
@@ -1807,6 +1808,10 @@ def _carried_line(row: Mapping[str, Any]) -> str:  # the text the user approved
             f"(прогон {row['run_id'][:8]}, генератор — {row['models']}). Написано заново: {row['cases'] - row['carried']}. Ревью — всего набора.")
 
 
+def _own_tests_line(count: int) -> str:
+    return f"- В проекте с прошлых прогонов лежат тесты пакета: {count} — обычная сборка запустит их вместе с новыми, счёт пакета — только новые."
+
+
 LARGEST_STEP_NOTE = "Это размер входа шагов пакета, а не расход сессии: настоящие токены показывает ваша программа."
 
 
@@ -1831,6 +1836,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
         *([_carried_line(report["carried_cases"])] if report.get("carried_cases") else []),
+        *([_own_tests_line(report["own_tests_of_earlier_runs"])] if report.get("own_tests_of_earlier_runs") else []),
         *([f"- Результат запуска тестов: {report['execution_source']['note']} (слово команды: {report['execution_source']['challenge']})"]
           if report.get("execution_source") else []), "",
         *_coverage_lines(report),

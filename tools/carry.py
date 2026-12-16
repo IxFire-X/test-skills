@@ -1199,6 +1199,31 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"]))}
 
 
+# ---- the tests of earlier runs -----------------------------------------------------------------------------------------------------------
+
+OWN_TESTS_SHOWN = 20  # the paths named to the human; the count is whole
+
+
+def own_tests_from(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The tests the package wrote in earlier runs, from the skipped rows of a scan (``CONTEXT_OWN_TEST``): ``{"files": the first twenty paths in order, "total": N}``;
+    ``{}`` where there are none.  The package deletes and replaces nothing of them: it names them, the human decides."""
+    paths = sorted({str(row["project_path"]) for row in rows if row.get("reason") == "CONTEXT_OWN_TEST"})
+    return {"files": paths[:OWN_TESTS_SHOWN], "total": len(paths)} if paths else {}
+
+
+def own_tests_left(root: Path, attempt_id: str) -> dict[str, Any]:
+    """The same, from the receipts of this run alone (what its scan hid from the context) — no earlier run is read; ``{}`` where there are none or a receipt does not read."""
+    from tools.model_records import read_context_selection  # the owners of the names (the facade only counts)
+    from tools.run_journal import derive_state  # the same
+
+    state = derive_state(root)
+    digests = dict.fromkeys(str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED")
+    try:
+        return own_tests_from([row for digest in digests for row in read_context_selection(root, attempt_id, digest, live=False).get("skipped", [])])
+    except (KeyError, OSError, TypeError, ValueError):
+        return {}
+
+
 # ---- the plan of a repeat ----------------------------------------------------------------------------------------------------------------
 
 def batch_row(ordinal: int, namespace: str, owned: Sequence[str], header_digest: str, context_digest: str) -> dict[str, Any]:

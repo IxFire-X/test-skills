@@ -771,7 +771,13 @@ def _restore_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -
     return restored, stuck
 
 
+_OWN_TESTS_NOTE = ("тесты прошлых прогонов лежат в проекте с момента scan и запускаются вместе с новыми: обычная сборка видит и те, и другие, а счёт пакета — только новые; "
+                   "если прежние не нужны, удалите их сами до следующего scan")
+
+
 def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], *, repeated: bool, restored: Sequence[str] = (), stuck: Sequence[str] = ()) -> int:
+    from tools.carry import own_tests_left  # the answer names what lies in the project from earlier runs; the commands of mode B take no carry otherwise
+
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     module_root = Path(coordinates["module_root"])
     changed = []
@@ -801,6 +807,7 @@ def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: 
         **({"files_changed_since_materialize": changed} if changed else {}),
         **({"files_restored": list(restored)} if restored else {}),
         **({"files_not_restorable": list(stuck)} if stuck else {}),
+        **({"own_tests_left": {**own, "note": _OWN_TESTS_NOTE}} if (own := own_tests_left(root, attempt_id)) else {}),
         "review_required": True, "note": _REVIEW_NOTICE,
         "service_note": "если у модуля есть стенд (service_url_env), поднимите его до запуска; пакет к нему не обращается. Значение переменной — базовый адрес, от которого в документе даны пути, с префиксом, если он есть",
         "next": ingest, "next_powershell": ingest_powershell,
