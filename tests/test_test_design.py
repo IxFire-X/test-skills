@@ -208,12 +208,14 @@ def test_the_report_markdown_names_an_unused_test_design() -> None:
     assert UNUSED_TEST_DESIGN in render_test_design({"used": False, "techniques": {}, "hints": {}, "gaps": []})
 
 
-def test_projections_show_the_technique_and_the_csv_does_not_change() -> None:
+def test_projections_show_the_technique_and_the_csv_of_v6_does_not_change_while_v7_has_it_in_the_labels_only() -> None:
     designed, plain = _designed(), canonical_fixture()
     assert "Граничные значения" in render_markdown(designed).payload.decode("utf-8")
     assert "Граничные значения" in render_html_preview(designed).payload.decode("utf-8")
     assert "Техника" not in render_markdown(plain).payload.decode("utf-8")
-    assert render_zephyr_csv(designed).payload == render_zephyr_csv(plain).payload
+    v6 = "zephyr-scale-step-row-24-v6"
+    assert render_zephyr_csv(designed, v6).payload == render_zephyr_csv(plain, v6).payload
+    assert "граничные-значения" in render_zephyr_csv(designed).payload.decode("utf-8")
 
 
 def test_reviewer_input_grows_at_most_five_percent_on_the_upper_case() -> None:

@@ -172,8 +172,8 @@ def _cases_only_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], *, close
 
     run_root, attempt_id = _cases_only_effective(tmp_path)
     project = run_root.parents[1]
-    document = pilot_state.read_effective_canonical(run_root, attempt_id)["document"]
-    bundle_csv = Path(publish_bundle(document, run_root / "published").csv_path)
+    effective = pilot_state.read_effective_canonical(run_root, attempt_id)
+    bundle_csv = Path(publish_bundle(effective["document"], run_root / "published", effective["effective_bundle_receipt"]["csv_profile"]).csv_path)  # as its receipt says it was built
     if close:
         _finish(project, run_root, capsys)
     _template_in(project)
