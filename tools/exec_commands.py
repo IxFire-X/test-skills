@@ -1023,6 +1023,13 @@ def _project_classes(coordinates: Mapping[str, Any]) -> tuple[frozenset[str], fr
     return java_classes(inventory)
 
 
+def _failure_context(language: str, coordinates: Mapping[str, Any]) -> dict[str, Any]:
+    """What ``ingest_reports`` needs to name the kind of a failure (rule J): the classes of the project of a Java run; a Python run, or an inventory that does not
+    read back, gives nothing — the failures are then named as they were."""
+    classes = _project_classes(coordinates) if language == "java" else None
+    return {"project_classes": classes[0], "test_classes": classes[1]} if classes else {}
+
+
 def _failure_classes(report: Mapping[str, Any]) -> dict[str, Any]:
     """The count of each kind of failure of a Java run for ``ingest`` (a run of an older version, or a Python one, has no kinds: nothing)."""
     counts: dict[str, int] = {}
@@ -1301,7 +1308,7 @@ def cmd_ingest(args: Any) -> int:
         host_isolation_receipt=carriers["isolation"], generated_delta_receipt=carriers["delta"], run_root=root, attempt_id=attempt_id,
         snapshots=snapshots, execution_source=execution_source, run_id=run_id, ran_at=ran_at, duration_sec=duration,
         on_execution_start=on_execution_start, post_execution_check=post_execution_check,
-        **(dict(zip(("project_classes", "test_classes"), classes)) if (classes := _project_classes(coordinates) if language == "java" else None) else {}),
+        **_failure_context(language, coordinates),
     )
     try:
         _publish_result_receipt(coordinates, report)

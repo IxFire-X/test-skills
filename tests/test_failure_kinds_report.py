@@ -221,3 +221,14 @@ def test_the_report_names_the_flaky_tests_with_what_to_do() -> None:
 
 def test_the_report_of_a_run_without_flaky_tests_has_no_such_line() -> None:
     assert not any(line.startswith("Нестабильных") for line in _acceptance_lines(_report(None)))
+
+
+def test_a_java_ingest_hands_the_classes_of_the_project_and_a_python_one_does_not(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(exec_commands, "_project_classes", lambda _coordinates: (frozenset({"p.Main"}), frozenset({"p.MainTest"})))
+    assert exec_commands._failure_context("java", {}) == {"project_classes": frozenset({"p.Main"}), "test_classes": frozenset({"p.MainTest"})}
+    assert exec_commands._failure_context("python", {}) == {}
+
+
+def test_an_inventory_that_does_not_read_back_names_no_classes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(exec_commands, "_project_classes", lambda _coordinates: None)
+    assert exec_commands._failure_context("java", {}) == {}
