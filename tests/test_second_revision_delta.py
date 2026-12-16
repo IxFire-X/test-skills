@@ -88,12 +88,15 @@ def test_a_new_file_is_added_and_a_path_the_first_holds_is_a_duplicate() -> None
 def test_a_file_to_remove_goes_with_its_symbols_and_its_cases_must_be_given_another_method() -> None:
     document, first = _document(), _first()
     gone = _delta(first, removed_files=["FILE-3"])
-    built, _notes = _expand(gone, first, document)
-    assert [row["file_id"] for row in built["artifacts"]["generated_files"]] == ["FILE-1", "FILE-2"]
-    assert all(row["file_id"] != "FILE-3" for row in built["artifacts"]["generated_symbols"])
-    assert "AUTOMATION_UNKNOWN_FILE" in _codes(built, document)  # the case of FILE-3 still points to it
+    from tools.automation_validation import ShortFormError
+
+    with pytest.raises(ShortFormError) as refused:  # the case of FILE-3 still points to it: the refusal names the file and the case, not a row of the table built here
+        _expand(gone, first, document)
+    assert "removed_files[0]" in refused.value.detail and "FILE-3" in refused.value.detail and "TC-batch-a-003" in refused.value.detail
     moved = _delta(first, removed_files=["FILE-3"], case_symbols=[{"case_id": "TC-batch-a-003", "file_id": "FILE-1", "symbol_id": "SYMBOL-001"}])
     again, _notes = _expand(moved, first, document)
+    assert [row["file_id"] for row in again["artifacts"]["generated_files"]] == ["FILE-1", "FILE-2"]
+    assert all(row["file_id"] != "FILE-3" for row in again["artifacts"]["generated_symbols"])
     assert _codes(again, document) == []
 
 

@@ -76,13 +76,16 @@ def test_two_pairs_of_one_case_are_both_required() -> None:
     assert _codes(built, document) == []
 
 
-def test_the_same_row_twice_is_a_duplicate_relation_as_by_hand() -> None:
+def test_the_same_row_twice_is_refused_at_the_second_row_not_as_a_duplicate_of_the_table_the_code_built() -> None:
+    from tools.automation_validation import ShortFormError
+
     document = shaped_document({"steps": [1]})
     methods = {"TC-batch-a-001": ("FILE-1", "SYMBOL-001")}
     answer = _short(document, methods)
     answer["artifacts"]["case_symbols"] *= 2
-    built, _notes = _expand(answer, document)
-    assert set(_codes(built, document)) == {"AUTOMATION_DUPLICATE_RELATION"}
+    with pytest.raises(ShortFormError) as refused:
+        _expand(answer, document)
+    assert "case_symbols[1]" in refused.value.detail and "case_symbols[0]" in refused.value.detail
 
 
 def test_two_cases_of_a_group_may_name_one_method() -> None:

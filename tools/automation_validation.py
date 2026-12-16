@@ -621,17 +621,29 @@ def case_symbols_of(relations: Sequence[Mapping[str, Any]]) -> list[dict[str, st
     return rows
 
 
-def _objects(value: Any, name: str) -> list[Mapping[str, Any]]:
+_ROW_IDS = ("setup_id", "step_id", "expectation_id", "assertion_id", "file_id", "symbol_id")  # the ids of a row of ``implementation_relations``: strings where they stand
+
+
+def _objects(value: Any, name: str, *strings: str, optional: Sequence[str] = ()) -> list[Mapping[str, Any]]:
+    """The rows of a table of the answer — objects whose *strings* are strings (and the *optional* ones, where they stand); the place of a row that is not (``name[index]``) is the refusal."""
     if value is None:
         return []
-    if not isinstance(value, list) or not all(isinstance(row, Mapping) for row in value):
+    if not isinstance(value, list):
         raise ShortFormError(f"{name}: нужен массив объектов", f"{name} — массив объектов, как в полном ответе")
+    for index, row in enumerate(value):
+        if not isinstance(row, Mapping):
+            raise ShortFormError(f"{name}[{index}]: нужен объект", f"{name}[{index}] — объект, как в полном ответе")
+        for key in (*strings, *(key for key in optional if key in row)):
+            if not isinstance(row.get(key), str):
+                raise ShortFormError(f"{name}[{index}].{key}: нужна строка, дано {json.dumps(row.get(key), ensure_ascii=False)[:60]}", f"{name}[{index}].{key} — id строкой, как в полном ответе")
     return value
 
 
 def _case_rows(value: Any, cases: Mapping[str, Any]) -> list[Mapping[str, str]]:
+    if not isinstance(value, list):
+        raise ShortFormError("case_symbols: нужен массив строк", f"по строке на кейс: {_CASE_ROW}")
     rows = []
-    for index, row in enumerate(value if isinstance(value, list) else [None]):
+    for index, row in enumerate(value):
         if not isinstance(row, Mapping) or set(row) != {"case_id", "file_id", "symbol_id"} or not all(isinstance(item, str) for item in row.values()):
             raise ShortFormError(f"case_symbols[{index}]: строка — ровно три строковых поля case_id, file_id, symbol_id, дано {json.dumps(row, ensure_ascii=False)[:120]}",
                                  f"по строке на кейс: {_CASE_ROW}")
@@ -686,66 +698,145 @@ def _unnamed_cases(document: Mapping[str, Any], named: set[str], excluded: set[s
             and any(not step["manual_only"] and not step["automation_blockers"] for step in case["steps"]) and not any(step["automation_blockers"] for step in case["steps"])]
 
 
+def _blocked(answer: Mapping[str, Any]) -> tuple[Any, list[str]]:
+    """A blocked answer has nothing to relate: an empty ``case_symbols`` or ``removed_files`` is no error (the code takes the key out), a row in it is."""
+    out = copy.deepcopy(dict(answer))
+    for key in SHORT_KEYS:
+        if key in out["artifacts"]:
+            if out["artifacts"][key] not in ([], None):
+                raise ShortFormError(f"{key}: при BLOCKED пуст", f"BLOCKED — без {key}: нечего связывать")
+            del out["artifacts"][key]
+    return out, []
+
+
+def _pair_problem(place: str, file_id: str, symbol_id: str, files: set[str], symbols: set[tuple[str, str]], removed: Sequence[str]) -> str | None:
+    """What is wrong with the pair a row names, in the words of the row's place: no such file (removed or not there), no such symbol of that file (and where the symbol stands)."""
+    if file_id not in files:
+        return f"{place}: файл {file_id} " + ("убран в removed_files" if file_id in removed else "не прислан и его нет в r1") + ", выбери файл из generated_files"
+    if (file_id, symbol_id) not in symbols:
+        elsewhere = sorted(file for file, symbol in symbols if symbol == symbol_id)
+        return f"{place}: у файла {file_id} нет символа {symbol_id} в generated_symbols" + (f" (он есть у {', '.join(elsewhere)})" if elsewhere else "")
+    return None
+
+
 def expand_short(answer: Any, document: Mapping[str, Any], predecessor: Any = None, revision: int = 1) -> tuple[Any, list[str]]:
     """The full answer of the short one, and what the code did (the lines ``submit`` prints in ``filled``).
 
     The short form is ``artifacts.case_symbols`` (a row per case: its operation and assertion rows are built for every ready step), ``artifacts.removed_files`` (second
     revision) and, in the second revision, an answer with no row of a step at all: what the answer leaves out is the first revision's — a file it does not send (with its
     symbols, unless the answer names symbols of that file), a case it does not name (its steps; its setups unless the answer has a setup row of it), a field it does not
-    have.  Anything else — the old form, a blocked answer — comes back as it is."""
+    have, an empty ``manual_dispositions`` or ``excluded_cases``.  Anything else — the old form — comes back as it is.
+
+    Raises only ``ShortFormError``, with the place in what the model wrote (``case_symbols[3]``, ``generated_files[0].file_id``, ``removed_files[0]``) — never in the table built here."""
     artifacts = answer.get("artifacts") if isinstance(answer, Mapping) else None
-    if not isinstance(artifacts, Mapping) or artifacts.get("automation_status") == "BLOCKED":
+    if not isinstance(artifacts, Mapping):
         return answer, []
-    given = _objects(artifacts.get("implementation_relations"), "implementation_relations")
+    if artifacts.get("automation_status") == "BLOCKED":
+        return _blocked(answer)
+    short_keys = any(key in artifacts for key in SHORT_KEYS)
+    try:
+        given = _objects(artifacts.get("implementation_relations"), "implementation_relations")
+    except ShortFormError:
+        if short_keys:
+            raise
+        return answer, []  # the old form that the schema refuses in its own words
     bare = not any(row.get("kind") in ("operation", "assertion") for row in given)  # no row of a step: the answer leaves them to the code
     delta = isinstance(predecessor, Mapping) and revision > 1 and bare
-    if not delta and not any(key in artifacts for key in SHORT_KEYS) and not (bare and revision == 1 and artifacts.get("automation_status") == "GENERATED"):
+    if not delta and not short_keys and not (bare and revision == 1 and artifacts.get("automation_status") == "GENERATED"):
         return answer, []
     prior = predecessor["artifacts"] if isinstance(predecessor, Mapping) and revision > 1 else None
     out = copy.deepcopy(dict(answer))
     art, notes = out["artifacts"], []
     cases = {case["case_id"]: case for case in document["test_cases"]}
+    given = _objects(art.get("implementation_relations"), "implementation_relations", "kind", "case_id", optional=_ROW_IDS)
     rows = _case_rows(art.pop("case_symbols"), cases) if "case_symbols" in art else []
-    removed = art.pop("removed_files", None)
-    if removed is not None and (prior is None or not isinstance(removed, list) or not all(isinstance(item, str) for item in removed)):
+    removed = art.pop("removed_files", None) or []
+    if not isinstance(removed, list) or not all(isinstance(item, str) for item in removed) or (removed and prior is None):
         raise ShortFormError("removed_files: " + ("в первой ревизии убирать нечего" if prior is None else "нужен массив file_id"), "removed_files — только во второй ревизии, массив file_id файлов первой")
+    sent = _objects(art.get("generated_files"), "generated_files", "file_id")
+    symbols = _objects(art.get("generated_symbols"), "generated_symbols", "file_id", "symbol_id")
+    _objects(art.get("excluded_cases"), "excluded_cases", "case_id")
     if prior is not None:
-        sent = _objects(art.get("generated_files"), "generated_files")
         taken = {row["file_id"] for row in prior["generated_files"]}
-        sent_ids = {row.get("file_id") for row in sent}
-        for file_id in removed or []:
+        sent_ids = {row["file_id"] for row in sent}
+        for index, file_id in enumerate(removed):
             if file_id not in taken:
-                raise ShortFormError(f"removed_files: файла {file_id} нет в первой ревизии", "removed_files — file_id файлов первой ревизии")
+                raise ShortFormError(f"removed_files[{index}]: файла {file_id} нет в первой ревизии", "removed_files — file_id файлов первой ревизии")
             if file_id in sent_ids:
-                raise ShortFormError(f"removed_files: {file_id} назван в removed_files и прислан в generated_files", f"файл либо убран (removed_files), либо прислан (generated_files): оставь {file_id} в одном")
+                raise ShortFormError(f"removed_files[{index}]: {file_id} назван в removed_files и прислан в generated_files", f"файл либо убран (removed_files), либо прислан (generated_files): оставь {file_id} в одном")
         by_id = {row["file_id"]: row for row in sent}
-        art["generated_files"] = [by_id.get(row["file_id"], row) for row in prior["generated_files"] if row["file_id"] not in (removed or [])] + [row for row in sent if row["file_id"] not in taken]
+        art["generated_files"] = [by_id.get(row["file_id"], row) for row in prior["generated_files"] if row["file_id"] not in removed] + [row for row in sent if row["file_id"] not in taken]
         same = [row["file_id"] for row in art["generated_files"] if row["file_id"] in taken and row == next(old for old in prior["generated_files"] if old["file_id"] == row["file_id"])]
-        symbols = _objects(art.get("generated_symbols"), "generated_symbols")
-        named = {row.get("file_id") for row in symbols}
-        art["generated_symbols"] = [row for row in prior["generated_symbols"] if row["file_id"] not in named and row["file_id"] not in (removed or [])] + symbols
-        steps_named = {row["case_id"] for row in rows} | {row.get("case_id") for row in given if row.get("kind") in ("operation", "assertion")}
-        setups_named = {row.get("case_id") for row in given if row.get("kind") == "setup"}
+        named = {row["file_id"] for row in symbols}
+        art["generated_symbols"] = [row for row in prior["generated_symbols"] if row["file_id"] not in named and row["file_id"] not in removed] + symbols
+        steps_named = {row["case_id"] for row in rows} | {row["case_id"] for row in given if row["kind"] in ("operation", "assertion")}
+        setups_named = {row["case_id"] for row in given if row["kind"] == "setup"}
         carried = [row for row in prior["implementation_relations"] if row["case_id"] not in (setups_named if row["kind"] == "setup" else steps_named)]
         art.setdefault("automation_revision", revision)  # the number is the stage's, never the first revision's
+        restored = []
+        for key in ("manual_dispositions", "excluded_cases"):  # an empty one is the sample's habit, not a decision: r1's stays
+            if not art.get(key) and prior.get(key):
+                art[key] = copy.deepcopy(prior[key])
+                restored.append(key)
         for key, value in prior.items():  # a field the answer leaves out is the first revision's
             art.setdefault(key, copy.deepcopy(value))
         for key in ("schema_version", "stage"):
             out.setdefault(key, predecessor[key])
         if same:
             notes.append("из r1 без изменений: " + ", ".join(same))
+        if restored:
+            notes.append("из r1: " + ", ".join(restored))
     else:
         carried = []
         # the first revision: every ready case needs its row (a case the answer does not name is listed, with the row to write)
-        missing = _unnamed_cases(document, {row["case_id"] for row in rows} | {row.get("case_id") for row in given if row.get("kind") in ("operation", "assertion")},
-                                 {str(item.get("case_id")) for item in _objects(art.get("excluded_cases"), "excluded_cases")})
+        missing = _unnamed_cases(document, {row["case_id"] for row in rows} | {row["case_id"] for row in given if row["kind"] in ("operation", "assertion")},
+                                 {item["case_id"] for item in _objects(art.get("excluded_cases"), "excluded_cases", "case_id")})
         if missing:
             named = ", ".join(missing[:_LISTED]) + (f" и ещё {len(missing) - _LISTED}" if len(missing) > _LISTED else "")
             raise ShortFormError(f"кейсы без строки в case_symbols: {named}",
                                  f"допиши в artifacts.case_symbols по строке на кейс, например {_CASE_ROW.replace('TC-…', missing[0])}; кейс с блокером внеси в excluded_cases, кейс из одних ручных шагов — в manual_dispositions")
+    _check_rows(art, rows, given, carried, removed)
     built = _built_rows(rows, cases)
     table = [*carried, *given, *built]
-    art["implementation_relations"] = sorted(table, key=_relation_key(document)) if rows or delta else table
+    art["implementation_relations"] = sorted(table, key=_relation_key(document)) if rows or prior is not None else table
     if built:
         notes.append(f"/artifacts/implementation_relations (из case_symbols: {len(built)} строк)")
     return out, notes
+
+
+def _check_rows(art: Mapping[str, Any], rows: Sequence[Mapping[str, str]], given: Sequence[Mapping[str, Any]], carried: Sequence[Mapping[str, Any]], removed: Sequence[str]) -> None:
+    """The rows the model wrote (``case_symbols``, the rows of ``implementation_relations``) against the files and the symbols the answer has after the merge, and the rows that stay from r1 the
+    same: every refusal names the row of the model — the check of the artifact would name the row of the table the code built."""
+    files = {row["file_id"] for row in art.get("generated_files") or ()}
+    symbols = {(row["file_id"], row["symbol_id"]) for row in art.get("generated_symbols") or ()}
+    problems: list[str] = []
+    setup_pairs = {(row.get("file_id"), row.get("symbol_id")) for row in (*given, *carried) if row["kind"] == "setup"}
+    excluded = {item["case_id"] for item in art.get("excluded_cases") or ()}
+    seen: dict[tuple[str, str, str], int] = {}
+    for index, row in enumerate(rows):
+        place = f"case_symbols[{index}] ({row['case_id']})"
+        if problem := _pair_problem(place, row["file_id"], row["symbol_id"], files, symbols, removed):
+            problems.append(problem)
+        key = (row["case_id"], row["file_id"], row["symbol_id"])
+        if key in seen:
+            problems.append(f"case_symbols[{index}] повторяет case_symbols[{seen[key]}] ({row['case_id']}): одна строка на кейс и метод")
+        seen.setdefault(key, index)
+        if row["case_id"] in excluded:
+            problems.append(f"{place}: кейс назван в excluded_cases — у него нет строк; убери строку или кейс из excluded_cases (пустой excluded_cases — это r1)")
+        if (row["file_id"], row["symbol_id"]) in setup_pairs:
+            problems.append(f"{place}: {row['symbol_id']} — помощник подготовки (строка setup), а не тест")
+    for index, row in enumerate(given):
+        if isinstance(row.get("file_id"), str) and isinstance(row.get("symbol_id"), str) and (problem := _pair_problem(f"implementation_relations[{index}] ({row['case_id']})", row["file_id"], row["symbol_id"], files, symbols, removed)):
+            problems.append(problem)
+    for file_id in removed:  # the cases r1 keeps on a file that goes: they name no row, so they are told
+        left = sorted({row["case_id"] for row in carried if row.get("file_id") == file_id})
+        if left:
+            problems.append(f"removed_files[{removed.index(file_id)}] {file_id}: на него указывают кейсы {', '.join(left[:_LISTED])} (их строки остались из r1)")
+    for case_id in sorted({row["case_id"] for row in carried}):
+        for row in carried:
+            if row["case_id"] == case_id and row.get("file_id") in files and (row["file_id"], row["symbol_id"]) not in symbols and row["file_id"] not in removed:
+                problems.append(f"кейс {case_id} (строки r1) указывает на {row['symbol_id']} файла {row['file_id']}, а присланные generated_symbols этого файла его не называют")
+                break
+    if problems:
+        shown = "; ".join(problems[:6]) + (f"; и ещё {len(problems) - 6}" if len(problems) > 6 else "")
+        raise ShortFormError(shown, f"file_id и symbol_id строки case_symbols — из generated_files и generated_symbols ответа (после removed_files); кейс, чьи строки остались из r1, допиши в case_symbols: {_CASE_ROW}; в generated_symbols файла — все его символы")
