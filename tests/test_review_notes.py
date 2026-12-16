@@ -374,3 +374,83 @@ def test_a_note_with_the_id_of_the_place_left_in_the_text_is_hidden() -> None:
 def test_a_real_question_without_the_value_of_the_control_error_stays_visible() -> None:
     row = _n1("EXP-B1-005-01-1: время без часового пояса, а в TC-B2-001 — с поясом?", ["TC-B2-001"])  # the A1 of fx17
     assert row is not None and "EXP-B1-005-01-1" not in row["message"] and "TC-B2-001" in row["message"], row
+
+
+# --- C7: a note of the first round lives while its case stands as the review read it -------------------------------------------------------
+
+FIRST_KEPT, FIRST_CHANGED, SECOND = "Первый круг: формулировка кейса неточна.", "Первый круг: заголовок доработанного кейса неточен.", "Второй круг: порядок шагов неудачен."
+QUESTIONS_HEAD = "Замечания ревью к кейсам, которые вошли в набор без изменений (часть кейсов ревью вернуло на доработку или убрало). Это мелочи; кейсы код не менял."
+
+
+def _after_rework(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], verdict: str = "ПРИНЯТО") -> dict:
+    """The first review sends case one back and notes both cases; the rework of case one is reviewed with a note of its own (and a blocking finding unless accepted)."""
+    from tests.helpers_review import boundary_and_removed
+    from tests.test_rework_review import REVIEW, _answer, _open
+    from tests.test_rework_stage import _finding as rework_finding, _put, _reviewed
+    from tests.test_stage_steps import _call
+
+    def findings(run: dict) -> list:
+        from tests.helpers_review import finding
+
+        one, two = canary_cases(run)
+        return [*boundary_and_removed(run), finding("BLOCKING", [one], "Нет проверки состояния."), finding("WARNING", [two], FIRST_KEPT), finding("INFO", [one], FIRST_CHANGED)]
+
+    run = _reviewed(tmp_path, monkeypatch, findings=findings, answered=capsys)[0]
+    _open(run, capsys)
+    one = canary_cases(run)[0]
+    blocking = [rework_finding("BLOCKING", [one], "Всё ещё нет проверки состояния.")] if verdict != "ПРИНЯТО" else []
+    _put(run["run_root"], REVIEW, _answer(run, verdict, *blocking, rework_finding("WARNING", [one], SECOND)))
+    assert _call(capsys, "submit", run["run_root"], REVIEW)[0] == 0
+    return run
+
+
+def _texts(run: dict) -> list[str]:
+    return [row["message"] for row in review_notes(run["run_root"], run["attempt_id"])["texts"]]
+
+
+def test_the_notes_of_the_first_round_live_after_a_rework_for_the_case_it_did_not_touch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _texts(_after_rework(tmp_path, monkeypatch, capsys)) == [FIRST_KEPT, SECOND]  # the note of the reworked case is its old text's: hidden
+
+
+def test_a_second_round_that_blocks_silences_its_own_notes_and_not_the_first_rounds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _texts(_after_rework(tmp_path, monkeypatch, capsys, "ТРЕБУЕТ ДОРАБОТКИ")) == [FIRST_KEPT]
+
+
+def test_the_questions_say_that_the_notes_are_of_the_cases_kept_without_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _after_rework(tmp_path, monkeypatch, capsys)
+    run_root = run["run_root"]
+    write_report(run_root.parents[1], run_root.name)
+    questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
+    assert QUESTIONS_HEAD in questions and FIRST_KEPT in questions and FIRST_CHANGED not in questions
+    assert "Ревью приняло кейсы; это мелочи" not in questions
+    assert json.loads((run_root / "report.json").read_text(encoding="utf-8"))["review_notes"]["count"] == 2
+
+
+def test_the_questions_of_a_set_accepted_whole_keep_their_words(caught_with_notes: dict) -> None:
+    run_root = caught_with_notes["run_root"]
+    write_report(run_root.parents[1], run_root.name)
+    questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
+    assert "Ревью приняло кейсы; это мелочи, кейсы код не менял." in questions and QUESTIONS_HEAD not in questions
+
+
+def test_a_note_on_the_place_of_a_twin_reaches_nobody(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_review import canary_answer, fake_seed, finding, submit_review
+    from tests.helpers_run import generated_run
+    from tools import review_canaries, stage_steps
+
+    def with_twin(document, human=()):
+        work, rows = fake_seed(document)
+        second = work["test_cases"][1]
+        step, exp = second["steps"][0], second["steps"][0]["expectations"][0]
+        twin = {"canary_id": "TWIN-1", "class": "twin", "case_id": second["case_id"], "step_id": step["step_id"], "expectation_id": exp["expectation_id"],
+                "assertion_id": None, "field": "expectation", "original": exp["text"], "mutated": exp["text"], "markers": []}
+        return work, review_canaries.Seeded([rows[0], twin])
+
+    run = generated_run(tmp_path)
+    monkeypatch.setattr(review_canaries, "seed", with_twin)
+    stage_steps.prepare(run["run_root"], "tc-reviewer:canonical", invocation_id="reviewer-subagent-1", fresh_context=True)
+    first, twin = review_canaries.verify(run["run_root"], run["attempt_id"])[:2]
+    findings = [finding("BLOCKING", [first["case_id"], first["step_id"], first["expectation_id"]], CONTROL),
+                finding("WARNING", [twin["expectation_id"]], f"{LEAK} порядок частей неудачен."), finding("INFO", [twin["case_id"]], REAL)]
+    submit_review(run, canary_answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=findings))
+    assert _texts(run) == [REAL] and LEAK not in "".join(_texts(run))
