@@ -230,11 +230,13 @@ def _rework_answer_with(monkeypatch: pytest.MonkeyPatch, effect) -> list:
     from tools import model_inputs
 
     calls: list = []
-    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", lambda root, attempt, stage, digest: (calls.append((stage, digest)), effect())[1])
+    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", lambda root, attempt, stage, digest, state=None: (calls.append((stage, digest)), STATES.append(state), effect())[2])
     return calls
 
 
+STATES: list = []  # the journal each read was handed (None: the reader derives it again)
 _EVENTS = [{"attempt_id": "run", "event_type": "MODEL_RESPONSE_RECEIVED", "stage_instance_id": "tc-generator:rework-1", "artifact_digest": "sha256:aa"}]
+_STATE = {"events": _EVENTS}
 
 
 def test_the_answer_of_the_rework_is_read_only_for_a_set_after_a_rework(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
@@ -242,8 +244,8 @@ def test_the_answer_of_the_rework_is_read_only_for_a_set_after_a_rework(monkeypa
 
     calls = _rework_answer_with(monkeypatch, lambda: {"artifact": {"test_cases": [{"case_id": "TC-B"}]}})
     cases = [{"case_id": "TC-A"}, {"case_id": "TC-B"}]
-    assert [_changed_cases(tmp_path, "run", {"revision": revision, "test_cases": cases}, _EVENTS) for revision in (1, 2)] == [set(), set()] and calls == []
-    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": cases}, _EVENTS) == {"TC-B"} and calls == [("tc-generator:rework-1", "sha256:aa")]
+    assert [_changed_cases(tmp_path, "run", {"revision": revision, "test_cases": cases}, _STATE) for revision in (1, 2)] == [set(), set()] and calls == []
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": cases}, _STATE) == {"TC-B"} and calls == [("tc-generator:rework-1", "sha256:aa")]
 
 
 def test_the_candidate_is_not_assembled_for_the_notes(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
@@ -252,7 +254,7 @@ def test_the_candidate_is_not_assembled_for_the_notes(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(orchestrate, "journal_assembly", lambda *_args: pytest.fail("the candidate was assembled"))
     _rework_answer_with(monkeypatch, lambda: {"artifact": {"test_cases": [{"case_id": "TC-A"}]}})
-    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}]}, _EVENTS) == {"TC-A"}
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}]}, _STATE) == {"TC-A"}
 
 
 @pytest.mark.parametrize("events", [[], [{**_EVENTS[0], "attempt_id": "other"}], [{**_EVENTS[0], "stage_instance_id": "tc-generator:BATCH-1"}]])
@@ -260,7 +262,7 @@ def test_a_rework_that_left_no_answer_leaves_no_case_unchanged(monkeypatch: pyte
     from tools.run_report import _changed_cases
 
     calls = _rework_answer_with(monkeypatch, lambda: {"artifact": {"test_cases": [{"case_id": "TC-A"}]}})  # an answer that would name one case: no digest, no read
-    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}, events) == {"TC-A", "TC-B"} and calls == []
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}, {"events": events}) == {"TC-A", "TC-B"} and calls == []
 
 
 def test_an_answer_that_cannot_be_read_leaves_no_case_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
@@ -270,7 +272,7 @@ def test_an_answer_that_cannot_be_read_leaves_no_case_unchanged(monkeypatch: pyt
         raise OSError("the journal is busy")
 
     _rework_answer_with(monkeypatch, fail)
-    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}, _EVENTS) == {"TC-A", "TC-B"}
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}, _STATE) == {"TC-A", "TC-B"}
 
 
 def test_the_filter_of_the_notes_sees_a_lowercase_case_id_beside_the_value() -> None:
@@ -302,3 +304,137 @@ def test_report_md_keeps_its_old_words_for_a_set_the_review_accepted_whole() -> 
     from tools.run_report import _notes_section
 
     assert _notes_section("Замечания ревью", "кейсы", {"count": 1, "items": [_ITEM]})[2] == "Ревью приняло кейсы с замечаниями-мелочами; текст — в questions-for-analyst.md."
+
+
+def test_the_answer_of_the_rework_is_read_with_the_journal_the_caller_has(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from tools.run_report import _changed_cases
+
+    STATES.clear()
+    _rework_answer_with(monkeypatch, lambda: {"artifact": {"test_cases": [{"case_id": "TC-A"}]}})
+    _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}]}, _STATE)
+    assert STATES == [_STATE]  # the reader does not derive the journal again
+
+
+# --- C7 round 2: SETUP- in the strict rule — a setup belongs to its case, an unknown one is a doubt as an unknown TC- is ----------------------------
+
+SETUP_DOCUMENT = {"test_cases": [{**_case(name), "setup": [{"setup_id": f"SETUP-{name}-01"}]} for name in "SURT"]}
+SETUP_INPUTS = {
+    "the setup of a real case alone": (_finding("Подготовка неверна.", "SETUP-R-01"), {"rejected": ["TC-R"], "own": False}),
+    "the place of a control error and the setup of a real case": (_finding("В ожидании названо 6.", "EXP-S1", "SETUP-R-01"), {"rejected": ["TC-S", "TC-R"], "own": False}),
+    "the place of a control error and a setup the document does not know": (_finding("В ожидании названо 6.", "EXP-S1", "SETUP-NOPE-01"), {"rejected": ["TC-S"], "own": False}),
+    "the place of a control error and the setup of its own case": (_finding("В ожидании названо 6.", "EXP-S1", "SETUP-S-01"), {"rejected": [], "own": True}),
+}
+
+
+@pytest.mark.parametrize("form", SETUP_INPUTS)
+def test_a_setup_names_its_case_and_an_unknown_setup_is_a_doubt(form: str) -> None:
+    finding, expected = SETUP_INPUTS[form]
+    reason, rejected, _dragged, _said = _rejection(SETUP_DOCUMENT, {"findings": [finding]}, CANARIES)
+    assert (reason, rejected) == (None, expected["rejected"])
+    assert _own_by_canaries(CANARIES, [finding], case_owners(SETUP_DOCUMENT))[id(finding)] is expected["own"]
+
+
+def test_a_setup_the_document_does_not_know_beside_the_place_of_a_control_error_is_no_catch_in_the_count() -> None:
+    finding = _finding("В ожидании названо 6.", "EXP-S1", "SETUP-NOPE-01")
+    assert rc.outcome(CANARIES, {"artifacts": {"validation_report": {"findings": [finding]}}})["blocking"] == 0
+
+
+def test_an_unknown_setup_alone_names_no_case() -> None:
+    reason, rejected, _dragged, _said = _rejection(SETUP_DOCUMENT, {"findings": [_finding("Нет.", "SETUP-NOPE-01")]}, CANARIES)
+    assert (reason, rejected) == ("NO_CASES", [])  # as for an unknown TC-: the whole set goes back
+
+
+def _frozen_outcome(monkeypatch: pytest.MonkeyPatch, document: dict, finding: dict) -> tuple:
+    """The outcome of the selection by the rule of 5f3a6b04: the owners without the setups, only the known IDs named."""
+    from tools import revision_selection
+
+    def old_owners(value: dict) -> dict[str, str]:
+        return {key: owner for key, owner in case_owners(value).items() if not key.startswith("SETUP-")}
+
+    with monkeypatch.context() as patch:
+        patch.setattr(revision_selection, "case_owners", old_owners)
+        patch.setattr(rc, "named_cases", lambda row, owners, purpose: {owners[str(item)] for item in row.get("related_ids") or [] if str(item) in owners})
+        reason, rejected, dragged, _said = _rejection(document, {"findings": [finding]}, CANARIES)
+    return reason, rejected, dragged
+
+
+def _setup_findings(count: int) -> list[dict]:
+    rng = random.Random(86)
+    ids = [*PLACES, "SETUP-S-01", "SETUP-U-01", "SETUP-R-01", "SETUP-T-01", "SETUP-NOPE-01"]
+    return [_finding(" ".join(rng.choice(WORDS) for _ in range(rng.randint(0, 3))), *rng.sample(ids, rng.randint(0, 4))) for _ in range(count)]
+
+
+def test_the_selection_of_a_document_with_setups_differs_from_the_frozen_rule_only_where_it_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The whole outcome, not only «freed or not»: what may differ, by name — (a) a setup of a real case names that case where the old rule named none (the whole set went back
+    for a finding with no case, now the case alone: the one softer line); (b) a finding the old rule took for a catch of a control error and that now names a case it did not know
+    (a setup of a real case, an unknown ID) rejects."""
+    seen = {"a": 0, "b": 0}
+    for finding in _setup_findings(20_000):
+        new = _rejection(SETUP_DOCUMENT, {"findings": [finding]}, CANARIES)[:3]
+        old = _frozen_outcome(monkeypatch, SETUP_DOCUMENT, finding)
+        if new == old:
+            continue
+        related = finding["related_ids"]
+        names_setup = any(item.startswith("SETUP-") for item in related)
+        if old[0] == "NO_CASES" and new[0] is None and new[1] and names_setup:
+            seen["a"] += 1  # (a) the whole set -> the named case
+            assert set(new[1]) <= {OWNERS_SETUP[item] for item in related if item in OWNERS_SETUP}, finding
+        elif old[0] is None and set(new[1]) > set(old[1]) and (names_setup or any(item == "TC-NOPE" for item in related)):
+            seen["b"] += 1  # (b) more rejected, never fewer
+        else:
+            raise AssertionError(f"a difference the rule does not name: {finding['related_ids']} old {old} new {new}")
+    assert seen["a"] and seen["b"], seen  # both named differences do occur in the sample
+
+
+OWNERS_SETUP = case_owners(SETUP_DOCUMENT)
+
+
+# --- C7 round 2: a shortened list and a range of cases are opened, not hidden ---------------------------------------------------------------
+
+LISTED = {f"TC-B1-{number:03d}": f"TC-B1-{number:03d}" for number in (2, 4, 12, 13, 14, 36, 37, 38, 39)}
+
+
+def _opened(text: str, read: tuple[str, ...] = ()) -> set[str]:
+    return rc.named_cases(_finding(text), LISTED, rc.FOR_NOTE, read=set(read))
+
+
+@pytest.mark.parametrize("text, cases", [
+    ("TC-B1-002/-004: порядок шагов.", {"TC-B1-002", "TC-B1-004"}),
+    ("В TC-B1-012, 013 и 014 нет данных.", {"TC-B1-012", "TC-B1-013", "TC-B1-014"}),
+    ("В TC-B1-036..039 нет данных.", {"TC-B1-036", "TC-B1-037", "TC-B1-038", "TC-B1-039"}),
+    ("В TC-B1-036...TC-B1-039 нет данных.", {"TC-B1-036", "TC-B1-037", "TC-B1-038", "TC-B1-039"}),
+    ("В tc-b1-012, 013 и 014 нет данных.", {"TC-B1-012", "TC-B1-013", "TC-B1-014"}),
+])
+def test_a_shortened_list_and_a_range_name_the_cases_they_stand_for(text: str, cases: set[str]) -> None:
+    assert _opened(text) == cases
+
+
+def test_a_bare_number_that_is_no_case_is_no_id() -> None:
+    assert _opened("TC-B1-002, 404 вместо 200.") == {"TC-B1-002"}
+    assert _opened("TC-B1-002, 4 шага.") == {"TC-B1-002"}  # not the width of the number of a case
+
+
+def test_a_bare_number_of_a_case_the_review_read_is_that_case() -> None:
+    assert _opened("TC-B1-002, 099 тоже.", read=("TC-B1-099",)) == {"TC-B1-002", "TC-B1-099"}  # not in the released set: the note is hidden by it
+
+
+@pytest.mark.parametrize("text, unknown", [
+    ("В TC-B1-036..040 нет данных.", "TC-B1-036..040"),  # a range with a number that is no case
+    ("TC-B1-002/-005: порядок.", "TC-B1-005"),  # an abbreviation of a case that is not there
+    ("TC-B1-008-010 не покрыты.", "TC-B1-008-010"),  # the form with a hyphen
+    ("TC-B1-012, 013-014.", "TC-B1-013"),
+])
+def test_a_list_or_a_range_with_a_number_that_is_no_case_is_a_doubt(text: str, unknown: str) -> None:
+    assert unknown in _opened(text) and not _opened(text) <= set(LISTED.values())
+
+
+def test_the_strict_purpose_does_not_open_lists() -> None:
+    assert rc.named_cases(_finding("TC-B1-002/-004 и TC-B1-012, 013.", "TC-B1-002"), LISTED, rc.FOR_REFUSAL) == {"TC-B1-002"}
+
+
+def test_a_note_on_a_range_of_cases_nobody_changed_lives_and_one_on_a_changed_case_of_it_does_not() -> None:
+    from tools.run_report import _live_notes
+
+    row = {"severity": "WARNING", "code": "X", "message": "В TC-B1-036..039 нет данных.", "evidence": [], "related_ids": []}
+    assert _live_notes([row], [], LISTED, set()) == [row]
+    assert _live_notes([row], [], LISTED, {"TC-B1-038"}) == []

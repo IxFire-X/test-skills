@@ -380,6 +380,9 @@ def test_a_real_question_without_the_value_of_the_control_error_stays_visible() 
 
 FIRST_KEPT, FIRST_CHANGED, SECOND = "Первый круг: формулировка кейса неточна.", "Первый круг: заголовок доработанного кейса неточен.", "Второй круг: порядок шагов неудачен."
 QUESTIONS_HEAD = "Замечания ревью к кейсам, которые вошли в набор без изменений (часть кейсов ревью вернуло на доработку или убрало). Это мелочи; кейсы код не менял."
+REWORK_HEAD = "Замечания ревью после доработки. Это мелочи; кейсы код не менял."
+KEPT_REPORT = "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md."
+REWORK_REPORT = "Замечания ревью после доработки; текст — в questions-for-analyst.md."
 
 
 def _after_rework(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], verdict: str = "ПРИНЯТО") -> dict:
@@ -416,16 +419,46 @@ def test_a_second_round_that_blocks_silences_its_own_notes_and_not_the_first_rou
     assert _texts(_after_rework(tmp_path, monkeypatch, capsys, "ТРЕБУЕТ ДОРАБОТКИ")) == [FIRST_KEPT]
 
 
-def test_the_questions_say_that_the_notes_are_of_the_cases_kept_without_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_questions_give_each_review_its_own_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run = _after_rework(tmp_path, monkeypatch, capsys)
     run_root = run["run_root"]
     write_report(run_root.parents[1], run_root.name)
     questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
-    assert QUESTIONS_HEAD in questions and FIRST_KEPT in questions and FIRST_CHANGED not in questions
-    assert "Ревью приняло кейсы; это мелочи" not in questions
+    assert FIRST_CHANGED not in questions and "Ревью приняло кейсы; это мелочи" not in questions
+    assert questions.index(QUESTIONS_HEAD) < questions.index(FIRST_KEPT) < questions.index(REWORK_HEAD) < questions.index(SECOND)  # the first review, then the rework's, one section
+    assert questions.count("## Замечания ревью") == 1
+
+
+def test_the_report_gives_each_review_its_own_words_and_each_row_its_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _after_rework(tmp_path, monkeypatch, capsys)
+    run_root = run["run_root"]
+    write_report(run_root.parents[1], run_root.name)
     notes = json.loads((run_root / "report.json").read_text(encoding="utf-8"))["review_notes"]
-    assert notes["count"] == 2 and notes["kept"] is True  # the flag report.md reads its sentence by
-    assert "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md." in (run_root / "report.md").read_text(encoding="utf-8")
+    assert notes["count"] == 2 and "kept" not in notes  # the mark is the row's, not the list's
+    assert [(row.get("kept"), row.get("rework")) for row in notes["items"]] == [(True, None), (None, True)]
+    markdown = (run_root / "report.md").read_text(encoding="utf-8")
+    assert markdown.index(KEPT_REPORT) < markdown.index(REWORK_REPORT) and markdown.count("## Замечания ревью\n") == 1
+
+
+def test_the_rows_of_the_two_reviews_carry_their_group_and_the_two_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _after_rework(tmp_path, monkeypatch, capsys)
+    notes = review_notes(run["run_root"], run["attempt_id"])
+    assert [(row["message"], row.get("kept"), row.get("rework")) for row in notes["texts"]] == [(FIRST_KEPT, True, None), (SECOND, None, True)]
+    assert len(notes["paths"]) == 2 and notes["path"] in notes["paths"] and "kept" not in notes
+    assert all(Path(path).is_file() for path in notes["paths"])
+
+
+def test_the_notes_of_the_rework_review_stay_when_the_map_of_the_control_errors_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import review_canaries
+
+    run = _after_rework(tmp_path, monkeypatch, capsys)
+
+    def gone(*_args: object) -> list:
+        raise OSError("the map is gone")
+
+    monkeypatch.setattr(review_canaries, "verify", gone)
+    notes = review_notes(run["run_root"], run["attempt_id"])
+    assert [(row["message"], row.get("rework")) for row in notes["texts"]] == [(SECOND, True)] and "paths" not in notes  # they do not depend on the map
 
 
 def test_a_rework_given_up_leaves_the_notes_of_the_cases_kept_and_hides_those_of_the_case_taken_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -443,14 +476,20 @@ def test_a_rework_given_up_leaves_the_notes_of_the_cases_kept_and_hides_those_of
     assert _call(capsys, "submit", run["run_root"], STAGE, "--abort", "REWORK_UNUSABLE")[0] == 0
     assert pilot_state.read_effective_canonical_if_present(run["run_root"], run["attempt_id"]) is not None  # the set is out, without the case sent back
     assert _texts(run) == [FIRST_KEPT]
-    assert review_notes(run["run_root"], run["attempt_id"])["kept"] is True
+    notes = review_notes(run["run_root"], run["attempt_id"])
+    assert [(row.get("kept"), row.get("rework")) for row in notes["texts"]] == [(True, None)] and "paths" not in notes and "kept" not in notes
+    write_report(run["run_root"].parents[1], run["run_root"].name)
+    questions = (run["run_root"] / "questions-for-analyst.md").read_text(encoding="utf-8")
+    assert QUESTIONS_HEAD in questions and REWORK_HEAD not in questions
 
 
 def test_the_questions_of_a_set_accepted_whole_keep_their_words(caught_with_notes: dict) -> None:
     run_root = caught_with_notes["run_root"]
     write_report(run_root.parents[1], run_root.name)
     questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
-    assert "Ревью приняло кейсы; это мелочи, кейсы код не менял." in questions and QUESTIONS_HEAD not in questions
+    assert "Ревью приняло кейсы; это мелочи, кейсы код не менял." in questions and QUESTIONS_HEAD not in questions and REWORK_HEAD not in questions
+    notes = review_notes(run_root, caught_with_notes["attempt_id"])
+    assert notes["count"] and not {"kept", "paths"} & set(notes) and not any({"kept", "rework"} & set(row) for row in [*notes["items"], *notes["texts"]])
 
 
 def test_a_note_on_the_place_of_a_twin_reaches_nobody(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
