@@ -1,0 +1,198 @@
+"""C9: the prefix of the name of a case (system and requirement code of the team's document) in the Zephyr CSV of profile v7 — and the receipt that carries the setting."""
+from __future__ import annotations
+
+import copy
+import csv
+import hashlib
+import io
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.test_requirement_traceability import canonical_fixture
+
+V6, V7 = "zephyr-scale-step-row-24-v6", "zephyr-scale-step-row-24-v7"
+TEMPLATE = "{система} {требование} — {название}"
+NAMING = (TEMPLATE, "Заказы")
+
+
+def _document(code: str | None = "REQ-7", *, title: str | None = None, key: str | None = None) -> dict[str, Any]:
+    document = copy.deepcopy(canonical_fixture())
+    if code:
+        document["source_requirements"][0]["text"] = f"{code} " + document["source_requirements"][0]["text"]
+    case = document["test_cases"][0]
+    case["title"] = title or case["title"]
+    if key:
+        case["management"]["external_keys"] = {"zephyr_scale": key}
+    return document
+
+
+def _record(document: dict[str, Any], naming: tuple[str, str] | None) -> dict[str, str]:
+    from tools.test_case_projections import render_zephyr_csv
+
+    rows = list(csv.reader(io.StringIO(render_zephyr_csv(document, V7, naming=naming).payload.decode("utf-8-sig"), newline="")))
+    return dict(zip(rows[0], rows[1]))
+
+
+def _name(document: dict[str, Any], naming: tuple[str, str] | None = NAMING) -> str:
+    return _record(document, naming)["Name"]
+
+
+def test_the_name_has_the_system_and_the_code_before_its_essence() -> None:
+    document = _document()
+    assert _name(document) == "Заказы REQ-7 — " + document["test_cases"][0]["title"]
+
+
+def test_without_a_setting_the_name_is_the_title() -> None:
+    document = _document()
+    assert _name(document, None) == document["test_cases"][0]["title"]
+
+
+def test_only_the_name_column_changes_with_a_setting() -> None:
+    document = _document()
+    old, new = _record(document, None), _record(document, NAMING)
+    assert {column for column in old if old[column] != new[column]} == {"Name"}
+
+
+def test_the_internal_number_of_the_package_is_never_the_code() -> None:
+    document = _document(None)
+    name = _name(document)
+    assert name == "Заказы — " + document["test_cases"][0]["title"] and "CREQ" not in name and "SREQ" not in name
+
+
+def test_the_code_is_the_first_one_among_the_requirements_of_the_case_in_their_order() -> None:
+    document = _document(None)
+    document["source_requirements"][1]["text"] = "3.1 " + document["source_requirements"][1]["text"]
+    assert _name(document).startswith("Заказы 3.1 — ")
+
+
+def test_a_template_word_without_its_value_drops_and_so_does_a_prefix_left_with_nothing() -> None:
+    document = _document(None)
+    title = document["test_cases"][0]["title"]
+    assert _name(document, ("{требование} — {название}", "Заказы")) == title
+    assert _name(document, ("[{требование}] {название}", "Заказы")) == title
+    assert _name(_document(), ("[{требование}] {название}", "Заказы")) == "[REQ-7] " + title
+
+
+def test_a_case_with_a_key_keeps_its_name() -> None:
+    document = _document(key="PC-T1")
+    assert _name(document) == document["test_cases"][0]["title"]
+
+
+def test_a_title_that_already_starts_with_the_prefix_is_not_prefixed_again() -> None:
+    document = _document(title="Заказы REQ-7 — Проверка суммы")
+    assert _name(document) == "Заказы REQ-7 — Проверка суммы"
+
+
+def test_a_name_over_the_limit_of_zephyr_loses_the_prefix_and_says_so() -> None:
+    from tools.test_case_projections import render_zephyr_csv
+
+    document = _document(title="я" * 250)
+    projection = render_zephyr_csv(document, V7, naming=NAMING)
+    assert _name(document) == "я" * 250 and any(line.startswith("ZEPHYR_NAME_TOO_LONG: case_id=") for line in projection.warnings)
+
+
+def test_a_password_in_the_system_is_hidden_before_it_reaches_the_name() -> None:
+    document = _document()
+    name = _name(document, (TEMPLATE, "Заказы password = Zq9xK2mWp1"))
+    assert "Zq9xK2mWp1" not in name and name.endswith(document["test_cases"][0]["title"])
+
+
+def test_a_password_in_the_code_of_a_requirement_is_hidden_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import build_context
+
+    document = _document()
+    monkeypatch.setattr(build_context, "document_labels", lambda _text: ["password=Zq9xK2mWp1"])
+    assert "Zq9xK2mWp1" not in _name(document)
+
+
+# --- the receipt carries the setting ------------------------------------------------------------------------------------
+
+def test_the_receipt_and_the_bundle_know_the_setting(tmp_path: Path) -> None:
+    from tools.publish_test_case_bundle import BundleMismatchError, planned_receipt, publish_bundle, verify_bundle
+
+    document = _document()
+    receipt = publish_bundle(document, tmp_path, naming=NAMING)
+    assert receipt.naming == NAMING and receipt.csv_profile == V7
+    assert verify_bundle(document, tmp_path, naming=NAMING) == receipt == planned_receipt(document, tmp_path, naming=NAMING)
+    assert b"REQ-7" in Path(receipt.csv_path).read_bytes()
+    with pytest.raises(BundleMismatchError):
+        verify_bundle(document, tmp_path)
+
+
+def test_a_receipt_without_a_setting_has_the_json_it_always_had(tmp_path: Path) -> None:
+    from tools.orchestrate_test_case_revision import _receipt_json
+    from tools.publish_test_case_bundle import publish_bundle
+
+    plain, named = (_receipt_json(publish_bundle(_document(), tmp_path / name, naming=naming)) for name, naming in (("a", None), ("b", NAMING)))
+    assert plain is not None and named is not None
+    assert "naming" not in plain and named["naming"] == {"template": TEMPLATE, "system": "Заказы"}
+
+
+def test_the_effective_receipt_keeps_the_setting_and_reads_back_as_it_was(tmp_path: Path) -> None:
+    from tests.helpers_review import effective_bundle, published_reviewer_ledger
+    from tests.helpers_run import new_run
+    from tools import pilot_state
+
+    run_root, attempt_id = new_run(tmp_path)
+    document = _document()
+    bundle = {**effective_bundle(document), "csv_profile": V7, "naming": {"template": TEMPLATE, "system": "Заказы"}}
+    pilot_state.publish_effective_canonical(run_root, attempt_id, document, bundle, published_reviewer_ledger(run_root, attempt_id, document))
+    assert pilot_state.read_effective_canonical(run_root, attempt_id)["effective_bundle_receipt"] == bundle
+
+
+# --- the file is rebuilt from the receipt, not from the setting of today -------------------------------------------------
+
+def _receipt_of(document: dict[str, Any], profile: str, naming: tuple[str, str] | None) -> dict[str, Any]:
+    """The receipt a publication of *document* in *profile* gives: its profile, its digests and, when there is a setting, the setting."""
+    from tests.test_sections import _real_bundle
+    from tools.publish_test_case_bundle import build_bundle
+
+    bundle = build_bundle(document, profile, naming=naming)
+    digest = lambda data: "sha256:" + hashlib.sha256(data).hexdigest()  # noqa: E731
+    receipt = {**_real_bundle(document), "csv_profile": profile, "preview_sha256": digest(bundle.preview_bytes), "csv_sha256": digest(bundle.csv_bytes)}
+    return {**receipt, "naming": {"template": naming[0], "system": naming[1]}} if naming else receipt
+
+
+def _published_run(project: Path, capsys: pytest.CaptureFixture[str], profile: str, naming: tuple[str, str] | None) -> Path:
+    from unittest import mock
+
+    from tests.test_finish import _cases_only_effective, _finish
+    from tools import pilot_state
+    from tools.publish_test_case_bundle import publish_bundle
+
+    with mock.patch("tests.helpers_review.effective_bundle", lambda document: _receipt_of(document, profile, naming)):
+        run_root, attempt_id = _cases_only_effective(project)
+    publish_bundle(pilot_state.read_effective_canonical(run_root, attempt_id)["document"], run_root / "published", profile, naming=naming)
+    _finish(project, run_root, capsys)
+    return run_root
+
+
+def _skillsrc_projection(project: Path, **zephyr: Any) -> None:
+    path = project / ".skillsrc"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["projection"] = {"zephyr": zephyr}
+    path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.mark.parametrize(("profile", "naming", "zephyr", "prefixed"), [
+    (V7, NAMING, {}, True),
+    (V7, NAMING, {"name_template": "[{система}] {название}", "system": "Другая"}, True),
+    (V6, None, {"name_template": "[{система}] {название}", "system": "Другая"}, False),
+])
+def test_a_set_is_assembled_and_exported_from_its_receipt_whatever_the_setting_is_now(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], profile: str, naming: tuple[str, str] | None, zephyr: dict[str, str], prefixed: bool) -> None:
+    from tests.test_zephyr_template import _template_in
+    from tools.assemble_sections import assemble
+    from tools.zephyr_template_export import export_import_csv
+
+    run_root = _published_run(tmp_path, capsys, profile, naming)
+    bundle = next((run_root / "published").glob("*.zephyr-scale.csv"))
+    _template_in(tmp_path)
+    _skillsrc_projection(tmp_path, template="zephyr/stubs.csv", **zephyr)
+    assert ("Заказы — " in bundle.read_text(encoding="utf-8-sig")) is prefixed
+    assert Path(assemble(tmp_path, [run_root.name])["output"]).read_bytes() == bundle.read_bytes()
+    result = export_import_csv(tmp_path, run_root.name, bundle)
+    assert result["status"] == "ok" and ("Заказы — " in Path(result["output"]).read_text(encoding="utf-8-sig")) is prefixed
