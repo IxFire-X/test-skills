@@ -150,6 +150,11 @@ def test_a_code_on_a_later_line_of_a_requirement_is_not_its_code() -> None:
     assert _name(document) == "Заказы — " + document["test_cases"][0]["title"]
 
 
+@pytest.mark.parametrize("system", ["=SUM(1)", "@SUM(1)", "+1", "-1"])
+def test_a_system_that_starts_like_a_formula_is_quoted_as_every_cell_is(system: str) -> None:
+    assert _name(_document(), ("{система} {требование} — {название}", system)).startswith("'" + system)
+
+
 def test_a_password_in_the_system_is_hidden_before_it_reaches_the_name() -> None:
     document = _document()
     name = _name(document, (TEMPLATE, "Заказы password = Zq9xK2mWp1"))
