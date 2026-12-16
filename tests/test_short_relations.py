@@ -180,7 +180,7 @@ def test_the_notes_say_how_many_rows_the_code_built() -> None:
 
 # ---- through the commands of the agent: the journal keeps the full artifact ------------------------------------------------------------------
 
-def _submit_short(tmp_path: Path, dry_run: bool = False) -> tuple[dict, dict, int, dict]:
+def _submit_short(tmp_path: Path, dry_run: bool = False, case_symbols: list[dict] | None = None) -> tuple[dict, dict, int, dict]:
     from tests.helpers import prepare_stage, put_in_slot, submit_stage
     from tests.helpers_mode_b import shared_autotest_run
     from tests.test_automation_revision_budget import automation
@@ -189,7 +189,7 @@ def _submit_short(tmp_path: Path, dry_run: bool = False) -> tuple[dict, dict, in
     prepare_stage(run["root"], "tc-to-autotest:r1")
     full = automation(run["document"], effective_bundle_receipt_digest=run["bundle"])
     short = copy.deepcopy(full)
-    short["artifacts"]["case_symbols"] = [{"case_id": "TC-batch-a-001", "file_id": "FILE-products", "symbol_id": "SYMBOL-products"}]
+    short["artifacts"]["case_symbols"] = case_symbols or [{"case_id": "TC-batch-a-001", "file_id": "FILE-products", "symbol_id": "SYMBOL-products"}]
     short["artifacts"]["implementation_relations"] = []
     put_in_slot(run["root"], "tc-to-autotest:r1", short)
     code, out = submit_stage(run["root"], "tc-to-autotest:r1", None, *(["--dry-run"] if dry_run else []))
@@ -210,3 +210,11 @@ def test_submit_takes_the_short_answer_and_the_journal_holds_the_full_artifact(t
 def test_submit_dry_run_names_what_the_code_built(tmp_path: Path) -> None:
     _run, _full, code, out = _submit_short(tmp_path, dry_run=True)
     assert code == 0 and any("case_symbols" in str(note) for note in out["result"]["filled"]), out
+
+
+def test_submit_refuses_a_row_the_code_cannot_lay_out_as_a_stage_artifact_with_the_id_and_the_row_to_write(tmp_path: Path) -> None:
+    from tools import pilot_state
+
+    run, _full, code, out = _submit_short(tmp_path, case_symbols=[{"case_id": "TC-nowhere", "file_id": "FILE-products", "symbol_id": "SYMBOL-products"}])
+    assert code != 0 and out["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and "TC-nowhere" in json.dumps(out, ensure_ascii=False) and "--transport-attempts 2" in json.dumps(out, ensure_ascii=False), out
+    assert not any(event.get("event_type") == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == "tc-to-autotest:r1" for event in pilot_state.derive_state(run["root"])["events"])  # nothing is written
