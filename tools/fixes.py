@@ -360,7 +360,7 @@ FIXES: dict[str, str] = {
     "AUTOMATION_UNKNOWN_FILE": "file_id символа в generated_symbols — только из generated_files этого ответа; символ неизвестного файла убери",
     "AUTOMATION_DUPLICATE_SYMBOL": "symbol_id уникален в пределах файла: у двух символов одного файла разные id",
     "AUTOMATION_DUPLICATE_LOCATOR": "один метод объявляется один раз: два символа одного файла с одним locator слей в один",
-    "AUTOMATION_INVALID_JAVA_IDENTIFIER": "в locator Java class_fqn (имена через точки) и method_name — только латинские буквы, цифры, _ и $, не начинаются с цифры и не ключевые слова",
+    "AUTOMATION_INVALID_JAVA_IDENTIFIER": "в locator Java class_fqn (имена через точки) и method_name — латинские буквы, цифры и _, не начинаются с цифры и не ключевые слова",
     "AUTOMATION_INVALID_PYTHON_IDENTIFIER": "в locator Python function_name, qualified_class_name (имена через точки) и method_name — идентификаторы, не ключевые слова",
     "AUTOMATION_LOCATOR_LANGUAGE": "locator.kind — по language файла: java_class_method для Java; python_module_function или python_class_method для Python",
     "RUNNER_LOCATOR": "locator указывает на метод, который есть в тексте этого файла ровно один раз: Java — class_fqn = package файла + имя файла (класс назван как файл и объявлен один раз), method_name без перегрузок; Python — функция верхнего уровня или qualified_class_name и method_name, каждое имя объявлено один раз; или файл не разбирается: исправь синтаксис",

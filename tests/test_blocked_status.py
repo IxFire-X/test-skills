@@ -1,9 +1,15 @@
 """С19: ``BLOCKED`` is the answer only when nothing can be automated; a refusal names the cases that can be, and its advice is an answer that is taken."""
 from __future__ import annotations
 
+import itertools
+
+import pytest
+
 from tests.helpers_short import full_rows, generated, shaped_document
-from tools import automation_acceptance
+from tools import automation_acceptance, stage_steps
 from tools.automation_validation import validate_automation_artifact
+from tools.canonical_document import automatable_cases, blocked_cases
+from tools.pilot_state import ModelStageArtifactInvalid
 
 BLOCKER, MANUAL, READY = {"blocked": [1]}, {"manual": [1]}, {"steps": [1]}
 NOTE = {"path": "/artifacts", "code": "AUTOMATION_BLOCKED", "message": "Шаг заблокирован."}
@@ -76,14 +82,6 @@ def test_the_advice_with_nothing_to_automate_is_blocked_and_that_answer_is_taken
 
 
 # --- круг 2: one refusal advises one status ---------------------------------------------------------------------------------------
-
-import itertools  # noqa: E402
-
-import pytest  # noqa: E402
-
-from tools import stage_steps  # noqa: E402
-from tools.canonical_document import automatable_cases, blocked_cases  # noqa: E402
-from tools.pilot_state import ModelStageArtifactInvalid  # noqa: E402
 
 ADVISES = {  # the status a row asks for (a row that only describes a content, or the order of a list, asks for none)
     "AUTOMATION_BLOCKED_CONTENT": "BLOCKED", "AUTOMATION_NOTHING_TO_AUTOMATE": "BLOCKED",
