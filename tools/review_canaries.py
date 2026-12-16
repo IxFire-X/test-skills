@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
@@ -527,6 +528,32 @@ def _names(marker: str, text: str) -> bool:
 
 names_marker = _names  # public name of the marker rule, for the note filter of run_report
 
+# --- which cases a finding names: one function, two purposes ------------------------------------------------
+FOR_REFUSAL, FOR_NOTE = "refusal", "note"  # FOR_REFUSAL: the selection of the rejected cases, the count of the report, the gate of the notes — a doubt is no control error's, the case is rejected;
+#                                  FOR_NOTE: a note to a person — a doubt hides the note
+_DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
+_CASE_IDS = ("TC-", "STEP-", "EXP-", "ASSERT-", "SETUP-")  # the IDs that belong to a case: a requirement (CREQ, SREQ) is none
+_ID_IN_TEXT = re.compile(r"(?<![A-Z0-9_.:-])(?:TC|STEP|EXP|ASSERT|SETUP)-[A-Z0-9_.:-]*[A-Z0-9_]")  # on a folded text: an ID glued to a letter of another script is seen too
+
+
+def folded(text: Any) -> str:
+    """A text as the notes read an ID in it: one width and one form of a dash, the capitals — «exp‑s1» and «EXP-S1» are one ID (a doubt hides a note, so a form more is a note less)."""
+    return unicodedata.normalize("NFKC", str(text)).translate(_DASHES).upper()
+
+
+def named_cases(finding: Mapping[str, Any], owners: Mapping[str, str], purpose: str) -> set[str]:
+    """The cases a finding names; an ID that is no ID of *owners* comes back as itself, so that whoever asks sees «not of the set» — a doubt the purpose settles.
+    ``FOR_REFUSAL``: the ``related_ids`` alone, whole items — the owner of an ID of *owners*, a ``TC-`` ID the document does not know as itself; any other unknown ID goes
+    (a finding that names the place of another step is no control error's anyway: ``finding_hits``).  With no *owners* the ``TC-`` IDs alone.
+    ``FOR_NOTE``: the ``related_ids``, the text and the evidence, an ID folded (``folded``) — TC, STEP, EXP, ASSERT and SETUP IDs, the unknown ones as themselves."""
+    related = [str(item) for item in finding.get("related_ids") or []]
+    if purpose == FOR_REFUSAL:
+        return {owners.get(item, item) for item in related if item in owners or item.startswith("TC-")}
+    text = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
+    known = {folded(key): value for key, value in owners.items()}
+    return {known.get(item, item) for item in [*(folded(item) for item in related), *_ID_IN_TEXT.findall(folded(text))] if item.startswith(_CASE_IDS)}
+
+
 def _has_id(text: str, identifier: str) -> bool:
     """An ID named whole in a text (STEP-S1 is not in STEP-S10): the narrow boundary, for the count of the caught — an ID that a dot or a colon follows is not counted (a doubt there is no catch)."""
     return re.search(rf"(?<![A-Za-z0-9_.:-]){re.escape(identifier)}(?![A-Za-z0-9_.:-])", text) is not None
@@ -572,17 +599,18 @@ def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, stric
 
 def note_names_place(canary: Mapping[str, Any], finding: Mapping[str, Any]) -> bool:
     """The filter of the notes to a person: the loose rule of ``finding_hits`` with an ID seen by the narrow or the wide boundary (a «.» or a «:» that ends
-    it does not make it another ID; a unicode letter glued to it neither), so a note that names the place of a control error stays from the person's eyes."""
-    ids = {str(item) for item in finding.get("related_ids") or []}
-    text = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
-    specific = {str(canary[key]) for key in ("step_id", "expectation_id", "assertion_id") if canary.get(key)} | {str(item) for item in canary.get("place_ids") or []}
-    return _loose_hit(canary, ids, specific, text, any(_names(marker, text) for marker in canary.get("markers") or []), _has_id_either)
+    it does not make it another ID; a unicode letter glued to it neither) and folded (``folded``: the capitals and the dashes of another form), so a note that names
+    the place of a control error stays from the person's eyes."""
+    raw = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
+    ids = {folded(item) for item in finding.get("related_ids") or []}
+    specific = {folded(canary[key]) for key in ("step_id", "expectation_id", "assertion_id") if canary.get(key)} | {folded(item) for item in canary.get("place_ids") or []}
+    return _loose_hit(canary, ids, specific, folded(raw), any(_names(marker, raw) for marker in canary.get("markers") or []), _has_id_either, folded(canary["case_id"]))
 
 
-def _loose_hit(canary: Mapping[str, Any], ids: set[str], specific: set[str], text: str, named: bool, has_id) -> bool:
+def _loose_hit(canary: Mapping[str, Any], ids: set[str], specific: set[str], text: str, named: bool, has_id, case_id: str | None = None) -> bool:
     if ids & specific or any(has_id(text, item) for item in specific):
         return True
-    return canary["case_id"] in ids and named
+    return (canary["case_id"] if case_id is None else case_id) in ids and named
 
 
 def edit_hits(canary: Mapping[str, Any], edit: Mapping[str, Any]) -> bool:
@@ -749,10 +777,10 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
     findings = (answer.get("artifacts") or {}).get("validation_report", {}).get("findings") or []
     blocking = sum(1 for item in findings  # the blocking findings that reject no case: they stand on a canary
                    if isinstance(item, Mapping) and item.get("severity") == "BLOCKING"
-                   and canary_finding(canaries, item, {str(i) for i in item.get("related_ids") or [] if str(i).startswith("TC-")}))
+                   and canary_finding(canaries, item, named_cases(item, {}, FOR_REFUSAL)))
     doubtful = sum(1 for item in findings  # the blocking findings that reject a case and may be about a canary: the strict rule did not know them, the loose one sees a place (a doubt rejects)
                    if isinstance(item, Mapping) and item.get("severity") == "BLOCKING"
-                   and not canary_finding(canaries, item, {str(i) for i in item.get("related_ids") or [] if str(i).startswith("TC-")})
+                   and not canary_finding(canaries, item, named_cases(item, {}, FOR_REFUSAL))
                    and any(finding_hits(row, item) for row in canaries))
     texts = sum(1 for row in canaries if row["class"] in TEXT_CLASSES)
     alarms = sum(1 for row in twins if _blocking_on(row, findings))

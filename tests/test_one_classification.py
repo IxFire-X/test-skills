@@ -78,33 +78,33 @@ def _named(finding: dict, purpose: str) -> set[str]:
 
 
 def test_a_refusal_reads_the_related_ids_alone() -> None:
-    assert _named({**_finding("Рядом TC-R и EXP-R1.", "EXP-S1"), "evidence": ["TC-U"]}, rc.REFUSE) == {"TC-S"}
+    assert _named({**_finding("Рядом TC-R и EXP-R1.", "EXP-S1"), "evidence": ["TC-U"]}, rc.FOR_REFUSAL) == {"TC-S"}
 
 
 def test_a_refusal_keeps_an_unknown_tc_as_itself_and_lets_another_unknown_id_go() -> None:
-    assert _named(_finding("", "EXP-S1", "TC-NOPE", "STEP-NOPE"), rc.REFUSE) == {"TC-S", "TC-NOPE"}
+    assert _named(_finding("", "EXP-S1", "TC-NOPE", "STEP-NOPE"), rc.FOR_REFUSAL) == {"TC-S", "TC-NOPE"}
 
 
 def test_a_refusal_without_owners_reads_the_tc_ids_alone() -> None:
-    assert rc.named_cases(_finding("", "EXP-S1", "TC-R"), {}, rc.REFUSE) == {"TC-R"}
+    assert rc.named_cases(_finding("", "EXP-S1", "TC-R"), {}, rc.FOR_REFUSAL) == {"TC-R"}
 
 
 def test_a_note_reads_the_text_and_the_evidence_as_well() -> None:
     finding = {**_finding("Смотрите EXP-R1.", "TC-S"), "evidence": ["STEP-U1: шаг"]}
-    assert _named(finding, rc.NOTE) == {"TC-S", "TC-R", "TC-U"}
+    assert _named(finding, rc.FOR_NOTE) == {"TC-S", "TC-R", "TC-U"}
 
 
 def test_a_note_keeps_an_unknown_id_as_itself() -> None:
-    assert _named(_finding("Есть TC-NOPE и EXP-GONE-1."), rc.NOTE) == {"TC-NOPE", "EXP-GONE-1"}
+    assert _named(_finding("Есть TC-NOPE и EXP-GONE-1."), rc.FOR_NOTE) == {"TC-NOPE", "EXP-GONE-1"}
 
 
 @pytest.mark.parametrize("text", ["в exp-r1 пусто", "в EXP\u2011R1 пусто", "в EXP\u2013R1 пусто", "в EXP-R1 пусто"])
 def test_a_note_folds_the_case_and_the_dashes_of_an_id(text: str) -> None:
-    assert _named(_finding(text), rc.NOTE) == {"TC-R"}
+    assert _named(_finding(text), rc.FOR_NOTE) == {"TC-R"}
 
 
 def test_a_note_takes_no_requirement_for_a_case() -> None:
-    assert _named(_finding("CREQ-1 и SREQ-2 не покрыты.", "CREQ-3"), rc.NOTE) == set()
+    assert _named(_finding("CREQ-1 и SREQ-2 не покрыты.", "CREQ-3"), rc.FOR_NOTE) == set()
 
 
 def test_the_setup_of_a_case_belongs_to_it() -> None:

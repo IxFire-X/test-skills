@@ -1385,8 +1385,7 @@ def _own_by_canaries(canaries: Sequence[Any], rows: Sequence[Mapping[str, Any]],
     so a real case named by its bare ID still makes the finding a real one."""
     from tools import review_canaries
 
-    return {id(row): review_canaries.canary_finding(canaries, row, {owners[value] for value in row.get("related_ids") or [] if value in owners}
-                                                    | {str(value) for value in row.get("related_ids") or [] if str(value).startswith("TC-")}) for row in rows}
+    return {id(row): review_canaries.canary_finding(canaries, row, review_canaries.named_cases(row, owners, review_canaries.FOR_REFUSAL)) for row in rows}
 
 
 def _canary_lines(report: Mapping[str, Any]) -> list[str]:

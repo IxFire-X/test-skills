@@ -372,6 +372,7 @@ def case_owners(document: dict[str, Any]) -> dict[str, str]:
     owners: dict[str, str] = {}
     for case in document["test_cases"]:
         owners[case["case_id"]] = case["case_id"]
+        owners.update({item["setup_id"]: case["case_id"] for item in case.get("setup") or [] if isinstance(item, dict) and isinstance(item.get("setup_id"), str)})
         for step in case["steps"]:
             owners[step["step_id"]] = case["case_id"]
             for expectation in step["expectations"]:
@@ -383,7 +384,7 @@ def case_owners(document: dict[str, Any]) -> dict[str, str]:
 def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any]) -> tuple[str | None, list[str], list[str], dict[str, list[Any]]]:
     """``(reason, rejected, with_group, said)`` without the share (``said``: the blocking findings of each rejected case): ``NO_BLOCKING`` - nothing blocks; ``NO_CASES`` - a blocking finding names no case (the whole set); else the cases the
     blocking findings name, canary findings excepted, and the cases of a group that is left with one variant."""
-    from tools.review_canaries import canary_finding
+    from tools.review_canaries import FOR_REFUSAL, canary_finding, named_cases
 
     owners, rejected, said = case_owners(candidate), set(), {}
     if not any(item.get("severity") == "BLOCKING" for item in report.get("findings") or []):
@@ -392,7 +393,7 @@ def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequ
         if finding.get("severity") != "BLOCKING":
             continue
         named = {owners[item] for item in finding.get("related_ids") or [] if item in owners}
-        if canary_finding(canaries, finding, named):
+        if canary_finding(canaries, finding, named_cases(finding, owners, FOR_REFUSAL)):  # a TC- the document does not know is named too: a doubt is no control error's
             continue
         if not named:
             return "NO_CASES", [], [], {}
