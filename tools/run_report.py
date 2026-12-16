@@ -235,7 +235,7 @@ def _without_controls(row: dict[str, Any], controls: Sequence[Mapping[str, Any]]
 
 def _marked(row: Mapping[str, Any], controls: Sequence[Mapping[str, Any]]) -> bool:
     """A note to the person is dropped when it names the place of a control error by an ID (the strict rule is for refusing a case: a doubt there refuses, here it would let the text through)."""
-    from tools import review_canaries
+    from tools import review_canaries  # the notes are read by the commands that show them, not by every report
 
     return any(review_canaries.note_names_place(item, {**row, "related_ids": [value for value in row.get("related_ids") or [] if value != item["case_id"]]}) for item in controls)
 
@@ -244,7 +244,7 @@ def _live_notes(rows: Sequence[Mapping[str, Any]], controls: Sequence[Mapping[st
     """The notes of a review that sent cases back, as the person may read them once the set is released: those the filter of the control errors and the twins leaves, that name
     no case but one of the released set (*owners*) that nobody changed after the review (*changed*) and no ID the set does not know — a note about the requirements names none.
     A doubt hides the note: ``named_cases`` gives an unknown ID back as itself, and it is no case of the set."""
-    from tools import review_canaries
+    from tools import review_canaries  # as in _marked
 
     released = set(owners.values()) - set(changed)
     found = [_without_controls(row, controls, owners) if _marked(row, controls) else row for row in rows if row.get("severity") in _NOTE_SEVERITIES]
@@ -256,8 +256,8 @@ def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any]) ->
     keeps its cases byte for byte (``check_subtraction``): nothing is read for them.  A candidate that cannot be read leaves no case unchanged — a doubt hides the notes."""
     if not isinstance(effective.get("revision"), int) or effective["revision"] < 3:
         return set()
-    from tools.digests import json_bytes
-    from tools.orchestrate_test_case_revision import journal_assembly
+    from tools.digests import json_bytes  # read only for a set that went through a rework
+    from tools.orchestrate_test_case_revision import journal_assembly  # the heavy module: loaded when the candidate is read
 
     try:
         before = {case["case_id"]: json_bytes(case) for case in journal_assembly(root, attempt_id)[0]["test_cases"]}
@@ -1470,7 +1470,7 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
 def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason_code: Any) -> bool:
     """Whether the run was closed by the window stop (``stage_steps.window_closed``) — asked for the two closings such a stop leaves and no other; a question that cannot be answered
     now leaves the words of the closing as they were, as in ``run_pipeline``."""
-    from tools.stage_steps import WINDOW_CLOSES, window_closed
+    from tools.stage_steps import WINDOW_CLOSES, window_closed  # the heavy module, asked only for a closing a window stop leaves
 
     try:
         return bool(attempt_id) and str(reason_code) in WINDOW_CLOSES and window_closed(root, state, str(attempt_id), reason_code)
@@ -1484,7 +1484,7 @@ def _tests_clause(report: Mapping[str, Any]) -> str:
     invalid = counts.get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"  # a closing that does not read back accepts nothing, in either profile
     if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
         if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return "Прогон не принят." if invalid else ""
-        from tools.fixes import WINDOW_CLOSED_WHY
+        from tools.fixes import WINDOW_CLOSED_WHY  # the words of a window stop: only for a run closed not accepted
         from tools.run_pipeline import SECOND_PASS
         stops = report.get("stops") or {}
         why = (WINDOW_CLOSED_WHY if stops.get("window_closed") else SECOND_PASS.get(str(stops.get("reason_code")), "")).partition(";" if stops.get("window_closed") else ":")[0]  # the review did not fit the window: no retry was spent
