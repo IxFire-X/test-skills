@@ -75,60 +75,6 @@ def _git_row(project: Path, profile: str) -> dict[str, Any]:
     return _row("git", CASES, "OK", "git не нужен: git не вызывается, проект сравнивается по описи файлов")
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 _EXCLUSIONS = {
     "nohttp": ("в maven-checkstyle-plugin, в <configuration> выполнения nohttp, допишите через запятую в <excludes>: "
                "**/{pack}/**,**/.pilot-runs/**  (например <excludes>…,**/{pack}/**,**/.pilot-runs/**</excludes>); "
@@ -194,12 +140,6 @@ def java_level_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, 
                  f"автотесты — только API Java {level['level']}, новее отклонит submit генератора (RUNNER_API_LEVEL)")]
 
 
-
-
-
-
-
-
 def _public(row: Mapping[str, Any]) -> dict[str, Any]:
     """The row as ``ready`` prints it: the code, the text and the cause of a verdict are the business of ``scan`` (its refusal), not of the table."""
     return {key: value for key, value in row.items() if key not in ("code", "detail", "cause")}
@@ -211,17 +151,19 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     module (style checks, the Java level), then the reference rows of the plan.  Nothing is written, nothing is started."""
     project = Path(project).resolve()
     rows: list[dict[str, Any]] = [check_python()]
-    try:
-        from tools import scan_plan
-    except Exception as error:  # a pack that does not hold together is a row, not a traceback
-        rows.append(_row("pack", CASES, "STOP", f"план scan не загрузился: {type(error).__name__}: {error}", "сверьте папку пакета с поставкой (файлы и SHA-256)"))
-        return {"status": "BLOCKED", "project": str(project), "profile": profile or PROFILE_CASES_ONLY, "checks": rows}
     deps = check_deps()
     if deps["level"] != "OK":  # nothing of the plan is read before the validator of the package works
         skipped = "пропущено до установки зависимостей пакета"
         rows.extend([deps, _git_row(project, profile or ""), *(_row(name, CASES, "WARN", skipped, deps.get("fix")) for name in ("pack", "skillsrc", "module", "scan"))])
         return {"status": "BLOCKED", "project": str(project), "profile": profile or PROFILE_CASES_ONLY, "checks": rows}
-    plan = scan_plan.build_plan(project, docs, profile=profile, module=module, target=target, cases=cases, reference=reference)
+    try:  # the import of the plan and the plan are one try: a pack that does not hold together is one row, said as it is, not a traceback and not a row of the project
+        from tools import scan_plan
+
+        plan = scan_plan.build_plan(project, docs, profile=profile, module=module, target=target, cases=cases, reference=reference)
+    except Exception as error:  # noqa: BLE001 - a fault of the package: the check did not finish, and the line says whose it is
+        rows.extend([deps, _git_row(project, profile or ""), check_pack(), _row("plan", CASES, "STOP", f"проверка не закончена — ошибка пакета, а не проекта: {type(error).__name__}: {error}",
+                                                                                "пришлите эту строку тому, кто дал вам пакет")])
+        return {"status": "BLOCKED", "project": str(project), "profile": profile or PROFILE_CASES_ONLY, "checks": rows}
     if plan["halt"] == "project":  # one row, not the stops of docs, .skillsrc and module the absent folder would give
         return {"status": "BLOCKED", "project": str(project), "profile": plan["requested_profile"], "checks": [*rows, *map(_public, plan["verdicts"])]}
     rows.extend([deps, _git_row(project, plan["profile"]), check_pack()])
@@ -234,7 +176,6 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     rows = [_public(row) for row in rows]
     blocked = any(row["level"] == "STOP" and row["block"] == CASES for row in rows)
     return {"status": "BLOCKED" if blocked else "READY", "project": str(project), "profile": plan["requested_profile"], "checks": rows}
-
 
 
 def _table(report: Mapping[str, Any]) -> str:

@@ -106,7 +106,7 @@ ANCHORS = (
     "`context_receipt` and the digest fields", "are put by the code, do not write them",
     "fragment-sample.md", "schemas/candidate-fragment.schema.json", "<run>/published",
     "evidence:", "`for_human`", "REVIEW_CANARY_MISMATCH", "REVIEW_UNRELIABLE",
-    "details.self_review_scan", "`SCOPE_PENDING`",
+    "`SCOPE_PENDING`",
 )
 
 

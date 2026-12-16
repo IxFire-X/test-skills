@@ -5,6 +5,7 @@ lowest module of the commands."""
 
 from __future__ import annotations
 
+import copy
 import sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import SECRET_DIRS
 from tools.secret_rules import secret_rule
 from tools.run_facts import durable_status_facts as _durable_status_facts
-from tools.run_store import earlier_run_note, run_roots
+from tools.run_store import CLOSURE_CACHE, earlier_run_note, run_roots
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
@@ -33,6 +34,7 @@ from tools.project_inventory import (
     skillsrc_exclude,
     skillsrc_include,
     skipped_summary,
+    taken_digest,
     template_refs,
 )
 
@@ -257,7 +259,11 @@ def _input_files(project: Path, paths: Sequence[str] | None, flag: str, *, outsi
         if rel in seen:
             continue
         seen.add(rel)
-        files.append((rel, confined.read_bytes()))
+        try:
+            files.append((rel, confined.read_bytes()))
+        except OSError as error:  # no right to read it, or it is gone: a refusal with the path, not a traceback
+            raise HostStop("SNAPSHOT_DOCS", f"{rel}: не читается ({error.strerror or type(error).__name__})",
+                           fix="проверьте, что файл есть и его может читать тот, кто запускает scan, и повторите команду") from error
     return files
 
 
@@ -324,8 +330,6 @@ def _docs_full(project: Path, docs: list[str] | None) -> tuple[list[dict[str, st
     """``(the entries of --docs, the sha256 of the raw bytes of each file by its path, the whole text of each file by its path)`` — the second is what the inventory binds
     a document by, the third what a sectioned entry leaves out (the size of a document is judged by the whole of it).  The files are read once for the same ``docs`` in one
     command (the closure keeps the result, never a refusal); each reader that holds an inventory compares the raw digests with it (``_bound_docs``)."""
-    from tools.run_store import CLOSURE_CACHE
-
     cache = CLOSURE_CACHE.get()
     key = ("docs", str(project), tuple(docs or ()))
     if cache is None:
@@ -487,7 +491,7 @@ def _docs_projection(snapshot: list[dict[str, str]]) -> list[dict[str, str]]:
 def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
     """``{"reason", "fix"}`` when the module of a local-pilot request cannot be built and tested by the package (the reasons are those of the plan of ``scan``)."""
     from tools.init_skillsrc import InitError, NeedsInput
-    from tools.scan_plan import lowering, mode_stop, run_modules, select_module
+    from tools.scan_plan import lowering, mode_stop, run_modules, select_module, skipped_of
     from tools.skillsrc_manifest import SkillsrcError
 
     try:
@@ -500,7 +504,7 @@ def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
     if (stop := mode_stop(module)) is not None:  # a project of documents, a language with no autotests: refused, not lowered
         raise HostStop(stop[0], stop[1], stop[2])
     found = lowering(project, module)
-    return {"reason": "; ".join(row["message"] for row in found), "fix": "; ".join(row["fix"] for row in found)} if found else None
+    return skipped_of(found) if found else None
 
 
 def _baseline_blockers(project: Path, module: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -538,7 +542,8 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     if (project / ".skillsrc").is_file():
         binding = _read_skillsrc_binding(project / ".skillsrc")[0]  # an input that is refused is refused before the run exists — no orphan run without MODULE_SELECTED
     profile = getattr(args, "profile", PROFILE_LOCAL_PILOT)
-    skipped = _execution_skipped(project, args) if profile == PROFILE_LOCAL_PILOT else None
+    planned = getattr(args, "plan_mode", None)  # the plan of the scan has worked the mode out: the run takes it as it is (a run made without a plan works it out)
+    skipped = (planned["skipped"] if planned else _execution_skipped(project, args)) if profile == PROFILE_LOCAL_PILOT else None
     if skipped is not None:
         # no build facts — the cases still run; the run says it is cases-only and what to fix for execution.
         profile = PROFILE_CASES_ONLY
@@ -628,8 +633,23 @@ def _context_scope_ids(inventory: Mapping[str, Any], project: Path, module_root:
 
 def _filtered_context(inventory: Mapping[str, Any], project: Path, module_root: Path, selected_ids: list[str],
                       task_ids: list[str], budget: int, own: Mapping[str, str]) -> tuple[list[str], list[dict[str, Any]], dict[str, Any]]:
-    """Assets, user excludes, large non-sources and the tests of earlier runs (``own``) stay out of the model context, always listed (scan and ready); then the templates ``--target`` cut off that the code names."""
+    """Assets, user excludes, large non-sources and the tests of earlier runs (``own``) stay out of the model context, always listed (scan and ready); then the templates ``--target`` cut off that the code names.
+    The plan of a scan and the run ask it of the same inventory and the same request: the closure of the command keeps the answer, by everything it is the answer for (the bytes the inventory takes included)."""
     rules = {"excludes": skillsrc_exclude(project, module_root), "task_ids": task_ids, "includes": skillsrc_include(project, module_root), "own": own}
+    cache = CLOSURE_CACHE.get()
+    key = ("context-filter", str(project), str(module_root), taken_digest(inventory), tuple(selected_ids), tuple(task_ids), budget, tuple(sorted(own.items())),
+           tuple(rules["excludes"]), tuple(rules["includes"])) if cache is not None else None
+    if key in (cache or {}):
+        return copy.deepcopy(cache[key])  # the callers go on to change what they were given
+    if key is not None:
+        cache[key] = copy.deepcopy(_filter_context(inventory, project, selected_ids, task_ids, budget, rules))
+        return copy.deepcopy(cache[key])
+    return _filter_context(inventory, project, selected_ids, task_ids, budget, rules)
+
+
+def _filter_context(inventory: Mapping[str, Any], project: Path, selected_ids: list[str], task_ids: list[str], budget: int,
+                    rules: Mapping[str, Any]) -> tuple[list[str], list[dict[str, Any]], dict[str, Any]]:
+    """``_filtered_context`` without the closure."""
     kept, skipped = context_filter(inventory, project, selected_ids, byte_budget=budget, **rules)
     found = template_refs(inventory, project, kept, set(selected_ids), budget)
     if found["items"]:  # the templates come with the same rules as the code
@@ -920,6 +940,8 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
     if request.get("module"):
         parts.append(f"--module {printed(request['module'])}")
     parts += [f"--docs {printed(doc)}" for doc in request.get("docs") or []]
+    if not request.get("docs") and not request.get("cases"):  # a scan with neither is DOCS_REQUIRED: the command says where the document goes
+        parts.append("--docs <документ>")
     if request.get("target"):
         parts.append(f"--target {printed(request['target'])}")
     parts.append(f"--profile {command_token(request.get('profile') or PROFILE_LOCAL_PILOT)}")
@@ -1006,15 +1028,6 @@ def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
     hidden, note = refuse_secrets(project, rel, data, cases)
     refuse_repeated_keys(cases)  # after the rule of secrets: a Key that is a secret is refused there, never quoted here
     return rel, len(hidden), note, pinned_digest(project, rel, data)
-
-
-def _scan_profile(args: Any) -> None:
-    """No ``--profile`` is what the package can do; ``local-pilot-v1`` asked of a package without its execution files
-    is refused before any run exists."""
-    profile, refused = execution_gate.resolve_profile(getattr(args, "profile", None))
-    if refused:
-        raise HostStop("PROFILE_NOT_IN_PACKAGE", refused)
-    args.profile = profile
 
 
 def _module_warnings(module: Mapping[str, Any], given: str | None) -> list[str]:
@@ -1261,19 +1274,40 @@ def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> lis
     return [*named, *([cases] if cases and cases not in named else [])]
 
 
-def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> list[Path]:
-    """The files the flags of the scan name (--docs, --cases) that lie in the project outside the module (the root of a multi-module project):
-    they join the inventory as parent files, bound by its digest, and are read as documents only.  A document the rules of the
-    inventory leave out stops the scan with its rule; a CSV of --cases they leave out (a secret, an excluded folder) is not stopped here and stays out of the inventory:
-    the step that reads it then refuses it as changed (IMPORT_CSV_CHANGED)."""
+def outside_task_problems(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> tuple[list[Path], list[tuple[str, HostStop]]]:
+    """``(the files the flags of the scan name that lie in the project outside the module, [(path, the stop of each document the rules of the inventory leave out)])``.
+    A CSV of --cases they leave out (a secret, an excluded folder) is not a stop here and stays out of the inventory: the step that reads it then refuses it as changed
+    (IMPORT_CSV_CHANGED).  ``scan`` stops on the first of the stops, ``ready`` says them all."""
     from tools.project_inventory import outside_task_documents
 
     files, problems = outside_task_documents(project, module_root, _flag_files(project, docs, cases), skill_pack_root=_scan_skill_pack_root(project))
-    for path, problem in problems.items():
-        if path == cases and path not in [row["path"] for row in _docs_entries(project, docs)]:
-            continue
-        raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит", task_doc_fix(path, problem), cause=task_doc_cause(problem))
+    stops = [(path, HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит", task_doc_fix(path, problem),
+                             cause=task_doc_cause(problem)))
+             for path, problem in problems.items() if not (path == cases and path not in [row["path"] for row in _docs_entries(project, docs)])]
+    return files, stops
+
+
+def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> list[Path]:
+    """The files the flags of the scan name (--docs, --cases) that lie in the project outside the module (the root of a multi-module project):
+    they join the inventory as parent files, bound by its digest, and are read as documents only.  A document the rules of the
+    inventory leave out stops the scan with its rule."""
+    files, stops = outside_task_problems(project, module_root, docs, cases)
+    if stops:
+        raise stops[0][1]
     return files
+
+
+def left_out_documents(inventory: Mapping[str, Any], entries: Sequence[Mapping[str, str]]) -> list[tuple[str, HostStop]]:
+    """``[(path, stop)]`` for each document of --docs (``entries``) that the inventory of the module does not hold — the stop ``scan`` raises on the first of them."""
+    by_path = {str(item["project_path"]) for item in inventory.get("files", []) if isinstance(item, Mapping)}
+    left: list[tuple[str, HostStop]] = []
+    for row in entries:
+        path = str(row["path"])
+        if path not in by_path:
+            note = _exclusion_note(inventory, path)
+            left.append((path, HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не входит в inventory выбранного модуля{note} — модель его не получит",
+                                        task_doc_fix(path, note), cause=task_doc_cause(note))))
+    return left
 
 
 def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list[str] | None, module_root: Path | None = None,
@@ -1303,14 +1337,9 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
         return [], set(), {"task_documents": [], "other_tasks_skipped": 0}, warnings
     entries, raw = _docs_read(project, docs)
     task_paths = [row["path"] for row in entries]
-    task_ids: list[str] = []
-    for path in task_paths:
-        item = by_path.get(path)
-        if item is None:
-            note = _exclusion_note(inventory, path)
-            raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не входит в inventory выбранного модуля{note} — модель его не получит", task_doc_fix(path, note),
-                           cause=task_doc_cause(note))
-        task_ids.append(str(item["opaque_id"]))
+    if (left := left_out_documents(inventory, entries)):
+        raise left[0][1]
+    task_ids = [str(by_path[path]["opaque_id"]) for path in task_paths]
     _bound_docs(inventory, raw)
     others = {str(item["opaque_id"]) for item in to_do if str(item["project_path"]) not in task_paths}
     task_count = len(others)
@@ -1393,7 +1422,6 @@ scan_request = _scan_request
 open_run_of = _open_run_of
 run_in_progress = _run_in_progress
 scan_command = _scan_command
-scan_profile = _scan_profile
 module_warnings = _module_warnings
 inventory_invalid_detail = _inventory_invalid_detail
 scan_context_plan = _scan_context_plan

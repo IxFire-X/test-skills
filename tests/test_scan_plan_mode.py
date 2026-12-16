@@ -48,8 +48,8 @@ def test_the_run_takes_the_mode_and_the_reason_from_the_plan(tmp_path: Path, mon
     seen: list[Any] = []
     from tools import pilot_state
 
-    real = pilot_state.create_lowered_run
-    monkeypatch.setattr(pilot_state, "create_lowered_run", lambda project_root, authorization, skipped, *a, **k: (seen.append(skipped), real(project_root, authorization, skipped, *a, **k))[1])
+    real = pilot_state.create_scan_run
+    monkeypatch.setattr(pilot_state, "create_scan_run", lambda project_root, profile, authorization, request, skipped, *a, **k: (seen.append(skipped), real(project_root, profile, authorization, request, skipped, *a, **k))[1])
     exit_code, answer = _scan(project, monkeypatch, docs=NESTED_DOCS, module="nested", profile="local-pilot-v1")
     assert exit_code == 0, answer
     assert seen and seen[0]["reason"] == scan_plan.lowering(project, _module(project))[0]["reason"], seen
@@ -76,8 +76,6 @@ def test_the_module_is_looked_for_in_the_project_once(tmp_path: Path, monkeypatc
         return real(*args, **kwargs)
 
     monkeypatch.setattr(owner, "discover_project", counted)
-    if hasattr(scan_plan, "discover_project"):  # imported at the top of the plan
-        monkeypatch.setattr(scan_plan, "discover_project", counted)
     row, module = scan_plan.check_module(project, None)
     assert module is not None and len(found) == 1, (len(found), row)
 
@@ -107,3 +105,35 @@ def test_the_note_on_the_review_is_not_printed_where_the_review_in_the_session_i
     plan = scan_plan.build_plan(project, [DOC], profile="cases-only-v1", accept_self_review=True)
     assert not _isolation(plan["notes"]), plan["notes"]
     assert _isolation(scan_plan.build_plan(project, [DOC], profile="cases-only-v1")["notes"])
+
+
+def test_a_scan_filters_the_context_once(tmp_path: Path, monkeypatch) -> None:
+    """The plan filtered the context of the inventory it holds; the run asks the same question of the same inventory and takes the answer (the first scan of a project with no .skillsrc
+    has an inventory of its own: it writes .skillsrc first)."""
+    project = python_project(tmp_path, runtime=True)
+    calls: list[int] = []
+    real = run_scan.context_filter
+    monkeypatch.setattr(run_scan, "context_filter", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    for _round in range(2):  # the second is --new-run on the same project
+        calls.clear()
+        exit_code, answer = _scan(project, monkeypatch, docs=NESTED_DOCS, module="nested")
+        assert exit_code == 0 and len(calls) == 1, (answer, len(calls))
+
+
+def test_a_changed_file_is_no_reason_to_take_the_answer_of_before(tmp_path: Path, monkeypatch) -> None:
+    """The answer is the answer for this inventory: a file the inventory takes with other bytes is another inventory, asked again."""
+    project = python_project(tmp_path, runtime=True)
+    scan_plan.build_plan(project, NESTED_DOCS, profile="cases-only-v1", module="nested")
+    calls: list[int] = []
+    real = run_scan.context_filter
+    monkeypatch.setattr(run_scan, "context_filter", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    from tools import run_store
+
+    token = run_store.CLOSURE_CACHE.set({})
+    try:
+        for text in ("x = 1\n", "x = 2\n"):
+            (project / "services" / "api" / "src" / "app.py").write_text(text, encoding="utf-8")
+            scan_plan.build_plan(project, NESTED_DOCS, profile="cases-only-v1", module="nested")
+    finally:
+        run_store.CLOSURE_CACHE.reset(token)
+    assert len(calls) == 2, calls

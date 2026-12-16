@@ -51,10 +51,12 @@ def test_a_document_that_does_not_read_and_a_document_that_is_left_out_are_two_r
 def test_every_document_is_a_row_of_ready_while_no_module_is_chosen(tmp_path: Path) -> None:
     project = tmp_path / "multi"
     shutil.copytree(FIXTURE_MULTI, project)
-    _put(project, "build/a.md", "build/b.md")
-    report = ready.check(project, ["build/a.md", "build/b.md"], "cases-only-v1")
+    _put(project, "docs/api_key-a.md", "docs/api_key-b.md")
+    write(project, "docs/jwt.md", "Пример: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXNpZ25hdHVyZQ\n")
+    names = ["docs/api_key-a.md", "docs/api_key-b.md", "docs/jwt.md"]  # two of one kind, one of another
+    report = ready.check(project, names, "cases-only-v1")
     rows = _rows(report)
-    assert sum("build/a.md" in row["message"] for row in rows) == 1 and sum("build/b.md" in row["message"] for row in rows) == 1, _stops(report)
+    assert [sum(name in row["message"] for row in rows) for name in names] == [1, 1, 1], _stops(report)
     assert any("MODULE_REQUIRED" in row["message"] for row in _stops(report))
 
 

@@ -120,6 +120,17 @@ def test_a_document_in_a_folder_the_inventory_leaves_out(tmp_path: Path, monkeyp
     agree(project, monkeypatch, "TASK_DOC_OUTSIDE_CONTEXT", docs=["build/req.md"])
 
 
+def test_two_documents_the_inventory_leaves_out(tmp_path: Path, monkeypatch) -> None:
+    """scan refuses by the first of them, ready says both: the first row of ready is the refusal of scan."""
+    project = _project(tmp_path)
+    (project / "build").mkdir()
+    for name in ("a.md", "b.md"):
+        shutil.copy(project / "docs" / "req.md", project / "build" / name)
+    agree(project, monkeypatch, "TASK_DOC_OUTSIDE_CONTEXT", docs=["build/a.md", "build/b.md"])
+    paths = [row.get("details", {}).get("path") for row in _stops(ready.check(project, ["build/a.md", "build/b.md"], "cases-only-v1"))]
+    assert paths == ["build/a.md", "build/b.md"], paths
+
+
 def test_a_module_the_project_does_not_have(tmp_path: Path, monkeypatch) -> None:
     agree(_project(tmp_path), monkeypatch, "MODULE_UNKNOWN", module="no-such-module")
 

@@ -126,16 +126,15 @@ def test_a_typographic_quote_or_an_exclamation_mark_is_not_printed(token: str) -
 
 
 def _builders():
-    from tools import run_pipeline, scan_plan
+    from tools import run_pipeline
 
     return {
         "scan": lambda bad: run_pipeline._scan_command(Path("project"), {"docs": [bad]}),
         "fix": lambda bad: run_pipeline._exact_fix("python -m tools.run_pipeline status --project <project>", Path(bad), Path("run"), "a" * 32),
-        "self-review": lambda bad: scan_plan._self_review_scan(Path(bad), [], "cases-only-v1", None),
     }
 
 
-@pytest.mark.parametrize("name", ["scan", "fix", "self-review"])
+@pytest.mark.parametrize("name", ["scan", "fix"])
 def test_a_value_that_cannot_be_printed_is_refused_in_a_command_the_agent_runs(name: str) -> None:
     with pytest.raises(HostStop) as refused:
         _builders()[name]("a$b")

@@ -136,6 +136,8 @@ FIXES: dict[str, str] = {
     "RUN_ROOT_UNSAFE": ".pilot-runs в проекте (или папка прогона в нём) — ссылка: junction или симлинк, прогоны по ссылкам не пишутся. Удалите ссылку "
                        "(rmdir для junction, rm для симлинка — содержимое целевой папки останется) и повторите команду: прогоны создаются в самом проекте",
     "SOURCE_TARGET_INVALID": "укажите --target путём внутри модуля (от его корня), который существует",
+    "CONTEXT_ROOT_INVALID": "paths.context в .skillsrc — папки проекта вне модуля: они должны быть (без «..» и ссылок) и не пересекаться ни с модулем, ни друг с другом; "
+                            "поправьте путь или уберите ключ у модуля и повторите команду",
     "DOCS_REQUIRED": "добавьте --docs <путь внутри проекта>",
     "MODULE_REQUIRED": "повторите команду с --module <id> из этого списка",
     "MODULE_ROOT_INVALID": "в .skillsrc у модуля root — путь его папки от корня проекта (папка есть, без «..» и ссылок); поправьте и повторите команду",
@@ -280,7 +282,7 @@ FIXES: dict[str, str] = {
     "PROFILE_NOT_IN_PACKAGE": "в этой поставке нет исполнения тестов — повтори команду без --profile или с --profile cases-only-v1: "
                               "кейсы и отчёт доступны, автотесты запускает тот, у кого есть полная поставка",
     "MODE_B_NOT_IN_PACKAGE": "эта поставка — для кейсов, режима автотестов в ней нет: не вызывай его команды; прогон local-pilot-v1, сделанный полной "
-                             "поставкой, продолжай её командами, а здесь начни новый — `scan --project <project> --new-run` без --profile",
+                             "поставкой, продолжай её командами, а здесь начни новый — `scan --project <project> --docs <документ> --new-run` без --profile",
     # --- the build is run by a human (materialize prints the command, ingest takes the reports) ---
     "EXEC_REPLACED": "exec заменён: `materialize --project <project> --run <run_id>` кладёт тесты в проект и печатает команду, человек её запускает, "
                      "`ingest --project <project> --run <run_id>` принимает отчёты",

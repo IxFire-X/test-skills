@@ -65,7 +65,7 @@ KNOWN = {
     "run_pipeline.py": 34,
     "run_receipts.py": 2,
     "run_report.py": 69,
-    "run_scan.py": 59,
+    "run_scan.py": 58,
     "run_store.py": 1,
     "run_tests.py": 25,
     "scope_pause.py": 20,

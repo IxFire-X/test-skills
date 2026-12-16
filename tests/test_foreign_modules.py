@@ -313,7 +313,7 @@ def test_the_hint_of_a_failed_skillsrc_check_names_the_module(tmp_path: Path, mo
     module = _ids(project)["app"]
 
     def broken(*args, **kwargs):
-        raise RuntimeError("boom")
+        raise ValueError("boom")  # a file that does not read is the project's; a RuntimeError is the package's: one row of its own (tests/test_scan_plan_shape.py)
 
     monkeypatch.setattr(scan_plan, "check_skillsrc", broken)
     rows = {row["id"]: row for row in check(project, ["app/docs/req.md"], "cases-only-v1", module)["checks"]}

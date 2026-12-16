@@ -19,4 +19,4 @@ the answer failed the check twice and the session waits for a verdict — the sa
 
 **Outcome and verdict.** The outcome (`ACCEPTED_WHOLE`/`PARTIAL`/`REWORK`) is decided by the BLOCKING findings on the real cases of the set. A finding on a control error (a canary) does not reject a case, so the reviewer's verdict «ТРЕБУЕТ ДОРАБОТКИ» with the outcome `ACCEPTED_WHOLE` is consistent: it is not your error and no reason to repeat the review.
 
-**SELF in advance.** The human's consent to a review in the same session can be given before `prepare` of the review: `scan --accept-self-review` (in the output — `details.self_review_scan`) or `review: {"self": true}` in `.skillsrc` (the human sets it).
+**SELF in advance.** The human's consent to a review in the same session can be given before `prepare` of the review: `scan --accept-self-review` (the same `scan` of the request with the flag) or `review: {"self": true}` in `.skillsrc` (the human sets it).

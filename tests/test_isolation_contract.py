@@ -106,7 +106,7 @@ def test_the_schema_takes_review_self_and_nothing_else_under_review(tmp_path: Pa
 def test_ready_says_the_question_is_answered_when_the_skillsrc_answers_it(tmp_path: Path) -> None:
     project = _python_project(tmp_path, runtime=False)
     plain = next(row for row in ready.check(project, [], "cases-only-v1")["checks"] if row["id"] == "review:isolation")
-    assert "accept-self-review" in plain["details"]["self_review_scan"] and "fix" not in plain  # PT: the row is OK, nothing to fix
+    assert "свежем контексте" in plain["message"] and "details" not in plain and "fix" not in plain  # PT: the row is OK, nothing to fix, and no command of the human's consent in it
     _with_review_self(project, True)
     answered = next(row for row in ready.check(project, [], "cases-only-v1")["checks"] if row["id"] == "review:isolation")
     assert "review.self" in answered["message"] and "fix" not in answered and "details" not in answered

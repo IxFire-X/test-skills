@@ -61,7 +61,7 @@ def test_scan_does_not_hide_a_fault_of_the_package(tmp_path: Path, monkeypatch) 
     project = _project(tmp_path)
     monkeypatch.setattr(scan_plan, "build_plan", broken)
     exit_code, answer = _scan(project, monkeypatch, docs=[DOC])
-    assert exit_code == 2 and answer["reason"] == "RuntimeError" and "проверка не закончена" not in str(answer), answer  # the common path, as before the plan
+    assert exit_code == 2 and answer["reason"] == "boom" and "проверка не закончена" not in str(answer), answer  # the common path, as before the plan
     assert not (project / ".pilot-runs").exists()
 
 

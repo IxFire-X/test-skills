@@ -132,19 +132,19 @@ def test_the_scan_gives_the_template_to_the_model_first(tmp_path: Path, monkeypa
 
 def test_ready_names_the_templates_that_came(tmp_path: Path) -> None:
     project = _project(tmp_path, {"src/web/views.py": VIEW, DETAIL: "<p></p>\n"})
-    row = check_context(project, {"root": "."}, [], build_inventory(project, project), "src/web")
+    [row] = check_context(project, {"root": "."}, [], build_inventory(project, project), "src/web")
     assert row["level"] == "OK" and "подтянуты шаблоны: 1 файлов" in row["message"] and DETAIL in row["message"]
 
 
 def test_ready_warns_when_the_code_puts_a_template_name_together(tmp_path: Path) -> None:
     project = _project(tmp_path, {"src/web/views.py": 'def show(name):\n    return render(name + ".html")\n    SUFFIX = ".html"\n', DETAIL: "<p></p>\n"})
-    row = check_context(project, {"root": "."}, [], build_inventory(project, project), "src/web")
+    [row] = check_context(project, {"root": "."}, [], build_inventory(project, project), "src/web")
     assert row["level"] == "WARN" and ".html" in row["message"] and "--target src/main" in row["fix"]
 
 
 def test_a_url_that_ends_with_html_is_no_warning(tmp_path: Path) -> None:
     project = _project(tmp_path, {"src/web/views.py": 'ROUTE = "/vets.html"\n', DETAIL: "<p></p>\n"})
-    assert check_context(project, {"root": "."}, [], build_inventory(project, project), "src/web")["level"] == "OK"
+    assert check_context(project, {"root": "."}, [], build_inventory(project, project), "src/web")[0]["level"] == "OK"
 
 
 def test_the_plan_reads_a_referenced_template_among_the_named_files(three) -> None:

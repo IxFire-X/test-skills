@@ -38,12 +38,6 @@ def test_a_document_that_changes_under_the_check_is_the_inventory_stop_of_scan(t
     assert _stops(report)[0]["fix"] == fix_for("INVENTORY_INVALID") and "ValueError" not in _stops(report)[0]["message"]
 
 
-def test_the_self_review_command_carries_the_reference(tmp_path: Path) -> None:
-    report = _check(csv_project(tmp_path), ["docs/req.md"], reference="cases/zephyr.csv")
-    row = next(row for row in report["checks"] if row["id"] == "review:isolation")
-    assert '--reference "cases/zephyr.csv"' in row["details"]["self_review_scan"]
-
-
 def test_a_reference_no_shell_takes_as_it_is_is_a_stop_of_the_command(tmp_path: Path) -> None:
     report = _check(csv_project(tmp_path), ["docs/req.md"], reference="cases/a`b.csv")
     assert [row["id"] for row in _stops(report)] == ["command"]

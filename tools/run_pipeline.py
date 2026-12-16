@@ -237,7 +237,8 @@ def cmd_scan(args: Any) -> int:
     # The plan of scan: every refusal that is known before a run is made — the request, .skillsrc, the module, the inventory, the documents, the context, the mode — is said here, by the first stop
     # of the plan, and no run or file of the project is written for it.  The plan reads the files of the request once; the command goes on with what it found.
     plan = scan_plan.build_plan(project, list(getattr(args, "docs", None) or []), profile=getattr(args, "profile", None), module=getattr(args, "module", None),
-                                target=getattr(args, "target", None), cases=getattr(args, "cases", None), reference=getattr(args, "reference", None), full=False)
+                                target=getattr(args, "target", None), cases=getattr(args, "cases", None), reference=getattr(args, "reference", None), full=False,
+                                accept_self_review=bool(getattr(args, "accept_self_review", False)))
     if refusals := scan_plan.refusals(plan):
         _print(scan_plan.refusal_payload(refusals[0]))
         return 2
@@ -245,6 +246,7 @@ def cmd_scan(args: Any) -> int:
     if plan["cases"]:
         args.cases, args.cases_read, args.cases_hidden, args.cases_sha256 = plan["cases"]
     args.plan_notes = scan_plan.plan_note_rows(plan)
+    args.plan_mode = plan["mode"] if plan["module"] is not None else None  # what the run goes in, worked out by the plan: the run does not work it out again
     args.plan_inventory, args.plan_inventory_key = plan.get("inventory"), plan.get("inventory_key")  # the first build of the scan, when nothing it writes before it changes the tree
     args.plan_skillsrc = _skillsrc_stamp(project)
     args.plan_warnings = [row["message"] for row in plan["verdicts"] if row["id"] == "docs:size" and row["level"] == "WARN"]

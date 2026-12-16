@@ -130,6 +130,18 @@ def run_root_is_unsafe(project: Path) -> bool:
     return _is_reparse(Path(project) / ".pilot-runs")
 
 
+def run_root_problem(project: Path) -> tuple[str, str] | None:
+    """``(text, fix)`` when no run can be written under the project: ``.pilot-runs`` is a link, or it is a file; None when it is a folder or is not there.
+    One answer for ``ready`` and ``scan``, each cause in its own words."""
+    runs = Path(project) / ".pilot-runs"
+    if _is_reparse(runs):
+        return ".pilot-runs в проекте — ссылка (junction или симлинк): прогоны по ссылкам не пишутся", ""
+    if os.path.lexists(runs) and not runs.is_dir():
+        return (".pilot-runs в проекте — файл, а не папка: прогонам некуда лечь",
+                "переименуйте или удалите файл .pilot-runs (он не от пакета) и повторите команду: прогоны создаются в папке с этим именем")
+    return None
+
+
 def run_roots(project: Path) -> list[Path]:
     """The run folders of ``<project>/.pilot-runs`` by name, sorted — the one list of the runs of a project that every command reads.  Each entry is told by a look
     at the entry itself: a link (a symlink, a junction) and a file are no run, and a link is not followed; a ``.pilot-runs`` that is a link, or is missing, has none."""

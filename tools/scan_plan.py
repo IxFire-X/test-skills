@@ -10,6 +10,7 @@ Only the standard library at module level, as ``ready``: every part of the packa
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -19,6 +20,29 @@ import types
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from tools import (
+    build_context,
+    cases_import,
+    cases_scope,
+    discover_project,
+    doc_sections,
+    execution_gate,
+    fixes,
+    init_skillsrc,
+    json_cli,
+    module_ids,
+    openspec_scope,
+    output_guard,
+    project_inventory,
+    run_journal,
+    run_scan,
+    run_store,
+    scan_rules,
+    skillsrc_manifest,
+    stack_catalog,
+    stages,
+    stand,
+)
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 
 PACK = Path(__file__).resolve().parents[1]
@@ -41,9 +65,7 @@ def verdict(check_id: str, level: str, code: str, detail: str, fix: str | None =
             details: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """A verdict with a code: ``scan`` refuses with its ``code``, ``detail``, ``fix`` and ``cause``; the row of ``ready`` is its ``message`` (the phrase of the code first, then the
     code and the text, the code said once).  A row without a code (``_row``) is what ``ready`` alone stops on."""
-    from tools.fixes import human_for  # lazy: a broken pack is a row of the plan, not a traceback
-
-    human = human_for(code, cause) if level == "STOP" else None
+    human = fixes.human_for(code, cause) if level == "STOP" else None
     said = detail if code in detail else f"{code}: {detail}"
     row = _row(check_id, block, level, f"{human} ({said})" if human else said, fix, details)
     row.update(code=code, detail=detail, cause=cause)
@@ -52,17 +74,14 @@ def verdict(check_id: str, level: str, code: str, detail: str, fix: str | None =
 
 def stop_of(error: BaseException, check_id: str, *, block: str = CASES) -> dict[str, Any]:
     """The stop a refusal of ``scan`` is: ``HostStop``, ``CasesImportError``, ``SkillsrcError``, ``ContextStop``, or a ``ValueError`` that begins with its code (``CODE: text; fix: …``)."""
-    from tools.fixes import fix_for  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.json_cli import error_code_prefix, error_fields  # lazy: a broken pack is a row of the plan, not a traceback
-
     cause = str(getattr(error, "cause", "") or "")
     if hasattr(error, "code") and not isinstance(error, OSError):
         code = str(error.code)
         detail = str(getattr(error, "detail", None) or error)
-        fix = getattr(error, "fix", None) or fix_for(code, cause)
+        fix = getattr(error, "fix", None) or fixes.fix_for(code, cause)
         return verdict(check_id, "STOP", code, detail.split("; fix: ")[0], fix, block=block, cause=cause)
-    if isinstance(error, ValueError) and error_code_prefix(str(error)):
-        fields = error_fields(error)
+    if isinstance(error, ValueError) and json_cli.error_code_prefix(str(error)):
+        fields = json_cli.error_fields(error)
         code = fields["code"]
         return verdict(check_id, "STOP", code, fields["message"].split("; fix: ")[0].removeprefix(f"{code}: "), fields.get("fix"), block=block, cause=cause)
     raise error
@@ -80,9 +99,7 @@ def _pack_root_in(root: Path) -> Path | None:
 
 
 def _init_command(project: Path, module: str | None = None) -> str:
-    from tools.run_pipeline import printed  # lazy: a broken pack is a row of the plan, not a traceback
-
-    return f"{printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}" + (f" --module {printed(module)}" if module else "")
+    return f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + (f" --module {run_scan.printed(module)}" if module else "")
 
 
 _LEGACY_KEYS = {"limits": "limits", "review": "review", "service_url_env": "service_url_env", "include": "paths.include",
@@ -103,9 +120,8 @@ def legacy_yaml_keys(project: Path) -> list[str] | None:
         return None
     if not text.strip() or text.lstrip().startswith(("{", "[")):  # a JSON array is no YAML either (invalid_shape, with its fix)
         return None
-    from tools.skillsrc_manifest import json_with_comments  # lazy: a broken pack is a row of the plan, not a traceback
 
-    if json_with_comments(text):  # a file that begins with // is JSON with comments, not YAML
+    if skillsrc_manifest.json_with_comments(text):  # a file that begins with // is JSON with comments, not YAML
         return None
     lines, found, depth = text.splitlines(), [], None
     for number, line in enumerate(lines, 1):
@@ -136,42 +152,37 @@ def _question_text(questions: Any) -> str:
 
 def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, Any]]:
     """Validity of .skillsrc and its drift from the project, through the existing init flow (no write)."""
-    from tools.fixes import fix_for  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.init_skillsrc import answers_hint, ensure_skillsrc  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.stack_catalog import NO_MODULE_ERRORS  # the package is imported inside the check that needs it (ready starts before its dependencies are known)
-    from tools.skillsrc_manifest import COMMENTS_FIX, COMMENTS_MESSAGE, json_with_comments, skillsrc_file_problem  # lazy: a broken pack is a row of the plan, not a traceback
-
-    unreadable = skillsrc_file_problem(Path(project) / ".skillsrc")  # the scan's SKILLSRC_UNREADABLE, seen here first
+    unreadable = skillsrc_manifest.skillsrc_file_problem(Path(project) / ".skillsrc")  # the scan's SKILLSRC_UNREADABLE, seen here first
     if unreadable is not None:
-        return [_row("skillsrc", CASES, "STOP", f"SKILLSRC_UNREADABLE: {unreadable}", fix_for("SKILLSRC_UNREADABLE"))]
+        return [_row("skillsrc", CASES, "STOP", f"SKILLSRC_UNREADABLE: {unreadable}", fixes.fix_for("SKILLSRC_UNREADABLE"))]
     try:
-        commented = json_with_comments((Path(project) / ".skillsrc").read_bytes().decode("utf-8-sig"))
+        commented = skillsrc_manifest.json_with_comments((Path(project) / ".skillsrc").read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError):
         commented = False
     if commented:  # said as it is, before the file is taken for anything else
-        return [_row("skillsrc", CASES, "STOP", COMMENTS_MESSAGE, COMMENTS_FIX)]
+        return [_row("skillsrc", CASES, "STOP", skillsrc_manifest.COMMENTS_MESSAGE, skillsrc_manifest.COMMENTS_FIX)]
     legacy = legacy_yaml_keys(project)
     if legacy is not None:
         keys = legacy or ["в файле нет limits, review, service_url_env, paths.include, projection — переносить нечего"]
         return [_row("skillsrc", CASES, "STOP", ".skillsrc в старом формате YAML: пакет читает JSON",
                      "переименуйте .skillsrc в .skillsrc.yaml.bak, создайте новый: " + _init_command(project, module) + " --write; затем перенесите в него "
                      "значения этих ключей (в JSON): " + " | ".join(keys), {"legacy_yaml_keys": keys})]
-    receipt = ensure_skillsrc(Path(project), {}, write=False, selected_module=module)
+    receipt = init_skillsrc.ensure_skillsrc(Path(project), {}, write=False, selected_module=module)
     status = receipt.get("status")
     if receipt.get("_appended") and status in {"preview", "needs_input"}:  # the file has no module of the task: scan adds it, the written ones stay
         if status == "preview":
             return [_row("skillsrc", CASES, "OK", f".skillsrc валиден; модуля {receipt['_appended']} в нём нет — первый scan допишет его по проекту, записанные модули не тронет")]
         return [_row("skillsrc", CASES, "STOP", f"в .skillsrc нет модуля {receipt['_appended']}: " + _question_text(receipt.get("questions")),
-                     answers_hint(Path(project), receipt.get("questions") or [], module), {"questions": receipt.get("questions")})]
+                     init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module), {"questions": receipt.get("questions")})]
     if module is None and (status == "conflict" or status == "needs_input" and not (Path(project) / ".skillsrc").is_file()) and module_choice(project):
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
-    if status == "error" and receipt.get("_fix") and NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop, with or without a .skillsrc: no module of a supported stack
+    if status == "error" and receipt.get("_fix") and stack_catalog.NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop, with or without a .skillsrc: no module of a supported stack
         return [_row("skillsrc", CASES, "STOP", str(receipt["_message"]), str(receipt["_fix"]), {"no_module": True})]
     if not (Path(project) / ".skillsrc").is_file():
         return [_row("skillsrc", CASES, "OK", ".skillsrc нет — первый scan создаст его по проекту")] if status in {"preview", "created"} else \
             [_row("skillsrc", CASES, "STOP", ".skillsrc не создаётся: " + (_question_text(receipt.get("questions")) if status == "needs_input"
                                                                          else f"{status} {receipt.get('errors') or receipt.get('questions')}"),
-                  answers_hint(Path(project), receipt.get("questions") or [], module) if status == "needs_input" else _init_command(project, module))]
+                  init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module) if status == "needs_input" else _init_command(project, module))]
     if status in {"unchanged", "preview"}:
         return [_row("skillsrc", CASES, "OK", ".skillsrc валиден и совпадает с проектом")]
     proposal = receipt.get("proposal")
@@ -194,7 +205,7 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
         return [_row("skillsrc", CASES, "OK", ".skillsrc валиден; scan возьмёт его как есть (обнаружение по проекту не однозначно)",
                      None, {"questions": receipt.get("questions")})]
     if status == "conflict":
-        return [_row("skillsrc", CASES, "STOP", f".skillsrc требует ответа ({status})", answers_hint(Path(project), receipt.get("questions") or [], module),
+        return [_row("skillsrc", CASES, "STOP", f".skillsrc требует ответа ({status})", init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module),
                      {"questions": receipt.get("questions")})]
     if receipt.get("_fix"):  # a foreign file — what is wrong in it (the key or the line) and the way out
         return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {receipt.get('_message')}", str(receipt["_fix"]))]
@@ -203,12 +214,10 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
 
 def _test_change(project: Path) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
     """The ``test`` section of the first module now and as the project detection would write it (values for the diff)."""
-    from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc  # lazy: a broken pack is a row of the plan, not a traceback
-
     try:
-        existing = normalize_skillsrc(load_skillsrc(Path(project) / ".skillsrc"))["modules"]
+        existing = skillsrc_manifest.normalize_skillsrc(skillsrc_manifest.load_skillsrc(Path(project) / ".skillsrc"))["modules"]
         proposed = proposed_modules(project)
-    except Exception:  # noqa: BLE001 - the diff values are a courtesy; the structural diff above is the binding part
+    except (OSError, ValueError):  # the diff values are a courtesy; the structural diff above is the binding part (a file that does not read, an answer init cannot give)
         return None, None
     by_id = {str(module.get("id")): module for module in proposed}
     for module in existing:
@@ -217,51 +226,40 @@ def _test_change(project: Path) -> tuple[Mapping[str, Any] | None, Mapping[str, 
     return None, None
 
 
-def _modules(project: Path, selected: str | None = None) -> list[dict[str, Any]]:
-    from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc  # lazy: a broken pack is a row of the plan, not a traceback
-
-    from tools.init_skillsrc import module_absent  # the init flow is read when a module is named, not at import
-
+def _modules(project: Path, selected: str | None = None, discovery: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     path = Path(project) / ".skillsrc"
     if path.is_file():
-        document = load_skillsrc(path)
-        written = list(normalize_skillsrc(document)["modules"])
-        if module_absent(document, selected):  # the module of the task the file lacks: the one scan adds
-            from tools.module_ids import select  # read only for a module the file lacks
+        document = skillsrc_manifest.load_skillsrc(path)
+        written = list(skillsrc_manifest.normalize_skillsrc(document)["modules"])
+        if init_skillsrc.module_absent(document, selected):  # the module of the task the file lacks: the one scan adds
 
-            chosen = select(proposed_modules(project, selected, known_only=True), str(selected))
+            chosen = module_ids.select(proposed_modules(project, selected, known_only=True), str(selected))
             written += [chosen] if chosen is not None else []
         return written
-    return proposed_modules(project, selected)
+    return proposed_modules(project, selected, discovery=discovery)
 
 
 run_modules = _modules  # the modules of a run as ready and scan see them (public name for run_scan)
 
 
-def proposed_modules(project: Path, selected: str | None = None, known_only: bool = False) -> list[dict[str, Any]]:
-    """The modules the first scan would write into a missing .skillsrc; ``known_only``: none when ``selected`` is no module of the project."""
-    from tools.discover_project import discover_project  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.init_skillsrc import compile_skillsrc, not_selected_defaults, omit_foreign_open  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.skillsrc_manifest import normalize_skillsrc  # lazy: a broken pack is a row of the plan, not a traceback
-
+def proposed_modules(project: Path, selected: str | None = None, known_only: bool = False, discovery: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """The modules the first scan would write into a missing .skillsrc; ``known_only``: none when ``selected`` is no module of the project; ``discovery``: the look at the project
+    the caller has taken already."""
     root = Path(project).resolve()
-    discovery = discover_project(root)
+    discovery = discovery if discovery is not None else discover_project.discover_project(root)
     if known_only and selected is not None:
-        from tools.module_ids import select  # read only for a named module
-
-        if select(discovery.get("modules", []), selected) is None:  # a name the project does not know: no question about the others, select_module says so
+        if module_ids.select(discovery.get("modules", []), selected) is None:  # a name the project does not know: no question about the others, select_module says so
             return []
-    discovery, _omitted = omit_foreign_open(discovery, selected)  # a module outside the task with a question is not written
-    return list(normalize_skillsrc(compile_skillsrc(discovery, not_selected_defaults(discovery, selected)[0], root))["modules"])
+    discovery, _omitted = init_skillsrc.omit_foreign_open(discovery, selected)  # a module outside the task with a question is not written
+    return list(skillsrc_manifest.normalize_skillsrc(init_skillsrc.compile_skillsrc(discovery, init_skillsrc.not_selected_defaults(discovery, selected)[0], root))["modules"])
 
 
-def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = None) -> str | None:
-    """«назовите модуль: --module <id>; модули: …» for a project of several modules when none is named (up to 12 ids), else None.  ``modules``: what ``.skillsrc`` holds, when the caller has read it."""
-    from tools.discover_project import discover_project  # lazy: a broken pack is a row of the plan, not a traceback
-
+def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = None, discovery: Mapping[str, Any] | None = None) -> str | None:
+    """«назовите модуль: --module <id>; модули: …» for a project of several modules when none is named (up to 12 ids), else None.  ``modules``: what ``.skillsrc`` holds, ``discovery``: the look at the project, when the caller has them."""
     try:
-        found = (modules if modules is not None else _modules(project)) if (Path(project) / ".skillsrc").is_file() else discover_project(Path(project).resolve())["modules"]
-    except Exception:  # noqa: BLE001 - the other rows say what is wrong with the project
+        found = (modules if modules is not None else _modules(project)) if (Path(project) / ".skillsrc").is_file() else (
+            discovery if discovery is not None else discover_project.discover_project(Path(project).resolve()))["modules"]
+    except (OSError, ValueError):  # the other rows say what is wrong with the project
         return None
     ids = [str(item["id"]) for item in found]
     return f"назовите модуль: --module <id>; модули: {', '.join(ids[:12])}" + (f" …и ещё {len(ids) - 12}" if len(ids) > 12 else "") if len(ids) > 1 else None
@@ -277,26 +275,20 @@ SHARED_ROWS = {  # by stand.SHARED_DATA_DEFAULT: what a module without the key g
 
 def check_shared_data(module: Mapping[str, Any]) -> dict[str, Any] | None:
     """One OK row for a module without ``shared_data`` (a module at a stand is shared and needs none): what the package takes and the key that says otherwise."""
-    from tools.skillsrc_manifest import module_test_level  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.stand import SHARED_DATA_DEFAULT  # lazy: a broken pack is a row of the plan, not a traceback
-
-    if "shared_data" in module or (module_test_level(module) or ("",))[0] == "stand":
+    if "shared_data" in module or (skillsrc_manifest.module_test_level(module) or ("",))[0] == "stand":
         return None
-    said, fix = SHARED_ROWS[SHARED_DATA_DEFAULT]
+    said, fix = SHARED_ROWS[stand.SHARED_DATA_DEFAULT]
     return _row("data:shared", CASES, "OK", said, fix.format(id=module.get("id")))
 
 
 def _docs_rels(root: Path, docs: Sequence[str]) -> list[str]:
     """The existing files of --docs inside the project, as paths from its root (the others are the docs rows' business).
     ``путь#Раздел`` is the file ``путь``; the heading is the docs row's business."""
-    from tools.doc_sections import resolve_spec  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.output_guard import local_path_text  # lazy: a broken pack is a row of the plan, not a traceback
-
     rels = []
     for raw in docs:
-        if not local_path_text(raw):  # the docs row has refused it
+        if not output_guard.local_path_text(raw):  # the docs row has refused it
             continue
-        candidate = Path(resolve_spec(root, raw)[0])
+        candidate = Path(doc_sections.resolve_spec(root, raw)[0])
         path = (candidate if candidate.is_absolute() else root / candidate).resolve()
         if path.is_file() and path.is_relative_to(root):
             rels.append(path.relative_to(root).as_posix())
@@ -305,28 +297,21 @@ def _docs_rels(root: Path, docs: Sequence[str]) -> list[str]:
 
 def _no_autotest_said(module: Mapping[str, Any]) -> tuple[str, str] | None:
     """``(refusal, fix)`` for a module whose language the package writes no autotests in, or whose test folder is a Kotlin one."""
-    from tools.discover_project import kotlin_tests  # imported where used, as the one below
-    from tools.stack_catalog import NO_AUTOTEST_FIX, no_autotest_message  # imported where used: ready starts before its dependencies are known
-
     language = (module.get("stack") or {}).get("language") if isinstance(module.get("stack"), Mapping) else None
-    said = no_autotest_message(language, language == "java" and kotlin_tests(dict(module)))
-    return None if said is None else (said, NO_AUTOTEST_FIX)
+    said = stack_catalog.no_autotest_message(language, language == "java" and discover_project.kotlin_tests(dict(module)))
+    return None if said is None else (said, stack_catalog.NO_AUTOTEST_FIX)
 
 
 def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     """Whether the module can be built and tested by the package: ``{"ready", "reason", "fix"}`` (only reads)."""
-    from tools.run_scan import printed_or  # lazy: a broken pack is a row of the plan, not a traceback
-
     root = Path(project).resolve()
     module_root = root / str(module.get("root") or ".")
     test = module.get("test") if isinstance(module.get("test"), Mapping) else None
     language = (module.get("stack") or {}).get("language") if isinstance(module.get("stack"), Mapping) else None
     problems: list[tuple[str, str]] = []
     if test is None:
-        from tools.init_skillsrc import build_tool_missing  # lazy: a broken pack is a row of the plan, not a traceback
-
         # the reason init gave (no build tool), else the general one
-        problems.append(build_tool_missing(module, root) or ("у модуля нет тестового адаптера в .skillsrc", _init_command(project, str(module.get("id") or "") or None)))
+        problems.append(init_skillsrc.build_tool_missing(module, root) or ("у модуля нет тестового адаптера в .skillsrc", _init_command(project, str(module.get("id") or "") or None)))
     else:
         adapter = str(test.get("adapter_id"))
         if adapter in {"maven-wrapper:selected-symbols-v1", "gradle-wrapper:selected-symbols-v1"}:
@@ -344,17 +329,15 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
                     problems.append((f"{test.get('wrapper')}: {state}, системного mvn нет",
                                      "установите Maven (mvn в PATH) или добавьте mvnw в проект (chmod +x mvnw); агент его не создаёт"))
         elif adapter == "maven:selected-symbols-v1":
-            from tools.project_inventory import InventoryError, system_maven_path  # lazy: a broken pack is a row of the plan, not a traceback
-
             try:
-                system_maven_path(str(test.get("executable")))
-            except (InventoryError, OSError) as error:
+                project_inventory.system_maven_path(str(test.get("executable")))
+            except (project_inventory.InventoryError, OSError) as error:
                 problems.append((f"системный mvn недоступен: {error}", "установите Maven и добавьте mvn в PATH"))
         elif adapter == "pytest:selected-symbols-v1":
             interpreter = module_root / str(test.get("interpreter") or "")
             if not interpreter.is_file():
                 problems.append((f"интерпретатор модуля {test.get('interpreter')} не найден",
-                                 f"создайте окружение модуля: python -m venv {printed_or(module_root / '.venv', '<папка модуля>/.venv')} и установите его тестовые зависимости"))
+                                 f"создайте окружение модуля: python -m venv {run_scan.printed_or(module_root / '.venv', '<папка модуля>/.venv')} и установите его тестовые зависимости"))
     if language == "java" and not (os.environ.get("JAVA_HOME") or shutil.which("java")):
         problems.append(("JDK не найден (нет JAVA_HOME и java в PATH)", "установите JDK и задайте JAVA_HOME"))
     if not problems:
@@ -362,31 +345,16 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     return {"ready": False, "reason": "; ".join(reason for reason, _fix in problems), "fix": "; ".join(fix for _reason, fix in problems)}
 
 
-def _self_review_scan(project: Path, docs: Sequence[str], profile: str, module: str | None, target: str | None = None, cases: str | None = None,
-                      reference: str | None = None) -> str:
-    """The full scan command of this very request plus the flag — an agent runs a fix verbatim (package python); every value
-    through ``printed``."""
-    from tools.run_pipeline import printed  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.run_scan import command_token  # lazy: a broken pack is a row of the plan, not a traceback
-
-    parts = [f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)}", *(f"--docs {printed(doc)}" for doc in docs),
-             f"--profile {command_token(profile)}", *([f"--module {printed(module)}"] if module else []), *([f"--target {printed(target)}"] if target else []),
-             *([f"--cases {printed(cases)}"] if cases else []), *([f"--reference {printed(reference)}"] if reference else []), "--accept-self-review"]
-    return " ".join(parts)
-
-
 def check_test_level(module: Mapping[str, Any]) -> dict[str, Any]:
     """The level of the module's autotests — declared (OK) or derived (WARN with the key to write); a module without tests has none."""
-    from tools.skillsrc_manifest import level_derived_note, module_test_level  # lazy: a broken pack is a row of the plan, not a traceback
-
-    found = module_test_level(module)
+    found = skillsrc_manifest.module_test_level(module)
     if found is None:
         return _row("test:level", CASES, "OK", "у модуля нет блока test: уровня автотестов нет")
     if (module.get("paths") or {}).get("context") and not module.get("service_url_env"):  # before the derived «stand»: it needs the variable
         return _row("test:level", CASES, "WARN", f"у модуля {module.get('id')} есть paths.context, но нет service_url_env: {BUILD_FAILS_TO_CASES}",
                     f"если нужны автотесты против стенда — впишите в .skillsrc у модуля {module.get('id')} service_url_env: <ИМЯ> — переменную "
                     "окружения с адресом поднятого стенда")
-    note = level_derived_note(module)
+    note = skillsrc_manifest.level_derived_note(module)
     if note is not None:
         return _row("test:level", CASES, "WARN", f"TEST_LEVEL_DERIVED: {note[0]}", note[1])
     return _row("test:level", CASES, "OK", f"уровень автотестов: {found[0]} (задан в .skillsrc)")
@@ -395,18 +363,10 @@ def check_test_level(module: Mapping[str, Any]) -> dict[str, Any]:
 def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str] = (), cases: bool = False, excludes: Sequence[str] = (), state: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """An area a change of OpenSpec touches whose spec.md has no «### Requirement:» — the line scan warns with, before any model; a docs row says a document that does not read.
     A run of the change only (``paths`` — the inventory, ``excludes`` — paths.exclude of .skillsrc): the lines of its scope, its neighbours and what does not apply, as scan says them."""
-    import hashlib  # lazy: a broken pack is a row of the plan, not a traceback
-
-    from tools.build_context import RequirementConflict, openspec_applied, openspec_change_only, openspec_selected_changes, openspec_unmarked_areas, openspec_unnamed_baseline  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.openspec_scope import DISPUTED, NEIGHBOURS, PARTIAL, SCOPE  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.output_guard import OutputRefused, project_file  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.run_scan import UNMARKED_BASELINE, expand_docs  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.scan_rules import include_mode  # lazy: a broken pack is a row of the plan, not a traceback
-
     root = Path(project).resolve()
     try:
-        files = list((state or {}).get("docs") or expand_docs(root, list(docs)))
-    except Exception:  # noqa: BLE001 - the docs rows and the context row say what does not read
+        files = list((state or {}).get("docs") or run_scan.expand_docs(root, list(docs)))
+    except (run_scan.HostStop, OSError, ValueError):  # the docs rows and the context row say what does not read
         return []
     named = _docs_rels(root, files)
 
@@ -414,35 +374,32 @@ def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str]
         found = []
         for rel in rels:
             try:
-                text = project_file(root, rel).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError, OutputRefused):
+                text = output_guard.project_file(root, rel).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError, output_guard.OutputRefused):
                 continue
             found.append({"path": rel, "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(), "content": text, **mark})
         return found
 
     entries = [dict(row) for row in (state or {}).get("entries") or [] if str(row["path"]).startswith("openspec/")] if state and "entries" in state else read([rel for rel in named if rel.startswith("openspec/")])  # the documents the request was read into once
-    rows = [_row("openspec:unmarked", CASES, "WARN", UNMARKED_BASELINE.format(area=area), "это не стоп; чтобы был регресс области, владелец базы размечает требования разделами `### Requirement:`")
-            for area in openspec_unmarked_areas(entries)]
-    base = openspec_change_only(named, list(paths), cases)
+    rows = [_row("openspec:unmarked", CASES, "WARN", run_scan.UNMARKED_BASELINE.format(area=area), "это не стоп; чтобы был регресс области, владелец базы размечает требования разделами `### Requirement:`")
+            for area in build_context.openspec_unmarked_areas([row for row in entries if not row.get("section")])]
+    base = build_context.openspec_change_only(named, list(paths), cases)
     if not base:
         return rows
-    areas = [path for path in paths if openspec_unnamed_baseline(path, named) and path not in base and include_mode(path, excludes) != "full"]
-    proposals = [path for name in sorted(openspec_selected_changes(named)) if (path := f"openspec/changes/{name}/proposal.md") in paths]
+    areas = [path for path in paths if build_context.openspec_unnamed_baseline(path, named) and path not in base and scan_rules.include_mode(path, excludes) != "full"]
+    proposals = [path for name in sorted(build_context.openspec_selected_changes(named)) if (path := f"openspec/changes/{name}/proposal.md") in paths]
     try:
-        _applied, lines = openspec_applied(entries + read(base, base=True) + read([*areas, *proposals], context=True))
-    except RequirementConflict:  # the context row stops on it, as scan does
+        _applied, lines = build_context.openspec_applied(entries + read(base, base=True) + read([*areas, *proposals], context=True))
+    except build_context.RequirementConflict:  # the context row stops on it, as scan does
         return rows
-    disputed = [line for line in lines if line.startswith(DISPUTED)]
-    for head, row_id, level in ((SCOPE, "openspec:scope", "OK"), (NEIGHBOURS, "openspec:neighbours", "WARN"), (PARTIAL, "openspec:partial", "WARN")):
-        rows += [_row(row_id, CASES, level, line, details={"disputed": disputed} if head == PARTIAL else None) for line in lines if line.startswith(head)]
+    disputed = [line for line in lines if line.startswith(openspec_scope.DISPUTED)]
+    for head, row_id, level in ((openspec_scope.SCOPE, "openspec:scope", "OK"), (openspec_scope.NEIGHBOURS, "openspec:neighbours", "WARN"), (openspec_scope.PARTIAL, "openspec:partial", "WARN")):
+        rows += [_row(row_id, CASES, level, line, details={"disputed": disputed} if head == openspec_scope.PARTIAL else None) for line in lines if line.startswith(head)]
     return rows
 
 
 def check_size(project: Path, docs: Sequence[str], automation: bool, language: str | None = None, state: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """The numbers of the plain documents against what one review holds (``build_context.large_document``): a line, never a stop — the plan stops a run that cannot be reviewed."""
-    from tools.build_context import large_document, say  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.doc_sections import resolve_spec  # lazy: a broken pack is a row of the plan, not a traceback
-
     root = Path(project).resolve()
     documents: dict[str, str] = {}
     named: dict[str, list[str]] = {}
@@ -452,13 +409,13 @@ def check_size(project: Path, docs: Sequence[str], automation: bool, language: s
             if rel not in held:
                 continue  # the docs row says it
             documents[rel] = held[rel]
-            if heading := resolve_spec(root, raw)[1]:
+            if heading := doc_sections.resolve_spec(root, raw)[1]:
                 named.setdefault(rel, []).append(heading)
     try:
-        found = large_document(root, documents, named, automation, language=language)
+        found = build_context.large_document(root, documents, named, automation, language=language)
     except (OSError, ValueError):  # a foreign .skillsrc (SkillsrcError is a ValueError): the skillsrc row says what is wrong
         return []
-    return [_row("docs:size", CASES, "WARN", say(found[1], found[2]))] if found else []
+    return [_row("docs:size", CASES, "WARN", build_context.say(found[1], found[2]))] if found else []
 
 
 # ---- the stages of the plan -------------------------------------------------------------------------------------------------------------------------------
@@ -466,49 +423,44 @@ def check_size(project: Path, docs: Sequence[str], automation: bool, language: s
 
 def select_module(modules: Sequence[Mapping[str, Any]], module_id: str | None) -> tuple[Mapping[str, Any] | None, str | None]:
     """The module of the request by the one selection of ``scan`` (``skillsrc_manifest.select_module``): ``(module, None)``, or ``(None, the code that refused)``."""
-    from tools.skillsrc_manifest import SkillsrcError, select_module as selected  # lazy: a broken pack is a row of the plan, not a traceback
-
     try:
-        return selected({"modules": list(modules)}, module_id), None
-    except SkillsrcError as error:
+        return skillsrc_manifest.select_module({"modules": list(modules)}, module_id), None
+    except skillsrc_manifest.SkillsrcError as error:
         return None, error.code
 
 
 def module_unknown(modules: Sequence[Mapping[str, Any]], module_id: str | None) -> tuple[str, str]:
     """``(text, fix)`` of ``MODULE_UNKNOWN`` — the one text of ``ready`` and ``scan``."""
-    from tools.run_scan import printed_or  # lazy: a broken pack is a row of the plan, not a traceback
-
     known = ", ".join(f"{row['id']} (root {row.get('root')})" for row in modules)
     ids = [str(row["id"]) for row in modules]
     return (f"модуля {module_id} нет в .skillsrc: --module — id модуля или путь его папки; модули: {known}",
-            f"--module {printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids))
+            f"--module {run_scan.printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids))
 
 
 def check_module(project: Path, module_id: str | None) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
     held: list[dict[str, Any]] | None = None
-    if module_id is None and (Path(project) / ".skillsrc").is_file():  # the file is read once for the question and for the choice
+    discovery = None if (Path(project) / ".skillsrc").is_file() else discover_project.discover_project(Path(project).resolve())  # the project is looked at once: for the question and for the choice
+    if module_id is None and discovery is None:  # the file is read once for the question and for the choice
         try:
             held = _modules(project, None)
-        except Exception:  # noqa: BLE001 - said below, by the choice itself
+        except (OSError, ValueError):  # said below, by the choice itself
             held = None
-    choice = module_choice(project, held) if module_id is None else None
+    choice = module_choice(project, held, discovery) if module_id is None else None
     if choice:
         return verdict("module", "STOP", "MODULE_REQUIRED", choice, "повторите команду с --module <id> из этого списка"), None
-    modules = held if held is not None else _modules(project, module_id)
+    modules = held if held is not None else _modules(project, module_id, discovery)
     module, problem = select_module(modules, module_id)
     if module is None:
         if problem == "module_unknown" or (module_id is not None and modules):
             detail, fix = module_unknown(modules, module_id)
             return verdict("module", "STOP", "MODULE_UNKNOWN", detail, fix), None
         return _row("module", CASES, "STOP", "модулей нет" if not modules else f"модуль выбрать нельзя: {problem}", "укажите --module <ID> из списка"), None
-    from tools.module_ids import legacy_warning  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.run_journal import module_path_problem  # lazy: a broken pack is a row of the plan, not a traceback
 
-    problem = module_path_problem(Path(project).resolve(), module.get("root"))  # what create_attempt checks, before the scan meets it
+    problem = run_journal.module_path_problem(Path(project).resolve(), module.get("root"))  # what create_attempt checks, before the scan meets it
     if problem is not None:
         return verdict("module", "STOP", "MODULE_ROOT_INVALID", f"модуль {module.get('id')}: {problem}",
                        "в .skillsrc у модуля root — путь его папки от корня проекта (папка есть, без «..» и ссылок); поправьте и повторите команду"), None
-    legacy = legacy_warning(module, module_id)
+    legacy = module_ids.legacy_warning(module, module_id)
     if legacy is not None:  # the old hex id works; the row says what to write instead
         return _row("module", CASES, "WARN", f"модуль {module.get('id')} ({module.get('root')}); {legacy}", legacy.split("пишите ", 1)[1]), module
     return _row("module", CASES, "OK", f"модуль {module.get('id')} ({module.get('root')})"), module
@@ -522,12 +474,10 @@ def _docs_id(error: BaseException, typed: Sequence[str]) -> str:
 
 def _doc_rows(project: Path, typed: Sequence[str], entries: Sequence[Mapping[str, str]]) -> list[dict[str, Any]]:
     """The OK row of each document named: what it is and how large — from the entries the request was read into once."""
-    from tools.doc_sections import resolve_spec  # lazy: a broken pack is a row of the plan, not a traceback
-
     root, rows = Path(project).resolve(), []
     held = {str(entry["path"]): entry for entry in entries}
     for raw in typed:
-        spec, heading = resolve_spec(root, raw)
+        spec, heading = doc_sections.resolve_spec(root, raw)
         candidate = Path(spec)
         path = (candidate if candidate.is_absolute() else root / candidate).resolve()
         if path.is_dir():
@@ -545,9 +495,6 @@ def _doc_rows(project: Path, typed: Sequence[str], entries: Sequence[Mapping[str
 def request_verdicts(project: Path, typed: Sequence[str], cases: str | None, reference: str | None, state: dict[str, Any], request: Any) -> list[dict[str, Any]]:
     """The request as typed: a document (or the cases) is named, every value prints in a command, each document reads, the CSV of ``--cases`` is the file ``scan`` takes.
     The files are read once, into ``state`` (``docs``, ``entries``, ``texts``, ``cases``)."""
-    from tools import run_scan  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.cases_import import CasesImportError  # lazy: a broken pack is a row of the plan, not a traceback
-
     rows: list[dict[str, Any]] = []
     if not typed and not cases:
         rows.append(verdict("docs", "STOP", "DOCS_REQUIRED", "не указан ни один документ требований", "добавьте --docs <путь внутри проекта>"))
@@ -561,32 +508,33 @@ def request_verdicts(project: Path, typed: Sequence[str], cases: str | None, ref
         try:
             state["entries"], _raw, state["texts"] = run_scan.docs_full(project, state["docs"])
             rows.extend(_doc_rows(project, typed, state["entries"]))
-        except (run_scan.HostStop, ValueError, OSError) as error:
+        except (run_scan.HostStop, ValueError) as error:
             state["docs_stop"] = True
-            each = _each_document(project, typed) if state.get("full") and len(typed) > 1 else []
+            each = _each_document(project, typed, state) if state.get("full") and len(typed) > 1 else []
             rows.extend(each or [stop_of(error, _docs_id(error, typed))])
     if cases:
         try:
             rel, count, hidden, _pinned = state["cases"] = run_scan.check_cases(project, cases)
             rows.append(_row("cases", CASES, "OK", f"{rel}: кейсов {count} — scan --cases возьмёт их" + (f". {hidden}" if hidden else "")))
-        except (run_scan.HostStop, CasesImportError) as refusal:
+        except (run_scan.HostStop, cases_import.CasesImportError) as refusal:
             state["cases"] = None
             rows.append(stop_of(refusal, "cases"))
     return rows
 
 
-def _each_document(project: Path, typed: Sequence[str]) -> list[dict[str, Any]]:
+def _each_document(project: Path, typed: Sequence[str], state: dict[str, Any]) -> list[dict[str, Any]]:
     """``ready`` only: every document that does not read says so, not the first alone (``scan`` refuses by the first).  Empty when each reads alone — the fault is in the set (a file named
-    whole and by section, several changes), and the one stop of the whole read says it."""
-    from tools import run_scan  # lazy: a broken pack is a row of the plan, not a traceback
-
+    whole and by section, several changes), and the one stop of the whole read says it.  The texts of those that read go to ``state`` (``each_texts``): the early look judges them."""
     rows: list[dict[str, Any]] = []
     failed = False
     for raw in typed:
         try:
-            entries = run_scan.docs_full(project, run_scan.expand_docs(project, [raw]))[0]
+            entries, _digests, texts = run_scan.docs_full(project, run_scan.expand_docs(project, [raw]))
             rows.extend(_doc_rows(project, [raw], entries))
-        except (run_scan.HostStop, ValueError, OSError) as error:
+            state.setdefault("each_texts", {}).update(texts)
+            state.setdefault("each_docs", []).append(raw)
+            state.setdefault("each_entries", []).extend(entries)
+        except (run_scan.HostStop, ValueError) as error:
             failed = True
             rows.append(stop_of(error, f"docs:{raw}"))
     return rows if failed else []
@@ -594,116 +542,127 @@ def _each_document(project: Path, typed: Sequence[str]) -> list[dict[str, Any]]:
 
 def preflight_verdicts(project: Path, state: dict[str, Any], cases_rel: str | None, reference: str | None) -> list[dict[str, Any]]:
     """The refusals of ``scan`` before a run is made: ``.skillsrc`` that cannot be read, the delta of the cases, the reference, the samples of style."""
-    from tools import run_scan  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.skillsrc_manifest import SkillsrcError  # lazy: a broken pack is a row of the plan, not a traceback
-
     try:
         if state.get("docs_stop"):
             run_scan.preflight_skillsrc(project)  # the documents have their stop: the file of .skillsrc is still looked at
         else:
             run_scan.scan_preflight(project, state.get("docs") or None, cases_rel, reference)  # .skillsrc first, then the documents, the reference, the samples
-    except SkillsrcError as error:
+    except skillsrc_manifest.SkillsrcError as error:
         return [stop_of(error, "skillsrc")]
     except run_scan.HostStop as stop:
         return [stop_of(stop, "skillsrc" if stop.code == "SKILLSRC_UNREADABLE" else "preflight")]
     return []
 
 
-def early_document_verdicts(project: Path, state: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The first document the rules of the inventory leave out, judged on the file itself — before a module is chosen, so a tester who has a question to answer first hears of the document
-    too (``ready`` only: ``scan`` meets the same stop at its inventory).  The two rules ``paths.include`` of the module lifts are the inventory's to decide."""
-    from tools.project_inventory import task_document_problem  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.run_scan import task_doc_cause, task_doc_fix  # lazy: a broken pack is a row of the plan, not a traceback
+def _outside_row(path: str, stop: BaseException) -> dict[str, Any]:
+    """The row of one document the inventory leaves out: its path is the input the row is about (a repeat is the same code about the same path)."""
+    row = stop_of(stop, "docs:outside")
+    row["details"] = {"path": path}
+    return row
 
-    root, texts = Path(project).resolve(), state.get("texts") or {}
+
+def early_document_verdicts(project: Path, state: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A row for each document the rules of the inventory leave out, judged on the file itself — where no inventory can say it: no module is chosen yet (a tester who has a question to
+    answer first hears of the documents too), or the documents do not read as a set (``ready`` only: ``scan`` meets the same stop at its inventory).  The two rules ``paths.include``
+    of the module lifts are the inventory's to decide."""
+    root, texts = Path(project).resolve(), {**(state.get("each_texts") or {}), **(state.get("texts") or {})}
+    rows: list[dict[str, Any]] = []
     for relative in _docs_rels(root, state.get("docs") or []):
         if relative not in texts:
             continue
-        problem = task_document_problem(root, relative, skill_pack_root=_pack_root_in(root), contents=texts[relative].encode("utf-8"))
+        problem = project_inventory.task_document_problem(root, relative, skill_pack_root=_pack_root_in(root), contents=texts[relative].encode("utf-8"))
         if problem is None or any(f"правилом {rule}:" in problem for rule in ("output-directory-v1", "dependency-directory-v1")):
             continue
-        return [verdict("docs:outside", "STOP", "TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {relative} не может войти в inventory: {problem} — модель его не получит",
-                        task_doc_fix(relative, problem), cause=task_doc_cause(problem))]
-    return []
+        rows.append(_outside_row(relative, run_scan.HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {relative} не может войти в inventory: {problem} — модель его не получит",
+                                                              run_scan.task_doc_fix(relative, problem), cause=run_scan.task_doc_cause(problem))))
+    return rows
 
 
-def check_scan(project: Path, module: Mapping[str, Any], docs: Sequence[str] = (), cases_rel: str | None = None, state: Mapping[str, Any] | None = None) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
-    """``(the row, the inventory)`` of the module as ``scan`` builds it, with the task documents that lie outside the module (the root of a multi-module project); the row is a stop and
-    the inventory None where the inventory cannot be made."""
+def check_scan(project: Path, module: Mapping[str, Any], docs: Sequence[str] = (), cases_rel: str | None = None, state: Mapping[str, Any] | None = None) -> tuple[list[dict[str, Any]], Mapping[str, Any] | None]:
+    """``(the rows, the inventory)`` of the module as ``scan`` builds it, with the task documents that lie outside the module (the root of a multi-module project); the rows are the stops,
+    one for each document the rules leave out, and the inventory None where the inventory cannot be made."""
     state = state if state is not None else {}
     state.setdefault("docs", list(docs))
-    from tools import run_scan  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.fixes import fix_for  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.json_cli import error_code_prefix  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.project_inventory import InventoryError, build_inventory  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.scan_rules import exclusion_summary  # lazy: a broken pack is a row of the plan, not a traceback
+    state.setdefault("inventory_docs", state["docs"])
 
     root = Path(project).resolve()
     module_root = (root / str(module.get("root") or ".")).resolve()
     started = time.monotonic()
     try:
-        task_files = [] if state.get("docs_stop") else run_scan.outside_task_files(root, module_root, state.get("docs") or None, cases_rel)
+        task_files, left_out = run_scan.outside_task_problems(root, module_root, state.get("inventory_docs") or None, cases_rel)
+        if left_out:
+            return [_outside_row(path, stop) for path, stop in left_out], None
         state["inventory_key"] = (str(module_root), tuple(sorted(map(str, task_files))))  # what ``scan`` compares before it takes this inventory as its own
-        inventory = build_inventory(root, module_root, skill_pack_root=run_scan.scan_skill_pack_root(root), generated_roots=(root / ".pilot-runs",), proved_dependency_files=task_files)
+        inventory = project_inventory.build_inventory(root, module_root, skill_pack_root=run_scan.scan_skill_pack_root(root), generated_roots=(root / ".pilot-runs",), proved_dependency_files=task_files)
     except run_scan.HostStop as stop:
-        return stop_of(stop, "docs:outside"), None
-    except (InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
-        if isinstance(error, ValueError) and error_code_prefix(str(error)):  # a refusal with its own code: the code and fix scan takes it by
-            return stop_of(error, "scan"), None
-        return verdict("scan", "STOP", "INVENTORY_INVALID", run_scan.inventory_invalid_detail(error), fix_for("INVENTORY_INVALID")), None
+        return [stop_of(stop, "scan")], None
+    except (project_inventory.InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
+        if isinstance(error, ValueError) and json_cli.error_code_prefix(str(error)):  # a refusal with its own code: the code and fix scan takes it by
+            return [stop_of(error, "scan")], None
+        return [verdict("scan", "STOP", "INVENTORY_INVALID", run_scan.inventory_invalid_detail(error), fixes.fix_for("INVENTORY_INVALID"))], None
     seconds = round(time.monotonic() - started, 2)
-    summary = exclusion_summary(inventory["exclusions"], module_root.relative_to(root).as_posix() or ".")
+    summary = scan_rules.exclusion_summary(inventory["exclusions"], module_root.relative_to(root).as_posix() or ".")
     details = {"files": len(inventory["files"]), "bytes": sum(int(item["size"]) for item in inventory["files"]), "seconds": seconds, "exclusion_summary": summary}
     message = f"скан: {details['files']} файлов, {details['bytes']} Б, {seconds} с; исключено {summary['total']}"
     if summary["suspicious"]:
-        return _row("scan", CASES, "WARN", message + "; есть подозрительные исключения", summary["hint"], details), inventory
-    return _row("scan", CASES, "OK", message, None, details), inventory
+        return [_row("scan", CASES, "WARN", message + "; есть подозрительные исключения", summary["hint"], details)], inventory
+    return [_row("scan", CASES, "OK", message, None, details)], inventory
 
 
-def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str], inventory: Mapping[str, Any], target: str | None = None, cases: str | None = None) -> dict[str, Any]:
-    """The row of what will not go to the model and why — the stops of the task documents and of the context filter of ``scan``, the same functions."""
-    from tools import run_scan  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.cases_scope import ScopeSourceError  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.project_inventory import ContextStop, skipped_summary  # lazy: a broken pack is a row of the plan, not a traceback
-
+def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str], inventory: Mapping[str, Any], target: str | None = None, cases: str | None = None,
+                  entries: Sequence[Mapping[str, str]] = ()) -> list[dict[str, Any]]:
+    """The rows of what will not go to the model and why — the stops of the task documents (one for each document the inventory does not hold) and of the context filter of ``scan``,
+    the same functions."""
     root = Path(project).resolve()
     module_root = (root / str(module.get("root") or ".")).resolve()
     try:
         _kept, skipped, budget, templates = run_scan.context_preview(inventory, root, module_root, list(docs) or None, target, cases)
-    except ContextStop as stop:
-        return stop_of(stop, {"CONTEXT_FILE_TOO_LARGE": "context:too-large"}.get(stop.code, "context:" + stop.code.removeprefix("CONTEXT_").casefold().replace("_", "-")))
-    except ScopeSourceError as error:  # scan stops on the same delta file
-        return verdict("context:scope", "STOP", "SNAPSHOT_DOCS", str(error), run_scan.scope_fix(error))
+    except project_inventory.ContextStop as stop:
+        return [stop_of(stop, {"CONTEXT_FILE_TOO_LARGE": "context:too-large"}.get(stop.code, "context:" + stop.code.removeprefix("CONTEXT_").casefold().replace("_", "-")))]
+    except cases_scope.ScopeSourceError as error:  # scan stops on the same delta file
+        return [verdict("context:scope", "STOP", "SNAPSHOT_DOCS", str(error), run_scan.scope_fix(error))]
     except run_scan.HostStop as stop:
-        return stop_of(stop, {"TASK_DOC_OUTSIDE_CONTEXT": "docs:outside", "SOURCE_TARGET_INVALID": "context:target", "OPENSPEC_SOURCE_CONFLICT": "context:openspec"}.get(stop.code, "context:selection"))
-    summary = skipped_summary(skipped)
+        if stop.code == "TASK_DOC_OUTSIDE_CONTEXT" and (left_out := run_scan.left_out_documents(inventory, entries)):  # scan raises the first of them, ready says every one
+            return [_outside_row(path, each) for path, each in left_out]
+        return [stop_of(stop, {"TASK_DOC_OUTSIDE_CONTEXT": "docs:outside", "SOURCE_TARGET_INVALID": "context:target", "OPENSPEC_SOURCE_CONFLICT": "context:openspec"}.get(stop.code, "context:selection"))]
+    summary = project_inventory.skipped_summary(skipped)
     reasons = ", ".join(f"{code} {value['files']} ({value['bytes']} Б)" for code, value in summary["by_reason"].items())
     message = (f"модели не пойдут {summary['files']} файлов, {summary['bytes']} Б: {reasons}" if summary["files"] else "в контекст модели идёт всё отобранное")
     if templates["paths"]:
         shown = ", ".join(templates["paths"][:5]) + (f" и ещё {len(templates['paths']) - 5}" if len(templates["paths"]) > 5 else "")
         message += f"; из кода --target подтянуты шаблоны: {len(templates['paths'])} файлов, {templates['bytes']} Б ({shown}) — код называет их по имени"
     if (lost := templates["unfound"]) is not None:
-        return _row("context:selection", CASES, "WARN", f"{message}; код называет шаблоны ({', '.join(lost['suffixes'])}), но файл не найден по имени: таких файлов вне --target: {lost['files']} ({lost['bytes']} Б)",
-                    "расширьте --target до общего родителя (например --target src/main): так шаблоны войдут целиком", summary)
-    return _row("context:selection", CASES, "OK", message + f"; пачка {budget} Б", None, summary)
+        return [_row("context:selection", CASES, "WARN", f"{message}; код называет шаблоны ({', '.join(lost['suffixes'])}), но файл не найден по имени: таких файлов вне --target: {lost['files']} ({lost['bytes']} Б)",
+                    "расширьте --target до общего родителя (например --target src/main): так шаблоны войдут целиком", summary)]
+    return [_row("context:selection", CASES, "OK", message + f"; пачка {budget} Б", None, summary)]
 
 
 def lowering(project: Path, module: Mapping[str, Any], inventory: Mapping[str, Any] | None = None) -> list[dict[str, str]]:
-    """Why a run asked for ``local-pilot-v1`` goes as ``cases-only-v1``: ``[{"id", "message", "fix"}]`` — the module has tests only and no address of the stand, the build is not
-    ready, the files the baseline cannot bind.  One text each, in ``ready`` and in the ``execution_skipped`` of ``scan``."""
-    from tools import run_scan  # lazy: a broken pack is a row of the plan, not a traceback
-
+    """Every reason a run asked for ``local-pilot-v1`` goes as ``cases-only-v1``: ``[{"id", "reason", "message", "fix"}]`` — the module has tests only and no address of the stand, the
+    build is not ready, the files the baseline cannot bind (one row each).  ``reason`` is what the run records (``skipped_reason``), ``message`` what ``ready`` prints.  The inventory
+    is the plan's: without it the files are looked for in an inventory of their own, and only when nothing has been found before."""
     found: list[dict[str, str]] = []
     if (module.get("paths") or {}).get("context") and not module.get("service_url_env"):  # the tests call an application the package does not start
-        found.append({"id": "test:level", "message": f"у модуля {module.get('id')} есть paths.context, но нет service_url_env: {BUILD_FAILS_TO_CASES}",
+        found.append({"id": "test:level", "reason": "модуль только с тестами: приложение поднимает человек, адрес стенда не объявлен",
+                      "message": f"у модуля {module.get('id')} есть paths.context, но нет service_url_env: {BUILD_FAILS_TO_CASES}",
                       "fix": f"если нужны автотесты против стенда — впишите в .skillsrc у модуля {module.get('id')} service_url_env: <ИМЯ> — переменную "
                              "окружения с адресом поднятого стенда"})
-        return found
     facts = execution_facts(project, module)
     if not facts["ready"]:
-        return [{"id": "execution:build", "message": f"сборка не готова: {facts['reason']}; без неё {BUILD_FAILS_TO_CASES}", "fix": str(facts["fix"])}]
-    return [{"id": f"execution:baseline:{blocker['file']}", "message": f"{blocker['file']}: {blocker['reason']}; {BUILD_FAILS_TO_CASES}", "fix": blocker["fix"]}
-            for blocker in run_scan.scan_baseline_blockers(project, module)]
+        found.append({"id": "execution:build", "reason": str(facts["reason"]), "message": f"сборка не готова: {facts['reason']}; без неё {BUILD_FAILS_TO_CASES}", "fix": str(facts["fix"])})
+    if inventory is not None:
+        blockers = project_inventory.baseline_blockers(Path(project).resolve(), inventory, module, PROFILE_LOCAL_PILOT)
+    else:
+        blockers = [] if found else run_scan.scan_baseline_blockers(project, module)
+    found += [{"id": f"execution:baseline:{blocker['file']}", "reason": f"{blocker['file']}: {blocker['reason']}", "message": f"{blocker['file']}: {blocker['reason']}; {BUILD_FAILS_TO_CASES}",
+               "fix": blocker["fix"]} for blocker in blockers]
+    return found
+
+
+def skipped_of(found: Sequence[Mapping[str, str]]) -> dict[str, str]:
+    """What the run records of the lowering: the first reason (the files the baseline cannot bind are one reason, said together), as ``scan`` has always said it."""
+    first = [row for row in found if row["id"].startswith("execution:baseline:")] if found[0]["id"].startswith("execution:baseline:") else [found[0]]
+    return {"reason": "; ".join(row["reason"] for row in first), "fix": "; ".join(row["fix"] for row in first)}
 
 
 def mode_stop(module: Mapping[str, Any]) -> tuple[str, str, str] | None:
@@ -725,34 +684,29 @@ def mode_verdicts(project: Path, module: Mapping[str, Any], profile: str, reques
     found = lowering(project, module, inventory)
     if not found:
         return [_row("execution:build", EXECUTION, "OK", "сборка и тесты модуля готовы")], mode
-    mode.update(profile=PROFILE_CASES_ONLY, skipped={"reason": "; ".join(row["message"] for row in found), "fix": "; ".join(row["fix"] for row in found)})
+    mode.update(profile=PROFILE_CASES_ONLY, skipped=skipped_of(found))
     return [_row(row["id"], EXECUTION, "WARN", row["message"], row["fix"]) for row in found if row["id"] != "test:level"], mode  # the row of the level said it already
 
 
-def notes_of(project: Path, typed: Sequence[str], profile: str, module_id: str | None, target: str | None, cases: str | None, reference: str | None,
-             selected: Mapping[str, Any] | None, mode: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The reference rows of a request that nothing stops (level OK, never a warning): the shared data, the freeze of the files after ``scan``, the review in a fresh context."""
-    from tools.stages import stops_on_drift  # lazy: a broken pack is a row of the plan, not a traceback
-
+def notes_of(project: Path, profile: str, selected: Mapping[str, Any] | None, mode: Mapping[str, Any], accept_self_review: bool = False) -> list[dict[str, Any]]:
+    """The reference rows of a request that nothing stops (level OK, never a warning): the shared data, the freeze of the files after ``scan``, the review in a fresh context
+    (not said where the review in the same session is accepted: by the flag of the request, or by ``review.self`` of ``.skillsrc``, said in its own words)."""
     rows = []
     if selected is not None and (shared := check_shared_data(selected)) is not None:
         rows.append(shared)
-    if profile == PROFILE_LOCAL_PILOT and stops_on_drift(mode["profile"]):
+    if profile == PROFILE_LOCAL_PILOT and stages.stops_on_drift(mode["profile"]):
         freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish или ingest: иначе materialize закроет прогон, "
                   "а ingest остановится на дрейфе; вернуть файлы или начать новый scan")
     else:  # PT2: the cases-only profile has no execution
         freeze = ("после scan не меняйте файлы проекта и .skillsrc до finish: прогон идёт по снимку на момент scan, а изменённый файл "
                   "контекста остановит шаг; чтобы учесть изменения, начните новый scan")
     rows.append(_row("run:freeze", CASES, "OK", freeze))
-    from tools.skillsrc_manifest import skillsrc_review_self  # lazy: a broken pack is a row of the plan, not a traceback
 
-    if skillsrc_review_self(project):  # the project has answered once, in .skillsrc
+    if skillsrc_manifest.skillsrc_review_self(project):  # the project has answered once, in .skillsrc
         rows.append(_row("review:isolation", CASES, "OK", "в .skillsrc review.self: true — ревью в той же сессии принимается с пометкой SELF, "
                          "вопрос не задаётся (свежий контекст всё равно лучше)"))
-    else:
-        rows.append(_row("review:isolation", CASES, "OK", "ревьюер кейсов нужен в свежем контексте (отдельный субагент или вызов без истории генерации); если программа с моделью так не умеет — "
-                         "спросите человека о прогоне с пометкой SELF; команду scan с флагом SELF (details.self_review_scan) — только после его «да»",
-                         None, {"self_review_scan": _self_review_scan(project, typed, profile, module_id, target, cases, reference)}))
+    elif not accept_self_review:
+        rows.append(_row("review:isolation", CASES, "OK", "ревьюер кейсов нужен в свежем контексте: отдельный субагент или вызов без истории генерации"))
     return rows
 
 
@@ -762,17 +716,13 @@ def request_of(project: Path, typed: Sequence[str], profile: str | None, module:
 
 
 def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None, module: str | None = None, target: str | None = None,
-               cases: str | None = None, reference: str | None = None, full: bool = True) -> dict[str, Any]:
+               cases: str | None = None, reference: str | None = None, full: bool = True, accept_self_review: bool = False) -> dict[str, Any]:
     """The plan of ``scan`` for a request — only reads (nothing is written, no process is started).  ``full``: also what ``ready`` alone stops on (the questions of ``.skillsrc``,
-    its drift from the project); ``scan`` leaves them to its own questions.
+    its drift from the project); ``scan`` leaves them to its own questions, so a stop of the plan made for ``scan`` always has its code.
 
     Returns ``verdicts`` (rows with ``id``, ``block``, ``level``, ``message``, ``fix``; a stop with a ``code`` is a refusal of ``scan``), ``notes`` (reference rows), ``profile`` (of
-    the request, as the package can do it), ``mode`` (what the run goes in), ``docs`` (the files of ``--docs``), ``cases`` (what ``check_cases`` gave), ``inventory``, ``module``."""
-    from tools import execution_gate, run_scan  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.json_cli import error_code_prefix  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.project_inventory import InventoryError  # lazy: a broken pack is a row of the plan, not a traceback
-    from tools.run_store import CLOSURE_CACHE  # lazy: a broken pack is a row of the plan, not a traceback
-
+    the request, as the package can do it), ``mode`` (what the run goes in), ``docs`` (the files of ``--docs``), ``cases`` (what ``check_cases`` gave), ``inventory``, ``module``.
+    A fault of the package is no verdict: it is raised, and ``ready`` and ``scan`` each say it in their own way."""
     project = Path(project).resolve()
     requested = profile or execution_gate.default_profile()  # what this package can do
     effective, refused = execution_gate.resolve_profile(profile or None)  # "" is no profile; a refused profile runs as cases-only: no execution rows
@@ -784,90 +734,99 @@ def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None
         plan["halt"] = "project"
         out.append(stop_of(missing, "project"))
         return plan
-    token = CLOSURE_CACHE.set({}) if CLOSURE_CACHE.get() is None else None  # the files of the request are read once for the stages that follow
+    token = run_store.CLOSURE_CACHE.set({}) if run_store.CLOSURE_CACHE.get() is None else None  # the files of the request are read once for the stages that follow
+    state: dict[str, Any] = {"docs": list(docs), "full": full}
     try:
-        if refused:
-            out.append(verdict("profile", "STOP", "PROFILE_NOT_IN_PACKAGE", refused, _fix("PROFILE_NOT_IN_PACKAGE")))
-        from tools.run_store import run_root_is_unsafe  # lazy: a broken pack is a row of the plan, not a traceback
-
-        if run_root_is_unsafe(project):
-            out.append(verdict("run_root", "STOP", "RUN_ROOT_UNSAFE", ".pilot-runs в проекте — ссылка (junction или симлинк): прогоны по ссылкам не пишутся", _fix("RUN_ROOT_UNSAFE")))
-        state: dict[str, Any] = {"docs": list(docs), "full": full}
-        request = request_of(project, docs, requested, module, target, cases, reference)
-        out.extend(request_verdicts(project, docs, cases, reference, state, request))
-        plan["docs"], plan["cases"] = state.get("docs", list(docs)), state.get("cases")
-        if state.get("halt"):
-            plan["halt"] = "command"
-            return plan
-        cases_rel = plan["cases"][0] if plan["cases"] else None
-        out.extend(preflight_verdicts(project, state, cases_rel, reference))
-        skillsrc_stopped = any(row["level"] == "STOP" and row["id"] == "skillsrc" for row in out)
-        if full and not state.get("docs_stop"):
+        _stages(plan, state, project, docs, (requested, effective, refused), module, target, cases, reference, full, accept_self_review)
+        if full and plan["module"] is None:  # where no inventory says it, the documents are judged on the files themselves
             out.extend(early_document_verdicts(project, state))
-        if full and not skillsrc_stopped:
-            try:
-                out.extend(check_skillsrc(project, module))
-            except Exception as error:  # noqa: BLE001 - a broken .skillsrc is the STOP row of the plan, not a traceback
-                out.append(_row("skillsrc", CASES, "STOP", f"{type(error).__name__}: {error}", _init_command(project, module)))
-        no_module = any(row["id"] == "skillsrc" and (row.get("details") or {}).get("no_module") for row in out)  # the skillsrc row said it; no second stop
-        if skillsrc_stopped or no_module:
-            return plan
-        try:
-            module_row, selected = check_module(project, module)
-        except Exception as error:  # noqa: BLE001 - a module that cannot be chosen is the STOP row of the plan, not a traceback
-            said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if type(error).__name__ == "NeedsInput" else f".skillsrc не читается: {type(error).__name__}: {error}"
-            module_row, selected = _row("module", CASES, "STOP", said, _init_command(project, module)), None
-        out.append(module_row)
-        plan["module"] = selected
-        if selected is None:
-            return plan
-        if execution_gate.execution_available():  # the level is a fact of mode B; the cases-only delivery has no autotests to run
-            out.append(check_test_level(selected))
-        inventory = None
-        try:
-            row, inventory = check_scan(project, selected, state.get("docs") or (), cases_rel, state)
-            out.append(row)
-            plan["inventory"], plan["inventory_key"] = inventory, state.get("inventory_key")
-            if inventory is not None:
-                plan["paths"] = [str(item["project_path"]) for item in inventory.get("files", [])]
-                from tools.project_inventory import skillsrc_exclude  # lazy: a broken pack is a row of the plan, not a traceback
-
-                if full:  # the scope of a change (the openspec baseline row) is a row of ready
-                    plan["excludes"] = skillsrc_exclude(project, (project / str(selected.get("root") or ".")).resolve())
-                if not state.get("docs_stop"):
-                    out.append(check_context(project, selected, state.get("docs") or [], inventory, target, cases_rel))
-        except (InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
-            if any(row["level"] == "STOP" and row["id"].startswith("docs") for row in out):
-                pass  # the document has its stop: not said twice
-            elif isinstance(error, ValueError) and error_code_prefix(str(error)):  # a refusal with its own code: the code and fix scan takes it by
-                out.append(stop_of(error, "scan"))
-            else:
-                out.append(verdict("scan", "STOP", "INVENTORY_INVALID", run_scan.inventory_invalid_detail(error), _fix("INVENTORY_INVALID")))
-        except Exception as error:  # noqa: BLE001 - whatever stops the first scan is the STOP row of the plan, not a traceback
-            out.append(_row("scan", CASES, "STOP", f"скан не прошёл: {type(error).__name__}: {error}", "исправьте причину и повторите команду"))
-        rows, plan["mode"] = mode_verdicts(project, selected, effective, requested, inventory)
-        out.extend(rows)
-        if full and not any(row["id"] == "context:openspec" and row["level"] == "STOP" for row in out):  # a row of ready; beside the stop of a MODIFIED the warning only confuses
-            out.extend(check_openspec_base(project, list(docs), plan["paths"], bool(cases), plan["excludes"], state))
-        language = (selected.get("stack") or {}).get("language") if isinstance(selected.get("stack"), Mapping) else None
-        out.extend(check_size(project, list(docs), plan["mode"]["profile"] == PROFILE_LOCAL_PILOT and not plan["mode"]["stopped"], language, state))
-        plan["notes"] = notes_of(project, docs, effective, module, target, cases, reference, selected, plan["mode"])
-        said: set[tuple[str, str]] = set()  # a stop the early look at the document and the inventory both make is said once
+        said: set[tuple[str, str, Any]] = set()  # a stop is said once for an input: the same code about the same path
         for row in list(out):
-            if row["level"] == "STOP" and row.get("code") and (row["id"], row["code"]) in said:
+            key = (row["id"], row.get("code"), (row.get("details") or {}).get("path"))
+            if row["level"] == "STOP" and row.get("code") and key in said:
                 out.remove(row)
             elif row["level"] == "STOP" and row.get("code"):
-                said.add((row["id"], row["code"]))
+                said.add(key)
     finally:
         if token is not None:
-            CLOSURE_CACHE.reset(token)
+            run_store.CLOSURE_CACHE.reset(token)
     return plan
 
 
-def _fix(code: str) -> str | None:
-    from tools.fixes import fix_for  # lazy: a broken pack is a row of the plan, not a traceback
+def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Sequence[str], profiles: tuple[str, str, str | None], module: str | None, target: str | None,
+            cases: str | None, reference: str | None, full: bool, accept_self_review: bool) -> None:
+    """The stages of the plan in the order of ``scan``; a stage that stops the rest ends the plan."""
+    requested, effective, refused = profiles
+    out: list[dict[str, Any]] = plan["verdicts"]
+    if refused:
+        out.append(verdict("profile", "STOP", "PROFILE_NOT_IN_PACKAGE", refused, _fix("PROFILE_NOT_IN_PACKAGE")))
+    if (unsafe := run_store.run_root_problem(project)) is not None:
+        out.append(verdict("run_root", "STOP", "RUN_ROOT_UNSAFE", unsafe[0], unsafe[1] or _fix("RUN_ROOT_UNSAFE")))
+    request = request_of(project, docs, requested, module, target, cases, reference)
+    out.extend(request_verdicts(project, docs, cases, reference, state, request))
+    plan["docs"], plan["cases"] = state.get("docs", list(docs)), state.get("cases")
+    if state.get("halt"):
+        plan["halt"] = "command"
+        return
+    cases_rel = plan["cases"][0] if plan["cases"] else None
+    # the documents the inventory judges: those of the request; where they do not read as a set, those that read each alone (ready only: scan has refused by then)
+    state["inventory_docs"] = (run_scan.expand_docs(project, state["each_docs"]) if state.get("each_docs") else []) if state.get("docs_stop") else state["docs"]
+    state["inventory_entries"] = state.get("entries") or state.get("each_entries") or []
+    out.extend(preflight_verdicts(project, state, cases_rel, reference))
+    skillsrc_stopped = any(row["level"] == "STOP" and row["id"] == "skillsrc" for row in out)
+    if full and not skillsrc_stopped:
+        try:
+            out.extend(check_skillsrc(project, module))
+        except skillsrc_manifest.SkillsrcError as error:
+            out.append(stop_of(error, "skillsrc"))
+        except (OSError, ValueError) as error:  # a file that does not read, an answer init cannot give
+            out.append(_row("skillsrc", CASES, "STOP", f"{type(error).__name__}: {error}", _init_command(project, module)))
+    no_module = any(row["id"] == "skillsrc" and (row.get("details") or {}).get("no_module") for row in out)  # the skillsrc row said it; no second stop
+    if skillsrc_stopped or no_module:
+        return
+    try:
+        module_row, selected = check_module(project, module)
+    except (OSError, ValueError) as error:  # .skillsrc that does not read, a question of init no answer is given to: the questions of .skillsrc are ready's, scan asks its own
+        if not full:
+            plan["halt"] = "module"
+            return
+        said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if isinstance(error, init_skillsrc.NeedsInput) else f".skillsrc не читается: {type(error).__name__}: {error}"
+        module_row, selected = _row("module", CASES, "STOP", said, _init_command(project, module)), None
+    out.append(module_row)
+    plan["module"] = selected
+    if selected is None:
+        return
+    if execution_gate.execution_available():  # the level is a fact of mode B; the cases-only delivery has no autotests to run
+        out.append(check_test_level(selected))
+    inventory = None
+    try:
+        rows, inventory = check_scan(project, selected, state["inventory_docs"], cases_rel, state)
+        out.extend(rows)
+        plan["inventory"], plan["inventory_key"] = inventory, state.get("inventory_key")
+        if inventory is not None:
+            plan["paths"] = [str(item["project_path"]) for item in inventory.get("files", [])]
+            if full:  # the scope of a change (the openspec baseline row) is a row of ready
+                plan["excludes"] = project_inventory.skillsrc_exclude(project, (project / str(selected.get("root") or ".")).resolve())
+            if not state.get("docs_stop") or state["inventory_docs"]:
+                out.extend(check_context(project, selected, state["inventory_docs"], inventory, target, cases_rel, entries=state["inventory_entries"]))
+    except (project_inventory.InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
+        if any(row["level"] == "STOP" and row["id"].startswith("docs") for row in out):
+            pass  # the document has its stop: not said twice
+        elif isinstance(error, ValueError) and json_cli.error_code_prefix(str(error)):  # a refusal with its own code: the code and fix scan takes it by
+            out.append(stop_of(error, "scan"))
+        else:
+            out.append(verdict("scan", "STOP", "INVENTORY_INVALID", run_scan.inventory_invalid_detail(error), _fix("INVENTORY_INVALID")))
+    rows, plan["mode"] = mode_verdicts(project, selected, effective, requested, inventory)
+    out.extend(rows)
+    if full and not any(row["id"] == "context:openspec" and row["level"] == "STOP" for row in out):  # a row of ready; beside the stop of a MODIFIED the warning only confuses
+        out.extend(check_openspec_base(project, list(docs), plan["paths"], bool(cases), plan["excludes"], state))
+    language = (selected.get("stack") or {}).get("language") if isinstance(selected.get("stack"), Mapping) else None
+    out.extend(check_size(project, list(docs), plan["mode"]["profile"] == PROFILE_LOCAL_PILOT and not plan["mode"]["stopped"], language, state))
+    plan["notes"] = notes_of(project, effective, selected, plan["mode"], accept_self_review)
 
-    return fix_for(code)
+
+def _fix(code: str) -> str | None:
+    return fixes.fix_for(code)
 
 
 def refusals(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
