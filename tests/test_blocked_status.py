@@ -73,3 +73,57 @@ def test_the_advice_with_nothing_to_automate_is_blocked_and_that_answer_is_taken
     fix = _fix(rows, "AUTOMATION_BLOCKER_REQUIRES_BLOCKED")
     assert "автоматизировать нечего" in fix and "BLOCKED" in fix and "excluded_cases не нужен" in fix, fix
     assert _rows(_blocked(document), document) == []
+
+
+# --- круг 2: one refusal advises one status ---------------------------------------------------------------------------------------
+
+import itertools  # noqa: E402
+
+import pytest  # noqa: E402
+
+from tools import stage_steps  # noqa: E402
+from tools.canonical_document import automatable_cases, blocked_cases  # noqa: E402
+from tools.pilot_state import ModelStageArtifactInvalid  # noqa: E402
+
+ADVISES = {  # the status a row asks for (a row that only describes a content, or the order of a list, asks for none)
+    "AUTOMATION_BLOCKED_CONTENT": "BLOCKED", "AUTOMATION_NOTHING_TO_AUTOMATE": "BLOCKED",
+    "AUTOMATION_BLOCKED_PARTIAL": "GENERATED", "AUTOMATION_BLOCKED_WITHOUT_BLOCKER": "GENERATED", "AUTOMATION_EXCLUSION_MISSING": "GENERATED",
+}
+SHAPES = {"blocker+ready": (BLOCKER, READY), "blocker+manual": (BLOCKER, MANUAL), "blocker+blocker": (BLOCKER, BLOCKER), "ready+manual": (READY, MANUAL),
+          "blocker+manual+ready": (BLOCKER, MANUAL, READY)}
+
+
+def _answer(document: dict, status: str, filled: bool, note: bool, excluded: list[str] | None) -> dict:
+    ready = tuple(automatable_cases(document)) if filled else ()
+    answer = _generated(document, ready, excluded) if ready else _blocked(document)
+    answer["artifacts"].update(automation_status=status, diagnostics=[NOTE] if note else [])
+    if not ready and excluded is not None:
+        answer["artifacts"]["excluded_cases"] = [{"case_id": case_id} for case_id in excluded]
+    return answer
+
+
+def _asked(rows: list[dict]) -> set[str]:
+    return {ADVISES[row["code"]] for row in rows if row["code"] in ADVISES} | {
+        ("BLOCKED" if row["fix"].startswith("автоматизировать нечего") else "GENERATED") for row in rows if row["code"] == "AUTOMATION_BLOCKER_REQUIRES_BLOCKED"}
+
+
+@pytest.mark.parametrize("shape", SHAPES.values(), ids=SHAPES)
+def test_no_answer_is_refused_with_advice_for_two_statuses(shape: tuple) -> None:
+    document = shaped_document(*shape)
+    ids, blocked = [case["case_id"] for case in document["test_cases"]], [row["case_id"] for row in blocked_cases(document)]
+    ready = [case_id for case_id in ids if case_id not in blocked]
+    muddled = []
+    for status, filled, note, excluded in itertools.product(("GENERATED", "BLOCKED"), (True, False), (True, False), (None, blocked, ids, ready[:1])):
+        rows = _rows(_answer(document, status, filled, note, excluded), document)
+        if len(_asked(rows)) > 1:
+            muddled.append((status, "filled" if filled else "empty", "diagnostics" if note else "no diagnostics", excluded, sorted(row["code"] for row in rows)))
+    assert not muddled, muddled
+
+
+def test_a_refusal_for_a_blocker_does_not_say_that_excluded_cases_is_not_written_when_the_advice_is_to_write_it() -> None:
+    document = shaped_document(BLOCKER, READY)
+    rows = _rows(_generated(document, ("TC-batch-a-002",)), document)
+    with pytest.raises(ModelStageArtifactInvalid) as refused:
+        stage_steps._refuse_rows("tc-to-autotest:r1", rows)
+    text = str(refused.value)
+    assert "внеси в artifacts.excluded_cases" in text and "excluded_cases не пишется" not in text, text

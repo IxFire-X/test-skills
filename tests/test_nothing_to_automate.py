@@ -67,3 +67,29 @@ def test_the_generator_cannot_be_prepared_for_a_document_with_nothing_to_automat
     before = _events(run["root"])
     code, out = prepare_stage(run["root"], "tc-to-autotest:r1", "--model-id", "model-automation")
     assert code == 2 and out["code"] == "STAGE_UNKNOWN" and _events(run["root"]) == before, out
+
+
+# --- круг 2: the cost of the question, and a request an older version left ----------------------------------------------------------
+
+def test_status_after_an_accepted_review_runs_the_precheck_of_materialize_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_mode_b import run_generator, run_reviewer
+    from tools import execution_gate
+
+    run = autotest_run(tmp_path)
+    assert run_generator(run)[0] == 0 and run_reviewer(run)[0] == 0
+    delta, calls = execution_gate.load_mode_b("generated_delta"), []
+    real = delta.materialization_refusal
+    monkeypatch.setattr(delta, "materialization_refusal", lambda *args, **kwargs: (calls.append(1), real(*args, **kwargs))[1])
+    assert next_of(run)[1] == "materialize"
+    assert len(calls) <= 1, f"the precheck ran {len(calls)} times for one status"  # the answer of the reviewer asks it; «nothing to automate» is a reading of the document, not of the chain
+
+
+@pytest.mark.parametrize("cases", NOTHING)
+def test_a_request_of_the_generator_that_an_older_version_left_unanswered_leads_to_finish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cases: tuple, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _run_of(tmp_path, monkeypatch, cases)
+    with monkeypatch.context() as older:  # the version that asked the generator whatever the document held
+        older.setattr("tools.finalize_attempt.automatable_cases", lambda _document: ["TC-batch-a-001"])
+        assert prepare_stage(run["root"], "tc-to-autotest:r1", "--model-id", "model-automation")[0] == 0
+    assert next_of(run)[:2] == ("closure", "finish")  # not «submit» of a stage that submit does not know
+    code, closed = _cli(capsys, tmp_path, run, "finish")
+    assert closed["reason_code"] == "NOTHING_TO_AUTOMATE" and code != 0, closed
