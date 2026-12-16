@@ -1069,12 +1069,12 @@ def _flaky_note(report: Mapping[str, Any], names: Mapping[str, str]) -> dict[str
 
 def _method_names(root: Path) -> dict[str, str]:
     """``node id -> the name of the method`` of the generated tests of the run, for the lines that name them."""
-    from tools import pilot_state as pilot  # the journal is read only for a run with flaky tests
+    from tools.run_journal import derive_state  # the journal is read only for a run with flaky tests
     from tools.generated_delta import method_name  # as run_facts reads the names
     from tools.run_report import automation_artifact  # as run_facts reads the automation
 
     try:
-        automation = automation_artifact(root, pilot.derive_state(root)["events"])
+        automation = automation_artifact(root, derive_state(root)["events"])
         return {f"{row['file_id']}::{row['symbol_id']}": method_name(row["locator"]) for row in automation["artifacts"]["generated_symbols"]}
     except (AttributeError, KeyError, OSError, TypeError, ValueError):  # a line never fails the step
         return {}
