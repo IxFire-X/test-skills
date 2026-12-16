@@ -296,8 +296,19 @@ _ITEM = {"severity": "WARNING", "code": "ORACLE_WEAK", "related_ids": ["TC-S"], 
 def test_report_md_says_the_notes_are_of_the_cases_kept_without_change() -> None:
     from tools.run_report import _notes_section
 
-    lines = _notes_section("Замечания ревью", "кейсы", {"count": 1, "kept": True, "items": [_ITEM]})
+    lines = _notes_section("Замечания ревью", "кейсы", {"count": 1, "items": [{**_ITEM, "kept": True}]})
     assert lines[2] == "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md."
+
+
+def test_report_md_gives_the_notes_after_a_rework_their_own_words_and_two_groups_one_section() -> None:
+    from tools.run_report import _notes_section
+
+    rework = {**_ITEM, "code": "LATER", "rework": True}
+    assert _notes_section("Замечания ревью", "кейсы", {"count": 1, "items": [rework]})[2] == "Замечания ревью после доработки; текст — в questions-for-analyst.md."
+    both = _notes_section("Замечания ревью", "кейсы", {"count": 2, "items": [rework, {**_ITEM, "kept": True}]})  # the first review's group comes first, whatever the order of the rows
+    assert [line for line in both if line.startswith(("##", "Замечания", "- "))] == [
+        "## Замечания ревью", "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md.", "- WARNING ORACLE_WEAK: TC-S",
+        "Замечания ревью после доработки; текст — в questions-for-analyst.md.", "- WARNING LATER: TC-S"]
 
 
 def test_report_md_keeps_its_old_words_for_a_set_the_review_accepted_whole() -> None:
@@ -422,7 +433,7 @@ def test_a_bare_number_of_a_case_the_review_read_is_that_case() -> None:
     ("В TC-B1-036..040 нет данных.", "TC-B1-036..040"),  # a range with a number that is no case
     ("TC-B1-002/-005: порядок.", "TC-B1-005"),  # an abbreviation of a case that is not there
     ("TC-B1-008-010 не покрыты.", "TC-B1-008-010"),  # the form with a hyphen
-    ("TC-B1-012, 013-014.", "TC-B1-013"),
+    ("TC-B1-012, 013-014.", "TC-B1-013-014"),
 ])
 def test_a_list_or_a_range_with_a_number_that_is_no_case_is_a_doubt(text: str, unknown: str) -> None:
     assert unknown in _opened(text) and not _opened(text) <= set(LISTED.values())

@@ -534,6 +534,10 @@ FOR_REFUSAL, FOR_NOTE = "refusal", "note"  # FOR_REFUSAL: the selection of the r
 _DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
 _CASE_IDS = ("TC-", "STEP-", "EXP-", "ASSERT-", "SETUP-")  # the IDs that belong to a case: a requirement (CREQ, SREQ) is none
 _ID_IN_TEXT = re.compile(r"(?<![A-Z0-9_.:-])(?:TC|STEP|EXP|ASSERT|SETUP)-[A-Z0-9_.:-]*[A-Z0-9_]")  # on a folded text: an ID glued to a letter of another script is seen too
+_RANGE = re.compile(r"^(?P<head>TC-.*?)(?P<first>\d+)\.{2,3}(?P=head)?(?P<last>\d+)$")  # «TC-B1-036..039», «TC-B1-036...TC-B1-039»
+_HEAD = re.compile(r"^(?P<head>TC-.*?)(?P<number>\d+)$")  # a case ID that ends in a number: the head and the number it can be shortened from
+_NEXT = re.compile(r"(?:\s*(?P<slash>/)\s*|\s*[,;]\s*|\s+(?:И|ИЛИ|AND|OR)\s+)-?(?P<number>\d+)(?!\w)")  # «/-004», «, 013», « и 014» after a case ID
+_ODD = re.compile(r"\d+(?:[-.]\d+)+")  # «013-014»: a form of no case
 
 
 def folded(text: Any) -> str:
@@ -541,17 +545,46 @@ def folded(text: Any) -> str:
     return unicodedata.normalize("NFKC", str(text)).translate(_DASHES).upper()
 
 
-def named_cases(finding: Mapping[str, Any], owners: Mapping[str, str], purpose: str) -> set[str]:
+def named_cases(finding: Mapping[str, Any], owners: Mapping[str, str], purpose: str, read: Collection[str] = ()) -> set[str]:
     """The cases a finding names; an ID that is no ID of *owners* comes back as itself, so that whoever asks sees «not of the set» — a doubt the purpose settles.
-    ``FOR_REFUSAL``: the ``related_ids`` alone, whole items — the owner of an ID of *owners*, a ``TC-`` ID the document does not know as itself; any other unknown ID goes
-    (a finding that names the place of another step is no control error's anyway: ``finding_hits``).  With no *owners* the ``TC-`` IDs alone.
-    ``FOR_NOTE``: the ``related_ids``, the text and the evidence, an ID folded (``folded``) — TC, STEP, EXP, ASSERT and SETUP IDs, the unknown ones as themselves."""
+    ``FOR_REFUSAL``: the ``related_ids`` alone, whole items — the owner of an ID of *owners* (a case, a step, an expectation, an assertion, a setup), a ``TC-`` or ``SETUP-`` ID the
+    document does not know as itself; any other unknown ID goes (a finding that names the place of another step is no control error's anyway: ``finding_hits``).  With no *owners*
+    every ``TC-`` and ``SETUP-`` ID is itself.
+    ``FOR_NOTE``: the ``related_ids``, the text and the evidence, an ID folded (``folded``) — TC, STEP, EXP, ASSERT and SETUP IDs, the unknown ones as themselves; a shortened list
+    («TC-B1-002/-004», «TC-B1-012, 013 и 014») and a range («TC-B1-036..039») of cases are opened to the IDs they stand for: a number is a case where it is one of *owners* or of
+    *read* (the cases the review read, the removed ones among them); beside a slash or in a range an unknown number is a doubt (it comes back as an ID of no case), in a list it is no ID."""
     related = [str(item) for item in finding.get("related_ids") or []]
     if purpose == FOR_REFUSAL:
-        return {owners.get(item, item) for item in related if item in owners or item.startswith("TC-")}
-    text = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
+        return {owners.get(item, item) for item in related if item in owners or item.startswith(("TC-", "SETUP-"))}
+    text = folded(" ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])]))
     known = {folded(key): value for key, value in owners.items()}
-    return {known.get(item, item) for item in [*(folded(item) for item in related), *_ID_IN_TEXT.findall(folded(text))] if item.startswith(_CASE_IDS)}
+    exist = known.keys() | {folded(item) for item in read}
+    found = [folded(item) for item in related]
+    for token in _ID_IN_TEXT.finditer(text):
+        found += _opened(token, text, exist)
+    return {known.get(item, item) for item in found if item.startswith(_CASE_IDS)}
+
+
+def _opened(token: re.Match[str], text: str, exist: Collection[str]) -> list[str]:
+    """The IDs a token of a folded text stands for: itself, or the cases of its range, and the cases the list that follows it shortens."""
+    name, found = token.group(), []
+    if (span := _RANGE.match(name)) is not None:
+        first, last, width = int(span["first"]), int(span["last"]), len(span["first"])
+        ids = [f"{span['head']}{number:0{width}d}" for number in range(first, last + 1)] if len(span["last"]) == width and first <= last < first + 200 else []
+        found.extend(ids if ids and all(item in exist for item in ids) else [name])  # a number of the range that is no case: the range is a doubt
+        name = f"{span['head']}{span['last']}"
+    else:
+        found.append(name)
+    if (cut := _HEAD.match(name)) is None:
+        return found
+    head, width, at = cut["head"], len(cut["number"]), token.end()
+    while (more := _NEXT.match(text, at)) is not None and len(more["number"]) == width:
+        item, at = f"{head}{more['number']}", more.end()
+        if odd := _ODD.match(text, more.start("number")):
+            return [*found, f"{head}{odd.group()}"]  # «013-014»: the form of no case, a doubt
+        if item in exist or more["slash"]:
+            found.append(item)  # a number beside a slash is an abbreviation of a case: unknown, a doubt
+    return found
 
 
 def _has_id(text: str, identifier: str) -> bool:

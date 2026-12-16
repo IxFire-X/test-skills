@@ -134,4 +134,5 @@ def test_the_flag_is_in_report_json_and_not_in_the_stops_of_report_md(tmp_path: 
     _run_fix(out["fix"], Path(run["root"]), capsys)
     report = build_report(Path(run["root"]).parents[1], Path(run["root"]).name)[0]
     markdown = render_markdown(report)
-    assert report["stops"]["window_closed"] is True and "window_closed" not in markdown and "ревью не поместилось в окно модели" in markdown
+    stops = markdown.split("## Остановки и ошибки", 1)[1].split("\n## ", 1)[0]
+    assert report["stops"]["window_closed"] is True and "- window_closed:" not in stops and _tests_clause(report) == WINDOW

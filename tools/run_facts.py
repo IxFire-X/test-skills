@@ -78,7 +78,7 @@ def _review_notes_summary(run_root: Path, attempt_id: str) -> dict[str, Any]:
         except (KeyError, OSError, TypeError, ValueError):  # a hint never fails the step
             continue
         if notes["count"]:
-            summary[field] = {"count": notes["count"], "path": notes["path"]}
+            summary[field] = {"count": notes["count"], "path": notes["path"], **({"paths": notes["paths"]} if "paths" in notes else {})}
     return summary
 
 

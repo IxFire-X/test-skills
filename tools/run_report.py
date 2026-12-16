@@ -17,7 +17,7 @@ import sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, execution_gate, fixes, output_guard
 from tools.clock import parse_z
@@ -40,8 +40,12 @@ SEPARATOR = " — "
 _REVIEWS = {"cases": ("tc-reviewer:", "validation_report", "Замечания ревью", "Ревью приняло кейсы; это мелочи, кейсы код не менял."),
             "autotests": ("autotest-reviewer:", "autotest_review", "Замечания ревью автотестов",
                           "Ревью приняло автотесты; это мелочи, автотесты код не менял.")}
+# the words over the notes of a set that cases went back from, instead of «Ревью приняло кейсы …»: by the group of a note — of the first review (kept), of the rework review
 _KEPT_NOTES = ("Замечания ревью к кейсам, которые вошли в набор без изменений (часть кейсов ревью вернуло на доработку или убрало). "
-               "Это мелочи; кейсы код не менял.")  # the words over the notes of a set that cases went back from, instead of «Ревью приняло кейсы …»
+               "Это мелочи; кейсы код не менял.")
+_REWORK_NOTES = "Замечания ревью после доработки. Это мелочи; кейсы код не менял."
+_KEPT_IN_REPORT = "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md."
+_REWORK_IN_REPORT = "Замечания ревью после доработки; текст — в questions-for-analyst.md."
 _NOTE_SEVERITIES = ("WARNING", "INFO")
 _SAFE_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,39}$")
 _ROLES = ROLES
@@ -171,11 +175,17 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         lines += ["## Прочее", "", *(f"- {text}" for text in loose), ""]
     for kind, rows in (("cases", notes), ("autotests", autotest_notes)):
         if rows:
-            lines += [f"## {_REVIEWS[kind][2]}", "", _KEPT_NOTES if kind == "cases" and any(row.get("kept") for row in rows) else _REVIEWS[kind][3], ""]
-            lines += [f"- [{row['severity']} {row['code']}] {', '.join(row['related_ids'])}: {' '.join(str(row['message']).split())}"
-                      for row in rows]
-            lines.append("")
+            lines += [f"## {_REVIEWS[kind][2]}", ""]
+            for words, group in _note_groups(rows, _KEPT_NOTES, _REWORK_NOTES, _REVIEWS[kind][3]):  # the first review's notes, the rework's, the whole set's: each its words
+                lines += [words, "", *(f"- [{row['severity']} {row['code']}] {', '.join(row['related_ids'])}: {' '.join(str(row['message']).split())}" for row in group), ""]
     return "\n".join(lines)
+
+
+def _note_groups(rows: Sequence[Mapping[str, Any]], kept: str, rework: str, whole: str) -> list[tuple[str, list[Mapping[str, Any]]]]:
+    """The rows of notes by the group each carries — the first review's (``kept``), the rework's (``rework``), the rest — with the words over each, the first review's first."""
+    groups = ((kept, [row for row in rows if row.get("kept")]), (rework, [row for row in rows if row.get("rework")]),
+              (whole, [row for row in rows if not row.get("kept") and not row.get("rework")]))
+    return [(words, group) for words, group in groups if group]
 
 
 # --- notes of the accepted review ------------------------------------------------------
@@ -240,18 +250,19 @@ def _marked(row: Mapping[str, Any], controls: Sequence[Mapping[str, Any]]) -> bo
     return any(review_canaries.note_names_place(item, {**row, "related_ids": [value for value in row.get("related_ids") or [] if value != item["case_id"]]}) for item in controls)
 
 
-def _live_notes(rows: Sequence[Mapping[str, Any]], controls: Sequence[Mapping[str, Any]], owners: Mapping[str, str], changed: set[str]) -> list[dict[str, Any]]:
+def _live_notes(rows: Sequence[Mapping[str, Any]], controls: Sequence[Mapping[str, Any]], owners: Mapping[str, str], changed: set[str], read: Collection[str] = ()) -> list[dict[str, Any]]:
     """The notes of a review that sent cases back, as the person may read them once the set is released: those the filter of the control errors and the twins leaves, that name
     no case but one of the released set (*owners*) that nobody changed after the review (*changed*) and no ID the set does not know — a note about the requirements names none.
-    A doubt hides the note: ``named_cases`` gives an unknown ID back as itself, and it is no case of the set."""
+    A doubt hides the note: ``named_cases`` gives an unknown ID back as itself, and it is no case of the set.  *read*: the cases the review named, the removed ones among them: a
+    bare number beside a list of cases is one of them or no ID."""
     from tools import review_canaries  # as in _marked
 
     released = set(owners.values()) - set(changed)
     found = [_without_controls(row, controls, owners) if _marked(row, controls) else row for row in rows if row.get("severity") in _NOTE_SEVERITIES]
-    return [row for row in found if row is not None and review_canaries.named_cases(row, owners, review_canaries.FOR_NOTE) <= released]
+    return [row for row in found if row is not None and review_canaries.named_cases(row, owners, review_canaries.FOR_NOTE, read) <= released]
 
 
-def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any], events: Sequence[Mapping[str, Any]]) -> set[str]:
+def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any], state: Mapping[str, Any]) -> set[str]:
     """The cases of the released set that are no longer as the first review read them: after a rework (r3) those the answer of the rework wrote — r3 is r2 and exactly its cases.
     r1 is the candidate and r2 keeps its cases byte for byte (``check_subtraction``): nothing is read for them (the candidate is never assembled for this).  An answer that
     cannot be read leaves no case unchanged — a doubt hides the notes."""
@@ -260,12 +271,12 @@ def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any], ev
     from tools.model_inputs import read_model_stage_artifact  # the owner of the reader
     from tools.revision_selection import REWORK_STAGE  # the stage of the generator's rework
 
-    digest = next((str(row["artifact_digest"]) for row in events if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_RESPONSE_RECEIVED"
+    digest = next((str(row["artifact_digest"]) for row in state["events"] if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_RESPONSE_RECEIVED"
                    and row.get("stage_instance_id") == REWORK_STAGE), None)
     try:
         if digest is None:
             raise KeyError(REWORK_STAGE)  # the journal has no answer of the rework: no case is known to be unchanged
-        return {str(case["case_id"]) for case in read_model_stage_artifact(root, attempt_id, REWORK_STAGE, digest)["artifact"]["test_cases"]}
+        return {str(case["case_id"]) for case in read_model_stage_artifact(root, attempt_id, REWORK_STAGE, digest, state=state)["artifact"]["test_cases"]}
     except (KeyError, OSError, TypeError, ValueError):
         return {str(case["case_id"]) for case in effective["test_cases"]}
 
@@ -282,7 +293,9 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
 
     ``items`` may leave the workplace: a code only when it is an identifier, related IDs only those of the effective
     document, and for the autotest review also of the reviewed automation (the others are counted).  ``texts`` keep the model text for the analyst questions only.  ``path`` is the
-    journal-bound reviewer answer.  ``kept`` — the notes are of the cases kept as they were read, after cases went back.  The code never changes a case or recomputes the verdict.
+    journal-bound reviewer answer (the last one that gave a note), ``paths`` the answers of both reviews when both did.  A row carries its group: ``kept`` — a note of the first review of a
+    set that cases went back from, of the cases kept as they were read; ``rework`` — a note of the review of the rework; none — the review accepted the set whole.  The code never changes
+    a case or recomputes the verdict.
     """
     from tools import pilot_state as pilot, review_canaries
     from tools.model_inputs import read_model_stage_artifact  # the owner of the reader: the facade is not reached for more often (test_pilot_state_refs)
@@ -291,8 +304,8 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     root = Path(run_root)
     empty: dict[str, Any] = {"count": 0, "path": None, "items": [], "texts": []}
     prefix, key = _REVIEWS[review][:2]
-    events = pilot.derive_state(root)["events"]
-    responses = [row for row in events if row.get("attempt_id") == attempt_id
+    state = pilot.derive_state(root)
+    responses = [row for row in state["events"] if row.get("attempt_id") == attempt_id
                  and row["event_type"] == "MODEL_RESPONSE_RECEIVED" and str(row.get("stage_instance_id")).startswith(prefix)]
     if not responses:
         return empty
@@ -301,45 +314,60 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     try:
         publication = pilot.read_model_stage_artifact(root, attempt_id, stage, str(responses[-1]["artifact_digest"]))
         rows = publication["artifact"]["artifacts"][key].get("findings") or []
-        first_publication = None if first is None else read_model_stage_artifact(root, attempt_id, FIRST_REVIEW, str(first["artifact_digest"]))
-        first_rows = rows if first_publication is None else first_publication["artifact"]["artifacts"][key].get("findings") or []
-        if not any(row.get("severity") in _NOTE_SEVERITIES for row in [*rows, *first_rows]):
-            return empty  # nothing to tell: nothing is read
-        canaries = (review_canaries.verify(root, attempt_id) or []) if stage == FIRST_REVIEW or first is not None else []  # only the review that saw them: the rework review has none
-    except (AttributeError, KeyError, OSError, TypeError, ValueError):  # CanaryMismatch too: the control errors unknown, nothing is told
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
         return empty
+    first_publication, first_rows = None, rows
+    if first is not None:
+        try:
+            first_publication = read_model_stage_artifact(root, attempt_id, FIRST_REVIEW, str(first["artifact_digest"]), state=state)
+            first_rows = first_publication["artifact"]["artifacts"][key].get("findings") or []
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            first_publication, first_rows = None, []  # the notes of the rework review do not depend on the first answer
+    if not any(row.get("severity") in _NOTE_SEVERITIES for row in [*rows, *first_rows]):
+        return empty  # nothing to tell: nothing is read
+    try:
+        canaries = (review_canaries.verify(root, attempt_id) or []) if stage == FIRST_REVIEW or first is not None else []  # only the review that saw them: the rework review has none
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):  # CanaryMismatch too: the control errors unknown, nothing is told of the review that saw them
+        if first is None:
+            return empty
+        canaries, first_publication, first_rows = [], None, []
     try:
         effective = pilot.read_effective_canonical(root, attempt_id)["document"]
         known, owners = _document_ids(effective), case_owners(effective)
     except (KeyError, OSError, TypeError, ValueError):
         effective, known, owners = None, set(), {}  # no effective document yet: no ID is confirmed, all are counted as dropped
     controls = list(canaries)  # the twins too: a note on the place of a harmless rewording is no question about the case
-    kept, source = False, publication
+    read = {str(item) for row in first_rows for item in row.get("related_ids") or [] if str(item).startswith("TC-")}  # the cases the review named: the removed ones among them
+    shown: list[tuple[Mapping[str, Any], str | None]] = []  # a note and its group: the first review's notes of a set that cases went back from, the rework review's, or none
     if first is not None:
-        before = [] if effective is None else _live_notes(first_rows, controls, owners, _changed_cases(root, attempt_id, effective, events))
+        before = [] if effective is None or not first_rows else _live_notes(first_rows, controls, owners, _changed_cases(root, attempt_id, effective, state), read)
         after = [] if any(row.get("severity") == "BLOCKING" for row in rows) else [row for row in rows if row.get("severity") in _NOTE_SEVERITIES]  # a blocking finding of the rework silences its own notes
-        findings, kept, source = [*before, *after], True, publication if after or not before else first_publication
+        shown = [*((row, "kept") for row in before), *((row, "rework") for row in after)]
+        sources = [first_publication if before else None, publication if after else None]
     else:
         own = _own_by_canaries(canaries, rows, owners)
         if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
             if review != "cases" or effective is None:
                 return empty  # the review sent real cases back: the set is not accepted as it stands
-            findings, kept = _live_notes(rows, controls, owners, _changed_cases(root, attempt_id, effective, events)), True  # a partial set: the cases kept as they were read
+            shown = [(row, "kept") for row in _live_notes(rows, controls, owners, _changed_cases(root, attempt_id, effective, state), read)]  # a partial set: the cases kept as they were read
         else:
-            findings = [row if not _marked(row, controls) else _without_controls(row, controls, owners) for row in rows if row.get("severity") in _NOTE_SEVERITIES]
-            findings = [row for row in findings if row is not None]  # a note that names no real case but a control error is left out
-    if not findings:
+            found = [row if not _marked(row, controls) else _without_controls(row, controls, owners) for row in rows if row.get("severity") in _NOTE_SEVERITIES]
+            shown = [(row, None) for row in found if row is not None]  # a note that names no real case but a control error is left out
+        sources = [publication]
+    if not shown:
         return empty
     if review == "autotests":
         known |= _automation_ids(root, attempt_id, stage.replace("autotest-reviewer:", "tc-to-autotest:"), responses[-1]["seq"])
     items, texts = [], []
-    for row in findings:
+    for row, group in shown:
         related = [str(value) for value in row.get("related_ids") or []]
         kept_ids = [value for value in related if value in known]
         code = row.get("code") if isinstance(row.get("code"), str) and _SAFE_CODE.fullmatch(row["code"]) else None
-        items.append({"severity": row["severity"], "code": code, "related_ids": kept_ids, "dropped_ids": len(related) - len(kept_ids)})
-        texts.append({"severity": row["severity"], "code": code or "—", "related_ids": kept_ids or ["—"], "message": row.get("message", ""), **({"kept": True} if kept else {})})
-    return {"count": len(items), "path": str(root / source["path"]), "items": items, "texts": texts, **({"kept": True} if kept else {})}
+        mark = {group: True} if group else {}
+        items.append({"severity": row["severity"], "code": code, "related_ids": kept_ids, "dropped_ids": len(related) - len(kept_ids), **mark})
+        texts.append({"severity": row["severity"], "code": code or "—", "related_ids": kept_ids or ["—"], "message": row.get("message", ""), **mark})
+    paths = [str(root / source["path"]) for source in sources if source is not None]
+    return {"count": len(items), "path": paths[-1], "items": items, "texts": texts, **({"paths": paths} if len(paths) > 1 else {})}
 
 
 # --- model calls --------------------------------------------------------------------------------
@@ -1297,7 +1325,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "execution_source": ({**execution["execution_source"], "note": HUMAN_RESULT_NOTE} if execution.get("execution_source") else None),
         "acceptance": acceptance, "review_canaries": canaries, "review_codeword": None if codeword is None else {"state": codeword, "note": review_canaries.CODEWORD_NOTES[codeword]},
         "review_model": next((call["model_id"] for call in calls if call.get("stage") == "tc-reviewer:canonical" and call.get("by") == "model" and call.get("model_id")), None),
-        "review_notes": {"count": notes["count"], "items": notes["items"], **({"kept": True} if notes.get("kept") else {})},
+        "review_notes": {"count": notes["count"], "items": notes["items"]},
         "autotest_review_notes": {"count": autotest_notes["count"], "items": autotest_notes["items"]},
         "execution_stats": execution.get("stats"),
         "quarantine": [{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
@@ -1379,9 +1407,10 @@ def _note_line(row: Mapping[str, Any]) -> str:
 def _notes_section(title: str, subject: str, notes: Mapping[str, Any] | None) -> list[str]:
     if not (notes or {}).get("count"):
         return []
-    return [f"## {title}", "", "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md." if notes.get("kept")  # only the review of the cases keeps
-            else f"Ревью приняло {subject} с замечаниями-мелочами; текст — в questions-for-analyst.md.", "",
-            *(_note_line(row) for row in notes["items"]), ""]
+    lines = [f"## {title}", ""]
+    for words, group in _note_groups(notes["items"], _KEPT_IN_REPORT, _REWORK_IN_REPORT, f"Ревью приняло {subject} с замечаниями-мелочами; текст — в questions-for-analyst.md."):
+        lines += [words, "", *(_note_line(row) for row in group), ""]
+    return lines
 
 
 def _minutes(seconds: Any) -> str:
@@ -1474,12 +1503,16 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason_code: Any) -> bool:
-    """Whether the run was closed by the window stop (``stage_steps.window_closed``) — asked for the two closings such a stop leaves and no other; a question that cannot be answered
-    now leaves the words of the closing as they were, as in ``run_pipeline``."""
-    from tools.stage_steps import WINDOW_CLOSES, window_closed  # the heavy module, asked only for a closing a window stop leaves
+    """Whether the run was closed by the window stop (``stage_steps.window_stop``) — asked for the stages of the two closings such a stop leaves and no other, and not of a stage whose
+    answer the journal took: the review that did not fit the window but was answered is not what closed the run (``stage_steps.window_closed`` asks it too, and is not mine).  A
+    question that cannot be answered now leaves the words of the closing as they were, as in ``run_pipeline``."""
+    from tools.stage_steps import WINDOW_CLOSES, window_stop  # the heavy module, asked only for a closing a window stop leaves
 
     try:
-        return bool(attempt_id) and str(reason_code) in WINDOW_CLOSES and window_closed(root, state, str(attempt_id), reason_code)
+        if not attempt_id:
+            return False
+        answered = {str(row.get("stage_instance_id")) for row in state["events"] if row.get("attempt_id") == str(attempt_id) and row["event_type"] == "MODEL_RESPONSE_RECEIVED"}
+        return any(window_stop(root, state, str(attempt_id), stage) for stage in WINDOW_CLOSES.get(str(reason_code), ()) if stage not in answered)
     except (KeyError, OSError, TypeError, ValueError):
         return False
 
@@ -1742,7 +1775,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *_notes_section("Замечания ревью автотестов", "автотесты", report.get("autotest_review_notes")),
         *_step_size_lines(report),
         *_phase_lines(report), *_composition_lines(report), *_refusal_lines(report), *canon_lines(report),
-        "## Остановки и ошибки", "", *(f"- {key}: {_dash(value) if not isinstance(value, list) else (', '.join(value) or '—')}" for key, value in report["stops"].items()), "",
+        "## Остановки и ошибки", "", *(f"- {key}: {_dash(value) if not isinstance(value, list) else (', '.join(value) or '—')}" for key, value in report["stops"].items() if key != "window_closed"), "",  # the flag is the first line's: report.json keeps it
     ]
     lines += _scope_lines(report)
     if report.get("unconfirmed"):
