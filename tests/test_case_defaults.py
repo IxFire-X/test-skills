@@ -142,4 +142,4 @@ def test_the_sample_of_a_case_writes_a_folder_and_names_the_variable_of_the_stan
     text = (Path(__file__).parents[1] / "skills" / "orchestrate" / "references" / "fragment-sample.md").read_text(encoding="utf-8")
     block = text.split("A case (fields for the human")[1].split("```json")[1].split("```")[0]
     assert '"folder": "<папка>"' in block and '"management"' not in block
-    assert '"name": "BASE_URL"' not in text and text.count("stand.service_url_env") == 2  # a copy of the sample is a refusal at a stand (STAND_URL_NAME)
+    assert '"name": "BASE_URL"' not in text and text.count("the variable the read names, else BASE_URL") == 2  # a copy of the sample is a refusal at a stand (STAND_URL_NAME)

@@ -66,12 +66,12 @@ Do not write the response body into the `text` of an expectation: the code build
 ```json
 [
   { "action": "POST /api/owners", "test_data": "{\n  \"lastName\": \"Davis\"\n}",
-    "operation": { "kind": "http", "binding_profile": "http-binding-v1", "base_url_source": { "kind": "environment", "name": "<stand.service_url_env | BASE_URL>", "provenance": ["<source phrase>"] }, "method": "POST", "path": "/api/owners" },
+    "operation": { "kind": "http", "binding_profile": "http-binding-v1", "base_url_source": { "kind": "environment", "name": "<the variable the read names, else BASE_URL>", "provenance": ["<source phrase>"] }, "method": "POST", "path": "/api/owners" },
     "inputs": [ { "target": { "location": "body", "pointer": "/lastName" }, "source": { "kind": "literal", "value": "Davis" } } ],
     "outputs": [ { "output_id": "ownerId", "source": { "kind": "http_body", "pointer": "/id" }, "semantic_type": { "kind": "json", "type": "integer" }, "type_provenance": ["<contract file: schema>"] } ],
     "expectations": [ { "text": "Владелец создан.\n\nHTTP 201 Created", "assertions": [ { "operator": "equals", "actual": { "kind": "http_status" }, "expected": { "kind": "literal", "value": 201 } } ] } ] },
   { "action": "GET /api/owners/{ownerId}", "test_data": "Тело запроса отсутствует.",
-    "operation": { "kind": "http", "binding_profile": "http-binding-v1", "base_url_source": { "kind": "environment", "name": "<stand.service_url_env | BASE_URL>", "provenance": ["<source phrase>"] }, "method": "GET", "path": "/api/owners/{ownerId}" },
+    "operation": { "kind": "http", "binding_profile": "http-binding-v1", "base_url_source": { "kind": "environment", "name": "<the variable the read names, else BASE_URL>", "provenance": ["<source phrase>"] }, "method": "GET", "path": "/api/owners/{ownerId}" },
     "inputs": [ { "target": { "location": "path", "name": "ownerId" }, "source": { "kind": "step_output", "step_id": "STEP-B1-001-01", "output_id": "ownerId" } } ],
     "outputs": [],
     "expectations": [ { "text": "Владелец найден, фамилия Davis.\n\nHTTP 200 OK", "assertions": [
