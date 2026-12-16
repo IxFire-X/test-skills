@@ -256,6 +256,12 @@ def test_the_lowering_over_a_stand_does_not_print_the_id_that_is_a_secret(tmp_pa
 
 
 @pytest.mark.parametrize("form", FORMS)
+def test_the_row_of_the_level_of_a_module_over_a_stand_does_not_print_the_id_that_is_a_secret(form: str) -> None:
+    row = scan_plan.check_test_level({"id": form, "paths": {"context": ["app"]}, "test": {"framework": "pytest"}})
+    assert _clean(_said(row)) and row["level"] == "WARN" and row["id"] == "test:level"
+
+
+@pytest.mark.parametrize("form", FORMS)
 def test_a_value_no_shell_takes_is_not_said_back_when_it_is_a_secret(form: str) -> None:
     with pytest.raises(run_scan.HostStop) as caught:
         run_scan.command_token(f"{form} ;")

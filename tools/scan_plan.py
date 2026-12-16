@@ -464,7 +464,7 @@ def select_module(modules: Sequence[Mapping[str, Any]], module_id: str | None) -
 
 def module_unknown(modules: Sequence[Mapping[str, Any]], module_id: str | None) -> tuple[str, str]:
     """``(text, fix)`` of ``MODULE_UNKNOWN`` — the one text of ``ready`` and ``scan``."""
-    known = ", ".join(f"{_id(row)} (root {shown_word(row.get('root'), '.skillsrc: root модуля')})" for row in modules)
+    known = ", ".join(f"{_id(row)} (root {row.get('root')})" for row in modules)
     ids = [_id(row) for row in modules]
     return (f"модуля {shown_word(module_id, '--module')} нет в .skillsrc: --module — id модуля или путь его папки; модули: {known}",
             f"--module {run_scan.printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids))
