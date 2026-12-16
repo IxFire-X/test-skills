@@ -166,7 +166,7 @@ def jdk_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
     have = jdk_major(Path(home).name) if home else None
     if stack.get("language") != "java" or stack.get("build_tool") != "gradle" or have is None:
         return []
-    from tools.discover_project import GRADLE_TOOLCHAIN
+    from tools.discover_project import GRADLE_TOOLCHAIN  # as ``java_level_rows`` takes it: the discovery is asked only for a Gradle module with a JDK in ``JAVA_HOME``
 
     root = Path(project).resolve() / str(module.get("root") or ".")
     for name in ("build.gradle.kts", "build.gradle"):

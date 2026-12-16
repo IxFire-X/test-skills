@@ -336,7 +336,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare plan", "journal"): 31,  # a confined read per derive_state (x27: the key of the cache) and the two full reads (needed)
         ("prepare plan", "project file"): 1,
         ("prepare plan", "skillsrc"): 1,
-        ("prepare scope", "docs"): 1,
+        ("prepare scope", "docs"): 2,  # the receipt binding of the marker (drift: needed) + the line of the document each requirement was taken from: the code finds a TBD there when the marker worded it away
         ("prepare scope", "inventory"): 1,
         ("prepare scope", "journal"): 11,  # a confined read per derive_state (x7: the key of the cache) and the two full reads (needed)
         ("prepare scope", "project file"): 1,

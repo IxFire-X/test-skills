@@ -132,6 +132,13 @@ def test_a_requirement_the_code_cuts_for_its_tbd_holds_the_run_at_the_pause(tmp_
     assert state["pending"] is True and [row["warning"] for row in state["gaps"]] == [ASKED], state
 
 
+@pytest.mark.parametrize("mark", ["требует уточнения", "открытый вопрос"])
+def test_the_question_names_the_mark_the_code_cut_by(tmp_path: Path, mark: str) -> None:
+    root, attempt_id = _marked_run(tmp_path, f"REQ-1 Размер страницы — {mark}.")
+    state = scope_pause.scope_state(root, attempt_id)
+    assert [row["missing"] for row in state["gaps"]] == [f"в тексте «{mark}» ожидаемый результат не задан"], state
+
+
 def test_the_pause_of_a_cut_requirement_is_lifted_by_the_flag_as_any_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, attempt_id = _marked_run(tmp_path, TBD)
     monkeypatch.setattr(scope_pause, "_no_pause", lambda _root: True)

@@ -368,7 +368,7 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any]) -> dict[str, Any]:
     if step["done"]:
         return recorded(step["decision"], answered=True)
     _refuse_after_plan(root, attempt_id)
-    draft = write_draft(root, attempt_id)
+    draft = write_draft(root, attempt_id, gaps=step["gaps"])  # the gaps the step has worked out: the documents are not read a second time for the draft
     return {**({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
 
 
@@ -395,7 +395,7 @@ def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any
             f"человек ещё не решил, исключать ли их — {'; '.join(named)}{more}{unbound}; fix: {pending_fix()}")
 
 
-def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Path | None:
+def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, gaps: Sequence[Mapping[str, Any]] | None = None) -> Path | None:
     """The draft ``questions-for-analyst.md`` of the marker's gaps (the report rewrites the file with the whole run's);
     None while the marker has no gaps."""
     from tools import pilot_state
@@ -403,7 +403,7 @@ def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     root = Path(run_root).resolve()
     state = state if state is not None else pilot_state.derive_state(root)
     marker = _marker(root, state, attempt_id)
-    if marker is None or not scope_state(root, attempt_id, state, marker)["gaps"]:
+    if marker is None or not (scope_state(root, attempt_id, state, marker)["gaps"] if gaps is None else gaps):
         return None
     from tools.confined_output import atomic_write_confined_bytes_at_root
 

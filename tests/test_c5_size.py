@@ -361,7 +361,7 @@ def test_the_estimate_of_a_bloated_marker_takes_the_language_and_the_lines_of_th
     monkeypatch.setattr(model_inputs, "PROFILE_LOCAL_PILOT", "cases-only-v1")  # a run of this profile is estimated as one with autotests: the language is asked
     monkeypatch.setattr(model_inputs, "_autotest_language", lambda _root, _attempt: "python")
     code, out = _planned(tmp_path, monkeypatch, capsys, _doc(30), 70)  # 70 rows at 30 numbers: bloated, and over the budget by its rows
-    assert code == 0 and len(calls) == 2, (out, calls)
-    first, second = calls
+    assert code == 0 and len(calls) == 3, (out, calls)  # the size row of the plan of scan, then the two estimates of the plan
+    first, second = calls[1:]
     assert first[3] is True and second[3] is True and second[4] == 30  # the numbers of the document stand for the rows
     assert second[6] == "python" and second[7] and second[7] == first[7], second  # the language and the lines of the requirements of the plan

@@ -24,9 +24,15 @@ def test_a_document_over_the_cap_by_a_few_is_split_in_two_halves_not_a_full_run_
     assert _sums([1] * 39, 36) == [20, 19]
 
 
-def test_a_run_is_never_smaller_than_its_largest_section_nor_over_the_cap() -> None:
+def test_a_section_over_the_share_stays_whole_and_the_rest_is_shared_evenly() -> None:
     assert _sums([30, 5, 5], 36) == [30, 10]
     assert _sums([25, 25, 20], 50) == [25, 45]  # 50 + 20 is the greedy one; no section is cut, and the runs are as even as they can be
+    assert _sums([12, 6, 6, 4], 12) == [12, 6, 10]  # the section of 12 is a run of its own, the other three are not left as 12 + 4
+
+
+def test_a_run_is_over_the_cap_only_for_a_section_that_is_over_it() -> None:
+    assert max(_sums([20, 9, 9, 9, 9, 9], 36)) <= 36
+    assert _sums([40, 3], 36) == [40, 3]
 
 
 def test_the_number_of_the_runs_stays_what_the_greedy_split_gave() -> None:

@@ -228,7 +228,7 @@ OPENSPEC_ADVICE = "назовите меньше областей: --docs opensp
 
 def even_runs(leaves: Sequence[tuple[str, str | None, int]], cap: int) -> list[list[tuple[str, str | None, int]]]:
     """The sections (*leaves*: path, heading, numbers) taken into runs, in the order of the document: as many runs as filling them up to *cap* one after another gives, and each run the
-    same size as the sections allow — the share is ``ceil(total / runs)``, not below the largest section and not above *cap* (39 numbers over a cap of 36: 20 and 19, not 36 and 3)."""
+    same size as the sections allow — the share is ``ceil(total / runs)``, not above *cap* (39 numbers over a cap of 36: 20 and 19, not 36 and 3); a section over the share stays whole in a run of its own."""
     def pack(limit: int) -> list[list[tuple[str, str | None, int]]]:
         runs: list[list[tuple[str, str | None, int]]] = []
         for leaf in leaves:
@@ -239,8 +239,8 @@ def even_runs(leaves: Sequence[tuple[str, str | None, int]], cap: int) -> list[l
         return runs
 
     count = len(pack(cap))
-    limit = min(cap, max(-(-sum(item[2] for item in leaves) // max(count, 1)), max((item[2] for item in leaves), default=0)))
-    while limit < cap and len(pack(limit)) > count:  # sections that do not fit the even share: the share grows until the runs are as few as they were
+    limit = min(cap, -(-sum(item[2] for item in leaves) // max(count, 1)))
+    while limit < cap and len(pack(limit)) > count:  # sections that do not fit the share: it grows until the runs are as few as they were
         limit += 1
     return pack(limit)
 
