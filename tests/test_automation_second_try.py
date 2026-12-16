@@ -96,7 +96,7 @@ def test_a_repeated_prepare_of_the_second_revision_writes_nothing(tmp_path: Path
 
 def test_the_second_revision_over_the_budget_of_the_step_is_a_measurement_not_a_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _sent_back(tmp_path)
-    monkeypatch.setattr(step_size, "step_budget", lambda project: 1000)
+    monkeypatch.setattr(step_size, "step_budget", lambda *_: 1000)
     code, out = prepare_stage(run["root"], "tc-to-autotest:r2")
     budget = out["result"]["budget"]
     assert code == 0 and budget["fits"] is False and budget["bytes"] > 1000 and {"код", "таблицы", "вид кейсов", "ревью r1"} <= set(out["result"]["read"]["by_basis"])
