@@ -3,6 +3,7 @@
 a row the tables do not hold stays JSON; an answer whose files would get one name stays whole (None).  Pure."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from functools import partial
@@ -156,6 +157,11 @@ def _named_in(names: set[str], text: str) -> bool:
     return any(re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text) for name in names)
 
 
+def _names_by(file: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
+    """The *other* file's text names something *file* declares and *other* does not declare itself (a nested ``Resp`` each class of a module carries is no reference)."""
+    return _named_in(_names(file) - _names(other), str(other["content"]))
+
+
 def _named_by_review(review: Any, document: Mapping[str, Any], files: set[str], symbol_file: Mapping[str, str], pairs: Mapping[str, set[tuple[str, str]]]) -> tuple[set[str], set[str]] | None:
     """The cases and files the BLOCKING findings and the corrections of the first review name (``related_ids``: a case, a step, an expectation, an assertion, a setup, a symbol, a file);
     None where one of them names neither a case nor a file, or there is none: the reader then sees it all."""
@@ -187,9 +193,9 @@ def _named_by_review(review: Any, document: Mapping[str, Any], files: set[str], 
 def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any], review: Any, document: Mapping[str, Any]) -> tuple[set[str], set[str]] | None:
     """The files and the cases the second review reads whole, the rest being what the first review read and nothing changed; None — it reads it all (as it did).
 
-    Whole: the files that changed or are new; the cases whose method is in one of them or moved; what a BLOCKING finding or a correction of the first review names; an unchanged file a
-    changed one names (one level); a ``conftest.py`` and a file none of whose symbols is a test.  All of it where the code can tell: a file removed, a changed file that an unchanged one names
-    or that holds a setup helper, other ``excluded_cases`` or ``manual_dispositions``, tables the code cannot read, a finding that names no case and no file, no first review."""
+    Whole: the files that changed or are new; the cases whose method is in one of them, moved, or served by a setup helper of a changed file; what a BLOCKING finding or a correction of the
+    first review names; an unchanged file a changed one names (one level); a ``conftest.py`` and a file none of whose symbols is a test.  All of it where the code can tell: a file removed,
+    a changed file that an unchanged one names, other ``excluded_cases`` or ``manual_dispositions``, tables the code cannot read, a finding that names no case and no file, no first review."""
     body, before = artifact["artifacts"], predecessor["artifacts"]
     files = {row["file_id"]: row for row in body["generated_files"]}
     old = {row["file_id"]: row for row in before["generated_files"]}
@@ -198,10 +204,8 @@ def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any],
             or _relations(rows, {}) is None or _symbols(body["generated_symbols"]) is None):
         return None
     changed = {file_id for file_id, row in files.items() if file_id not in old or old[file_id]["content"] != row["content"]}
-    if any(row["kind"] == "setup" and row["file_id"] in changed for row in rows):
-        return None
     unchanged = [file_id for file_id in files if file_id not in changed]
-    if any(_named_in(_names(files[file_id]), files[other]["content"]) for file_id in changed for other in unchanged):
+    if any(_names_by(files[file_id], files[other]) for file_id in changed for other in unchanged):
         return None
     pairs: dict[str, set[tuple[str, str]]] = {}
     before_pairs: dict[str, set[tuple[str, str]]] = {}
@@ -212,11 +216,12 @@ def _unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any],
     named = _named_by_review(review, document, set(files), {row["symbol_id"]: row["file_id"] for row in body["generated_symbols"]}, pairs)
     if named is None:
         return None
-    cases = {case for case, held in pairs.items() if before_pairs.get(case) != held or any(file in changed for file, _symbol in held)} | named[0]
+    served = {row["case_id"] for row in rows if row["kind"] == "setup" and row["file_id"] in changed}  # the cases a changed setup helper is called by
+    cases = {case for case, held in pairs.items() if before_pairs.get(case) != held or any(file in changed for file, _symbol in held)} | named[0] | served
     shown = changed | named[1] | {file for case in cases for file, _symbol in pairs.get(case, ())}
     tests = {file for file, _symbol in (pair for held in pairs.values() for pair in held)}
     shown |= {file_id for file_id in unchanged if Path(str(files[file_id]["path"])).name in _ALWAYS or file_id not in tests
-              or _named_in(_names(files[file_id]), "\n".join(files[other]["content"] for other in changed))}
+              or any(_names_by(files[file_id], files[other]) for other in changed)}
     return shown, cases
 
 
@@ -244,7 +249,7 @@ def render(artifact: Mapping[str, Any], digest: str, document: Mapping[str, Any]
     left = [row for row in files if row["file_id"] not in shown_files]
     tables = "\n".join([f"# Автоматизация r{body['automation_revision']}, id полные; код — файлы {stem}.FILE-… байт в байт; символы: SYMBOL FILE вид класс#метод; связи: SYMBOL FILE TC STEP | "
                         "операция (capability), под ней `  EXP` и `    ASSERT актуальное оператор ожидаемое` — то, чего нет в виде кейсов (запись вида — в его части 1)\n",
-                        *([f"## не менялись с r1\n{LEFT_LEGEND}\n" + "\n".join(f"{row['file_id']} {row['path']} {row['content_digest']} не менялся с r1" for row in left) + "\n"] if left else []),
+                        *([f"## не менялись с r1\n{LEFT_LEGEND}\n" + "\n".join(f"{row['file_id']} {row['path']} {row.get('content_digest') or 'sha256:' + hashlib.sha256(str(row['content']).encode('utf-8')).hexdigest()} не менялся с r1" for row in left) + "\n"] if left else []),
                         f"## прочие поля (JSON)\n{_json(rest)}\n",
                         *(f"## {title}\n{text}\n" if text is not None else f"## {title} (JSON)\n{_json(rows)}\n" for title, text, rows in parts),
                         *(["## подсказки кода (читаемость)\n" + "\n".join(hints) + "\n"] if (hints := readability_hints([row for row in files if row["file_id"] in shown_files])) else [])])

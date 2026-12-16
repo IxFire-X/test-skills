@@ -119,12 +119,6 @@ def _changed_file_named_by_an_unchanged_one(document, first, second):
     return first, second
 
 
-def _changed_file_holds_a_setup_symbol(document, first, second):
-    second["artifacts"]["generated_symbols"].append({"file_id": "FILE-2", "symbol_id": "SYMBOL-SETUP", "locator": {"kind": "python_module_function", "function_name": "prepare_two"}})
-    second["artifacts"]["implementation_relations"].insert(0, {"kind": "setup", "case_id": "TC-batch-a-001", "setup_id": "SETUP-batch-a-001-01", "file_id": "FILE-2", "symbol_id": "SYMBOL-SETUP"})
-    return first, second
-
-
 def _excluded_cases_changed(document, first, second):
     second["artifacts"]["excluded_cases"] = [{"case_id": "TC-batch-a-004"}]
     return first, second
@@ -140,7 +134,7 @@ def _tables_that_code_cannot_read(document, first, second):
     return first, second
 
 
-@pytest.mark.parametrize("spoil", [_no_predecessor, _file_removed, _changed_file_named_by_an_unchanged_one, _changed_file_holds_a_setup_symbol,
+@pytest.mark.parametrize("spoil", [_no_predecessor, _file_removed, _changed_file_named_by_an_unchanged_one,
                                    _excluded_cases_changed, _manual_dispositions_changed, _tables_that_code_cannot_read], ids=lambda f: f.__name__.strip("_"))
 def test_where_the_code_cannot_tell_what_to_skip_the_view_is_whole_as_it_was(spoil) -> None:
     document, first, second = _pair()
@@ -276,3 +270,23 @@ def test_the_review_of_the_second_revision_is_given_the_first_revision_and_its_r
     assert prepare_stage(run["root"], "autotest-reviewer:r2", "--invocation-id", "autotest-reviewer-subagent-2", "--fresh-context", "yes")[0] == 0
     step_size.stage_inputs(run["root"], "autotest-reviewer:r2", write_views=False)
     assert seen and seen[-1][3] == run["answers"][1][0] and seen[-1][4] == run["answers"][1][1]
+
+
+# ---- a setup helper of a changed file: the cases it serves --------------------------------------------------------------------------------------
+
+def test_a_setup_helper_in_a_changed_file_shows_the_cases_that_call_it_and_their_files() -> None:
+    document = shaped_document(*({"steps": [1], "setups": 1 if number == 3 else 0} for number in range(1, 5)))
+    helper = {("TC-batch-a-003", document["test_cases"][2]["setup"][0]["setup_id"]): ("FILE-2", "SYMBOL-SETUP")}
+    first = generated(document, dict(FILES), METHODS, extra_symbols=(("FILE-2", "SYMBOL-SETUP", "prepare_two"),))
+    first["artifacts"]["implementation_relations"] = full_rows(document, METHODS, helper)
+    second = copy.deepcopy(first)
+    second["artifacts"]["automation_revision"] = 2
+    _edit(second, "FILE-2", lambda text: text + "# corrected\n")
+    rows = _render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))
+    assert _cases(rows) == ["TC-batch-a-002", "TC-batch-a-003"] and _code(rows) == ["FILE-2", "FILE-3"]  # the case 3 is tested in FILE-3 and set up by FILE-2
+
+
+def test_a_name_both_files_declare_is_no_reference_from_one_to_the_other() -> None:
+    files = {key: text + "\nclass Resp:\n    pass\n" for key, text in FILES.items()}  # every module of a Java run carries a nested class of this kind
+    document, first, second = _pair(files=files)
+    assert _code(_render(document, first, second, _review(corrections=(["TC-batch-a-002"],)))) == ["FILE-2"]
