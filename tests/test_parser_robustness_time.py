@@ -273,3 +273,32 @@ rows = [{"severity": "WARNING", "message": text, "evidence": [text], "related_id
 def run():
     _unread_notes(rows, owners, automation, ({"FILE-0"}, {"TC-0"}))
 """, 1.0)
+
+
+def test_the_frames_of_a_trace_of_slashes_prefixes_and_open_causes() -> None:  # covers: _TRACE_FRAME, _CAUSE_HEAD, _SUPPRESSED_HEAD; a line of 60 000 module prefixes, of 20 000 versions, a dotted word with no bracket, 10 000 heads of a cause
+    _time(r"""
+from tools.run_tests import trace_frames
+text = ("x: y\n\tat " + "a/" * 30_000 + "b.c(D.java:1)\n\tat " + "m@1/" * 20_000 + "\n\tat " + "a.b." * 30_000 + "\n" + "\n  Caused by:" * 10_000
+        + "\n\tat " + "/" * 100_000 + "\n" + "\n \tSuppressed:" * 10_000)
+def run():
+    trace_frames(text)
+""", 0.5)
+
+
+def test_the_class_of_a_failure_with_a_type_of_a_hundred_thousand_characters() -> None:  # covers: _TYPE_NAME, failure_class
+    _time(r"""
+from tools.run_tests import failure_class
+def run():
+    for type_ in ("a." * 50_000, "a" * 100_000, "a.b$" * 25_000):
+        assert failure_class(type_, "x\n" * 50_000, frozenset({"p.A"}), {})[0] == "unclear"
+""", 0.25)
+
+
+def test_a_line_of_a_generated_test_that_is_one_long_word_after_a_check_word() -> None:  # covers: _CHECK_STATEMENT
+    _time(r"""
+from tools.run_tests import failure_class
+lines = ["assert" + " " * 100_000, "expect" + "x" * 100_000, "assertassert" * 20_000, ("fail " + "verify" * 10) * 8_000]
+frames = "\n".join(f"\tat p.G.m(G.java:{n})" for n in range(1, 5))
+def run():
+    assert failure_class("java.lang.IllegalStateException", "java.lang.IllegalStateException: x\n" + frames, frozenset(), {"p.G": lines})[0] in {"check", "test_code"}
+""", 0.25)

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, Mapping, Sequence
+from typing import AbstractSet, Any, Iterable, Literal, Mapping, NamedTuple, Sequence
 
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.skillsrc_manifest import (
@@ -915,6 +915,8 @@ class JUnitCase:
     file: str | None
     status: str
     message: str = field(default="", compare=False)
+    failure_type: str = field(default="", compare=False)  # the type and the text of a failed or flaky case: what ``failure_facts`` read, nothing else of the report
+    failure_text: str = field(default="", compare=False, repr=False)
 
     @property
     def identity(self) -> tuple[str, str, str | None]:
@@ -970,6 +972,84 @@ def _failure_message(item: ET.Element) -> str:
     return masked_failure_text(failure_line(text)[:500]) if text else ""
 
 
+# --- what a failure is (C20, rule J): the type and the text of the failure are read, the frames of the trace are matched with the classes of the project ---
+CHECK_TYPE_SUFFIXES = ("AssertionError", "AssertionFailedError", "MultipleFailuresError", "ComparisonFailure")  # the simple name of the type of a check that did not match
+CHECK_TYPE_PACKAGES = ("org.assertj.core.error.", "org.mockito.exceptions.verification.")
+_TYPE_NAME = re.compile(r"[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*")
+# the strict frame of a stack trace: ``at [module[@version]/]*class.method(File.ext:N)`` and nothing after the bracket (a line of any other shape is not a frame)
+_TRACE_FRAME = re.compile(r"[ \t]*at (?:[\w.$-]*(?:@[\w.-]+)?/)*([\w.$]+)\.([\w$<>]+)\(([\w$.-]{1,120}\.(?:java|kt|groovy)):(\d{1,6})\)[ \t]*")
+_CAUSE_HEAD = re.compile(r"\n[ \t]*Caused by:")
+_SUPPRESSED_HEAD = re.compile(r"\n[ \t]*Suppressed:")
+_CHECK_STATEMENT = re.compile(r"\b(assert\w*|fail|verify\w*|andExpect\w*|expect\w*)\s*\(")  # the line of a generated test that holds a check (Ш3а: autotest_guard.check_lines)
+_TRACE_LIMIT = 200_000  # characters of a trace read: a cut one is a trace without its frames
+FAILURE_CLASSES = ("test_code", "project", "check", "unclear")
+
+
+class TraceFrame(NamedTuple):
+    cls: str
+    method: str
+    file: str
+    line: int
+
+
+def failure_facts(item: ET.Element) -> tuple[str, str]:
+    """``(type, text)`` of the failure of a ``testcase`` element (``failure``, ``error``, else a flaky one): the attribute ``type`` and the text of the
+    element or of its ``stackTrace`` child — the only place of the report this reads; ``system-out``, ``system-err``, ``properties``, ``hostname`` and
+    ``timestamp`` never are."""
+    for tag in ("failure", "error", "flakyFailure", "flakyError"):
+        found = item.find(tag)
+        if found is not None:
+            trace = found.find("stackTrace")
+            return found.attrib.get("type") or "", ((trace.text if trace is not None and trace.text else found.text) or "")[:_TRACE_LIMIT]
+    return "", ""
+
+
+def trace_frames(text: str) -> list[TraceFrame]:
+    """The frames of the last ``Caused by:`` block of a trace, in order; ``module/``, ``module@version/`` and ``app//`` are cut, a line that is not a frame by
+    the strict grammar is dropped (``... N more``, a message, a line a test printed)."""
+    block = _SUPPRESSED_HEAD.split(_CAUSE_HEAD.split(text[:_TRACE_LIMIT])[-1])[0]
+    frames = []
+    for line in block.splitlines():
+        found = _TRACE_FRAME.fullmatch(line)
+        if found:
+            frames.append(TraceFrame(found.group(1), found.group(2), found.group(3), int(found.group(4))))
+    return frames
+
+
+def is_check_type(type_: str) -> bool:
+    """The type of a failure of a check that did not match: the name of the type says it, the trace does not (rule J, condition 1)."""
+    return type_.rsplit(".", 1)[-1].rsplit("$", 1)[-1].endswith(CHECK_TYPE_SUFFIXES) or type_.startswith(CHECK_TYPE_PACKAGES)
+
+
+def project_namespaces(classes: Iterable[str]) -> frozenset[str]:
+    """The first (at most three) segments of the package of each class that has at least two: a class of this namespace that the inventory of the module
+    does not hold is the code of a neighbouring module of the project, not a library (the inventory is that of one module)."""
+    return frozenset(".".join(name.split(".")[:-1][:3]) for name in classes if name.count(".") >= 2)
+
+
+def failure_class(type_: str, text: str, main_classes: AbstractSet[str], generated: Mapping[str, Sequence[str]], *, test_classes: AbstractSet[str] = frozenset(),
+                  namespaces: AbstractSet[str] = frozenset()) -> tuple[str, str | None]:
+    """``(class, place)`` of one failure — ``check`` (the type of a check), ``test_code`` (the first frame of the last cause that is the project's or
+    the generated is a generated class, on a line that is not a check statement), ``project`` (that frame is in the main code of the project; *place*
+    ``File.java:N``), ``unclear`` (no such frame, the frame is in a test class of the project, the type is none).  *generated*: class → the lines of
+    its source as the run wrote them.  *namespaces* (``project_namespaces``): a frame in such a package that is none of the classes given is of the project."""
+    if not type_ or len(type_) > 200 or not _TYPE_NAME.fullmatch(type_):
+        return "unclear", None
+    if is_check_type(type_):
+        return "check", None
+    for frame in trace_frames(text):
+        outer = frame.cls.split("$", 1)[0]
+        place = f"{frame.file}:{frame.line}"
+        if outer in generated:
+            lines = generated[outer]
+            return ("check", None) if 0 < frame.line <= len(lines) and _CHECK_STATEMENT.search(lines[frame.line - 1]) else ("test_code", place)
+        if outer in test_classes:
+            return "unclear", None
+        if outer in main_classes or any(outer.startswith(prefix + ".") for prefix in namespaces):
+            return "project", place
+    return "unclear", None
+
+
 def parse_junit_element(root: ET.Element) -> JUnitParseResult:
     cases: list[JUnitCase] = []
     malformed: list[str] = []
@@ -981,7 +1061,9 @@ def parse_junit_element(root: ET.Element) -> JUnitParseResult:
             malformed.append("missing testcase name")
             continue
         classname = item.attrib.get("classname", "")
-        row = JUnitCase(classname, name, _norm_junit_file(item.attrib.get("file")), _testcase_status(item), _failure_message(item))
+        status = _testcase_status(item)
+        facts = failure_facts(item) if status in {"FAILED", "ERROR", "FLAKY"} else ("", "")
+        row = JUnitCase(classname, name, _norm_junit_file(item.attrib.get("file")), status, _failure_message(item), *facts)
         identity = row.identity
         count = seen.get(identity, 0) + 1
         seen[identity] = count
@@ -1322,9 +1404,13 @@ def _records_from_snapshots(snapshots: Mapping[Path, bytes], compatibility: Runn
     )
 
 
-def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompatibility, evidence: Sequence[Mapping[str, Any]], *, java: bool) -> list[dict[str, str]]:
-    """One row per failed generated method of the authoritative evidence, with its framework message."""
-    messages: dict[tuple[str, str], str] = {}
+def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompatibility, evidence: Sequence[Mapping[str, Any]], *, java: bool,
+                    project_classes: AbstractSet[str] | None = None, test_classes: AbstractSet[str] = frozenset(),
+                    generated: Mapping[str, Sequence[str]] | None = None) -> list[dict[str, Any]]:
+    """One row per failed generated method of the authoritative evidence, with its framework message.  A Java row has its ``kind`` by the type of the
+    failure (a check or an error: Gradle writes every failure as ``failure``), and, when the classes of the project and the generated sources are given,
+    its ``failure_class`` and ``place`` (``failure_class``, rule J) and the ``failure_type``."""
+    cases: dict[tuple[str, str], JUnitCase] = {}
     for content in snapshots.values():
         try:
             parsed = parse_junit_element(ET.fromstring(content))
@@ -1335,13 +1421,26 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
                 continue
             for pair, binding in compatibility.bindings.items():
                 if _case_matches_pair(case, binding, java):
-                    messages.setdefault(pair, case.message)
-    return [
-        {"nodeid": f"{row['file_id']}::{row['symbol_id']}", "kind": "assertion_failed" if row["status"] == "FAILED" else "error",
-         "message": messages.get((row["file_id"], row["symbol_id"]), ""),
-         **({"failed_rows": [item["case_id"] for item in row["rows"] if item["status"] in {"FAILED", "ERROR"}]} if row.get("rows") else {})}
-        for row in evidence if row["status"] in {"FAILED", "ERROR"}
-    ]
+                    cases.setdefault(pair, case)
+    classify = java and project_classes is not None and generated is not None
+    namespaces = project_namespaces([*(project_classes or ()), *(generated or ())])
+    rows: list[dict[str, Any]] = []
+    for row in evidence:
+        if row["status"] not in {"FAILED", "ERROR"}:
+            continue
+        case = cases.get((row["file_id"], row["symbol_id"]))
+        kind = "assertion_failed" if row["status"] == "FAILED" else "error"
+        found: dict[str, Any] = {}
+        if java and case is not None and case.failure_type:
+            kind = "assertion_failed" if is_check_type(case.failure_type) else "error"
+            if classify:
+                failure, place = failure_class(case.failure_type, case.failure_text, project_classes or frozenset(), generated or {}, test_classes=test_classes, namespaces=namespaces)
+                found = {"failure_class": failure, "failure_type": case.failure_type[:200], **({"place": place} if place else {})}
+        elif classify and case is not None:
+            found = {"failure_class": "unclear"}  # no type in the report: nothing to say of the kind
+        rows.append({"nodeid": f"{row['file_id']}::{row['symbol_id']}", "kind": kind, "message": case.message if case is not None else "", **found,
+                     **({"failed_rows": [item["case_id"] for item in row["rows"] if item["status"] in {"FAILED", "ERROR"}]} if row.get("rows") else {})})
+    return rows
 
 
 def _flaky_methods(evidence: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:

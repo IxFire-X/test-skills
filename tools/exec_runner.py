@@ -4,8 +4,9 @@ bytes alone.  The package starts no process; the evidence, the receipts and the 
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import AbstractSet, Any, Callable, Mapping
 
 from tools.run_tests import (
     DurableNativeReportError,
@@ -64,6 +65,35 @@ def _has_one_new_durable_execution_start(run_root: Path | None, attempt_id: str 
     return starts is not None and len(starts) == 1 and starts[0].get("artifact_digest") == expected
 
 
+_JAVA_CLASS = re.compile(r"(?:^|/)(?:java|kotlin)/(.+)\.java$")
+
+
+def java_classes(inventory: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
+    """``(main, test)`` — the Java classes of a frozen inventory: the main code and the configuration of the project (``source``, ``config``), and its test
+    classes (``test``), by the path of each file; the inventory of the run is read, the disk is not (U11)."""
+    main: set[str] = set()
+    tests: set[str] = set()
+    for row in inventory.get("files") or []:
+        if not isinstance(row, Mapping) or row.get("language") != "java" or row.get("kind") not in {"source", "config", "test"}:
+            continue
+        path = str(row.get("project_path") or "").replace("\\", "/")
+        found = _JAVA_CLASS.search(path) if len(path) <= 1024 else None
+        if found:
+            (tests if row["kind"] == "test" else main).add(found.group(1).replace("/", "."))
+    return frozenset(main), frozenset(tests)
+
+
+def generated_sources(compatibility: Any, automation: Mapping[str, Any]) -> dict[str, list[str]]:
+    """``class -> the lines of its source`` of the generated classes the run bound, from the answer of the model that the journal holds (not from the disk)."""
+    files = {row.get("file_id"): row.get("content") for row in (automation.get("artifacts") or {}).get("generated_files") or [] if isinstance(row, Mapping)}
+    found: dict[str, list[str]] = {}
+    for (file_id, _symbol), binding in compatibility.bindings.items():
+        name, content = (binding.get("locator") or {}).get("class_fqn"), files.get(file_id)
+        if isinstance(name, str) and isinstance(content, str):
+            found[name] = content.splitlines()
+    return found
+
+
 def report_set_problems(snapshots: Mapping[Any, bytes], compatibility: Any, source: Mapping[str, Any], language: str) -> list[str]:
     """What is wrong with a set of reports a human brought, against the tests of the attempt — extra, missing, duplicate,
     malformed; empty when the set is exactly the reviewed tests (or a report that proves zero collected tests)."""
@@ -78,7 +108,8 @@ def report_set_problems(snapshots: Mapping[Any, bytes], compatibility: Any, sour
     return problems
 
 
-def ingest_reports(request: Any, authorization_receipt: Mapping[str, Any], canonical_document: Mapping[str, Any], automation_artifact: Mapping[str, Any], autotest_review_artifact: Mapping[str, Any], *, host_isolation_receipt: Mapping[str, Any] | None, generated_delta_receipt: Mapping[str, Any] | None, run_root: Path, attempt_id: str, snapshots: Mapping[Path, bytes], execution_source: Mapping[str, Any], run_id: str, ran_at: str, duration_sec: float, on_execution_start: Callable[[Any], None], post_execution_check: Callable[[], str | None] | None = None) -> dict[str, Any]:
+def ingest_reports(request: Any, authorization_receipt: Mapping[str, Any], canonical_document: Mapping[str, Any], automation_artifact: Mapping[str, Any], autotest_review_artifact: Mapping[str, Any], *, host_isolation_receipt: Mapping[str, Any] | None, generated_delta_receipt: Mapping[str, Any] | None, run_root: Path, attempt_id: str, snapshots: Mapping[Path, bytes], execution_source: Mapping[str, Any], run_id: str, ran_at: str, duration_sec: float, on_execution_start: Callable[[Any], None], post_execution_check: Callable[[], str | None] | None = None,
+                   project_classes: AbstractSet[str] | None = None, test_classes: AbstractSet[str] = frozenset()) -> dict[str, Any]:
     """The result of a run of the closed request that a human made — the report ``run_tests_v5`` would build from the run, built from the
     reports' bytes alone: no process, no clock, no environment.  The same checks of the attempt first; the execution-start claim is made here once
     (a claim found for this very request, left by a cut ingest, is the same one)."""
@@ -175,6 +206,8 @@ def ingest_reports(request: Any, authorization_receipt: Mapping[str, Any], canon
         classified, evidence, authoritative = "UNKNOWN", [], False
         process_evidence = [row for row in process_evidence if row.get("kind") == "SOURCE_CHANGED"]
         process_evidence.append(_process_row("JUNIT_INVALID", outcome, run_id, source, target[1], duration_sec))
-    failed_methods = _failed_methods(dict(snapshots), compatibility, evidence, java=language == "java") if classified == "FAIL" and authoritative else None
+    failed_methods = (_failed_methods(dict(snapshots), compatibility, evidence, java=language == "java", project_classes=project_classes, test_classes=test_classes,
+                                      generated=generated_sources(compatibility, automation_artifact) if project_classes is not None else None)
+                      if classified == "FAIL" and authoritative else None)
     return _report(classified, project, language, source, automation_digest, review_digest, (), run_id, evidence, process_evidence, authoritative, None, target[0], request.executable, target[1], duration_sec, request.environment_labels, request=request, report_evidence=report_evidence, artifact_evidence=artifact_evidence, run_root=run_root, attempt_id=attempt_id, failed_methods=failed_methods, execution_source=execution_source, ran_at=ran_at, flaky_methods=_flaky_methods(evidence))
 

@@ -269,3 +269,83 @@ def test_the_schema_of_the_result_takes_the_new_fields_and_requires_none() -> No
 def test_the_status_flaky_is_in_the_schemas_next_to_skipped(name: str) -> None:
     enums = _status_enums(_schema(name))
     assert enums and all("FLAKY" in values for values in enums), (name, enums)
+
+
+# --- the classes of the project: the inventory of the run, and the neighbour module of a reactor --------------------------------------------------
+
+API, CORE, API_TEST = "com.acme.shop.api.ApiService", "com.acme.shop.core.Repo", "com.acme.shop.api.ApiTest"
+
+
+def _reactor(project: Path) -> None:
+    for path, text in (("pom.xml", "<project/>"), ("api/pom.xml", "<project/>"), ("core/pom.xml", "<project/>"),
+                       ("api/src/main/java/com/acme/shop/api/ApiService.java", "package com.acme.shop.api; public class ApiService {}"),
+                       ("api/src/test/java/com/acme/shop/api/ApiTest.java", "package com.acme.shop.api; class ApiTest {}"),
+                       ("core/src/main/java/com/acme/shop/core/Repo.java", "package com.acme.shop.core; public class Repo {}")):
+        (project / path).parent.mkdir(parents=True, exist_ok=True)
+        (project / path).write_text(text, encoding="utf-8")
+
+
+def _frozen_attempt(project: Path, module: str) -> dict:
+    from tests.helpers import build_phase_two_baseline
+    from tools import pilot_state
+
+    identity = {"project": str(project.resolve()), "module": module, "policy_profile": "local-pilot-v1"}
+    baseline = build_phase_two_baseline(project, identity, skill_pack_root=project / ".pilot-runs")
+    run = pilot_state.create_run(project, "local-pilot-v1", {"request_id": "execution-fixture", "execution_requested": True})
+    root = Path(run["run_root"])
+    pilot_state.append_event(root, "MODULE_SELECTED", actor="controller", artifact_digest=pilot_state.module_selection_digest(project, module))
+    frozen = pilot_state.freeze_phase_two_inputs(root, project, project / module, baseline)
+    attempt = dict(pilot_state.create_attempt(root, identity, frozen["baseline"]))
+    return {"run_root": str(root), "attempt": attempt, "manifest": {"project": str(project)}}
+
+
+def test_the_project_classes_of_a_run_are_those_its_baseline_froze(tmp_path: Path) -> None:
+    from tools import exec_commands
+
+    _reactor(tmp_path)
+    assert exec_commands._project_classes(_frozen_attempt(tmp_path, "api")) == (frozenset({API}), frozenset({API_TEST}))
+
+
+def test_a_neighbour_module_of_the_reactor_is_the_project_not_a_library() -> None:
+    namespaces = run_tests.project_namespaces([API, API_TEST])
+    text = _text("java.lang.IllegalStateException: no row", f"{CORE}.find(Repo.java:31)", f"{API_TEST}.go(ApiTest.java:12)")
+    assert run_tests.failure_class("java.lang.IllegalStateException", text, frozenset({API}), {API_TEST: ["" for _ in range(20)]}, namespaces=namespaces) == ("project", "Repo.java:31")
+
+
+def test_a_library_of_another_namespace_is_still_skipped() -> None:
+    namespaces = run_tests.project_namespaces([API, API_TEST])
+    text = _text("java.lang.IllegalStateException: x", "org.springframework.web.client.RestTemplate.exchange(RestTemplate.java:700)", f"{API_TEST}.go(ApiTest.java:12)")
+    assert run_tests.failure_class("java.lang.IllegalStateException", text, frozenset({API}), {API_TEST: ["" for _ in range(20)]}, namespaces=namespaces) == ("test_code", "ApiTest.java:12")
+
+
+def test_the_namespace_is_three_segments_of_the_package_at_most_and_two_at_least() -> None:
+    assert run_tests.project_namespaces(["com.acme.shop.api.deep.Service", "org.x.Y", "p.Single", "Plain"]) == frozenset({"com.acme.shop", "org.x"})
+
+
+def test_ingest_hands_the_classes_and_the_generated_sources_to_the_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import shutil
+
+    from tests.test_project_native_pytest import _module_python, _request, _reviewed_inputs, _the_run_of_a_person
+    from tools import exec_runner
+    from tools.execution_adapters import request_digest
+    from tools.pilot_state import claim_execution_start
+
+    project = tmp_path / "project"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "projects" / "python-pytest", project)
+    _module_python(project)
+    document, artifact, review, evidence, run_root, attempt_id, authorization, delta = _reviewed_inputs(project, generated_content="def test_selected():\n    assert 1 == 2\n")
+    request = _request(project, document, artifact)
+    seen: dict = {}
+
+    def spy(*_args, **kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(exec_runner, "_failed_methods", spy)
+    result = exec_runner.ingest_reports(
+        request, authorization, document, artifact, review, host_isolation_receipt=evidence, generated_delta_receipt=delta, run_root=run_root, attempt_id=attempt_id,
+        snapshots=_the_run_of_a_person(request), execution_source={"run_by": "human", "human_command_digest": "sha256:" + "0" * 64, "challenge": "not_available", "statement": "reports"},
+        run_id="RUN-fixture", ran_at="2026-11-05T10:00:00.000000Z", duration_sec=0.0, on_execution_start=lambda value: claim_execution_start(run_root, attempt_id, request_digest(value)),
+        project_classes=frozenset({"p.Main"}), test_classes=frozenset({"p.MainTest"}))
+    assert result["verdict"] == "FAIL"
+    assert seen["project_classes"] == frozenset({"p.Main"}) and seen["test_classes"] == frozenset({"p.MainTest"}) and isinstance(seen["generated"], dict)
