@@ -49,7 +49,7 @@ WITHOUT_REASON: dict[str, int] = {
     "tools/exec_commands.py": 2,
     "tools/existing_tests.py": 1,
     "tools/json_cli.py": 1,
-    "tools/model_inputs.py": 4,
+    "tools/model_inputs.py": 3,
     "tools/publish_test_case_bundle.py": 1,
     "tools/run_report.py": 2,
 }

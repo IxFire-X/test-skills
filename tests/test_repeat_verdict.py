@@ -58,12 +58,12 @@ def test_every_reason_has_one_text() -> None:
 
 
 def test_a_refusal_keeps_its_code_and_says_one_text() -> None:
-    refused = carry.refusal("PACK_UPDATED", source_pack="sha256:aaaaaaaa11", this_pack="sha256:bbbbbbbb22")
+    refused = carry.reason_for("PACK_UPDATED", source_pack="sha256:aaaaaaaa11", this_pack="sha256:bbbbbbbb22")
     assert not isinstance(refused, str) and refused.code == "PACK_UPDATED"
     assert carry.say(refused) == carry.REASONS["PACK_UPDATED"] and "aaaaaaaa" not in carry.say(refused)
     assert refused.details == {"source_pack": "sha256:aaaaaaaa11", "this_pack": "sha256:bbbbbbbb22"}
     assert carry.reason_line("1f67a1d2", refused) == f"прогон 1f67a1d2: {carry.say(refused)}"
-    assert carry.reason_line("1f67a1d2", carry.refusal("NO_CARRY_CSV")) == carry.say(carry.refusal("NO_CARRY_CSV"))  # a reason of the whole run names no source
+    assert carry.reason_line("1f67a1d2", carry.reason_for("NO_CARRY_CSV")) == carry.say(carry.reason_for("NO_CARRY_CSV"))  # a reason of the whole run names no source
 
 
 @pytest.mark.parametrize("ids, said", [
@@ -126,7 +126,7 @@ def test_scan_and_next_refuse_in_the_same_words(pack: Path, source: dict, monkey
     assert carry.plan_source(root, only=sid) == (sid, None)  # nothing patched: the cases are taken, so each refusal below is the patched condition's alone
     patch = {"PACK_UPDATED": lambda: monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f")),
              "NO_CARRY_CSV": lambda: monkeypatch.setattr(carry, "_csv_given", lambda _root: True),
-             "NO_CARRY_AUTOTESTS": lambda: monkeypatch.setattr(carry, "cases_never_carried", lambda _root, _attempt: carry.refusal("NO_CARRY_AUTOTESTS")),
+             "NO_CARRY_AUTOTESTS": lambda: monkeypatch.setattr(carry, "cases_never_carried", lambda _root, _attempt: carry.reason_for("NO_CARRY_AUTOTESTS")),
              "DRIFT": lambda: monkeypatch.setattr(model_inputs, "_has_drifted", lambda _state, _attempt: True),
              "REVIEW_NOT_ACCEPTED": lambda: monkeypatch.setattr(model_inputs, "_review_verdict", lambda *_args: None)}[case]
     patch()

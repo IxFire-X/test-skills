@@ -654,7 +654,7 @@ def test_a_receipt_of_style_samples_of_the_source_that_does_not_read_carries_not
 def test_no_earlier_run_says_nothing_and_a_run_that_never_carries_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted(tmp_path, monkeypatch)
     run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
-    monkeypatch.setattr(carry, "cases_never_carried", lambda *_run: carry.refusal("NO_CARRY_AUTOTESTS"))
+    monkeypatch.setattr(carry, "cases_never_carried", lambda *_run: carry.reason_for("NO_CARRY_AUTOTESTS"))
     assert carry.plan_source(run_root) == (None, carry.REASONS["NO_CARRY_AUTOTESTS"])
     assert carry.plan_source(run_root)[0] is None
 

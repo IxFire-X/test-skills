@@ -96,7 +96,7 @@ class _Blank(dict):
         return ""
 
 
-def refusal(code: str, **details: Any) -> Refusal:
+def reason_for(code: str, **details: Any) -> Refusal:
     return Refusal(code, details)
 
 
@@ -357,8 +357,8 @@ def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> Re
     before = {row["path"]: row["rest"] for row in source["documents"]}
     after = {row["path"]: row["rest"] for row in blocks["documents"]}
     if before.keys() != after.keys():
-        return refusal("DOCS_SET")
-    return next((refusal("DOCS_OUTSIDE", path=path) for path, rest in after.items() if rest != before[path]), None)
+        return reason_for("DOCS_SET")
+    return next((reason_for("DOCS_OUTSIDE", path=path) for path, rest in after.items() if rest != before[path]), None)
 
 
 def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str]) -> Refusal | None:
@@ -370,7 +370,7 @@ def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matc
     for row in blocks["documents"]:
         order = [matched[item] for item in before[row["path"]] if item in matched and matched[item] in row["order"]]
         if order != [item for item in row["order"] if item in order]:
-            return refusal("DOCS_ORDER", path=row["path"])
+            return reason_for("DOCS_ORDER", path=row["path"])
     return None
 
 
@@ -399,16 +399,16 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         tied = sum(1 for group in plan["left"] if group["case_ids"] for item in group["source_requirement_ids"] if item in found and same(item, found[item]))  # unchanged, in a group with cases that goes anew
         said = len(whole) - sum(1 for item in whole if (mine.get(item) or {}).get("verbatim"))  # the ones the marking wrote in its own words
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:  # doubt is never a carry, and no command fails for it
-        broken = refusal("CANON_BROKEN", error=f"{type(error).__name__}: {str(error)[:200]}")
+        broken = reason_for("CANON_BROKEN", error=f"{type(error).__name__}: {str(error)[:200]}")
         return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0, "reason": say(broken), "code": broken.code}
     if plan["carried"]:
         return plan
     verbatim = f"{len(whole) - said} из {len(whole)} ({round(100 * (len(whole) - said) / len(whole))} %)" if whole else ""
     if whole and 0 < len(whole) - said and said * 2 > len(whole):  # most of them in the words of the marking, some verbatim: said before the documents, whatever else differs
-        refused = refusal("MOSTLY_PARAPHRASED", verbatim=verbatim)
+        refused = reason_for("MOSTLY_PARAPHRASED", verbatim=verbatim)
         return {**plan, "reason": say(refused), "code": refused.code}
     leaning = sorted({item for group in plan["left"] for item in re.findall(r"SREQ-\d+", group.get("reason", ""))})
-    refused = reason or (refusal("NO_GROUP_CONFIRMED", leaning=leaning) if changed >= len(whole) else refusal("OVER_HALF_CHANGED", changed=changed, tied=tied, total=len(whole), leaning=leaning))
+    refused = reason or (reason_for("NO_GROUP_CONFIRMED", leaning=leaning) if changed >= len(whole) else reason_for("OVER_HALF_CHANGED", changed=changed, tied=tied, total=len(whole), leaning=leaning))
     return {**plan, "reason": say(refused), "code": refused.code}  # nothing is carried: the documents, the groups or the limit
 
 
@@ -671,10 +671,10 @@ def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: M
     changed = code_differences(project, root, state, attempt, source, files)
     samples, changed = SAMPLES_INPUT in changed, [item for item in changed if item != SAMPLES_INPUT]
     if changed and not set(changed) - (section_documents(project, root) | section_documents(project, source["root"])):
-        return refusal("SECTION_DOC_EDITED", path=changed[0], paths=changed)
+        return reason_for("SECTION_DOC_EDITED", path=changed[0], paths=changed)
     if changed:
-        return refusal("CODE_DIFFERS", names=", ".join(changed[:_NAMED]) + (f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""), files=changed)
-    return refusal("SAMPLES_DIFFER") if samples else None
+        return reason_for("CODE_DIFFERS", names=", ".join(changed[:_NAMED]) + (f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""), files=changed)
+    return reason_for("SAMPLES_DIFFER") if samples else None
 
 
 # ---- the source of a carry and what is taken from it --------------------------------------------------------------------------------------
@@ -688,8 +688,8 @@ def _csv_given(root: Path) -> bool:
 def cases_never_carried(root: Path, attempt: Mapping[str, Any]) -> Refusal | None:
     """A run that takes no cases from an earlier run, whatever changed: one with autotests, or one with the cases of a file (``--cases``)."""
     if attempt["policy_profile"] != PROFILE_CASES_ONLY:
-        return refusal("NO_CARRY_AUTOTESTS")
-    return refusal("NO_CARRY_CSV") if _csv_given(root) else None
+        return reason_for("NO_CARRY_AUTOTESTS")
+    return reason_for("NO_CARRY_CSV") if _csv_given(root) else None
 
 
 def earlier_runs(project: Path, root: Path, only: str | None = None) -> list[Path]:
@@ -715,10 +715,10 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
 
     run_id, satt = str(source["run_id"]), str(source["attempt"]["attempt_id"])
     refused = model_inputs.source_refusal(source, str(attempt.get("module")), "plan")
-    refused = refused or (refusal("SOURCE_CSV") if _csv_given(source["root"]) else None)
+    refused = refused or (reason_for("SOURCE_CSV") if _csv_given(source["root"]) else None)
     refused = refused or model_inputs.other_pack(source, "plan", pack)
     if refused is None and pilot_state.publication_in(source["state"], satt, BLOCKS_KIND) is None:
-        refused = refusal("NO_BLOCKS")
+        refused = reason_for("NO_BLOCKS")
     held = None
     if refused is None and documents:
         held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
@@ -771,7 +771,7 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
         return found
     blocks = own.blocks()
     if blocks is None:
-        return _said(run_id, refusal("DOC_GONE"))
+        return _said(run_id, reason_for("DOC_GONE"))
     choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"])
     return {**found, "choice": choice} if choice["carried"] else {"reason": choice["reason"], "code": choice["code"], "decided": True}  # decided: a source that reads, the choice refused
 
@@ -901,7 +901,7 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
                 with as_recorded(read["source"]["root"]):
                     return cheap_refusal(project, root, state, attempt, read["source"], own, pack, documents=False)[0]
             except model_inputs.ReuseSourceInvalid as error:
-                return refusal("SOURCE_INVALID", text=str(error))
+                return reason_for("SOURCE_INVALID", text=str(error))
 
         answered, why = offered, None
         if offered is not None:
@@ -933,13 +933,13 @@ def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dic
     differences, files = (answered["differences"] if marker_refused is not None else []), None
     if marker_refused is not None and marker_refused.code == "INPUTS_DIFFER" and any(str(row["input"]).startswith("inventory") for row in differences):
         said, files = model_inputs.changed_files(project, root, attempt, answered["source"])  # which files differ is the better words of «входы иные»
-        marker_refused = refusal("INPUTS_DIFFER", **{**marker_refused.details, **({"names": said[2:]} if said else {})})
+        marker_refused = reason_for("INPUTS_DIFFER", **{**marker_refused.details, **({"names": said[2:]} if said else {})})
     by_inputs = marker_refused if offered is None else flag.get("cases")  # the inputs differ: the whole reuse is not, the groups of a carry may be
     by_inputs = by_inputs if by_inputs is not None and by_inputs.code == "INPUTS_DIFFER" else None
     if offered is not None and flag.get("cases") is None:
         taken, said_why = "all", None
     elif why is None and by_inputs is not None:
-        taken, said_why = "later", refusal("DOC_EDITED_LATER", **by_inputs.details)
+        taken, said_why = "later", reason_for("DOC_EDITED_LATER", **by_inputs.details)
     else:
         taken, said_why = "none", why if why is not None else flag.get("cases")
     marker_rows = [row for row in rows if row["stage"].startswith("context-marker:")]
