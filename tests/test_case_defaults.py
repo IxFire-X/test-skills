@@ -97,9 +97,9 @@ def test_a_run_without_a_stand_puts_no_name() -> None:
 
 def test_an_address_that_is_no_variable_gets_no_name() -> None:
     fragment = _http(_lean_fragment())
-    fragment["test_cases"][0]["steps"][0]["operation"]["base_url_source"] = {"kind": "literal", "value": "http://x"}
+    fragment["test_cases"][0]["steps"][0]["operation"]["base_url_source"] = {"kind": "literal", "value": "https://x"}
     filled, _summary = fill_fragment_mechanics(fragment, stand_name="PETCLINIC_URL")
-    assert filled["test_cases"][0]["steps"][0]["operation"]["base_url_source"] == {"kind": "literal", "value": "http://x"}
+    assert filled["test_cases"][0]["steps"][0]["operation"]["base_url_source"] == {"kind": "literal", "value": "https://x"}
 
 
 def test_the_rework_gets_the_variable_too() -> None:
