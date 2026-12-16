@@ -182,7 +182,7 @@ def test_window_zero_leaves_no_stop_to_warn_of(tmp_path: Path) -> None:
     assert found and "не поместится" not in found[1] and "прогон идёт дальше" in found[1], found
 
 
-@pytest.mark.parametrize("language, numbers, asks", [("java", 40, False), ("java", 70, True), ("python", 40, False), ("python", 97, True)])
+@pytest.mark.parametrize("language, numbers, asks", [("java", 40, False), ("java", 70, True), ("python", 40, False), ("python", 70, False), ("python", 97, True)])
 def test_the_question_of_the_plan_for_autotests_is_asked_by_the_measure_of_the_language(tmp_path: Path, language: str, numbers: int, asks: bool) -> None:
     from tools.build_context import large_document
 
