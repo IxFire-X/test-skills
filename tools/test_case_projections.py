@@ -1150,33 +1150,38 @@ def _around_title(template: str, values: dict[str, str]) -> tuple[str, str]:
     return side([*words[:at], before], at), side([after, *words[at + 1:]], 0)
 
 
+_LABEL_ENDS = (" ", ". ", ") ", ": ")  # what may follow a label in a document: a blank, or a mark and a blank (the reader of the labels hands the label back without the mark)
+
+
 def _unprefixed(title: str, template: str, system: str) -> tuple[str, bool]:
-    """``(the title without a prefix of this template, whether there was one)``: the template of this system with any label in the place of the code, or none (the prefix made where no code
-    was found); a word that is no label is no code (``Заказы онлайн — …``).  The system itself changed: the old prefix is a title as any other."""
+    """``(the title without a prefix of this template, whether there was one)``: the template of this system with any label in the place of the code (the same one wherever the template
+    puts it), or none (the prefix made where no code was found); a word that is no label is no code (``Заказы онлайн — …``).  The system itself changed: the old prefix is a title as any other."""
     from tools.build_context import document_labels  # the one reader of what a label is; lazy as in ``_requirement_codes``
 
     def label(text: str) -> bool:
-        return bool(text) and document_labels(text + " ") == [text]  # one label and no more (the reader wants a blank after it)
+        return bool(text) and any(document_labels(text + end) == [text] for end in _LABEL_ENDS)
 
     system_field, requirement, _title = NAME_FIELDS
     held = _around_title(template, {system_field: system, requirement: _CODE})
     bare = _around_title(template, {system_field: system, requirement: ""})
 
     def head() -> str:
-        pre, _, post = held[0].partition(_CODE)
-        if held[0].count(_CODE) == 1 and title.startswith(pre):
+        pre = held[0].partition(_CODE)[0]
+        if _CODE in held[0] and title.startswith(pre):
             for end in range(min(len(title) - len(pre), 24), 0, -1):  # the longest label first
-                if label(title[len(pre):len(pre) + end]) and title.startswith(pre + title[len(pre):len(pre) + end] + post):
-                    return pre + title[len(pre):len(pre) + end] + post
+                full = held[0].replace(_CODE, title[len(pre):len(pre) + end])
+                if label(title[len(pre):len(pre) + end]) and title.startswith(full):
+                    return full
         return bare[0] if title.startswith(bare[0]) else ""
 
     def tail() -> str:
-        pre, _, post = held[1].partition(_CODE)
-        if held[1].count(_CODE) == 1 and title.endswith(post):
+        post = held[1].rpartition(_CODE)[2]
+        if _CODE in held[1] and title.endswith(post):
             core = len(title) - len(post)
-            for start in range(max(core - 24, 0), core):
-                if label(title[start:core]) and title[:start].endswith(pre):
-                    return title[start - len(pre):]
+            for start in range(max(core - 24, 0), core):  # the longest label first
+                full = held[1].replace(_CODE, title[start:core])
+                if label(title[start:core]) and title.endswith(full):
+                    return full
         return bare[1] if title.endswith(bare[1]) else ""
 
     before, after = head(), tail()

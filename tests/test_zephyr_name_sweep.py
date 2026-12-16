@@ -6,21 +6,23 @@ import itertools
 
 import pytest
 
-from tests.test_zephyr_name import _document, _name
 from tools.skillsrc_manifest import name_template_problem
+from tools.test_case_projections import _prefixed_title
 
 TEMPLATES = [
     "{система} {требование} — {название}", "{требование} {название}", "[{требование}]{название}", "[{требование}] {название}", "{название} ({требование})",
     "{название}[{требование}]", "{система}: {название} [{требование}]", "{название} — {система}", "({система}){название}", "{система}/{требование} — {название}",
     "{система} {название}", "{название}", "{система}{требование} {название}", "{требование}{система} {название}",
+    "{требование} {требование} {название}", "x{требование}x {название}", "{система} ({требование}, {система}) {название}", "{требование}. {название} [{требование}]",
 ]
-CODES = ["REQ-7", "3.1", "FR-3.1", None]
+CODES = ["REQ-7", "3.1", "FR-3.1", "G01.", None]
 TITLES = ["Проверка суммы", "Ввод 5 значений"]
 PAIRS = [(old, new) for old, new in itertools.product(CODES, CODES)]
 
 
 def _made(template: str, code: str | None, title: str) -> str:
-    return _name(_document(code, title=title), (template, "Заказы"))
+    """The name the case with this title and the code its requirement has (none: ``None``) gets by the template; the codes are as ``_requirement_codes`` gives them (no mark at the end)."""
+    return _prefixed_title({"case_id": "TC-1", "title": title}, (template, "Заказы"), (code or "").rstrip("."), [])
 
 
 def test_every_template_of_the_sweep_is_accepted_by_the_check() -> None:
