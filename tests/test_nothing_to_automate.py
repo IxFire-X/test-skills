@@ -7,10 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import prepare_stage
 from tests.helpers_mode_b import autotest_run, automation_chain, next_of
 from tests.helpers_short import shaped_document
+from tests.test_stage_steps import _events
 from tools.finalize_attempt import automation_next
-from tools.run_pipeline import main
+from tools.run_pipeline import SECOND_PASS, main
 
 BLOCKER, MANUAL, READY = {"blocked": [1]}, {"manual": [1]}, {"steps": [1]}
 NOTHING = [pytest.param((MANUAL, MANUAL), id="all-manual"), pytest.param((BLOCKER, BLOCKER), id="blocker-at-each"), pytest.param((BLOCKER, MANUAL), id="blocker-and-manual")]
@@ -40,7 +42,7 @@ def test_finish_closes_the_attempt_with_a_reason_of_its_own(tmp_path: Path, monk
     run = _run_of(tmp_path, monkeypatch, cases)
     code, closed = _cli(capsys, tmp_path, run, "finish")
     assert closed["reason_code"] == "NOTHING_TO_AUTOMATE" and closed["branch"] == "no-execution" and closed["completion"] == "PARTIAL" and code != 0, closed
-    assert "автоматизировать нечего" in closed["next_run"]["why"], closed
+    assert "автоматизировать нечего" in SECOND_PASS[closed["reason_code"]], closed  # the first line of the report and the next run say it
 
 
 def test_one_case_with_a_step_to_automate_keeps_the_generator_as_the_next_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -52,3 +54,16 @@ def test_a_run_where_the_generator_already_answered_goes_the_old_way(tmp_path: P
     document = shaped_document(BLOCKER, BLOCKER)
     root, attempt_id = automation_chain(tmp_path, [None], blocked=True, document=document)  # the answer r1 (BLOCKED) is recorded, as an older version left it
     assert automation_next(root, attempt_id)[0] == "AUTOMATION_BLOCKED"
+
+
+def test_a_generator_that_answered_before_leaves_the_run_on_the_way_to_the_review(tmp_path: Path) -> None:
+    root, attempt_id = automation_chain(tmp_path, [None], document=shaped_document(MANUAL, MANUAL))
+    assert automation_next(root, attempt_id) == ("PENDING", "autotest-reviewer:r1")
+
+
+@pytest.mark.parametrize("cases", NOTHING)
+def test_the_generator_cannot_be_prepared_for_a_document_with_nothing_to_automate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cases: tuple) -> None:
+    run = _run_of(tmp_path, monkeypatch, cases)
+    before = _events(run["root"])
+    code, out = prepare_stage(run["root"], "tc-to-autotest:r1", "--model-id", "model-automation")
+    assert code == 2 and out["code"] == "STAGE_UNKNOWN" and _events(run["root"]) == before, out

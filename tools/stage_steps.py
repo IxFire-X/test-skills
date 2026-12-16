@@ -256,7 +256,9 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
     attempt_id = str(attempt["attempt_id"])
     if attempt["policy_profile"] == PROFILE_CASES_ONLY or "document" not in pilot_state.effective_canonical_or_reason(root, attempt_id):  # «not yet» is a list without steps; a canon the journal accepted and the disk lost is its refusal
         return []
-    _outcome, waits = finalize_attempt.automation_next(root, attempt_id)
+    outcome, waits = finalize_attempt.automation_next(root, attempt_id)
+    if outcome == "NOTHING_TO_AUTOMATE":  # no step to ask: the attempt is closed by ``finish``
+        return []
     steps: list[dict[str, Any]] = []
     for revision in (1, 2):
         generator, reviewer = f"tc-to-autotest:r{revision}", f"autotest-reviewer:r{revision}"

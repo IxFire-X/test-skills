@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from tools import execution_gate, pilot_state
-from tools.canonical_document import blocker_count as canonical_blocker_count
+from tools.canonical_document import automatable_cases, blocker_count as canonical_blocker_count
 from tools.digests import digest_bytes
+from tools.effective_canonical import read_effective_canonical_if_present
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.pilot_state import closure_cached as _closure_cached
@@ -1014,11 +1015,15 @@ def automation_outcome(run_root: Path, attempt_id: str, canonical_blockers: int)
     ``("AUTOMATION_BLOCKED" | "AUTOMATION_REJECTED", None)`` — final, finish closes the attempt;
     ``("AUTOMATION_NOT_MATERIALIZABLE", "<materialize's refusal>")`` — final: the review accepted an automation materialize cannot write
     (the same checks materialize_delta makes before its first write);
-    ``("ACCEPTED", None)`` — ingest closes it; ``("PENDING", "<stage>:rN")`` — the next model stage of the chain.
+    ``("ACCEPTED", None)`` — ingest closes it; ``("PENDING", "<stage>:rN")`` — the next model stage of the chain;
+    ``("NOTHING_TO_AUTOMATE", None)`` — final: no case has a step to automate (every step manual, a blocker at the rest), the generator is not asked.
     BLOCKED is final only with blockers in the canonical (every revision must then be BLOCKED); without them it is an
     invalid answer that the review may still send to a correction.
     """
     stages = pilot_state.model_lifecycle_projection(run_root, attempt_id)["stages"]
+    effective = read_effective_canonical_if_present(run_root, attempt_id)
+    if effective is not None and "MODEL_RESPONSE_RECEIVED" not in stages.get("tc-to-autotest:r1", {}) and not automatable_cases(effective["document"]):
+        return "NOTHING_TO_AUTOMATE", None  # a run whose generator already answered (an older version) goes the way it always went
     for revision in (1, 2):
         generator = stages.get(f"tc-to-autotest:r{revision}", {})
         if "CANDIDATE_PUBLISHED" not in generator:  # a response alone is a cut submit: its repeat writes the candidate

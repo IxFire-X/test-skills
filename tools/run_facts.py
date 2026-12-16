@@ -397,6 +397,10 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         try:
             receipt = pilot.read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")
             value, facts = receipt["record"], {}
+            if kind == "effective-canonical" and next_artifact == AUTOMATION:  # no step to automate: the next step is the closing
+                from tools.finalize_attempt import automation_next  # the closing sits above this module
+
+                next_artifact = CLOSURE if automation_next(root, attempt_id)[0] == "NOTHING_TO_AUTOMATE" else AUTOMATION
             if kind == "generated-delta" and value["delta"]["facts"]["completion"] != "COMPLETE":
                 next_artifact, facts["stop_reason"] = CLOSURE, "MATERIALIZATION_INCOMPLETE"
             if kind == "execution-receipt":
