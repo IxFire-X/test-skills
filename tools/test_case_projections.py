@@ -13,7 +13,8 @@ from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import quote, urlencode
 
 from tools.canonical_document import param_groups, require_valid_canonical_document
-from tools.test_design_hints import technique_name
+from tools.skillsrc_manifest import NAME_FIELDS
+from tools.test_design_hints import technique_name, with_technique_label
 
 
 _PROFILE_V1 = "zephyr-scale-step-row-24-v1"
@@ -22,11 +23,15 @@ _PROFILE_V3 = "zephyr-scale-step-row-24-v3"
 _PROFILE_V4 = "zephyr-scale-step-row-24-v4"
 _PROFILE_V5 = "zephyr-scale-step-row-24-v5"
 _PROFILE_V6 = "zephyr-scale-step-row-24-v6"
-_PROFILE = _PROFILE_V6
-_PROFILES = frozenset((_PROFILE_V1, _PROFILE_V2, _PROFILE_V3, _PROFILE_V4, _PROFILE_V5, _PROFILE_V6))
-# Profiles a new bundle may be published with: V6 is the default (V5 and the request block of an HTTP step), V5 the human-only
-# one of the sets before it, V4 keeps the machine-model step columns as an explicit compatibility opt-in.  Their Markdown is identical.
-_PUBLISHABLE_PROFILES = frozenset((_PROFILE_V4, _PROFILE_V5, _PROFILE_V6))
+_PROFILE_V7 = "zephyr-scale-step-row-24-v7"
+_PROFILE = _PROFILE_V7
+_PROFILES = frozenset((_PROFILE_V1, _PROFILE_V2, _PROFILE_V3, _PROFILE_V4, _PROFILE_V5, _PROFILE_V6, _PROFILE_V7))
+# Profiles a new bundle may be published with: V7 is the default (V6 and the technique of a case in its Labels, the prefix of its name where the project sets one),
+# V6 the one before it (V5 and the request block of an HTTP step; frozen: a receipt of it still has to verify), V5 the human-only one of the sets before,
+# V4 keeps the machine-model step columns as an explicit compatibility opt-in.  Their Markdown is identical.
+_PUBLISHABLE_PROFILES = frozenset((_PROFILE_V4, _PROFILE_V5, _PROFILE_V6, _PROFILE_V7))
+_HUMAN_PROFILES = frozenset((_PROFILE_V5, _PROFILE_V6, _PROFILE_V7))  # the human-only step cells and the tidy folder
+_REQUEST_PROFILES = frozenset((_PROFILE_V6, _PROFILE_V7))  # the request block of an HTTP step in Test Data
 _CUSTOM_KEYS = ("АС", "Автоматизирован", "Вид тестирования", "Команда", "Приоритет теста", "Статус")
 # The company's Zephyr accepts only High/Normal/Low: CRITICAL goes out as High.
 _PRIORITIES = {"CRITICAL": "High", "HIGH": "High", "MEDIUM": "Normal", "LOW": "Low"}
@@ -784,7 +789,7 @@ def render_html_preview(document: dict[str, Any], profile: str = _PROFILE) -> Pr
     """Render the current standalone three-column human preview."""
     _reject_unknown_profile(profile)
     if profile not in _PUBLISHABLE_PROFILES:
-        raise ValueError(f"HTML preview is only available for {_PROFILE_V6}, {_PROFILE_V5} and {_PROFILE_V4}")
+        raise ValueError(f"HTML preview is only available for {_PROFILE_V7}, {_PROFILE_V6}, {_PROFILE_V5} and {_PROFILE_V4}")
     require_valid_canonical_document(document)
     return _render_html_preview_validated(document, profile)
 
@@ -792,7 +797,7 @@ def render_html_preview(document: dict[str, Any], profile: str = _PROFILE) -> Pr
 def _render_html_preview_validated(document: dict[str, Any], profile: str = _PROFILE, extras: dict[str, Any] | None = None) -> Projection:
     """Render the current preview after the caller has validated the document."""
     if profile not in _PUBLISHABLE_PROFILES:
-        raise ValueError(f"HTML preview is only available for {_PROFILE_V6}, {_PROFILE_V5} and {_PROFILE_V4}")
+        raise ValueError(f"HTML preview is only available for {_PROFILE_V7}, {_PROFILE_V6}, {_PROFILE_V5} and {_PROFILE_V4}")
     metadata = document["metadata"]
     warnings: tuple[str, ...] = ()
     documentation = metadata["documentation"]
@@ -825,7 +830,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         ))
         display_orders = _orders(case)
         for step_number, step in enumerate(case["steps"], 1):
-            block = request_block(step, display_orders, case) if profile == _PROFILE_V6 and group is None else None
+            block = request_block(step, display_orders, case) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
             rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step)}{request}</td><td>{_html_expected(step)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
@@ -850,7 +855,7 @@ def render_markdown(document: dict[str, Any], profile: str = _PROFILE) -> Projec
 
 def _render_markdown_validated(document: dict[str, Any], profile: str, extras: dict[str, Any] | None = None) -> Projection:
     """Render Markdown after the public facade has accepted the canonical document."""
-    if profile in {_PROFILE_V5, _PROFILE_V6}:
+    if profile in _HUMAN_PROFILES:
         profile = _PROFILE_V4  # the human Markdown companion is identical for the publishable profiles
     metadata = document["metadata"]
     documentation = metadata["documentation"]
@@ -1075,31 +1080,102 @@ def _custom_field_warnings(case: dict[str, Any]) -> tuple[str, ...]:
     )
 
 
-def render_zephyr_csv(document: dict[str, Any], profile: str = _PROFILE) -> Projection:
-    """Project a new document to the human-only V5 default or the opt-in V4 step-row profile."""
+def render_zephyr_csv(document: dict[str, Any], profile: str = _PROFILE, naming: tuple[str, str] | None = None) -> Projection:
+    """Project a new document to the human-only V7 default (or V6, V5) or the opt-in V4 step-row profile; *naming* is the setting of the name of a case (v7)."""
     _reject_unknown_profile(profile)
     if profile not in _PUBLISHABLE_PROFILES:
         raise ValueError("historical Zephyr CSV profiles are verification-only through an explicit bundle receipt")
     require_valid_canonical_document(document)
-    return _render_zephyr_csv_validated(document, profile)
+    return _render_zephyr_csv_validated(document, profile, naming)
 
 
-def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFILE) -> Projection:
+NAME_LIMIT = 255  # the longest name of a case Zephyr takes
+
+
+def _requirement_codes(document: dict[str, Any]):
+    """case → the code of its requirement in the team's document: the first label at the start of the first line of the text of a source requirement the case traces to,
+    the requirements of the case in their order.  The package's own numbers (CREQ-, SREQ-) are never a code; none — an empty string."""
+    from tools.build_context import document_labels  # the one reader of what a label is; lazy: it takes the context of a run, which this module need not load
+
+    texts = {row["source_requirement_id"]: row["text"] for row in document["source_requirements"]}
+    sources: dict[str, list[str]] = {}
+    for row in document["source_to_canonical_mappings"]:
+        for requirement_id in row["canonical_requirement_ids"]:
+            sources.setdefault(requirement_id, []).append(row["source_requirement_id"])
+
+    def code(case: dict[str, Any]) -> str:
+        for requirement_id in case["requirement_ids"]:
+            for source_id in sources.get(requirement_id, ()):
+                found = document_labels(texts[source_id].strip().split("\n", 1)[0])
+                if found:
+                    return found[0]
+        return ""
+
+    return code
+
+
+def _around_title(template: str, values: dict[str, str]) -> tuple[str, str]:
+    """The text of the template before and after the title.  A word with a field that has no value drops; a side whose fields all dropped drops with its words of no field (no lonely «—»)."""
+    system, requirement, title = NAME_FIELDS
+    words = template.split(" ")
+    at = next(index for index, word in enumerate(words) if title in word)
+
+    def side(part: list[str]) -> list[str]:
+        kept = [word for word in part if not any(field in word and not values[field] for field in (system, requirement))]
+        if any(system in word or requirement in word for word in part) and not any(system in word or requirement in word for word in kept):
+            return []
+        return [word.replace(system, values[system]).replace(requirement, values[requirement]) for word in kept]
+
+    head, tail = side(words[:at]), side(words[at + 1:])
+    before, _, after = words[at].partition(title)
+    return " ".join([*head, before]) if head or before else "", " ".join([after, *tail]) if tail or after else ""
+
+
+def _prefixed_title(case: dict[str, Any], naming: tuple[str, str], code: str, warnings: list[str]) -> str:
+    """The name of a case by the setting: the system and the code before its title.  The title stays whole — a name over the limit of Zephyr loses the prefix, and says so; a title that
+    already starts so (a CSV of this package read back) is not prefixed again."""
+    from tools import cases_import  # the one reader of passwords: the words of the project that reach a name are passed by it, replaced, never refused (lazy: it takes this module)
+
+    system, requirement, _title = NAME_FIELDS
+    head, tail = _around_title(naming[0], {system: cases_import.hide_text(naming[1]), requirement: cases_import.hide_text(code)})
+    title = case["title"]
+    if not (head or tail) or (title.startswith(head) and title.endswith(tail) and len(title) >= len(head) + len(tail)):
+        return title
+    if len(head + title + tail) > NAME_LIMIT:
+        warnings.append(f"ZEPHYR_NAME_TOO_LONG: case_id={json.dumps(case['case_id'], ensure_ascii=False)}")
+        return title
+    return head + title + tail
+
+
+def _case_of_v7(case: dict[str, Any], naming: tuple[str, str] | None, codes, warnings: list[str]) -> dict[str, Any]:
+    """The case as v7 shows it in the CSV: the word of its technique last among its labels and, by the setting, the prefix before its name — the document keeps what the model wrote.
+    A case with a Key of Zephyr keeps its name: it is the person's."""
+    shown = {**case, "management": {**case["management"], "labels": with_technique_label(case["management"]["labels"], case.get("technique"))}}
+    if naming is not None and not case["management"]["external_keys"].get("zephyr_scale"):
+        shown["title"] = _prefixed_title(case, naming, codes(case), warnings)
+    return shown
+
+
+def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFILE, naming: tuple[str, str] | None = None) -> Projection:
     """Render the fixed CSV profile after the public facade has validated input."""
+    if naming is not None and profile != _PROFILE_V7:
+        raise ValueError(f"NAME_TEMPLATE_PROFILE: the name of a case is set by profile {_PROFILE_V7}, not by {profile}")
     records: list[list[Any]] = [list(_HEADERS)]
     warnings: list[str] = []
+    codes = _requirement_codes(document) if naming is not None else None
     for case in document["test_cases"]:
         warnings.extend(_custom_field_warnings(case))
         display_orders = _orders(case)
         capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
-        metadata = _case_metadata(case, tidy=profile in {_PROFILE_V5, _PROFILE_V6})  # the older profiles keep their bytes: a receipt of theirs still has to verify
+        shown = _case_of_v7(case, naming, codes, warnings) if profile == _PROFILE_V7 else case
+        metadata = _case_metadata(shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
         for step_index, step in enumerate(case["steps"]):
             record = metadata if step_index == 0 else [""] * 19
-            if profile in {_PROFILE_V5, _PROFILE_V6}:
+            if profile in _HUMAN_PROFILES:
                 # Human scenario only: the action with its resolved URL, the authored test data
                 # and the expectation prose.  No operation, binding or assertion model.
                 expected = "\n\n".join(_expected_texts(step))
-                block = request_block(step, display_orders, case) if profile == _PROFILE_V6 else None
+                block = request_block(step, display_orders, case) if profile in _REQUEST_PROFILES else None
                 data = step["test_data"] if block is None else step["test_data"] + "\n\n" + block
                 record = list(record) + [_human_action(step, display_orders), data, expected, "", ""]
                 records.append([_formula_safe(value) for value in record])

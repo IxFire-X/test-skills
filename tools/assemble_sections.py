@@ -80,7 +80,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
     """What one run says by its journal: its ``--docs``, the CSV of its accepted set — read where the publication was and compared with what its receipt stands for — or why it has none;
     ``numbers``: those of its review too, for the summary."""
     from tools import pilot_state as pilot
-    from tools.orchestrate_test_case_revision import published_csv
+    from tools.orchestrate_test_case_revision import published_csv_of
     from tools.run_pipeline import read_run_coordinate as _read_run_coordinate
 
     try:
@@ -104,7 +104,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
     receipt, document = effective["effective_bundle_receipt"], effective["document"]
     try:  # the set is the one the journal published; its CSV is the file of the publication, and must be what the set and its tail of the human's cases build and the receipt names
         data = output_guard.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
-        valid = data == published_csv(root, attempt, document, receipt["csv_profile"]) and "sha256:" + hashlib.sha256(data).hexdigest() == receipt["csv_sha256"]
+        valid = data == published_csv_of(root, attempt, document, receipt) and "sha256:" + hashlib.sha256(data).hexdigest() == receipt["csv_sha256"]
     except Exception:  # noqa: BLE001 - a missing, linked or historical-profile bundle is a CSV that does not stand
         valid = False
     if not valid:

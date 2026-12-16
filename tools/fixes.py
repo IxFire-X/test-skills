@@ -119,7 +119,7 @@ FIXES: dict[str, str] = {
     "IMPORT_CSV_CHANGED": "CSV изменился после scan: повторите scan --cases --new-run",
     "IMPORT_REQUIREMENTS_INVALID": "требования собрал код пакета из CSV, а не модель — повтор их не исправит: это дефект пакета; "
                                    "покажи человеку это сообщение и сохрани папку прогона для разработчиков пакета",  # read_cases refuses every CSV that could fail it
-    "ZEPHYR_CSV_PROFILE": "профиль CSV — zephyr-scale-step-row-24-v6 (по умолчанию, текст человека и запрос HTTP-шага), "
+    "ZEPHYR_CSV_PROFILE": "профиль CSV — zephyr-scale-step-row-24-v7 (по умолчанию: v6 и слово техники в Labels), zephyr-scale-step-row-24-v6 (текст человека и запрос HTTP-шага), "
                           "zephyr-scale-step-row-24-v5 (только текст человека) или zephyr-scale-step-row-24-v4 "
                           "(плюс машинные колонки шагов); профили v1–v3 только читаются; других значений нет",
     # --- the host (HostStop without a fix at its raise site) ---

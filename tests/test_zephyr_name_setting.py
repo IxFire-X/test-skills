@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,12 +27,16 @@ BAD = [
 
 
 def _project(tmp_path: Path, **zephyr: str) -> Path:
-    tmp_path.mkdir(parents=True, exist_ok=True)
+    """A project of the fixtures with its documents and a ``.skillsrc`` that holds *zephyr* under ``projection``."""
+    project = tmp_path / "project"
+    shutil.copytree(FIXTURE.parent, project, ignore=shutil.ignore_patterns(".skillsrc"))
+    (project / "docs").mkdir(exist_ok=True)
+    (project / "docs" / "req.md").write_text("# Требования\n\nR1. Сложение двух чисел.\n", encoding="utf-8")
     document = json.loads(FIXTURE.read_text(encoding="utf-8"))
     if zephyr:
         document["projection"] = {"zephyr": zephyr}
-    (tmp_path / ".skillsrc").write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
-    return tmp_path
+    (project / ".skillsrc").write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    return project
 
 
 def test_a_project_without_the_setting_has_none(tmp_path: Path) -> None:
@@ -69,8 +74,6 @@ def test_ready_stops_on_it_and_says_the_cause(tmp_path: Path, template: str, cau
 
 def test_scan_refuses_it_with_the_cause_and_makes_no_run(tmp_path: Path) -> None:
     project = _project(tmp_path, name_template=BAD[0][0])
-    (project / "docs").mkdir()
-    (project / "docs" / "req.md").write_text("# Требования\n\nREQ-1 Система хранит заказ.\n", encoding="utf-8")
     done = subprocess.run([sys.executable, "-m", "tools.run_pipeline", "scan", "--project", str(project), "--docs", "docs/req.md", "--profile", "cases-only-v1"], cwd=ROOT,
                           capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"})
     out = json.loads(done.stdout)
@@ -96,5 +99,5 @@ def test_the_schema_refuses_an_empty_a_long_or_an_unknown_key(tmp_path: Path, ze
 def test_the_limits_of_the_template_and_of_the_system_are_inclusive(tmp_path: Path) -> None:
     from tools.skillsrc_manifest import name_setting
 
-    template = "x" * 110 + "{название}"
+    template = "{система}" + "x" * 101 + "{название}"
     assert name_setting(_project(tmp_path, name_template=template, system="я" * 40)) == (template, "я" * 40)

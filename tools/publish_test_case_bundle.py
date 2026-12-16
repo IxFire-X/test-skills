@@ -63,6 +63,7 @@ class Receipt:
     preview_sha256: str
     csv_sha256: str
     mode_b: bool = False  # canonical 1.2.0: a set of a run of mode B — its precondition lines an autotest prepares carry the tail
+    naming: tuple[str, str] | None = None  # v7: the setting of the name of a case (template, system) the CSV was built by; the receipt describes how its file is built
 
 
 class BundleMismatchError(ValueError):
@@ -109,7 +110,7 @@ def _validate_once(document: dict[str, Any], csv_profile: str, *, allow_historic
 
 
 def build_bundle(document: dict[str, Any], csv_profile: str = _PROFILE, *, _allow_historical: bool = False, partial: dict[str, Any] | None = None,
-                 mode_b: bool = False) -> BundlePayloads:
+                 mode_b: bool = False, naming: tuple[str, str] | None = None) -> BundlePayloads:
     """Build all exact bytes after one canonical validation pass.  *partial* (``partial_context``): the set is a subtraction of the reviewer's set —
     its cases keep the numbers they had there, its header and its last section say what was taken out and which requirements are left without a case."""
     _validate_once(document, csv_profile, allow_historical=_allow_historical)
@@ -117,7 +118,7 @@ def build_bundle(document: dict[str, Any], csv_profile: str = _PROFILE, *, _allo
     if mode_b:  # the tail «готовит автотест» of a line a setup prepares: only a run of mode B has the autotest that does it
         extras = {**(extras or {}), "setup_by_autotest": True}
     preview = _render_html_preview_validated(document, csv_profile, extras) if csv_profile in _CURRENT_PROFILES else _render_markdown_validated(document, csv_profile)
-    csv = _render_zephyr_csv_validated(document, csv_profile)
+    csv = _render_zephyr_csv_validated(document, csv_profile, naming)
     markdown = _render_markdown_validated(document, csv_profile, extras).payload if csv_profile in _CURRENT_PROFILES else b""
     if partial is not None:
         warnings, preview, markdown = preview.warnings, _partial_html(preview.payload, partial), _partial_markdown(markdown, partial)
@@ -237,25 +238,26 @@ def _read_final(targets: tuple[tuple[str, Path], ...], bundle: BundlePayloads) -
     return tuple(values)  # type: ignore[return-value]
 
 
-def _receipt(document: dict[str, Any], csv_profile: str, targets: tuple[tuple[str, Path], ...], payloads: tuple[bytes, ...], mode_b: bool = False) -> Receipt:
+def _receipt(document: dict[str, Any], csv_profile: str, targets: tuple[tuple[str, Path], ...], payloads: tuple[bytes, ...], mode_b: bool = False,
+             naming: tuple[str, str] | None = None) -> Receipt:
     return Receipt(
         document_id=document["document_id"], revision=document["revision"], csv_profile=csv_profile,
         json_path=str(targets[0][1]), preview_path=str(targets[1][1]), csv_path=str(targets[2][1]),
-        document_sha256=_digest(payloads[0]), preview_sha256=_digest(payloads[1]), csv_sha256=_digest(payloads[2]), mode_b=mode_b,
+        document_sha256=_digest(payloads[0]), preview_sha256=_digest(payloads[1]), csv_sha256=_digest(payloads[2]), mode_b=mode_b, naming=naming,
     )
 
 
 def publish_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str], csv_profile: str = _PROFILE, partial: dict[str, Any] | None = None,
-                   mode_b: bool = False) -> Receipt:
+                   mode_b: bool = False, naming: tuple[str, str] | None = None) -> Receipt:
     """Recoverably publish a bundle by hard-linking complete local temporary files."""
-    bundle = build_bundle(document, csv_profile, partial=partial, mode_b=mode_b)
+    bundle = build_bundle(document, csv_profile, partial=partial, mode_b=mode_b, naming=naming)
     directory = _resolved_output_directory(output_dir, create=True)
     targets = _targets(document, directory, csv_profile)
     # Markdown is a derived companion; existing authoritative receipt fields stay unchanged.
     targets += (("markdown", directory / f"{document['document_id']}.r{document['revision']}.md"),)
     missing = _preflight(targets, bundle)
     if not missing:
-        return _receipt(document, csv_profile, targets, _read_final(targets, bundle), mode_b)
+        return _receipt(document, csv_profile, targets, _read_final(targets, bundle), mode_b, naming)
     _probe_hardlink(directory)
     temporary_paths = _write_temps(directory, missing, bundle)
     expected = dict(_payloads(bundle))
@@ -279,7 +281,7 @@ def publish_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str],
                 if not _unlink_current(temporary):
                     raise BundlePublicationError("TARGET_INSTALL_FAILED")
                 temporary_paths.pop(label, None)
-        return _receipt(document, csv_profile, targets, _read_final(targets, bundle), mode_b)
+        return _receipt(document, csv_profile, targets, _read_final(targets, bundle), mode_b, naming)
     finally:
         cleanup_failed = False
         for temporary in temporary_paths.values():
@@ -289,11 +291,11 @@ def publish_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str],
 
 
 def planned_receipt(document: dict[str, Any], output_dir: str | os.PathLike[str], csv_profile: str = _PROFILE, partial: dict[str, Any] | None = None,
-                    mode_b: bool = False) -> Receipt:
+                    mode_b: bool = False, naming: tuple[str, str] | None = None) -> Receipt:
     """The receipt of the bundle ``publish_bundle`` writes once the set is accepted — computed, nothing read or written."""
-    bundle = build_bundle(document, csv_profile, _allow_historical=True, partial=partial, mode_b=mode_b)
+    bundle = build_bundle(document, csv_profile, _allow_historical=True, partial=partial, mode_b=mode_b, naming=naming)
     targets = _targets(document, _resolved_output_directory(output_dir, create=False), csv_profile)
-    return _receipt(document, csv_profile, targets, tuple(payload for _label, payload in _payloads(bundle)[:3]), mode_b)
+    return _receipt(document, csv_profile, targets, tuple(payload for _label, payload in _payloads(bundle)[:3]), mode_b, naming)
 
 
 _STATUS_HEADERS = {VERDICT_REJECTED: "ОТКЛОНЁН РЕВЬЮЕРОМ", "UNREVIEWED": "НЕ ПРОВЕРЕН РЕВЬЮЕРОМ", "REJECTED-CASES": "НЕ ПРИНЯТЫ РЕВЬЮЕРОМ"}
@@ -324,9 +326,9 @@ def status_payloads(document: dict[str, Any], csv_profile: str, status: str, not
 
 
 def verify_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str], csv_profile: str = _PROFILE, partial: dict[str, Any] | None = None,
-                  mode_b: bool = False) -> Receipt:
+                  mode_b: bool = False, naming: tuple[str, str] | None = None) -> Receipt:
     """Read and verify the immutable bundle without creating or modifying anything."""
-    bundle = build_bundle(document, csv_profile, _allow_historical=True, partial=partial, mode_b=mode_b)
+    bundle = build_bundle(document, csv_profile, _allow_historical=True, partial=partial, mode_b=mode_b, naming=naming)
     directory = _resolved_output_directory(output_dir, create=False)
     targets = _targets(document, directory, csv_profile)
     expected = dict(_payloads(bundle))
@@ -346,7 +348,7 @@ def verify_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str], 
         values.append(payload)
     if mismatches:
         raise BundleMismatchError(mismatches)
-    return _receipt(document, csv_profile, targets, tuple(values), mode_b)  # type: ignore[arg-type]
+    return _receipt(document, csv_profile, targets, tuple(values), mode_b, naming)  # type: ignore[arg-type]
 
 
 # --- partial acceptance: the files of a set the code took cases out of ----------------------------------------------------------

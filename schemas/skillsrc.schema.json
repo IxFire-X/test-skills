@@ -73,8 +73,10 @@
     },
     "projection": {
       "type": "object", "additionalProperties": false,
-      "description": "FaT-7: zephyr.template is a project-relative CSV export of Zephyr stubs; its custom fields fill the separate .zephyr-import.csv.",
-      "properties": {"zephyr": {"type": "object", "additionalProperties": false, "properties": {"template": {"type": "string", "minLength": 1, "maxLength": 500}}}}
+      "description": "FaT-7: zephyr.template is a project-relative CSV export of Zephyr stubs; its custom fields fill the separate .zephyr-import.csv. v0.10: zephyr.name_template puts the system and the code of the requirement before the name of a case ({система} {требование} — {название}), off where it is not set; zephyr.system is the system the template names.",
+      "properties": {"zephyr": {"type": "object", "additionalProperties": false, "properties": {"template": {"type": "string", "minLength": 1, "maxLength": 500},
+                                                                                            "name_template": {"type": "string", "minLength": 1, "maxLength": 120},
+                                                                                            "system": {"type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[^\\r\\n]+$"}}}}
     },
     "requirements": {
       "type": "object", "additionalProperties": false,

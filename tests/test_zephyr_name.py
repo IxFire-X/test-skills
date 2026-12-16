@@ -145,14 +145,17 @@ def test_the_effective_receipt_keeps_the_setting_and_reads_back_as_it_was(tmp_pa
 
 # --- the file is rebuilt from the receipt, not from the setting of today -------------------------------------------------
 
+def _digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
 def _receipt_of(document: dict[str, Any], profile: str, naming: tuple[str, str] | None) -> dict[str, Any]:
     """The receipt a publication of *document* in *profile* gives: its profile, its digests and, when there is a setting, the setting."""
     from tests.test_sections import _real_bundle
     from tools.publish_test_case_bundle import build_bundle
 
     bundle = build_bundle(document, profile, naming=naming)
-    digest = lambda data: "sha256:" + hashlib.sha256(data).hexdigest()  # noqa: E731
-    receipt = {**_real_bundle(document), "csv_profile": profile, "preview_sha256": digest(bundle.preview_bytes), "csv_sha256": digest(bundle.csv_bytes)}
+    receipt = {**_real_bundle(document), "csv_profile": profile, "preview_sha256": _digest(bundle.preview_bytes), "csv_sha256": _digest(bundle.csv_bytes)}
     return {**receipt, "naming": {"template": naming[0], "system": naming[1]}} if naming else receipt
 
 

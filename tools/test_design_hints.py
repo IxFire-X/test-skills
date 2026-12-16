@@ -16,7 +16,7 @@ import itertools
 import json
 import re
 from collections import Counter
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 HINT_LIMIT = 50
 HINT_BYTES = 4096
@@ -39,6 +39,16 @@ TECHNIQUE_NAMES = {"EP": "Классы эквивалентности", "BVA": "
 def technique_name(code: str) -> str:
     """The human name of a ``technique`` code (an unknown code as it is)."""
     return TECHNIQUE_NAMES.get(code, code)
+# the word of a technique in the Labels of a Zephyr case: the name above in lower case, joined by hyphens (a label is split by a space and by a comma); OTHER is no technique
+TECHNIQUE_LABELS = {code: TECHNIQUE_NAMES[code].lower().replace(" ", "-") for code in TECHNIQUES if code != "OTHER"}
+_LABEL_WORDS = frozenset(word.casefold() for word in TECHNIQUE_LABELS.values())
+
+
+def with_technique_label(labels: Sequence[str], technique: str | None) -> list[str]:
+    """The labels of a case with the word of its technique last — none for OTHER or for no technique, and none when a word of the dictionary is already among the labels
+    (their own or a person's): no word twice, one technique to a case, and nothing the person wrote is taken away."""
+    word = TECHNIQUE_LABELS.get(technique or "")
+    return [*labels, word] if word and not any(label.casefold() in _LABEL_WORDS for label in labels) else list(labels)
 _COMBINING = {"DT", "PAIRWISE"}
 _BOUND_SIDES = {"min": ("min", "below_min"), "max": ("max", "above_max")}
 # A leading requirement ID or section number ("3.1", "O01.", "REQ-7") is not a bound.

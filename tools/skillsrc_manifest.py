@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Mapping, Sequence
 
@@ -84,6 +85,56 @@ def _validate_test_levels(document: Mapping[str, Any]) -> None:
             raise SkillsrcError("test_level_conflict", f"модуль {name}: test.level: in-process, но заданы {keys}",
                                 [{"path": "/modules", "id": name}],
                                 fix=f"у модуля {name} уберите {keys} или укажите test.level: stand (с service_url_env)")
+
+
+NAME_FIELDS = ("{система}", "{требование}", "{название}")  # what the template of the name of a case may hold (``projection.zephyr.name_template``)
+_KNOWN_FIELDS = "можно {система}, {требование}, {название}"
+_FIELD_WORD = re.compile(r"[^\W\d_]{1,20}")
+_BRACED = re.compile(r"\{([^{}]*)\}")
+
+
+def name_template_problem(template: str, system: str) -> str | None:
+    """Why *template* is no template of the name of a case — the text goes to the person — or None: only the three fields, ``{название}`` once, and ``{система}`` only with a system.
+    A word in the braces is named when it is a word of letters, nothing else of the person's text is said back."""
+    rest = template
+    for field in NAME_FIELDS:
+        rest = rest.replace(field, "")
+    if "{" in rest or "}" in rest:
+        stray = _BRACED.search(rest)
+        if stray and _FIELD_WORD.fullmatch(stray.group(1)):
+            return f"поле «{{{stray.group(1)}}}» в шаблоне названия неизвестно; {_KNOWN_FIELDS}, и {{название}} нужно ровно одно"
+        return f"в шаблоне названия «{{» и «}}» стоят только в полях: {_KNOWN_FIELDS}"
+    if template.count("{название}") != 1:
+        return "в шаблоне названия должно быть ровно одно {название}"
+    if "{система}" in template and not system:
+        return "в шаблоне есть {система}, а projection.zephyr.system не задан: впишите название системы так, как его пишет ваша команда"
+    return None
+
+
+def _zephyr_settings(document: Mapping[str, Any]) -> Mapping[str, Any]:
+    zephyr = (document.get("projection") or {}).get("zephyr")
+    return zephyr if isinstance(zephyr, Mapping) else {}
+
+
+def _validate_projection_name(document: Mapping[str, Any]) -> None:
+    """A template of the name that cannot be filled is refused where the file is read — by ``ready``, ``scan`` and every other reader — with its cause."""
+    zephyr = _zephyr_settings(document)
+    problem = name_template_problem(str(zephyr["name_template"]), str(zephyr.get("system") or "")) if zephyr.get("name_template") else None
+    if problem:
+        cause = "projection.zephyr.name_template: " + problem
+        raise SkillsrcError("schema_invalid", cause, [{"path": "/projection/zephyr/name_template", "message": problem}],
+                            fix=f"причина: {cause}. Исправьте это поле в .skillsrc или уберите его: без name_template названия кейсов не меняются; остальное в файле оставьте как есть")
+
+
+def name_setting(project: Path) -> tuple[str, str] | None:
+    """``(template, system)`` of the name of a case from the ``.skillsrc`` of *project*; None where there is no file or no template (off: the names stay what they were).
+    The system is empty where the template does not use it."""
+    path = Path(project) / ".skillsrc"
+    if not path.is_file():
+        return None
+    zephyr = _zephyr_settings(load_skillsrc(path))
+    template = zephyr.get("name_template")
+    return (str(template), str(zephyr.get("system") or "") if "{система}" in str(template) else "") if template else None
 
 
 def skillsrc_file_problem(path: Path) -> str | None:
@@ -236,6 +287,7 @@ def parse_skillsrc_bytes(data: bytes, schema_path: Path | None = None, *, projec
     _validate_unique_module_ids(document)
     _validate_document_paths(document)
     _validate_test_levels(document)
+    _validate_projection_name(document)
     return document
 
 
