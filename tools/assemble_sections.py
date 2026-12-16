@@ -11,7 +11,9 @@ of a requirement), in ``<last run>/assembled/``.  The files of the runs never ch
 from __future__ import annotations
 
 import contextlib
+import csv
 import hashlib
+import io
 import json
 import re
 import sys
@@ -90,7 +92,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
         raise
     except Exception:  # noqa: BLE001 - any other run that cannot be read is one answer
         raise AssembleRefused("ASSEMBLE_RUN", run_id) from None
-    fact: dict[str, Any] = {"run_id": run_id, "docs": docs, "started": str(state["events"][0]["observed_at"]), "csv": None, "code": None, "titles": []}
+    fact: dict[str, Any] = {"run_id": run_id, "docs": docs, "started": str(state["events"][0]["observed_at"]), "csv": None, "code": None, "titles": [], "names": []}
     if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
         return {**fact, "code": "NOT_CLOSED"}
     from tools.model_records import as_recorded  # a closed run is read as it was recorded (like its report): a file of the project edited since is no part of it; lazy: read by this command only
@@ -112,7 +114,8 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             valid = False
         if not valid:
             return {**fact, "code": "CSV_MISMATCH"}
-        return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]],
+        names = [" ".join(row.get("Name", "").split()).casefold() for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))]  # the column of the file that is assembled
+        return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
                 **(_numbers(root, attempt) if numbers else {}), **_uncovered(document)}
 
 
@@ -276,8 +279,8 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
     seen: set[str] = set()
     runs = []
     for fact in facts:
-        repeats = sum(title in seen for title in fact["titles"])
-        seen.update(fact["titles"])
+        repeats = sum(name in seen for name in fact["names"])  # by the Name of the CSV: what the person sees in Zephyr, with the system and the code before the title
+        seen.update(fact["names"])
         runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": len(fact["titles"]),
                      "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered") if key in fact}})
     from tools.skillsrc_manifest import load_skillsrc

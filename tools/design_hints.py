@@ -45,10 +45,20 @@ _LABEL_WORDS = frozenset(word.casefold() for word in TECHNIQUE_LABELS.values())
 
 
 def with_technique_label(labels: Sequence[str], technique: str | None) -> list[str]:
-    """The labels of a case with the word of its technique last — none for OTHER or for no technique, and none when a word of the dictionary is already among the labels
-    (their own or a person's): no word twice, one technique to a case, and nothing the person wrote is taken away."""
+    """The labels of a case without a Key with the word of its technique: the word of today stands in the place of the word of the dictionary the labels held (the case came back in a CSV, the model
+    named another technique), any other word of the dictionary goes — one technique to a case — and where there is none the word comes last.  No technique, or OTHER: the labels stay as they
+    are, the word they hold too.  The other labels, a person's or the package's, are never touched."""
     word = TECHNIQUE_LABELS.get(technique or "")
-    return [*labels, word] if word and not any(label.casefold() in _LABEL_WORDS for label in labels) else list(labels)
+    if not word:
+        return list(labels)
+    result, placed = [], False
+    for label in labels:
+        if label.casefold() not in _LABEL_WORDS:
+            result.append(label)
+        elif not placed:
+            result.append(label if label.casefold() == word else word)
+            placed = True
+    return result if placed else [*result, word]
 
 
 _COMBINING = {"DT", "PAIRWISE"}
