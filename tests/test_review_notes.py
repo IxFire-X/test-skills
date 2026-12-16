@@ -483,6 +483,21 @@ def test_the_first_review_is_read_with_the_journal_the_command_has(tmp_path: Pat
     assert ("tc-reviewer:canonical", True) in seen and ("tc-generator:rework-1", True) in seen  # the two new reads are handed the journal the command derived
 
 
+def test_the_notes_of_the_first_review_are_given_the_cases_the_review_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import run_report
+
+    run = _after_rework(tmp_path, monkeypatch, capsys)
+    real, given = run_report._live_notes, []
+
+    def spy(rows: object, controls: object, owners: object, changed: object, read: object = ()) -> list:
+        given.append(set(read))
+        return real(rows, controls, owners, changed, read)
+
+    monkeypatch.setattr(run_report, "_live_notes", spy)
+    review_notes(run["run_root"], run["attempt_id"])
+    assert given == [set(canary_cases(run))]  # the removed case among them: a bare number of it is that case, not a figure
+
+
 def test_a_rework_given_up_leaves_the_notes_of_the_cases_kept_and_hides_those_of_the_case_taken_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                                     capsys: pytest.CaptureFixture[str]) -> None:
     from tests.helpers_review import boundary_and_removed, finding

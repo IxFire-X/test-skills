@@ -451,6 +451,13 @@ def test_a_note_on_a_range_of_cases_nobody_changed_lives_and_one_on_a_changed_ca
     assert _live_notes([row], [], LISTED, {"TC-B1-038"}) == []
 
 
-def test_a_token_too_long_to_be_an_id_is_neither_a_list_nor_a_range() -> None:
-    token = "TC-B1-" + "0" * 60 + "36..039"
-    assert _opened(f"В {token} нет данных.") == {token}  # as it stands: an ID of no case, a doubt
+def test_a_number_of_another_width_is_no_abbreviation_of_the_case_before_it() -> None:
+    assert _opened("TC-B1-12, 013 и 014.") == {"TC-B1-12"}  # «TC-B1-12» is no case, and 013 is not its neighbour in a list
+
+
+def test_an_id_too_long_to_be_one_is_not_opened_even_where_its_cases_exist() -> None:
+    head = "TC-" + "A" * 50 + "-"
+    owners = {f"{head}{number:03d}": f"{head}{number:03d}" for number in (36, 37)}
+    token = f"{head}036..037"
+    assert rc.named_cases(_finding(f"В {token} нет данных."), owners, rc.FOR_NOTE) == {token}  # as it stands: an ID of no case
+    assert rc.named_cases(_finding(f"В {head}036..037 нет данных."), {}, rc.FOR_NOTE) == {token}
