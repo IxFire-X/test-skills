@@ -85,11 +85,11 @@ def test_the_question_of_the_marker_and_the_mark_on_one_requirement_are_one_bloc
     assert len(rows) == 1 and rows[0]["question"].endswith("отказ?")
 
 
-def test_the_requirement_the_human_left_out_gets_no_question_of_its_own(tmp_path: Path) -> None:
+def test_the_requirement_the_human_left_out_keeps_its_question_for_the_analyst(tmp_path: Path) -> None:
     root, attempt_id = _marked_run(tmp_path, "REQ-1 Размер страницы — TBD.")
     answer = {"decision": "exclude", "excluded": [FIRST], "reason": "не в этом релизе"}
     scope_pause.commit_decision(root, attempt_id, scope_pause.prepare_decision(root, attempt_id, answer))
-    assert scope_pause.unclear_rows(root, attempt_id) == []
+    assert [row["source_requirement_id"] for row in scope_pause.unclear_rows(root, attempt_id)] == [FIRST]  # no answer hides the question of the analyst
 
 
 def test_the_questions_file_holds_the_text_and_the_report_only_the_number(tmp_path: Path) -> None:

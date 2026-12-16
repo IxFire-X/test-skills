@@ -101,7 +101,7 @@ def test_the_stop_of_the_archive_says_the_archive_and_asks_for_the_csv(tmp_path:
     _openspec_in(project)
     row = _stops(ready.check(project, [BASE, ARCHIVE], "cases-only-v1"))[0]
     assert f"в --docs назван архив OpenSpec ({ARCHIVE}), а CSV кейсов не указан: архив идёт только вместе с CSV" in row["message"], row["message"]
-    assert row["fix"] == "добавьте --cases <CSV кейсов этого изменения>, остальные --docs оставьте"
+    assert row["fix"] == "добавьте --cases <CSV кейсов этого изменения>, остальные --docs оставьте, или уберите архив из --docs"
     assert "по архиву пакет обновляет готовые кейсы. Дайте файл с кейсами (CSV) и повторите." in row["message"]
 
 
@@ -123,7 +123,8 @@ def test_an_archive_named_with_its_cases_is_no_stop_of_the_archive_rule(tmp_path
 # ---- 3. a requirement the code cuts takes the pause of one the model cuts ----------------------------------------------------------------------
 
 TBD = "REQ-1 Размер страницы — TBD."
-ASKED = f"{FIRST}: вынесено кодом — в тексте «TBD» ожидаемый результат не задан; кейса не будет. Оставить вне охвата или уточнить в документе?"
+ASKED = (f"{FIRST}: в тексте «TBD» — похоже, результат не задан, кейса не будет. "
+         "Так и оставить, уточнить в документе или это слово продукта и кейс нужен?")
 
 
 def test_a_requirement_the_code_cuts_for_its_tbd_holds_the_run_at_the_pause(tmp_path: Path) -> None:
@@ -136,7 +137,7 @@ def test_a_requirement_the_code_cuts_for_its_tbd_holds_the_run_at_the_pause(tmp_
 def test_the_question_names_the_mark_the_code_cut_by(tmp_path: Path, mark: str) -> None:
     root, attempt_id = _marked_run(tmp_path, f"REQ-1 Размер страницы — {mark}.")
     state = scope_pause.scope_state(root, attempt_id)
-    assert [row["missing"] for row in state["gaps"]] == [f"в тексте «{mark}» ожидаемый результат не задан"], state
+    assert [row["missing"] for row in state["gaps"]] == [f"в тексте «{mark}» — похоже, результат не задан"], state
 
 
 def test_the_pause_of_a_cut_requirement_is_lifted_by_the_flag_as_any_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
