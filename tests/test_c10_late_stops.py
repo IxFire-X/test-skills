@@ -56,6 +56,14 @@ def test_a_csv_with_a_cell_like_a_password_is_taken_as_it_always_was(tmp_path: P
     assert exit_code == 0 and answer["status"] == "ok", answer
 
 
+def test_a_csv_in_a_folder_the_rules_leave_out_is_said_before_the_module_is_chosen(tmp_path: Path) -> None:
+    project = tmp_path / "multi"
+    shutil.copytree(FIXTURE_MULTI, project)
+    _csv_in(project, ".idea/cases.csv")
+    messages = " | ".join(row["message"] for row in _stops(ready.check(project, [], "cases-only-v1", None, None, ".idea/cases.csv", None)))
+    assert "MODULE_REQUIRED" in messages and "CSV кейсов .idea/cases.csv не войдёт в опись прогона" in messages, messages
+
+
 def test_the_stop_of_the_csv_says_the_reason_the_document_stop_says_and_what_to_do(tmp_path: Path) -> None:
     project = csv_project(tmp_path)
     _csv_in(project, CSV_BUILD)

@@ -600,6 +600,10 @@ def early_document_verdicts(project: Path, state: Mapping[str, Any]) -> list[dic
             continue
         rows.append(_outside_row(relative, run_scan.HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {relative} не может войти в inventory: {problem} — модель его не получит",
                                                               run_scan.task_doc_fix(relative, problem), cause=run_scan.task_doc_cause(problem))))
+    cases = (state.get("cases") or (None,))[0]  # the CSV of --cases is judged by the place and the name the same way: the inventory binds it as it binds a document
+    reason = run_scan.csv_place_reason(root, cases) if cases else None
+    if reason is not None and not any(f"правилом {rule}:" in reason for rule in ("output-directory-v1", "dependency-directory-v1")):
+        rows.append(_outside_row(cases, run_scan.cases_csv_stop(cases, reason)))
     return rows
 
 
