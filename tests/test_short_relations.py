@@ -129,6 +129,17 @@ def test_the_cases_that_no_row_names_are_listed_with_the_row_to_write() -> None:
     assert '"case_id"' in refused.value.fix and '"file_id"' in refused.value.fix and '"symbol_id"' in refused.value.fix and "excluded_cases" in refused.value.fix
 
 
+def test_a_first_revision_with_no_row_of_a_step_and_no_case_symbols_names_every_ready_case() -> None:
+    from tools.automation_validation import ShortFormError
+
+    document = shaped_document({"steps": [1]}, {"steps": [1], "manual": [1]}, {"steps": [1]})
+    answer = generated(document, methods={"TC-batch-a-001": ("FILE-1", "SYMBOL-001"), "TC-batch-a-003": ("FILE-1", "SYMBOL-003")})  # no relation at all: the row was forgotten
+    with pytest.raises(ShortFormError) as refused:
+        _expand(answer, document)
+    text = refused.value.detail + " " + refused.value.fix
+    assert "TC-batch-a-001" in text and "TC-batch-a-003" in text and "TC-batch-a-002" not in refused.value.detail and "case_symbols" in text
+
+
 def test_an_answer_in_the_old_form_is_passed_as_it_is() -> None:
     document = shaped_document({"steps": [2, 1]}, {"steps": [1]})
     methods = {key: METHODS[key] for key in ("TC-batch-a-001", "TC-batch-a-002")}

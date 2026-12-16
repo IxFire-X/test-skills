@@ -697,8 +697,9 @@ def expand_short(answer: Any, document: Mapping[str, Any], predecessor: Any = No
     if not isinstance(artifacts, Mapping) or artifacts.get("automation_status") == "BLOCKED":
         return answer, []
     given = _objects(artifacts.get("implementation_relations"), "implementation_relations")
-    delta = isinstance(predecessor, Mapping) and revision > 1 and not any(row.get("kind") in ("operation", "assertion") for row in given)
-    if not delta and not any(key in artifacts for key in SHORT_KEYS):
+    bare = not any(row.get("kind") in ("operation", "assertion") for row in given)  # no row of a step: the answer leaves them to the code
+    delta = isinstance(predecessor, Mapping) and revision > 1 and bare
+    if not delta and not any(key in artifacts for key in SHORT_KEYS) and not (bare and revision == 1 and artifacts.get("automation_status") == "GENERATED"):
         return answer, []
     prior = predecessor["artifacts"] if isinstance(predecessor, Mapping) and revision > 1 else None
     out = copy.deepcopy(dict(answer))
@@ -735,13 +736,13 @@ def expand_short(answer: Any, document: Mapping[str, Any], predecessor: Any = No
             notes.append("из r1 без изменений: " + ", ".join(same))
     else:
         carried = []
-        if rows:
-            missing = _unnamed_cases(document, {row["case_id"] for row in rows} | {row.get("case_id") for row in given if row.get("kind") in ("operation", "assertion")},
-                                     {str(item.get("case_id")) for item in _objects(art.get("excluded_cases"), "excluded_cases")})
-            if missing:
-                named = ", ".join(missing[:_LISTED]) + (f" и ещё {len(missing) - _LISTED}" if len(missing) > _LISTED else "")
-                raise ShortFormError(f"кейсы без строки в case_symbols: {named}",
-                                     f"допиши в artifacts.case_symbols по строке на кейс, например {_CASE_ROW.replace('TC-…', missing[0])}; кейс с блокером внеси в excluded_cases, кейс из одних ручных шагов — в manual_dispositions")
+        # the first revision: every ready case needs its row (a case the answer does not name is listed, with the row to write)
+        missing = _unnamed_cases(document, {row["case_id"] for row in rows} | {row.get("case_id") for row in given if row.get("kind") in ("operation", "assertion")},
+                                 {str(item.get("case_id")) for item in _objects(art.get("excluded_cases"), "excluded_cases")})
+        if missing:
+            named = ", ".join(missing[:_LISTED]) + (f" и ещё {len(missing) - _LISTED}" if len(missing) > _LISTED else "")
+            raise ShortFormError(f"кейсы без строки в case_symbols: {named}",
+                                 f"допиши в artifacts.case_symbols по строке на кейс, например {_CASE_ROW.replace('TC-…', missing[0])}; кейс с блокером внеси в excluded_cases, кейс из одних ручных шагов — в manual_dispositions")
     built = _built_rows(rows, cases)
     table = [*carried, *given, *built]
     art["implementation_relations"] = sorted(table, key=_relation_key(document)) if rows or delta else table
