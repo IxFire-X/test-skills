@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, execution_gate, fixes, output_guard
+from tools.carry import id_ranges
 from tools.clock import parse_z
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
@@ -1808,6 +1809,30 @@ def _carried_line(row: Mapping[str, Any]) -> str:  # the text the user approved
             f"(прогон {row['run_id'][:8]}, генератор — {row['models']}). Написано заново: {row['cases'] - row['carried']}. Ревью — всего набора.")
 
 
+_REUSED_KINDS = (("context-marker:", "разметка"), ("tc-generator:", "пачки кейсов"), ("tc-reviewer:", "ревью кейсов"), ("tc-to-autotest:", "автотесты"))
+CSV_ADVICE = ("- CSV — весь набор. В Zephyr загружайте только кейсы, написанные заново (ID — строкой выше, названия — в документе кейсов этого прогона); прежние версии этих кейсов там удалите. "
+              "Остальные уже загружены: повторная загрузка создаст дубли. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — тогда каждый кейс судится заново.")
+
+
+def _counted(ids: Sequence[str]) -> str:
+    return f"{len(ids)} ({id_ranges(ids)})" if ids else "0"
+
+
+def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
+    """What a repeat took and what it wrote anew — from the records of this run alone, no earlier run is read.  A carry by groups: the approved line, what changed (the ids,
+    all of them, no titles: the report holds no text of the project) and the advice for the CSV; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
+    carried = report.get("carried_cases")
+    if carried:
+        anew = carried.get("anew") or []
+        return [_carried_line(carried), *([f"- Что изменилось: требований {_counted(carried.get('affected') or [])}. Написано заново: кейсов {_counted(anew)}.", CSV_ADVICE] if anew else [])]
+    reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
+    if not reused:
+        return []
+    kinds = [word for prefix, word in _REUSED_KINDS if any(str(row["stage"]).startswith(prefix) for row in reused)]
+    whence = sorted({str(row["reused_from"])[:8] for row in reused})
+    return [f"- Повтор: из {'прогона' if len(whence) == 1 else 'прогонов'} {', '.join(whence)} взято без вызова модели — {', '.join(kinds)}."]
+
+
 def _own_tests_line(count: int) -> str:
     return f"- В проекте с прошлых прогонов лежат тесты пакета: {count} — обычная сборка запустит их вместе с новыми, счёт пакета — только новые."
 
@@ -1835,7 +1860,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
         f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
-        *([_carried_line(report["carried_cases"])] if report.get("carried_cases") else []),
+        *_repeat_lines(report),
         *([_own_tests_line(report["own_tests_of_earlier_runs"])] if report.get("own_tests_of_earlier_runs") else []),
         *([f"- Результат запуска тестов: {report['execution_source']['note']} (слово команды: {report['execution_source']['challenge']})"]
           if report.get("execution_source") else []), "",
