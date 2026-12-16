@@ -1200,10 +1200,10 @@ def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
 
         answer = recorded_answer(Path(run_root), attempt_id)
         if answer is not None:
-            write_status_files(run_root, candidate, published, _run_setting(run_root, attempt_id, candidate, published)[0], VERDICT_REJECTED,
-                               _blocking_notes(answer["artifacts"]["validation_report"]), keep_existing=True, mode_b=_mode_b(run_root, attempt_id))
+            write_status_files(run_root, candidate, published, _PROFILE, VERDICT_REJECTED, _blocking_notes(answer["artifacts"]["validation_report"]), keep_existing=True,
+                               mode_b=_mode_b(run_root, attempt_id))
         return []
-    return write_status_files(run_root, candidate, published, _run_setting(run_root, attempt_id, candidate, published)[0], "UNREVIEWED", mode_b=_mode_b(run_root, attempt_id))
+    return write_status_files(run_root, candidate, published, _PROFILE, "UNREVIEWED", mode_b=_mode_b(run_root, attempt_id))
 
 
 def _blocking_notes(report: Mapping[str, Any]) -> list[str]:
