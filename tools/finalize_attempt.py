@@ -14,7 +14,6 @@ from typing import Any, Callable, Mapping
 from tools import execution_gate, pilot_state
 from tools.canonical_document import automatable_cases, blocker_count as canonical_blocker_count
 from tools.digests import digest_bytes
-from tools.effective_canonical import read_effective_canonical_if_present
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.pilot_state import closure_cached as _closure_cached
@@ -1009,8 +1008,8 @@ def _coverage_and_blockers(document: Mapping[str, Any]) -> tuple[str, int]:
     return coverage, canonical_blocker_count(document)
 
 
-def automation_outcome(run_root: Path, attempt_id: str, canonical_blockers: int) -> tuple[str, str | None]:
-    """The automation outcome of a local-pilot attempt, read from the r1/r2 model stages (only reads).
+def automation_outcome(run_root: Path, attempt_id: str, effective: Mapping[str, Any] | None) -> tuple[str, str | None]:
+    """The automation outcome of a local-pilot attempt, read from the r1/r2 model stages (only reads); *effective* is its effective canonical, None where it is not there.
 
     ``("AUTOMATION_BLOCKED" | "AUTOMATION_REJECTED", None)`` — final, finish closes the attempt;
     ``("AUTOMATION_NOT_MATERIALIZABLE", "<materialize's refusal>")`` — final: the review accepted an automation materialize cannot write
@@ -1021,7 +1020,7 @@ def automation_outcome(run_root: Path, attempt_id: str, canonical_blockers: int)
     invalid answer that the review may still send to a correction.
     """
     stages = pilot_state.model_lifecycle_projection(run_root, attempt_id)["stages"]
-    effective = read_effective_canonical_if_present(run_root, attempt_id)
+    canonical_blockers = _coverage_and_blockers(effective["document"])[1] if effective is not None else 0
     if effective is not None and "MODEL_RESPONSE_RECEIVED" not in stages.get("tc-to-autotest:r1", {}) and not automatable_cases(effective["document"]):
         return "NOTHING_TO_AUTOMATE", None  # a run whose generator already answered (an older version) goes the way it always went
     for revision in (1, 2):
@@ -1081,12 +1080,12 @@ def _accepted_unprepared(run_root: Path, attempt_id: str) -> bool:
     return pilot_state.is_published(root, attempt_id, "execution-inputs") and not written
 
 
-def _automation_refusal(run_root: Path, attempt_id: str, canonical_blockers: int, abandon: str | None = None) -> str:
+def _automation_refusal(run_root: Path, attempt_id: str, effective: Mapping[str, Any] | None, abandon: str | None = None) -> str:
     """AUTOMATION_BLOCKED or AUTOMATION_REJECTED; any unfinished or runnable chain is not a no-execution closing point.
 
     ``abandon`` is the agent's decision that the chain cannot go on; the code closes with it only where no
     other command closes the attempt — an unfinished chain, or an accepted one materialize failed to prepare."""
-    outcome, stage = automation_outcome(run_root, attempt_id, canonical_blockers)
+    outcome, stage = automation_outcome(run_root, attempt_id, effective)
     if outcome == VERDICT_ACCEPTED:
         if abandon == "AUTOMATION_NOT_MATERIALIZABLE" and _accepted_unprepared(run_root, attempt_id):
             return abandon
@@ -1138,9 +1137,7 @@ def split_cases(document: Mapping[str, Any], automation: Mapping[str, Any]) -> d
 
 def automation_next(run_root: Path, attempt_id: str) -> tuple[str, str | None]:
     """The automation outcome of the attempt with the blockers of its effective canonical (only reads)."""
-    effective = pilot_state.read_effective_canonical_if_present(run_root, attempt_id)
-    blockers = _coverage_and_blockers(effective["document"])[1] if effective is not None else 0
-    return automation_outcome(run_root, attempt_id, blockers)
+    return automation_outcome(run_root, attempt_id, pilot_state.read_effective_canonical_if_present(run_root, attempt_id))
 
 
 NEW_RUN_FIX = "новый прогон: scan с теми же --module, --docs, --profile и флагом --new-run"
@@ -1170,7 +1167,7 @@ def finish_refusal(run_root: Path, attempt_id: str, abandon: str | None = None) 
                                     fix="python -m tools.run_pipeline finish --project <project> --run <run_id>")
         return
     try:
-        _automation_refusal(run_root, attempt_id, 0, abandon)
+        _automation_refusal(run_root, attempt_id, None, abandon)
     except FinalizationError as error:
         raise FinalizationError("FINISH_FACT_UNDETERMINED: доработка кейсов не закончена, автоматизация не начиналась", fix=_REWORK_FIX) from error
 
@@ -1298,7 +1295,7 @@ def _durable_branch_facts(run_root: Path, attempt_id: str, abandon: str | None =
             causes = [cause]
         else:
             delta = partial_delta(run_root, attempt_id)  # the tests were written in part: the attempt is closed by the plan that cleaned them
-            refusal = "MATERIALIZATION_INCOMPLETE" if delta else _automation_refusal(run_root, attempt_id, blockers, abandon)
+            refusal = "MATERIALIZATION_INCOMPLETE" if delta else _automation_refusal(run_root, attempt_id, effective, abandon)
             facts = {**base, "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "coverage": coverage, "reason_code": refusal,
                      "blocker_count": blockers, "mixed_manual_traceable": False, "prior_stage_cause": refusal}
             if delta:
