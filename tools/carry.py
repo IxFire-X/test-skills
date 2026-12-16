@@ -5,8 +5,8 @@ Here what is carried — the print of a requirement and of its places in the doc
 go (``case_verdict``), the fragment of a carried batch (pure) —, the receipt ``requirement-blocks`` of every run (only prints), the source of a carry
 with every condition on it (reads only), the receipt ``carried-cases`` of what is taken from it, proved against the source read anew, and the plan of a
 repeat: the carried batches and the batches written anew.  Doubt is never a carry: a case goes only when every requirement it checks is found again,
-exactly once on both sides, under the same lines of the documents, and the lines its checks cite stand; a requirement goes only when each of its
-canonical requirements keeps a carried case and it keeps every kind of case it had.  The number of a requirement and the numbers of its lines are no
+exactly once on both sides, under the same lines of the documents, and the lines its checks cite stand; a requirement goes only when it is found again
+the same; what it lost of its cases (a kind, a canonical requirement without a case) is named to the generator, who writes it.  The number of a requirement and the numbers of its lines are no
 part of a print: a requirement put in before it changes nothing of it.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ import itertools
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -72,8 +73,7 @@ REASONS = {
     "CASE_STALE_LINE": "проверка или данные кейса опираются на строку изменённого требования",
     "CASE_NAMED_ID": "в тексте назван номер требования, который в новом прогоне другой",
     "CASE_VARIANT": "вариант группы параметров идёт только вместе с остальными",
-    "CASE_NO_COVER": "у требования не остаётся кейса на одну из его частей",
-    "CASE_KIND_LOST": "требование потеряло бы вид кейса, который у него был",
+    "CASE_NO_COVER": "у требования нет кейса, который можно перенести",
     "SOURCE_REVIEW_OPEN": "ревью источника не закрыто принятым набором",
     "REVIEW_READ_FILE": "{what}",  # the sentence of ``reuse_evidence.said``, which names the file
     "REVIEW_NAMED_CODEWORD": "ревьюер источника заявил свежий контекст, но назвал слово генератора — такой набор не берётся",
@@ -329,9 +329,11 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     id in the new run) and holds *changed* — the requirements not found exactly once or not the same — changed.  A case goes when every requirement it
     checks goes, no check of it rests on a line a changed requirement owns (an operation does not count: ``operations``), no text of it names a requirement the
     carry leaves out or renumbers, and all the cases of its group of parameters go.  A requirement goes when it is not changed, each canonical requirement it maps
-    to has a carried case, it keeps every kind of case (``_kinds``) it had, no text taken along for it names a requirement of its group that does not go.  Both
-    are asked until nothing moves: ``{requirements, cases, why, operations, leaning}`` — the sets that go, ``why`` the code of every case that does not,
-    ``operations`` the operations of the carried cases whose description rests on a changed line, ``leaning`` the changed lines a case rests on."""
+    to was checked by a case of the source, some case of it goes, and no text taken along for it names a requirement of its group that does not go (what it lost of
+    its cases — a kind, a canonical requirement none of whose cases goes — is ``needs``).  Both are asked until nothing moves: ``{requirements, cases, why, operations, leaning, needs}`` — the sets that go, ``why`` the code of every case that does not,
+    ``operations`` the operations of the carried cases whose description rests on a changed line, ``leaning`` the changed lines a case rests on, ``needs``
+    ``{requirement: {kinds, creq}}`` what a requirement that goes lost: the kinds of case it had and the canonical requirements none of whose cases goes — the generator
+    is told, the requirement is not written anew."""
     cases = {case["case_id"]: case for case in source["test_cases"]}
     touched = set(changed)
     mapped = {row["source_requirement_id"]: list(row["canonical_requirement_ids"]) for row in source["source_to_canonical_mappings"]}
@@ -369,17 +371,23 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
                 for case_id in [case_id for case_id in ids if case_id in live]:
                     why[case_id], moved = "CASE_VARIANT", True
                     live.discard(case_id)
-        covered = {name for case_id in live for name in cases[case_id]["requirement_ids"]}
         for item in [item for item in order if item in alive]:
-            now = frozenset().union(*(_kinds(cases[case_id]) for case_id in of_item[item] if case_id in live))
-            code = ("CASE_NAMED_ID" if not named_by_item.get(item, set()) <= alive & group_of[item] else "CASE_NO_COVER" if any(name not in covered for name in mapped[item])
-                    else "CASE_KIND_LOST" if not kinds[item] <= now else None)
+            code = ("CASE_NAMED_ID" if not named_by_item.get(item, set()) <= alive & group_of[item]
+                    else "CASE_NO_COVER" if not any(case_id in live for case_id in of_item[item]) else None)  # one that keeps no case has nothing to paste: it is written anew
             if code:
                 out[item], moved = code, True
                 alive.discard(item)
+    covered = {name for case_id in live for name in cases[case_id]["requirement_ids"]}
+    needs: dict[str, dict[str, list[str]]] = {}  # what a requirement that goes lost: step 1 wrote it anew; now the generator is told (the missing kinds, the canonical requirements without a case)
+    for item in order:
+        if item in alive:
+            now = frozenset().union(*(_kinds(cases[case_id]) for case_id in of_item[item] if case_id in live))
+            lost = {"kinds": sorted(kinds[item] - now), "creq": sorted(name for name in mapped[item] if name not in covered)}
+            if lost["kinds"] or lost["creq"]:
+                needs[item] = lost
     calls = {case_id: _called([cases[case_id]]) for case_id in cases if case_id in live}
     to_check = {name: callers for name, lean in sorted(operations.items()) if lean & touched and (callers := [case_id for case_id in cases if name in calls.get(case_id, ())])}
-    return {"requirements": alive, "cases": live, "why": why, "operations": to_check, "leaning": leaning}
+    return {"requirements": alive, "cases": live, "why": why, "operations": to_check, "leaning": leaning, "needs": needs}
 
 
 def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
@@ -394,6 +402,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     ``items``    — a row ``{case_id, taken, code}`` of every case of the source, ``code`` (of ``REASONS``) the reason of a case that does not go;
     ``cases``    — ``{total, kept}``: the cases of the source and those that go;
     ``operations_to_check`` — ``{operation id → carried case ids}`` of the operations whose description rests on a line a change touched: the reviewer is told;
+    ``needs``    — ``{id in the new run: {kinds, creq}}`` of the requirements that go with less than they had (the generator is told what to add);
     ``affected`` — the requirements of the new run the generator writes, in their order;
     ``share``    — their share of the requirements of the new run; over :data:`MOST_AFFECTED` of them and of the cases of the source left, nothing is carried and every
                    requirement is affected."""
@@ -420,10 +429,11 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     total, kept = len(source["test_cases"]), len(live)
     items = [{"case_id": row["case_id"], "taken": row["case_id"] in live, "code": verdict["why"].get(row["case_id"])} for row in source["test_cases"]]
     operations = verdict["operations"]
+    needs = {matched[item]: lost for item, lost in verdict["needs"].items()}
     if share > MOST_AFFECTED and ((total - kept) / total if total else 1.0) > MOST_AFFECTED:
-        carried, affected, operations = [], new, {}
+        carried, affected, operations, needs = [], new, {}, {}
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3), "cases": {"total": total, "kept": kept}, "items": items,
-            "operations_to_check": operations}
+            "operations_to_check": operations, "needs": needs}
 
 
 def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> Refusal | None:
@@ -1189,19 +1199,152 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
     return {"carried": recorded, "found": found, "rows": rows}
 
 
+# ---- a batch that mixes what the code carries with what a model writes -------------------------------------------------------------------
+
+_GLUED = (("source_to_canonical_mappings", "source_requirement_id"), ("requirements", "requirement_id"), ("operation_capabilities", "capability_id"), ("test_cases", "case_id"))
+_GLUED_NAMES = {"test_cases": "кейсов", "requirements": "канонических требований", "source_to_canonical_mappings": "привязок", "operation_capabilities": "операций"}
+_TECHNIQUE_KINDS = frozenset({"EP", "BVA", "DT", "PAIRWISE"})  # the techniques of a case (the schema of the canonical document; ``OTHER`` is none): a kind of these goes in ``technique``, any other in ``categories``
+
+
+def assign_fresh(order: Sequence[Mapping[str, Any]], home: Mapping[str, str], fits: Callable[[str, list[str]], bool]) -> tuple[dict[str, list[str]], list[str]]:
+    """Where the requirements of the new run that the code does not carry are written: ``({namespace: [ids]}, [ids of the ones for a batch of their own])``.
+    *order* — the requirements of the new run in their order (``source_requirement_id``, ``provenance``), *home* — each carried one (id in the new run) and the
+    namespace of its source batch.  The code cannot tell a requirement edited in place from one put in: either goes to the batch of the carried requirement before
+    it in its own document, else of the one after it, none in the document — a batch of its own; so does one that *fits* does not (``fits(namespace, ids)``: the
+    batch with these written in it).  No batch is refused for it."""
+    ids = [row["source_requirement_id"] for row in order]
+    documents = [mark_place(row["provenance"][0])[0] if row.get("provenance") else "" for row in order]
+    given: dict[str, list[str]] = {}
+    rest: list[str] = []
+    for at, item in enumerate(ids):
+        if item in home:
+            continue
+        near = next((home[ids[k]] for k in [*range(at - 1, -1, -1), *range(at + 1, len(ids))] if documents[k] == documents[at] and ids[k] in home), None)
+        if near is not None and fits(near, [*given.get(near, ()), item]):
+            given.setdefault(near, []).append(item)
+        else:
+            rest.append(item)
+    return given, rest
+
+
+def glue(cut: Mapping[str, Any], answer: Any) -> tuple[Any, list[str]]:
+    """The answer of a model for a batch that mixes carried cases with its own, with the carried part *cut* (``cut_fragment``) glued to it — before any check, so what
+    is checked is what is recorded.  ``(value, filled)``: the part of the cut first (in its order), then what the answer wrote of its own; a row of the answer that
+    carries an id of the cut is the code's — the copy of the same bytes is told (``перенесённое восстановлено ×N``), another text under the same id is told too
+    (``модель изменила перенесённое: …``: the person learns the model did not agree), the version of the code stands; the operations written again with the
+    same bytes are none of it.  The orders are numbered over the union, the questions and the diagnostics of both kept once, the digest of the cut is dropped
+    and the owned requirements are the plan's where the answer names none.  An answer that is no completed object is left to the checks."""
+    if not isinstance(answer, dict) or answer.get("status") != "COMPLETE":
+        return answer, []
+    value = deepcopy(answer)
+    again, changed = 0, {}
+    for key, ident in _GLUED:
+        mine = value.get(key) if isinstance(value.get(key), list) else []
+        ready = {row[ident]: row for row in cut.get(key, ())}
+        kept, altered = [], 0
+        for row in mine:
+            row_id = row.get(ident) if isinstance(row, dict) else None
+            if row_id in ready:
+                if {name: item for name, item in row.items() if name != "display_order"} != {name: item for name, item in ready[row_id].items() if name != "display_order"}:
+                    altered += 1
+                elif key != "operation_capabilities":
+                    again += 1
+                continue
+            kept.append(row)
+        if altered:
+            changed[key] = altered
+        glued = [*deepcopy(list(cut.get(key, ()))), *kept]
+        value[key] = [{**row, "display_order": place} if key in ("requirements", "test_cases") and isinstance(row, dict) else row for place, row in enumerate(glued, 1)]
+    for key in ("diagnostics", "analyst_questions"):
+        if key in cut or key in value:
+            ours = list(cut.get(key, ()))
+            value[key] = [*deepcopy(ours), *(row for row in (value.get(key) if isinstance(value.get(key), list) else []) if row not in ours)]
+    if value.get("owned_source_requirement_ids") in (None, "") and "owned_source_requirement_ids" in cut:
+        value["owned_source_requirement_ids"] = list(cut["owned_source_requirement_ids"])
+    value.pop("digest", None)
+    return value, [*([f"перенесённое восстановлено ×{again}"] if again else []), *([f"модель изменила перенесённое: {', '.join(f'{_GLUED_NAMES[key]} {changed[key]}' for key in _GLUED_NAMES if key in changed)}; взяты прежние версии"] if changed else [])]
+
+
+def next_numbers(cut: Mapping[str, Any], namespace: str) -> dict[str, int]:
+    """The numbers the new cases and canonical requirements of a batch are numbered from: one above the highest number the carried part holds under the namespace."""
+    def above(rows: Iterable[Mapping[str, Any]], key: str, prefix: str) -> int:
+        found = (re.fullmatch(rf"{prefix}-{re.escape(namespace)}-(\d+)", str(row.get(key))) for row in rows)
+        return max((int(match.group(1)) for match in found if match), default=0) + 1
+
+    return {"case": above(cut.get("test_cases", ()), "case_id", "TC"), "requirement": above(cut.get("requirements", ()), "requirement_id", "CREQ")}
+
+
+def unmet_needs(needs: Sequence[Mapping[str, Any]], fragment: Mapping[str, Any]) -> list[dict[str, str]]:
+    """What of *needs* the fragment (the carried part glued to the answer) does not hold: ``{requirement, kind}`` — no case that cites a canonical requirement of
+    the requirement has the kind —, ``{creq}`` — no case cites the canonical requirement."""
+    of = {row["source_requirement_id"]: set(row["canonical_requirement_ids"]) for row in fragment.get("source_to_canonical_mappings") or ()}
+    cases = [case for case in fragment.get("test_cases") or () if isinstance(case, dict)]
+    unmet: list[dict[str, str]] = []
+    for row in needs:
+        if "creq" in row:
+            if not any(row["creq"] in case.get("requirement_ids", ()) for case in cases):
+                unmet.append({"creq": row["creq"]})
+            continue
+        held = frozenset().union(*(_kinds(case) for case in cases if of.get(row["requirement"], set()) & set(case.get("requirement_ids", ()))))
+        unmet.extend({"requirement": row["requirement"], "kind": kind} for kind in row["kinds"] if kind not in held)
+    return unmet
+
+
+def unmet_rows(unmet: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """The rows of ``diagnostics`` of the refusal of an answer that lacks what was named to its generator: what is missing, and the one way to put it right."""
+    rows = []
+    for row in unmet:
+        if "creq" in row:
+            rows.append({"code": "BATCH_SEMANTIC_CONFLICT", "path": "/test_cases",
+                         "message": f"у канонического требования {row['creq']} нет ни одного кейса: перенесённые кейсы его не проверяют",
+                         "fix": f"добавь хотя бы один кейс, где {row['creq']} стоит в `requirement_ids`, и подай фрагмент ещё раз"})
+            continue
+        where = "technique" if row["kind"] in _TECHNIQUE_KINDS else "categories"
+        rows.append({"code": "BATCH_SEMANTIC_CONFLICT", "path": "/test_cases",
+                     "message": f"у требования {row['requirement']} не осталось кейса вида {row['kind']}: в прошлом прогоне он был, перенесённые кейсы его не дают",
+                     "fix": f"добавь для требования {row['requirement']} кейс вида {row['kind']} (в `{where}`) со ссылкой на его каноническое требование в `requirement_ids` и подай фрагмент ещё раз"})
+    return rows
+
+
+def refuse_unmet(unmet: Sequence[Mapping[str, str]]) -> None:
+    """The refusal of an answer that lacks what was named to its generator: one error, every row in ``diagnostics`` (``BATCH_SEMANTIC_CONFLICT``)."""
+    from tools.batch_assembly import BatchAssemblyError  # up the layers: the plan takes this module at its top
+
+    rows = unmet_rows(unmet)
+    count = len(rows)
+    raise BatchAssemblyError("BATCH_SEMANTIC_CONFLICT", rows[0]["message"] if count == 1 else f"{rows[0]['message']}; всего диагностик {count} — все в diagnostics, у каждой свой fix", rows,
+                             rows[0]["fix"] if count == 1 else f"исправь все {count} диагностик из diagnostics за один заход (у каждой свой fix) и подай фрагмент ещё раз")
+
+
+def ready_view(cut: Mapping[str, Any], dropped: Sequence[Mapping[str, Any]], needs: Sequence[Mapping[str, Any]], numbers: Mapping[str, int]) -> dict[str, Any]:
+    """The file of ready cases a generator of a mixed batch reads — data, no instruction: the carried part by its headers (the cases without their steps), the cases of
+    the source batch that do not go (*dropped*: the cases with their ``code``) with the reason of the table, what the answer must hold, where the numbers start."""
+    return {"requirements": [{"id": row["requirement_id"], "text": row.get("text", "")} for row in cut.get("requirements", ())],
+            "operations": [{"id": row["capability_id"], "action": row.get("action", "")} for row in cut.get("operation_capabilities", ())],
+            "cases": [{"id": case["case_id"], "title": case.get("title", ""), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ()))} for case in cut.get("test_cases", ())],
+            "dropped": [{"id": case["case_id"], "title": case.get("title", ""), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ())),
+                         "reason": REASONS[case["code"]]} for case in dropped],
+            "needs": [dict(row) for row in needs], "next_numbers": dict(numbers)}
+
+
 # ---- a carried batch, answered by the code -------------------------------------------------------------------------------------------------
 
-def carried_listed(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> dict[str, Mapping[str, Any]]:
-    """``{batch_id: its row of the receipt carried-cases}`` — the batches of the plan *plan_digest* the code answers; the journal says it, no label of a
-    request.  A run that carries nothing reads nothing for it."""
+def _listed(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> dict[str, Mapping[str, Any]]:
+    """``{batch_id: its row of the receipt carried-cases}`` — every batch of the plan *plan_digest* that holds carried cases, whole or mixed."""
     return {row["batch_id"]: row for row in (_recorded_carry(root, attempt_id, state, plan_digest) or {}).get("batches", ())}
+
+
+def carried_listed(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> dict[str, Mapping[str, Any]]:
+    """``{batch_id: its row of the receipt carried-cases}`` — the batches of the plan *plan_digest* the code answers alone (whole ones: a mixed batch is asked of
+    a model); the journal says it, no label of a request.  A run that carries nothing reads nothing for it."""
+    return {batch_id: row for batch_id, row in _listed(root, attempt_id, state, plan_digest).items() if row.get("kind", "whole") == "whole"}
 
 
 def request_inputs(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str, batch_id: str) -> list[tuple[str, str]]:
     """The further input of the request of a carried batch — the digest of the receipt ``carried-cases`` — with where it comes from; none of another batch."""
     from tools import pilot_state
 
-    if batch_id not in carried_listed(root, attempt_id, state, plan_digest):
+    if batch_id not in _listed(root, attempt_id, state, plan_digest):
         return []
     return [(str(pilot_state.publication_in(state, attempt_id, CARRIED_KIND)["artifact_digest"]), f"квитанция {CARRIED_KIND}: пачку {batch_id} отвечает код")]
 

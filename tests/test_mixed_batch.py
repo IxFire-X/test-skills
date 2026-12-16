@@ -149,7 +149,14 @@ def test_a_carried_case_the_answer_wrote_again_stands_as_the_code_cut_it() -> No
     answer["test_cases"].append({"case_id": "TC-B1-001", "title": "Другое", "requirement_ids": ["CREQ-B1-001"]})
     value, filled = carry.glue(_cut(), answer)
     assert [row["title"] for row in value["test_cases"] if row["case_id"] == "TC-B1-001"] == ["Один"] and len(value["test_cases"]) == 2
-    assert filled == ["перенесённое восстановлено ×1"]
+    assert filled == ["модель изменила перенесённое: кейсов 1; взяты прежние версии"]  # the person learns the model did not agree
+
+
+def test_a_carried_case_the_answer_wrote_again_word_for_word_is_restored() -> None:
+    answer = _answer()
+    answer["test_cases"].append({"case_id": "TC-B1-001", "title": "Один", "requirement_ids": ["CREQ-B1-001"]})
+    value, filled = carry.glue(_cut(), answer)
+    assert len(value["test_cases"]) == 2 and filled == ["перенесённое восстановлено ×1"]
 
 
 def test_a_carried_requirement_and_mapping_the_answer_changed_stand_as_cut() -> None:
@@ -158,7 +165,7 @@ def test_a_carried_requirement_and_mapping_the_answer_changed_stand_as_cut() -> 
     answer["source_to_canonical_mappings"].append({"source_requirement_id": "SREQ-0001", "canonical_requirement_ids": ["CREQ-B1-002"]})
     value, filled = carry.glue(_cut(), answer)
     assert [row["text"] for row in value["requirements"]] == ["Один", "Два"] and value["source_to_canonical_mappings"][0]["canonical_requirement_ids"] == ["CREQ-B1-001"]
-    assert filled == ["перенесённое восстановлено ×2"]
+    assert filled == ["модель изменила перенесённое: канонических требований 1, привязок 1; взяты прежние версии"]
 
 
 def test_an_operation_the_answer_writes_with_the_same_bytes_is_no_conflict() -> None:
@@ -172,7 +179,8 @@ def test_an_operation_the_answer_writes_with_other_bytes_stands_as_cut() -> None
     answer = _answer()
     answer["operation_capabilities"] = [{"capability_id": "CAP-B1-open", "action": "закрыть"}]
     value, filled = carry.glue(_cut(), answer)
-    assert value["operation_capabilities"] == [{"capability_id": "CAP-B1-open", "action": "открыть"}] and filled == ["перенесённое восстановлено ×1"]
+    assert value["operation_capabilities"] == [{"capability_id": "CAP-B1-open", "action": "открыть"}]
+    assert filled == ["модель изменила перенесённое: операций 1; взяты прежние версии"]
 
 
 def test_the_questions_and_the_diagnostics_of_both_are_kept_once() -> None:
@@ -318,7 +326,7 @@ def test_the_view_is_data_and_says_nothing_to_do() -> None:
 
 def _value(entry_extra: Mapping[str, Any]) -> dict[str, Any]:
     entry = {"batch_id": "BATCH-1", "namespace": "B1", "origin": {"run_id": "a" * 32, "model": "m", "labels": ["l"], "nonces": []}, "content": "sha256:" + "d" * 64,
-             "requirements": [{"source_requirement_id": "SREQ-0001", "carried_from": "SREQ-0001", "print": "p"}],
+             "requirements": [{"source_requirement_id": "SREQ-0001", "carried_from": "SREQ-0001", "print": "sha256:" + "f" * 64}],
              "cases": [{"case_id": "TC-B1-001", "digest": "sha256:" + "e" * 64}], "operations": [], **entry_extra}
     return {"source": {"run_id": "a" * 32, "attempt_id": "b" * 32, "effective_digest": "sha256:" + "1" * 64, "document_digest": "sha256:" + "2" * 64,
                        "ledger_digest": "sha256:" + "3" * 64, "blocks_digest": "sha256:" + "4" * 64},

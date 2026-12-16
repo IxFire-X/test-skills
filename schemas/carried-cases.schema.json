@@ -54,7 +54,6 @@
           },
           "cases": {
             "type": "array",
-            "minItems": 1,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -70,6 +69,26 @@
               "required": ["capability_id", "digest"],
               "properties": {"capability_id": {"$ref": "#/$defs/name"}, "digest": {"$ref": "#/$defs/digest"}}
             }
+          },
+          "kind": {"enum": ["whole", "mixed"], "description": "absent = whole, the batch the code answers alone; mixed — the carried part is glued to the answer of a model (cases, requirements, operations and content are of that part)"},
+          "fresh": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}, "description": "mixed: the requirements of the batch the generator writes"},
+          "dropped": {
+            "description": "mixed: the cases of the source batch that do not go, with the code of why (REASONS)",
+            "type": "array",
+            "items": {"type": "object", "additionalProperties": false, "required": ["case_id", "code"], "properties": {"case_id": {"$ref": "#/$defs/name"}, "code": {"$ref": "#/$defs/name"}}}
+          },
+          "needs": {
+            "description": "mixed: what the answer must hold — kinds of case a requirement had (requirement, kinds), canonical requirements none of whose cases is carried (creq)",
+            "type": "array",
+            "items": {"oneOf": [
+              {"type": "object", "additionalProperties": false, "required": ["requirement", "kinds"], "properties": {"requirement": {"$ref": "#/$defs/name"}, "kinds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}}},
+              {"type": "object", "additionalProperties": false, "required": ["creq"], "properties": {"creq": {"$ref": "#/$defs/name"}}}
+            ]}
+          },
+          "next_numbers": {
+            "description": "mixed: the number new cases and canonical requirements of the batch are numbered from (above those carried)",
+            "type": "object", "additionalProperties": false, "required": ["case", "requirement"],
+            "properties": {"case": {"type": "integer", "minimum": 1}, "requirement": {"type": "integer", "minimum": 1}}
           }
         }
       }

@@ -58,25 +58,10 @@ def test_every_case_of_the_source_has_its_row_and_the_counts_say_how_many_stay()
     assert plan["cases"] == {"total": 5, "kept": 3}
 
 
-def test_a_requirement_that_would_lose_a_kind_is_written_anew() -> None:
-    plan = _after(_kinds(_cross(), TC3=(["negative"], None)), 2)  # the case of both, the only negative one, goes with the second
-    assert _carried(plan) == ["TC-4", "TC-5"] and plan["affected"] == ["SREQ-0001", "SREQ-0002"]
-    assert _left(plan)["TC-1"] == "CASE_KIND_LOST"
-
-
 @pytest.mark.parametrize(("technique", "stays"), [("OTHER", True), ("BVA", False)])
 def test_a_technique_is_a_kind_and_other_is_none(technique: str, stays: bool) -> None:
     plan = _after(_kinds(_cross(), TC3=(["positive"], technique)), 2)
-    assert ("TC-1" in _carried(plan)) is stays
-
-
-def test_a_canonical_requirement_without_a_case_left_sends_its_requirement_out() -> None:
-    source = _cross()
-    source["source_to_canonical_mappings"][0]["canonical_requirement_ids"] = ["CREQ-0001", "CREQ-0005"]
-    source["requirements"].append({"requirement_id": "CREQ-0005", "text": "", "provenance": []})
-    source["test_cases"][2]["requirement_ids"] = ["CREQ-0002", "CREQ-0005"]  # TC-3 checks the second canonical requirement of the first and the second
-    plan = _after(source, 2)
-    assert _carried(plan) == ["TC-4", "TC-5"] and plan["affected"] == ["SREQ-0001", "SREQ-0002"] and _left(plan)["TC-1"] == "CASE_NO_COVER"
+    assert ("SREQ-0001" not in plan["needs"]) is stays  # the first requirement lost the technique with the case of both: named, or nothing lost
 
 
 def test_a_requirement_that_maps_to_no_canonical_requirement_is_written_anew() -> None:
@@ -97,7 +82,7 @@ def test_a_canonical_requirement_two_requirements_map_to_goes_with_both() -> Non
     source["source_to_canonical_mappings"][1]["canonical_requirement_ids"] = ["CREQ-0001"]  # the second maps where the first does; its own canonical requirement is gone
     source["requirements"] = [row for row in source["requirements"] if row["requirement_id"] != "CREQ-0002"]
     plan = _after(source, 2)
-    assert plan["affected"] == ["SREQ-0001", "SREQ-0002"] and _carried(plan) == ["TC-3", "TC-4", "TC-5", "TC-6"]
+    assert plan["affected"] == ["SREQ-0001", "SREQ-0002"] and _carried(plan) == ["TC-3", "TC-4", "TC-5", "TC-6"]  # no case of the first is left to paste: it is written anew
 
 
 def test_a_case_that_names_a_requirement_the_carry_leaves_out_stays_out() -> None:
@@ -235,8 +220,7 @@ def test_no_reason_says_the_cases_of_a_run_with_autotests_are_not_carried() -> N
     ("CASE_STALE_LINE", "проверка или данные кейса опираются на строку изменённого требования"),
     ("CASE_NAMED_ID", "в тексте назван номер требования, который в новом прогоне другой"),
     ("CASE_VARIANT", "вариант группы параметров идёт только вместе с остальными"),
-    ("CASE_NO_COVER", "у требования не остаётся кейса на одну из его частей"),
-    ("CASE_KIND_LOST", "требование потеряло бы вид кейса, который у него был"),
+    ("CASE_NO_COVER", "у требования нет кейса, который можно перенести"),
 ])
 def test_a_reason_of_a_case_says_one_text(code: str, said: str) -> None:
     assert carry.say(carry.reason_for(code)) == said
