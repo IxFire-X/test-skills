@@ -587,3 +587,21 @@ def test_the_role_and_the_orchestrator_tell_what_the_reviewer_may_not_see_and_wh
     contract = (root / "skills/autotest-reviewer/references/autotest-review-contract.md").read_text(encoding="utf-8")
     assert "A file the tables list under «не менялись с r1» is not missing declared content" in contract
     assert "`paths`" in (root / "skills/orchestrate/SKILL.md").read_text(encoding="utf-8") and "`paths` — оба ответа" in (root / "USAGE.md").read_text(encoding="utf-8")
+
+
+def test_an_id_that_only_begins_like_a_read_one_is_no_mention_of_it() -> None:
+    note = _autotest_note("Имя неясно, см. FILE-20 и SYMBOL-0021.", "TC-batch-a-003")
+    assert _unread(note) == [note]  # FILE-20 is not FILE-2, SYMBOL-0021 is not SYMBOL-002
+
+
+def test_an_id_the_document_knows_but_which_is_no_place_does_not_hide_a_note_that_names_a_place_and_an_id_nobody_knows_does() -> None:
+    from tests.test_second_review_view import _pair, _review
+    from tools.automation_text import unchanged_plan
+    from tools.run_report import _unread_notes
+
+    document, first, second = _pair()
+    plan = unchanged_plan(second, first, _review(corrections=(["TC-batch-a-002"],)), document)
+    note = _autotest_note("Слабо.", "TC-batch-a-003", "CREQ-7")
+    assert _unread_notes([note], case_owners(document), second, plan) == []  # nobody knows CREQ-7
+    assert _unread_notes([note], case_owners(document), second, plan, {"CREQ-7"}) == [note]  # the document does
+    assert _unread_notes([_autotest_note("Слабо.", "CREQ-7")], case_owners(document), second, plan, {"CREQ-7"}) == []  # no place named
