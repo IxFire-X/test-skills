@@ -6,7 +6,7 @@ import json
 
 from tests.test_review_view import _example
 from tools.case_projections import render_html_preview, render_markdown
-from tools.test_design_hints import TECHNIQUES, TECHNIQUE_NAMES, technique_name
+from tools.design_hints import TECHNIQUES, TECHNIQUE_NAMES, technique_name
 
 
 def _with_bva() -> dict:

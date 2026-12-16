@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tools.schema_validation import schema_diagnostics
-from tools.test_design_hints import _hint, capped_code_hints
+from tools.design_hints import _hint, capped_code_hints
 
 ROOT = Path(__file__).resolve().parents[1]
 

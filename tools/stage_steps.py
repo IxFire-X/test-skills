@@ -22,7 +22,7 @@ from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
 from tools.run_store import project_of
-from tools.test_design_hints import quality_pass
+from tools.design_hints import quality_pass
 
 SLOT_DIR = "incoming"
 
@@ -145,7 +145,7 @@ def _candidate(root: Path, document: Mapping[str, Any], receipt: Mapping[str, An
 def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _extra: Any) -> dict[str, Any] | None:
     """Before the write of the last answer of the generator: the candidate of all the batches — a refusal leaves the answer unwritten, so the one retry is
     still there.  The same ``assemble_candidate`` the review reads from the journal (``journal_assembly``).  A dry run of any batch also says
-    ``quality`` (``test_design_hints.quality_pass``): never a refusal — the agent may ask the generator once before the batch is written."""
+    ``quality`` (``design_hints.quality_pass``): never a refusal — the agent may ask the generator once before the batch is written."""
     state = pilot_state.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     _stand_address(root, state, value)

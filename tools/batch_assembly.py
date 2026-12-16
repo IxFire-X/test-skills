@@ -17,7 +17,7 @@ from tools.carry import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
-from tools.test_design_hints import capped_code_hints, code_hints
+from tools.design_hints import capped_code_hints, code_hints
 
 
 _ROOT = Path(__file__).resolve().parents[1]

@@ -865,7 +865,7 @@ def _hint_line(counts: Mapping[str, int]) -> str:
 
 def test_design_summary(document: Mapping[str, Any]) -> dict[str, Any]:
     """Technique counts and code hints by ID only — never case text; ``used`` false says the fields were empty."""
-    from tools.test_design_hints import capped, design_hints, technique_counts, uses_test_design
+    from tools.design_hints import capped, design_hints, technique_counts, uses_test_design
 
     hints = design_hints(document)
     counts = dict(Counter(hint["code"] for hint in hints))
@@ -884,7 +884,7 @@ def render_test_design(summary: Mapping[str, Any]) -> str:
 
 def expectation_summary(document: Mapping[str, Any]) -> dict[str, Any]:
     """Hints on vague expectations of the cases by ID only, on any document."""
-    from tools.test_design_hints import capped, expectation_hints
+    from tools.design_hints import capped, expectation_hints
 
     hints = [{key: hint[key] for key in ("code", "case_id", "step_id")} for hint in expectation_hints(document)]  # the detail names the model's assertions
     counts = dict(Counter(hint["code"] for hint in hints))

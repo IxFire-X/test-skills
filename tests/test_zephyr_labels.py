@@ -57,7 +57,7 @@ def test_a_word_of_the_dictionary_among_the_labels_is_not_doubled_or_joined_by_a
 
 
 def test_every_word_is_one_word_without_a_space_or_a_comma() -> None:
-    from tools.test_design_hints import TECHNIQUE_LABELS
+    from tools.design_hints import TECHNIQUE_LABELS
 
     assert TECHNIQUE_LABELS == WORDS
     assert all(word.split() == [word] and "," not in word for word in TECHNIQUE_LABELS.values())

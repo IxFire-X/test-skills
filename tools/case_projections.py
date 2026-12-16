@@ -16,7 +16,7 @@ from urllib.parse import quote, urlencode
 
 from tools.canonical_document import param_groups, require_valid_canonical_document
 from tools.skillsrc_manifest import NAME_FIELDS
-from tools.test_design_hints import technique_name, with_technique_label
+from tools.design_hints import technique_name, with_technique_label
 
 
 _PROFILE_V1 = "zephyr-scale-step-row-24-v1"

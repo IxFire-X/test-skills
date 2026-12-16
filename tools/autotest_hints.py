@@ -21,7 +21,7 @@ from typing import Any, Iterator, Mapping
 
 from tools.java_text import mask_java_comments, mask_java_contents
 from tools.json_cli import JsonArgumentParser, emit_error
-from tools.test_design_hints import capped
+from tools.design_hints import capped
 
 CODES = ("AT_ANY_EXCEPTION", "AT_ALWAYS_TRUE", "AT_PARTIAL_MATCH", "AT_SELF_COMPUTED", "AT_NO_STATE_CHECK")
 _ASSERT_ID = re.compile(r"ASSERT-[A-Za-z0-9_.:-]+")

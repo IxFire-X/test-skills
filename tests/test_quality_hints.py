@@ -17,7 +17,7 @@ from tools.autotest_hints import autotest_hints, capped_autotest_hints, main
 from tools.batch_assembly import _ASSEMBLY_SCHEMA, assemble_candidate
 from tools.run_report import expectation_summary, render_expectations, write_report
 from tools.schema_validation import schema_diagnostics
-from tools.test_design_hints import HINT_BYTES, capped, code_hints
+from tools.design_hints import HINT_BYTES, capped, code_hints
 
 PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not the directory the run started in
 
@@ -53,7 +53,7 @@ def _document(*steps_by_case: list[dict]) -> dict:
 
 
 def _hints(document: dict) -> list[dict]:
-    from tools.test_design_hints import expectation_hints
+    from tools.design_hints import expectation_hints
 
     return expectation_hints(document)
 
@@ -447,7 +447,7 @@ def _refused(text: str) -> list[dict]:
 
 
 def _quality(claimed: int, plain: int, text: str = "Отказ 400, владелец не создан") -> list[dict] | None:
-    from tools.test_design_hints import quality_pass
+    from tools.design_hints import quality_pass
 
     return quality_pass(_document(*([_refused(text)] * claimed), *([[_step("STEP-x-1", [_assert("status", "equals", 200)])]] * plain)))
 
@@ -482,7 +482,7 @@ def test_the_same_refusal_with_a_visible_sign_is_not() -> None:
 
 
 def test_a_state_checked_by_a_machine_but_not_seen_in_the_text_is_the_rule_r2() -> None:  # V0-3 of R&D-31 §3a: savedOwnerCount = 0 in the step, «не сохранён» in the text
-    from tools.test_design_hints import quality_pass
+    from tools.design_hints import quality_pass
 
     step = _step("STEP-x-2", [*REJECTED, _assert("savedOwnerCount", "equals", 0)], method="POST")
     document = _document(*([[{**step, "expectations": [{**step["expectations"][0], "text": UNSEEN}]}]] * 5))
@@ -498,7 +498,7 @@ def test_incorrect_is_no_vague_word() -> None:  # «не-корректный» 
 
 
 def test_unsuccessful_is_no_vague_word_and_successful_is() -> None:  # review of f9855aae: «успешн» had no «не» before it, «корректн» had
-    from tools.test_design_hints import _VAGUE
+    from tools.design_hints import _VAGUE
 
     assert _VAGUE.search("Вход неуспешен: 401, заголовок «Unauthorized».") is None
     assert _VAGUE.search("Операция выполнена успешно.")
@@ -513,7 +513,7 @@ def test_a_verbal_promise_of_the_state_is_a_claim_as_the_generator_rewrote_it_in
 
 @pytest.mark.parametrize("text", ["создани" * 20_000, "создание " * 20_000], ids=["roots-joined", "roots-spaced"])
 def test_the_state_claim_is_linear_on_a_text_made_of_its_own_roots(text: str) -> None:  # the first form had «\w*» before the gap: n squared (review of abf4b895)
-    from tools.test_design_hints import _STATE_CLAIM
+    from tools.design_hints import _STATE_CLAIM
 
     started = time.monotonic()
     assert _STATE_CLAIM.search(text) is None
@@ -521,14 +521,14 @@ def test_the_state_claim_is_linear_on_a_text_made_of_its_own_roots(text: str) ->
 
 
 def test_the_fix_of_the_state_rules_keeps_the_promise_and_leaves_a_manual_check_where_the_operation_has_no_read() -> None:
-    from tools.test_design_hints import QUALITY_FIX, QUALITY_FIX_R2
+    from tools.design_hints import QUALITY_FIX, QUALITY_FIX_R2
 
     for fix in (QUALITY_FIX, QUALITY_FIX_R2):
         assert "не убирай и не переписывай другими словами" in fix and "`manual_only` с причиной" in fix and "GET по id" in fix
 
 
 def test_every_rule_over_its_threshold_has_an_entry_and_one_fix_for_one_request() -> None:
-    from tools.test_design_hints import quality_pass
+    from tools.design_hints import quality_pass
 
     document = _document(*([_refused("Операция выполнена успешно.")] * 5), *([_refused(UNSEEN)] * 5), *([[_step("STEP-x-1", [_assert("status", "equals", 200)])]] * 5))
     found = quality_pass(document)
@@ -540,7 +540,7 @@ def _imported(case: dict) -> dict:
 
 
 def test_the_human_cases_of_an_import_are_counted_neither_among_the_named_nor_among_the_cases() -> None:
-    from tools.test_design_hints import quality_pass
+    from tools.design_hints import quality_pass
 
     document = _document(*([_refused(UNSEEN)] * 5))
     document["test_cases"] = [_imported(case) for case in document["test_cases"]]
@@ -562,7 +562,7 @@ def test_the_tester_reads_what_the_quality_pass_found() -> None:  # approved 28.
 
 
 def test_the_tester_reads_what_the_rules_of_the_text_found() -> None:  # approved 02.12 (texts-approval-20261202 p. 2 and 3), word for word
-    from tools.test_design_hints import quality_pass
+    from tools.design_hints import quality_pass
 
     step = _step("STEP-x-2", [*REJECTED, _assert("savedOwnerCount", "equals", 0)], method="POST")
     state = [{**step, "expectations": [{**step["expectations"][0], "text": UNSEEN}]}]

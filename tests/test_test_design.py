@@ -15,8 +15,8 @@ from tools.canonical_document import document_sha256, validate_canonical_documen
 from tools.run_report import UNUSED_TEST_DESIGN, render_test_design
 from tools.schema_validation import schema_diagnostics
 from tools.case_projections import render_html_preview, render_markdown, render_zephyr_csv
-from tools.test_design_hints import GROUP_BYTES, GROUP_LIMIT, HINT_BYTES, HINT_LIMIT, capped, capped_code_hints
-from tools.test_design_hints import design_hints, uses_test_design
+from tools.design_hints import GROUP_BYTES, GROUP_LIMIT, HINT_BYTES, HINT_LIMIT, capped, capped_code_hints
+from tools.design_hints import design_hints, uses_test_design
 
 PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not the directory the run started in
 
@@ -56,7 +56,7 @@ def _case(document: dict, case_id: str, technique: str, refs: list[dict]) -> Non
 
 
 def _codes(document: dict) -> list[str]:
-    from tools.test_design_hints import design_hints
+    from tools.design_hints import design_hints
 
     return sorted(hint["code"] for hint in design_hints(document))
 
