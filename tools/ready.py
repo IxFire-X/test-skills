@@ -201,12 +201,14 @@ def _plain(path: Path, project: Path) -> bool:
         return False
     here = project
     for part in parts:
+        if part == "..":  # before anything is looked at
+            return False
         here = here / part
         try:
             status = here.lstat()
         except OSError:
             return False
-        if part == ".." or stat.S_ISLNK(status.st_mode) or getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        if stat.S_ISLNK(status.st_mode) or getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             return False
     return True
 
@@ -244,6 +246,8 @@ def _packages_visible(venv: Path, project: Path) -> list[Path] | None:
     """The ``site-packages`` folders the environment ``venv`` shows from inside the project; None where it cannot be told what the environment holds: it has none here, it takes the packages of the system,
     a link or a junction is on the way to them (not looked behind), or a ``.pth`` file is there that is no service file of a virtualenv — such a file adds folders, and what it names may lie outside the project
     or on a share: it is not read.  The files of a folder are only listed."""
+    if not _plain(venv, project):  # first: what lies behind a link is not touched, not even to ask whether a file is there
+        return None
     config = venv / "pyvenv.cfg"
     if os.path.lexists(config) and (not _plain(config, project) or re.search(r"^include-system-site-packages[ \t]*=[ \t]*true", config.read_text(encoding="utf-8"), re.IGNORECASE | re.MULTILINE)):
         return None
@@ -277,7 +281,7 @@ def xdist_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]
         folders = _packages_visible((root / interpreter).parent.parent, project)
         if folders is None or any((folder / "xdist").is_dir() or any(folder.glob("pytest_xdist*")) for folder in folders):
             return []
-    except OSError:  # an environment that does not read is one the row cannot see
+    except (OSError, ValueError):  # an environment that does not read (or whose config is no text) is one the row cannot see
         return []
     return [_row("execution:xdist", EXECUTION, "WARN", f"настройки pytest ({name}: addopts) требуют -n, а pytest-xdist в окружении модуля нет: запуск тестов упадёт с кодом 4",
                  "до запуска тестов установите pytest-xdist в окружение модуля или уберите -n из addopts")]
