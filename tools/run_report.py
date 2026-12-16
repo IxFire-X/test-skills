@@ -984,6 +984,52 @@ def _failure_groups(rows: Sequence[Mapping[str, Any]], execution: Mapping[str, A
     return {"failure_groups": failure_groups(rows, failure_texts(execution, automation), status_checks(document), setup_lines(document))}
 
 
+def _failure_kinds(rows: Sequence[Mapping[str, Any]], execution: Mapping[str, Any], automation: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """``(rows, {"failure_kinds": {class: count}})``: each finding with the class and the place of its failure, and the count of each class over all failed
+    methods of the receipt — only when the receipt classed every one of them (a run of an older version, a Python one: the rows as they were and nothing)."""
+    failed = [row for row in execution.get("failed_methods") or [] if isinstance(row, Mapping)]
+    if not failed or not all(row.get("failure_class") for row in failed):
+        return [dict(row) for row in rows], {}
+    (failure_places,) = execution_gate.from_mode_b("quarantine", "failure_places")
+    places = failure_places(execution, automation)
+    counts: dict[str, int] = {}
+    for row in failed:
+        counts[str(row["failure_class"])] = counts.get(str(row["failure_class"]), 0) + 1
+    return [{**row, **places.get((str(row.get("file")), str(row.get("method"))), {})} for row in rows], {"failure_kinds": counts}
+
+
+def _flaky(execution: Mapping[str, Any], automation: Any) -> dict[str, Any]:
+    """``{"flaky": {"count", "methods"}}`` of the tests that failed and passed on a rerun (a run with none: nothing)."""
+    count = len(execution.get("flaky_methods") or [])
+    if not count or not execution_gate.mode_b_available():
+        return {}
+    (flaky_names,) = execution_gate.from_mode_b("quarantine", "flaky_names")
+    return {"flaky": {"count": count, "methods": flaky_names(execution, automation)}}
+
+
+def _flaky_lines(report: Mapping[str, Any]) -> list[str]:
+    flaky = report.get("flaky")
+    if not flaky:
+        return []
+    (flaky_line,) = execution_gate.from_mode_b("quarantine", "flaky_line")
+    return [flaky_line(flaky["methods"], flaky["count"]), ""]
+
+
+_FINDING_KINDS = {"test_code": "ошибка кода теста", "check": "проверка", "unclear": "неясно"}  # the kind of a failure as a person reads it (the place of a project one follows)
+
+
+def _finding_line(row: Mapping[str, Any]) -> str:
+    """One finding of the list «Находки»: the method, the check it is for, the kind of its failure (the old words of a run that did not class its failures);
+    the place in the code of the project is a word of the person's file."""
+    from tools.secret_rules import shown_word
+
+    failure = row.get("failure_class")
+    kind = (f"исключение в коде проекта{': ' + shown_word(row['place'], 'место в трассе') if row.get('place') else ''}" if failure == "project"
+            else _FINDING_KINDS.get(str(failure)) or row.get("kind"))
+    return (f"- {row['file']} :: {row['method']} ({row['ref']}{', ' + str(kind) if kind else ''})"
+            + (f"; упали строки {', '.join(row['failed_rows'])}; вместе с методом помечены и прошедшие строки: {', '.join(row['disabled_passed_rows']) or 'нет'}" if "failed_rows" in row else ""))
+
+
 def _one_cause(report: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The group of the line «one cause» of «Итог», or nothing (no findings, or no cause that big)."""
     if not report.get("failure_groups"):
@@ -1346,6 +1392,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
     refused = refusals(root, events)
     from tools.carry import own_tests_left, report_facts as carry_facts
 
+    classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
+                                          for row in status.get("quarantine") or []], execution, automation)
     report = {
         "schema_version": "1.0.0", "run_id": run["manifest"]["run_id"], "policy_profile": run["manifest"]["policy_profile"], "test_level": test_level(project, root, attempt),
         "guarantee": GUARANTEE, "clock": CLOCK_NOTE,
@@ -1409,8 +1457,9 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "review_notes": {"count": notes["count"], "items": notes["items"]},
         "autotest_review_notes": {"count": autotest_notes["count"], "items": autotest_notes["items"]},
         "execution_stats": execution.get("stats"),
-        "quarantine": [{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
-                       for row in status.get("quarantine") or []],
+        "quarantine": classed_rows,
+        **kinds,
+        **_flaky(execution, automation),
         **_failure_groups(status.get("quarantine") or [], execution, automation, document),
         "quarantine_unresolved": "QUARANTINE_UNRESOLVED" if status.get("quarantine_unresolved") else None,
         "zephyr_import": _zephyr_import(root),
@@ -1594,6 +1643,19 @@ def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason
         return False
 
 
+def _kinds_clause(kinds: Mapping[str, int]) -> str:
+    """`` (77 тестов сломались сами, до проверки; 16 нашли расхождение)``: the kinds of the failures of a Java run in the words of a person who reads them for the
+    first time (the terms are in the paragraph «Находки»); empty when the run did not class its failures."""
+    from tools.publish_test_case_bundle import plural
+
+    words = (("test_code", ("тест сломался сам, до проверки", "теста сломались сами, до проверки", "тестов сломались сами, до проверки")),
+             ("check", ("нашёл расхождение", "нашли расхождение", "нашли расхождение")),
+             ("project", ("дошёл до кода проекта, и он бросил исключение", "дошли до кода проекта, и он бросил исключение", "дошли до кода проекта, и он бросил исключение")))
+    said = [f"{kinds[name]} {plural(kinds[name], *forms)}" for name, forms in words if kinds.get(name)]
+    said += [f"{kinds['unclear']} — по трассе не определить"] if kinds.get("unclear") else []
+    return f" ({'; '.join(said)})" if said else ""
+
+
 def _tests_clause(report: Mapping[str, Any]) -> str:
     """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
@@ -1611,10 +1673,12 @@ def _tests_clause(report: Mapping[str, Any]) -> str:
     unit = f"{stats.get('total')} {plural(stats.get('total') or 0, 'метода', 'методов', 'методов')}"  # Maven and Gradle show the runs: the unit is named
     groups = report.get("failure_groups") or []  # the causes are told when every failure has its text: a failure without it is no cause
     causes = f", причин: {len(groups)}" if groups and all(group["rule"] != "unknown" for group in groups) else ""
+    kinds = _kinds_clause(report.get("failure_kinds") or {})
     tests = ("тесты не запустились (сборка или окружение)" if counts.get("execution") == "NOT_RUNNABLE" else
+             f"нестабильных {stats['flaky']} из {unit} (упали, на повторе прошли), результат не определён" if counts.get("execution") == "UNKNOWN" and stats.get("flaky") else  # the reports were read: the run has no result because of them
              "результаты запуска не получены" if counts.get("execution") == "UNKNOWN" or (counts.get("execution") in {"PASS", "FAIL"} and not stats) else  # closed without reports (the numbers of such a close are zeros), no verdict or a receipt of the run that is lost
              f"прошли {stats['passed']} из {unit}" if counts.get("execution") == "PASS" and stats else
-             f"упали {failed} из {unit}{causes}" if stats else "запуск не выполнен")
+             f"упали {failed} из {unit}{kinds}{causes}" if stats else "запуск не выполнен")
     return f"Автотесты: {tests}. Прогон {'принят' if counts.get('accepted') else 'не принят'}."
 
 
@@ -1694,9 +1758,14 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
                   + (f" Автотесты ходят в стенд: {address}." if (address := _stand_address(report)) and not (report.get("execution_stats") or {}).get("passed") else ""), ""]
     elif (address := _stand_address(report)) and (stats := report.get("execution_stats") or {}).get("total") and stats.get("failed", 0) + stats.get("errors", 0) >= stats["total"]:
         lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}.", ""]
+    lines += _flaky_lines(report)
     if report.get("quarantine"):
+        kinds_said = ("вид падения: «проверка» — не совпала проверка, возможный дефект приложения; «исключение в коде проекта» — тест дошёл до приложения, оно бросило исключение, "
+                      "место названо; «ошибка кода теста» — сломан сам тест (подготовка, запрос, помощник), это не дефект приложения; «неясно» — по трассе не определить"
+                      if report.get("failure_kinds") else
+                      "вид падения: assertion_failed — не совпала проверка, возможный дефект приложения; error — исключение при выполнении, чаще ошибка теста или окружения")
         lines += ["Находки: тесты упали при запуске, это расхождения кода с требованиями или ошибки самих тестов — разберите каждый (список — в разделе «Находки»; "
-                  "вид падения: assertion_failed — не совпала проверка, возможный дефект приложения; error — исключение при выполнении, чаще ошибка теста или окружения). "
+                  f"{kinds_said}). "
                   "Тесты остались в проекте активными, поэтому обычная сборка проекта красная, пока находки не разобраны. Исключить их из сборки одной строкой: "
                   "Maven — `-DexcludedGroups=test-skills-finding` (не действует, если в `pom.xml` свой `excludedGroups`); pytest — `-m \"not test_skills_finding\"` (при `--strict-markers` зарегистрируйте метку строкой `markers = test_skills_finding` в pytest.ini или pyproject.toml); "
                   "Gradle — только строкой `excludeTags 'test-skills-finding'` в `useJUnitPlatform` файла `build.gradle`: ключа командной строки нет.", ""]
@@ -1936,9 +2005,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     if report.get("autotest_assertions"):
         lines += [render_autotest_assertions(report["autotest_assertions"]), ""]
     if report["quarantine"] or report["quarantine_unresolved"]:
-        lines += ["## Находки", "", *(_cause_lines(report) if report.get("failure_groups") else []), *(f"- {row['file']} :: {row['method']} ({row['ref']}{', ' + row['kind'] if row.get('kind') else ''})" + (
-            f"; упали строки {', '.join(row['failed_rows'])}; вместе с методом помечены и прошедшие строки: "
-            f"{', '.join(row['disabled_passed_rows']) or 'нет'}" if "failed_rows" in row else "") for row in report["quarantine"])]
+        lines += ["## Находки", "", *(_cause_lines(report) if report.get("failure_groups") else []), *(_finding_line(row) for row in report["quarantine"])]
         lines += [f"- {report['quarantine_unresolved']}"] if report["quarantine_unresolved"] else []
         lines += ["", *_other_lines(report)] if report.get("analyst_other") else [""]
     lines += ["## Шаги", "", "| # | Событие | Стадия | Время |", "|---|---|---|---|",

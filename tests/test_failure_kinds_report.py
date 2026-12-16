@@ -211,3 +211,13 @@ def test_the_generated_sources_are_those_of_the_classes_the_run_bound() -> None:
     compatibility = RunnerCompatibility("READY", (pair,), {pair: {"locator": {"class_fqn": "p.ApiTest", "method_name": "a"}}}, {}, ())
     automation = {"artifacts": {"generated_files": [{"file_id": "FILE-1", "path": "src/test/java/p/ApiTest.java", "content": "a\nb\nc"}, {"file_id": "FILE-2", "path": "x", "content": "z"}]}}
     assert exec_runner.generated_sources(compatibility, automation) == {"p.ApiTest": ["a", "b", "c"]}
+
+
+def test_the_report_names_the_flaky_tests_with_what_to_do() -> None:
+    report = _report(None, 0, counts={"automation": True, "execution": "UNKNOWN", "accepted": False, "completion": "COMPLETE"}, flaky={"count": 2, "methods": ["ApiTest.a", "ApiTest.b"]},
+                     execution_stats={"total": 5, "passed": 3, "failed": 0, "errors": 0, "flaky": 2}, quarantine=[], failure_groups=[])
+    assert quarantine.flaky_line(["ApiTest.a", "ApiTest.b"], 2) in _acceptance_lines(report)
+
+
+def test_the_report_of_a_run_without_flaky_tests_has_no_such_line() -> None:
+    assert not any(line.startswith("Нестабильных") for line in _acceptance_lines(_report(None)))
