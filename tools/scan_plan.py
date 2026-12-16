@@ -5,7 +5,8 @@ the mode of the run) and returns the verdicts: each a stop or a warning with its
 run or a file of the project is made; ``ready`` prints the same verdicts as rows, beside the rows of the machine and the build that are its own.  A stop that is new
 is written once, in a stage here: ``ready`` and ``scan`` take it from the plan.
 
-Only the standard library at module level, as ``ready``: every part of the package is imported inside the stage that needs it, so a broken pack is a row and not a traceback.
+The parts of the package are imported at the top, as in any module of it.  A package that does not hold together fails here, at the import: ``ready`` imports this module and
+builds the plan inside one ``try`` and says the fault as its one row ``plan`` (an error of the package, not of the project); ``scan`` has no such guard, it is the package itself.
 """
 
 from __future__ import annotations
@@ -87,7 +88,7 @@ def stop_of(error: BaseException, check_id: str, *, block: str = CASES) -> dict[
     raise error
 
 
-# ---- what the stages take over from ready (moved as they were) ------------------------------------------------------------------------------------------
+# ---- the checks the stages call: .skillsrc (its keys, questions and drift), the modules of the project, the facts of the build, the test level, the base of OpenSpec, the size ----
 
 
 def _pack_root_in(root: Path) -> Path | None:

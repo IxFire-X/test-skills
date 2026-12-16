@@ -1,12 +1,13 @@
 """Readiness of a project for a first run: every check at once, each problem with the command that fixes it.
 
 ``python -m tools.ready --project <abs> --docs <path> [--docs …] [--profile …] [--module <ID>]`` only reads: it starts no process.  It never stops at the first problem.
-The machine and the pack are its own rows (Python and the package dependencies, the pack itself — doctor —, git, the build of the module: wrapper, system ``mvn``, JDK, the
-interpreter of the module, the style checks of the project, the Java level).  Everything the request itself brings — the documents, ``.skillsrc``, the module, the inventory with
-its exclusions, the context, the mode of the run — is the plan of ``scan`` (``tools.scan_plan``): ``ready`` prints its verdicts, so it stops where ``scan`` stops.  The JSON report
-goes to stdout, a table to stderr; the exit code is 0 when cases can start.
+Its own rows are the machine and the build of the project: Python and the package dependencies, the pack itself (doctor), git, the style checks of the project, the
+Java level.  Everything the request itself brings — the documents, ``.skillsrc``, the module, the inventory with its exclusions, the context, the mode of the run and the build
+it needs (the wrapper, system ``mvn``, the JDK, the interpreter of the module) — is the plan of ``scan`` (``tools.scan_plan``): ``ready`` prints its verdicts, so it stops where
+``scan`` stops.  The JSON report goes to stdout, a table to stderr; the exit code is 0 when cases can start.
 
-Only the standard library at module level, so a broken pack is reported by a check and not by a traceback: every part of the package is imported inside the check that needs it.
+At module level only the standard library and two small modules of the package (the argument parser, the names); the rest is imported in the check that needs it, and the plan
+of ``scan`` inside one ``try``, so a broken package is a row (``deps``, ``pack`` or ``plan``) and not a traceback.
 """
 
 from __future__ import annotations
