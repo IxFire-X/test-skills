@@ -36,7 +36,6 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     frozen_inventory as _frozen_inventory,
     is_left,
     parse_json_bytes as _parse_json_bytes,
-    publication_in,
     read_run,
     refuse_left,
     run_root_of as _run_root,
@@ -324,10 +323,10 @@ def publish_model_request(
             extra["reuse"] = _reuse_source(project, root, state, attempt, stage_instance_id, inputs, role_policy, reuse_from)
     nonce = None
     if stage_instance_id.startswith("tc-generator:BATCH-"):  # the control word of the generator's task â€” the run keeps its sha256 only
+        from tools.carry import CARRY_MODEL_ID  # above the core: the model of the request of a batch the code answers is carry's
         from tools.review_canaries import nonce_digest
 
-        carried = publication_in(state, attempt_id, "carried-cases")
-        if carried is None or carried["artifact_digest"] != inputs[-1]:  # a carried batch binds that receipt last: no task of a generator, no word
+        if model_id != CARRY_MODEL_ID:  # the code answers a carried batch: no task of a generator, no word; a batch that mixes carried cases with a model's binds the same receipt and has both
             nonce = secrets.token_hex(6)
             extra["nonce_sha256"] = nonce_digest(nonce)
     receipt = _sealed({

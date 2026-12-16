@@ -1260,15 +1260,14 @@ def carried_origins(root: Path, attempt_id: str, state: Mapping[str, Any], asked
 
 def generator_labels(root: Path, attempt_id: str) -> list[str]:
     """The labels of every session that wrote cases of the set, that of the first batch a model answered first: of the request of each batch of the run —
-    one that binds the receipt carried-cases is the code's and names no session — and, where there is such a one, of the generators of the source that
-    the receipt keeps (``carried_origins``).  Empty where no batch has a request."""
+    one of the code (``CARRY_MODEL_ID``) names no session, one that mixes carried cases with a model's (it binds the receipt carried-cases too) does — and,
+    where a request binds the receipt, of the generators of the source that the receipt keeps (``carried_origins``).  Empty where no batch has a request."""
     from tools import pilot_state
 
     state = pilot_state.derive_state(root)
-    receipt = pilot_state.publication_in(state, attempt_id, CARRIED_KIND)
     asked = [pilot_state.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
              if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:BATCH-")]
-    own = [str(request["invocation_id"]) for request in asked if receipt is None or request["input_digests"][-1] != receipt["artifact_digest"]]
+    own = [str(request["invocation_id"]) for request in asked if request.get("model_id") != CARRY_MODEL_ID]
     return own + [label for origin in carried_origins(root, attempt_id, state, asked) for label in origin["labels"]]
 
 
