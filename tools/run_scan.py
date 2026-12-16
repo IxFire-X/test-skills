@@ -1027,7 +1027,7 @@ def _module_warnings(module: Mapping[str, Any], given: str | None) -> list[str]:
     return [item for item in found if item]
 
 
-def _skillsrc_preflight(project: Path) -> None:
+def preflight_skillsrc(project: Path) -> None:
     """``.skillsrc`` is read before a run is created — a directory, a link, an unreadable or a foreign file is a refusal
     with its fix and no run behind it (the run_id line of a scan means a run exists)."""
     from tools.skillsrc_manifest import load_skillsrc, skillsrc_file_problem
@@ -1043,7 +1043,7 @@ def _skillsrc_preflight(project: Path) -> None:
 def scan_preflight(project: Path, docs: list[str] | None, cases: str | None, reference: str | None) -> None:
     """Every refusal of ``scan`` that comes before a run is created, in one place: ``scan`` and ``ready`` both call it, so ``ready`` stops where
     ``scan`` stops.  Raises ``HostStop`` or ``SkillsrcError``; reads only."""
-    _skillsrc_preflight(project)
+    preflight_skillsrc(project)
     _cases_scope_files(_docs_entries(project, docs), cases)
     _reference_cases(project, reference)
     _style_samples(project)
@@ -1385,7 +1385,6 @@ durable_status = _durable_status
 read_skillsrc_binding = _read_skillsrc_binding
 docs_entries = _docs_entries
 docs_full = _docs_full
-skillsrc_preflight = _skillsrc_preflight
 init_skillsrc_run = _init_skillsrc_run
 resolve_scan_module = _resolve_scan_module
 scan_skill_pack_root = _scan_skill_pack_root

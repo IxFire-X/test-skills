@@ -599,7 +599,7 @@ def preflight_verdicts(project: Path, state: dict[str, Any], cases_rel: str | No
 
     try:
         if state.get("docs_stop"):
-            run_scan.skillsrc_preflight(project)  # the documents have their stop: the file of .skillsrc is still looked at
+            run_scan.preflight_skillsrc(project)  # the documents have their stop: the file of .skillsrc is still looked at
         else:
             run_scan.scan_preflight(project, state.get("docs") or None, cases_rel, reference)  # .skillsrc first, then the documents, the reference, the samples
     except SkillsrcError as error:
