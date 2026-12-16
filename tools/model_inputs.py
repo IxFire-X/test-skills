@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools.confined_output import OutputConfinementError, read_confined_bytes
@@ -57,7 +57,7 @@ from tools.effective_canonical import (  # the names of the effective canonical 
     read_effective_canonical_if_present,
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
-from tools.run_store import project_of, run_roots
+from tools.run_store import project_of
 
 
 def _named_sections(project: Path, root: Path) -> dict[str, list[str]]:
@@ -130,6 +130,28 @@ def _codeword_lost_note(root: Path, state: Mapping[str, Any], attempt_id: str, s
         held = False
     return (" CODEWORD_LOST: the control word of that request was shown once, in the output of the command that wrote it, and the run keeps "
             "only its sha256 — if that output was lost the generator works without the word (the report says so);") if held else ""
+
+
+if TYPE_CHECKING:
+    from tools.carry import Refusal
+
+
+def refusal(code: str, **details: Any) -> Refusal:
+    from tools.carry import refusal as made  # the table of the reasons is in carry, a layer above the journal: taken at the call
+
+    return made(code, **details)
+
+
+def say(refused: Refusal) -> str:
+    from tools.carry import say as said  # the same: the one text of a reason is carry's
+
+    return said(refused)
+
+
+def _samples_input() -> str:
+    from tools.carry import SAMPLES_INPUT  # the same: carry names the style samples among the inputs the cases are compared by
+
+    return SAMPLES_INPUT
 
 
 def _attempt_of(state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any]:
@@ -556,8 +578,6 @@ def reuse_family(stage: str) -> str | None:
 ACCEPTED_REVIEW = frozenset({"ПРИНЯТО", "AUTO_FIX_APPLIED"})
 
 
-_REUSE_FREE = "нет прошлого прогона с разметкой"
-_CASES_NEVER_CARRIED = "в прогон с автотестами или с --cases кейсы не переносятся: после правки документа кейсы и автотесты пишутся заново"
 
 
 def skill_pack_digest() -> str | None:
@@ -620,20 +640,20 @@ def _run_source(project: Path, run_id: str, whole: bool = True, wait: float | No
                 return {"run_id": run_id, "root": root, "state": state, "attempt": attempt, "stages": stages, "pack": stages["context-marker:baseline"][0].get("skill_pack_digest"),
                         "verdict": _strict(run_id, "model-stage-artifacts (tc-reviewer:canonical)", lambda: _review_verdict(project, root, state, attempt_id)),
                         "drift": _has_drifted(state, attempt_id)}
-        raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: {_REUSE_FREE} — в прогоне {run_id} нет записанной разметки")
+        raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: {say(refusal('NO_SOURCE'))} — в прогоне {run_id} нет записанной разметки")
 
 
-def _source_refusal(source: Mapping[str, Any], module: str, family: str = "marker") -> str | None:
+def _source_refusal(source: Mapping[str, Any], module: str, family: str = "marker") -> Refusal | None:
     if source["attempt"].get("module") != module:
-        return f"другой модуль ({source['attempt'].get('module')})"
+        return refusal("OTHER_MODULE", module=source["attempt"].get("module"))
     if family != "automation" and source["verdict"] not in (*ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ"):  # the autotests are bound to the cases by the input of the request, not by the verdict
-        return f"ревью кейсов не принято ({source['verdict'] or 'ревью нет'})"
+        return refusal("REVIEW_NOT_ACCEPTED", verdict=source["verdict"] or "ревью нет")
     if source["drift"]:
-        return "дрейф: после исполнения источника baseline разошёлся"
+        return refusal("DRIFT")
     return None
 
 
-def _outcome_refusal(source: Mapping[str, Any], family: str = "marker") -> str | None:
+def _outcome_refusal(source: Mapping[str, Any], family: str = "marker") -> Refusal | None:
     """The last of the cheap refusals, for a source otherwise good: a ТРЕБУЕТ ДОРАБОТКИ review accepted the cases whole by its outcome (the control errors it caught reject nothing) or by the rework."""
     if family in ("automation", "marker") or source["verdict"] != "ТРЕБУЕТ ДОРАБОТКИ":  # the marker does not depend on the outcome of the review of the cases (tails13: it is taken from a rejected set too)
         return None
@@ -644,7 +664,7 @@ def _outcome_refusal(source: Mapping[str, Any], family: str = "marker") -> str |
     state = _strict(source["run_id"], "rework-round", lambda: rework_state(root, attempt_id))
     outcome = None if state == "reviewed" else (_strict(source["run_id"], "review-outcome", lambda: acceptance_summary(root, attempt_id, recorded_answer(root, attempt_id))) or {}).get("outcome")
     if state != "reviewed" and outcome != "ACCEPTED_WHOLE":  # the rework answered twice decides, the outcome is worked out only without it
-        return f"ревью кейсов не принято (ТРЕБУЕТ ДОРАБОТКИ{', исход ' + outcome if outcome else ''})" + ("; доработка не завершена" if state else "")
+        return refusal("REVIEW_NOT_ACCEPTED", verdict="ТРЕБУЕТ ДОРАБОТКИ" + (", исход " + outcome if outcome else ""), more="; доработка не завершена" if state else "")
     return None
 
 
@@ -652,11 +672,22 @@ _BASELINE_INPUTS = {"inventory": lambda b: b["inventory_digest"], "requirements"
                     ".skillsrc": lambda b: (b.get("skillsrc_authority") or {}).get("skillsrc_digest"), "профиль": lambda b: b["policy_profile"], "модуль": lambda b: b["module"]}
 
 
+def _samples_digest(run_id: str, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> str | None:
+    """The digest of the receipt of the style samples a run froze, None where its project names none — read strictly, as the prints of the documents are."""
+    attempt_id = str(attempt["attempt_id"])
+    if publication_in(state, attempt_id, "style-samples") is None:
+        return None
+    return _strict(run_id, "style-samples", lambda: read_attempt_receipt(root, attempt_id, "style-samples", "ARTIFACT_PUBLISHED")["record"]["style_samples"]["digest"])
+
+
 def _input_differences(source: Mapping[str, Any], root: Path, attempt: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """What the new run froze at its scan that the source froze otherwise: the project (its inventory), the requirements, the .skillsrc, the profile, the module."""
+    """What the new run froze at its scan that the source froze otherwise: the project (its inventory), the requirements, the .skillsrc, the profile, the module,
+    and the style samples — an input of every batch of the generator, a CSV of them outside the inventory included."""
     mine = frozen_baseline(root, attempt)
     theirs = _strict(source["run_id"], "baselines", lambda: frozen_baseline(source["root"], source["attempt"]))
     rows = [{"input": name, "given": get(mine), "source": get(theirs)} for name, get in _BASELINE_INPUTS.items() if get(mine) != get(theirs)]
+    samples = _samples_digest(root.name, root, derive_state(root), attempt), _samples_digest(source["run_id"], source["root"], source["state"], source["attempt"])
+    rows += [{"input": _samples_input(), "given": samples[0], "source": samples[1]}] if samples[0] != samples[1] else []
     same = lambda base, baseline: _comparable(project_of(root), _frozen_inventory(project_of(root), base, str(baseline["inventory_digest"])))  # noqa: E731
     try:
         by_composition = any(row["input"] == "inventory" for row in rows) and same(root, mine) == same(source["root"], theirs)
@@ -738,7 +769,7 @@ def _marker_differences(project: Path, root: Path, state: Mapping[str, Any], att
     return rows + ([{"input": "число квитанций контекста", "given": len(mine) - 2, "source": len(theirs) - 2}] if len(mine) != len(theirs) else [])
 
 
-def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], family: str) -> str | None:
+def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], family: str) -> Refusal | None:
     """The cases of the source accepted whole: not reworked, the review session completed (the files it read: ``reuse_evidence``), the set published, and the word of the generator not named
     by a reviewer that said fresh (the word of a new run is another one: the answer would look independent there).  For the review also: the new run holds the very
     same answers, plan and candidate — the one input of the request that cannot be compared whole is ``package_digest`` (it holds the path of the published set)."""
@@ -749,20 +780,20 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
     boundary = _strict(run_id, "reviewer-session-boundary", lambda: dict(read_attempt_receipt(sroot, satt, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"]))
     effective = _strict(run_id, "effective-canonical", lambda: read_effective_canonical_if_present(sroot, satt))
     if ledger.get("status") != "COMPLETED" or effective is None:
-        return "ревью источника не закрыто принятым набором"
+        return refusal("SOURCE_REVIEW_OPEN")
     if any(str(row.get("event_type", "")).startswith("EVIDENCE") for row in ledger["events"]) and (said := reuse_evidence.said(project, root, state, attempt_id, source, ledger["events"])) is not None:
-        return said
+        return refusal("REVIEW_READ_FILE", what=said)
     source["boundary"] = boundary
     if boundary["host_isolation"]["fresh_context"]:
         answer = _strict(run_id, "model-stage-artifacts (tc-reviewer:canonical)", lambda: _read_model_stage_artifact_with_state(
             project, sroot, source["state"], satt, "tc-reviewer:canonical", source["stages"]["tc-reviewer:canonical"][1])["artifact"])
         if codeword_state(sroot, satt, answer) == "named":
-            return "ревьюер источника заявил свежий контекст, но назвал слово генератора — такой набор не берётся"
+            return refusal("REVIEW_NAMED_CODEWORD")
     if family == "review":
         mine = {row["stage_instance_id"]: row["artifact_digest"] for row in state["events"] if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_RESPONSE_RECEIVED"}
         for stage, (_request, response) in source["stages"].items():
             if reuse_family(stage) in ("marker", "batch") and mine.get(stage) != response:
-                return f"ответ {stage} нового прогона не тот, что у источника"
+                return refusal("NEW_RUN_DIFFERS", what=f"ответ {stage} нового прогона не тот, что у источника")
         for kind in ("plan", "header"):
             theirs = _strict(run_id, "generator-header / batch-plan", lambda: _generator_input(project, sroot, source["state"], satt, kind))["digest"]
             try:
@@ -770,51 +801,53 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
             except ModelInputsMismatch:
                 same = False
             if not same:
-                return f"{kind} нового прогона иной, чем у источника"
+                return refusal("NEW_RUN_DIFFERS", what=f"{kind} нового прогона иной, чем у источника")
         from tools.canonical_document import document_sha256
         from tools.orchestrate_test_case_revision import journal_assembly
 
         try:
             candidate = document_sha256(journal_assembly(root, attempt_id)[0])
         except (KeyError, OSError, TypeError, ValueError):
-            return "пачки нового прогона приняты не все — ревью берётся после них"
+            return refusal("NEW_RUN_DIFFERS", what="пачки нового прогона приняты не все — ревью берётся после них")
         if candidate != boundary["canonical_branch_digest"]:
-            return "кандидат нового прогона иной, чем у источника"
+            return refusal("NEW_RUN_DIFFERS", what="кандидат нового прогона иной, чем у источника")
     return None
 
 
 _AUTOMATION_REVIEW = "autotest-reviewer:r1"
 
 
-def _automation_refusal(project: Path, source: Mapping[str, Any], attempt: Mapping[str, Any]) -> str | None:
+def _automation_refusal(project: Path, source: Mapping[str, Any], attempt: Mapping[str, Any]) -> Refusal | None:
     """The autotests of the source for a new run of the same project and execution (the baseline of the attempts says both): the review of revision 1 accepted them;
     a set accepted on revision 2 answers the digests of the source's own revision 1 and is not taken."""
     if source["attempt"].get("baseline_digest") != attempt.get("baseline_digest"):
-        return "исполнение или проект иные: baseline прогона не тот"
+        return refusal("AT_BASELINE")
     if "tc-to-autotest:r1" not in source["stages"]:
-        return "автотесты в прогоне не писались"
+        return refusal("AT_NOT_WRITTEN")
     reviewed = source["stages"].get(_AUTOMATION_REVIEW)
     verdict = _strict(source["run_id"], f"model-stage-artifacts ({_AUTOMATION_REVIEW})", lambda: _read_model_stage_artifact_with_state(
         project, source["root"], source["state"], str(source["attempt"]["attempt_id"]), _AUTOMATION_REVIEW, reviewed[1])["artifact"]["artifacts"]["autotest_review"]["verdict"]) if reviewed else None
     if verdict == "ПРИНЯТО":
         return None
-    return "автотесты принимались на ревизии 2 — берутся только принятые на ревизии 1" if "autotest-reviewer:r2" in source["stages"] else f"ревью автотестов r1 не принято ({verdict or 'ревью нет'})"
+    return refusal("AT_REV2") if "autotest-reviewer:r2" in source["stages"] else refusal("AT_REVIEW_NOT_ACCEPTED", verdict=verdict or "ревью нет")
 
 
-def _other_pack(source: Mapping[str, Any], stage: str, pack: str | None) -> str | None:
-    """Why the package differs: the fingerprint of the request of ``stage`` itself, the one of the source's marker where the request has none (the requests before V5b-1)."""
+def _other_pack(source: Mapping[str, Any], stage: str, pack: str | None) -> Refusal | None:
+    """Why the package differs: the fingerprint of the request of ``stage`` itself, the one of the source's marker where the request has none (the requests before V5b-1).
+    The fingerprints are for the log (``details``), not for the human."""
     have = (source["stages"].get(stage) or ({},))[0].get("skill_pack_digest") or source["pack"]
-    return None if pack is not None and have == pack else f"пакет иной: у источника skill_pack_digest {have or 'не записан (прогон до FaT-CR)'}, здесь {pack or 'не прочитан'}"
+    return None if pack is not None and have == pack else refusal("PACK_UPDATED", source_pack=have, this_pack=pack)
 
 
-def _pack_updated(source: Mapping[str, Any], stages: Sequence[str], pack: str | None) -> str | None:
-    """The hint of the scan when the package has changed since the source: said first, before the inputs — the source's own record read already, nothing read anew."""
-    short = lambda digest: str(digest).removeprefix("sha256:")[:8]  # noqa: E731
-    for stage in stages:
-        have = (source["stages"].get(stage) or ({},))[0].get("skill_pack_digest") or source.get("pack")
-        if have and pack and have != pack:
-            return f"пакет обновлён: у прогона {source['run_id']} пакет {short(have)}, сейчас {short(pack)}; из прошлых прогонов на другом пакете ничего не берётся"
-    return None
+def _inputs_refusal(differences: Sequence[Mapping[str, Any]]) -> Refusal:
+    """«входы иные»: the names of the inputs apart in ``details`` for whoever wants them as a list."""
+    names = [str(row["input"]) for row in differences]
+    return refusal("INPUTS_DIFFER", names=", ".join(names), inputs=names)
+
+
+def _pack_refusal(source: Mapping[str, Any], stages: Sequence[str], pack: str | None) -> Refusal | None:
+    """The package of the first of *stages* that differs from this one: said before the inputs — the source's own record is read already, nothing is read anew."""
+    return next((why for stage in stages if (why := _other_pack(source, stage, pack))), None)
 
 
 def _checked_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], stage: str, run_id: str) -> tuple[dict[str, Any], str]:
@@ -827,27 +860,27 @@ def _checked_source(project: Path, root: Path, state: Mapping[str, Any], attempt
         raise ModelReuseRefused("MODEL_REUSE_REFUSED: тот же прогон — переиспользуется только прошлый прогон")
     source = _run_source(project, run_id, whole=False)  # the journal, the markers and the verdict: what the refusals that need no answer read
     pack = skill_pack_digest()
-    refusal = _source_refusal(source, str(attempt.get("module")), family)
+    refused = _source_refusal(source, str(attempt.get("module")), family)
     differences: list[dict[str, Any]] = []
-    if refusal is None and family == "marker":  # its own inputs only, before its answer is read strictly: a changed file of the context is «входы иные», not a source that does not read
+    if refused is None and family == "marker":  # its own inputs only, before its answer is read strictly: a changed file of the context is «входы иные», not a source that does not read
         differences = _marker_differences(project, root, state, attempt, source, _marker_inputs(root, state, attempt), _marker_base(source))
-    elif refusal is None and family != "automation":
+    elif refused is None and family != "automation":
         differences = _input_differences(source, root, attempt)
-    if refusal is None and differences:
-        refusal = "входы иные: " + ", ".join(row["input"] for row in differences)
-    refusal = refusal or _other_pack(source, stage, pack)  # any change of the package cancels the reuse: coarse, but one fingerprint and no second mechanism
-    refusal = refusal or _outcome_refusal(source, family)  # the last of the cheap ones: it builds the candidate of the source
-    if refusal is None and family == "marker" and stage in source["stages"]:  # its own answer, strictly: the marker of a source whose later answers are damaged is still taken
+    if refused is None and differences:
+        refused = _inputs_refusal(differences)
+    refused = refused or _other_pack(source, stage, pack)  # any change of the package cancels the reuse: coarse, but one fingerprint and no second mechanism
+    refused = refused or _outcome_refusal(source, family)  # the last of the cheap ones: it builds the candidate of the source
+    if refused is None and family == "marker" and stage in source["stages"]:  # its own answer, strictly: the marker of a source whose later answers are damaged is still taken
         _strict(run_id, f"model-stage-artifacts ({stage})", lambda: _read_model_stage_artifact_with_state(project, source["root"], source["state"], str(source["attempt"]["attempt_id"]), stage, source["stages"][stage][1]))
-    elif refusal is None and family != "marker":
+    elif refused is None and family != "marker":
         source = _run_source(project, run_id)  # the whole journal and every answer, strictly — after the refusals that need none
-        refusal = _other_pack(source, stage, pack)
-    if refusal is None and family == "automation":
-        refusal = _automation_refusal(project, source, attempt)
-    elif refusal is None and family != "marker":
-        refusal = _cases_refusal(project, root, state, str(attempt["attempt_id"]), source, family)
-    if refusal is not None:
-        raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: прогон {run_id}: {refusal}; fix: prepare без --reuse-from")
+        refused = _other_pack(source, stage, pack)
+    if refused is None and family == "automation":
+        refused = _automation_refusal(project, source, attempt)
+    elif refused is None and family != "marker":
+        refused = _cases_refusal(project, root, state, str(attempt["attempt_id"]), source, family)
+    if refused is not None:
+        raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: прогон {run_id}: {say(refused)}; fix: prepare без --reuse-from")
     if family != "plan" and stage not in source["stages"]:
         raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: в прогоне {run_id} нет ответа {stage}; fix: prepare без --reuse-from")
     return source, family
@@ -912,18 +945,19 @@ def _marker_base(source: Mapping[str, Any]) -> list[str]:
     return [*baseline[:2], *receipts]
 
 
-def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], command: Callable[[str], str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The rows the scan adds for the cases of the source — the plan, the batches in the order of the source, the review, the autotests — or why they are not offered."""
+def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], command: Callable[[str], str]) -> tuple[list[dict[str, Any]], dict[str, Refusal]]:
+    """The rows the scan adds for the cases of the source — the plan, the batches in the order of the source, the review, the autotests — or why they are not offered:
+    ``{"cases": why}`` for all of them, ``{"automation": why}`` for the autotests alone."""
     attempt = _attempt_of(state, attempt_id)
     stages = source["stages"]
     asked = ["plan", *(stage for stage in stages if reuse_family(stage) == "batch"), "tc-reviewer:canonical", *([_REWORK_STAGE, _REWORK_REVIEW_STAGE] if _REWORK_REVIEW_STAGE in stages else [])]
     try:
-        changed = [] if (reason := _pack_updated(source, asked, skill_pack_digest())) else _input_differences(source, root, attempt)  # the package first; the cases ask the baseline too: the .skillsrc, the profile, the module
-        reason = reason or ("входы иные: " + ", ".join(row["input"] for row in changed) if changed else _outcome_refusal(source, "plan") or _cases_refusal(project, root, state, attempt_id, source, "plan"))
+        changed = [] if (why := _pack_refusal(source, asked, skill_pack_digest())) else _input_differences(source, root, attempt)  # the package first; the cases ask the baseline too: the .skillsrc, the profile, the module, the style samples
+        why = why or (_inputs_refusal(changed) if changed else _outcome_refusal(source, "plan") or _cases_refusal(project, root, state, attempt_id, source, "plan"))
     except ReuseSourceInvalid as error:
-        reason = str(error)
-    if reason is not None:
-        return [], {"cases": {"reused": False, "reason": reason}}
+        why = refusal("SOURCE_INVALID", text=str(error))
+    if why is not None:
+        return [], {"cases": why}
 
     def row(stage: str, **more: Any) -> dict[str, Any]:
         return {"stage": stage, **more, "command": command(stage)}
@@ -936,16 +970,16 @@ def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id:
     if _REWORK_REVIEW_STAGE in stages:  # the rework and its second round (a source with the rework unfinished is refused above); the independence is the labels of the source
         same = stages[_REWORK_REVIEW_STAGE][0]["invocation_id"] == stages[_REWORK_STAGE][0]["invocation_id"]
         rows += [row(_REWORK_STAGE, response_digest=stages[_REWORK_STAGE][1]), row(_REWORK_REVIEW_STAGE, response_digest=stages[_REWORK_REVIEW_STAGE][1], review="SELF" if same else "independent", **(consent if same else {}))]
-    if why := next((why for item in rows if (why := _other_pack(source, item["stage"], skill_pack_digest()))), None):  # the package of each stage, rework included, as ``prepare`` asks
-        return [], {"cases": {"reused": False, "reason": why}}
+    if why := _pack_refusal(source, [item["stage"] for item in rows], skill_pack_digest()):  # the package of each stage, rework included, as ``prepare`` asks
+        return [], {"cases": why}
     if "tc-to-autotest:r1" not in source["stages"]:
         return rows, {}
     try:  # the autotests, after the cases: the same project and execution, accepted by the review of revision 1
         skipped = _automation_refusal(project, source, attempt) or _other_pack(source, "tc-to-autotest:r1", skill_pack_digest())
     except ReuseSourceInvalid as error:
-        skipped = str(error)
+        skipped = refusal("SOURCE_INVALID", text=str(error))
     if skipped is not None:
-        return rows, {"automation": {"reused": False, "reason": skipped}}
+        return rows, {"automation": skipped}
     return [*rows, row("tc-to-autotest:r1", response_digest=source["stages"]["tc-to-autotest:r1"][1])], {}
 
 
@@ -969,75 +1003,54 @@ def _changed_files(project: Path, root: Path, attempt: Mapping[str, Any], source
     return (": в проекте " + ("изменились файлы — " if found.keys() & {"added", "removed", "changed"} else "") + "; ".join(said)) if said else "", found or None
 
 
-def marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None = None) -> dict[str, Any]:
-    """The suggestion of the earlier runs of the project; *only*: of that one run alone (the run this run has taken its stages from)."""
-    with closure_cache():  # the journals of the earlier runs are read many times: once each
-        return _marker_reuse_suggestion(run_root, attempt_id, only)
+def marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None = None, runs: Sequence[Path] | None = None) -> dict[str, Any]:
+    """The suggestion of the earlier runs of the project (``carry.repeat_verdict``, in the words of the scan's answer); *only*: of that one run alone (the run this run has
+    taken its stages from); *runs*: the earlier runs a caller has searched already."""
+    from tools import carry
+
+    return carry.reuse_as_scan_answer(carry.repeat_verdict(run_root, only=only, attempt_id=attempt_id, runs=runs))
 
 
-def _marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None = None) -> dict[str, Any]:
-    """An earlier run of the project whose context marker — and, when its review accepted the cases whole, the plan, the batches and the review — this attempt may reuse,
-    with the commands — or why not.
+def _marker_offer(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, current: Sequence[str], pack: str | None) -> dict[str, Any] | None:
+    """What one earlier run says to the scan: ``{run_id, source, refusal, differences, rows, flag}`` — ``refusal`` why its marker is not offered (None: it is, with ``rows``
+    — the marker, then what ``_cases_rows`` adds — and its ``flag``); None for a run that does not read or is busy: the search goes on.
 
-    A suggestion only: the agent decides; every reused answer still goes through prepare --reuse-from and the same checks as a fresh one."""
-    from tools.project_inventory import read_execution_baseline
+    The same decision as ``prepare --reuse-from``: the project by its composition, a receipt of the source that does not read is a refusal with its name."""
+    from tools.run_pipeline import HostStop, printed
 
-    project, root = _run_root(run_root)
-    state = derive_state(root)
-    attempt = _attempt_of(state, attempt_id)
-    current = _marker_inputs(root, state, attempt)
-    pack = skill_pack_digest()
-    first_refusal: dict[str, Any] | None = None
-    runs = [path for path in run_roots(project) if path.name != root.name and (path / "events.jsonl").is_file() and only in (None, path.name)]
-    for path in sorted(runs, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True):
+    try:
+        source = _run_source(project, run_id, whole=False, wait=1.0)  # a busy run is not offered this time
+        refused = _source_refusal(source, str(attempt.get("module")))  # a run whose files do not read is skipped, the search goes on
+    except (ValueError, OSError, KeyError, TypeError, StopIteration):
+        return None
+    differences: list[dict[str, Any]] = []
+    model_stages = [stage for stage in sorted(source["stages"], key=_marker_stage_order)
+                    if reuse_family(stage) == "marker" and not str(source["stages"][stage][0].get("model_id") or "").startswith("controller:")]
+    refused = refused or _pack_refusal(source, model_stages or ["context-marker:baseline"], pack)  # the package first: a changed package is the reason, whatever else changed
+    if refused is None:
         try:
-            source = _run_source(project, path.name, whole=False, wait=1.0)  # a busy run is not offered this time
-            refusal = _source_refusal(source, str(attempt.get("module")))  # a run whose files do not read is skipped, the search goes on
-        except (ValueError, OSError, KeyError, TypeError, StopIteration):
-            continue
-        differences = []
-        model_stages = [stage for stage in sorted(source["stages"], key=_marker_stage_order)
-                        if reuse_family(stage) == "marker" and not str(source["stages"][stage][0].get("model_id") or "").startswith("controller:")]
-        refusal = refusal or _pack_updated(source, model_stages or ["context-marker:baseline"], pack)  # the package first: a changed package is the reason, whatever else changed
-        if refusal is None:
-            try:  # the same decision as ``prepare --reuse-from``: the project by its composition, a receipt of the source that does not read is a refusal with its name
-                differences = _marker_differences(project, root, state, attempt, source, current, _marker_base(source))
-            except ReuseSourceInvalid as error:
-                refusal = str(error)
-        if refusal is None and differences:
-            refusal = "входы иные"
-        refusal = refusal or next((why for stage in model_stages or ["context-marker:baseline"] if (why := _other_pack(source, stage, pack))), None)  # the package of each stage, as ``prepare`` asks
-        if refusal is not None:
-            said, files = _changed_files(project, root, attempt, source) if first_refusal is None and refusal == "входы иные" and any(row["input"] == "inventory" for row in differences) else ("", None)
-            first_refusal = first_refusal or {"run_id": None, "source_run_id": path.name, "reason": refusal + said,
-                                              **({"differences": differences, **({"files": files} if files else {})} if refusal == "входы иные" else {})}
-            continue
-        from tools.run_pipeline import HostStop, printed
-
-        try:  # a source whose answer file lies where no shell takes the path is not offered: the commands would not be run as they are
-            rows = []
-            made_by = {stage: str(source["stages"][stage][0].get("model_id") or "") for stage in source["stages"]}
-            if made_by.get("context-marker:requirements") in ("controller:cases-import", OPENSPEC_MODEL_ID):  # an import, or OpenSpec files alone, make it by code
-                rows.append({"stage": "context-marker:requirements", "by": "code",
-                             "command": f"python -m tools.api prepare --run-root {printed(root)} --stage context-marker:requirements"})
-            for stage in model_stages:  # the reuse answers each stage from the source run itself; the merge of the parts follows by code
-                rows.append({"stage": stage, "response_digest": source["stages"][stage][1],
-                             "command": f"python -m tools.api prepare --run-root {printed(root)} --stage {stage} --reuse-from {path.name}"})
-            try:
-                whole = _run_source(project, path.name, wait=1.0)  # the one source offered is read whole, for its cases
-            except ValueError as error:
-                more, flag = [], {"cases": {"reused": False, "reason": str(error)}}
-            else:
-                more, flag = _cases_rows(project, root, state, attempt_id, whole,
-                                         lambda stage: f"python -m tools.api prepare --run-root {printed(root)} --stage {stage} --reuse-from {path.name}")
-            return {"run_id": path.name, "stages": [*rows, *more], **flag}
-        except HostStop:
-            first_refusal = first_refusal or {"run_id": None, "source_run_id": path.name, "reason": "путь файла ответа источника нельзя записать в команде"}
-            continue
-    from tools.carry import cases_never_carried
-
-    return {**(first_refusal or {"run_id": None, "reason": _REUSE_FREE}),
-            **({"cases": {"reused": False, "reason": _CASES_NEVER_CARRIED}} if runs and cases_never_carried(root, attempt) else {})}  # said by the scan: no other search is made for it
+            differences = _marker_differences(project, root, state, attempt, source, current, _marker_base(source))
+        except ReuseSourceInvalid as error:
+            refused = refusal("SOURCE_INVALID", text=str(error))
+    found: dict[str, Any] = {"run_id": run_id, "source": source, "differences": differences, "refusal": refused or (_inputs_refusal(differences) if differences else None)}
+    if found["refusal"] is not None:
+        return found
+    try:  # a source whose answer file lies where no shell takes the path is not offered: the commands would not be run as they are
+        rows = []
+        made_by = {stage: str(source["stages"][stage][0].get("model_id") or "") for stage in source["stages"]}
+        if made_by.get("context-marker:requirements") in ("controller:cases-import", OPENSPEC_MODEL_ID):  # an import, or OpenSpec files alone, make it by code
+            rows.append({"stage": "context-marker:requirements", "by": "code", "command": f"python -m tools.api prepare --run-root {printed(root)} --stage context-marker:requirements"})
+        for stage in model_stages:  # the reuse answers each stage from the source run itself; the merge of the parts follows by code
+            rows.append({"stage": stage, "response_digest": source["stages"][stage][1], "command": f"python -m tools.api prepare --run-root {printed(root)} --stage {stage} --reuse-from {run_id}"})
+        try:
+            whole = _run_source(project, run_id, wait=1.0)  # the one source offered is read whole, for its cases
+        except ValueError as error:
+            more, flag = [], {"cases": refusal("SOURCE_INVALID", text=str(error))}
+        else:
+            more, flag = _cases_rows(project, root, state, str(attempt["attempt_id"]), whole, lambda stage: f"python -m tools.api prepare --run-root {printed(root)} --stage {stage} --reuse-from {run_id}")
+    except HostStop:
+        return {**found, "refusal": refusal("PATH_UNPRINTABLE")}
+    return {**found, "rows": [*rows, *more], "flag": flag}
 
 
 class ModelResponseDigestMismatch(ValueError):
@@ -1661,8 +1674,9 @@ generator_input = _generator_input  # the published plan or header of the attemp
 
 
 # what ``tools.stage_steps`` reads of the generator's journal, and ``tools.carry`` of an earlier run (a public alias is no private use of another module)
-published_generator_inputs, batch_ordinal, accepted_earlier_fragments, codeword_lost_note, comparable_inventory, input_differences, run_source, source_refusal, other_pack, outcome_refusal, cases_refusal, strict_read = (
-    _published_generator_inputs, _batch_ordinal, _accepted_earlier_fragments, _codeword_lost_note, _comparable, _input_differences, _run_source, _source_refusal, _other_pack, _outcome_refusal, _cases_refusal, _strict)
+published_generator_inputs, batch_ordinal, accepted_earlier_fragments, codeword_lost_note, comparable_inventory, input_differences, run_source, source_refusal, other_pack, outcome_refusal, cases_refusal, strict_read, marker_offer, marker_inputs, inputs_refusal = (
+    _published_generator_inputs, _batch_ordinal, _accepted_earlier_fragments, _codeword_lost_note, _comparable, _input_differences, _run_source, _source_refusal, _other_pack, _outcome_refusal, _cases_refusal, _strict,
+    _marker_offer, _marker_inputs, _inputs_refusal)
 
 # a kind of cases -> its check (``pilot_state._validate_factual_receipt`` takes it from here); a kind not here is looked up by
 # the prefix of its family, ``RECEIPT_FAMILIES``
@@ -1676,7 +1690,16 @@ RECEIPT_CHECKS = {
 RECEIPT_FAMILIES = _RECEIPT_FAMILIES
 REUSED_AUTOMATION = _REUSED_AUTOMATION
 STAGE_EXAMPLES = _STAGE_EXAMPLES
-attempt_of = _attempt_of
+
+
+def attempt_of(state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any]:
+    return _attempt_of(state, attempt_id)  # looked up at the call: a patch of ``_attempt_of`` reaches it
+
+
+def changed_files(project: Path, root: Path, attempt: Mapping[str, Any], source: Mapping[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    return _changed_files(project, root, attempt, source)  # the same: the tests count its calls through the patch of ``_changed_files``
+
+
 automation_inputs = _automation_inputs
 expected_model_inputs = _expected_model_inputs
 fill_response_bindings = _fill_response_bindings

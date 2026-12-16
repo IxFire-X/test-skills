@@ -1198,12 +1198,13 @@ def _scan_cut(run_root: Path, request: Mapping[str, Any] | None = None) -> str |
 
 def _marker_reuse(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """The scan suggests an earlier accepted run whose context marker has the very same inputs; the agent decides."""
+    from tools.carry import refusal, say  # the table of the reasons: the scan says what ``next`` says
     from tools.pilot_state import marker_reuse_suggestion
 
     try:
         return marker_reuse_suggestion(run_root, attempt_id)
     except (ValueError, OSError, KeyError, TypeError) as error:  # a suggestion never stops the scan
-        return {"run_id": None, "reason": f"поиск не удался: {error}"}
+        return {"run_id": None, "reason": say(refusal("SEARCH_FAILED", error=error)), "code": "SEARCH_FAILED"}
 
 
 def _skillsrc_defaults(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:

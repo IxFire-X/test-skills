@@ -53,7 +53,7 @@ def test_a_line_outside_the_blocks_is_refused_by_the_blocks_not_by_the_words_of_
     source = _accepted_with(tmp_path, monkeypatch, [PAGE])
     monkeypatch.setattr(reuse_evidence, "said", lambda *_args: pytest.fail("the receipt of the blocks refuses first"))
     text = TEXT + "# Прочее\nНовая строка.\n"
-    assert _again(source, monkeypatch, text, edited={PAGE: text}) == {"reason": f"изменены строки вне блоков требований: {PAGE}", "decided": True}
+    assert _again(source, monkeypatch, text, edited={PAGE: text}) == {"reason": f"изменены строки вне блоков требований: {PAGE}", "code": "DOCS_OUTSIDE", "decided": True}
 
 
 def test_a_changed_file_of_the_code_the_reviewer_read_with_the_document_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -112,7 +112,7 @@ def test_a_source_whose_reviewer_read_a_changed_document_is_refused_outside_a_ca
     state, project = pilot_state.derive_state(root), source["project"].resolve()
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     refusal = model_inputs._cases_refusal(project, root, state, attempt_id, model_inputs.run_source(project, source["run_root"].name), family)
-    assert refusal is not None and f"читало файл «{PAGE}»" in refusal
+    assert refusal is not None and f"читало файл «{PAGE}»" in carry.say(refusal)
 
 
 def test_the_scan_does_not_offer_the_cases_whose_reviewer_read_a_changed_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,17 +122,17 @@ def test_the_scan_does_not_offer_the_cases_whose_reviewer_read_a_changed_documen
     monkeypatch.setattr(model_inputs, "_input_differences", lambda *_args: [])  # the words of the reviewer, not the inputs of the new run
     whole = model_inputs.run_source(project, source["run_root"].name)
     flag = model_inputs._cases_rows(project, root, state, str(state["attempts"][-1]["attempt_id"]), whole, lambda stage: stage)[1]
-    assert flag["cases"]["reused"] is False and f"«{PAGE}»" in flag["cases"]["reason"]
+    assert f"«{PAGE}»" in carry.say(flag["cases"])
 
 
 def test_a_source_of_another_package_whose_reviewer_read_the_document_is_still_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted_with(tmp_path, monkeypatch, [PAGE])
     monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "sha256:" + "f" * 64)
-    assert carry.PACK_UPDATED in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]
+    assert carry.REASONS["PACK_UPDATED"] in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]
 
 
 def test_the_second_check_of_the_package_refuses_a_source_read_whole_when_the_documents_are_apart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted_with(tmp_path, monkeypatch, [PAGE])
     real = model_inputs.other_pack  # the first check (the source read by its receipts) passes; the second one, of the source read whole, is the one that holds here
-    monkeypatch.setattr(model_inputs, "other_pack", lambda found, *rest: "пакет иной" if "aside" in found else real(found, *rest))
-    assert carry.PACK_UPDATED in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]
+    monkeypatch.setattr(model_inputs, "other_pack", lambda found, *rest: carry.refusal("PACK_UPDATED") if "aside" in found else real(found, *rest))
+    assert carry.REASONS["PACK_UPDATED"] in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]

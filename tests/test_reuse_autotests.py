@@ -10,7 +10,7 @@ import pytest
 
 from tests import test_profile_flows as flows
 from tests.test_pack_profile import copy_profile
-from tools import pilot_state, stage_steps
+from tools import carry, pilot_state, stage_steps
 
 GENERATOR, REVIEWER = "tc-to-autotest:r1", "autotest-reviewer:r1"
 FIELD = "effective_bundle_receipt_digest"  # the one field of the answer that holds the path of the run
@@ -163,7 +163,7 @@ def test_the_replayed_answer_is_the_source_answer_but_for_the_field_of_the_path_
 
 def test_the_autotests_of_a_source_with_another_baseline_are_not_taken() -> None:
     refusal = pilot_state._automation_refusal(Path("."), {"attempt": {"baseline_digest": "sha256:a"}, "stages": {}}, {"baseline_digest": "sha256:b"})
-    assert refusal and "baseline" in refusal
+    assert refusal and "baseline" in carry.say(refusal)
 
 
 @pytest.mark.parametrize("name, said", [("corrected", "ревизии 2"), ("rejected", "не принято")])

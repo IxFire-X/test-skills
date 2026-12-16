@@ -37,6 +37,120 @@ _CARRIED_SCHEMA = _PACK_ROOT / "schemas" / "carried-cases.schema.json"
 CARRY_MODEL_ID = "controller:carry"  # the label of the request of a carried batch: the report counts it as a step of the code; whether a batch is carried, the receipt says
 _CONTENT = ("source_to_canonical_mappings", "requirements", "operation_capabilities", "test_cases", "analyst_questions", "diagnostics")
 _NAMED = 8  # so many of the differing inputs a reason names
+_NAMED_IDS = 5  # so many ids of the items not taken a reason prints; the rest is «и ещё N»
+SAMPLES_INPUT = "образцы стиля"  # the name of the style samples among the inputs the cases of two runs are compared by (``model_inputs.input_differences``)
+
+# ---- the reasons why nothing — or only part — is taken from an earlier run: a code, one text, the details apart ---------------------------------
+# What a run takes from an earlier one is decided once (``repeat_verdict``).  A reason is a ``Refusal`` — its code and its details (fingerprints, names of inputs,
+# files) —, the text a human reads comes from this table only: ``scan``, ``next``, ``prepare --reuse-from`` and the report say one reason in the same words.
+REASONS = {
+    "NO_CARRY_AUTOTESTS": "в прогон с автотестами кейсы не переносятся: после правки документа кейсы и автотесты пишутся заново",
+    "NO_CARRY_CSV": "в прогон с --cases кейсы из прошлых прогонов не переносятся: каждый кейс CSV судит модель заново",
+    "NO_SOURCE": "нет прошлого прогона с разметкой",
+    "OTHER_MODULE": "другой модуль ({module})",
+    "REVIEW_NOT_ACCEPTED": "ревью кейсов не принято ({verdict}){more}",
+    "DRIFT": "дрейф: после исполнения источника baseline разошёлся",
+    "PACK_UPDATED": "пакет обновлён с прошлого прогона — разметка, кейсы и автотесты пишутся заново",
+    "INPUTS_DIFFER": "входы иные: {names}",
+    "SAMPLES_DIFFER": "входы иные: образцы стиля (.skillsrc style.samples)",
+    "CODE_DIFFERS": "код не тот, что у источника: {names}",
+    "SECTION_DOC_EDITED": "документ взят по разделу (--docs файл#Раздел): при его правке кейсы пишутся заново, правка в любом месте файла считается: {path}",
+    "DOC_EDITED_LATER": "входы иные: {names} — целиком прошлый прогон не берётся; какие кейсы перенесутся, скажет `next` после разметки",
+    "SOURCE_CSV": "кейсы прогона с --cases не переносятся",
+    "NO_BLOCKS": "у него нет квитанции requirement-blocks",
+    "DOCS_SET": "другой набор документов задачи",
+    "DOCS_OUTSIDE": "изменены строки вне блоков требований: {path}",
+    "DOCS_ORDER": "общие требования стоят в другом порядке: {path}",
+    "DOC_GONE": "документ этого прогона изменён или пропал",
+    "CANON_BROKEN": "канон прогона-источника не разбирается: {error}",
+    "MOSTLY_PARAPHRASED": "дословно в документе стоят требований: {verbatim}; остальные разметка записала своими словами — затронуто больше половины: кейсы пишутся заново",
+    "NO_GROUP_CONFIRMED": "ни у одной связанной группы требований не подтверждены те же строки документов",
+    "OVER_HALF_CHANGED": "изменено или удалено требований: {changed}; кейсы прошлого прогона связывают с ними ещё {tied} из {total} — переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново",
+    "SOURCE_REVIEW_OPEN": "ревью источника не закрыто принятым набором",
+    "REVIEW_READ_FILE": "{what}",  # the sentence of ``reuse_evidence.said``, which names the file
+    "REVIEW_NAMED_CODEWORD": "ревьюер источника заявил свежий контекст, но назвал слово генератора — такой набор не берётся",
+    "NEW_RUN_DIFFERS": "{what}",  # what of the new run differs from the source's, for the stage of the review
+    "AT_BASELINE": "исполнение или проект иные: baseline прогона не тот",
+    "AT_NOT_WRITTEN": "автотесты в прогоне не писались",
+    "AT_REV2": "автотесты принимались на ревизии 2 — берутся только принятые на ревизии 1",
+    "AT_REVIEW_NOT_ACCEPTED": "ревью автотестов r1 не принято ({verdict})",
+    "SOURCE_INVALID": "{text}",  # REUSE_SOURCE_INVALID: the file of the source that does not read as the journal binds it, with its own words
+    "PATH_UNPRINTABLE": "путь файла ответа источника нельзя записать в команде",
+    "SEARCH_FAILED": "поиск не удался: {error}",
+    "WHOLE_SET_REVIEW": "Ревью — всего набора.",
+}
+_LEANING = "; кейсы групп опираются на строки изменённых требований ({ids})"
+_OF_THE_RUN = frozenset({"NO_CARRY_AUTOTESTS", "NO_CARRY_CSV", "NO_SOURCE", "DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "DOC_GONE", "CANON_BROKEN", "MOSTLY_PARAPHRASED",
+                         "NO_GROUP_CONFIRMED", "OVER_HALF_CHANGED", "SEARCH_FAILED"})  # said as they are: no earlier run is named, the reason is about this run or about the groups
+
+
+class Refusal(NamedTuple):
+    """Why something is not taken: the *code* of ``REASONS`` and the *details* the text takes its words from, or keeps apart (fingerprints, files).  Not a ``str``: the
+    code stays whatever it is joined to."""
+    code: str
+    details: dict[str, Any]
+
+
+class _Blank(dict):
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
+def refusal(code: str, **details: Any) -> Refusal:
+    return Refusal(code, details)
+
+
+def say(refused: Refusal) -> str:
+    """The one text of a reason, from ``REASONS``."""
+    text = REASONS[refused.code].format_map(_Blank(refused.details))
+    return text + (_LEANING.format(ids=_few(refused.details["leaning"])) if refused.details.get("leaning") else "")
+
+
+def reason_line(run_id: str, refused: Refusal) -> str:
+    """What ``scan`` and ``next`` print: the reason, with the earlier run it is about where it is about one."""
+    return say(refused) if refused.code in _OF_THE_RUN else f"прогон {run_id}: {say(refused)}"  # (``_line``: the same rule where only the text is at hand)
+
+
+def _few(ids: Sequence[str]) -> str:
+    """At most ``_NAMED_IDS`` of *ids*, then the count of the rest."""
+    return ", ".join(ids[:_NAMED_IDS]) + (f" и ещё {len(ids) - _NAMED_IDS}" if len(ids) > _NAMED_IDS else "")
+
+
+def aggregate(items: Sequence[Mapping[str, Any]]) -> str:
+    """What a kind takes of its *items* (``{id, taken, code, text}``): ``all``, ``part`` or ``none``.  The unit is the group of requirements, one case in a repeat by case."""
+    taken = sum(1 for row in items if row["taken"])
+    return "none" if not taken else "all" if taken == len(items) else "part"
+
+
+def say_items(items: Sequence[Mapping[str, Any]]) -> str:
+    """The ids of the *items* not taken, at most five and «и ещё N» for the rest: a thousand rows do not fill an answer."""
+    return _few([str(row["id"]) for row in items if not row["taken"]])
+
+
+_NUMBERED = re.compile(r"^(.*?)(\d+)$")
+
+
+def id_ranges(ids: Sequence[str]) -> str:
+    """*ids* in their order, three or more of one pattern and one width that follow one another as a range: ``TC-B4-0001…0011``."""
+    said: list[str] = []
+    run: list[tuple[str, int, str]] = []  # (what stands before the number, the number, the number as written)
+
+    def flush() -> None:
+        said.extend([f"{run[0][0]}{run[0][2]}…{run[-1][2]}"] if len(run) >= 3 else [f"{head}{text}" for head, _number, text in run])
+        run.clear()
+
+    for item in ids:
+        found = _NUMBERED.match(item)
+        if found is None:
+            flush()
+            said.append(item)
+            continue
+        head, text = found.groups()
+        if not (run and run[-1][0] == head and len(run[-1][2]) == len(text) and run[-1][1] + 1 == int(text)):
+            flush()
+        run.append((head, int(text), text))
+    flush()
+    return ", ".join(said)
 
 
 def requirement_print(requirement: Mapping[str, Any]) -> str:
@@ -237,17 +351,17 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3)}
 
 
-def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> str | None:
+def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> Refusal | None:
     """Why the documents of two runs differ besides the blocks of the requirements — the set of them or a line outside every block —, or None: the two
     receipts ``requirement-blocks`` alone say it."""
     before = {row["path"]: row["rest"] for row in source["documents"]}
     after = {row["path"]: row["rest"] for row in blocks["documents"]}
     if before.keys() != after.keys():
-        return "другой набор документов задачи"
-    return next((f"изменены строки вне блоков требований: {path}" for path, rest in after.items() if rest != before[path]), None)
+        return refusal("DOCS_SET")
+    return next((refusal("DOCS_OUTSIDE", path=path) for path, rest in after.items() if rest != before[path]), None)
 
 
-def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str]) -> str | None:
+def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str]) -> Refusal | None:
     """Why the documents of the two runs (``requirement-blocks``) let nothing be carried, or None."""
     outside = _outside_differs(source, blocks)
     if outside:
@@ -256,7 +370,7 @@ def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matc
     for row in blocks["documents"]:
         order = [matched[item] for item in before[row["path"]] if item in matched and matched[item] in row["order"]]
         if order != [item for item in row["order"] if item in order]:
-            return f"общие требования стоят в другом порядке: {row['path']}"
+            return refusal("DOCS_ORDER", path=row["path"])
     return None
 
 
@@ -285,20 +399,17 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         tied = sum(1 for group in plan["left"] if group["case_ids"] for item in group["source_requirement_ids"] if item in found and same(item, found[item]))  # unchanged, in a group with cases that goes anew
         said = len(whole) - sum(1 for item in whole if (mine.get(item) or {}).get("verbatim"))  # the ones the marking wrote in its own words
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:  # doubt is never a carry, and no command fails for it
-        return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0,
-                "reason": f"канон прогона-источника не разбирается: {type(error).__name__}: {str(error)[:200]}"}
+        broken = refusal("CANON_BROKEN", error=f"{type(error).__name__}: {str(error)[:200]}")
+        return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0, "reason": say(broken), "code": broken.code}
     if plan["carried"]:
         return plan
     verbatim = f"{len(whole) - said} из {len(whole)} ({round(100 * (len(whole) - said) / len(whole))} %)" if whole else ""
     if whole and 0 < len(whole) - said and said * 2 > len(whole):  # most of them in the words of the marking, some verbatim: said before the documents, whatever else differs
-        return {**plan, "reason": f"дословно в документе стоят требований: {verbatim}; остальные разметка записала своими словами — затронуто больше половины: кейсы пишутся заново"}
-    why = ("ни у одной связанной группы требований не подтверждены те же строки документов" if changed >= len(whole) else
-           f"изменено или удалено требований: {changed}; кейсы прошлого прогона связывают с ними ещё {tied} из {len(whole)} — "
-           "переносится только группа целиком, а затронуто больше половины: кейсы пишутся заново")
+        refused = refusal("MOSTLY_PARAPHRASED", verbatim=verbatim)
+        return {**plan, "reason": say(refused), "code": refused.code}
     leaning = sorted({item for group in plan["left"] for item in re.findall(r"SREQ-\d+", group.get("reason", ""))})
-    if leaning:
-        why += f"; кейсы групп опираются на строки изменённых требований ({', '.join(leaning)})"
-    return {**plan, "reason": reason or why}  # nothing is carried: the documents, the groups or the limit
+    refused = reason or (refusal("NO_GROUP_CONFIRMED", leaning=leaning) if changed >= len(whole) else refusal("OVER_HALF_CHANGED", changed=changed, tied=tied, total=len(whole), leaning=leaning))
+    return {**plan, "reason": say(refused), "code": refused.code}  # nothing is carried: the documents, the groups or the limit
 
 
 def _called(cases: Sequence[Mapping[str, Any]]) -> set[str]:
@@ -474,19 +585,29 @@ def _check_carried_cases(project: Path, root: Path, attempt: Mapping[str, Any], 
 RECEIPT_CHECKS = {BLOCKS_KIND: _check_requirement_blocks, CARRIED_KIND: _check_carried_cases}
 
 
-def task_documents(project: Path, root: Path) -> set[str]:
-    """The documents of the task of a run, as project paths: the whole files its scan took by ``--docs``.  A file named by a section is not one of
-    them — the model reads only the section, so an edit anywhere in the file keeps a repeat from carrying."""
+def _named_documents(project: Path, root: Path) -> tuple[set[str], set[str]]:
+    """``(the whole files, the files named by a section)`` its scan took by ``--docs``, as project paths."""
     from tools.doc_sections import resolve_spec
     from tools.pilot_state import read_run
 
-    base, found = Path(project).resolve(), set()
+    base, whole, named = Path(project).resolve(), set(), set()
     for raw in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []:
         path, heading = resolve_spec(base, raw)
-        whole = (base / path).resolve()  # an absolute path stays as it is
-        if heading is None and whole.is_relative_to(base):
-            found.add(whole.relative_to(base).as_posix())
-    return found
+        found = (base / path).resolve()  # an absolute path stays as it is
+        if found.is_relative_to(base):
+            (whole if heading is None else named).add(found.relative_to(base).as_posix())
+    return whole, named - whole
+
+
+def task_documents(project: Path, root: Path) -> set[str]:
+    """The documents of the task of a run, as project paths: the whole files its scan took by ``--docs``.  A file named by a section is not one of
+    them — the model reads only the section, so an edit anywhere in the file keeps a repeat from carrying (:func:`section_documents`)."""
+    return _named_documents(project, root)[0]
+
+
+def section_documents(project: Path, root: Path) -> set[str]:
+    """The files its scan took by a section (``--docs file#Section``): an edit anywhere in one is no change of the code, and no carry."""
+    return _named_documents(project, root)[1]
 
 
 def _frozen_files(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], *, live: bool) -> dict[str, list[Any]]:
@@ -543,6 +664,19 @@ def code_differences(project: Path, root: Path, state: Mapping[str, Any], attemp
     return other + sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))
 
 
+def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
+                 files: Callable[[], dict[str, list[Any]]] | None = None) -> Refusal | None:
+    """:func:`code_differences` as a reason: a file named by a section that was edited is its own reason — the person edited a document, not code —, any other file the code
+    differs by, the style samples the last: they are an input of every batch beside the code."""
+    changed = code_differences(project, root, state, attempt, source, files)
+    samples, changed = SAMPLES_INPUT in changed, [item for item in changed if item != SAMPLES_INPUT]
+    if changed and not set(changed) - (section_documents(project, root) | section_documents(project, source["root"])):
+        return refusal("SECTION_DOC_EDITED", path=changed[0], paths=changed)
+    if changed:
+        return refusal("CODE_DIFFERS", names=", ".join(changed[:_NAMED]) + (f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""), files=changed)
+    return refusal("SAMPLES_DIFFER") if samples else None
+
+
 # ---- the source of a carry and what is taken from it --------------------------------------------------------------------------------------
 
 def _csv_given(root: Path) -> bool:
@@ -551,9 +685,47 @@ def _csv_given(root: Path) -> bool:
     return bool((read_run(root)["manifest"].get("scan_request") or {}).get("cases"))
 
 
-def cases_never_carried(root: Path, attempt: Mapping[str, Any]) -> bool:
+def cases_never_carried(root: Path, attempt: Mapping[str, Any]) -> Refusal | None:
     """A run that takes no cases from an earlier run, whatever changed: one with autotests, or one with the cases of a file (``--cases``)."""
-    return attempt["policy_profile"] != PROFILE_CASES_ONLY or _csv_given(root)
+    if attempt["policy_profile"] != PROFILE_CASES_ONLY:
+        return refusal("NO_CARRY_AUTOTESTS")
+    return refusal("NO_CARRY_CSV") if _csv_given(root) else None
+
+
+def earlier_runs(project: Path, root: Path, only: str | None = None) -> list[Path]:
+    """The earlier runs of the project with a journal, the newest first — the one search of them: ``scan``, ``next`` and the carry read this list.  *only*: that one run."""
+    from tools.run_store import run_roots  # the store takes no module above it
+
+    found = [path for path in run_roots(project) if path.name != root.name and (path / "events.jsonl").is_file() and only in (None, path.name)]
+    return sorted(found, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True)
+
+
+def _said(run_id: str, refused: Refusal, *, decided: bool = False) -> dict[str, Any]:
+    return {"reason": reason_line(run_id, refused), "code": refused.code, **({"decided": True} if decided else {})}
+
+
+def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any], own: _Own, pack: str | None,
+                  *, documents: bool = True) -> tuple[Refusal | None, Mapping[str, Any] | None]:
+    """Every condition on the earlier run *source* (read with ``run_source(whole=False)``, inside ``as_recorded``) that asks no answer of it: the module, the review, the
+    drift, the cases of a file, the package, the receipt of its documents, the code of the context, the style samples, the outcome of its review —
+    the one list ``scan`` and ``next`` both read.  ``(why not, the receipt of the blocks of the source as read)``; the second only with *documents*: what the
+    scan has not got yet — the marking of this run — is the documents' part, and the choice of the groups follows it.  A source of a refusal that
+    decides it for any marking (the documents of the two differ outside the blocks) is a ``DOCS_*`` reason."""
+    from tools import model_inputs, pilot_state  # the journal takes this module: up the layers only inside a function
+
+    run_id, satt = str(source["run_id"]), str(source["attempt"]["attempt_id"])
+    refused = model_inputs.source_refusal(source, str(attempt.get("module")), "plan")
+    refused = refused or (refusal("SOURCE_CSV") if _csv_given(source["root"]) else None)
+    refused = refused or model_inputs.other_pack(source, "plan", pack)
+    if refused is None and pilot_state.publication_in(source["state"], satt, BLOCKS_KIND) is None:
+        refused = refusal("NO_BLOCKS")
+    held = None
+    if refused is None and documents:
+        held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
+        if (mine := own.blocks()) is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
+            return outside, held  # as the choice would say after the source was read whole
+    refused = refused or code_refusal(project, root, state, attempt, source, own.files) or model_inputs.outcome_refusal(source, "plan")
+    return refused, held
 
 
 def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, own: _Own,
@@ -562,51 +734,28 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
     context in place of «the same inputs»; what one receipt of it says of the documents comes before the code, and the code after what needs no file of
     the two runs (``next`` asks every earlier run of the project):
     ``{source, effective, blocks, blocks_digest, answers}`` (the fragments its batches recorded), or
-    ``{reason}`` — why nothing is carried from it.  A file of the source that does not read as its journal binds it is REUSE_SOURCE_INVALID, and a run
+    ``{reason, code}`` — why nothing is carried from it.  A file of the source that does not read as its journal binds it is REUSE_SOURCE_INVALID, and a run
     that is no run to read MODEL_REUSE_REFUSED, as for a reuse.  *wait*: for the lock of that run (``run_lock.for_one_read``)."""
     from tools import model_inputs, pilot_state
     from tools.orchestrate_test_case_revision import journal_assembly
 
     if run_id == root.name:
         raise model_inputs.ModelReuseRefused("MODEL_REUSE_REFUSED: тот же прогон — переиспользуется только прошлый прогон")
-    if attempt["policy_profile"] != PROFILE_CASES_ONLY or _csv_given(root):
-        return {"reason": NEVER_CARRIED}
+    if (never := cases_never_carried(root, attempt)) is not None:
+        return _said(run_id, never)
     with pilot_state.as_recorded(Path(project) / ".pilot-runs" / run_id):  # its documents may have changed: the files of the code are compared apart (``code_differences``)
         source = model_inputs.run_source(project, run_id, whole=False, wait=wait)
         pack = model_inputs.skill_pack_digest()
-
-        def other_code() -> str | None:
-            changed = code_differences(project, root, state, attempt, source, own.files)
-            more = f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""
-            return f"код не тот, что у источника: {', '.join(changed[:_NAMED])}{more}" if changed else None
-
-        satt = str(source["attempt"]["attempt_id"])
-
-        def other_samples() -> str | None:  # an input of the generator beside the code: the receipt of the style samples, as a request names it
-            def digest(name: str, at: Path, held: Mapping[str, Any], of: Mapping[str, Any]) -> Any:  # a receipt the journal names is read strictly, as the prints of the documents are
-                if pilot_state.publication_in(held, str(of["attempt_id"]), "style-samples") is None:
-                    return None
-                return model_inputs.strict_read(name, "style-samples", lambda: pilot_state.read_attempt_receipt(at, str(of["attempt_id"]), "style-samples", "ARTIFACT_PUBLISHED")["record"]["style_samples"]["digest"])
-
-            mine, theirs = digest(root.name, root, state, attempt), digest(run_id, source["root"], source["state"], source["attempt"])
-            return None if mine == theirs else "входы иные: образцы стиля (.skillsrc style.samples)"
-
-        refusal = model_inputs.source_refusal(source, str(attempt.get("module")), "plan")
-        refusal = refusal or ("кейсы прогона с --cases не переносятся" if _csv_given(source["root"]) else None)
-        refusal = refusal or model_inputs.other_pack(source, "plan", pack)
-        if refusal is None and pilot_state.publication_in(source["state"], satt, BLOCKS_KIND) is None:
-            refusal = f"у него нет квитанции {BLOCKS_KIND}"
-        if refusal is None:
-            held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
-            if (mine := own.blocks()) is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
-                return {"reason": outside, "decided": True}  # as the choice would say after the source was read whole
-        refusal = refusal or other_code() or other_samples() or model_inputs.outcome_refusal(source, "plan")
-        if refusal is None:
+        refused, held = cheap_refusal(project, root, state, attempt, source, own, pack)
+        if refused is not None and refused.code in _DECIDED:
+            return _said(run_id, refused, decided=True)
+        if refused is None:
             source = model_inputs.run_source(project, run_id, wait=wait)  # the whole journal and every answer, strictly — after the refusals that need none
             source["aside"] = {row["path"] for row in held["record"]["blocks"]["documents"]} if own.blocks() is not None else set()  # the blocks of these are proved above
-            refusal = model_inputs.other_pack(source, "plan", pack) or model_inputs.cases_refusal(project, root, state, str(attempt["attempt_id"]), source, "plan")
-        if refusal is not None:
-            return {"reason": f"прогон {run_id}: " + (PACK_UPDATED if refusal.startswith("пакет иной") else refusal)}  # the fingerprints are for the log, not for the human
+            refused = model_inputs.other_pack(source, "plan", pack) or model_inputs.cases_refusal(project, root, state, str(attempt["attempt_id"]), source, "plan")
+        if refused is not None:
+            return _said(run_id, refused)  # the fingerprints are for the log (``details``), not for the human
+        satt = str(source["attempt"]["attempt_id"])
         effective = model_inputs.strict_read(run_id, "effective-canonical", lambda: pilot_state.read_effective_canonical(source["root"], satt))
         answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
         return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers}
@@ -615,50 +764,50 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
 def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
                requirements: Sequence[Mapping[str, Any]], wait: float | None = None, own: _Own | None = None) -> dict[str, Any]:
     """What a plan of this run that plans *requirements* — those of its marker left in the scope — carries from run *run_id*: the source
-    (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` alone.  *own*: of a search that asks many runs."""
+    (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` (and its ``code``) alone.  *own*: of a search that asks many runs."""
     own = own or _own(project, root, state, attempt)
     found = read_source(project, root, state, attempt, run_id, own, wait)
     if "reason" in found:
         return found
     blocks = own.blocks()
     if blocks is None:
-        return {"reason": "документ этого прогона изменён или пропал"}
+        return _said(run_id, refusal("DOC_GONE"))
     choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"])
-    return {**found, "choice": choice} if choice["carried"] else {"reason": choice["reason"], "decided": True}  # decided: a source that reads, the choice refused
+    return {**found, "choice": choice} if choice["carried"] else {"reason": choice["reason"], "code": choice["code"], "decided": True}  # decided: a source that reads, the choice refused
 
 
-PACK_UPDATED = "пакет обновлён с прошлого прогона — кейсы пишутся заново"
-NEVER_CARRIED = "в прогон с автотестами или с --cases кейсы не переносятся"
+_DECIDED = frozenset({"DOCS_SET", "DOCS_OUTSIDE"})  # the refusals of ``cheap_refusal`` the choice would make after the source was read whole
 
 
-def plan_source(run_root: Path) -> tuple[str | None, str | None]:
+def plan_source(run_root: Path, only: str | None = None, runs: Sequence[Path] | None = None) -> tuple[str | None, str | None]:
     """``(run, None)``: the newest earlier run of the project whose cases the plan of this run carries (:func:`carry_from`); ``(None, reason)``: there
     is none — *reason* is that of the newest earlier run that reads and whose cases the choice refuses, else of the newest that says one; ``(None, None)``: no earlier run, or nothing to say.  Only reads; a run that is
-    busy, does not read or carries nothing is passed over, and whatever fails here leaves the ordinary plan."""
+    busy, does not read or carries nothing is passed over, and whatever fails here leaves the ordinary plan.  *only*: that one earlier run; *runs*: the earlier
+    runs a caller has searched (:func:`earlier_runs`) already."""
     from tools import model_inputs, pilot_state
     from tools.batch_assembly import in_scope_requirements
-    from tools.run_store import project_of, run_roots
+    from tools.run_store import project_of
 
     failures = (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError)  # a journal, a receipt, a lock, a refusal
     root, said, decided = Path(run_root).resolve(), None, None
     with contextlib.suppress(*failures), pilot_state.closure_cache():
         project, state = project_of(root), pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
-        runs = [path for path in run_roots(project) if path.name != root.name and (path / "events.jsonl").is_file()]
-        if not runs:
+        found = earlier_runs(project, root, only) if runs is None else [path for path in runs if only in (None, path.name)]
+        if not found:
             return None, None
-        if cases_never_carried(root, attempt):
-            return None, NEVER_CARRIED  # nothing is carried into such a run: nothing more is read
+        if (never := cases_never_carried(root, attempt)) is not None:
+            return None, say(never)  # nothing is carried into such a run: nothing more is read
         inputs = model_inputs.plan_inputs(root, str(attempt["attempt_id"]), state)
         wanted = in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]})
         own = _own(project, root, state, attempt)
-        for path in sorted(runs, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True):
+        for path in found:
             with contextlib.suppress(*failures):
-                found = carry_from(project, root, state, attempt, path.name, wanted, wait=1.0, own=own)
-                if "reason" not in found:
+                got = carry_from(project, root, state, attempt, path.name, wanted, wait=1.0, own=own)
+                if "reason" not in got:
                     return path.name, None
-                said = said or str(found["reason"])
-                decided = decided or (str(found["reason"]) if found.get("decided") else None)
+                said = said or str(got["reason"])
+                decided = decided or (str(got["reason"]) if got.get("decided") else None)
     return None, decided or said
 
 
@@ -678,32 +827,158 @@ def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
     return attempt_id, False, None
 
 
-def _has_earlier_runs(run_root: Path) -> bool:
-    from tools.run_store import project_of, run_roots
-
-    return any(path.name != run_root.name and (path / "events.jsonl").is_file() for path in run_roots(project_of(run_root)))
-
-
 def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> tuple[str, str | None]:
     """What ``next`` adds to its command, and for the plan with no source the reason it carries nothing (:func:`plan_source`), as ``(flag, reason)``;
     the flag: ``--reuse-from`` of the run the suggestion of the scan (``marker_reuse_suggestion``) offers for *stage*, and for the
     plan, where it offers none, the run the plan carries cases from (:func:`plan_source`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
-    anew takes no flag on.  Before any model stage was asked the search is the scan's again.  No source, no flag."""
+    anew takes no flag on.  Before any model stage was asked the search is the scan's again.  No source, no flag.  The earlier runs are searched once, for both."""
     from tools import pilot_state
     from tools.run_scan import command_token
+    from tools.run_store import project_of  # as ``plan_source`` takes it
 
     found = reason = None
+    runs: list[Path] | None = None
     if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
         with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
+            root = Path(run_root).resolve()
+            runs = earlier_runs(project_of(root), root)
             suggestion = offer
-            if suggestion is None and _has_earlier_runs(run_root):
+            if suggestion is None and runs:
                 attempt_id, asked, source = _taken_from(run_root)
-                suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+                suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source, runs=runs) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id, runs=runs)
             found = (suggestion or {}).get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in (suggestion or {}).get("stages") or []) else None
         if not found and stage == "plan":
-            found, reason = plan_source(run_root)
+            found, reason = plan_source(run_root, runs=runs)
     return (f" --reuse-from {command_token(found)}" if found else ""), reason
+
+
+# ---- what a repeat takes: the verdict ------------------------------------------------------------------------------------------------------
+
+KINDS = ("marker", "cases", "review", "automation")  # what an earlier run gives: the marking, the plan and the batches of cases, the review of them, the autotests
+_REVIEW_STAGES = ("tc-reviewer:canonical", "tc-generator:rework-1", "tc-reviewer:rework-1")
+
+
+def _kind(taken: str, refused: Refusal | None = None, stages: Sequence[Mapping[str, Any]] = (), items: Sequence[Mapping[str, Any]] = (), **details: Any) -> dict[str, Any]:
+    return {"taken": taken, "code": refused.code if refused else None, "text": say(refused) if refused else None,
+            "details": {**(refused.details if refused else {}), **details}, "items": list(items), "stages": list(stages)}
+
+
+def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str | None = None, runs: Sequence[Path] | None = None) -> dict[str, Any]:
+    """What this run takes from the earlier runs of its project — decided once, over one search of them (:func:`earlier_runs`), by the same conditions ``next`` reads
+    (:func:`cheap_refusal`) and in the same words (``REASONS``):
+
+    ``{run_id, tried, kinds}`` — ``run_id``: the run whose marker (and what follows it) the scan offers, None where none is; ``tried``: the earlier run the answer is about —
+    the one offered, else the newest that fits a carry of groups, else the newest that read —; ``kinds``: of each of ``KINDS`` ``{taken, code, text, details, items, stages}``,
+    ``taken`` — ``all``, ``part``, ``none``, or ``later``: the inputs differ — an edited document —, the groups are told by ``next`` once the marking is there.  ``items``: the
+    units a kind is decided on, a group of requirements today — see :func:`aggregate`, :func:`say_items`.  The first run that fits wins; a reason is told only where none does.
+    *only*: that one earlier run; *runs*: the earlier runs a caller has searched already."""
+    from tools import model_inputs  # up the layers only inside a function
+    from tools.model_records import as_recorded  # the owners of the names (the facade only counts)
+    from tools.run_journal import closure_cache, derive_state  # the same
+    from tools.run_store import project_of  # as ``plan_source`` takes it
+
+    root = Path(run_root).resolve()
+    with closure_cache():
+        project, state = project_of(root), derive_state(root)
+        attempt = model_inputs.attempt_of(state, attempt_id) if attempt_id else state["attempts"][-1]
+        found = earlier_runs(project, root, only) if runs is None else [path for path in runs if only in (None, path.name)]
+        current, pack = model_inputs.marker_inputs(root, state, attempt), model_inputs.skill_pack_digest()
+        reads: list[dict[str, Any]] = []
+        for path in found:
+            if (read := model_inputs.marker_offer(project, root, state, attempt, path.name, current, pack)) is not None:
+                reads.append(read)
+                if read["refusal"] is None:
+                    break
+        offered = reads[-1] if reads and reads[-1]["refusal"] is None else None
+        never = cases_never_carried(root, attempt) if found else None
+        own = _Own(functools.cache(lambda: _frozen_files(project, root, state, attempt, live=True)), lambda: None)  # no marking yet: its documents are told by ``next``
+
+        def carries(read: Mapping[str, Any]) -> Refusal | None:  # the conditions of a carry that need no marking: None — the groups are told after it
+            if never is not None:
+                return never
+            try:
+                with as_recorded(read["source"]["root"]):
+                    return cheap_refusal(project, root, state, attempt, read["source"], own, pack, documents=False)[0]
+            except model_inputs.ReuseSourceInvalid as error:
+                return refusal("SOURCE_INVALID", text=str(error))
+
+        answered, why = offered, None
+        if offered is not None:
+            why = offered["flag"].get("cases")
+            if why is not None and why.code == "INPUTS_DIFFER":  # whole reuse needs the same inputs; the groups of a carry need the same code
+                why = carries(offered)
+        else:
+            for read in reads:
+                try:
+                    here = carries(read)
+                except (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError):  # a source that does not read says nothing and the search goes on
+                    continue
+                if answered is None or here is None:
+                    answered, why = read, here
+                if here is None:
+                    break
+        if answered is None:
+            why = never
+        return _verdict(project, root, attempt, offered, answered, why)
+
+
+def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dict[str, Any] | None, answered: dict[str, Any] | None, why: Refusal | None) -> dict[str, Any]:
+    """The ``kinds`` of :func:`repeat_verdict` from what the earlier runs said: *offered* the run whose marker is taken, *answered* the run the answer is about, *why* the
+    refusal of a carry that needs no marking — None: there is none, the groups are told after it."""
+    from tools import model_inputs  # up the layers only inside a function
+
+    rows, flag = (offered["rows"], offered["flag"]) if offered else ([], {})
+    marker_refused = answered["refusal"] if answered is not None and offered is None else None
+    differences, files = (answered["differences"] if marker_refused is not None else []), None
+    if marker_refused is not None and marker_refused.code == "INPUTS_DIFFER" and any(str(row["input"]).startswith("inventory") for row in differences):
+        said, files = model_inputs.changed_files(project, root, attempt, answered["source"])  # which files differ is the better words of «входы иные»
+        marker_refused = refusal("INPUTS_DIFFER", **{**marker_refused.details, **({"names": said[2:]} if said else {})})
+    by_inputs = marker_refused if offered is None else flag.get("cases")  # the inputs differ: the whole reuse is not, the groups of a carry may be
+    by_inputs = by_inputs if by_inputs is not None and by_inputs.code == "INPUTS_DIFFER" else None
+    if offered is not None and flag.get("cases") is None:
+        taken, said_why = "all", None
+    elif why is None and by_inputs is not None:
+        taken, said_why = "later", refusal("DOC_EDITED_LATER", **by_inputs.details)
+    else:
+        taken, said_why = "none", why if why is not None else flag.get("cases")
+    marker_rows = [row for row in rows if row["stage"].startswith("context-marker:")]
+    review_rows = [row for row in rows if row["stage"] in _REVIEW_STAGES]
+    automation_rows = [row for row in rows if row["stage"] == "tc-to-autotest:r1"]
+    cases_rows = [row for row in rows if not (row in marker_rows or row in review_rows or row in automation_rows)]
+    kinds = {
+        "marker": _kind("all" if offered else "none", marker_refused, marker_rows, **({"differences": differences} if differences else {}), **({"files": files} if files else {})),
+        "cases": _kind(taken, said_why, cases_rows),
+        "review": _kind("all" if offered and flag.get("cases") is None else "none", None, review_rows),
+        "automation": _kind("all" if automation_rows else "none", flag.get("automation"), automation_rows),
+    }
+    return {"run_id": offered["run_id"] if offered else None, "tried": answered["run_id"] if answered else None, "kinds": kinds}
+
+
+def reuse_as_scan_answer(verdict: Mapping[str, Any]) -> dict[str, Any]:
+    """:func:`repeat_verdict` as the ``reuse`` of the answer of ``scan``: ``run_id`` and ``stages`` of an offer, else ``source_run_id``, the ``reason`` of the marker and
+    its ``differences`` and ``files``; ``cases`` and ``automation`` where those are not offered, each with its ``code``, ``details`` and — for the cases — ``taken``."""
+    kinds, tried = verdict["kinds"], verdict["tried"]
+    marker = kinds["marker"]
+    answer: dict[str, Any] = {"run_id": verdict["run_id"]}
+    if verdict["run_id"] is not None:
+        answer["stages"] = [row for name in KINDS for row in kinds[name]["stages"]]
+    elif tried is None:
+        answer.update(reason=REASONS["NO_SOURCE"], code="NO_SOURCE")
+    else:
+        details = dict(marker["details"])
+        answer.update(source_run_id=tried, reason=_line(tried, marker["code"], marker["text"]), code=marker["code"], details={key: value for key, value in details.items() if key not in ("differences", "files")},
+                      **{key: details[key] for key in ("differences", "files") if key in details})
+    cases = kinds["cases"]
+    if cases["code"] and (verdict["run_id"] is not None or cases["code"] != answer.get("code") or cases["taken"] == "later"):
+        answer["cases"] = {"reused": False, "taken": cases["taken"], "code": cases["code"], "reason": _line(tried, cases["code"], cases["text"]), "details": cases["details"]}
+    if kinds["automation"]["code"]:
+        answer["automation"] = {"reused": False, "code": kinds["automation"]["code"], "reason": _line(tried, kinds["automation"]["code"], kinds["automation"]["text"]), "details": kinds["automation"]["details"]}
+    return answer
+
+
+def _line(run_id: str | None, code: str, text: str) -> str:
+    return text if run_id is None or code in _OF_THE_RUN else f"прогон {run_id}: {text}"
 
 
 def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> Mapping[str, Any] | None:
@@ -904,7 +1179,8 @@ def generator_labels(root: Path, attempt_id: str) -> list[str]:
 
 def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """What the report says of a carry: of the cases of the accepted set *accepted*, how many stand as carried (by the id and digest the receipt
-    carried-cases names), from which run and written by which models; None for a run that carries nothing, or without an accepted set."""
+    carried-cases names), from which run and written by which models, the requirements the carry found changed (``affected``) and the ids of the cases written anew
+    (``anew``) — the records of this run alone, no earlier run is read; None for a run that carries nothing, or without an accepted set."""
     from tools import model_inputs, pilot_state
     from tools.run_store import project_of
 
@@ -916,9 +1192,10 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             return None
         listed = {(case["case_id"], case["digest"]): row for row in recorded["batches"] for case in row["cases"]}
         rows = [listed[key] for case in accepted["test_cases"] if (key := (case["case_id"], case_digest(case))) in listed]
+        anew = [case["case_id"] for case in accepted["test_cases"] if (case["case_id"], case_digest(case)) not in listed]
     except (KeyError, OSError, TypeError, ValueError):
         return None
-    return {"run_id": recorded["source"]["run_id"], "cases": len(accepted["test_cases"]), "carried": len(rows),
+    return {"run_id": recorded["source"]["run_id"], "cases": len(accepted["test_cases"]), "carried": len(rows), "affected": list(recorded["affected"]), "anew": anew,
             "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"]))}
 
 
@@ -934,7 +1211,7 @@ def volume_note(plan: Mapping[str, Any]) -> str:
     """The volume of the run, so that the person sees at once how long it will take (the last note of every plan)."""
     counted = len(plan["source_requirements"])  # the excluded requirements get no cases
     return (f"пачек {len(plan['batches'])}, требований {counted}" + (f" (вне охвата {len(plan['out_of_scope'])})" if plan.get("out_of_scope") else "")
-            + f", ориентировочно кейсов {counted}×2–3 ({counted * 2}–{counted * 3})")
+            + f", ориентировочно кейсов {counted}×1,5–4 ({-(-counted * 3 // 2)}–{counted * 4})")
 
 
 def in_requirement_order(plan: Mapping[str, Any], ordered: Sequence[Mapping[str, Any]], document: dict[str, Any]) -> None:

@@ -110,7 +110,7 @@ def _run_with(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, kind: st
 
 SITES: dict[str, Callable[[SimpleNamespace], Any]] = {
     "init_skillsrc._open_runs": lambda ctx: init_skillsrc._open_runs(ctx.project),
-    "carry._has_earlier_runs": lambda ctx: carry._has_earlier_runs(ctx.root),
+    "carry.earlier_runs": lambda ctx: carry.earlier_runs(ctx.project, ctx.root),
     "carry.plan_source": lambda ctx: carry.plan_source(ctx.root),
     "run_scan._open_run_of": lambda ctx: run_scan._open_run_of(ctx.project, {"module": None, "docs": [], "profile": "local-pilot-v1"}),
     "existing_tests.own_files": lambda ctx: existing_tests.own_files(ctx.project, {"files": []}),

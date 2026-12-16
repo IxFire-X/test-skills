@@ -272,7 +272,7 @@ def test_other_inputs_cancel_the_reuse_and_the_input_is_named(tmp_path: Path, mo
     stage = f"tc-generator:{json.loads(Path(src['plan']).read_bytes())['batches'][0]['batch_id']}"
     with pytest.raises(pilot_state.ModelReuseRefused) as refused:
         pilot_state.check_reuse(run_root, attempt_id, stage, src["run_root"].name)
-    assert {"file": "inventory", "package": "пакет иной"}[change] in str(refused.value)
+    assert {"file": "inventory", "package": "пакет обновлён"}[change] in str(refused.value)
 
 
 def test_the_scan_does_not_offer_a_source_with_other_inputs_and_names_them(tmp_path: Path) -> None:

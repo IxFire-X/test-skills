@@ -19,7 +19,7 @@ from tests.test_carry import _accepted, _samples
 from tests.test_carry_flow import _lines, _repeat
 from tests.test_pack_profile import copy_profile
 from tests.test_reuse_cases import _all, _follow, _source
-from tools import carry, model_inputs, run_report, run_store
+from tools import carry, model_inputs, run_report
 from tools.pilot_state import derive_state, marker_reuse_suggestion
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,8 +145,8 @@ def test_an_older_run_that_fits_is_taken_when_the_newer_is_refused(pack: Path, s
 
 def test_a_command_searches_the_earlier_runs_once(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     root, _attempt_id = _repeat(pack, source, _lines(3))
-    real, seen = run_store.run_roots, []
-    monkeypatch.setattr(run_store, "run_roots", lambda *args, **how: seen.append(args) or real(*args, **how))
+    real, seen = carry.earlier_runs, []
+    monkeypatch.setattr(carry, "earlier_runs", lambda *args, **how: seen.append(args) or real(*args, **how))
     carry.reuse_advice(root, "prepare", "plan")
     assert len(seen) == 1
 

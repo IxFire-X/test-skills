@@ -71,7 +71,7 @@ ROWS = (
     ("upstream", "run_scan:_task_document_scope", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "the names of a delta that are gone come from a document the inventory judged first; the rest: paths of the project, counts, names of OpenSpec folders", 21),
     ("carrier", "run_scan:_style_samples,_reference_cases", "", (Q + "test_a_header_that_is_a_secret_is_not_said_by_the_samples_of_style", Q + "test_a_header_that_is_a_secret_is_not_said_by_the_reference"),
      "the text of ZephyrCsvError and CasesImportError, judged where raised (parse_zephyr_csv, refuse_secrets); the path of the CSV", 3),
-    ("carrier", "run_scan:_inventory_invalid_detail,_marker_reuse", "", (), "ModulePathError is a reason that carries nothing of the project's text, the schema cause is fixed; the error of the journals of a run is the package's own", 3),
+    ("carrier", "run_scan:_inventory_invalid_detail,_marker_reuse", "", (), "ModulePathError is a reason that carries nothing of the project's text, the schema cause is fixed; the error of the journals of a run is the package's own", 2),
     ("carrier", "scan_plan:verdict", "", (), "the detail and the fix of a stop are judged where the stop is raised", 3),
     ("id", "run_scan:project_not_found,printed,_next_command,_local_input,_missing_path_fix,_input_files,expand_docs,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_command,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
      "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids", 61),

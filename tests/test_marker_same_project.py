@@ -194,7 +194,7 @@ def test_a_receipt_of_the_source_that_does_not_read_is_a_refusal_not_a_skip(tmp_
     with pytest.raises(pilot_state.ReuseSourceInvalid):
         _request(run_root, attempt_id, inputs, source_root.name)
     reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
-    assert reuse["run_id"] is None and reuse["reason"].startswith("REUSE_SOURCE_INVALID")
+    assert reuse["run_id"] is None and "REUSE_SOURCE_INVALID" in reuse["reason"]
 
 
 def test_the_receipt_of_the_new_run_is_read_against_the_live_files_as_before(tmp_path: Path) -> None:

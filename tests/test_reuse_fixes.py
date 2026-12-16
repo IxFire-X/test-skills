@@ -104,7 +104,7 @@ def test_a_part_of_the_marker_made_under_another_package_is_not_taken(tmp_path: 
     src = _source(tmp_path)
     run_root, attempt_id = _new(src["project"])
     source_id, stage = _parts_source(src["project"], monkeypatch, "sha256:" + "e" * 64)  # the merge is under the package of this tree, the part is not
-    with pytest.raises(pilot_state.ModelReuseRefused, match="пакет иной"):
+    with pytest.raises(pilot_state.ModelReuseRefused, match="пакет обновлён"):
         pilot_state.check_reuse(run_root, attempt_id, stage, source_id)
 
 
@@ -123,7 +123,7 @@ def test_a_source_of_another_package_is_refused_as_such_even_when_its_answers_do
     monkeypatch.setattr(pilot_state, "skill_pack_digest", lambda: "sha256:" + "e" * 64)
     path, kept = _damaged(accepted["run_root"], "model-stage-artifacts", b"test_cases")  # what a reader of today does not take of a past version
     try:
-        with pytest.raises(pilot_state.ModelReuseRefused, match="пакет иной"):
+        with pytest.raises(pilot_state.ModelReuseRefused, match="пакет обновлён"):
             _reuse(run, run["stages"][0])
     finally:
         path.write_bytes(kept)
@@ -237,7 +237,7 @@ def test_a_source_of_another_package_is_named_so_even_with_the_review_that_needs
     monkeypatch.setattr(pilot_state, "skill_pack_digest", lambda: "sha256:" + "e" * 64)
     path, kept = _damaged(caught["run_root"], "model-stage-artifacts", b"test_cases")  # what a reader of today does not take of a past version
     try:
-        with pytest.raises(pilot_state.ModelReuseRefused, match="пакет иной"):  # not REUSE_SOURCE_INVALID: the outcome is worked out after the package
+        with pytest.raises(pilot_state.ModelReuseRefused, match="пакет обновлён"):  # not REUSE_SOURCE_INVALID: the outcome is worked out after the package
             _reuse(run, run["stages"][0])
     finally:
         path.write_bytes(kept)
@@ -265,7 +265,7 @@ def test_the_scan_names_the_files_of_the_project_that_changed_since_the_source(t
     run_root, attempt_id = _new(src["project"])
     offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] is None and offered["files"] == {"added": {"count": 1, "paths": ["src/added_one.py"]}}, offered
-    assert offered["reason"] == "входы иные: в проекте изменились файлы — появились 1: src/added_one.py"
+    assert offered["reason"] == f"прогон {offered['source_run_id']}: входы иные: в проекте изменились файлы — появились 1: src/added_one.py"
 
 
 def test_a_build_directory_that_appeared_since_the_source_is_no_change_of_the_project(tmp_path: Path) -> None:

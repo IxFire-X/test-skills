@@ -524,7 +524,7 @@ def test_a_source_a_refusal_without_files_stops_is_not_compared_by_its_code(tmp_
     if why == "пакет иной":
         monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
     monkeypatch.setattr(carry, "code_differences", lambda *_runs: pytest.fail("код сравнивают после отказов, которым файлы не нужны"))
-    assert {"пакет иной": carry.PACK_UPDATED}.get(why, why) in _found(source, run_root)["reason"]
+    assert {"пакет иной": carry.REASONS["PACK_UPDATED"]}.get(why, why) in _found(source, run_root)["reason"]
 
 
 def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -534,7 +534,7 @@ def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_pa
     monkeypatch.setattr(carry, "code_differences", lambda *_runs: pytest.fail("код сравнивают у источника, которого отсеяла квитанция"))
     read, how_whole = model_inputs.run_source, []
     monkeypatch.setattr(model_inputs, "run_source", lambda *asked, **how: how_whole.append(how.get("whole", True)) or read(*asked, **how))
-    assert _found(source, run_root) == {"reason": f"изменены строки вне блоков требований: {PAGE}", "decided": True}
+    assert _found(source, run_root) == {"reason": f"изменены строки вне блоков требований: {PAGE}", "code": "DOCS_OUTSIDE", "decided": True}
     assert how_whole == [False]  # the source is never read whole
 
 
@@ -654,8 +654,8 @@ def test_a_receipt_of_style_samples_of_the_source_that_does_not_read_carries_not
 def test_no_earlier_run_says_nothing_and_a_run_that_never_carries_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted(tmp_path, monkeypatch)
     run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
-    monkeypatch.setattr(carry, "cases_never_carried", lambda *_run: True)
-    assert carry.plan_source(run_root) == (None, "в прогон с автотестами или с --cases кейсы не переносятся")
+    monkeypatch.setattr(carry, "cases_never_carried", lambda *_run: carry.refusal("NO_CARRY_AUTOTESTS"))
+    assert carry.plan_source(run_root) == (None, carry.REASONS["NO_CARRY_AUTOTESTS"])
     assert carry.plan_source(run_root)[0] is None
 
 
@@ -709,7 +709,7 @@ def test_a_package_that_changed_is_said_in_a_short_phrase_without_the_fingerprin
     run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
     monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
     reason = carry.plan_source(run_root)[1]
-    assert reason == f"прогон {source['run_root'].name}: {carry.PACK_UPDATED}" and "skill_pack_digest" not in reason
+    assert reason == f"прогон {source['run_root'].name}: {carry.REASONS['PACK_UPDATED']}" and "skill_pack_digest" not in reason
 
 
 def test_the_reason_of_a_source_the_choice_refused_wins_over_a_newer_one_that_does_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

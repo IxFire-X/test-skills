@@ -16,7 +16,7 @@ KNOWN: dict[str, int] = {
     "assemble_sections.py": 5,
     "automation_validation.py": 5,
     "batch_assembly.py": 1,
-    "carry.py": 53,
+    "carry.py": 52,
     "cases_import.py": 23,
     "context_marker_parts.py": 15,
     "contract_check.py": 2,
