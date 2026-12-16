@@ -1354,10 +1354,11 @@ def carried_note(choice: Mapping[str, Any]) -> str:
 def operations_to_check(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, list[str]]:
     """``{operation id → the carried cases that call it}`` of the operations whose description the edit touched, from the receipt ``carried-cases`` of the run —
     what the reviewer is told of (``review_view``); empty where the run carries nothing or the receipt names none."""
-    from tools import model_inputs, pilot_state  # the journal takes this module: up the layers only inside a function
+    from tools import model_inputs  # the journal takes this module: up the layers only inside a function
+    from tools.run_receipts import publication_in  # the owner of the name, not the facade (test_pilot_state_refs: no more references)
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
-    if pilot_state.publication_in(state, attempt_id, CARRIED_KIND) is None:
+    if publication_in(state, attempt_id, CARRIED_KIND) is None:
         return {}
     recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
     return {row["capability_id"]: list(row["case_ids"]) for row in (recorded or {}).get("operations_to_check", ())}
