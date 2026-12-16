@@ -38,8 +38,6 @@ IDENTIFIERS = {"attempt_id": "hex id of the attempt", "stage": "name from the cl
 SPECIFIC = {
     ("module_ids.py", "given"): "MODULE_ID_LEGACY is raised only when the value is the old hex form of the id (legacy_warning)",
     ("module_ids.py", "current"): "id made by module_id_for: [A-Za-z0-9_/-] or hex",
-    ("ready.py", "target"): "the text of the STOP row for the --target the person typed, not a command to run",
-    ("ready.py", "profile"): "a choice of the parser (cases-only-v1 | local-pilot-v1)",
     ("finalize_attempt.py", "code"): "an abandon code of a closed table",
     ("model_inputs.py", "run_id"): "read as a run by _checked_source on the lines above: _run_source takes no name but 32 hex",
     ("stage_steps.py", "reuse_from"): "the source of a reuse, read as a run by check_reuse before the review is opened: _run_source takes no name but 32 hex",
