@@ -302,3 +302,13 @@ frames = "\n".join(f"\tat p.G.m(G.java:{n})" for n in range(1, 5))
 def run():
     assert failure_class("java.lang.IllegalStateException", "java.lang.IllegalStateException: x\n" + frames, frozenset(), {"p.G": lines})[0] in {"check", "test_code"}
 """, 0.25)
+
+
+def test_the_guard_reads_a_dotted_type_of_many_words_and_a_literal_of_many_spaces() -> None:  # covers: CHECK_TYPE, _ONE; a type of 15 000 words, a string of 60 000 signs of white space, 9 000 open calls
+    _time(r"""
+from tools.autotest_guard import guard
+body = "x = " + "Aa." * 15_000 + "Check.b(); String s = \"" + "a b " * 15_000 + "\"; int y = " + "f(" * 9_000 + "1" + ")" * 9_000 + ";"
+text = ("class T { @Test void a() { " + body + " } }").encode()
+def run():
+    guard("java", text, text + b" ", selected=frozenset({"a"}), main_types=frozenset(), stand_env=None)
+""", 2.0)

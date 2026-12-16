@@ -367,3 +367,48 @@ def test_tests_of_names_the_tests_of_a_file() -> None:
 @pytest.mark.parametrize("name", ["guard", "check_lines", "helper_reach", "new_surface", "junit_tests", "Violation"])
 def test_the_names_of_the_interface_are_there(name: str) -> None:
     assert hasattr(guard_module, name)
+
+
+# ---- a file of a model that is hostile is read in time, and a file that cannot be read is a refusal, not a crash ---------------------------------
+
+def _hostile() -> dict[str, tuple[str, str]]:
+    n = 9000
+    return {
+        "nested calls": ("int x = " + "f(" * n + "1" + ")" * n + "; assertEquals(1, x);", ""),
+        "nested blocks": ("{" * n + "assertEquals(1, f());" + "}" * n, ""),
+        "many locals": (" ".join(f"int x{i} = f({i});" for i in range(3000)) + " assertEquals(1, x1);", ""),
+        "a chain of locals": (" ".join(f"int x{i} = f(x{i - 1});" if i else "int x0 = 1;" for i in range(3000)) + " assertEquals(x2999, g());", ""),
+        "a chain of helpers": ("h0();", " ".join(f"void h{i}(int a) {{ assertEquals(a, 1); h{i + 1}(a); }}" for i in range(1500))),
+        "many methods": ("assertEquals(1, f());", " ".join(f"void h{i}() {{ h{i + 1}(); }}" for i in range(2500))),
+        "a long chain": ("assertThat(x)" + ".isNotNull()" * 6000 + ";", ""),
+        "a field with open calls": ("assertEquals(1, f());", "Object o = " + "g(" * n + ")" * n + ";"),
+        "a type of many words": ("assertEquals(1, f());", "Object o = " + "Aa." * 15_000 + "Check.b();"),
+        "a string of many spaces": ('String s = "' + "a b " * 15_000 + '"; assertEquals(1, f());', ""),
+        "unterminated": ('String s = "abc; assertEquals(1, f());', ""),
+        "an unterminated text block": ('String s = """abc; assertEquals(1, f());', ""),
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_hostile()))
+def test_a_hostile_file_is_gone_through_in_time_and_never_crashes(name: str) -> None:
+    import time
+
+    body, members = _hostile()[name]
+    before = f"class T {{ {members} @Test void a() {{ {body} }} }}".encode()
+    after = f"class T {{ {members} @Test void a() {{ {body} int q; }} }}".encode()
+    started = time.perf_counter()
+    found = guard("java", before, after, selected=A, main_types=frozenset({"X"}), stand_env="E")
+    check_lines("java", before)
+    new_surface("java", before, after)
+    helper_reach("java", before, after)
+    assert time.perf_counter() - started < 8 and all(v.rule in guard_module.REASONS for v in found)
+
+
+def test_a_file_the_reading_cannot_go_through_is_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_args):
+        raise RecursionError
+
+    monkeypatch.setattr(guard_module, "_statements", broken)
+    found = run(src(a_test("assertEquals(1, f());")), src(a_test("assertEquals(2, f());")))
+    assert [v.rule for v in found] == ["П10"] and "RecursionError" in found[0].text
+    assert check_lines("java", src(a_test("assertEquals(1, f());"))) == frozenset()
