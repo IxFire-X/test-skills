@@ -461,3 +461,120 @@ def test_an_id_too_long_to_be_one_is_not_opened_even_where_its_cases_exist() -> 
     token = f"{head}036..037"
     assert rc.named_cases(_finding(f"В {token} нет данных."), owners, rc.FOR_NOTE) == {token}  # as it stands: an ID of no case
     assert rc.named_cases(_finding(f"В {head}036..037 нет данных."), {}, rc.FOR_NOTE) == {token}
+
+
+# --- C7b: the notes of the first review of the automation — the last review that read a place speaks of it ---------------------------------------------------------
+
+def _autotest_note(message: str, *related: str, severity: str = "WARNING", evidence: tuple[str, ...] = ()) -> dict:
+    return {"severity": severity, "code": "WEAK_NAME", "message": message, "evidence": list(evidence), "related_ids": list(related)}
+
+
+def _unread(*notes: dict, move: bool = False) -> list[dict]:
+    """The notes of the first review that the second did not read: r2 is r1 with FILE-2 changed, the first review's finding names TC-batch-a-002 (so r2 reads that case and its file)."""
+    from tests.test_second_review_view import _pair, _review
+    from tools.automation_text import unchanged_plan
+    from tools.run_report import _unread_notes
+
+    document, first, second = _pair()
+    if move:  # the case 4 is tested by a method of FILE-3 too: r2 reads that file whole
+        relations = second["artifacts"]["implementation_relations"]
+        relations += [{**row, "file_id": "FILE-3", "symbol_id": "SYMBOL-003"} for row in relations if row["case_id"] == "TC-batch-a-004"]
+    plan = unchanged_plan(second, first, _review(corrections=(["TC-batch-a-002"],)), document)
+    assert plan is not None
+    return _unread_notes(list(notes), case_owners(document), second, plan)
+
+
+@pytest.mark.parametrize("related", [["TC-batch-a-003"], ["TC-batch-a-001", "TC-batch-a-003"], ["STEP-batch-a-003-01"], ["EXP-batch-a-003-01"], ["ASSERT-batch-a-003-01-1"],
+                                     ["FILE-3"], ["SYMBOL-003"], ["FILE-1", "SYMBOL-004"]])
+def test_a_note_of_the_first_review_on_what_the_second_did_not_read_lives(related: list[str]) -> None:
+    note = _autotest_note("Имя теста не говорит о пустой части.", *related)
+    assert _unread(note) == [note]
+
+
+@pytest.mark.parametrize("related", [["TC-batch-a-002"], ["STEP-batch-a-002-01"], ["EXP-batch-a-002-01"], ["ASSERT-batch-a-002-01-1"], ["FILE-2"], ["SYMBOL-002"],
+                                     ["TC-batch-a-003", "TC-batch-a-002"], ["FILE-3", "FILE-2"], [], ["FILE-9"], ["TC-batch-a-099"], ["SYMBOL-099"], ["TC-batch-a-003", "FILE-9"]])
+def test_a_note_that_touches_what_the_second_read_or_names_nothing_or_an_unknown_id_is_hidden(related: list[str]) -> None:
+    assert _unread(_autotest_note("Имя теста не говорит о пустой части.", *related)) == []
+
+
+@pytest.mark.parametrize("message, evidence", [
+    ("Как в TC-batch-a-002, имя неясно.", ()),
+    ("Имя в FILE-2 неясно.", ()),
+    ("Имя в SYMBOL-002 неясно.", ()),
+    ("Имя неясно.", ("tests/test_2.py",)),  # the path of a file the second read
+    ("TC-batch-a-003/-002: имена неясны.", ()),  # a shortened list opens to the cases it stands for
+    ("TC-batch-a-099: имя неясно.", ()),  # a case the document does not know
+])
+def test_a_note_that_names_a_read_or_an_unknown_place_in_its_text_is_hidden(message: str, evidence: tuple[str, ...]) -> None:
+    assert _unread(_autotest_note(message, "TC-batch-a-003", evidence=evidence)) == []
+
+
+def test_a_note_names_its_place_in_the_text_too() -> None:
+    note = _autotest_note("В TC-batch-a-004 имя неясно.", "TC-batch-a-003", evidence=("tests/test_3.py",))
+    assert _unread(note) == [note]  # the unread cases and files, named by id and by path, are as the ids of the note
+
+
+def test_only_a_warning_or_an_info_is_a_note() -> None:
+    assert _unread(_autotest_note("Слабо.", "TC-batch-a-003", severity="BLOCKING")) == []
+    assert _unread(_autotest_note("Слабо.", "TC-batch-a-003", severity="INFO"))
+
+
+def test_a_case_whose_file_the_second_read_is_read_though_it_was_not_shown() -> None:
+    assert _unread(_autotest_note("Слабо.", "TC-batch-a-003"), move=True) == []  # FILE-3 was read whole for the case 4: its code was in front of the second review
+    note = _autotest_note("Слабо.", "TC-batch-a-001")
+    assert _unread(note, move=True) == [note]
+
+
+def test_the_plan_of_the_second_review_is_public_and_one() -> None:
+    from tools import automation_text
+
+    assert callable(automation_text.unchanged_plan) and not hasattr(automation_text, "_unchanged_plan")  # the report asks the one source what the second review read
+
+
+def test_the_second_review_reads_it_all_where_two_files_would_be_one_on_a_case_blind_disk() -> None:
+    from tests.helpers_short import full_rows, generated, shaped_document
+    from tools.automation_text import render, unchanged_plan
+
+    document = shaped_document({"steps": [1]}, {"steps": [1]}, {"steps": [1]})
+    methods = {"TC-batch-a-001": ("FILE-a", "SYMBOL-001"), "TC-batch-a-002": ("FILE-A", "SYMBOL-002"), "TC-batch-a-003": ("FILE-c", "SYMBOL-003")}
+    first = generated(document, {"FILE-a": "def test_a(): pass\n", "FILE-A": "def test_b(): pass\n", "FILE-c": "def test_c(): pass\n"}, methods)
+    first["artifacts"]["implementation_relations"] = full_rows(document, methods)
+    second = {**first, "artifacts": {**first["artifacts"], "automation_revision": 2, "generated_files": [
+        {**row, "content": row["content"] + "# x\n", "content_digest": "sha256:" + "1" * 64} if row["file_id"] == "FILE-A" else row for row in first["artifacts"]["generated_files"]]}}
+    review = {"artifacts": {"autotest_review": {"findings": [{"severity": "BLOCKING", "related_ids": ["TC-batch-a-002"]}], "corrections": []}}}
+    assert render(second, "sha256:" + "0" * 64, document, first, review) is None  # the reviewer reads the JSON whole
+    assert unchanged_plan(second, first, review, document) is None  # and the report does not say it read less
+
+
+KEPT_AUTOTESTS = "Замечания первого ревью автотестов к местам, которых второе ревью не читало (с тех пор они не менялись). Это мелочи; автотесты код не менял."
+REWORK_AUTOTESTS = "Замечания ревью автотестов после доработки. Это мелочи; автотесты код не менял."
+
+
+def _rows(*groups: str) -> list[dict]:
+    return [{"severity": "WARNING", "code": f"N{number}", "related_ids": ["TC-S"], "dropped_ids": 0, "message": f"Текст {number}.", **({group: True} if group else {})}
+            for number, group in enumerate(groups, 1)]
+
+
+def test_report_md_gives_the_notes_of_the_automation_their_own_words_and_two_groups_one_section() -> None:
+    from tools.run_report import _notes_section
+
+    lines = _notes_section("Замечания ревью автотестов", "автотесты", {"count": 3, "items": _rows("rework", "kept", "")})
+    assert [line for line in lines if line.startswith(("##", "Замечания", "Ревью", "- "))] == [
+        "## Замечания ревью автотестов", "Замечания первого ревью автотестов к местам, которых второе ревью не читало; текст — в questions-for-analyst.md.", "- WARNING N2: TC-S",
+        "Замечания ревью автотестов после доработки; текст — в questions-for-analyst.md.", "- WARNING N1: TC-S",
+        "Ревью приняло автотесты с замечаниями-мелочами; текст — в questions-for-analyst.md.", "- WARNING N3: TC-S"]
+
+
+def test_the_questions_give_the_notes_of_the_automation_their_own_words_and_the_first_review_first() -> None:
+    from tools.run_report import analyst_questions
+
+    text = analyst_questions([], autotest_notes=_rows("rework", "kept"))
+    assert text.index(KEPT_AUTOTESTS) < text.index("Текст 2.") < text.index(REWORK_AUTOTESTS) < text.index("Текст 1.")
+    assert "кейсы код не менял" not in text and "к кейсам" not in text  # the words of the cases are for the cases
+
+
+def test_the_words_of_the_cases_stay_for_the_cases() -> None:
+    from tools.run_report import analyst_questions
+
+    text = analyst_questions([], notes=_rows("kept"), autotest_notes=_rows("kept"))
+    assert text.count("Замечания ревью к кейсам, которые вошли в набор без изменений") == 1 and text.count(KEPT_AUTOTESTS) == 1

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -550,3 +551,139 @@ def test_a_note_on_the_place_of_a_twin_reaches_nobody(tmp_path: Path, monkeypatc
                 finding("WARNING", [twin["expectation_id"]], f"{LEAK} порядок частей неудачен."), finding("INFO", [twin["case_id"]], REAL)]
     submit_review(run, canary_answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=findings))
     assert _texts(run) == [REAL] and LEAK not in "".join(_texts(run))
+
+
+# --- C7b: the second review of the automation does not read the files that did not change: the notes of the first review about them stay -----------------------
+
+FIRST_AUTO, SECOND_AUTO = "Первый круг: имя теста TC-batch-a-003 ничего не говорит о пустой части.", "Второй круг: проверка TC-batch-a-001 неточна."
+KEPT_AUTO = "Замечания первого ревью автотестов к местам, которых второе ревью не читало (с тех пор они не менялись). Это мелочи; автотесты код не менял."
+REWORK_AUTO = "Замечания ревью автотестов после доработки. Это мелочи; автотесты код не менял."
+
+
+def _a_note(message: str, *related: str, severity: str = "WARNING", code: str = "WEAK_NAME") -> dict:
+    return {"severity": severity, "code": code, "message": message, "evidence": ["relation"], "related_ids": list(related)}
+
+
+FIRST_FINDINGS = [_a_note("Проверка слабая.", "TC-batch-a-001", severity="BLOCKING", code="WEAK_ASSERT"), _a_note(FIRST_AUTO, "TC-batch-a-003"),
+                  _a_note("Это место второе ревью прочло.", "TC-batch-a-001", code="READ_BY_SECOND"), _a_note("Чужое место.", "FILE-9", code="UNKNOWN_ID")]  # the schema wants an ID in each finding: «no place» is the unit test's
+
+
+def _autotest_rounds(tmp_path: Path, first: list, second: list, changed: tuple[str, ...] = ("FILE-1",), verdict: str = "ПРИНЯТО") -> tuple[Path, str]:
+    """Four cases, four files; the first review sent the case 1 back, the second revision changed *changed* and was reviewed with *second*."""
+    from tests import helpers_mode_b
+    from tests.helpers_short import full_rows, generated, shaped_document
+
+    document = shaped_document(*({"steps": [1]} for _ in range(4)))
+    files = {f"FILE-{number}": f"def test_{number}():\n    assert {number} == {number}\n" for number in range(1, 5)}
+    methods = {f"TC-batch-a-00{number}": (f"FILE-{number}", f"SYMBOL-00{number}") for number in range(1, 5)}
+    original = helpers_mode_b.automation
+
+    def automation(doc: dict, revision: int = 1, **kwargs: object) -> dict:
+        built = original(doc, revision, **kwargs)["artifacts"]  # the source and the digests of the first revision and its review
+        answer = generated(doc, dict(files), methods, revision=revision)
+        answer["artifacts"].update({key: built[key] for key in ("source", "predecessor_automation_sha256", "correction_review_sha256")})
+        answer["artifacts"]["implementation_relations"] = full_rows(doc, methods)
+        for row in answer["artifacts"]["generated_files"] if revision == 2 else ():
+            if row["file_id"] in changed:
+                row["content"] += "# corrected\n"
+                row["content_digest"] = "sha256:" + hashlib.sha256(row["content"].encode("utf-8")).hexdigest()
+        return answer
+
+    def review(reviewed: dict) -> None:
+        report = reviewed["artifacts"]["autotest_review"]
+        report["findings"] = copy.deepcopy(first if report["automation_revision"] == 1 else second)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(helpers_mode_b, "automation", automation)
+        return helpers_mode_b.automation_chain(tmp_path, ["ТРЕБУЕТ ДОРАБОТКИ", verdict], document=document, edit_review=review)
+
+
+@pytest.fixture(scope="module")
+def first_only(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
+    return _autotest_rounds(tmp_path_factory.mktemp("auto-first-only"), FIRST_FINDINGS, [])  # the second review read FILE-1 and accepted without a word
+
+
+def _answer_path(root: Path, attempt: str, stage: str) -> str:
+    from tools.pilot_state import derive_state, read_model_stage_artifact
+
+    row = next(row for row in derive_state(root)["events"] if row.get("attempt_id") == attempt and row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row["stage_instance_id"] == stage)
+    return str(root / read_model_stage_artifact(root, attempt, stage, str(row["artifact_digest"]))["path"])
+
+
+def test_the_note_of_the_first_review_on_a_file_the_second_did_not_read_stays_after_a_short_second_review(first_only: tuple[Path, str]) -> None:
+    root, attempt = first_only
+    notes = review_notes(root, attempt, "autotests")
+    assert [(row["message"], row["related_ids"], row.get("kept"), row.get("rework")) for row in notes["texts"]] == [(FIRST_AUTO, ["TC-batch-a-003"], True, None)]
+    assert notes["count"] == 1 and notes["items"][0]["dropped_ids"] == 0
+    assert notes["path"] == _answer_path(root, attempt, "autotest-reviewer:r1") and "paths" not in notes  # the answer that gave the note
+
+
+def test_the_note_reaches_status_the_report_and_the_questions(first_only: tuple[Path, str], capsys: pytest.CaptureFixture[str]) -> None:
+    root, attempt = first_only
+    project = root.parents[1]
+    cmd_status(SimpleNamespace(project=str(project), run=root.name))
+    status = json.loads(capsys.readouterr().out)
+    assert status["autotest_review_notes"] == {"count": 1, "path": _answer_path(root, attempt, "autotest-reviewer:r1")}
+    write_report(project, root.name)
+    report = json.loads((root / "report.json").read_text(encoding="utf-8"))
+    markdown = (root / "report.md").read_text(encoding="utf-8")
+    assert report["autotest_review_notes"]["count"] == 1 and report["autotest_review_notes"]["items"][0]["kept"] is True
+    assert "## Замечания ревью автотестов" in markdown and "Замечания первого ревью автотестов к местам, которых второе ревью не читало; текст — в questions-for-analyst.md." in markdown
+    questions = (root / "questions-for-analyst.md").read_text(encoding="utf-8")
+    assert KEPT_AUTO in questions and FIRST_AUTO in questions and "Это место второе ревью прочло." not in questions
+    assert FIRST_AUTO not in markdown and "## Замечания ревью\n" not in markdown  # no text of a model in the report, no section of the cases
+
+
+def test_both_reviews_speak_each_of_the_places_it_read_in_two_groups_with_both_answers(tmp_path: Path) -> None:
+    root, attempt = _autotest_rounds(tmp_path, FIRST_FINDINGS, [_a_note(SECOND_AUTO, "TC-batch-a-001", code="SECOND")])
+    notes = review_notes(root, attempt, "autotests")
+    assert [(row["message"], row.get("kept"), row.get("rework")) for row in notes["texts"]] == [(FIRST_AUTO, True, None), (SECOND_AUTO, None, True)]
+    assert notes["paths"] == [_answer_path(root, attempt, "autotest-reviewer:r1"), _answer_path(root, attempt, "autotest-reviewer:r2")] and notes["path"] == notes["paths"][1]
+    write_report(root.parents[1], root.name)
+    questions = (root / "questions-for-analyst.md").read_text(encoding="utf-8")
+    assert questions.index(KEPT_AUTO) < questions.index(FIRST_AUTO) < questions.index(REWORK_AUTO) < questions.index(SECOND_AUTO)
+
+
+def test_a_second_review_that_read_everything_speaks_alone(tmp_path: Path) -> None:
+    root, attempt = _autotest_rounds(tmp_path, FIRST_FINDINGS, [_a_note(SECOND_AUTO, "TC-batch-a-001", code="SECOND")], changed=("FILE-1", "FILE-2", "FILE-3", "FILE-4"))
+    notes = review_notes(root, attempt, "autotests")
+    assert [row["message"] for row in notes["texts"]] == [SECOND_AUTO] and not any(row.get("kept") for row in notes["texts"])  # the whole view: it read the place the first note is about
+    assert review_notes(*_autotest_rounds(tmp_path / "again", FIRST_FINDINGS, [], changed=("FILE-1", "FILE-2", "FILE-3", "FILE-4")), "autotests")["count"] == 0
+
+
+def test_the_blocking_finding_of_the_second_review_silences_its_own_notes_and_not_the_first(tmp_path: Path) -> None:
+    second = [_a_note("Проверка слабая.", "TC-batch-a-001", severity="BLOCKING", code="WEAK_ASSERT"), _a_note(SECOND_AUTO, "TC-batch-a-001", code="SECOND")]
+    root, attempt = _autotest_rounds(tmp_path, FIRST_FINDINGS, second, verdict="ТРЕБУЕТ ДОРАБОТКИ")
+    assert [row["message"] for row in review_notes(root, attempt, "autotests")["texts"]] == [FIRST_AUTO]
+
+
+def test_a_first_review_with_no_note_reads_no_answer_of_the_automation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import model_inputs
+
+    root, attempt = _autotest_rounds(tmp_path, [FIRST_FINDINGS[0]], [])
+    seen: list[str] = []
+    real = model_inputs.read_model_stage_artifact
+
+    def watching(run: Path, attempt_id: str, stage: str, digest: str, *rest: object, **named: object) -> object:
+        seen.append(stage)
+        return real(run, attempt_id, stage, digest, *rest, **named)
+
+    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
+    assert review_notes(root, attempt, "autotests")["count"] == 0
+    assert not [stage for stage in seen if stage.startswith("tc-to-autotest:")]  # nothing to tell: the plan is not made
+
+
+def test_each_answer_is_read_once_with_the_journal_the_command_has(first_only: tuple[Path, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import model_inputs
+
+    root, attempt = first_only
+    seen: list[tuple[str, bool]] = []
+    real = model_inputs.read_model_stage_artifact
+
+    def watching(run: Path, attempt_id: str, stage: str, digest: str, *rest: object, **named: object) -> object:
+        seen.append((stage, named.get("state") is not None or bool(rest)))
+        return real(run, attempt_id, stage, digest, *rest, **named)
+
+    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
+    assert review_notes(root, attempt, "autotests")["count"] == 1
+    assert sorted(seen) == [("autotest-reviewer:r1", True), ("tc-to-autotest:r1", True), ("tc-to-autotest:r2", True)]  # the first review, its automation, the automation of the second: once each
