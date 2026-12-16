@@ -251,19 +251,23 @@ def _live_notes(rows: Sequence[Mapping[str, Any]], controls: Sequence[Mapping[st
     return [row for row in found if row is not None and review_canaries.named_cases(row, owners, review_canaries.FOR_NOTE) <= released]
 
 
-def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any]) -> set[str]:
-    """The cases of the released set that are no longer as the first review read them: after a rework (r3) the cases whose bytes are not the candidate's.  r1 is the candidate and r2
-    keeps its cases byte for byte (``check_subtraction``): nothing is read for them.  A candidate that cannot be read leaves no case unchanged — a doubt hides the notes."""
+def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any], events: Sequence[Mapping[str, Any]]) -> set[str]:
+    """The cases of the released set that are no longer as the first review read them: after a rework (r3) those the answer of the rework wrote — r3 is r2 and exactly its cases.
+    r1 is the candidate and r2 keeps its cases byte for byte (``check_subtraction``): nothing is read for them (the candidate is never assembled for this).  An answer that
+    cannot be read leaves no case unchanged — a doubt hides the notes."""
     if not isinstance(effective.get("revision"), int) or effective["revision"] < 3:
         return set()
-    from tools.digests import json_bytes  # read only for a set that went through a rework
-    from tools.orchestrate_test_case_revision import journal_assembly  # the heavy module: loaded when the candidate is read
+    from tools import pilot_state as pilot  # as in review_notes
+    from tools.revision_selection import REWORK_STAGE  # the stage of the generator's rework
 
+    digest = next((str(row["artifact_digest"]) for row in events if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_RESPONSE_RECEIVED"
+                   and row.get("stage_instance_id") == REWORK_STAGE), None)
     try:
-        before = {case["case_id"]: json_bytes(case) for case in journal_assembly(root, attempt_id)[0]["test_cases"]}
+        if digest is None:
+            raise KeyError(REWORK_STAGE)  # the journal has no answer of the rework: no case is known to be unchanged
+        return {str(case["case_id"]) for case in pilot.read_model_stage_artifact(root, attempt_id, REWORK_STAGE, digest)["artifact"]["test_cases"]}
     except (KeyError, OSError, TypeError, ValueError):
         return {str(case["case_id"]) for case in effective["test_cases"]}
-    return {str(case["case_id"]) for case in effective["test_cases"] if before.get(case["case_id"]) != json_bytes(case)}
 
 
 FIRST_REVIEW = "tc-reviewer:canonical"
@@ -286,7 +290,8 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     root = Path(run_root)
     empty: dict[str, Any] = {"count": 0, "path": None, "items": [], "texts": []}
     prefix, key = _REVIEWS[review][:2]
-    responses = [row for row in pilot.derive_state(root)["events"] if row.get("attempt_id") == attempt_id
+    events = pilot.derive_state(root)["events"]
+    responses = [row for row in events if row.get("attempt_id") == attempt_id
                  and row["event_type"] == "MODEL_RESPONSE_RECEIVED" and str(row.get("stage_instance_id")).startswith(prefix)]
     if not responses:
         return empty
@@ -310,7 +315,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     controls = list(canaries)  # the twins too: a note on the place of a harmless rewording is no question about the case
     kept, source = False, publication
     if first is not None:
-        before = [] if effective is None else _live_notes(first_rows, controls, owners, _changed_cases(root, attempt_id, effective))
+        before = [] if effective is None else _live_notes(first_rows, controls, owners, _changed_cases(root, attempt_id, effective, events))
         after = [] if any(row.get("severity") == "BLOCKING" for row in rows) else [row for row in rows if row.get("severity") in _NOTE_SEVERITIES]  # a blocking finding of the rework silences its own notes
         findings, kept, source = [*before, *after], True, publication if after or not before else first_publication
     else:
@@ -318,7 +323,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
         if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
             if review != "cases" or effective is None:
                 return empty  # the review sent real cases back: the set is not accepted as it stands
-            findings, kept = _live_notes(rows, controls, owners, _changed_cases(root, attempt_id, effective)), True  # a partial set: the cases kept as they were read
+            findings, kept = _live_notes(rows, controls, owners, _changed_cases(root, attempt_id, effective, events)), True  # a partial set: the cases kept as they were read
         else:
             findings = [row if not _marked(row, controls) else _without_controls(row, controls, owners) for row in rows if row.get("severity") in _NOTE_SEVERITIES]
             findings = [row for row in findings if row is not None]  # a note that names no real case but a control error is left out

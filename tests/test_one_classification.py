@@ -224,34 +224,56 @@ def test_the_filter_of_the_notes_hides_all_it_hid_before() -> None:
         assert after or not before, finding
 
 
-# --- the candidate is read for the notes of a set after a rework, and only then ---------------------------------------------------------
+# --- the answer of the rework is read for the notes of a set after a rework, and only then; the candidate is never assembled for it ---------------------------
 
-def _candidate_with(monkeypatch: pytest.MonkeyPatch, effect) -> list:
-    from tools import orchestrate_test_case_revision as orchestrate
+def _rework_answer_with(monkeypatch: pytest.MonkeyPatch, effect) -> list:
+    from tools import pilot_state as pilot
 
     calls: list = []
-    candidate = {"test_cases": [{"case_id": "TC-A", "x": 1}, {"case_id": "TC-B", "x": 1}]}
-    monkeypatch.setattr(orchestrate, "journal_assembly", lambda root, attempt: (calls.append(attempt), effect(candidate))[1])
+    monkeypatch.setattr(pilot, "read_model_stage_artifact", lambda root, attempt, stage, digest: (calls.append((stage, digest)), effect())[1])
     return calls
 
 
-def test_the_candidate_is_read_only_for_a_set_after_a_rework(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+_EVENTS = [{"attempt_id": "run", "event_type": "MODEL_RESPONSE_RECEIVED", "stage_instance_id": "tc-generator:rework-1", "artifact_digest": "sha256:aa"}]
+
+
+def test_the_answer_of_the_rework_is_read_only_for_a_set_after_a_rework(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     from tools.run_report import _changed_cases
 
-    calls = _candidate_with(monkeypatch, lambda candidate: (candidate, {}, []))
-    cases = [{"case_id": "TC-A", "x": 1}, {"case_id": "TC-B", "x": 2}]
-    assert [_changed_cases(tmp_path, "run", {"revision": revision, "test_cases": cases}) for revision in (1, 2)] == [set(), set()] and calls == []
-    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": cases}) == {"TC-B"} and calls == ["run"]
+    calls = _rework_answer_with(monkeypatch, lambda: {"artifact": {"test_cases": [{"case_id": "TC-B"}]}})
+    cases = [{"case_id": "TC-A"}, {"case_id": "TC-B"}]
+    assert [_changed_cases(tmp_path, "run", {"revision": revision, "test_cases": cases}, _EVENTS) for revision in (1, 2)] == [set(), set()] and calls == []
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": cases}, _EVENTS) == {"TC-B"} and calls == [("tc-generator:rework-1", "sha256:aa")]
 
 
-def test_a_candidate_that_cannot_be_read_leaves_no_case_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_the_candidate_is_not_assembled_for_the_notes(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from tools import orchestrate_test_case_revision as orchestrate
     from tools.run_report import _changed_cases
 
-    def fail(candidate: dict):
+    monkeypatch.setattr(orchestrate, "journal_assembly", lambda *_args: pytest.fail("the candidate was assembled"))
+    _rework_answer_with(monkeypatch, lambda: {"artifact": {"test_cases": [{"case_id": "TC-A"}]}})
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}]}, _EVENTS) == {"TC-A"}
+
+
+@pytest.mark.parametrize("events", [[], [{**_EVENTS[0], "attempt_id": "other"}]])
+def test_a_rework_that_left_no_answer_leaves_no_case_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path, events: list) -> None:
+    from tools.run_report import _changed_cases
+
+    def fail() -> dict:
+        raise ValueError("no answer")
+
+    _rework_answer_with(monkeypatch, fail)
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}, events) == {"TC-A", "TC-B"}
+
+
+def test_an_answer_that_cannot_be_read_leaves_no_case_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from tools.run_report import _changed_cases
+
+    def fail() -> dict:
         raise OSError("the journal is busy")
 
-    _candidate_with(monkeypatch, fail)
-    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}) == {"TC-A", "TC-B"}
+    _rework_answer_with(monkeypatch, fail)
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}, _EVENTS) == {"TC-A", "TC-B"}
 
 
 def test_the_filter_of_the_notes_sees_a_lowercase_case_id_beside_the_value() -> None:
