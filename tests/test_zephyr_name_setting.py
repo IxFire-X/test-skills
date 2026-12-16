@@ -55,7 +55,7 @@ def test_the_template_and_the_system_are_read(tmp_path: Path) -> None:
 def test_a_template_without_the_system_field_needs_no_system(tmp_path: Path) -> None:
     from tools.skillsrc_manifest import name_setting
 
-    assert name_setting(_project(tmp_path, name_template="{требование}: {название}")) == ("{требование}: {название}", "")
+    assert name_setting(_project(tmp_path, name_template="{требование}: {название}", system="Заказы")) == ("{требование}: {название}", "")  # the system the template does not use is not kept
 
 
 @pytest.mark.parametrize(("template", "cause"), BAD)

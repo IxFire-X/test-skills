@@ -86,6 +86,29 @@ def test_a_case_with_a_key_keeps_its_name() -> None:
     assert _name(document) == document["test_cases"][0]["title"]
 
 
+def test_the_code_of_the_first_requirement_of_the_case_wins_over_a_later_one() -> None:
+    document = _document()  # REQ-7 on the first requirement
+    document["source_requirements"][1]["text"] = "3.1 " + document["source_requirements"][1]["text"]
+    assert _name(document).startswith("Заказы REQ-7 — ")
+
+
+def test_the_name_is_set_by_v7_only() -> None:
+    from tools.test_case_projections import render_zephyr_csv
+
+    with pytest.raises(ValueError, match="NAME_TEMPLATE_PROFILE"):
+        render_zephyr_csv(_document(), V6, naming=NAMING)
+
+
+def test_without_a_setting_no_code_of_a_requirement_is_looked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import test_case_projections as projections
+
+    def not_called(_document: dict[str, Any]) -> None:
+        raise AssertionError("the codes are read for a project without the setting")
+
+    monkeypatch.setattr(projections, "_requirement_codes", not_called)
+    assert _name(_document(), None) == _document()["test_cases"][0]["title"]
+
+
 def test_a_title_that_already_starts_with_the_prefix_is_not_prefixed_again() -> None:
     document = _document(title="Заказы REQ-7 — Проверка суммы")
     assert _name(document) == "Заказы REQ-7 — Проверка суммы"
@@ -172,6 +195,20 @@ def test_the_effective_receipt_keeps_the_setting_and_reads_back_as_it_was(tmp_pa
     bundle = {**effective_bundle(document), "csv_profile": V7, "naming": {"template": TEMPLATE, "system": "Заказы"}}
     pilot_state.publish_effective_canonical(run_root, attempt_id, document, bundle, published_reviewer_ledger(run_root, attempt_id, document))
     assert pilot_state.read_effective_canonical(run_root, attempt_id)["effective_bundle_receipt"] == bundle
+
+
+@pytest.mark.parametrize("naming", [{"template": TEMPLATE}, {"template": 5, "system": "Заказы"}, {"template": TEMPLATE, "system": "Заказы", "more": "x"}, "Заказы"], ids=["no system", "a number", "a third key", "a string"])
+def test_the_effective_receipt_with_a_setting_of_another_shape_is_not_one(tmp_path: Path, naming: Any) -> None:
+    from tests.helpers_review import effective_bundle, published_reviewer_ledger
+    from tests.helpers_run import new_run
+    from tools import pilot_state
+
+    run_root, attempt_id = new_run(tmp_path)
+    document = _document()
+    bundle = {**effective_bundle(document), "csv_profile": V7, "naming": naming}
+    with pytest.raises(ValueError):
+        pilot_state.publish_effective_canonical(run_root, attempt_id, document, bundle, published_reviewer_ledger(run_root, attempt_id, document))
+        pilot_state.read_effective_canonical(run_root, attempt_id)
 
 
 # --- the file is rebuilt from the receipt, not from the setting of today -------------------------------------------------
