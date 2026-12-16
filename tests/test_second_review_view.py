@@ -12,7 +12,8 @@ from tests.helpers_short import full_rows, generated, shaped_document
 from tools.automation_text import render
 
 DIGEST = "sha256:" + "0" * 64
-LEGEND = "остальные файлы первое ревью читало, с тех пор не менялись; в `reviewed_files` назови и их"
+LEGEND = ("остальные файлы первое ревью читало, с тех пор не менялись; в `reviewed_files` назови и их, в `reviewed_symbol_pairs` — все пары таблицы «символы». "
+          "Ниже связи и кейсы, которые изменились или названы первым ревью; к остальным у него блокирующих замечаний нет")
 FILES = {f"FILE-{n}": f"def test_{n}():\n    assert {n} == {n}\n" for n in range(1, 5)}
 METHODS = {f"TC-batch-a-00{n}": (f"FILE-{n}", f"SYMBOL-00{n}") for n in range(1, 5)}
 
