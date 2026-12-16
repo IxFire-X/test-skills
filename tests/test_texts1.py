@@ -41,6 +41,8 @@ def test_the_sample_of_an_automation_answer_passes_the_schema_with_only_the_dige
     block = re.search(r"```json\n(.*?)\n```", _text("skills/tc-to-autotest/references/artifact-sample.md"), re.S).group(1)
     answer = json.loads(re.sub(r"<[^>]*>", "x", block))
     artifacts = answer["artifacts"]
+    assert [set(row) for row in artifacts.pop("case_symbols")] == [{"case_id", "file_id", "symbol_id"}]  # the short form: the code builds the operation and assertion rows of the case
+    assert [row["kind"] for row in artifacts["implementation_relations"]] == ["setup"] and {"case_id", "setup_id", "file_id", "symbol_id"} <= set(artifacts["implementation_relations"][0])
     artifacts["source"].update(source_digest="sha256:" + "0" * 64, effective_bundle_receipt_digest="sha256:" + "0" * 64)
     artifacts["source"]["document_id"] = "TCDOC-x"
     for row in artifacts["generated_files"]:
