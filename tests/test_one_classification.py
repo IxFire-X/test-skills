@@ -175,3 +175,80 @@ def test_a_note_on_the_case_of_a_twin_without_its_place_lives() -> None:
 def test_a_note_on_a_control_place_and_a_real_case_lives_with_the_place_cut() -> None:
     kept = _live([_note("EXP-S1: срок указан иначе, чем в TC-R.", "TC-R")])  # the place in the text, a colon after it: the count does not take it, the filter does
     assert [row["related_ids"] for row in kept] == [["TC-R"]] and "EXP-S1" not in kept[0]["message"]
+
+
+# --- nothing is freed that the code before this package kept, nothing shown less hidden than it hid -----------------------------------
+# the rules as they were at 5f3a6b04 live here, not in tools/; the findings are random, the seed is fixed (the check of the security review 841bac15 asked 20 000)
+
+import random
+
+PLACES = ["EXP-S1", "STEP-S1", "TC-S", "EXP-U1", "STEP-U1", "TC-U", "EXP-T1", "STEP-T1", "TC-T", "EXP-R1", "STEP-R1", "TC-R", "TC-NOPE", "EXP-NOPE", "CREQ-1"]
+WORDS = ["6", "8", "9", "5", "срок", "проверка", "ожидание"]
+SPELLED = [*PLACES, *(place.lower() for place in PLACES), *(f"{place}{tail}" for place in PLACES for tail in (".", ":", ",", "-1", "а"))]
+
+
+def _random_findings(count: int) -> list[dict]:
+    rng = random.Random(86)
+    def text() -> str:
+        return " ".join(rng.choice([*WORDS, *SPELLED]) for _ in range(rng.randint(0, 6)))
+
+    return [{"severity": "BLOCKING", "code": "X", "message": text(), "evidence": [text()] if rng.random() < 0.5 else [], "related_ids": rng.sample(PLACES, rng.randint(0, 4))}
+            for _ in range(count)]
+
+
+def _frozen_names_place(canary: dict, finding: dict) -> bool:
+    """The filter of the notes before this package: the IDs compared as they stand."""
+    ids = {str(item) for item in finding.get("related_ids") or []}
+    text = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
+    specific = {str(canary[key]) for key in ("step_id", "expectation_id", "assertion_id") if canary.get(key)} | {str(item) for item in canary.get("place_ids") or []}
+    return rc._loose_hit(canary, ids, specific, text, any(rc.names_marker(marker, text) for marker in canary.get("markers") or []), rc._has_id_either)
+
+
+def test_a_refusal_frees_nothing_the_selection_did_not_free_before() -> None:
+    for finding in _random_findings(20_000):
+        before = rc.canary_finding(CANARIES, finding, {OWNERS[item] for item in finding["related_ids"] if item in OWNERS})
+        assert not rc.canary_finding(CANARIES, finding, rc.named_cases(finding, OWNERS, rc.FOR_REFUSAL)) or before, finding
+
+
+def test_the_count_and_the_gate_name_the_cases_as_they_did() -> None:
+    for finding in _random_findings(5_000):
+        related = finding["related_ids"]
+        assert rc.named_cases(finding, {}, rc.FOR_REFUSAL) == {item for item in related if item.startswith("TC-")}
+        assert rc.named_cases(finding, OWNERS, rc.FOR_REFUSAL) == {OWNERS[item] for item in related if item in OWNERS} | {item for item in related if item.startswith("TC-")}
+
+
+def test_the_filter_of_the_notes_hides_all_it_hid_before() -> None:
+    for finding in _random_findings(20_000):
+        before = any(_frozen_names_place(canary, {**finding, "related_ids": [item for item in finding["related_ids"] if item != canary["case_id"]]}) for canary in CANARIES if canary["class"] != rc.TWIN)
+        after = any(rc.note_names_place(canary, {**finding, "related_ids": [item for item in finding["related_ids"] if item != canary["case_id"]]}) for canary in CANARIES)
+        assert after or not before, finding
+
+
+# --- the candidate is read for the notes of a set after a rework, and only then ---------------------------------------------------------
+
+def _candidate_with(monkeypatch: pytest.MonkeyPatch, effect) -> list:
+    from tools import orchestrate_test_case_revision as orchestrate
+
+    calls: list = []
+    candidate = {"test_cases": [{"case_id": "TC-A", "x": 1}, {"case_id": "TC-B", "x": 1}]}
+    monkeypatch.setattr(orchestrate, "journal_assembly", lambda root, attempt: (calls.append(attempt), effect(candidate))[1])
+    return calls
+
+
+def test_the_candidate_is_read_only_for_a_set_after_a_rework(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from tools.run_report import _changed_cases
+
+    calls = _candidate_with(monkeypatch, lambda candidate: (candidate, {}, []))
+    cases = [{"case_id": "TC-A", "x": 1}, {"case_id": "TC-B", "x": 2}]
+    assert [_changed_cases(tmp_path, "run", {"revision": revision, "test_cases": cases}) for revision in (1, 2)] == [set(), set()] and calls == []
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": cases}) == {"TC-B"} and calls == ["run"]
+
+
+def test_a_candidate_that_cannot_be_read_leaves_no_case_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from tools.run_report import _changed_cases
+
+    def fail(candidate: dict):
+        raise OSError("the journal is busy")
+
+    _candidate_with(monkeypatch, fail)
+    assert _changed_cases(tmp_path, "run", {"revision": 3, "test_cases": [{"case_id": "TC-A"}, {"case_id": "TC-B"}]}) == {"TC-A", "TC-B"}

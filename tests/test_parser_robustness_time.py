@@ -232,3 +232,12 @@ text = (b"password " + b"a" * n + b"\npassword:" + b" " * n + b"x\n" + b"passwor
 def run():
     token_signature_rule(text, source=True)
 """, 0.25)
+
+
+def test_c7_the_ids_in_the_text_of_a_note() -> None:
+    _time(r"""
+from tools.review_canaries import FOR_NOTE, named_cases
+dashes = {"message": "TC-" + "-" * 190_000, "evidence": [("EXP-" + "-" * 20 + " ") * 8_000, "ЕXP-" * 40_000], "related_ids": []}
+def run():
+    named_cases(dashes, {"TC-S": "TC-S"}, FOR_NOTE)
+""", 0.5)
