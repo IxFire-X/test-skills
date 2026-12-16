@@ -212,6 +212,15 @@ def test_a_byte_of_the_answer_other_than_the_field_of_the_path_is_refused(pack: 
     assert "MODEL_RESPONSE_RECEIVED" not in pilot_state.model_lifecycle_projection(run["run_root"], run["attempt_id"])["stages"].get(GENERATOR, {})
 
 
+def test_the_reused_answer_is_checked_as_a_recorded_one_and_not_as_a_new_one(pack: Path, source: dict, inside: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _follow(pack, source, autotests=False)
+    fresh: list[bool] = []
+    real = stage_steps._automation_check
+    monkeypatch.setattr(stage_steps, "_automation_check", lambda *args, **kwargs: (fresh.append(kwargs.get("fresh", True)), real(*args, **kwargs))[1])
+    stage_steps.prepare(run["run_root"], GENERATOR, reuse_from=run["source"])
+    assert fresh == [False]  # the rows of a new answer (a file that is the folder of another, BLOCKED beside a case to automate) are no business of an answer of the source run
+
+
 def test_a_repeat_of_a_cut_prepare_finishes_the_reuse(pack: Path, source: dict, inside: None, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _follow(pack, source, autotests=False)
     real = pilot_state.publish_model_stage_artifact

@@ -282,12 +282,12 @@ def _materialization_began(root: Path, attempt_id: str) -> bool:
     return True
 
 
-def _automation_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
+def _automation_check(root: Path, stage: str, value: Mapping[str, Any], *, fresh: bool = True) -> None:
     """After every check of the answer of the generator, before its write (the dry run too): the rows of the table of acceptance for the moment ``submit`` of the generator
-    (``tools.automation_acceptance``).  A refusal leaves the answer unwritten."""
+    (``tools.automation_acceptance``).  A refusal leaves the answer unwritten.  *fresh* False: the answer is a recorded one (a reuse, a repeated ``submit``) — the rows of a new answer do not judge it."""
     from tools import execution_gate
 
-    _refuse_rows(stage, execution_gate.acceptance_rows("submit:generator", root, stage, value))
+    _refuse_rows(stage, execution_gate.acceptance_rows("submit:generator", root, stage, value, fresh=fresh))
 
 
 def _automation_review_check(root: Path, stage: str, value: Mapping[str, Any]) -> None:
@@ -374,7 +374,7 @@ STEPS: dict[str, tuple[Callable, Callable, Callable | None]] = {
     "context-marker": (lambda root: context_marker_parts.plan(root)["parts"], _marker_accepted, None),
     "tc-generator": (_generator_steps, _generator_accepted, _assemble),
     "tc-reviewer": (_reviewer_steps, _reviewer_accepted, _reviewer_check),
-    "tc-to-autotest": (lambda root: _automation_steps(root, "tc-to-autotest"), lambda root, _stage: {}, lambda root, stage, value, _dry, _extra: _automation_check(root, stage, value)),
+    "tc-to-autotest": (lambda root: _automation_steps(root, "tc-to-autotest"), lambda root, _stage: {}, lambda root, stage, value, _dry, _extra, fresh=True: _automation_check(root, stage, value, fresh=fresh)),
     "autotest-reviewer": (lambda root: _automation_steps(root, "autotest-reviewer"), lambda root, _stage: {}, lambda root, stage, value, _dry, _extra: _automation_review_check(root, stage, value)),
     "scope": (_scope_steps, lambda root, _stage: {}, None),
     "plan": (_plan_steps, lambda root, _stage: {}, None),
@@ -435,7 +435,8 @@ def _complete(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str,
         _refuse_terminal(state, attempt_id)
         check = STEPS[stage.split(":", 1)[0]][2]  # a stage of two events has its check
         response = _events(state, attempt_id, stage, "MODEL_RESPONSE_RECEIVED")[0]
-        pilot_state.publish_recorded_answer(root, attempt_id, response, dry_run=dry_run, before_write=lambda value: check(root, stage, value, dry_run, None))
+        recorded = {"fresh": False} if stage.startswith("tc-to-autotest:") else {}  # an answer the journal holds is not judged by the rows of a new one
+        pilot_state.publish_recorded_answer(root, attempt_id, response, dry_run=dry_run, before_write=lambda value: check(root, stage, value, dry_run, None, **recorded))
 
 
 def _measured_budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -710,7 +711,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         except (ValueError, OSError) as error:
             raise _stuck(stage, reuse["run_id"], str(error)) from error
         pilot_state.publish_model_stage_artifact(root, attempt_id, stage, source["artifact"],
-                                                 before_write=(lambda value: _automation_check(root, stage, value)) if stage == "tc-to-autotest:r1" else  # the checks of a submit
+                                                 before_write=(lambda value: _automation_check(root, stage, value, fresh=False)) if stage == "tc-to-autotest:r1" else  # the checks of a submit, but not the rows of a new answer: it is the source's
                                                  (lambda value: _stand_address(root, state, value)) if stage.startswith("tc-generator:") else None)
         return {"stage": stage, "answered": True, "model_call": False, "reused_from": reuse["run_id"], **_accepted(root, stage)}
     if not (root / SLOT_DIR).is_dir():
