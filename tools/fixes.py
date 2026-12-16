@@ -349,6 +349,40 @@ FIXES: dict[str, str] = {
     "NEED_DOCS_LIMIT": "документы слишком велики: назови в --docs меньше областей (папку одной области или файлы), повтори scan",
     "PLAN_REVIEW_TOO_LARGE": "код версий пакета до 0.10: так останавливали прогон по оценке размера документа, теперь размер плана только предупреждает; прогон с этим кодом дальше не вести — закрой его и начни новый по разделам документа (`--docs путь#раздел`)",
     "STEP_INPUT_UNRESOLVED": "не стоп: вход шага нашёлся не по журналу (или два файла с одним digest) — одна строка человеку, шаг продолжай",
+    # the answer of tc-to-autotest that the model writes and the code does not: the checks of ``submit`` that had an English ``message`` only (tools/automation_acceptance.py); the codes the model cannot reach stay without
+    "AUTOMATION_SOURCE_DOCUMENT": "source.document_id — id документа из вида (строка TCDOC-…), как в виде, буква в букву",
+    "AUTOMATION_SOURCE_REVISION": "source.revision — номер ревизии документа из вида, числом",
+    "AUTOMATION_DUPLICATE_FILE": "у каждого файла в generated_files свой file_id (FILE-1, FILE-2, …): повтор переименуй",
+    "AUTOMATION_DUPLICATE_PATH": "у каждого файла свой path, регистр букв путь не различает (Tests/A.java и tests/a.java — один путь): слей файлы в один или дай классам разные имена",
+    "AUTOMATION_MIXED_LANGUAGE": "у всех файлов ответа один language — язык модуля (adapter в read): файл другого языка убери",
+    "AUTOMATION_PORTABLE_PATH": "path — относительный путь от папки модуля, начинается с корня тестов модуля, через «/», без «..», «:» и «\\», без пустых сегментов, сегментов с точкой или пробелом на конце и имён con, prn, aux, nul, com1–9, lpt1–9; для Java — класс по FQN под этим корнем",
+    "RUNNER_LANGUAGE_FRAMEWORK": "language и framework каждого файла — как у модуля: Java — java и junit5, Python — python и pytest",
+    "AUTOMATION_UNKNOWN_FILE": "file_id символа в generated_symbols — только из generated_files этого ответа; символ неизвестного файла убери",
+    "AUTOMATION_DUPLICATE_SYMBOL": "symbol_id уникален в пределах файла: у двух символов одного файла разные id",
+    "AUTOMATION_DUPLICATE_LOCATOR": "один метод объявляется один раз: два символа одного файла с одним locator слей в один",
+    "AUTOMATION_INVALID_JAVA_IDENTIFIER": "в locator Java class_fqn (имена через точки) и method_name — обычные идентификаторы, не ключевые слова и не начинаются с цифры",
+    "AUTOMATION_INVALID_PYTHON_IDENTIFIER": "в locator Python function_name, qualified_class_name (имена через точки) и method_name — идентификаторы, не ключевые слова",
+    "AUTOMATION_LOCATOR_LANGUAGE": "locator.kind — по language файла: java_class_method для Java; python_module_function или python_class_method для Python",
+    "RUNNER_LOCATOR": "locator указывает на метод, который есть в тексте этого файла ровно один раз: Java — class_fqn = package файла + имя файла (класс назван как файл и объявлен один раз), method_name без перегрузок; Python — функция верхнего уровня или qualified_class_name и method_name, каждое имя объявлено один раз",
+    "AUTOMATION_ORPHAN_SYMBOL": "каждый символ из generated_symbols назван в строке case_symbols или setup: нужный свяжи с кейсом, лишний убери из generated_symbols",
+    "AUTOMATION_UNKNOWN_CASE": "case_id строки setup в implementation_relations — только из вида документа (TC-…)",
+    "AUTOMATION_UNKNOWN_SETUP": "setup_id строки setup — подготовка того же кейса из вида (SETUP-…)",
+    "AUTOMATION_DUPLICATE_RELATION": "одна строка setup на подготовку и символ: повтор убери",
+    "AUTOMATION_DUPLICATE_MANUAL_DISPOSITION": "на ручной шаг одна строка manual_dispositions: повтор убери",
+    "AUTOMATION_UNKNOWN_MANUAL_STEP": "case_id и step_id строки manual_dispositions — из вида документа, и шаг принадлежит этому кейсу",
+    "AUTOMATION_MANUAL_DISPOSITION_READY": "в manual_dispositions — только шаги manual_only; шаг, который автоматизируется, свяжи с тестом строкой case_symbols",
+    "AUTOMATION_MANUAL_DISPOSITION_BLOCKED": "шаг с блокером в manual_dispositions не пишется: кейс с блокером внеси в artifacts.excluded_cases",
+    "AUTOMATION_MISSING_MANUAL_DISPOSITION": "каждому ручному шагу (manual_only) — одна строка manual_dispositions {case_id, step_id}",
+    "AUTOMATION_MANUAL_ORDER": "manual_dispositions — в порядке документа: кейсы по порядку, внутри кейса шаги по порядку",
+    "AUTOMATION_EXCLUSION_MISSING": "кейс с блокером внеси в artifacts.excluded_cases (в порядке документа)",
+    "AUTOMATION_EXCLUSION_WITHOUT_BLOCKER": "в excluded_cases — только кейсы, у которых в каноне есть блокер: у этого кейса блокера нет — убери его из списка (ручные шаги — в manual_dispositions, готовые — в case_symbols)",
+    "AUTOMATION_EXCLUSION_ORDER": "excluded_cases — в порядке документа, без повторов",
+    "AUTOMATION_EXCLUDED_CASE_TARGET": "у кейса из excluded_cases нет ни строк setup, ни manual_dispositions, даже для готовых шагов: убери их",
+    "AUTOMATION_NOTHING_TO_AUTOMATE": "автоматизировать нечего (у каждого кейса блокер): статус BLOCKED, diagnostics не пуст, четыре массива пусты, excluded_cases не нужен",
+    "AUTOMATION_BLOCKED_WITHOUT_BLOCKER": "BLOCKED — только когда у кейса есть блокер в каноне; блокера нет — статус GENERATED",
+    "AUTOMATION_BLOCKED_CONTENT": "при BLOCKED diagnostics не пуст, а generated_files, generated_symbols, implementation_relations и manual_dispositions — пустые массивы; excluded_cases не пишется",
+    "AUTOMATION_GENERATED_DIAGNOSTICS": "diagnostics — только у BLOCKED; при GENERATED массив пуст",
+    "RUNNER_COMPATIBILITY": "новый прогон: scan с теми же --module, --docs, --profile и флагом --new-run",
 }
 
 # not a row of the table: ``MATERIALIZATION_CONFLICT`` has many causes, and the table is read for any refusal of that code — this text belongs to the held path of ``submit`` only
@@ -568,7 +602,8 @@ _FAMILY_CODES = {
         REVIEW_SUCCESSOR_DOCUMENT REVIEWER_EVIDENCE_DUPLICATE REVIEWER_EVIDENCE_PATH_UNKNOWN REWORK_ANSWER_FORM REWORK_CASE_IDENTITY REWORK_CASE_SET
         REWORK_FOREIGN_CASE_CHANGED REWORK_INVALID REWORK_REVIEW_FIX REWORK_REVIEW_CASES
         REWORK_REVIEW_CANDIDATE REWORK_FINAL_INVALID SETUP_PRECONDITION_UNKNOWN AUTOMATION_MISSING_SETUP_COVERAGE AUTOMATION_ORPHAN_FILE
-        AUTOMATION_RELATION_ORDER AUTOMATION_SETUP_ASSERTED AUTOMATION_PLACEHOLDER_LITERAL RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE V2_1_BREAKING_CHANGE STAGE_REVISION""",
+        AUTOMATION_RELATION_ORDER AUTOMATION_SETUP_ASSERTED AUTOMATION_PLACEHOLDER_LITERAL RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE V2_1_BREAKING_CHANGE STAGE_REVISION
+        AUTOMATION_SOURCE_DOCUMENT AUTOMATION_SOURCE_REVISION AUTOMATION_DUPLICATE_FILE AUTOMATION_DUPLICATE_PATH AUTOMATION_MIXED_LANGUAGE AUTOMATION_PORTABLE_PATH RUNNER_LANGUAGE_FRAMEWORK AUTOMATION_UNKNOWN_FILE AUTOMATION_DUPLICATE_SYMBOL AUTOMATION_DUPLICATE_LOCATOR AUTOMATION_INVALID_JAVA_IDENTIFIER AUTOMATION_INVALID_PYTHON_IDENTIFIER AUTOMATION_LOCATOR_LANGUAGE RUNNER_LOCATOR AUTOMATION_ORPHAN_SYMBOL AUTOMATION_UNKNOWN_CASE AUTOMATION_UNKNOWN_SETUP AUTOMATION_DUPLICATE_RELATION AUTOMATION_DUPLICATE_MANUAL_DISPOSITION AUTOMATION_UNKNOWN_MANUAL_STEP AUTOMATION_MANUAL_DISPOSITION_READY AUTOMATION_MANUAL_DISPOSITION_BLOCKED AUTOMATION_MISSING_MANUAL_DISPOSITION AUTOMATION_MANUAL_ORDER AUTOMATION_EXCLUSION_MISSING AUTOMATION_EXCLUSION_WITHOUT_BLOCKER AUTOMATION_EXCLUSION_ORDER AUTOMATION_EXCLUDED_CASE_TARGET AUTOMATION_NOTHING_TO_AUTOMATE AUTOMATION_BLOCKED_WITHOUT_BLOCKER AUTOMATION_BLOCKED_CONTENT AUTOMATION_GENERATED_DIAGNOSTICS""",
     "FOLLOW_NEXT": """STAGE_UNKNOWN STAGE_WAITS STAGE_NOT_PREPARED STAGE_NO_ABORT STAGE_NO_ATTEMPT MODEL_REQUEST_INVALID MODEL_REQUEST_DUPLICATE MODEL_REQUEST_OUT_OF_ORDER
         MODEL_STAGE_ANSWERED MODEL_STAGE_NOT_REQUESTED MODEL_INPUTS_MISMATCH MODEL_REUSE_REFUSED MODEL_REUSE_MISMATCH INVALID_ARGUMENT INPUT_INVALID
         API_OUT_OUTSIDE_RUN INPUT_OUTSIDE_PROJECT EXECUTION_COORDINATES MODULE_MISMATCH FINISH_FACT_UNDETERMINED ABANDON_CODE_INVALID ABANDON_NOT_NEEDED
