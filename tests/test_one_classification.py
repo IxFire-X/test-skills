@@ -284,3 +284,21 @@ def test_the_filter_of_the_notes_folds_the_case_of_the_control_error_too() -> No
 
 def test_a_lowercase_place_in_the_text_is_no_note_to_a_person() -> None:
     assert _live([_note("шаг exp-s1 пуст", "TC-R")]) == []  # the cut of the sentence knows the place as written, the final check as folded
+
+
+# --- the words over the notes of a set that cases went back from --------------------------------------------------------------------------
+
+_ITEM = {"severity": "WARNING", "code": "ORACLE_WEAK", "related_ids": ["TC-S"], "dropped_ids": 0}
+
+
+def test_report_md_says_the_notes_are_of_the_cases_kept_without_change() -> None:
+    from tools.run_report import _notes_section
+
+    lines = _notes_section("Замечания ревью", "кейсы", {"count": 1, "kept": True, "items": [_ITEM]})
+    assert lines[2] == "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md."
+
+
+def test_report_md_keeps_its_old_words_for_a_set_the_review_accepted_whole() -> None:
+    from tools.run_report import _notes_section
+
+    assert _notes_section("Замечания ревью", "кейсы", {"count": 1, "items": [_ITEM]})[2] == "Ревью приняло кейсы с замечаниями-мелочами; текст — в questions-for-analyst.md."

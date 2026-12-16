@@ -1378,7 +1378,7 @@ def _note_line(row: Mapping[str, Any]) -> str:
 def _notes_section(title: str, subject: str, notes: Mapping[str, Any] | None) -> list[str]:
     if not (notes or {}).get("count"):
         return []
-    return [f"## {title}", "", f"Замечания ревью к {subject}, которые вошли в набор без изменений; текст — в questions-for-analyst.md." if notes.get("kept")
+    return [f"## {title}", "", "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md." if notes.get("kept")  # only the review of the cases keeps
             else f"Ревью приняло {subject} с замечаниями-мелочами; текст — в questions-for-analyst.md.", "",
             *(_note_line(row) for row in notes["items"]), ""]
 

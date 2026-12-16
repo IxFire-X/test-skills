@@ -423,7 +423,9 @@ def test_the_questions_say_that_the_notes_are_of_the_cases_kept_without_change(t
     questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
     assert QUESTIONS_HEAD in questions and FIRST_KEPT in questions and FIRST_CHANGED not in questions
     assert "Ревью приняло кейсы; это мелочи" not in questions
-    assert json.loads((run_root / "report.json").read_text(encoding="utf-8"))["review_notes"]["count"] == 2
+    notes = json.loads((run_root / "report.json").read_text(encoding="utf-8"))["review_notes"]
+    assert notes["count"] == 2 and notes["kept"] is True  # the flag report.md reads its sentence by
+    assert "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md." in (run_root / "report.md").read_text(encoding="utf-8")
 
 
 def test_the_questions_of_a_set_accepted_whole_keep_their_words(caught_with_notes: dict) -> None:
