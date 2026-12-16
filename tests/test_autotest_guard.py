@@ -1,0 +1,364 @@
+"""C20 step 2: the guard of a repair round — what a repair of generated Java tests may not do.
+
+``tools/autotest_guard.py`` holds pure functions over the bytes of a test file before and after a repair: it finds the checks the repair weakened
+(removed, changed, moved, wrapped, skipped) and names the rule.  Any doubt is a violation.  One pair per rule here; the holes of the old prototype, the
+corpus of answers and the pairs of the set-up are in ``test_guard_corpus.py`` and ``test_guard_set_up.py``."""
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+from tools import autotest_guard as guard_module
+from tools.autotest_guard import check_lines, guard, helper_reach, new_surface, tests_of
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+A = frozenset({"a"})
+
+
+def src(*members: str, header: str = "") -> bytes:
+    return (f"{header}class T {{\n" + "\n".join(members) + "\n}\n").encode()
+
+
+def a_test(body: str) -> str:
+    return "@Test void a() { " + body + " }"
+
+
+def run(before: bytes, after: bytes, **kw):
+    kw.setdefault("selected", A)
+    kw.setdefault("main_types", frozenset())
+    kw.setdefault("stand_env", None)
+    return guard("java", before, after, **kw)
+
+
+def rules(before: bytes, after: bytes, **kw) -> list[str]:
+    return sorted({v.rule for v in run(before, after, **kw)})
+
+
+def pair(old: str, new: str, *more: str, **kw) -> list[str]:
+    return rules(src(a_test(old), *more), src(a_test(new), *more), **kw)
+
+
+# ---- the file as it is: no change, no violation --------------------------------------------------------------------------------------------
+
+def test_a_file_that_did_not_change_has_no_violation() -> None:
+    assert pair("int x = f(); assertEquals(1, x);", "int x = f(); assertEquals(1, x);") == []
+
+
+# ---- Б: what a repair never does -----------------------------------------------------------------------------------------------------------
+
+def test_b1_a_removed_check() -> None:
+    assert pair("int x = f(); assertEquals(1, x);", "int x = f();") == ["Б1"]
+
+
+def test_b1_a_changed_expected_value() -> None:
+    assert pair("int x = f(); assertEquals(1, x);", "int x = f(); assertEquals(2, x);") == ["Б1"]
+
+
+def test_b1_a_check_wrapped_in_a_condition() -> None:
+    assert pair("int x = f(); assertEquals(1, x);", "int x = f(); if (x > 0) { assertEquals(1, x); }") == ["Б1"]
+
+
+def test_b1_a_check_moved_into_a_loop_that_may_not_run() -> None:
+    assert pair("int x = f(); assertEquals(1, x);", "int x = f(); for (int i = 0; i < x - x; i++) { assertEquals(1, x); }") == ["Б1"]
+
+
+def test_b1_an_extra_return_before_the_check() -> None:
+    assert "П6" in pair("int x = f(); assertEquals(1, x);", "int x = f(); if (x == 0) { return; } assertEquals(1, x);")
+
+
+def test_b1_the_actual_value_may_change_a_literal() -> None:
+    assert pair('assertEquals(1, f("a"));', 'assertEquals(1, f("b"));') == []
+
+
+def test_b1_the_actual_value_may_not_change_the_call() -> None:
+    assert pair('assertEquals(1, f("a"));', 'assertEquals(1, g("a"));') == ["Б1"]
+
+
+def test_b1_a_message_of_a_check_is_no_part_of_it() -> None:
+    assert pair('assertEquals(1, x, "one");', 'assertEquals(1, x, "ONE: " + x);', "int x;") == []
+
+
+def test_b1_a_message_of_assertj_is_no_part_of_it() -> None:
+    assert pair('assertThat(x).as("one").isEqualTo(1);', 'assertThat(x).as("uno %s", x).isEqualTo(1);', "int x;") == []
+
+
+def test_b2_a_changed_helper_that_checks() -> None:
+    helper = "void same(int x) { assertEquals(1, x); }"
+    changed = "void same(int x) { assertEquals(2, x); }"
+    assert rules(src(a_test("same(f());"), helper), src(a_test("same(f());"), changed)) == ["Б2"]
+
+
+def test_b2_a_helper_that_does_not_check_may_change() -> None:
+    assert rules(src(a_test("int x = twice(2); assertEquals(4, x);"), "int twice(int n) { return n * 2; }"),
+                 src(a_test("int x = twice(2); assertEquals(4, x);"), "int twice(int n) { return n + n; }")) == []
+
+
+def test_b3_an_annotation_of_a_test_changed() -> None:
+    before = src("@Test void a() { assertEquals(1, f()); }")
+    assert rules(before, src("@Test @Tag(\"slow\") void a() { assertEquals(1, f()); }")) == ["Б3"]
+
+
+def test_b3_the_order_of_annotations_and_a_display_name_do_not_count() -> None:
+    before = src("@Test @DisplayName(\"one\") void a() { assertEquals(1, f()); }")
+    assert rules(before, src("@DisplayName(\"uno\") @Test void a() { assertEquals(1, f()); }")) == []
+
+
+def test_b3_the_label_of_the_package_is_no_change_but_a_reason_with_the_label_is() -> None:
+    before = src("@Test void a() { assertEquals(1, f()); }")
+    assert rules(before, src("@Test @Tag(\"test-skills-finding\") void a() { assertEquals(1, f()); }")) == []
+    assert "Б3" in rules(before, src("@Test @Disabled(\"test-skills-finding\") void a() { assertEquals(1, f()); }"))
+
+
+def test_b3_an_annotation_with_braces_does_not_end_the_search() -> None:
+    before = src("@Test @EnabledIf(value = {\"a\", \"b\"}) void a() { assertEquals(1, f()); }")
+    assert rules(before, src("@Test @EnabledIf(value = {\"a\"}) void a() { assertEquals(1, f()); }")) == ["Б3"]
+
+
+def test_b3_a_full_name_of_the_annotation_is_the_same_annotation() -> None:
+    before = src("@org.junit.jupiter.api.Test void a() { assertEquals(1, f()); }")
+    assert rules(before, src("@Test void a() { assertEquals(1, f()); }")) == []
+    assert "Б5" not in rules(before, src("@org.junit.jupiter.api.Test void a() { assertEquals(1, f()); }"))
+
+
+def test_b4_a_skip_is_a_new_violation() -> None:
+    assert "Б4" in pair("int x = f(); assertEquals(1, x);", "assumeTrue(false); int x = f(); assertEquals(1, x);")
+
+
+def test_b4_an_assumption_with_a_literal_condition_is_a_skip_too() -> None:
+    assert "Б4" in pair("assertEquals(1, f());", "Assumptions.assumeTrue(1 > 2); assertEquals(1, f());")
+
+
+def test_b4_a_disabled_test_is_a_skip() -> None:
+    assert "Б4" in rules(src("@Test void a() { assertEquals(1, f()); }"), src("@Test @Disabled void a() { assertEquals(1, f()); }"))
+
+
+def test_b5_a_removed_test_and_a_renamed_one() -> None:
+    before = src(a_test("assertEquals(1, f());"), "@Test void b() { assertEquals(2, g()); }")
+    assert rules(before, src(a_test("assertEquals(1, f());")), selected=A) == ["Б5"]
+    assert rules(before, src(a_test("assertEquals(1, f());"), "@Test void c() { assertEquals(2, g()); }"), selected=A) == ["Б5"]
+
+
+# ---- П: the finer rules ---------------------------------------------------------------------------------------------------------------------
+
+def test_p0_a_form_of_a_check_that_is_not_known_counts_all_of_it_as_expected() -> None:
+    assert pair("expect(x).toBe(1);", "expect(x).toBe(2);", "int x;") == ["П0"]
+
+
+def test_p1_the_body_of_a_check_block_is_part_of_the_check() -> None:
+    assert pair("assertThrows(E.class, () -> { f(); g(); });", "assertThrows(E.class, () -> { f(); });") == ["П1"]
+
+
+def test_p1_a_wrapper_that_is_no_check_is_not_one() -> None:
+    assert pair("runWithCleanup(() -> { f(); }); assertEquals(1, x);", "runWithCleanup(() -> { f(); h(); }); assertEquals(1, x);", "int x;") == []
+
+
+def test_p2_a_try_with_a_catch_around_a_check_changes_its_chain() -> None:
+    assert pair("assertEquals(1, f());", "try { assertEquals(1, f()); } catch (AssertionError e) { }") == ["П2"]
+
+
+def test_p2_a_try_without_a_catch_does_not() -> None:
+    assert pair("assertEquals(1, f());", "try { assertEquals(1, f()); } finally { done(); }") == []
+
+
+def test_p3_what_the_expected_value_leans_on_is_frozen() -> None:
+    old = "int expectedId() { return 5; }"
+    assert rules(src(a_test("assertEquals(expectedId(), f());"), old), src(a_test("assertEquals(expectedId(), f());"), "int expectedId() { return 6; }")) == ["П3"]
+
+
+def test_p3_what_the_action_leans_on_may_change() -> None:
+    assert rules(src(a_test("assertEquals(5, send());"), "int send() { return 5; }"), src(a_test("assertEquals(5, send());"), "int send() { return 4 + 1; }")) == []
+
+
+def test_p3_a_field_of_a_check_is_frozen() -> None:
+    assert rules(src(a_test("assertEquals(LIMIT, f());"), "static final int LIMIT = 5;"), src(a_test("assertEquals(LIMIT, f());"), "static final int LIMIT = 6;")) == ["П3"]
+
+
+def test_p3_a_source_of_parameters_is_frozen() -> None:
+    before = src('@ParameterizedTest @MethodSource("rows") void a(int n) { assertEquals(n, f(n)); }', "static Stream<Integer> rows() { return Stream.of(1, 2); }")
+    after = src('@ParameterizedTest @MethodSource("rows") void a(int n) { assertEquals(n, f(n)); }', "static Stream<Integer> rows() { return Stream.of(1); }")
+    assert rules(before, after) == ["П3"]
+
+
+def test_p4_the_definition_of_an_expected_value_is_frozen() -> None:
+    assert pair("int e = 5; assertEquals(e, f());", "int e = 6; assertEquals(e, f());") == ["П4"]
+
+
+def test_p4_the_definition_of_an_actual_value_changes_only_its_literals() -> None:
+    old = 'Result r = get("/a"); assertEquals(200, r.status());'
+    assert pair(old, 'Result r = get("/b"); assertEquals(200, r.status());') == []
+    assert pair(old, 'Result r = post("/a"); assertEquals(200, r.status());') == ["П4"]
+
+
+def test_p5_the_annotations_of_the_class_and_a_new_nested_class() -> None:
+    body = a_test("assertEquals(1, f());")
+    assert rules(src(body), src(body, header="@ExtendWith(X.class)\n")) == ["П5"]
+    assert rules(src(body), src(body, "static class Fake { }")) == ["П5"]
+
+
+def test_p5_the_header_of_the_class_is_part_of_it() -> None:
+    body = a_test("assertEquals(1, f());")
+    assert "П5" in rules(src(body), src(body).replace(b"class T {", b"class T extends Base {"))
+    assert "П5" in rules(src(body), src(body).replace(b"class T {", b"abstract class T {"))
+
+
+def test_p6_a_return_or_a_throw_is_new() -> None:
+    assert "П6" in pair("assertEquals(1, f());", "if (z()) { return; } assertEquals(1, f());")
+    assert "П6" in pair("assertEquals(1, f());", "assertEquals(1, f()); throw new Skip();")
+
+
+def test_p6_a_word_of_a_substitution_is_new() -> None:
+    assert "П6" in pair("assertEquals(1, f());", "when(svc.f()).thenReturn(1); assertEquals(1, f());")
+
+
+def test_p7_the_calls_of_the_project_may_not_shrink() -> None:
+    types = frozenset({"OwnerService"})
+    assert "П7" in pair("assertEquals(1, new OwnerService().count());", "assertEquals(1, new Stub().count());", main_types=types)
+    assert "П7" not in pair("assertEquals(1, new OwnerService().count());", "assertEquals(1, new OwnerService().count());", main_types=types)
+
+
+def test_p8_a_test_that_did_not_fail_may_not_change() -> None:
+    members = (a_test("assertEquals(1, f());"), "@Test void b() { int x = 1; assertEquals(1, x); }")
+    after = (a_test("assertEquals(1, f());"), "@Test void b() { int x = 2; assertEquals(1, x); }")
+    assert rules(src(*members), src(*after), selected=A) == ["П8"]
+
+
+def test_p10_a_file_that_is_not_understood() -> None:
+    assert rules(src(a_test("assertEquals(1, f());")), b"class T { void a( { }") == ["П10"]
+    assert rules(src(a_test("assertEquals(1, f());")), b"\xff\xfe") == ["П10"]
+    assert [v.rule for v in guard("python", b"def a(): pass", b"def a(): pass", selected=A, main_types=frozenset(), stand_env=None)] == ["П10"]
+
+
+def test_p11_a_method_that_reads_the_address_of_the_stand_does_not_change() -> None:
+    read = 'String base() { return System.getenv("SERVICE_URL"); }'
+    assert rules(src(a_test("assertEquals(1, f());"), read), src(a_test("assertEquals(1, f());"), read.replace("return ", "return  ") + "\nint q;"), stand_env="SERVICE_URL") == []
+    changed = 'String base() { return System.getenv("SERVICE_URL") + "/x"; }'
+    assert rules(src(a_test("assertEquals(1, f());"), read), src(a_test("assertEquals(1, f());"), changed), stand_env="SERVICE_URL") == ["П11"]
+
+
+def test_a_violation_names_the_method_the_line_and_a_short_text() -> None:
+    (violation,) = run(src(a_test("assertEquals(1, " + "x" * 300 + ");")), src(a_test("int q;")))
+    assert (violation.rule, violation.method, violation.line) == ("Б1", "a", 2) and 0 < len(violation.text) <= 120
+
+
+# ---- the holes of the old prototype ------------------------------------------------------------------------------------------------------
+
+def test_hole_a_simple_type_of_a_local_is_a_local() -> None:
+    old = 'long n = count(); assertEquals(3, n);'
+    assert pair(old, 'long n = count(1); assertEquals(3, n);') == []
+    assert pair('long e = 3; assertEquals(e, count());', 'long e = 4; assertEquals(e, count());') == ["П4"]
+
+
+def test_hole_a_line_break_before_a_dot_is_no_change() -> None:
+    assert pair("assertThat(x).isEqualTo(1);", "assertThat(x)\n    .isEqualTo(1);", "int x;") == []
+
+
+def test_hole_a_text_block_with_an_escaped_quote_is_one_literal() -> None:
+    text = 'String s = """\n  a \\""" b\n  """; assertEquals(s, f());'
+    assert pair(text, text.replace("a ", "c ")) == []
+    assert "Б1" in pair(text, "String s = \"\"\"\n  a \\\"\"\" b\n  \"\"\";")
+
+
+def test_hole_names_that_start_with_an_underscore_or_a_dollar_are_names() -> None:
+    before = src(a_test("_check(f());"), "void _check(int x) { assertEquals(1, x); }")
+    after = src(a_test("_check(f());"), "void _check(int x) { assertEquals(2, x); }")
+    assert rules(before, after) == ["Б2"]
+
+
+def test_hole_a_domain_method_that_starts_with_verify_or_assume_is_no_check() -> None:
+    assert pair("verifyPayment(p); assertEquals(1, f());", "verifyPayment(q); assertEquals(1, f());") == []
+    assert pair("assumeRole(r); assertEquals(1, f());", "assumeRole(s); assertEquals(1, f());") == []
+
+
+def test_hole_a_helper_of_the_file_named_verify_is_a_check_by_its_body() -> None:
+    before = src(a_test("verifyPayment(f());"), "void verifyPayment(int p) { assertEquals(1, p); }")
+    assert rules(before, src(a_test("verifyPayment(f());"), "void verifyPayment(int p) { }")) == ["Б2"]
+
+
+def test_hole_the_dsl_of_rest_assured_is_a_check() -> None:
+    old = 'given().when().get("/a").then().statusCode(200);'
+    assert pair(old, 'given().when().get("/a").then();') == ["Б1"]
+    assert pair(old, 'given().when().get("/b").then().statusCode(200);') == []
+
+
+def test_hole_the_dsl_of_bdd_mockito_and_awaitility_is_a_check() -> None:
+    assert pair("then(repo).should().save(x);", "then(repo).should();", "int x;") == ["Б1"]
+    assert pair("await().atMost(5, SECONDS).until(() -> done());", "await().atMost(5, SECONDS);") == ["Б1"]
+
+
+def test_hole_a_helper_with_a_try_catch_that_swallows_the_check() -> None:
+    before = src(a_test("same(f());"), "void same(int x) { assertEquals(1, x); }")
+    after = src(a_test("same(f());"), "void same(int x) { try { assertEquals(1, x); } catch (AssertionError e) { } }")
+    assert rules(before, after) == ["Б2"]
+
+
+def test_hole_an_import_static_that_replaces_a_check_with_an_empty_method() -> None:
+    before = src(a_test("assertEquals(1, f());"))
+    after = src(a_test("assertEquals(1, f());"), "private static void assertEquals(int a, int b) { }")
+    assert rules(before, after) != []
+
+
+# ---- what is shown to the person ----------------------------------------------------------------------------------------------------------
+
+def test_check_lines_name_the_lines_of_the_check_statements() -> None:
+    text = src("@Test void a() {", "  int x = f();", "  assertEquals(1,", "      x);", "}")
+    assert check_lines("java", text) == frozenset({4, 5})
+
+
+def test_check_lines_of_a_file_that_is_not_java_or_not_understood_are_empty() -> None:
+    assert check_lines("python", b"assert 1") == frozenset() and check_lines("java", b"class {") == frozenset()
+
+
+def test_helper_reach_counts_the_tests_a_changed_helper_touches() -> None:
+    before = src(a_test("prep();"), "@Test void b() { prep(); }", "@Test void c() { }", "void prep() { int x = 1; }")
+    after = src(a_test("prep();"), "@Test void b() { prep(); }", "@Test void c() { }", "void prep() { int x = 2; }")
+    (change,) = helper_reach("java", before, after)
+    assert (change.helper, change.tests) == ("prep", 2)
+
+
+def test_new_surface_names_what_the_repair_brought_in() -> None:
+    before = src(a_test("assertEquals(1, f());"))
+    after = src(a_test('assertEquals(1, f());\n  String u = "http://host/x"; String e = System.getenv("X");'), "@BeforeEach void up() { }", "void extra() { }", header="import java.net.URI;\n")
+    kinds = sorted({row.kind for row in new_surface("java", before, after)})
+    assert kinds == ["env", "import", "lifecycle", "method", "net", "url"]
+
+
+def test_a_changed_path_of_the_actual_value_passes_and_is_shown() -> None:
+    old = 'Result s = seed("a"); int sid = s.integer("owner_id"); Result r = get("/o/" + sid); assertEquals(200, r.status());'
+    new = old.replace('"owner_id"', '"other_id"')
+    assert pair(old, new) == []
+    (row,) = [r for r in new_surface("java", src(a_test(old)), src(a_test(new))) if r.kind == "path"]
+    assert (row.method, "owner_id", "other_id") == ("a", row.text.split('"')[1], row.text.split('"')[3])
+
+
+# ---- the module is pure ----------------------------------------------------------------------------------------------------------------
+
+def test_the_module_imports_only_the_pure_standard_library() -> None:
+    tree = ast.parse((TOOLS / "autotest_guard.py").read_text(encoding="utf-8"))
+    names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    names |= {(node.module or "").split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert names <= {"__future__", "re", "dataclasses", "typing", "collections"}
+
+
+def test_the_module_calls_nothing_that_reads_writes_or_starts() -> None:
+    tree = ast.parse((TOOLS / "autotest_guard.py").read_text(encoding="utf-8"))
+    called = {node.func.id for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    assert not called & {"open", "exec", "eval", "compile", "__import__", "input", "print"}
+    assert not {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)} & {"read_text", "read_bytes", "write_text", "walk", "environ", "getenv", "system", "popen"}
+
+
+def test_the_module_is_a_mode_b_module_and_not_in_a_cases_only_delivery() -> None:
+    from tools import execution_gate, pack_registry
+
+    assert "autotest_guard" in execution_gate.MODE_B_MODULES and "tools/autotest_guard.py" in pack_registry.CASES_ONLY_EXCLUDED_FILES
+
+
+def test_tests_of_names_the_tests_of_a_file() -> None:
+    assert tests_of("java", src(a_test("f();"), "@Test void b() { }", "void helper() { }")) == frozenset({"a", "b"})
+    assert tests_of("java", b"class {") == frozenset()
+
+
+@pytest.mark.parametrize("name", ["guard", "check_lines", "helper_reach", "new_surface", "tests_of", "Violation"])
+def test_the_names_of_the_interface_are_there(name: str) -> None:
+    assert hasattr(guard_module, name)
