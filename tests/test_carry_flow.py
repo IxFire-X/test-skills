@@ -126,14 +126,18 @@ def _all_carried(pack: Path, source: dict) -> tuple[Path, str]:
     return root, attempt_id
 
 
-@pytest.fixture(scope="module")
-def repeated(pack: Path, source: dict) -> dict:
-    """The repeat of ``_answered``, accepted by the review."""
-    root, attempt_id = _answered(pack, source)
+def _accepted_by_review(pack: Path, root: Path, attempt_id: str) -> None:
     code, opened = _prepare(pack, root, "tc-reviewer:canonical", "--invocation-id", "reviewer-subagent-1", "--fresh-context", "yes")
     assert code == 0, opened
     verdict = Path(verdict_file({"run_root": root, "attempt_id": attempt_id, "tmp": root / "tmp"})).read_bytes()
     assert _submit(pack, root, "tc-reviewer:canonical", opened["result"]["answer_slot"], verdict)["status"] == "EFFECTIVE_SELECTED"
+
+
+@pytest.fixture(scope="module")
+def repeated(pack: Path, source: dict) -> dict:
+    """The repeat of ``_answered``, accepted by the review."""
+    root, attempt_id = _answered(pack, source)
+    _accepted_by_review(pack, root, attempt_id)
     return {"run_root": root, "attempt_id": attempt_id, "project": source["project"]}
 
 
@@ -284,10 +288,23 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
             "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")
     lines = run_report.render_markdown(report).splitlines()
     assert line in lines
-    assert "- Что изменилось: требований 1 (SREQ-0002). Написано заново: кейсов 1 (TC-B4-0002)." in lines
-    assert ("- CSV — весь набор. В Zephyr загружайте только кейсы, написанные заново (ID — строкой выше, названия — в документе кейсов этого прогона); прежние версии этих кейсов там "
-            "удалите. Остальные уже загружены: повторная загрузка создаст дубли. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — тогда каждый кейс судится заново.") in lines
+    assert "- Переписаны кейсы требований: 1 (SREQ-0002) — изменённых, новых и связанных с ними. Написано заново: кейсов 1 (TC-B4-0002)." in lines
+    assert len([row for row in lines if row.startswith("- CSV — весь набор.")]) == 1
     assert not [row for row in lines if row.startswith("- Повтор: из прогона")]  # the run carries by groups: the line above says it
+
+
+def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:
+    """A removed requirement writes nothing anew, and the set of Zephyr keeps its cases: the report says so as it does where cases are written."""
+    root, attempt_id = _repeat(pack, source, _lines()[:2])
+    assert _plan_from(pack, root, source)[0] == 0
+    for stage in _stages(root, attempt_id).values():
+        _by_code(pack, root, source, stage)
+    _accepted_by_review(pack, root, attempt_id)
+    (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines()[:2], ""]), encoding="utf-8")
+    lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
+    assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
+    assert any(row.startswith("- Переписаны кейсы требований:") and row.endswith("Написано заново: кейсов 0.") for row in lines), lines
+    assert len([row for row in lines if row.startswith("- CSV — весь набор.")]) == 1
 
 
 def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pack: Path, source: dict) -> None:

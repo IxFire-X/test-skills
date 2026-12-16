@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from tests.test_own_tests import _prior, _scan
-from tools import carry, exec_commands, run_report
+from tools import carry, exec_commands, run_pipeline, run_report
 
 
 def _skipped(count: int) -> list[dict[str, Any]]:
@@ -44,7 +44,7 @@ def test_materialize_names_the_tests_of_earlier_runs(tmp_path: Path, monkeypatch
     monkeypatch.setattr(carry, "own_tests_left", lambda _root, _attempt: {"files": ["tests/test_old.py"], "total": 1})
     assert exec_commands._materialize_answer(tmp_path, coordinates, row, repeated=False) == 0
     said = printed[-1]["own_tests_left"]
-    assert (said["files"], said["total"]) == (["tests/test_old.py"], 1) and "до следующего scan" in said["note"] and "удалите их сами" in said["note"]
+    assert (said["files"], said["total"]) == (["tests/test_old.py"], 1) and "удалите, когда этот прогон закрыт, и начните новый scan" in said["note"] and "до следующего scan" not in said["note"]
 
 
 def _report_lines(project: Path, scan: dict[str, Any]) -> list[str]:
@@ -62,3 +62,22 @@ def test_the_report_of_a_run_of_cases_says_nothing_of_tests_of_earlier_runs(tmp_
     _prior(tmp_path)
     _code, scan = _scan(tmp_path, monkeypatch, "--profile", "cases-only-v1")
     assert not [row for row in _report_lines(tmp_path, scan) if "тесты пакета" in row]
+
+
+def test_deleting_the_tests_of_earlier_runs_before_the_run_is_closed_is_drift_and_after_a_new_scan_is_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The advice, as written: the list is there after the scan, so the deletion waits for the close of this run — and a new scan follows it."""
+    _run_root, _attempt_id, path = _prior(tmp_path)
+    code, scan = _scan(tmp_path, monkeypatch)
+    assert code == 0 and scan["own_tests"]["files"] == [path], scan
+    (tmp_path / path).unlink()  # at once, in the run that named it
+    drift = run_pipeline.status_result(tmp_path, Path(scan["run_root"]).name).get("drift")
+    assert drift and path in drift["changed"], drift
+    code, again = _scan(tmp_path, monkeypatch)  # the run is left, a new scan
+    assert code == 0 and again["run_id"] != scan["run_id"] and "own_tests" not in again, again
+
+
+@pytest.mark.parametrize("name", ["HOW-TO-USE-MODE-B.md", "skills/orchestrate/references/mode-b.md"])
+def test_the_guides_say_when_the_tests_of_earlier_runs_are_deleted(name: str) -> None:
+    text = (Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8")
+    assert "когда этот прогон закрыт" in text or "when this run is closed" in text
+    assert "до `scan`" not in text and "до следующего scan" not in text

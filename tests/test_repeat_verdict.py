@@ -6,6 +6,7 @@ in ``test_carry.py``, ``test_marker_reuse.py`` and ``test_reuse_cases.py``.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -17,7 +18,8 @@ from tests.helpers_canon import letter_digest
 from tests.helpers_project import CSV, python_project, write
 from tests.helpers_run import DOCS, scan_nested
 from tests.test_carry import _accepted, _samples
-from tests.test_carry_flow import _lines, _repeat
+from tests.helpers_review import verdict_file
+from tests.test_carry_flow import _all_carried, _lines, _prepare, _repeat, _submit
 from tests.test_pack_profile import copy_profile
 from tests.test_reuse_cases import _all, _follow, _source
 from tools import carry, model_inputs, run_report
@@ -49,7 +51,7 @@ def _says(offered: dict) -> tuple[str, str]:
 
 def test_every_reason_has_one_text() -> None:
     assert {"NO_CARRY_AUTOTESTS", "NO_CARRY_CSV", "NO_SOURCE", "OTHER_MODULE", "REVIEW_NOT_ACCEPTED", "DRIFT", "PACK_UPDATED", "INPUTS_DIFFER", "SAMPLES_DIFFER",
-            "CODE_DIFFERS", "SECTION_DOC_EDITED", "SOURCE_CSV", "NO_BLOCKS", "DOC_EDITED_LATER", "WHOLE_SET_REVIEW"} <= carry.REASONS.keys()
+            "CODE_DIFFERS", "SECTION_DOC_EDITED", "SOURCE_CSV", "NO_BLOCKS", "DOC_EDITED_LATER", "CASES_OF_OTHER_RUN"} <= carry.REASONS.keys()
     bodies = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / "tools").glob("*.py")}
     for code, text in carry.REASONS.items():
         fixed = max(re.split(r"\{[^}]*\}", text), key=len).strip()
@@ -79,17 +81,10 @@ def test_ids_print_as_ranges(ids: list[str], said: str) -> None:
     assert carry.id_ranges(ids) == said
 
 
-def test_a_thousand_items_print_five_ids() -> None:
-    items = [{"id": f"TC-{n:04d}", "taken": False, "code": "CASE_CHANGED", "text": "кейс изменён"} for n in range(1, 1001)]
-    said = carry.say_items(items)
-    assert said.count("TC-") == 5 and said.endswith("и ещё 995") and carry.aggregate(items) == "none"
-    assert carry.aggregate([{**items[0], "taken": True}, *items[1:3]]) == "part" and carry.aggregate([{**row, "taken": True} for row in items[:3]]) == "all"
-    assert carry.say_items([{**row, "taken": True} for row in items[:3]]) == ""
-
-
 def test_no_dead_names() -> None:
     dead = ("reuse_flag", "source_for_plan", "_valid_explicit_target", "_public_question", "_safe_summary", "_explained_question", "_set_document_path",
-            "_v2_matches_detected", "_v2_unsupported_fields", "_merge_additive", "NEVER_CARRIED", "_CASES_NEVER_CARRIED", "_pack_updated", "_has_earlier_runs", "explicit_target")
+            "_v2_matches_detected", "_v2_unsupported_fields", "_merge_additive", "NEVER_CARRIED", "_CASES_NEVER_CARRIED", "_pack_updated", "_has_earlier_runs", "explicit_target",
+            "aggregate", "say_items", "WHOLE_SET_REVIEW", "source_target_invalid")  # what no caller reaches: it comes back with the one that calls it
     found = {name: path.name for path in (ROOT / "tools").glob("*.py") for name in dead if re.search(rf"\b{name}\b", path.read_text(encoding="utf-8"))}
     assert found == {}
 
@@ -164,6 +159,102 @@ def test_a_command_searches_the_earlier_runs_once(pack: Path, source: dict, monk
     assert len(seen) == 1
 
 
+# ---- the second round: the reason of the inputs, a receipt that does not read, the size of an answer, the cases of an older run -------------
+
+def _whole_inventory_differs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The marker is offered (the same documents) and the whole inventory of the project is not the source's: what the tests of an earlier run or a build directory do."""
+    monkeypatch.setattr(model_inputs, "_input_differences", lambda *_args, **_how: [{"input": "inventory (состав проекта тот же)", "given": "sha256:a", "source": "sha256:b"}])
+
+
+@pytest.mark.parametrize("never", ["NO_CARRY_AUTOTESTS", "NO_CARRY_CSV"])
+def test_the_same_documents_keep_the_reason_of_the_inputs_where_no_cases_are_ever_carried(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch, never: str) -> None:
+    sid = source["run_root"].name
+    root, attempt_id = _repeat(pack, source, _lines())  # the document as the accepted run read it
+    _whole_inventory_differs(monkeypatch)
+    monkeypatch.setattr(carry, "cases_never_carried", lambda _root, _attempt: carry.reason_for(never))
+    offered = marker_reuse_suggestion(root, attempt_id, only=sid)
+    cases = offered["cases"]
+    assert offered["run_id"] == sid  # the marker is taken
+    assert (cases["taken"], cases["code"]) == ("none", "INPUTS_DIFFER") and cases["reason"].startswith(f"прогон {sid}: входы иные: inventory")
+    assert "inventory" in cases["details"]["names"] and "после правки документа" not in cases["reason"]  # the documents are the same: nothing was edited
+
+
+@pytest.mark.parametrize("broken", [KeyError("context-selections"), OSError("receipt is gone")], ids=["key", "os"])
+def test_a_receipt_of_the_offered_run_that_does_not_read_leaves_the_marker_offered(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch, broken: Exception) -> None:
+    sid = source["run_root"].name
+    root, attempt_id = _repeat(pack, source, _lines())
+    _whole_inventory_differs(monkeypatch)
+
+    def unreadable(*_args: object, **_how: object) -> None:
+        raise broken
+
+    monkeypatch.setattr(carry, "_frozen_files", unreadable)
+    offered = marker_reuse_suggestion(root, attempt_id, only=sid)
+    assert offered["run_id"] == sid and offered["stages"], offered  # the marker stays: the groups of a carry are what could not be read
+    assert (offered["cases"]["taken"], offered["cases"]["code"]) == ("none", "INPUTS_DIFFER")
+
+
+def test_an_answer_names_ten_changed_files_and_counts_the_rest(pack: Path, source: dict) -> None:
+    sid, folder = source["run_root"].name, source["project"] / "notes_of_the_branch"
+    folder.mkdir()
+    for number in range(40):
+        (folder / f"module_{number:03d}.md").write_text(f"Заметка {number}.\n", encoding="utf-8")
+    try:  # the files stay while the run is read: its context receipt holds them
+        root, attempt_id = _repeat(pack, source, _lines(3))
+        offered = marker_reuse_suggestion(root, attempt_id, only=sid)
+    finally:
+        for path in folder.iterdir():
+            path.unlink()
+        folder.rmdir()
+    cases = offered["cases"]
+    assert cases["code"] == "CODE_DIFFERS" and cases["details"]["files"]["count"] >= 40 and len(cases["details"]["files"]["paths"]) == 10, cases
+    assert len(json.dumps(offered, ensure_ascii=False)) < 6000
+
+
+def test_the_paths_and_the_differences_of_a_reason_are_ten_and_a_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = [f"docs/section_{number:03d}.md" for number in range(60)]
+    monkeypatch.setattr(carry, "code_differences", lambda *_args, **_how: names)
+    monkeypatch.setattr(carry, "section_documents", lambda *_args: set(names))
+    refused = carry.code_refusal(Path("."), Path("."), {}, {}, {"root": Path(".")})
+    assert refused.code == "SECTION_DOC_EDITED" and refused.details["paths"] == names[:10] and refused.details["count"] == 60
+    monkeypatch.setattr(carry, "section_documents", lambda *_args: set())
+    refused = carry.code_refusal(Path("."), Path("."), {}, {}, {"root": Path(".")})
+    assert refused.code == "CODE_DIFFERS" and refused.details["files"] == {"count": 60, "paths": names[:10]} and carry.say(refused).endswith("и ещё 52")
+
+
+def test_the_differences_of_a_marker_are_ten_rows_and_a_count(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    sid = source["run_root"].name
+    root, attempt_id = _repeat(pack, source, _lines())
+    rows = [{"input": f"квитанция контекста {number}", "given": "sha256:a", "source": "sha256:b"} for number in range(1, 61)]
+    monkeypatch.setattr(model_inputs, "_marker_differences", lambda *_args, **_how: rows)
+    offered = marker_reuse_suggestion(root, attempt_id, only=sid)
+    assert offered["code"] == "INPUTS_DIFFER" and offered["differences"] == rows[:10] and offered["details"]["differences_count"] == 60
+    assert len(offered["details"]["inputs"]) <= 10 and offered["reason"].endswith("и ещё 52")
+
+
+@pytest.fixture(scope="module")
+def lone(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """One accepted run in a project of its own: the runs a test makes beside it are the only others."""
+    run = flows._front(pack, tmp_path_factory.mktemp("verdict-lone"), "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, run)
+    return run
+
+
+def test_the_cases_of_an_older_run_are_told_where_a_newer_run_gives_the_marker(pack: Path, lone: dict) -> None:
+    sid = lone["run_root"].name
+    newer, newer_attempt = _all_carried(pack, lone)  # the same requirements, the cases of the accepted run; its review sent them back
+    code, opened = _prepare(pack, newer, "tc-reviewer:canonical", "--invocation-id", "reviewer-subagent-1", "--fresh-context", "yes")
+    assert code == 0, opened
+    sent_back = Path(verdict_file({"run_root": newer, "attempt_id": newer_attempt, "tmp": newer / "tmp"}, "ТРЕБУЕТ ДОРАБОТКИ")).read_bytes()
+    _submit(pack, newer, "tc-reviewer:canonical", opened["result"]["answer_slot"], sent_back)
+    root, attempt_id = _repeat(pack, lone, _lines(), tail="\n")
+    offered = marker_reuse_suggestion(root, attempt_id)
+    cases = offered["cases"]
+    assert offered["run_id"] == newer.name  # the marker of the newest run that fits is taken
+    assert (cases["taken"], cases["code"]) == ("later", "CASES_OF_OTHER_RUN") and cases["reason"] == f"кейсы — из прогона {sid}: какие перенесутся, скажет `next` после разметки"
+    assert carry.plan_source(root) == (sid, None)  # and `next` gives that run once the marking is there: scan and next say one thing
+
+
 # ---- the runs of the synthetic harness ------------------------------------------------------------------------------------------------
 
 def test_samples_differ_scan_offers_no_batches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -218,3 +309,11 @@ def test_a_run_that_takes_nothing_from_an_earlier_one_has_no_line_of_it(tmp_path
     run = _follow(_source(tmp_path), reuse_marker=False)
     lines = run_report.render_markdown(run_report.build_report(run["project"], run["run_root"].name)[0]).splitlines()
     assert not [row for row in lines if row.startswith("- Повтор:")]
+
+
+def test_a_skillsrc_that_exists_is_no_reconciliation_and_says_so() -> None:
+    from tools.init_skillsrc import InitError, reconcile_skillsrc
+
+    assert reconcile_skillsrc(None, {"modules": []}, {})["status"] == "created"
+    with pytest.raises(InitError):
+        reconcile_skillsrc({"modules": []}, {"modules": []}, {})  # not a path of the scan: the proposal of an existing file is another one
