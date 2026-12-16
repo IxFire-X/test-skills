@@ -123,7 +123,8 @@ _NUMBERED = re.compile(r"^(.*?)(\d+)$")
 
 
 def id_ranges(ids: Sequence[str]) -> str:
-    """*ids* in their order, three or more of one pattern and one width that follow one another as a range: ``TC-B4-0001…0011``."""
+    """*ids* in their order, three or more of one pattern that follow one another as a range — of one width where the numbers are padded, ``TC-B4-0001…0011``, else by their
+    value, ``ТК-9…12``."""
     said: list[str] = []
     run: list[tuple[str, int, str]] = []  # (what stands before the number, the number, the number as written)
 
@@ -138,7 +139,7 @@ def id_ranges(ids: Sequence[str]) -> str:
             said.append(item)
             continue
         head, text = found.groups()
-        if not (run and run[-1][0] == head and len(run[-1][2]) == len(text) and run[-1][1] + 1 == int(text)):
+        if not (run and run[-1][0] == head and (len(run[-1][2]) == len(text) or not (run[-1][2].startswith("0") or text.startswith("0"))) and run[-1][1] + 1 == int(text)):
             flush()
         run.append((head, int(text), text))
     flush()
@@ -1193,6 +1194,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
     carried-cases names), from which run and written by which models, the requirements the carry found changed (``affected``) and the ids of the cases written anew
     (``anew``) — the records of this run alone, no earlier run is read; None for a run that carries nothing, or without an accepted set."""
     from tools import model_inputs, pilot_state
+    from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
     from tools.run_store import project_of
 
     if accepted is None or pilot_state.publication_in(state, attempt_id, CARRIED_KIND) is None:
@@ -1206,8 +1208,13 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
         anew = [case["case_id"] for case in accepted["test_cases"] if (case["case_id"], case_digest(case)) not in listed]
     except (KeyError, OSError, TypeError, ValueError):
         return None
+    try:  # the person finds a case by the number of the document of cases — the ids of the package are in the record, not in the text
+        numbers = shown_numbers(root, attempt_id, accepted)
+        labels = list(dict.fromkeys(f"ТК-{numbers[case_id]}" for case_id in anew))
+    except (KeyError, OSError, TypeError, ValueError):
+        labels = None  # the line says how many were written anew, not which
     return {"run_id": recorded["source"]["run_id"], "cases": len(accepted["test_cases"]), "carried": len(rows), "affected": list(recorded["affected"]), "anew": anew,
-            "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"]))}
+            **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"]))}
 
 
 # ---- the tests of earlier runs -----------------------------------------------------------------------------------------------------------

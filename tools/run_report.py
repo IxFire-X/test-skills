@@ -1812,11 +1812,13 @@ def _carried_line(row: Mapping[str, Any]) -> str:  # the text the user approved
 _REUSED_KINDS = (("context-marker:", "разметка"), ("tc-generator:", "пачки кейсов"), ("tc-reviewer:", "ревью кейсов"), ("tc-to-autotest:", "автотесты"))
 
 
-def _csv_advice(run_id: str) -> str:
-    """What to do with the CSV of a repeat in Zephyr.  The ids of the cases are the package's own: the document and the CSV do not hold them (the document says «ТК-n» by its
-    place, the CSV has the title and the folder), so the advice names the earlier run and the whole set, not a list of cases."""
-    return (f"- CSV — весь набор. Прошлый CSV в Zephyr не загружали — загружайте этот целиком. Загружали — удалите в Zephyr кейсы, загруженные из CSV прогона {run_id[:8]}, "
-            "и загрузите этот целиком: повторная загрузка поверх создаст дубли. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — тогда каждый кейс судится заново.")
+def _csv_advice(run_id: str, anew: bool) -> str:
+    """What to do with the CSV of a repeat in Zephyr.  The ids of the cases are the package's own, the document and the CSV do not hold them: the cases written anew are named by
+    their number in the document of cases («ТК-n»), the old ones that stay in Zephyr — by the document of the earlier run.  Nothing is deleted for the person."""
+    new = "загрузите только кейсы, написанные заново (номера — строкой выше, названия — в документе кейсов этого прогона)" if anew else "новых кейсов нет, загружать нечего"
+    return (f"- CSV — весь набор, вместе с перенесёнными кейсами. Прошлый CSV в Zephyr не загружали — загружайте этот целиком. Загружали — повторная загрузка создаст дубли: {new}. "
+            f"Прежние кейсы по тем же требованиям остались в Zephyr: какие из них лишние, видно по документу кейсов прогона {run_id[:8]}. "
+            "Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — тогда каждый кейс судится заново.")
 
 
 def _counted(ids: Sequence[str]) -> str:
@@ -1828,8 +1830,10 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     all of them, no titles: the report holds no text of the project) and the advice for the CSV; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
     carried = report.get("carried_cases")
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
-        return [_carried_line(carried), f"- Переписаны кейсы требований: {_counted(carried.get('affected') or [])} — изменённых, новых и связанных с ними. "
-                f"Написано заново: кейсов {_counted(carried.get('anew') or [])}.", _csv_advice(str(carried["run_id"]))]
+        anew, numbers = carried.get("anew") or [], carried.get("anew_labels")  # the numbers of the document of cases; the ids of the package stay in the record
+        written = f"{len(anew)} ({id_ranges(numbers)})" if anew and numbers else str(len(anew))
+        return [_carried_line(carried), f"- Переписаны кейсы требований: {_counted(carried.get('affected') or [])} — изменённых, новых и связанных с ними. Написано заново: кейсов {written}.",
+                _csv_advice(str(carried["run_id"]), bool(anew))]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []

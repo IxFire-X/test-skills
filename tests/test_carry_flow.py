@@ -289,7 +289,7 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     lines = run_report.render_markdown(report).splitlines()
     assert line in lines
     assert "- Переписаны кейсы требований: 1 (SREQ-0002) — изменённых, новых и связанных с ними. Написано заново: кейсов 1 (ТК-2)." in lines  # the number of the document of cases
-    assert [row for row in lines if row.startswith("- CSV — весь набор.")] == [(
+    assert [row for row in lines if row.startswith("- CSV — весь набор,")] == [(
         "- CSV — весь набор, вместе с перенесёнными кейсами. Прошлый CSV в Zephyr не загружали — загружайте этот целиком. Загружали — повторная загрузка создаст дубли: "
         "загрузите только кейсы, написанные заново (номера — строкой выше, названия — в документе кейсов этого прогона). Прежние кейсы по тем же требованиям остались в Zephyr: "
         f"какие из них лишние, видно по документу кейсов прогона {source['run_root'].name[:8]}. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — "
@@ -309,7 +309,7 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
     assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
     assert any(row.startswith("- Переписаны кейсы требований:") and row.endswith("Написано заново: кейсов 0.") for row in lines), lines
-    advice = next(row for row in lines if row.startswith("- CSV — весь набор."))
+    advice = next(row for row in lines if row.startswith("- CSV — весь набор,"))
     assert "загружайте этот целиком. Загружали — повторная загрузка создаст дубли: новых кейсов нет, загружать нечего. Прежние кейсы по тем же требованиям остались в Zephyr:" in advice
     assert "удалите" not in advice and "загрузите только" not in advice
 
