@@ -586,6 +586,8 @@ def test_a_changed_file_of_the_code_carries_nothing(tmp_path: Path, monkeypatch:
 def _differences_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, text: str, **request: Any) -> list[str]:
     """Two scans of one project with the same *request*, ``changed`` written between them: what the second run says keeps it from the code of the first."""
     project = python_project(tmp_path, runtime=False)
+    if request.get("cases"):
+        write(project, request["cases"], CSV)
     code, first = scan_nested(project, monkeypatch, **request)
     assert code == 0, first
     write(project, changed, text)
@@ -606,9 +608,9 @@ def test_a_changed_file_of_the_code_is_named(tmp_path: Path, monkeypatch: pytest
 
 
 def test_without_docs_an_edited_document_is_a_difference_of_the_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A run without ``--docs`` takes as its documents every file of its context that is no source code, and P2 compares each of them: the rest of such a
-    file (``requirement-blocks``) never keeps a carry that P2 would let through."""
-    assert _differences_after(tmp_path, monkeypatch, DOCS, "Пользователь видит список и пустое состояние.\n", docs=None) == [DOCS]
+    """A run without ``--docs`` (it takes the CSV of its cases instead: a scan with neither is refused, DOCS_REQUIRED) takes as its documents every file of its context that is no
+    source code, and P2 compares each of them: the rest of such a file (``requirement-blocks``) never keeps a carry that P2 would let through."""
+    assert _differences_after(tmp_path, monkeypatch, DOCS, "Пользователь видит список и пустое состояние.\n", docs=None, cases="cases/zephyr.csv") == [DOCS]
 
 
 def _samples(run: dict[str, Any], text: str) -> None:

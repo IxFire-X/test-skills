@@ -1311,6 +1311,23 @@ def cases_left_out(project: Path, inventory: Mapping[str, Any], cases: str | Non
     return cases_csv_stop(cases, reason or _exclusion_note(inventory, cases).strip(" ()"))
 
 
+def skillsrc_left_out(project: Path, inventory: Mapping[str, Any]) -> HostStop | None:
+    """The stop for the ``.skillsrc`` the built inventory does not hold: the file is on the disk, and the run binds its baseline to it, so without it the run cannot begin.  The reason is the rule that
+    left it out, in its words — a value like a password: the line that holds it, never the value."""
+    from tools.secret_rules import quoted_line_rule  # as the inventory takes the rules of the secrets: judged here only for the file it has left out
+
+    path = project / ".skillsrc"
+    if not path.is_file() or any(isinstance(item, Mapping) and item.get("project_path") == ".skillsrc" for item in inventory.get("files", [])):
+        return None
+    rule = next((str(row.get("scanner_rule_id")) for row in inventory.get("exclusions", []) if row.get("project_path") == ".skillsrc"), "")
+    if rule in CONTENT_RULES:
+        text = path.read_bytes().decode("utf-8", "replace").splitlines()
+        line = next((number for number, each in enumerate(text, start=1) if quoted_line_rule(path.suffix, each) is not None), None)
+        return HostStop("SKILLSRC_NOT_IN_INVENTORY", f"в .skillsrc, {f'строка {line}, ' if line else ''}значение похоже на пароль: файл не войдёт в прогон",
+                        "уберите его или впишите имя переменной окружения и повторите команду")
+    return HostStop("SKILLSRC_NOT_IN_INVENTORY", f".skillsrc исключён правилом {rule}: файл не войдёт в прогон" if rule else "в описи прогона нет .skillsrc: файл не войдёт в прогон")
+
+
 def _outside_task_files(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> list[Path]:
     """The files the flags of the scan name (--docs, --cases) that lie in the project outside the module (the root of a multi-module project):
     they join the inventory as parent files, bound by its digest, and are read as documents only.  A document the rules of the

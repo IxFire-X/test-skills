@@ -580,8 +580,8 @@ def preflight_verdicts(project: Path, state: dict[str, Any], cases_rel: str | No
 
 
 def _outside_row(path: str, stop: BaseException) -> dict[str, Any]:
-    """The row of one document the inventory leaves out: its path is the input the row is about (a repeat is the same code about the same path)."""
-    row = stop_of(stop, "cases:inventory" if getattr(stop, "code", "") == "CASES_CSV_NOT_IN_INVENTORY" else "docs:outside")
+    """The row of one file the inventory leaves out — a document, the CSV of the cases, ``.skillsrc``: its path is the input the row is about (a repeat is the same code about the same path)."""
+    row = stop_of(stop, {"CASES_CSV_NOT_IN_INVENTORY": "cases:inventory", "SKILLSRC_NOT_IN_INVENTORY": "skillsrc:inventory"}.get(getattr(stop, "code", ""), "docs:outside"))
     row["details"] = {"path": path}
     return row
 
@@ -634,6 +634,8 @@ def check_scan(project: Path, module: Mapping[str, Any], docs: Sequence[str] = (
     details = {"files": len(inventory["files"]), "bytes": sum(int(item["size"]) for item in inventory["files"]), "seconds": seconds, "exclusion_summary": summary}
     message = f"скан: {details['files']} файлов, {details['bytes']} Б, {seconds} с; исключено {summary['total']}"
     rows = [_row("scan", CASES, "WARN", message + "; есть подозрительные исключения", summary["hint"], details) if summary["suspicious"] else _row("scan", CASES, "OK", message, None, details)]
+    if (left := run_scan.skillsrc_left_out(root, inventory)) is not None:  # the baseline of the run is bound to .skillsrc: one the inventory leaves out (a value like a password) stops the run before it begins
+        rows.append(_outside_row(".skillsrc", left))
     if (left := run_scan.cases_left_out(root, inventory, cases_rel)) is not None:  # the CSV of --cases is bound by the digest of the inventory: one it leaves out is no input of the run
         rows.append(_outside_row(str(cases_rel), left))
     return rows, inventory

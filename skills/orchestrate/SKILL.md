@@ -38,7 +38,7 @@ the blocked checks; the question. An undefined requirement stays in the set; a s
 `SCAN_RUN_IN_PROGRESS` — go on by `fix`; `--new-run` — only at the human's request or if `fix` names it. An open run with changed project files (drift) is not continued by `scan`: it starts a new one and names the old in `abandoned_runs`.
 Do not search for documentation of outside dependencies yourself and do not save it into the project tree: take what the human gave; if it is not enough — one line to the human.
 
-`INDEPENDENT` review: a fresh context is required (a subagent or a call without the generation history). `SELF`: the same session, no new one is required, it is not called independent. `review:isolation` in `ready` hints whether the CLI has a subagent.
+`INDEPENDENT` review: a fresh context is required (a subagent or a call without the generation history). `SELF`: the same session, no new one is required, it is not called independent.
 If not — before the first review ask the human word for word: «Ревьюер будет работать в той же сессии, без свежего контекста. Принять такой прогон с пометкой SELF?». After an explicit «да» — `prepare` of the review with `--fresh-context no --accept-self-review`
 (no repeated scan is needed; one consent per run, the other reviews go with `no` without the flag). Without consent — the refusal `INDEPENDENCE_UNVERIFIED`.
 

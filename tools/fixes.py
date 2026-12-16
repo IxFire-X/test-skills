@@ -141,6 +141,7 @@ FIXES: dict[str, str] = {
     "DOCS_REQUIRED": "добавьте --docs <путь внутри проекта>",
     "MODULE_REQUIRED": "повторите команду с --module <id> из этого списка",
     "CASES_CSV_NOT_IN_INVENTORY": "положите CSV в папку проекта, которую пакет не исключает (не .git, build, node_modules и т. п.), или уберите названную причину и повторите команду",
+    "SKILLSRC_NOT_IN_INVENTORY": "уберите из .skillsrc значение, похожее на пароль, или впишите имя переменной окружения (если файл исключён другим правилом — уберите его причину, правило названо в сообщении) и повторите команду",
     "NO_SUPPORTED_MODULE": "положите в папку модуля манифест сборки поддерживаемого стека (pom.xml, build.gradle, pyproject.toml, package.json, go.mod…) или назовите модуль в .skillsrc и повторите команду",
     "MODULE_ROOT_INVALID": "в .skillsrc у модуля root — путь его папки от корня проекта (папка есть, без «..» и ссылок); поправьте и повторите команду",
     "SNAPSHOT_DOCS": "--docs и --reference — пути внутри проекта к существующим файлам или папкам, не ссылкам и не junction",
@@ -389,6 +390,7 @@ HUMAN: dict[str, str] = {
     "AUTOMATION_MISSING_SETUP_COVERAGE": "Автотест пропускает подготовку данных из предусловия кейса",
     "AUTOMATION_SETUP_ASSERTED": "Автотест проверяет подготовку данных, а не поведение",
     "SCOPE_PENDING": "Часть требований нечем проверить снаружи: у них нет видимого результата. Скажите агенту: исключить их из кейсов (и почему) или продолжать как есть.",
+    "SKILLSRC_NOT_IN_INVENTORY": "Файл настроек проекта .skillsrc не войдёт в прогон. Поправьте его, как сказано ниже, и скажите агенту повторить команду.",
     "CASES_CSV_NOT_IN_INVENTORY": "Файл с кейсами лежит там, куда пакет не заглядывает. Переложите его в другую папку проекта и скажите агенту новый путь.",
     "SCAN_RUN_IN_PROGRESS": "Для этих документов уже есть незаконченный прогон, новый не начат. Скажите агенту продолжить прежний — или начать новый, если прежний не нужен.",
     "FINISH_FACT_UNDETERMINED": "Прогон нельзя закрыть сейчас: не все его шаги закончены. Скажите агенту продолжить прогон — следующий шаг ему назовёт пакет.",
@@ -577,7 +579,7 @@ _FAMILY_CODES = {
         STEP_INPUT_UNRESOLVED AUTOMATION_RESPONSE_MISSING AUTOMATION_REVISION_INVALID EXEC_REPLACED EXECUTION_NOT_PREPARED INGEST_WITHOUT_MATERIALIZE
         INGEST_REASON_AFTER_RESULT INGEST_REASON_UNKNOWN INGEST_REASON_WITH_REPORTS MATERIALIZE_RESTORE_NOTHING ZEPHYR_EXPORT_NOT_CLOSED ASSEMBLE_ARGUMENTS""",
     "ASK_HUMAN": """INDEPENDENCE_UNVERIFIED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
-        OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT CASES_CSV_NOT_IN_INVENTORY NO_SUPPORTED_MODULE TASK_DOC_SECTION_CONFLICT
+        OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT CASES_CSV_NOT_IN_INVENTORY SKILLSRC_NOT_IN_INVENTORY NO_SUPPORTED_MODULE TASK_DOC_SECTION_CONFLICT
         TASK_DOC_SECTION_MISSING CONTEXT_ALL_SKIPPED CONTEXT_EXCLUDE_TASK_DOCUMENT CONTEXT_FILE_TOO_LARGE CONTEXT_ROOT_INVALID CONTEXT_TASK_DOCUMENT_TOO_LARGE
         GENERATOR_CONTEXT_NOT_IMPLEMENTED PROJECT_NOT_FOUND MODULE_UNKNOWN NO_BUILD_MODULE NO_AUTOTEST_LANGUAGE SOURCE_TARGET_INVALID SKILLSRC_UNREADABLE INVENTORY_INVALID DOCS_REQUIRED MODULE_REQUIRED MODULE_ROOT_INVALID
         COMMAND_NOT_PRINTABLE RUN_ROOT_UNSAFE OUTPUT_DIR_OUTSIDE_RUN OUTPUT_DIRECTORY_ERROR HARDLINK_UNAVAILABLE PARTIAL_HEADER_NOT_PLACED
