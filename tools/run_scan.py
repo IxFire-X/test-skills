@@ -1302,12 +1302,11 @@ def cases_csv_stop(path: str, reason: str) -> HostStop:
 
 def cases_left_out(project: Path, inventory: Mapping[str, Any], cases: str | None) -> HostStop | None:
     """The stop for the CSV of ``--cases`` the built inventory does not hold — a folder the rules leave out in the module, the module itself at ``.`` included — with the reason a document
-    of ``--docs`` in the same place gets (``csv_place_reason``, else the rule that excluded the folder); None where the inventory holds it, or leaves it out for what it holds (a cell like a password)."""
+    of ``--docs`` in the same place gets (``csv_place_reason``, else the rule that excluded the folder); None where the inventory holds it, or leaves it out for what it holds (a cell like a password: hidden on scan, the CSV is taken; outside the module the inventory has no row for it)."""
     if not cases or any(isinstance(item, Mapping) and str(item["project_path"]) == cases for item in inventory.get("files", [])):
         return None
-    reason = csv_place_reason(project, cases)
-    if reason is None and any(row.get("project_path") == cases and row.get("scanner_rule_id") in CONTENT_RULES
-                              for row in inventory.get("exclusions", [])):
+    reason, rows = csv_place_reason(project, cases), [row for row in inventory.get("exclusions", []) if row.get("project_path") == cases]
+    if reason is None and (not rows or any(row.get("scanner_rule_id") in CONTENT_RULES for row in rows)):  # by its content only, or outside the module where the inventory says nothing of it
         return None
     return cases_csv_stop(cases, reason or _exclusion_note(inventory, cases).strip(" ()"))
 
