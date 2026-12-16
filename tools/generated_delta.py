@@ -87,6 +87,19 @@ def _checked_target(project: Path, module: Path, root: Path, test_root: str, pat
     return target, existing
 
 
+def _components_collide(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
+    """One path is the head of the other, the case of the letters not told apart: a file where the folder of another stands (the same path twice is its own refusal)."""
+    return left[:len(right)] == right or right[:len(left)] == left
+
+
+def component_collisions(paths: Sequence[str]) -> list[tuple[int, int]]:
+    """The pairs (index of the path that stands where a folder is needed, index of the path whose folder it is) of the paths of a generated file set: what ``_plan_files`` refuses at
+    ``materialize``, told from the paths alone (a pure function: the table of acceptance asks it at ``submit``)."""
+    heads = [tuple(part.casefold() for part in str(path).split("/")) for path in paths]
+    return [(i, j) if len(heads[i]) < len(heads[j]) else (j, i) for j in range(len(heads)) for i in range(j)
+            if len(heads[i]) != len(heads[j]) and _components_collide(heads[i], heads[j])]
+
+
 def path_refusals(project: Path, module: Path, frozen: Mapping[str, Any], generated: Sequence[Any]) -> list[tuple[int, str]]:
     """The rows of the generated files whose path ``materialize`` refuses for good before it writes, with the kind: ``held`` (the frozen inventory holds it), ``outside`` (not
     below the test root of the module) or ``unwritable`` (a link, a folder or a file no run owns lies there).  The path refusals of ``submit`` of the generator and of the write are these: both take them from ``held_indexes`` and ``_checked_target``."""
@@ -364,10 +377,7 @@ def _plan_files(
             seen_paths.add(path.casefold())
             target, existing = _checked_target(project, module, root, test_root, path, ownership is not None)
             components = tuple(part.casefold() for part in target.relative_to(module).parts)
-            if any(
-                components[:len(previous)] == previous or previous[:len(components)] == components
-                for previous in seen_components
-            ):
+            if any(_components_collide(components, previous) for previous in seen_components):
                 raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", "generated file set has component-colliding paths")
             seen_components.append(components)
             if existing is not None and existing != content:

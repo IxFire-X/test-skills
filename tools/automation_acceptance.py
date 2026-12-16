@@ -101,6 +101,15 @@ def _paths(c: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"path": f"/artifacts/generated_files/{index}/path", "code": "MATERIALIZATION_CONFLICT", "fix": PATH_FIXES[kind].replace("{root}", str(c["frozen"]["test_root"]).rstrip("/"))} for index, kind in refused]
 
 
+def _components(c: dict[str, Any]) -> list[dict[str, Any]]:
+    """A file where the folder of another file stands: ``materialize`` refuses the set for good (``_plan_files``); the answer can be given again now."""
+    paths = [str(file["path"]) for file in c["value"]["artifacts"]["generated_files"]]
+    root = str(c["frozen"]["test_root"]).rstrip("/")
+    return [{"path": f"/artifacts/generated_files/{later}/path", "code": "MATERIALIZATION_CONFLICT",
+             "fix": f"путь {paths[folder]} — каталог для файла {paths[later]}: файл и каталог не могут называться одинаково; смени путь одного из них (под {root}/)"}
+            for folder, later in execution_gate.load_mode_b("generated_delta").component_collisions(paths)]
+
+
 def _review_lists(c: dict[str, Any]) -> list[dict[str, Any]]:
     """The lists the reviewer writes itself (pairs, files), by the very check of ``materialize`` (``review_binding_rows``); the digests and the boundary are no business of its answer."""
     rows = execution_gate.load_mode_b("automation_validation").review_binding_rows(
@@ -122,6 +131,7 @@ TABLE = (
          "RUNNER_PARAMS_UNAVAILABLE RUNNER_COMPATIBILITY", "134", "model", _runner, needs="token"),
     _row("command", "RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE", "13", "model", _command, needs="runner"),
     _row("paths", "MATERIALIZATION_CONFLICT", "13", "model", _paths, needs="command"),
+    _row("components", "MATERIALIZATION_CONFLICT", "13", "model", _components, needs="paths", fresh=True),
     _row("review_lists", "AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE", "234", "reviewer", _review_lists),
     _row("review_ids", "AUTOTEST_REVIEW_SOURCE AUTOTEST_REVIEW_ISOLATION", "234", "code", via="tools.model_inputs._response_bindings"),
     _row("chain", "AUTOMATION_CORRECTION_PREDECESSOR AUTOMATION_CORRECTION_REVIEW AUTOMATION_CORRECTION_VERDICT AUTOMATION_REVIEW_BUDGET AUTOMATION_REVIEW_CADENCE AUTOMATION_REVISION_BUDGET "

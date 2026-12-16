@@ -11,7 +11,7 @@ from typing import Callable
 import pytest
 
 from tests.helpers import prepare_stage, submit_stage
-from tests.helpers_mode_b import INDEPENDENT, automation, boundary_of, review, shared_autotest_run
+from tests.helpers_mode_b import INDEPENDENT, add_second_file, automation, boundary_of, review, shared_autotest_run
 from tools import automation_acceptance as table
 from tools import execution_gate
 
@@ -20,6 +20,7 @@ FILES = ("automation_validation", "run_tests", "generated_delta", "exec_commands
 FAMILIES = re.compile(r"^(AUTOMATION_|AUTOTEST_REVIEW_|RUNNER_|MATERIALIZATION_|INGEST_)[A-Z0-9_]+$")
 GENERATOR, REVIEWER = "tc-to-autotest:r1", "autotest-reviewer:r1"
 EARLY = (table.M1, table.M2)
+SHARED = {"MATERIALIZATION_CONFLICT": ("paths", "components")}  # one code of ``materialize``, two checks: the row of the answer says which (its path and its fix)
 
 
 def _early(row: table.Row) -> bool:
@@ -29,8 +30,9 @@ def _early(row: table.Row) -> bool:
 def test_every_row_has_a_fixer_a_name_once_and_codes_of_its_own() -> None:
     names = [row.name for row in table.TABLE]
     assert len(names) == len(set(names)) and all(row.fixer in table.FIXERS and row.codes for row in table.TABLE)
-    codes = [code for row in table.TABLE for code in row.codes]
+    codes = [code for row in table.TABLE for code in row.codes if code not in SHARED]
     assert len(codes) == len(set(codes)), sorted({code for code in codes if codes.count(code) > 1})
+    assert {name for row in table.TABLE for code in row.codes if code in SHARED for name in [row.name]} == set(SHARED["MATERIALIZATION_CONFLICT"])
 
 
 def test_a_row_that_is_not_at_submit_names_why_and_a_row_at_submit_is_run_by_the_table() -> None:
@@ -116,6 +118,13 @@ def _paths(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]
     return table.M1, run, artifact
 
 
+def _components(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
+    run, artifact = _generated(tmp_path)
+    add_second_file(artifact)
+    artifact["artifacts"]["generated_files"][1]["path"] = "tests/test_products.py/test_second.py"
+    return table.M1, run, artifact
+
+
 def _review_lists(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict, dict]:
     run, artifact = _generated(tmp_path)
     assert prepare_stage(run["root"], GENERATOR, "--model-id", "model-automation")[0] == 0 and submit_stage(run["root"], GENERATOR, artifact)[0] == 0
@@ -127,7 +136,7 @@ def _review_lists(tmp_path: Path, _patch: pytest.MonkeyPatch) -> tuple[str, dict
 
 
 WITNESS: dict[str, Callable[[Path, pytest.MonkeyPatch], tuple[str, dict, dict]]] = {
-    "relations": _relations, "token": _token, "runner": _runner, "command": _command, "paths": _paths, "review_lists": _review_lists}
+    "relations": _relations, "token": _token, "runner": _runner, "command": _command, "paths": _paths, "components": _components, "review_lists": _review_lists}
 
 
 def test_every_check_at_submit_has_a_witness() -> None:
@@ -179,3 +188,20 @@ def test_a_check_at_submit_that_the_core_does_is_named_by_a_function_that_is_the
     for row in (row for row in table.TABLE if row.via):
         module, _, name = row.via.rpartition(".")
         assert hasattr(importlib.import_module(module), name), f"row {row.name}: {row.via} is not there"
+
+
+# --- the rows of a new answer -----------------------------------------------------------------------------------------------------
+
+def test_a_row_of_a_new_answer_does_not_judge_a_recorded_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    moment, run, answer = _components(tmp_path, monkeypatch)
+    judged = [item["code"] for item in execution_gate.acceptance_rows(moment, run["root"], GENERATOR, answer)]
+    recorded = [item["code"] for item in execution_gate.acceptance_rows(moment, run["root"], GENERATOR, answer, fresh=False)]
+    assert judged == ["MATERIALIZATION_CONFLICT"] and recorded == []
+
+
+@pytest.mark.parametrize(("paths", "pairs"), [
+    (["tests/a.py", "tests/a.py/b.py"], [(0, 1)]), (["tests/a.py/b.py", "tests/a.py"], [(1, 0)]), (["tests/A.py", "tests/a.py/b.py"], [(0, 1)]),
+    (["tests/a.py", "tests/A.py"], []), (["tests/a.py", "tests/b.py", "tests/b/c.py"], []), (["tests/x", "tests/x/y", "tests/x/y/z.py"], [(0, 1), (0, 2), (1, 2)])],
+    ids=["file-first", "folder-first", "case-of-folder", "the-same-path-is-its-own-refusal", "a-name-that-only-begins-alike", "a-chain"])
+def test_the_pairs_of_paths_where_a_file_stands_in_the_place_of_a_folder(paths: list[str], pairs: list[tuple[int, int]]) -> None:
+    assert execution_gate.load_mode_b("generated_delta").component_collisions(paths) == pairs
