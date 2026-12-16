@@ -97,14 +97,14 @@ def _receipt_digest(receipt: Receipt) -> str:
     return "sha256:" + hashlib.sha256(canonical_bytes(_receipt_value(receipt))).hexdigest()
 
 
-def _run_setting(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None) -> tuple[str, tuple[str, str] | None]:
+def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None, mode_b: bool) -> tuple[str, tuple[str, str] | None]:
     """The profile and the setting of the name a run builds its sets by.  *bound* is the ``candidate_receipt_digest`` of the ledger of the run's review (None before the review is open): the profile
     and the setting are those whose receipt of the candidate is the one the package binds (a run begun by an older version has the profile of that version and no setting); a run before its
     review has those of today.  The set the review ends in is built by them."""
     today: tuple[str, tuple[str, str] | None] = (_PROFILE, _naming(run_root))
     if bound is not None:
         for profile, naming in (today, *((older, None) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names the profile: which one is tried first changes nothing
-            if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=_mode_b(run_root, attempt_id), naming=naming)) == bound:
+            if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming)) == bound:
                 return profile, naming
     return today
 
@@ -794,7 +794,7 @@ def _publish_final(run_root: Path, attempt_id: str, data: Mapping[str, Any], fin
     partial = None if final and final["kind"] == "ALL" else partial_context(candidate, outcome, {"state": "reviewed", "final": final} if final else {"state": rework_state(run_root, attempt_id)},
                                                                               _run_imported(run_root, attempt_id))
     mode_b = _mode_b(run_root, attempt_id)
-    profile, naming = _run_setting(run_root, attempt_id, candidate, published, (ledger.get("package_binding") or {}).get("candidate_receipt_digest"))  # the set the review was opened for, not the one of today
+    profile, naming = _run_setting(run_root, candidate, published, (ledger.get("package_binding") or {}).get("candidate_receipt_digest"), mode_b)  # the set the review was opened for, not the one of today
     receipt = publish_bundle(effective, published, profile, partial=partial, mode_b=mode_b, naming=naming)
     if verify_bundle(effective, published, profile, partial=partial, mode_b=mode_b, naming=naming) != receipt:
         raise OrchestrationError("ORCHESTRATION_RECEIPT", [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
@@ -1756,8 +1756,9 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
     candidate = journal.get("candidate")
     if output_dir is not None and candidate is not None:
         try:
-            profile, naming = (csv_profile, _naming(run_root)) if csv_profile else _run_setting(run_root, attempt_id, candidate, output_dir, bound)
-            journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=_mode_b(run_root, attempt_id), naming=naming)
+            mode_b = _mode_b(run_root, attempt_id)
+            profile, naming = (csv_profile, _naming(run_root)) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b)
+            journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming)
         except (OSError, ValueError) as error:
             missing["candidate_receipt"] = f"bundle кандидата в {output_dir} не проверен ({error})"
     else:
