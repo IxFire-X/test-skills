@@ -17,8 +17,19 @@ def _report(**stops: object) -> dict:
     return {"policy_profile": "local-pilot-v1", "counts": {"automation": False, "accepted": False}, "stops": {"reason_code": "STAGE_RETRY_EXHAUSTED", **stops}}
 
 
-def test_the_first_line_names_the_window_when_it_closed_the_run() -> None:
-    assert _tests_clause(_report(window_closed=True)) == WINDOW
+@pytest.mark.parametrize("code", ["STAGE_RETRY_EXHAUSTED", "REVIEW_CONTEXT_LIMIT"])  # the two closings a window stop leaves (stage_steps.WINDOW_CLOSES)
+def test_the_first_line_names_the_window_when_it_closed_the_run(code: str) -> None:
+    assert _tests_clause(_report(reason_code=code, window_closed=True)) == WINDOW
+
+
+@pytest.mark.parametrize("code", ["STAGE_RETRY_EXHAUSTED", "REVIEW_CONTEXT_LIMIT"])
+def test_the_window_is_asked_for_each_of_its_two_closings(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
+    from tools import stage_steps
+    from tools.run_report import _window_closed
+
+    asked: list = []
+    monkeypatch.setattr(stage_steps, "window_closed", lambda root, state, attempt, reason: (asked.append(reason), True)[1])
+    assert _window_closed(Path("."), {}, "attempt", code) is True and asked == [code]
 
 
 def test_the_first_line_names_the_retry_when_no_window_closed_the_run() -> None:
