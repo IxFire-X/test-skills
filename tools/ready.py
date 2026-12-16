@@ -225,9 +225,9 @@ def _pytest_settings(path: Path, project: Path) -> list[str] | None:
             tool = tomllib.loads(text).get("tool")
             section = tool.get("pytest") if isinstance(tool, dict) else None
             section = section.get("ini_options") if isinstance(section, dict) else None
-            value = section.get("addopts") if isinstance(section, dict) else None
             if not isinstance(section, dict):
                 return None
+            value = section.get("addopts")
         else:
             parser = configparser.ConfigParser(interpolation=None, strict=False)
             parser.read_string(text)
