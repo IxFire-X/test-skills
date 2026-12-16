@@ -97,7 +97,7 @@ PATH_FIELDS = {
     "batch_assembly.py": {"project_path"}, "cases_import.py": {"project_path"}, "code_skeleton.py": {"project_path"}, "existing_tests.py": {"project_path"},
     "generated_delta.py": {"project_path"}, "model_inputs.py": {"project_path"}, "model_records.py": {"project_path"},
     "orchestrate_test_case_revision.py": {"project_path"},
-    "project_inventory.py": {"project_path"}, "ready.py": {"project_path"},
+    "project_inventory.py": {"project_path"}, "scan_plan.py": {"project_path"},
     # requirement_lines: the rows of the context receipts the journal binds; ``_bound`` opens a file only through ``output_guard.project_file`` and gives
     # its bytes only when their digest is the row's
     "requirement_lines.py": {"project_path"},
