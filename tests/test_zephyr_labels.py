@@ -63,6 +63,13 @@ def test_every_word_is_one_word_without_a_space_or_a_comma() -> None:
     assert all(word.split() == [word] and "," not in word for word in TECHNIQUE_LABELS.values())
 
 
+@pytest.mark.parametrize("held", [[], ["smoke"], ["граничные-значения"], ["smoke", "граничные-значения"]])
+def test_a_case_with_a_key_of_zephyr_keeps_its_labels_as_they_are(held: list[str]) -> None:
+    document = _document("BVA", held)
+    document["test_cases"][0]["management"]["external_keys"] = {"zephyr_scale": "PC-T1"}
+    assert _labels(document) == ", ".join(held)
+
+
 def test_v7_is_the_default_profile() -> None:
     from tools.publish_test_case_bundle import build_bundle
     from tools.test_case_projections import DEFAULT_PROFILE, PUBLISHABLE_PROFILES

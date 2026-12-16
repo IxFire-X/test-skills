@@ -22,6 +22,8 @@ BAD = [
     ("{система} {требование}", "в шаблоне названия должно быть ровно одно {название}"),
     ("{название} {название}", "в шаблоне названия должно быть ровно одно {название}"),
     ("{система {название}", "в шаблоне названия «{» и «}» стоят только в полях: " + KNOWN),
+    ("{требование}{название}", "в шаблоне названия {требование} и {название} не должны стоять вплотную: между ними нужен пробел или знак"),
+    ("{название}{требование}", "в шаблоне названия {требование} и {название} не должны стоять вплотную: между ними нужен пробел или знак"),
     ("{система} — {название}", "в шаблоне есть {система}, а projection.zephyr.system не задан: впишите название системы так, как его пишет ваша команда"),
 ]
 
@@ -88,12 +90,42 @@ def test_a_value_in_the_braces_is_never_printed(tmp_path: Path) -> None:
     assert "Zq9xK2mWp1" not in str(caught.value) + caught.value.fix
 
 
-@pytest.mark.parametrize("zephyr", [{"name_template": ""}, {"system": "a\nb"}, {"name_template": "{название}" + "x" * 111}, {"system": "x" * 41}, {"naming": "x"}])
-def test_the_schema_refuses_an_empty_a_long_or_an_unknown_key(tmp_path: Path, zephyr: dict[str, str]) -> None:
-    project = _project(tmp_path, **zephyr)
+def test_the_schema_refuses_a_key_it_does_not_know(tmp_path: Path) -> None:
+    project = _project(tmp_path, naming="x")
     with pytest.raises(SkillsrcError) as caught:
         parse_skillsrc_bytes((project / ".skillsrc").read_bytes(), project=project)
     assert caught.value.code == "schema_invalid"
+
+
+@pytest.mark.parametrize(("zephyr", "expected"), [
+    ({"name_template": None}, None), ({"name_template": ""}, None), ({"name_template": " \t\n "}, None),
+    ({"name_template": "{название}", "system": None}, ("{название}", "")), ({"name_template": "{название}", "system": ""}, ("{название}", "")),
+], ids=["null", "empty", "blanks", "null system", "empty system"])
+def test_an_empty_or_null_setting_is_off_not_a_refusal(tmp_path: Path, zephyr: dict[str, str | None], expected: tuple[str, str] | None) -> None:
+    from tools.skillsrc_manifest import name_setting
+
+    assert name_setting(_project(tmp_path, **zephyr)) == expected
+
+
+def test_blanks_at_the_edges_and_inside_are_one_space(tmp_path: Path) -> None:
+    from tools.skillsrc_manifest import name_setting
+
+    assert name_setting(_project(tmp_path, name_template=" {система}\t—\n{название} ", system="  Заказы \n онлайн ")) == ("{система} — {название}", "Заказы онлайн")
+
+
+@pytest.mark.parametrize(("zephyr", "field"), [
+    ({"name_template": 5}, "name_template"), ({"name_template": "{название}" + "x" * 111}, "name_template"),
+    ({"name_template": "{система} {название}", "system": 5}, "system"), ({"name_template": "{система} {название}", "system": "x" * 41}, "system"),
+    ({"name_template": "{система} {название}", "system": "Заказы {x}"}, "system"), ({"name_template": "{название}", "system": ["a"]}, "system"),
+], ids=["a number", "too long", "system a number", "system too long", "system with braces", "system a list"])
+def test_a_refusal_of_the_setting_names_its_field_and_never_says_to_rename_the_file(tmp_path: Path, zephyr: dict[str, object], field: str) -> None:
+    project, field = _project(tmp_path, **zephyr), "projection.zephyr." + field
+    with pytest.raises(SkillsrcError) as caught:
+        parse_skillsrc_bytes((project / ".skillsrc").read_bytes(), project=project)
+    assert caught.value.code == "schema_invalid" and field in str(caught.value) and field in caught.value.fix
+    assert ".bak" not in caught.value.fix and "init_skillsrc" not in caught.value.fix
+    row = check_skillsrc(project)[0]
+    assert row["level"] == "STOP" and field in row["message"] and ".bak" not in row["fix"]
 
 
 def test_the_limits_of_the_template_and_of_the_system_are_inclusive(tmp_path: Path) -> None:
@@ -110,3 +142,30 @@ def test_the_example_of_the_how_to_is_a_setting_the_reader_takes(tmp_path: Path)
     start = text.index('"projection": {"zephyr": {"name_template"')
     example = json.loads("{" + text[start:text.index("}}", start) + 2] + "}")["projection"]["zephyr"]
     assert name_setting(_project(tmp_path, **example)) == (example["name_template"], example["system"])
+
+
+def _read_by_a_run(project: Path):
+    from tools.orchestrate_test_case_revision import _naming
+
+    return _naming(project / ".pilot-runs" / "r1")  # the place where a publication reads the setting for the receipt of its set
+
+
+def test_a_password_in_the_setting_is_hidden_where_it_is_read_and_so_is_not_in_the_receipt(tmp_path: Path) -> None:
+    from tools.orchestrate_test_case_revision import _naming_json
+
+    naming = _read_by_a_run(_project(tmp_path, name_template="{система} {название} password = Zq9xK2mWp1", system="Заказы password = Zq9xK2mWp1"))
+    assert naming is not None and "Zq9xK2mWp1" not in json.dumps(_naming_json(naming), ensure_ascii=False)
+    assert naming[0].startswith("{система} {название} password = ") and naming[1].startswith("Заказы password = ")
+
+
+def test_a_template_the_mask_ate_the_title_from_is_refused_without_the_value(tmp_path: Path) -> None:
+    with pytest.raises(SkillsrcError) as caught:
+        _read_by_a_run(_project(tmp_path, name_template="password = Zq9xK2mWp1{название}"))
+    assert "projection.zephyr.name_template" in str(caught.value) and "Zq9xK2mWp1" not in str(caught.value) + caught.value.fix
+
+
+def test_the_how_to_says_which_codes_are_seen_how_long_a_name_may_be_and_when_to_change_the_setting() -> None:
+    text = (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
+    for phrase in ("REQ-7", "FR-3.1", "G01.", "4.3.1", "первый", "меняйте между прогонами", "длиннее 255 знаков, остаётся без неё"):
+        assert phrase in text, phrase
+    assert "старая приставка остаётся, новая встаёт перед ней" not in text

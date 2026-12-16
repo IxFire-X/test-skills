@@ -218,6 +218,58 @@ def test_the_effective_receipt_with_a_setting_of_another_shape_is_not_one(tmp_pa
         pilot_state.read_effective_canonical(run_root, attempt_id)
 
 
+# --- round 2: the pieces next to the title, the prefix known again, the kinds of labels, the length of the cell --------------
+
+def test_a_field_next_to_the_title_is_filled_or_drops_with_its_piece() -> None:
+    title = _document()["test_cases"][0]["title"]
+    assert _name(_document(), ("[{требование}]{название}", "")) == "[REQ-7]" + title
+    assert _name(_document(None), ("[{требование}]{название}", "")) == title
+    assert _name(_document(None), ("{система} [{требование}]{название}", "Заказы")) == "Заказы " + title
+    assert _name(_document(), ("{название}[{требование}]", "")) == title + "[REQ-7]"
+    assert _name(_document(None), ("{название}[{требование}]", "")) == title
+
+
+@pytest.mark.parametrize(("title", "code", "name"), [
+    ("Заказы — Проверка", "REQ-7", "Заказы REQ-7 — Проверка"),  # made where no code was found, the code is found now
+    ("Заказы 3.1 — Проверка", "REQ-7", "Заказы REQ-7 — Проверка"),  # the code of the requirement changed
+    ("Заказы 3.1 — Проверка", None, "Заказы 3.1 — Проверка"),  # no code now: the name stays as it is
+    ("Заказы REQ-7 — Проверка", "REQ-7", "Заказы REQ-7 — Проверка"),
+    ("Заказы онлайн — Проверка", "REQ-7", "Заказы REQ-7 — Заказы онлайн — Проверка"),  # a word that is no label is no prefix
+    ("Склад REQ-7 — Проверка", "REQ-7", "Заказы REQ-7 — Склад REQ-7 — Проверка"),  # the system itself was changed: the old prefix stays
+])
+def test_a_prefix_of_this_template_is_known_by_any_label_in_the_place_of_the_code_or_none(title: str, code: str | None, name: str) -> None:
+    assert _name(_document(code, title=title)) == name
+
+
+def _sources(*texts: str) -> dict[str, Any]:
+    """The part of a document the readers of the codes look at: each source requirement is of its own canonical one."""
+    return {"source_requirements": [{"source_requirement_id": f"S{n}", "text": text} for n, text in enumerate(texts)],
+            "source_to_canonical_mappings": [{"source_requirement_id": f"S{n}", "canonical_requirement_ids": [f"C{n}"]} for n in range(len(texts))]}
+
+
+def test_a_single_label_of_another_kind_than_the_numbering_of_the_document_is_no_code() -> None:
+    from tools.test_case_projections import _requirement_codes
+
+    code = _requirement_codes(_sources("REQ-1 a", "REQ-2 b", "UTF-8 c", "1.5 d"))
+    assert [code({"requirement_ids": [f"C{n}"]}) for n in range(4)] == ["REQ-1", "REQ-2", "", ""]
+    sections = _requirement_codes(_sources("1.1 a", "1.2 b", "REQ-7 c"))
+    assert [sections({"requirement_ids": [f"C{n}"]}) for n in range(3)] == ["1.1", "1.2", ""]
+
+
+def test_a_document_without_a_numbering_keeps_the_labels_it_has() -> None:
+    from tools.test_case_projections import _requirement_codes
+
+    assert _requirement_codes(_sources("REQ-7 a"))({"requirement_ids": ["C0"]}) == "REQ-7"
+    two = _requirement_codes(_sources("REQ-7 a", "3.1 b"))
+    assert [two({"requirement_ids": [f"C{n}"]}) for n in range(2)] == ["REQ-7", "3.1"]
+
+
+def test_the_length_of_a_name_is_the_length_of_its_cell() -> None:
+    title = "я" * (255 - len("=ERP REQ-7 — "))  # with an apostrophe in front, the cell of the system «=ERP» is one sign longer than its text
+    assert _name(_document(title=title), (TEMPLATE, "ERP")) == "ERP REQ-7 — " + title
+    assert _name(_document(title=title), (TEMPLATE, "=ERP")) == title
+
+
 # --- the file is rebuilt from the receipt, not from the setting of today -------------------------------------------------
 
 def _digest(data: bytes) -> str:
