@@ -349,3 +349,29 @@ def test_ingest_hands_the_classes_and_the_generated_sources_to_the_rows(tmp_path
         project_classes=frozenset({"p.Main"}), test_classes=frozenset({"p.MainTest"}))
     assert result["verdict"] == "FAIL"
     assert seen["project_classes"] == frozenset({"p.Main"}) and seen["test_classes"] == frozenset({"p.MainTest"}) and isinstance(seen["generated"], dict)
+
+
+def test_a_class_the_inventory_left_out_as_a_secret_is_still_the_project() -> None:
+    """A5 of the camp: the inventory keeps ``JWTConfiguration.java`` out (SECRET_SUSPECTED); a frame in it is the code of the project all the same."""
+    excluded = "io.github.example.realworld.infrastructure.jwt.JWTConfiguration"
+    known = frozenset({"io.github.example.realworld.application.UserService"})
+    generated = {"io.github.example.realworld.GenTest": ["" for _ in range(20)]}
+    text = _text("java.lang.IllegalArgumentException: x", f"{excluded}.jwtService(JWTConfiguration.java:24)", "io.github.example.realworld.GenTest.go(GenTest.java:12)")
+    namespaces = run_tests.project_namespaces([*known, *generated])
+    assert run_tests.failure_class("java.lang.IllegalArgumentException", text, known, generated, namespaces=namespaces) == ("project", "JWTConfiguration.java:24")
+    assert run_tests.failure_class("java.lang.IllegalArgumentException", text, known, generated) == ("test_code", "GenTest.java:12")  # without the namespace the frame is skipped
+
+
+@pytest.mark.parametrize(("status", "refused"), [("PASSED", False), ("SKIPPED", True), ("FLAKY", True)])
+def test_a_pass_of_a_trace_over_a_flaky_test_is_refused(status: str, refused: bool) -> None:
+    import copy
+
+    from tests.test_legacy_trace_projection import _timeout_trace
+    from tools.trace_check import check
+
+    trace = _timeout_trace()
+    execution = trace["execution"]
+    execution.update({"verdict": "PASS", "evidence_authoritative": True, "process_evidence": [], "exit_code": 0})
+    execution["evidence"] = [{"run_id": execution["run_id"], "source_digest": trace["source"]["source_digest"], "file_id": "FILE-products", "symbol_id": "SYMBOL-products",
+                              "file_digest": trace["files"][0]["file_digest"], "status": status}]
+    assert ("TRACE_EXECUTION_VERDICT" in check(copy.deepcopy(trace))["trace_audit"]["errors"]) is refused
