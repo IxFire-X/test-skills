@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from tests.test_own_tests import _prior, _scan
-from tools import carry, exec_commands
+from tools import carry, exec_commands, run_report
 
 
 def _skipped(count: int) -> list[dict[str, Any]]:
@@ -45,3 +45,20 @@ def test_materialize_names_the_tests_of_earlier_runs(tmp_path: Path, monkeypatch
     assert exec_commands._materialize_answer(tmp_path, coordinates, row, repeated=False) == 0
     said = printed[-1]["own_tests_left"]
     assert (said["files"], said["total"]) == (["tests/test_old.py"], 1) and "до следующего scan" in said["note"] and "удалите их сами" in said["note"]
+
+
+def _report_lines(project: Path, scan: dict[str, Any]) -> list[str]:
+    return run_report.render_markdown(run_report.build_report(project, Path(scan["run_root"]).name)[0]).splitlines()
+
+
+def test_the_report_of_an_autotest_run_names_the_tests_of_earlier_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _prior(tmp_path)
+    _code, scan = _scan(tmp_path, monkeypatch)
+    assert ("- В проекте с прошлых прогонов лежат тесты пакета: 1 — обычная сборка запустит их вместе с новыми, счёт пакета — только новые."
+            in _report_lines(tmp_path, scan))
+
+
+def test_the_report_of_a_run_of_cases_says_nothing_of_tests_of_earlier_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _prior(tmp_path)
+    _code, scan = _scan(tmp_path, monkeypatch, "--profile", "cases-only-v1")
+    assert not [row for row in _report_lines(tmp_path, scan) if "тесты пакета" in row]
