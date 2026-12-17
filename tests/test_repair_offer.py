@@ -116,3 +116,28 @@ def test_a_run_that_passed_is_no_offer(tmp_path: Path, capsys, monkeypatch: pyte
     code, output = ingest(project, run_root, capsys)
 
     assert code == 0 and output["finalization"] == "complete" and "repair" not in output
+
+
+def test_a_failure_the_input_cannot_hold_is_no_offer_and_the_attempt_closes_as_it_did(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    monkeypatch.setattr(repair_circle, "repair_input", lambda *args, **kwargs: {"groups": []})
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert code == 1 and output["finalization"] == "complete" and "repair" not in output and _state(run_root, attempt_id) == "TERMINAL"
+    assert pilot_state.publication_in(pilot_state.derive_state(run_root), attempt_id, "repair-input") is None
+
+
+def test_other_reports_after_the_offer_are_refused_with_the_way_to_close_by_the_result_recorded(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+    ingest(project, run_root, capsys)
+    report = project / REPORT
+    report.write_text(report.read_text(encoding="utf-8") + "<!-- touched -->", encoding="utf-8")
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert code != 0 and "INGEST_REPORT_CHANGED" in str(output) and "закрыть эту попытку по записанному результату" in str(output) and "finish" in str(output)

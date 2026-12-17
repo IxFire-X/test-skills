@@ -111,3 +111,27 @@ def test_the_set_up_helper_named_with_its_class_is_a_set_up_of_its_file_only() -
     rows, _ = _check(HONEST, setup=only_owners)
 
     assert {(row["code"], row["path"]) for row in rows} == {("REPAIR_GUARD", "/artifacts/files/1/content")}
+
+
+# ---- the reviewer accepts only what it is shown (item 12) -----------------------------------------------------------------------------------
+
+def test_a_change_of_the_ends_of_the_lines_is_a_change_the_reviewer_sees() -> None:
+    crlf = OWNERS.replace("\n", "\r\n")
+
+    assert rc.diff_of(OWNERS, OWNERS) == "" and "␍" in rc.diff_of(OWNERS, crlf) and "\r" not in rc.diff_of(OWNERS, crlf)
+
+
+def test_a_repair_that_rewrites_the_file_beyond_what_the_reviewer_is_shown_is_refused_at_that_file() -> None:
+    long = HONEST["OwnersApiTest.java"] + "".join(f"// a line of the new text number {n:05d}\n" for n in range(900))
+
+    codes = _codes({"OwnersApiTest.java": long})
+
+    assert ("REPAIR_DIFF_TOO_LONG", "/artifacts/files/0/content") in codes
+
+
+def test_a_file_over_the_size_a_repair_may_hand_in_is_refused_without_reading_it_for_the_guard() -> None:
+    huge = HONEST["OwnersApiTest.java"] + "// x\n" * (rc.MAX_FILE // 5 + 1)
+
+    codes = _codes({"OwnersApiTest.java": huge})
+
+    assert ("REPAIR_FILE_TOO_BIG", "/artifacts/files/0/content") in codes and "REPAIR_GUARD" not in [code for code, _path in codes]
