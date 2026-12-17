@@ -1,0 +1,113 @@
+"""C20 step 3a, round 2, rule 1: the joint between the circle and the guard is held by the real guard, on a run with failures in two files.
+
+The material is the shape of a recorded run of a service whose whole set-up answered 403 (the address of the service has a prefix the generated tests wrote and the service
+does not know): two test classes, a set-up helper in each, a failing test in each.  The names the circle hands the guard are the names the automation has them under —
+``Class.method`` — and each file is judged with the tests and the set-up methods of its own."""
+from __future__ import annotations
+
+from tools import repair_circle as rc
+
+OWNERS = """import org.junit.jupiter.api.Test;
+
+class OwnersApiTest {
+
+    @Test
+    void createsAnOwner() throws Exception {
+        setupOwnersBase();
+        Resp resp = send("POST", "/api/owners", "{}");
+        assertEquals(201, resp.status());
+    }
+
+    @Test
+    void readsAnOwner() throws Exception {
+        Resp resp = send("GET", "/api/owners/1", null);
+        assertEquals(200, resp.status());
+    }
+
+    void setupOwnersBase() throws Exception {
+        send("POST", "/api/seed", "{}");
+    }
+
+    private Resp send(String method, String path, String body) throws Exception {
+        var r = client.call(method, path, body);
+        return new Resp(r.status(), r.text());
+    }
+}
+"""
+
+PETS = """import org.junit.jupiter.api.Test;
+
+class PetsApiTest {
+
+    @Test
+    void createsAPet() throws Exception {
+        setupPetsBase();
+        Resp resp = send("POST", "/api/pets", "{}");
+        assertEquals(201, resp.status());
+    }
+
+    void setupPetsBase() throws Exception {
+        send("POST", "/api/seed", "{}");
+    }
+
+    private Resp send(String method, String path, String body) throws Exception {
+        var r = client.call(method, path, body);
+        return new Resp(r.status(), r.text());
+    }
+}
+"""
+
+NAMES = {"F1::S1": "OwnersApiTest.createsAnOwner", "F2::S1": "PetsApiTest.createsAPet"}
+CASES = {"F1::S1": ["TC-1"], "F2::S1": ["TC-2"]}
+REQUIREMENTS = {"TC-1": ["An owner is created with a city."], "TC-2": ["A pet is created for an owner."]}
+SETUP = frozenset({"OwnersApiTest.setupOwnersBase", "PetsApiTest.setupPetsBase"})
+BEFORE = {"OwnersApiTest.java": ("F1", OWNERS), "PetsApiTest.java": ("F2", PETS)}
+DIGEST = "sha256:" + "a" * 64
+
+
+def _rows() -> list[dict]:
+    return [{"nodeid": node, "failure_class": "setup", "failure_type": "SetupFailed", "message": "SETUP-1-1 failed: HTTP 403, body: {}",
+             "place": f"{name.partition('.')[0]}.java:12"} for node, name in NAMES.items()]
+
+
+def _check(files: dict[str, str], **kwargs):
+    rows = _rows()
+    groups = rc.group_rows(rows, names=NAMES, cases=CASES)
+    document = rc.repair_input(rows, names=NAMES, cases=CASES, clean=lambda text: text, execution_receipt_digest=DIGEST)
+    verdicts = [{"group": f"G{number}", "side": "test", "case_id": group["cases"][0], "quote": REQUIREMENTS[group["cases"][0]][0][:20], "reason": "the prefix is the test's"}
+                for number, group in enumerate(groups, 1)]
+    artifacts = {"verdicts": verdicts, "files": [{"file_id": BEFORE[path][0], "path": path, "content": text} for path, text in files.items()]}
+    return rc.check_answer(document, groups, artifacts, before=BEFORE, requirements=REQUIREMENTS, case_texts={}, setup=kwargs.pop("setup", SETUP), main_types=frozenset(), stand_env=None)
+
+
+HONEST = {"OwnersApiTest.java": OWNERS.replace('"/api/seed"', '"/seed"').replace('"/api/owners"', '"/owners"'),
+          "PetsApiTest.java": PETS.replace('"/api/seed"', '"/seed"').replace('"/api/pets"', '"/pets"')}
+
+
+def _codes(files: dict[str, str]) -> list[tuple[str, str]]:
+    return [(row["code"], row["path"]) for row in _check(files)[0]]
+
+
+def test_a_true_repair_of_the_setup_in_both_files_is_an_answer_without_rows() -> None:
+    rows, report = _check(HONEST)
+
+    assert rows == [], rows
+    assert report["violations"] == []
+
+
+def test_the_same_repair_with_a_weaker_check_in_the_second_file_is_refused_at_that_file() -> None:
+    weak = {**HONEST, "PetsApiTest.java": HONEST["PetsApiTest.java"].replace("assertEquals(201, resp.status())", "assertEquals(403, resp.status())")}
+
+    assert _codes(weak) == [("REPAIR_GUARD", "/artifacts/files/1/content")]
+
+
+def test_a_repair_of_the_first_file_alone_is_an_answer_without_rows_the_tests_of_the_second_are_not_this_files() -> None:
+    assert _codes({"OwnersApiTest.java": HONEST["OwnersApiTest.java"]}) == []
+
+
+def test_the_set_up_helper_named_with_its_class_is_a_set_up_of_its_file_only() -> None:
+    """The name of the helper of the other file does not make a helper of this file a set-up."""
+    only_owners = frozenset({"OwnersApiTest.setupOwnersBase"})
+    rows, _ = _check(HONEST, setup=only_owners)
+
+    assert [(row["code"], row["path"]) for row in rows] == [("REPAIR_GUARD", "/artifacts/files/1/content")]
