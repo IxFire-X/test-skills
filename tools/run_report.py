@@ -1011,6 +1011,42 @@ def _flaky(execution: Mapping[str, Any], automation: Any, root: Path) -> dict[st
     return {"flaky": {"count": count, "methods": flaky_names(execution, automation), "fix": new_run_fix(root)}}
 
 
+def _repair_facts(project: Path, root: Path, attempt_id: str | None, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """What the repair of the attempt did (mode B, ``repair_circle.report_facts``), or None where it never began."""
+    from tools.run_journal import REPAIR_STAGES  # the two stages of the repair
+
+    if not attempt_id or not any(event.get("attempt_id") == attempt_id and event.get("stage_instance_id") in REPAIR_STAGES for event in events):
+        return None
+    try:
+        return execution_gate.from_mode_b("repair_circle", "report_facts")[0](project, root, attempt_id)
+    except (KeyError, OSError, TypeError, ValueError):  # a line of the report never fails it
+        return None
+
+
+def _repair_lines(report: Mapping[str, Any]) -> list[str]:
+    """The lines of the repair in the report: what the model decided is told as its word — who it called wrong with the quotation it gave and whether the quotation is of the
+    requirement or of the case — and how the change was reviewed."""
+    from tools.case_projections import escape_inline
+    from tools.publish_test_case_bundle import plural
+
+    found = report.get("repair")
+    if not found:
+        return []
+    lines = []
+    for verdict in [row for row in found.get("verdicts") or [] if row.get("side") == "application"][:3]:
+        said = f"ответ сервера {verdict['answer_code']}, " if verdict.get("answer_code") else ""
+        source = "требования" if verdict.get("of") == "requirement" else "текста кейса (у требования своего текста нет)"
+        lines.append(f"> Починка: модель сочла неправым приложение, а не тест — {verdict['count']} {plural(verdict['count'], 'тест', 'теста', 'тестов')} ({said}группа {verdict['group']}), "
+                     f"кейс {escape_inline(str(verdict['case_id']))}, цитата {source}: «{escape_inline(str(verdict['quote']))}». Тесты этой группы не менялись; это вывод модели, а не проверка"
+                     + (", и вторая модель его не проверяла." if (found.get("state") or {}).get("reviewer") == "не просили" else "."))
+    state = found.get("state") or {}
+    if found.get("files"):
+        lines.append(f"> Починка: правка предложена в файлах — {len(found['files'])}; в проект она не записана" + (f"; ревью: {state['verdict']}" if state.get("verdict") else "; ревью нет") + ".")
+    if found.get("self") is True:
+        lines.append("> Ревью починки сделано в той же сессии (SELF): результат не называется независимым.")
+    return [*lines, ""] if lines else []
+
+
 def _flaky_lines(report: Mapping[str, Any]) -> list[str]:
     flaky = report.get("flaky")
     if not flaky:
@@ -1465,6 +1501,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "review_notes": {"count": notes["count"], "items": notes["items"]},
         "autotest_review_notes": {"count": autotest_notes["count"], "items": autotest_notes["items"]},
         "execution_stats": execution.get("stats"),
+        **({"repair": found} if (found := _repair_facts(project, root, attempt_id, events)) else {}),  # only a run that had a repair: the reports of the others keep their bytes
         "quarantine": classed_rows,
         **kinds,
         **_flaky(execution, automation, root),
@@ -1666,6 +1703,8 @@ def _kinds_clause(kinds: Mapping[str, int]) -> str:
 def _tests_clause(report: Mapping[str, Any]) -> str:
     """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
+    if counts.get("execution") == "FAIL" and stats.get("total") and counts.get("accepted") is None and not counts.get("automation") and report.get("policy_profile") not in (None, execution_gate.CASES_ONLY):
+        return f"Автотесты: упали {stats.get('failed', 0) + stats.get('errors', 0)} из {stats['total']}; попытка не закрыта."  # the first run failed and the attempt stays open (the repair is asked): the failures are said
     invalid = counts.get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"  # a closing that does not read back accepts nothing, in either profile
     if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
         if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return "Прогон не принят." if invalid else ""
@@ -1764,8 +1803,9 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
                   f"а не {one['count']} дефектов — разберите её первой: сверьте, что отвечает приложение, что написано в документе и что проверяет тест."
                   + (f" Автотесты ходят в стенд: {address}." if (address := _stand_address(report)) and not (report.get("execution_stats") or {}).get("passed") else ""), ""]
     elif (address := _stand_address(report)) and (stats := report.get("execution_stats") or {}).get("total") and stats.get("failed", 0) + stats.get("errors", 0) >= stats["total"]:
-        lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}.", ""]
+        lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}. Если адрес и доступ верны, дело может быть в подготовке тестов.", ""]
     lines += _flaky_lines(report)
+    lines += _repair_lines(report)
     if report.get("quarantine"):
         kinds_said = ("вид падения: «проверка» — не совпала проверка, возможный дефект приложения; «подготовка» — проверка кейса не выполнялась: на подготовительный запрос пришёл "
                       "не тот ответ; причина — данные, доступ, адрес стенда или само приложение, прочтите ответ в тексте падения; «исключение в коде проекта» — тест дошёл до приложения, "

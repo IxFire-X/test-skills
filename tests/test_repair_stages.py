@@ -404,3 +404,110 @@ def test_a_repair_that_does_not_read_back_is_refused_where_the_view_for_the_revi
     code, output = prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
 
     assert code != 0 and "REPAIR_INPUT_UNREADABLE" in str(output) and "finish" in str(output)
+
+
+# ---- round 2 (the review of 55404583): a drift, an ingest asked again, the session of the reviewer, the report -------------------------------
+
+def test_a_project_changed_after_the_run_gives_the_closing_in_status_and_no_repair_begins(offered) -> None:
+    from tools import run_pipeline
+
+    project, run_root, attempt_id = offered
+    (project / "late.txt").write_text("late\n", encoding="utf-8")
+
+    status = run_pipeline.status_result(project, run_root.name)
+    code, output = prepare_stage(run_root, "tc-to-autotest:repair")
+
+    assert status["state"] == "closure" and status["next"]["verb"] == "finish" and status["waiting_for"] == "human" and "finish" in status["next_command"]
+    assert "починка не начнётся" in status["recovery"] and "finish" in status["recovery"] and "ingest откажет" not in status["recovery"]
+    assert code != 0 and "REPAIR_FILES_CHANGED" in str(output) and "late.txt" in str(output) and _model_requests(run_root) == 0
+
+
+def test_an_ingest_asked_again_after_the_project_changed_closes_the_attempt_and_offers_no_repair(offered, capsys) -> None:
+    project, run_root, attempt_id = offered
+    (project / "late.txt").write_text("late\n", encoding="utf-8")
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert "repair" not in output and output["finalization"] == "complete" and output["accepted"] is False
+    assert pilot_state.derive_state(run_root)["attempts"][-1]["state"] == "TERMINAL" and _model_requests(run_root) == 0
+
+
+def test_an_ingest_asked_again_after_the_circle_began_says_where_it_stands_and_asks_nothing(offered, capsys) -> None:
+    project, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert code == 0 and output["finalization"] == "open" and output["repair"]["state"]["generator"] == "ответил" and "уже начата" in output["repair"]["text"]
+    assert "Починить эти тесты?" not in output["repair"]["text"] and "finish" in output["repair"]["close"]
+    assert pilot_state.derive_state(run_root)["attempts"][-1]["state"] != "TERMINAL"
+
+
+def test_a_reviewer_that_is_a_session_that_wrote_the_tests_is_refused_whatever_session_it_was(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    writer = sorted(repair_circle.generator_labels(run_root, attempt_id))[0]
+
+    code, output = prepare_stage(run_root, "autotest-reviewer:repair", "--fresh-context", "yes", "--invocation-id", writer)
+
+    assert code != 0 and "INDEPENDENCE_UNVERIFIED" in str(output)
+    assert not [event for event in _events(run_root, "MODEL_REQUESTED") if event["stage_instance_id"] == "autotest-reviewer:repair"]
+
+
+def _report(project: Path, run_root: Path, capsys) -> dict:
+    import json
+    from types import SimpleNamespace
+
+    from tools.run_pipeline import cmd_report
+
+    capsys.readouterr()
+    assert cmd_report(SimpleNamespace(project=str(project), run=run_root.name)) == 0
+    return json.loads(Path(json.loads(capsys.readouterr().out)["report_json"]).read_text(encoding="utf-8"))
+
+
+def test_a_review_that_is_not_fresh_has_the_label_of_the_code_and_the_report_says_self(offered, capsys) -> None:
+    from tools.run_report import _repair_lines
+
+    project, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    code, output = prepare_stage(run_root, "autotest-reviewer:repair", "--fresh-context", "no", "--accept-self-review", "--invocation-id", "some-host-label")
+    assert code == 0, output
+    asked = [event for event in _events(run_root, "MODEL_REQUESTED") if event["stage_instance_id"] == "autotest-reviewer:repair"][-1]
+    assert pilot_state.read_model_request(run_root, attempt_id, "autotest-reviewer:repair", asked["artifact_digest"])["invocation_id"] == repair_circle.SELF_LABEL
+
+    report = _report(project, run_root, capsys)
+
+    assert report["repair"]["self"] is True and len(report["repair"]["files"]) == 1
+    assert "(SELF)" in "\n".join(_repair_lines(report))
+
+
+def test_the_report_names_a_group_the_model_called_the_applications_with_its_quotation_and_says_no_second_model_saw_it(offered, capsys) -> None:
+    from tools.run_report import _repair_lines
+
+    project, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    assert submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id, side="application", changed=False))[0] == 0
+
+    report = _report(project, run_root, capsys)
+
+    verdict = report["repair"]["verdicts"][0]
+    text = "\n".join(_repair_lines(report))
+    assert verdict["side"] == "application" and verdict["of"] in ("requirement", "case") and verdict["quote"] in text
+    assert "модель сочла неправым приложение" in text and "вторая модель его не проверяла" in text
+
+
+def test_the_report_of_an_open_attempt_says_how_many_tests_failed(offered, capsys) -> None:
+    import json
+    from types import SimpleNamespace
+
+    from tools.run_pipeline import cmd_report
+    from tools.run_report import _tests_clause
+
+    project, run_root, attempt_id = offered
+    assert cmd_report(SimpleNamespace(project=str(project), run=run_root.name)) == 0
+    report = json.loads(Path(json.loads(capsys.readouterr().out)["report_json"]).read_text(encoding="utf-8"))
+
+    assert "упали 1 из 1" in _tests_clause(report) and "попытка не закрыта" in _tests_clause(report)

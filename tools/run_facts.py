@@ -491,6 +491,8 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             unreadable(str(path.relative_to(root)))
     if confirmed:
         result.update(max(confirmed, key=lambda row: row[0])[1])
+    if pilot.publication_in(state, attempt_id, "repair-input") is not None:
+        result["repair_circle"] = True  # the input of a repair was published: a drift of the project is then answered by the closing (``stages.next_action``)
     pending = [row for row in events if row["event_type"] == "MODEL_REQUESTED" and not any(response.get("stage_instance_id") == row.get("stage_instance_id") for response in responses)
                and not (aborted and row.get("stage_instance_id") == "tc-reviewer:canonical") and not (nothing and row.get("stage_instance_id") == "tc-to-autotest:r1")
                and not (row.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE) and pilot.read_effective_canonical_if_present(root, attempt_id) is not None)]  # a rework closed unfinished waits for nothing

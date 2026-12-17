@@ -101,10 +101,6 @@ def test_the_warnings_of_the_review_are_cut_and_limited() -> None:
     assert len(document["warnings"]) == rc.MAX_WARNINGS and len(document["warnings"][0]) <= rc.MAX_REASON
 
 
-def test_the_same_document_has_the_same_digest_whatever_the_order_of_the_keys() -> None:
-    assert rc.digest_of({"a": 1, "b": [1, 2]}) == rc.digest_of({"b": [1, 2], "a": 1})
-
-
 # the verdicts: one per setup group, the quote from the text of a requirement of the case
 
 DOCUMENT = _input([_row("f::1"), _row("f::2", kind="test_code", message="boom", place="C.java:3")])

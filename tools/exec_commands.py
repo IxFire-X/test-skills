@@ -1098,6 +1098,15 @@ def _method_names(root: Path) -> dict[str, str]:
         return {}
 
 
+def _circle_open(root: Path, attempt_id: str) -> bool:
+    """The attempt is open and the input of a repair was published for it: ``finish`` closes it by the result that is recorded."""
+    from tools.pilot_state import publication_in  # the receipts the journal publishes
+    from tools.run_journal import derive_state  # the journal: the attempt and its publications
+
+    state = derive_state(root)
+    return publication_in(state, attempt_id, "repair-input") is not None and next((row["state"] for row in state["attempts"] if row["attempt_id"] == attempt_id), "TERMINAL") != "TERMINAL"
+
+
 def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any] | None:
     """Step 3a: the question that stands in the place of the closing of an attempt whose first run failed where a repair may touch (``repair_circle.selected_rows``) — the input of
     the repairing model is published as a receipt of the attempt, from the failures the receipt of the run already holds (no report is read again), and the attempt stays open.
@@ -1106,7 +1115,7 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
     from tools.automation_validation import automation_sha256  # the same tie of a report to its automation as the quarantine's
     from tools.execution_journal import canonical_runner_output, publish_repair_input  # the scan of the text of a run (a secret is replaced, not refused) and the publisher of the receipt of the repair
     from tools.run_journal import derive_state  # the journal is read for the state of the attempt
-    from tools.run_receipts import read_attempt_receipt  # and the receipt of the run, from the files that own them
+    from tools.run_receipts import read_attempt_receipt, read_resume_validation_if_present  # and the receipt of the run, from the files that own them
     from tools.run_report import automation_artifact, review_notes  # the automation the run executed and the warnings of its review
 
     if not repair_circle.REPAIR_OFFERED or report.get("verdict") != "FAIL":
@@ -1117,6 +1126,12 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
         return None
     state = derive_state(root)
     if next((row["state"] for row in state["attempts"] if row["attempt_id"] == attempt_id), "TERMINAL") == "TERMINAL":
+        return None
+    project, run = Path(coordinates["manifest"]["project"]), root.name
+    if (begun := repair_circle.repair_state(root, attempt_id)) is not None:  # the circle was begun: ingest asked again says where it stands, it does not ask again
+        return {"text": f"{repair_circle.state_text(begun)} Состояние и следующий шаг — status; закрыть по первому запуску — {_pipeline_line('finish', project, run)}.", "state": begun,
+                "close": _pipeline_line("finish", project, run)}
+    if read_resume_validation_if_present(root, attempt_id) is not None:  # the project changed after the run (``ingest`` has said so): the repair would be made on an old snapshot — the attempt is closed as it is
         return None
     try:
         automation = automation_artifact(root, state["events"])
@@ -1135,8 +1150,9 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
         return canonical_runner_output(text).decode("utf-8", errors="replace")
 
     document = repair_circle.repair_input(failed, names=tables["names"], cases=tables["cases"], clean=clean, warnings=warnings, execution_receipt_digest=executed)
+    if not document["groups"]:  # not one group fits the input: nothing the model could answer — the attempt is closed as before
+        return None
     publish_repair_input(root, attempt_id, document)
-    project, run = Path(coordinates["manifest"]["project"]), root.name
     return repair_circle.question(document, failed=len(failed), total=int((report.get("stats") or {}).get("total") or len(failed)),
                                   repair=_pipeline_line("prepare", project, run, "--stage", repair_circle.GENERATOR_STAGE), close=_pipeline_line("finish", project, run))
 
@@ -1332,7 +1348,8 @@ def cmd_ingest(args: Any) -> int:
             recorded = {row["digest"] for row in existing["payload"]["execution"]["report_evidence"]}
             if {row["digest"] for row in _report_digest_evidence(snapshots, module_root)} != recorded:
                 return _ingest_refusal(attempt_id, "INGEST_REPORT_CHANGED", "отчёты в каталоге другие, чем те, по которым записан результат",
-                                       "результат попытки записан и не меняется; для нового прогона — scan --new-run")
+                                       "результат попытки записан и не меняется; для нового прогона — scan --new-run"
+                                       + (f"; закрыть эту попытку по записанному результату — {_pipeline_line('finish', project, root.name)}" if _circle_open(root, attempt_id) else ""))
         try:
             _record_late_drift(coordinates, request, existing["payload"])
         except (HostStop, KeyError, TypeError, ValueError, OSError) as error:

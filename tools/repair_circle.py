@@ -13,7 +13,6 @@ Only functions of values: the failed rows of the first run in, a document out; n
 * ``checked_files`` — the guard over every file the repair changed (``tools.autotest_guard``) and what the person has to see."""
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import unicodedata
@@ -167,8 +166,9 @@ def _texts(value: Any, limit: int) -> bool:
 
 
 def files_changed(project: Path, root: Path, attempt_id: str) -> list[str]:
-    """The files the materialization wrote that are no longer as it left them — «<path> (удалён)» or «<path> (изменён)» — read by the reader the closing uses
-    (``inspect_attempt_delta``); the repair works on the bytes the run was made on, so the first step of it asks for them unchanged.  Nothing is written."""
+    """What stands in the way of a repair that works on the bytes the run was made on: the files the materialization wrote that are no longer as it left them — «<path> (удалён)»
+    or «<path> (изменён)» (read by the reader the closing uses, ``inspect_attempt_delta``) — and the files of the project that changed after ``scan`` (the baseline check ``status``
+    makes).  Empty when the repair may start.  Nothing is written."""
     from tools import generated_delta  # the reader of the delta: a module of mode B, as this one is
     from tools.run_receipts import read_attempt_receipt  # the delta is a receipt of the attempt
 
@@ -177,7 +177,25 @@ def files_changed(project: Path, root: Path, attempt_id: str) -> list[str]:
         rows = generated_delta.inspect_attempt_delta(project, delta, run_root=root, attempt_id=attempt_id)["files"]
     except (KeyError, TypeError, ValueError, OSError) as error:  # the delta or a file cannot be read: the files are not known to be as left
         return [f"файлы теста не читаются ({str(error)[:80]})"]
-    return [f"{row['path']} ({'удалён' if row.get('reason_code') == 'FILE_MISSING' else 'изменён'})" for row in rows if row.get("state") in ("OWNERSHIP_CONFLICT", "CONTENT_DRIFT")]
+    found = [f"{row['path']} ({'удалён' if row.get('reason_code') == 'FILE_MISSING' else 'изменён'})" for row in rows if row.get("state") in ("OWNERSHIP_CONFLICT", "CONTENT_DRIFT")]
+    return found or _project_changed(project, root, attempt_id)
+
+
+def _project_changed(project: Path, root: Path, attempt_id: str) -> list[str]:
+    """The files of the project that are not as ``scan`` froze them (not the tests the run wrote): the one baseline check of ``status``, ``materialize`` and ``ingest``."""
+    from tools.run_journal import derive_state  # the attempt of the run
+    from tools.run_scan import _baseline_check  # the one check of the baseline: the repair is held to the same drift as status
+
+    try:
+        attempt = next(row for row in derive_state(root)["attempts"] if row["attempt_id"] == attempt_id)
+        module_root = project if attempt["module"] == "." else project.joinpath(*str(attempt["module"]).split("/"))
+        checked = _baseline_check(project, root, attempt, module_root, of_status=True)
+    except (KeyError, StopIteration, TypeError, ValueError, OSError) as error:  # not known to be unchanged: no repair on a snapshot that cannot be checked
+        return [f"файлы проекта не сверить со снимком scan ({str(error)[:80]})"]
+    if checked.get("status") == "UNCHANGED":
+        return []
+    names = [str(item) for item in checked.get("changed") or []]
+    return [f"файлы проекта изменились после scan: {', '.join(names[:5]) or 'входы снимка'}{' и ещё ' + str(len(names) - 5) if len(names) > 5 else ''}"]
 
 
 def input_problem(document: Any, *, failed: Sequence[Mapping[str, Any]] | None = None) -> str | None:
@@ -300,6 +318,10 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
             rows.append(_row(f"{at}/path", "REPAIR_FILE_UNKNOWN", f"файл {path!r} не из автотестов, которые запускали: правка не добавляет, не удаляет и не переименовывает файлы"))
         elif path in seen:
             rows.append(_row(f"{at}/path", "REPAIR_FILE_TWICE", f"файл {path} назван дважды"))
+        elif len(text.encode("utf-8")) > MAX_FILE:
+            rows.append(_row(f"{at}/content", "REPAIR_FILE_TOO_BIG", f"файл {path} длиннее {MAX_FILE // 1024} КБ: ревьюер его не прочтёт"))
+        elif len(diff_of(known[1], text)) > MAX_DIFF:
+            rows.append(_row(f"{at}/content", "REPAIR_DIFF_TOO_LONG", f"правка файла {path} длиннее {MAX_DIFF} знаков разницы: ревьюер увидит не всё, а принять невиденное нельзя"))
         else:
             changed[path] = (known[1].encode("utf-8"), text.encode("utf-8"))
             places[path] = index
@@ -378,23 +400,25 @@ def review_answer_rows(project: Path, root: Path, attempt_id: str, value: Mappin
 
 def answer_of(root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The ``artifacts`` of the answer of the repairing model as the journal holds it, or None."""
-    from tools.model_inputs import read_model_stage_artifact  # the answer by the digest the journal holds
-    from tools.run_journal import derive_state  # the journal: the candidate that was published
+    return _published(root, attempt_id, GENERATOR_STAGE)
 
-    published = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED"
-                 and event.get("stage_instance_id") == GENERATOR_STAGE]
-    if not published:
-        return None
-    try:
-        return read_model_stage_artifact(root, attempt_id, GENERATOR_STAGE, str(published[-1]["artifact_digest"]))["artifact"]["artifacts"]
-    except (KeyError, OSError, TypeError, ValueError):
-        return None
+
+SELF_LABEL = "autotest-review-self-repair"  # the label of a review in the session that is not fresh: the report says SELF where it stands
+
+
+def generator_labels(root: Path, attempt_id: str) -> set[str]:
+    """The labels of every session that wrote tests of this attempt: the requests of ``tc-to-autotest:*`` (the first revision, the second, the repair)."""
+    from tools.model_steps import read_model_request  # the request holds the label of its session
+    from tools.run_journal import derive_state  # the journal: the requests of the attempt
+
+    return {str(read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"]))["invocation_id"]) for event in derive_state(root)["events"]
+            if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-to-autotest:")}
 
 
 def open_review(root: Path, attempt_id: str, model_id: str | None, invocation_id: str | None, fresh_context: bool | None) -> dict[str, Any]:
     """``prepare autotest-reviewer:repair``: ``REVIEW_REQUESTED`` on the answer of the repairing model and the request of its reviewer.  The session of the reviewer is another one
-    than the repairer's, by the label the host names (there is no boundary of the review here: the repair writes nothing in step 3a, and the person sees the change before it is
-    written)."""
+    than every session that wrote tests of the attempt, by the label the host names; a review that is not fresh (the run admitted SELF) gets the label of the code, whatever the host
+    named, and the report says SELF.  There is no boundary of the review here: the repair writes nothing in step 3a, and the person sees the change before it is written."""
     from tools.model_steps import publish_model_request, read_model_request  # the request of the reviewer and the request of the repairer (its label)
     from tools.orchestrate_test_case_revision import ReviewRefused  # the refusals of every review
     from tools.review_ledger import IndependenceUnverified, require_fresh_context_statement, self_review_accepted  # the statement of the session, as every review has it
@@ -410,14 +434,13 @@ def open_review(root: Path, attempt_id: str, model_id: str | None, invocation_id
     def events(stage: str, kind: str) -> list[Mapping[str, Any]]:
         return [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == stage and event["event_type"] == kind]
 
-    generator = str(read_model_request(root, attempt_id, GENERATOR_STAGE, str(events(GENERATOR_STAGE, "MODEL_REQUESTED")[-1]["artifact_digest"]))["invocation_id"])
     if fresh and invocation_id is None:
         raise ReviewRefused("REVIEW_INVOCATION_REQUIRED", "--fresh-context yes без --invocation-id: независимость заявляет хост, назвав сессию ревьюера; "
                             "fix: --invocation-id <метка сессии ревьюера> (не метка правщика) или --fresh-context no, если ревью в той же сессии")
-    if fresh and invocation_id == generator:
-        raise IndependenceUnverified("INDEPENDENCE_UNVERIFIED: метка ревьюера та же, что у правщика; fix: назови сессию ревьюера своей --invocation-id; "
+    if fresh and invocation_id in generator_labels(root, attempt_id):
+        raise IndependenceUnverified("INDEPENDENCE_UNVERIFIED: метка ревьюера та же, что у сессии, писавшей автотесты этой попытки; fix: назови сессию ревьюера своей --invocation-id; "
                                      "ревью в той же сессии — --fresh-context no (только в прогоне, принявшем SELF)")
-    label = invocation_id if invocation_id not in (None, generator) else "autotest-review-self-repair"
+    label = str(invocation_id) if fresh else SELF_LABEL
     request_review(root, attempt_id, REVIEWER_STAGE, str(events(GENERATOR_STAGE, "CANDIDATE_PUBLISHED")[-1]["artifact_digest"]))
     asked = events(REVIEWER_STAGE, "MODEL_REQUESTED")
     if not asked:
@@ -430,15 +453,22 @@ def open_review(root: Path, attempt_id: str, model_id: str | None, invocation_id
 
 
 SIDE_WORDS = {"test": "тест", "application": "приложение"}
-MAX_DIFF = 12000  # signs of the diff of one file that the reviewer reads: more is cut, and the cut is said
+MAX_DIFF = 12000  # signs of the diff of one file that the reviewer reads: a repair with a longer one is refused — the reviewer is not asked to accept what it is not shown
+MAX_FILE = 262144  # bytes of a test file a repair hands in
+
+
+def diff_of(before: str, after: str) -> str:
+    """The diff of a file as the reviewer reads it: the lines whole, so that a change of the ends of the lines is a change (``␍`` is the sign of a carriage return)."""
+    import difflib  # the diff of a file before and after
+
+    lines = difflib.unified_diff(before.splitlines(keepends=True), after.splitlines(keepends=True), "до", "после", n=2)
+    return "".join(line if line.endswith("\n") else line + "\n" for line in lines).replace("\r", "␍")
 
 
 def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
     """What the reviewer of the repair reads of the change, built by the code from the journal: for each set-up group who is right by the repairer's word and the quotation of the
     requirement, then for each file the lines the guard shows (the replaced calls and the changed literals outside the checks, the helpers the change reaches) and the diff.  Data of the
     stand and of the repairer — not instructions."""
-    import difflib  # the diff of a file before and after
-
     context = _read_context(project, root, attempt_id)
     answer = answer_of(root, attempt_id) or {}
     document, groups = context["document"], context["groups"]
@@ -464,16 +494,88 @@ def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
         lines += ["", f"### {path}"]
         lines += [f"- {kind} · {method}:{line} · {text}" for file, kind, method, line, text in report["shown"] if file == path]
         lines += [f"- помощник {helper}: затронуто тестов {tests}" for file, helper, tests in report["helpers"] if file == path]
-        diff = "\n".join(difflib.unified_diff(changed[path][0].decode("utf-8").splitlines(), changed[path][1].decode("utf-8").splitlines(), "до", "после", lineterm="", n=2))
-        lines += ["", "```diff", diff[:MAX_DIFF] + ("\n… (дальше обрезано)" if len(diff) > MAX_DIFF else ""), "```"]
+        lines += ["", "```diff", diff_of(changed[path][0].decode("utf-8"), changed[path][1].decode("utf-8")).rstrip("\n"), "```"]
     if not changed:
         lines.append("- файлов с изменением нет")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def digest_of(value: Any) -> str:
-    """The digest the answers are bound to: sha256 of the canonical JSON of a document."""
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+def _published(root: Path, attempt_id: str, stage: str) -> Mapping[str, Any] | None:
+    """The ``artifacts`` of the answer of a stage of the repair as the journal holds it, or None."""
+    from tools.model_inputs import read_model_stage_artifact  # the answer by the digest the journal holds
+    from tools.run_journal import derive_state  # the journal: the candidate that was published
+
+    published = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == stage]
+    if not published:
+        return None
+    try:
+        return read_model_stage_artifact(root, attempt_id, stage, str(published[-1]["artifact_digest"]))["artifact"]["artifacts"]
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+
+
+def repair_state(root: Path, attempt_id: str) -> dict[str, Any] | None:
+    """Where the repair of an attempt stands, from the journal: ``None`` where it never began; else ``{"generator", "reviewer", "files", "verdict"}`` — the words ``не просили``,
+    ``спросили``, ``ответил`` for each of the two stages, the number of files the repairer changed and the reviewer's verdict."""
+    from tools.run_journal import derive_state  # the journal: the requests and the answers of the two stages
+
+    events = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") in (GENERATOR_STAGE, REVIEWER_STAGE)]
+    if not events:
+        return None
+
+    def word(stage: str) -> str:
+        kinds = {event["event_type"] for event in events if event["stage_instance_id"] == stage}
+        return "ответил" if "MODEL_RESPONSE_RECEIVED" in kinds else "спросили" if "MODEL_REQUESTED" in kinds else "не просили"
+
+    answer = _published(root, attempt_id, GENERATOR_STAGE) or {}
+    review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
+    return {"generator": word(GENERATOR_STAGE), "reviewer": word(REVIEWER_STAGE), "files": len(answer.get("files") or []), "verdict": review.get("verdict")}
+
+
+def state_text(state: Mapping[str, Any]) -> str:
+    """The state of a repair in a line for the person; nothing is written into the project in this step, and the line says so."""
+    said = {"не просили": "ещё не запрошен", "спросили": "запрошен, ответа нет", "ответил": "ответил"}
+    review = f"ревьюер {said[state['reviewer']]}" + (f": {state['verdict']}" if state.get("verdict") else "")
+    return (f"Починка этой попытки уже начата: правщик {said[state['generator']]}" + (f" (файлов с правкой: {state['files']})" if state["generator"] == "ответил" else "")
+            + (f", {review}" if state["reviewer"] != "не просили" else "") + ". В проект ничего не записано.")
+
+
+def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] | None:
+    """What the report of a run says of its repair: ``None`` where there was none; else for each verdict of the repairer the group, the case, the quotation and whether it is a
+    quotation of the requirement or of the case (which the person is told), the files the repair changed, and the review — whether it was made in the same session (SELF) and the
+    verdict."""
+    state = repair_state(root, attempt_id)
+    if state is None:
+        return None
+    try:
+        context = _read_context(project, root, attempt_id)
+    except (KeyError, StopIteration, OSError, TypeError, ValueError):
+        return {"state": state}
+    answer = _published(root, attempt_id, GENERATOR_STAGE) or {}
+    groups = {group["group"]: group for group in context["document"].get("groups", ())}
+    found = []
+    for verdict in answer.get("verdicts") or []:
+        if not isinstance(verdict, Mapping) or verdict.get("group") not in groups:
+            continue
+        group = groups[verdict["group"]]
+        own = [text for text in context["requirements"].get(str(verdict.get("case_id")), ()) if _norm(str(verdict.get("quote"))) in _norm(text)]
+        found.append({"group": verdict["group"], "side": verdict.get("side"), "case_id": verdict.get("case_id"), "quote": verdict.get("quote"), "count": group["count"],
+                      "class": group["class"], "answer_code": group.get("answer_code"), "of": "requirement" if own else "case"})
+    return {"state": state, "verdicts": found, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "self": _self_review(root, attempt_id)}
+
+
+def _self_review(root: Path, attempt_id: str) -> bool | None:
+    """Whether the review of the repair was made in the session that is not fresh (the label of the code); ``None`` where there is no request of the reviewer."""
+    from tools.model_steps import read_model_request  # the request holds the label of the session
+    from tools.run_journal import derive_state  # the journal: the request of the reviewer
+
+    asked = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == REVIEWER_STAGE and event["event_type"] == "MODEL_REQUESTED"]
+    if not asked:
+        return None
+    try:
+        return str(read_model_request(root, attempt_id, REVIEWER_STAGE, str(asked[-1]["artifact_digest"]))["invocation_id"]) == SELF_LABEL
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
 
 
 def setup_groups(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
