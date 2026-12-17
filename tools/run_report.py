@@ -21,9 +21,8 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, carry, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
-from tools.marker_notes import parse_note
-from tools.pause_text import shown_words
 from tools.marker_notes import marker_notes, parse_note
+from tools.pause_text import shown_words
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
