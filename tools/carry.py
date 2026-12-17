@@ -72,6 +72,7 @@ REASONS = {
     "CASE_REQ_CHANGED": "изменено или удалено требование кейса",
     "CASE_REQ_REMOVED": "требование кейса удалено: писать нечего",
     "CASE_STALE_LINE": "проверка или данные кейса опираются на строку изменённого требования",
+    "CASE_STALE_CHECK": "проверка или данные кейса ждут значения, которого изменённая строка требования больше не называет",
     "CASE_NAMED_ID": "в тексте назван номер требования, которое изменено или получило другой номер",
     "CASE_LINES_UNKNOWN": "кейс перенесён в прошлый прогон из более раннего, и строки, на которые он опирается, там не записаны",
     "CASE_VARIANT": "вариант группы параметров идёт только вместе с остальными",
@@ -323,6 +324,65 @@ def _lean_places(source: Mapping[str, Any]) -> Callable[[Iterable[Any]], set[str
     return places
 
 
+_VERBS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"))
+
+
+def _segments(path: str) -> tuple[str, ...]:
+    """The segments of a path, a parameter (``:x``, ``{x}``, ``<x>``) as one mark: the line of a document and a step bracket it each in its way; a query is no part of it."""
+    return tuple("*" if part[:1] in (":", "{", "<") else part for part in path.split("?")[0].split("/") if part)
+
+
+def _named_requests(text: str) -> set[tuple[str, tuple[str, ...]]]:
+    """The requests a text names: an HTTP verb and, right after it, a word that begins with «/» — read by words, no pattern over the text of a document."""
+    words = [word.strip("`*_()[],;\"'«»") for word in text.split()]
+    return {(verb, _segments(path.rstrip(".:;,"))) for verb, path in zip(words, words[1:]) if verb in _VERBS and path.startswith("/")}
+
+
+def _words(text: str) -> frozenset[str]:
+    """The words of a text, by letters and digits: «204» of «возвращает 204, без тела»."""
+    return frozenset("".join(char if char.isalnum() else " " for char in text.casefold()).split())
+
+
+def _step_values(step: Mapping[str, Any]) -> list[frozenset[str]]:
+    """What a direct request checks and sends, as sets of words: the whole number or the string an ``equals`` or a ``length_equals`` assertion expects (a status is one), the key of
+    the query and the last name of the pointer of the body the step sends."""
+    found: list[Any] = []
+    for expectation in step.get("expectations") or ():
+        for assertion in expectation.get("assertions") or ():
+            expected = assertion.get("expected") or {}
+            if assertion.get("operator") in ("equals", "length_equals") and expected.get("kind") == "literal":
+                found.append(expected.get("value"))
+    for item in step.get("inputs") or ():
+        target = item.get("target") or {}
+        found.append(target.get("name") if target.get("location") == "query" else str(target.get("pointer") or "").rsplit("/", 1)[-1] if target.get("location") == "body" else None)
+    return [words for value in found if (isinstance(value, str) or type(value) is int) and (words := _words(str(value)))]
+
+
+def _direct_requests(source: Mapping[str, Any], new_texts: Mapping[str, str]) -> tuple[set[str], dict[str, set[str]], dict[str, list[str]]]:
+    """``(the cases that check or send what a changed line stopped naming, {request «METHOD path» → the changed requirements whose lines name it}, {request → the cases that send it})``
+    over the steps of *source* that are direct requests: marks of places say nothing of a status, so a step rests on a line where the line names its method and its path.  *new_texts*
+    — the new text of each changed requirement that something stands in place of (a removed one has none: no rule for it)."""
+    old = {row["source_requirement_id"]: row["text"] for row in source["source_requirements"] if row["source_requirement_id"] in new_texts}
+    named = {item: _named_requests(text) for item, text in old.items()}
+    stale: set[str] = set()
+    rests: dict[str, set[str]] = {}
+    sent: dict[str, list[str]] = {}
+    for case in source["test_cases"]:
+        for step in case.get("steps") or ():
+            operation = step.get("operation") or {}
+            if operation.get("kind") != "http":
+                continue
+            name, call = f"{operation['method']} {operation['path']}", (operation["method"], _segments(operation["path"]))
+            if case["case_id"] not in sent.setdefault(name, []):
+                sent[name].append(case["case_id"])
+            for item in (item for item, calls in named.items() if call in calls):
+                rests.setdefault(name, set()).add(item)
+                before, after = _words(old[item]), _words(new_texts[item])
+                if any(value <= before and not value <= after for value in _step_values(step)):
+                    stale.add(case["case_id"])
+    return stale, rests, sent
+
+
 _Held = tuple[set[str] | None, bool]  # what the receipt recorded a case or an operation rests on (None: nothing is known), and whether it is the one the receipt carried
 
 
@@ -372,7 +432,7 @@ def _leaned_on(source: Mapping[str, Any], earlier: Mapping[str, Any] | None = No
 
 
 def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed: Collection[str], answers: Sequence[Mapping[str, Any]] = (),
-                 earlier: Mapping[str, Any] | None = None, removed: Collection[str] = ()) -> dict[str, Any]:
+                 earlier: Mapping[str, Any] | None = None, removed: Collection[str] = (), new_texts: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Which cases and which source requirements of *source*, an accepted canonical document, are carried into a run that found *matched* again (id in the source →
     id in the new run) and holds *changed* — the requirements not found exactly once or not the same — changed.  A case goes when every requirement it
     checks goes, no check of it rests on a line a changed requirement owns (an operation does not count: ``operations``), no text of it names a requirement the
@@ -384,7 +444,9 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     generator has nothing to write for it), ``operations`` the operations of the carried cases whose description rests on a changed line, ``leaning`` the changed lines a case
     rests on, ``needs`` ``{requirement: {kinds, creq}}`` what a requirement that goes lost: the kinds of case it had and the canonical requirements none of whose cases goes — the
     generator is told, the requirement is not written anew —, ``fewer`` the requirements that go with fewer cases than they had, ``had`` how many every requirement had,
-    ``through`` the requirements whose lost through case linked them with which, ``creq_leaning`` the requirements each canonical requirement rests on."""
+    ``through`` the requirements whose lost through case linked them with which, ``creq_leaning`` the requirements each canonical requirement rests on.
+    *new_texts* — the new text of the changed requirements that something stands in place of: a direct request that a changed line names (``_direct_requests``) and that checks or
+    sends what the new text does not name is ``CASE_STALE_CHECK``; the others are told to the reviewer, as the operations are."""
     cases = {case["case_id"]: case for case in source["test_cases"]}
     touched = set(changed)
     mapped = {row["source_requirement_id"]: list(row["canonical_requirement_ids"]) for row in source["source_to_canonical_mappings"]}
@@ -402,13 +464,14 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
 
     kinds = {item: frozenset().union(*(kinds_of(case_id) for case_id in of_item[item])) for item in order}
     operations, leaning, creq_leaning = _leaned_on(source, earlier)
+    stale_check, rests, sent = _direct_requests(source, new_texts or {})
     named_by_item, named_by_case = _names(source, answers)
     out = {item: "CASE_REQ_CHANGED" for item in order if item in touched}  # a requirement that does not go, and the code of why
     out |= {item: "CASE_NO_COVER" for item in order if item not in out and not (mapped.get(item) and checked.issuperset(mapped[item]))}  # a successor by subtraction, or one that maps nowhere
     stale = {name for name, lean in creq_leaning.items() if lean & touched}  # a canonical requirement written from a line a changed requirement owns: its text is old
     out |= {item: "CASE_STALE_LINE" for item in order if item not in out and any(name in stale or touched.intersection(owners[name]) for name in mapped.get(item, ()))}
-    why = {case_id: "CASE_REQ_CHANGED" if of_case[case_id] & touched else "CASE_LINES_UNKNOWN" if leaning[case_id] is None else "CASE_STALE_LINE"
-           for case_id in cases if of_case[case_id] & touched or leaning[case_id] is None or leaning[case_id] & touched}
+    why = {case_id: "CASE_REQ_CHANGED" if of_case[case_id] & touched else "CASE_LINES_UNKNOWN" if leaning[case_id] is None else "CASE_STALE_LINE" if leaning[case_id] & touched else "CASE_STALE_CHECK"
+           for case_id in cases if of_case[case_id] & touched or leaning[case_id] is None or leaning[case_id] & touched or case_id in stale_check}
     variants: dict[str, list[str]] = {}
     for case_id, case in cases.items():
         if "param_group" in case:
@@ -455,7 +518,8 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     calls = {case_id: _called([cases[case_id]]) for case_id in cases if case_id in live}
     to_check = {name: callers for name, lean in sorted(operations.items())
                 if (lean is None or lean & touched) and (callers := [case_id for case_id in cases if name in calls.get(case_id, ())])}  # None: in doubt, the reviewer reads it
-    return {"requirements": alive, "cases": live, "why": why, "operations": to_check, "leaning": leaning, "op_leaning": operations, "needs": needs, "fewer": fewer,
+    to_check |= {name: callers for name in sorted(rests) if (callers := [case_id for case_id in sent[name] if case_id in live])}  # a request the line names: told, as an operation is
+    return {"requirements": alive, "cases": live, "why": why, "operations": to_check, "leaning": leaning, "op_leaning": {**operations, **rests}, "needs": needs, "fewer": fewer,
             "had": {item: len(of_item[item]) for item in order if of_item[item]}, "through": through, "creq_leaning": creq_leaning}
 
 
@@ -523,7 +587,9 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     new = [row["source_requirement_id"] for row in requirements]
     replaced, unsure = _replaced([row["source_requirement_id"] for row in source["source_requirements"]], new, matched, changed)
     removed = {item for item in changed if not replaced.get(item)}  # nothing of the new run stands where it stood
-    verdict = case_verdict(source, matched, changed, answers, earlier, removed)
+    text = {row["source_requirement_id"]: row["text"] for row in requirements}
+    new_texts = {item: "\n".join(text[new_id] for new_id in replaced[item] if new_id in text) for item in changed if replaced.get(item)}  # what stands in place of a changed line
+    verdict = case_verdict(source, matched, changed, answers, earlier, removed, new_texts)
     alive, live = verdict["requirements"], verdict["cases"]
     carried: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []

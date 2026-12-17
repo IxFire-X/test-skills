@@ -384,6 +384,12 @@ def _start(text: Any) -> str:
     return text if len(text) <= REMOVED_TEXT else text[:REMOVED_TEXT - 1] + "…"
 
 
+def _operation_name(step: Mapping[str, Any]) -> str | None:
+    """What a step calls: the capability, or — a direct request — «METHOD path» (the name the carry gives it)."""
+    operation = step.get("operation") or {}
+    return operation.get("capability_id") or (f"{operation.get('method')} {operation.get('path')}" if operation.get("kind") == "http" else None)
+
+
 def _carried_lines(document: Mapping[str, Any], carried: Mapping[str, Sequence[str]], unmet: Sequence[Mapping[str, Any]] = (), carry: Mapping[str, Any] | None = None) -> list[str]:
     """``CV_CARRIED_OPERATION`` — a line per operation (``CARRIED_OPERATIONS`` at most, the rest counted) whose description the edit of the document touched, with the
     requirement of this run whose line it rested on (``carry["requirements"]``), the carried cases of the document that call it — they were not written again — and
@@ -398,7 +404,7 @@ def _carried_lines(document: Mapping[str, Any], carried: Mapping[str, Sequence[s
     named = [(name, [case_id for case_id in ids if case_id in held]) for name, ids in sorted(carried.items())]
     named = [(name, here) for name, here in named if here]
     for name, here in named[:CARRIED_OPERATIONS]:
-        called = {case["case_id"] for case in document["test_cases"] if any((step.get("operation") or {}).get("capability_id") == name for step in (*case.get("setup", ()), *case["steps"]))}
+        called = {case["case_id"] for case in document["test_cases"] if any(_operation_name(step) == name for step in (*case.get("setup", ()), *case["steps"]))}
         new = [case["case_id"] for case in document["test_cases"] if case["case_id"] in called and case["case_id"] not in here]
         asked = carry.get("requirements", {}).get(name) or []
         where = ("по строке требования " if len(asked) == 1 else "по строкам требований ") + ", ".join(asked) if asked else "по строке документа"
