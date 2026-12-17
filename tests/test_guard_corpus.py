@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.guard_pair_helpers import setup_of
 from tools.autotest_guard import guard, junit_tests
 
 CORPUS = json.loads((Path(__file__).parent / "fixtures" / "guard_corpus.json").read_text(encoding="utf-8"))
@@ -31,7 +32,9 @@ def _verdicts() -> dict[str, list]:
     out: dict[str, list] = {}
     for row in CORPUS["pairs"]:
         before, after = whole(CORPUS["files"][row["before"]]), whole(CORPUS["files"][row["after"]])
-        found = guard("java", before, after, selected=junit_tests("java", before), main_types=frozenset(), stand_env=None)
+        tests = junit_tests("java", before)
+        setup = frozenset().union(*(setup_of(before.decode(), name) for name in tests if "." not in name))  # the stand-in of the relation ``setup`` of the accepted automation
+        found = guard("java", before, after, selected=tests, main_types=frozenset(), stand_env=None, setup=setup)
         out[row["id"]] = [row["claim"], [v.rule for v in found]]
     return out
 

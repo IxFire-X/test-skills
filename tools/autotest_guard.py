@@ -69,6 +69,7 @@ PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", 
 CONTROL = {"if", "for", "while", "switch", "case", "else", "?"}  # taken out of a helper that brings the value a check looks at: the value is counted otherwise
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
+LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
 CHECK_TYPE = re.compile(r"(?:^|\.)[A-Z]\w*(?:Check|Checks|Assert|Asserts|Assertion|Assertions|Verify|Verifier|Validator|Verification)\.\w+$")  # ``ApiCheck.status(r, 200)``: a call that is no word of a check
 LABEL = ("@", "Tag", "(", '"test-skills-finding"', ")")  # the label of the package itself: it may come and go
 SURFACE = {"getenv": "env", "getProperty": "env", "setProperty": "env", "ProcessBuilder": "process", "Runtime": "process", "getRuntime": "process", "exit": "process", "halt": "process",
@@ -354,12 +355,12 @@ def _skeleton(f: _File, skip: frozenset[str] = frozenset()) -> tuple[list[str], 
         m = f.ms[key]
         cut[m.hdr:m.end + 1] = b"\x01" * (m.end + 1 - m.hdr)
     for i, x in enumerate(f.t):
-        if x == "@" and f.t[i + 1:i + 2] == ["DisplayName"] and f.t[i + 2:i + 3] == ["("]:
+        if x == "@" and _last((f.t[i + 1:i + 2] or [""])[0]) == "DisplayName" and f.t[i + 2:i + 3] == ["("]:
             cut[i:f.pair[i + 2] + 1] = b"\x01" * (f.pair[i + 2] + 1 - i)
         elif tuple(f.t[i:i + len(LABEL)]) == LABEL:
             cut[i:i + len(LABEL)] = b"\x01" * len(LABEL)
     kept = [i for i in range(len(f.t)) if not cut[i]]
-    return [f.t[i] for i in kept], kept
+    return [_last(f.t[i]) if i and f.t[i - 1] == "@" else f.t[i] for i in kept], kept
 
 
 def _segments(t: Sequence[str]) -> list[tuple[int, int]]:
@@ -796,11 +797,55 @@ def _roles_of_locals(stmts: list[St], f: _File) -> dict[str, str]:
     return {s.text: roles[found[0]] for s in stmts if (found := _target(s.text.split(" "))) and roles.get(found[0])}
 
 
+def _reads(a: Sequence[str]) -> tuple[set[str], set[str]]:
+    """``(the variables the left part of a check is, the variables that only go into a call in it)``: ``reply`` of ``reply.status()``, ``status`` of ``assertThat(status)``;
+    ``s`` of ``g(s)``."""
+    whole: set[str] = set()
+    inputs: set[str] = set()
+    depth = 0
+    for i, x in enumerate(a):
+        depth += (x == "(") - (x == ")")
+        head = x.split(".")[0]
+        if not _name(head) or head in KEYWORDS:
+            continue
+        if "." in x:
+            if not (head[:1].isupper() and not head.isupper()):
+                whole.add(head)
+        elif a[i + 1:i + 2] != ["("]:
+            (whole if depth == 0 else inputs).add(head)
+    return whole, inputs
+
+
 def _first(text: str) -> set[str]:
     """The variables a statement uses: the first name of each word that is no call of a method, no keyword and no class (``Assertions.assertEquals``)."""
     toks = text.split(" ")
     return {h for i, x in enumerate(toks) for h in _heads(x)[:1]
             if _name(h) and h not in KEYWORDS and not (h == x and toks[i + 1:i + 2] == ["("]) and not (h != x and h[:1].isupper() and not h.isupper())}
+
+
+def _quiet(toks: list[str], f: _File) -> list[str]:
+    """The tokens of a statement without the messages that are plain text: ``.as("one")`` and the string literal a JUnit assertion takes as its message (a message that
+    is code is no plain text and stays)."""
+    out: list[str] = []
+    i = 0
+    while i < len(toks):
+        if toks[i] in MESSAGES and toks[i + 1:i + 2] == ["("] and out and out[-1] == "." and all(t[:1] == '"' or t in (",", "+") for t in toks[i + 2:_match(toks, i + 1, "(", ")")]):
+            i = _match(toks, i + 1, "(", ")") + 1
+            out.pop()
+            continue
+        out.append(toks[i])
+        i += 1
+    for i, x in enumerate(out):
+        if out[i + 1:i + 2] == ["("] and (_last(x) in JUNIT_EQ or _last(x) in ONE_ARG):
+            groups, close = _call_args(out, i + 1)
+            need = 3 if _last(x) in JUNIT_EQ else 2
+            at = 0 if f.junit4 else need - 1
+            if len(groups) == need and len(groups[at]) == 1 and groups[at][0][:1] == '"':
+                del groups[at]
+                kept = [t for k, g in enumerate(groups) for t in ([","] if k else []) + g]
+                return out[:i + 2] + kept + out[close:]
+            break
+    return out
 
 
 def _skey(s: St, f: _File) -> tuple:
@@ -810,7 +855,7 @@ def _skey(s: St, f: _File) -> tuple:
         a, e, kind = _split(s.text.split(" "), f)
         if kind == "free":
             return "c", " ".join(e), s.chain
-    return "s", s.text, s.chain, s.check
+    return "s", " ".join(_quiet(s.text.split(" "), f)) if s.check else s.text, s.chain, s.check
 
 
 # ---- what the checks read ---------------------------------------------------------------------------------------------------------------
@@ -823,7 +868,8 @@ class _Cone:
         self.names: set[str] = set()
         self.expected: set[str] = set()
         self.plain: set[str] = set()  # the names whose type cannot be changed by what they are passed to
-        self.direct: set[str] = set()  # the variables a check looks at itself: the left part of the check, not what only goes into their definition
+        self.direct: set[str] = set()  # the variables a check looks at itself (``status``, ``reply.status()``) and what they are made of
+        self.inputs: set[str] = set()  # the variables that only go into a call the check looks at (``g(s)``)
         self.roles: dict[str, dict[str, str]] = {}
         seeds: set[str] = set()
         for key in keys:
@@ -831,10 +877,12 @@ class _Cone:
             self.roles[key] = _roles_of_locals(st, f)
             for s in st:
                 if s.check:
-                    self.names |= _first(s.text) | _first(" ".join(s.chain))
-                    a, e, _k = _split(s.text.split(" "), f)
+                    a, e, kind = _split(s.text.split(" "), f)
+                    self.names |= (_first(" ".join(a)) | _first(" ".join(e)) if kind else _first(s.text)) | _first(" ".join(s.chain))  # a message is no name a check reads
                     self.expected |= _first(" ".join(e))
-                    self.direct |= _first(" ".join(a))
+                    whole, inputs = _reads(a)
+                    self.direct |= whole
+                    self.inputs |= inputs - whole
                     seeds |= {_last(x) for x in a if "." not in x}
             defs = _definitions(st)
             for v, i in defs.items():
@@ -970,7 +1018,7 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
     out: list[Violation] = []
 
     def add(rule: str, key: str, line: int, text: str) -> None:
-        out.append(Violation(rule, key.split("#")[0], line, " ".join(text.split())[:120]))
+        out.append(Violation(rule, key.split("#")[0].rpartition(".")[2], line, " ".join(text.split())[:120]))
 
     keys, unknown = _keys_of(fb, selected)
     if unknown:
@@ -982,7 +1030,8 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
     gone = frozenset(k for k in fb.ms if k not in fa.ms)
     for key in sorted(gone):
         add("Б5", key, fb.ms[key].line, f"нет метода {key.split('#')[0]}")
-    cone = _Cone(fb, keys)
+    mended = {k for k, m in fb.ms.items() if not m.test and m.name in fb.helpers and k in fa.ms and fa.ms[k].body != m.body}  # the helpers that check and were touched
+    cone = _Cone(fb, keys | mended)
     _imports_rules(fb, fa, cone, add)
     skeleton_before, at_before = _skeleton(fb, gone)
     skeleton_after, at_after = _skeleton(fa, new_keys)
@@ -1002,7 +1051,8 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
             _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
             continue
         if mb.name in fb.helpers:
-            add("Б2", key, mb.line, f"изменено тело помощника, который проверяет: {mb.name}")
+            _test_rules(key, fb, fa, cone, add)
+            _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
         elif any(a.startswith(("@Before", "@After")) for a in mb.ann):
             add("П3", key, mb.line, f"изменён метод жизненного цикла: {mb.name}")
         elif mb.name in setup or mb.name in cone.own_calls:
@@ -1034,7 +1084,7 @@ def _imports_rules(fb: _File, fa: _File, cone: _Cone, add: object) -> None:
     read = {_last(x) for s in (s for k in fb.ms for s in fb.stmts(k) if s.check) for x in s.text.split(" ")}
     for text in sorted((_imports(fa) - _imports(fb)).elements()):
         name = _last(text.split(" ")[-1])
-        if text.startswith("static ") and (name == "*" or _is_check_word(name) or name in read or name in cone.names):
+        if text.startswith("static ") and not text[7:].startswith(LIBS) and (name == "*" or _is_check_word(name) or name in read or name in cone.names):
             add("Б2", "", 0, f"проверка подменена статическим импортом: {text}")  # type: ignore[operator]
     old_names = {_last(x.split(" ")[-1]): x for x in _imports(fb) if not x.endswith("*")}
     for text in sorted((_imports(fa) - _imports(fb)).elements()):
@@ -1067,7 +1117,7 @@ def _assigned(toks: Sequence[str]) -> list[str]:
 def _touches(toks: Sequence[str], names: Iterable[str], plain: Iterable[str] = ()) -> Counter:
     """How often each of *names* is met in the tokens: every use of one that may be changed by what it is passed to, and every assignment to any."""
     names, plain = set(names), set(plain)
-    heads = Counter(h for h in (x.removeprefix("this.").split(".")[0] for x in toks) if h in names and h not in plain)
+    heads = Counter(x.removeprefix("this.").split(".")[0] for x in toks if x.removeprefix("this.").split(".")[0] in names and (x.removeprefix("this.") != x.removeprefix("this.").split(".")[0] or x not in plain))
     return heads + Counter(f"={h}" for h in _assigned(toks) if h in names)
 
 
@@ -1085,14 +1135,8 @@ def _body_rules(key: str, mb: M, ma: M, fa: _File, cone: _Cone, brings: bool, ad
         add("П12", key, ma.line, f"{mb.name}: {sorted(touched)[0]}")  # type: ignore[operator]
     if ta.count("catch") > tb.count("catch") or ta.count("throw") < tb.count("throw"):
         add("П2", key, ma.line, f"{mb.name}: прибавился catch или снят throw")  # type: ignore[operator]
-    if brings and (_value_returns(ta) > _value_returns(tb) or sum(_calls(ta).values()) < sum(_calls(tb).values()) or _numbers(ta) - _numbers(tb)):
-        add("Б2", key, ma.line, f"{mb.name}: помощник отдаёт литерал, потерял вызов или считает по-новому")  # type: ignore[operator]
-    elif brings and CONTROL & set(Counter(tb) - Counter(ta)):
-        add("Б2", key, ma.line, f"{mb.name}: из помощника, который приносит фактическое, убрано ветвление или счёт")  # type: ignore[operator]
-
-
-def _numbers(toks: Sequence[str]) -> Counter:
-    return Counter(x for x in toks if x[:1].isdigit())
+    if brings and (_value_returns(ta) > _value_returns(tb) or sum(_calls(ta).values()) < sum(_calls(tb).values()) or CONTROL & (set(Counter(ta) - Counter(tb)) | set(Counter(tb) - Counter(ta)))):
+        add("Б2", key, ma.line, f"{mb.name}: помощник отдаёт литерал, потерял вызов или считает по-новому (ветвление, счёт)")  # type: ignore[operator]
 
 
 def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: object) -> None:
@@ -1157,7 +1201,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: object) -> Non
                     add("П4", key, s.line, s.text)  # type: ignore[operator]
                 else:
                     paired.add(mate)
-                    _definition_rules(key, s, sa[mate], name in cone.direct, cone, own, add)
+                    _definition_rules(key, s, sa[mate], "whole" if name in cone.direct else ("input" if name in cone.inputs else ""), cone, own, add)
             elif s.chain or s.head or d > first_before:
                 add("П13", key, s.line, s.text)  # type: ignore[operator]
         for a in inserted:
@@ -1199,7 +1243,17 @@ def _call_tail(rhs: Sequence[str]) -> str | None:
     return rhs[0].rpartition(".")[0] if rhs and _name(rhs[0]) and rhs[0] not in KEYWORDS and rhs[1:2] == ["("] else None
 
 
-def _definition_rules(key: str, old: St, new: St, direct: bool, cone: _Cone, own: Iterable[str], add: object) -> None:
+def _roots(rhs: Sequence[str]) -> set[str]:
+    """The variables the right side of a definition calls something on (``o`` of ``o.getMeta()``): what the value is taken from.  Empty for a bare call."""
+    return {x.split(".")[0] for x in rhs if "." in x and _name(x) and not (x[:1].isupper() and not x.split(".")[0].isupper())}
+
+
+def _literal(rhs: Sequence[str]) -> bool:
+    """The right side of a definition is one literal: a string, a char, a number, ``true`` or ``false``."""
+    return len(rhs) == 2 and rhs[1] == ";" and (rhs[0][:1] in "\"'0123456789" or rhs[0] in ("true", "false"))
+
+
+def _definition_rules(key: str, old: St, new: St, kind: str, cone: _Cone, own: Iterable[str], add: object) -> None:
     """The statement that sets a variable the value of a check depends on.  The variable a check looks at (*direct*): the same name, the same frame, a call on the
     same receiver, never a literal or a new object, the arguments and the name of the call free.  A variable that only goes into such a call (a body, a header): free
     where the statement leaves, substitutes and assigns nothing a check reads."""
@@ -1208,7 +1262,7 @@ def _definition_rules(key: str, old: St, new: St, direct: bool, cone: _Cone, own
     rhs = ta[ea + 1:]
     if not eb or not ea or _nb != _na or old.chain != new.chain or old.head != new.head:
         add("П4", key, new.line, new.text)  # type: ignore[operator]
-    elif direct and (_call_tail(rhs) is None or _call_tail(tb[eb + 1:]) != _call_tail(rhs) or "=" in rhs):
+    elif kind and not (kind == "input" and _literal(tb[eb + 1:]) and _literal(rhs)) and (_call_tail(rhs) is None or not (_call_tail(tb[eb + 1:]) == _call_tail(rhs) or (_roots(tb[eb + 1:]) and _roots(tb[eb + 1:]) <= _roots(rhs))) or "=" in rhs):
         add("П4", key, new.line, new.text)  # type: ignore[operator]
     elif (found := _bad_token(rhs, range(len(rhs)), own)) is not None:
         add(found[0], key, new.line, new.text)  # type: ignore[operator]
