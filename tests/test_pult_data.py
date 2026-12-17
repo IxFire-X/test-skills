@@ -540,12 +540,12 @@ def test_a_phrase_and_a_question_with_a_password_are_not_shown() -> None:
     assert (_requirement(data, "U01")["note"][0]["text"], _requirement(data, "U02")["ask"][0]["ask"]) == (HIDDEN, HIDDEN)
 
 
-def test_a_case_with_a_password_in_a_step_is_not_shown_in_that_step() -> None:
+def test_a_case_with_a_password_in_a_step_is_shown_as_the_document_of_cases_shows_it() -> None:
     document = _document(FOUR)
     step = document["test_cases"][0]["steps"][0]
     step["action"], step["test_data"], step["expectations"][0]["text"] = f"Войти, {SECRET}", SECRET, f"Ответ 200, {SECRET}"
     case = _case(_data(document=document), "ТК-1")
-    assert case["steps"] == [[HIDDEN, HIDDEN, HIDDEN]]
+    assert case["steps"] == [[f"Войти, {SECRET}", SECRET, f"Ответ 200, {SECRET}"]]  # the same text stands in the file of the document: the passwords are taken out of it earlier
 
 
 # the words of the first line: the same for the report and for the page
@@ -626,31 +626,24 @@ def test_many_requirements_without_a_case_are_named_five_and_counted() -> None:
     assert _line(document=document, numbers={"TC-1": 1}).endswith("без кейса остались требования 2, 3, 4, 5, 6 и ещё 2.")
 
 
-# the words of the other texts of the page go by the same rule
-def test_the_title_the_aim_and_the_preconditions_of_a_case_with_a_password_are_not_shown() -> None:
+# the texts of the cases, the subject and the falls are as the document of cases and the report have them
+def test_the_title_the_aim_and_the_preconditions_of_a_case_with_a_password_are_as_the_document_has_them() -> None:
     document = _document(FOUR)
     case = document["test_cases"][0]
     case["title"], case["objective"], case["preconditions"] = f"Вход, {SECRET}", f"Цель, {SECRET}", [f"Есть {SECRET}", "Чистое условие"]
     row = _case(_data(document=document), "ТК-1")
-    assert (row["title"], row["aim"], row["pre"]) == (HIDDEN, HIDDEN, [HIDDEN, "Чистое условие"])
+    assert (row["title"], row["aim"], row["pre"]) == (f"Вход, {SECRET}", f"Цель, {SECRET}", [f"Есть {SECRET}", "Чистое условие"])
 
 
-def test_the_name_of_the_subject_with_a_password_is_not_shown() -> None:
+def test_the_name_of_the_subject_is_as_the_document_has_it() -> None:
     document = _document(FOUR)
     document["metadata"]["subject"]["name"] = f"Сервис {SECRET}"
-    assert _data(document=document)["title"] == HIDDEN
+    assert _data(document=document)["title"] == f"Сервис {SECRET}"
 
 
-def test_the_cause_of_a_fall_with_a_password_is_not_shown() -> None:
+def test_the_cause_of_a_fall_is_as_the_report_has_it() -> None:
     groups = [{"cause": f"ответ {SECRET} вместо ожидаемого 200 (1)", "count": 1, "rule": "status", "methods": ["a.m1"]}]
-    assert _data(report=_ran([_row("a.m1", "ASSERT-TC-1")], groups))["fallen"][0]["why"] == HIDDEN
-
-
-def test_the_fingerprint_of_the_set_is_of_the_set_not_of_what_is_shown() -> None:
-    first, second = _document(FOUR), _document(FOUR)
-    first["test_cases"][0]["steps"][0]["action"] = f"Войти, {SECRET}"
-    second["test_cases"][0]["steps"][0]["action"] = "Войти, password: Qwertyuiop12345"
-    assert _data(document=first)["set"] != _data(document=second)["set"]
+    assert _data(report=_ran([_row("a.m1", "ASSERT-TC-1")], groups))["fallen"][0]["why"] == f"ответ {SECRET} вместо ожидаемого 200"
 
 
 def test_a_line_of_another_document_is_another_requirement() -> None:
@@ -659,3 +652,41 @@ def test_a_line_of_another_document_is_another_requirement() -> None:
     other = "# Другой\n\n## Раздел\nX01. Слова другого документа.\n".encode()
     data = _data(document=document, sources={DOC: TEXT, "docs/other.md": other})
     assert [row["code"] for row in data["requirements"]] == ["U01", "X01", "T01", "T02"]
+
+
+# a note of several requirements (the marker writes «SREQ-0013, SREQ-0021: …»): under each of them, counted once
+def _many(*numbers: str, **more) -> dict:
+    return _pair(numbers[0], numbers=list(numbers), **more)
+
+
+def test_a_pair_of_many_requirements_stands_under_each_of_them() -> None:
+    data = _data(notes=[_many("SREQ-1", "SREQ-3")])
+    assert [len(_requirement(data, code)["div"]) for code in ("U01", "U02", "T01")] == [1, 0, 1]
+
+
+def test_each_requirement_of_a_pair_is_a_divergent_requirement() -> None:
+    assert _facts(notes=[_many("SREQ-3", "SREQ-1")])["summary"]["code"]["divergent"] == ["U01", "T01"]
+
+
+def test_a_pair_of_many_requirements_is_one_divergence() -> None:
+    assert _facts(notes=[_many("SREQ-1", "SREQ-3")])["summary"]["code"]["divergences"] == 1
+
+
+def test_two_pairs_of_one_requirement_are_two_divergences_of_one_requirement() -> None:
+    code = _facts(notes=[_pair("SREQ-1"), _pair("SREQ-1", topic="Другое")])["summary"]["code"]
+    assert (code["divergent"], code["divergences"]) == (["U01"], 2)
+
+
+def test_a_pair_that_names_one_known_requirement_and_one_unknown_is_not_loose() -> None:
+    facts = _facts(notes=[_many("SREQ-1", "SREQ-99")])
+    assert (len(_requirement(facts["data"], "U01")["div"]), facts["summary"]["loose"]) == (1, 0)
+
+
+def test_a_note_that_names_no_known_requirement_is_loose() -> None:
+    assert _facts(notes=[_many("SREQ-98", "SREQ-99")])["summary"]["loose"] == 1
+
+
+def test_a_question_of_many_requirements_is_asked_under_each_of_them() -> None:
+    note = {"kind": "question", "number": "SREQ-2", "numbers": ["SREQ-2", "SREQ-4"], "topic": "Вход", "ask": "Какой статус при ошибке?", "doc": "", "code": "", "why": "", "places": [], "text": ""}
+    data = _data(notes=[note])
+    assert [len(_requirement(data, code)["ask"]) for code in ("U02", "T02")] == [1, 1]
