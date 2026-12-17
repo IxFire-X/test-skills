@@ -128,6 +128,14 @@ def test_the_column_of_the_code_says_that_it_is_read_where_the_tests_did_not_run
     assert "Что делает код — по чтению, тесты не запускались" in TEMPLATE
 
 
+def test_the_page_does_not_say_that_every_requirement_has_a_case_where_a_part_of_a_line_has_none() -> None:
+    assert all("cut_part" in line for line in TEMPLATE.splitlines() if "и у каждого есть кейс" in line)
+
+
+def test_the_title_number_is_said_to_be_made_of_what_was_read_and_what_a_test_fell_on() -> None:
+    assert " видно при чтении кода, ещё по " in TEMPLATE and "упал автотест." in TEMPLATE
+
+
 def test_the_template_has_no_words_that_a_test_did_not_reach_its_check() -> None:
     assert [word for word in ("до проверки", "не дошёл", "не дошли") if word in TEMPLATE] == []
 
