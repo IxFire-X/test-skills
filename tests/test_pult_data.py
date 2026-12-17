@@ -27,7 +27,7 @@ def _document(cases: list[tuple], texts: dict[str, str] | None = None, lines: di
         "test_cases": [{"case_id": case, "display_order": number, "title": f"Название {case}", "objective": f"Цель {case}", "preconditions": [], "priority": priority,
                         "categories": list(categories), "technique": "OTHER", "management": {"folder": ""},
                         "requirement_ids": [sid.replace("SREQ", "CREQ") for sid in own], "setup": [{"setup_id": f"SETUP-{case}"}],
-                        "steps": [{"step_id": f"STEP-{case}", "action": f"Действие {case}", "test_data": "",
+                        "steps": [{"step_id": f"STEP-{case}", "display_order": 1, "action": f"Действие {case}", "operation": None, "inputs": [], "test_data": "",
                                    "expectations": [{"expectation_id": f"EXP-{case}", "text": "Ответ 200", "assertions": [{"assertion_id": f"ASSERT-{case}"}]}]}]}
                        for number, (case, own, categories, priority) in enumerate(cases, 1)],
     }
@@ -142,7 +142,7 @@ def test_sections_that_are_almost_all_different_are_no_sections() -> None:
 # the cases: «ТК-N», the home, the kinds
 def test_the_label_of_a_case_is_the_number_the_document_shows() -> None:
     data = _data(numbers={"TC-1": 7, "TC-2": 7, "TC-3": 8, "TC-4": "9 (вариант 2)"})
-    assert [row["id"] for row in data["cases"]] == ["ТК-7", "ТК-7", "ТК-8", "ТК-9 (вариант 2)"]
+    assert [row["id"] for row in data["cases"]] == ["ТК-7 (вариант 1)", "ТК-7 (вариант 2)", "ТК-8", "ТК-9 (вариант 2)"]
 
 
 def test_a_case_goes_under_its_narrowest_requirement() -> None:
@@ -172,24 +172,24 @@ def test_the_fingerprint_of_the_set_is_four_signs_and_follows_a_step() -> None:
 
 def test_the_run_the_date_and_the_names_of_the_page() -> None:
     data = _data()
-    assert (data["mode"], data["run"], data["date"], data["title"], data["doc"]) == ("review", "abcd1234", "09.12.2026", "Предмет", DOC)
+    assert (data["mode"], data["run"], data["date"], data["title"], data["docs"]) == ("review", "abcd1234", "09.12.2026", "Предмет", [DOC])
 
 
 # the numbers of the review
 def test_the_numbers_of_the_review_are_the_reports() -> None:
     data = _data()
-    assert (data["written"], data["accepted"], data["left"], data["verdict"], data["gaps"], data["sown"], data["caught"], data["trust"]) == (4, 4, 0, True, 0, 10, 9, "MOSTLY_CAUGHT")
+    assert (data["written"], data["accepted"], data["left"], data["verdict"], data["gaps"], data["sown"], data["caught"]) == (4, 4, 0, True, [], 10, 9)
 
 
 def test_a_partly_accepted_set_says_how_many_are_left_out() -> None:
-    report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 4, "removed": 2, "coverage_gaps": [{"requirement": "CREQ-9"}], "rework": None})
+    report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 4, "removed": 2, "coverage_gaps": [{"requirement": "CREQ-2"}], "rework": None})
     data = _data(report=report)
-    assert (data["written"], data["accepted"], data["left"], data["gaps"], len(data["cases"])) == (6, 4, 2, 1, 4)
+    assert (data["written"], data["accepted"], data["left"], data["gaps"], len(data["cases"])) == (6, 4, 2, ["U02"], 4)
 
 
 def test_no_review_numbers_leave_the_fields_empty() -> None:
     data = _data(report=_report(review_canaries=None))
-    assert (data["sown"], data["caught"], data["trust"]) == (None, None, "")
+    assert (data["sown"], data["caught"]) == (None, None)
 
 
 def test_no_set_gives_no_page_and_says_why() -> None:
@@ -242,12 +242,12 @@ def test_tests_of_a_run_that_has_them_and_were_never_written_are_unwritten() -> 
 
 def test_a_fall_names_its_cases_through_the_checks_of_the_document() -> None:
     data = _data(report=_ran([_row("a.m1", "ASSERT-TC-1"), _row("a.m2", "ASSERT-TC-3, ASSERT-TC-4")]))
-    assert [(row["name"], row["cases"]) for row in data["fallen"]] == [("m1", ["ТК-1"]), ("m2", ["ТК-3", "ТК-4"])]
+    assert [(row["name"], row["cases"]) for row in data["fallen"]] == [("m1", ["TC-1"]), ("m2", ["TC-3", "TC-4"])]
 
 
 def test_the_rows_that_failed_add_their_cases() -> None:
     data = _data(report=_ran([_row("a.m1", "ASSERT-TC-1", failed_rows=["TC-2"])]))
-    assert data["fallen"][0]["cases"] == ["ТК-1", "ТК-2"]
+    assert data["fallen"][0]["cases"] == ["TC-1", "TC-2"]
 
 
 def test_a_fall_of_the_setup_is_not_a_failed_check_by_the_class_of_the_receipt() -> None:

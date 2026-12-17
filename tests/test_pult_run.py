@@ -228,3 +228,67 @@ def test_the_answer_of_the_report_names_three_files_and_the_page_is_none_of_them
     pack, run, coordinates = _finished(tmp_path)
     assert sorted(Path(path).name for path in write_report(run["project"], run["run_root"].name)) == ["questions-for-analyst.md", "report.json", "report.md"]
     assert len(_pages(run)) == 1
+
+
+def test_the_tests_of_a_run_are_tied_to_their_cases_by_the_relations_of_the_automation() -> None:
+    from tools.automation_validation import automation_sha256
+    from tools.quarantine import cases_of_tests
+
+    symbol = {"file_id": "FILE-1", "locator": {"kind": "python_module_function"}}
+    automation = {"artifacts": {
+        "generated_files": [{"file_id": "FILE-1", "path": "tests/t.py"}],
+        "generated_symbols": [{**symbol, "symbol_id": "S0", "locator": {**symbol["locator"], "function_name": "helper"}}, {**symbol, "symbol_id": "S1", "locator": {**symbol["locator"], "function_name": "test_a"}},
+                              {**symbol, "symbol_id": "S2", "locator": {**symbol["locator"], "function_name": "test_b"}}],
+        "implementation_relations": [{"case_id": "TC-1", "file_id": "FILE-1", "symbol_id": "S1", "kind": "assertion"}, {"case_id": "TC-2", "file_id": "FILE-1", "symbol_id": "S1", "kind": "operation"},
+                                     {"case_id": "TC-2", "file_id": "FILE-1", "symbol_id": "S2", "kind": "assertion"}, {"case_id": "TC-1", "file_id": "FILE-1", "symbol_id": "S0", "kind": "setup"}]}}
+    assert cases_of_tests({"automation_sha256": automation_sha256(automation)}, automation) == {("tests/t.py", "test_a"): ["TC-1", "TC-2"], ("tests/t.py", "test_b"): ["TC-2"]}
+
+
+def test_the_tests_of_an_automation_that_is_not_the_one_the_run_executed_are_tied_to_nothing() -> None:
+    from tools.quarantine import cases_of_tests
+
+    automation = {"artifacts": {"generated_files": [], "generated_symbols": [], "implementation_relations": []}}
+    assert cases_of_tests({"automation_sha256": "sha256:other"}, automation) == {}
+
+
+def test_a_requirement_the_marker_has_and_the_plan_has_not_is_left_out_for_the_words_the_report_gives() -> None:
+    from tools.run_report import left_out
+
+    rows = [{"source_requirement_id": f"SREQ-{n}", "display_order": n, "text": f"Слова {n}", "provenance": []} for n in range(1, 6)]
+    report = {"unconfirmed": {"without_case": ["SREQ-3"], "cut_marks": {"SREQ-3": "TBD"}}, "scope": {"out_of_scope": [{"source_requirement_id": "SREQ-4", "reason": "не наше"}]}}
+    assert [(row["source_requirement_id"], row["why"]) for row in left_out(report, rows, {"SREQ-1", "SREQ-2"})] == [("SREQ-3", "в тексте «TBD»"), ("SREQ-4", "исключено по решению человека: не наше")]
+
+
+def test_a_requirement_that_the_plan_has_is_not_left_out_whatever_the_report_says() -> None:
+    from tools.run_report import left_out
+
+    rows = [{"source_requirement_id": "SREQ-1", "display_order": 1, "text": "Слова", "provenance": []}]
+    assert left_out({"unconfirmed": {"without_case": ["SREQ-1"], "cut_marks": {}}}, rows, {"SREQ-1"}) == []
+
+
+def test_a_requirement_cut_for_a_mark_that_has_no_words_is_cut_for_an_unclear_text() -> None:
+    from tools.run_report import left_out
+
+    rows = [{"source_requirement_id": "SREQ-3", "display_order": 3, "text": "Слова", "provenance": []}]
+    assert left_out({"unconfirmed": {"without_case": ["SREQ-3"], "cut_marks": {"SREQ-3": ""}}}, rows, set())[0]["why"] == "в тексте помечено неясным"
+
+
+def test_the_marker_the_report_cannot_read_gives_a_code_and_no_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_report, scope_pause
+
+    def refuse(*_args):
+        raise scope_pause.ScopeRefused("SCOPE_MARKER_UNREADABLE", "x")
+
+    monkeypatch.setattr(scope_pause, "marker_of", refuse)
+    handed = {"document": {"source_requirements": [], "document_id": "x", "revision": 1}, "unreadable": False}
+    report = {"unconfirmed": {"without_case": ["SREQ-3"], "cut_marks": {}}}
+    assert run_report._page(Path("."), report, [], "a", {"events": []}, [], [], handed)[2] == {"error": "SCOPE_UNREADABLE"}
+
+
+def test_a_report_with_nothing_left_out_does_not_read_the_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pult, run_report, scope_pause
+
+    monkeypatch.setattr(scope_pause, "marker_of", lambda *_args: pytest.fail("the marker is read for nothing"))
+    monkeypatch.setattr(pult, "build", lambda *_args, **_given: {"data": None, "reason": "NO_NUMBER"})
+    handed = {"document": {"source_requirements": [], "document_id": "x", "revision": 1}, "unreadable": False}
+    assert run_report._page(Path("."), {}, [], "a", {"events": []}, [], [], handed)[2] == {"error": "NO_NUMBER"}

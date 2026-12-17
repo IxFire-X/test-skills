@@ -77,3 +77,13 @@ def test_the_page_carries_the_first_words_of_the_report() -> None:
 def test_the_page_and_its_template_are_files_of_every_delivery(profile: str) -> None:
     paths = [row["path"] for row in pack_registry.registry_rows(TEMPLATE.parents[1])]
     assert {"tools/pult.py", "tools/pult_page.py", "tools/pult_page.html"} <= set(pack_registry.profile_paths(paths, profile))
+
+
+def test_the_template_puts_no_invisible_sign_into_the_text_a_person_copies() -> None:
+    template = TEMPLATE.read_text(encoding="utf-8")
+    assert "\\u2060" not in template and "\u2060" not in template
+
+
+def test_the_template_does_not_count_the_state_of_the_run_from_the_tests() -> None:
+    template = TEMPLATE.read_text(encoding="utf-8")
+    assert "Прогон принят" not in template and "Прогон не принят" not in template and "RUNSAY" not in template

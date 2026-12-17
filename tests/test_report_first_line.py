@@ -95,3 +95,36 @@ def test_failed_tests_with_known_causes_say_how_many() -> None:
     report = {"acceptance": WHOLE, "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": MODE_B, "counts": RED,
               "stops": {"reason_code": None}, "execution_stats": FAILED, "quarantine": [{}] * 2, "failure_groups": [{"rule": "assertion", "count": 1}, {"rule": "other", "count": 1}]}
     assert _acceptance_lines(report)[2] == "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов, причин: 2. Прогон не принят.**"
+
+
+def _first(first: str) -> str:
+    """The state of a run as the first line of the report says it: the last word of the verdict it holds."""
+    if first.startswith("**ТРЕБУЕТ ДОРАБОТКИ") or "Прогон не принят" in first:
+        return "not_accepted"
+    if first.startswith("**Прогон не завершён"):
+        return "open"
+    if first.startswith("**ПРИНЯТ ЧАСТИЧНО"):
+        return "partial"
+    return "accepted"
+
+
+@pytest.mark.parametrize(("profile", "acceptance", "counts", "stops", "stats", "first"), TABLE)
+def test_the_state_of_the_run_is_the_word_of_the_first_line_of_the_report(profile: str, acceptance: dict, counts: dict, stops: str | None, stats: dict | None, first: str) -> None:
+    from tools.run_report import run_state
+
+    report = {"acceptance": acceptance, "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": profile, "counts": counts,
+              "stops": {"reason_code": stops}, "execution_stats": stats, "quarantine": []}
+    assert run_state(report) == _first(first)
+
+
+def test_a_report_with_no_review_has_no_state_that_is_accepted() -> None:
+    from tools.run_report import run_state
+
+    assert run_state({"acceptance": None, "policy_profile": MODE_B, "counts": CLOSED}) == "open"
+
+
+def test_the_words_of_the_tests_and_whether_the_closing_accepted_the_run_are_one_answer() -> None:
+    from tools.run_report import _tests_said
+
+    report = {"acceptance": WHOLE, "policy_profile": MODE_B, "counts": RED, "stops": {"reason_code": None}, "execution_stats": FAILED, "quarantine": [{}] * 2, "failure_groups": []}
+    assert _tests_said(report) == ("упали 2 из 5 методов", False)
