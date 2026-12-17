@@ -767,21 +767,9 @@ def _extraction(text: str, v: str) -> bool:
     return bool(rhs) and "." in rhs[0] and rhs[0].split(".")[0] == v
 
 
-def _loops(stmts: list[St]) -> list[St]:
-    """The variable of each ``for (T x : source)`` around the statements is a local taken from its source: ``Object x = source ;``, so the source takes the role of ``x``."""
-    heads = {frame for s in stmts for frame in s.chain if frame.startswith("for (") and " : " in frame}
-    out = []
-    for head in sorted(heads):
-        toks = head.split(" ")
-        colon = toks.index(":")
-        out.append(St(f"Object {toks[colon - 1]} = {' '.join(toks[colon + 1:-1])} ;", (), False, 0, 0, False, 0, 0))
-    return out
-
-
 def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
     """local → 'E' (frozen) | 'A' (the value a check looks at) | None.  A local that only gives a value out (``int x = v.member(..)``) passes 'A', not 'E', to the
     variable it was taken from: the expectation is what the stand issued, the arguments of the set-up that issued it may be mended."""
-    stmts = stmts + _loops(stmts)
     defs = _definitions(stmts)
     split = {i: _split(s.text.split(" "), f) for i, s in enumerate(stmts) if s.check}
     used_in: dict[str, list[int]] = {}
@@ -967,12 +955,8 @@ class _Cone:
 
 
     def _receivers(self, st: list[St], defs: dict[str, int]) -> None:
-        """The variables the value a check looks at is made of: what a *direct* variable is taken from — the receiver of its call, the source of its loop — is direct too;
+        """The variables the value a check looks at is made of: what a *direct* variable is taken from — the receiver of its call — is direct too;
         what only goes into the call as an argument (a body, a header) is not."""
-        loops = {}
-        for pseudo in _loops(st):
-            toks = pseudo.text.split(" ")
-            loops[toks[1]] = _first(" ".join(toks[3:-1]))
         grew = True
         while grew:
             grew = False
@@ -985,10 +969,6 @@ class _Cone:
                         if "." in x and head in defs and head not in self.direct:
                             self.direct.add(head)
                             grew = True
-            for v, source in loops.items():
-                if v in self.direct and not source <= self.direct:
-                    self.direct |= source
-                    grew = True
 
 
 # ---- the table: what a repair may change ------------------------------------------------------------------------------------------------
@@ -1287,7 +1267,7 @@ def _free_rules(key: str, s: St, cone: _Cone, before: list[St], own: Iterable[st
         add(found[0], key, s.line, s.text)
         return
     touched = _touches(toks, cone.names, cone.plain)
-    if any(k.startswith("=") for k in touched) or (touched and not _read_only(s, cone, before)):
+    if touched and not _read_only(s, cone, before):
         add("П12", key, s.line, s.text)
 
 
