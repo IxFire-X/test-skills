@@ -186,14 +186,24 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
 
 
 def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False) -> dict[str, Any]:
+    """The words of the stop of the run in *root*: its documents as the receipts of the run hold them (``run_documents``), then ``compose``.  *drafted*: ``questions-for-analyst.md`` was
+    written; the texts name it where it holds what they leave out."""
+    found = run_documents(root, attempt_id, state, live=True)  # the receipt the step has just read: the read of the command is kept, no second one
+    csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
+    file = root / "requirements.md"
+    try:
+        shown = file.relative_to(Path(project_of(root)).resolve()).as_posix() if file.is_file() else None  # from the root of the project: no path of the machine
+    except ValueError:
+        shown = file.name if file.is_file() else None
+    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted)
+
+
+def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
+            drafted: bool = False) -> dict[str, Any]:
     """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
-    its place and its phrase, as many as the longer text shows).  *drafted*: ``questions-for-analyst.md`` was written; the texts name it where it holds what they leave out."""
+    its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
     requirements = sorted(requirements_of(marker), key=lambda row: row.get("display_order") or 0)
     order = {str(row["source_requirement_id"]): at for at, row in enumerate(requirements)}
-    found = run_documents(root, attempt_id, state, live=True)  # the receipt the step has just read: the read of the command is kept, no second one
-    documents = {path: data for path, data in found.items() if data is not None}
-    unread = [path for path, data in found.items() if data is None]
-    csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
     cited: dict[str, set[int]] = {}
     for requirement in requirements:
         place = quoted_place(requirement, documents, csv)
@@ -218,11 +228,6 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
     def in_file(left: Sequence[Mapping[str, Any]]) -> bool:
         return drafted and all(row["requirement"] in listed for row in left)
 
-    file = root / "requirements.md"
-    try:
-        shown = file.relative_to(Path(project_of(root)).resolve()).as_posix() if file.is_file() else None  # from the root of the project: no path of the machine
-    except ValueError:
-        shown = file.name if file.is_file() else None
     view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:])), "pause_items": items}
     if len(pool) > AT_ONCE:
         view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]))
