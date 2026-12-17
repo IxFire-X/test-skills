@@ -124,7 +124,10 @@ def _few(ids: Sequence[str]) -> str:
     return ", ".join(ids[:_NAMED_IDS]) + (f" и ещё {len(ids) - _NAMED_IDS}" if len(ids) > _NAMED_IDS else "")
 
 
-_NUMBERED = re.compile(r"^(.*?)(\d+)$")
+def _numbered(item: str) -> tuple[str, str] | None:
+    """*item* as ``(what stands before its number, the number as written)``: the digits it ends with; None where it ends with none.  One pass: no pattern to backtrack on a long id."""
+    head = item.rstrip("0123456789")
+    return (head, item[len(head):]) if len(head) < len(item) else None
 
 
 def id_ranges(ids: Sequence[str]) -> str:
@@ -138,12 +141,12 @@ def id_ranges(ids: Sequence[str]) -> str:
         run.clear()
 
     for item in ids:
-        found = _NUMBERED.match(item)
+        found = _numbered(item)
         if found is None:
             flush()
             said.append(item)
             continue
-        head, text = found.groups()
+        head, text = found
         if not (run and run[-1][0] == head and (len(run[-1][2]) == len(text) or not (run[-1][2].startswith("0") or text.startswith("0"))) and run[-1][1] + 1 == int(text)):
             flush()
         run.append((head, int(text), text))
@@ -1097,16 +1100,21 @@ def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_
 
 def _written_by(source: Mapping[str, Any], batch_id: str, earlier: Mapping[str, Any] | None) -> dict[str, Any]:
     """Who wrote the cases of a batch of the source: the run and the model that wrote the batch — those of the run it was first written in, where the
-    source carried it itself (*earlier*) —, the labels of every generator session that wrote them, a rework included, and the sha256 of the control
-    words those sessions got (a rework gets none)."""
+    source carried it itself (*earlier*, its row of the receipt) —, the labels of every generator session that wrote them, a rework included, and the sha256
+    of the control words those sessions got (a rework gets none).  A batch the source carried *mixed* was written by its own session too: its request joins
+    what it carried (the model after those of the sources, the label and the word beside theirs)."""
     stages = source["stages"]
-    first = earlier
-    if first is None:
-        request = stages[f"tc-generator:{batch_id}"][0]
-        first = {"run_id": source["run_id"], "model": str(request.get("model_id") or "—"), "labels": [str(request["invocation_id"])],
-                 "nonces": [str(request["nonce_sha256"])] if request.get("nonce_sha256") else []}
-    again = [str(request["invocation_id"]) for stage, (request, _response) in stages.items() if stage.startswith("tc-generator:rework")]
-    return {"run_id": first["run_id"], "model": first["model"], "labels": sorted({*first["labels"], *again}), "nonces": list(first["nonces"])}
+    request = stages[f"tc-generator:{batch_id}"][0]
+    first = earlier["origin"] if earlier is not None else {"run_id": source["run_id"], "model": str(request.get("model_id") or "—"), "labels": [str(request["invocation_id"])],
+                                                             "nonces": [str(request["nonce_sha256"])] if request.get("nonce_sha256") else []}
+    labels, nonces, model = [*first["labels"]], [*first["nonces"]], first["model"]
+    if earlier is not None and earlier.get("kind") == "mixed":
+        labels.append(str(request["invocation_id"]))
+        nonces.extend([str(request["nonce_sha256"])] if request.get("nonce_sha256") else [])
+        own = str(request.get("model_id") or "—")
+        model = model if own in model.split(", ") else f"{model}, {own}"
+    again = [str(row["invocation_id"]) for stage, (row, _response) in stages.items() if stage.startswith("tc-generator:rework")]
+    return {"run_id": first["run_id"], "model": model, "labels": sorted({*labels, *again}), "nonces": list(dict.fromkeys(nonces))}
 
 
 def carried_batches(project: Path, found: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -1119,17 +1127,45 @@ def carried_batches(project: Path, found: Mapping[str, Any]) -> list[dict[str, A
     run_id, sroot, state, satt = source["run_id"], source["root"], source["state"], str(source["attempt"]["attempt_id"])
     plan = model_inputs.strict_read(run_id, "batch-plan", lambda: model_inputs.generator_input(project, sroot, state, satt, "plan"))
     earlier = model_inputs.strict_read(run_id, CARRIED_KIND, lambda: _recorded_carry(sroot, satt, state, plan["digest"]))
-    own = {row["batch_id"]: row["origin"] for row in (earlier or {}).get("batches", ())}
+    own = {row["batch_id"]: row for row in (earlier or {}).get("batches", ())}
     pairs = {old: new for group in found["choice"]["carried"] for old, new in group["requirements"].items()}
     gone = frozenset(case_id for group in found["choice"]["carried"] for case_id in group["case_ids"])
-    return [{"batch": batch, "fragment": fragment, "pairs": mine, "case_ids": gone, "origin": _written_by(source, batch["batch_id"], own.get(batch["batch_id"])), "planned": plan}
+    codes = {row["case_id"]: row["code"] for row in found["choice"].get("items", ()) if not row["taken"]}
+    wanted = found["choice"].get("needs", {})
+    return [{"batch": batch, "fragment": fragment, "pairs": mine, "case_ids": gone, "origin": _written_by(source, batch["batch_id"], own.get(batch["batch_id"])), "planned": plan,
+             "dropped": [{"case_id": case["case_id"], "code": codes[case["case_id"]]} for case in fragment["test_cases"] if case["case_id"] in codes],
+             "needs": _need_rows({new: wanted[new] for new in mine.values() if new in wanted})}
             for batch, fragment in zip(plan["batches"], found["answers"], strict=True)
             if (mine := {item: pairs[item] for item in batch["owned_source_requirement_ids"] if item in pairs})]
+
+
+def _need_rows(wanted: Mapping[str, Mapping[str, Sequence[str]]]) -> list[dict[str, Any]]:
+    """The rows of ``needs`` of the receipt from ``{requirement: {kinds, creq}}``: a row of kinds a requirement lacks, a row a canonical requirement without a case."""
+    rows: list[dict[str, Any]] = []
+    for item, lost in wanted.items():
+        if lost["kinds"]:
+            rows.append({"requirement": item, "kinds": list(lost["kinds"])})
+        rows.extend({"creq": name} for name in lost["creq"])
+    return rows
 
 
 def content_digest(fragment: Mapping[str, Any]) -> str:
     """What a carried batch says — all of an answer but its bindings to the run."""
     return json_digest({name: fragment.get(name) for name in _CONTENT})
+
+
+def pasted_digest(fragment: Mapping[str, Any], requirements: Collection[str], cases: Collection[str], operations: Collection[str]) -> str:
+    """What a mixed batch says of the part the code carried — the one thing of a recorded answer the receipt vouches for: the mappings of the carried requirements
+    and the canonical requirements they name, the cases and the operations of the receipt, each by its id and all but ``display_order`` (what a glue renumbers)."""
+    def bare(rows: Iterable[Mapping[str, Any]], key: str) -> list[dict[str, Any]]:
+        return sorted(({name: item for name, item in row.items() if name != "display_order"} for row in rows if isinstance(row, dict)), key=lambda row: str(row.get(key)))
+
+    mapped = [row for row in fragment.get("source_to_canonical_mappings") or () if isinstance(row, dict) and row.get("source_requirement_id") in requirements]
+    named = {name for row in mapped for name in row.get("canonical_requirement_ids", ())}
+    return json_digest({"mappings": bare(mapped, "source_requirement_id"),
+                        "requirements": bare((row for row in fragment.get("requirements") or () if isinstance(row, dict) and row.get("requirement_id") in named), "requirement_id"),
+                        "operations": bare((row for row in fragment.get("operation_capabilities") or () if isinstance(row, dict) and row.get("capability_id") in operations), "capability_id"),
+                        "cases": bare((row for row in fragment.get("test_cases") or () if isinstance(row, dict) and row.get("case_id") in cases), "case_id")})
 
 
 def _cut(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], row: Mapping[str, Any], batch: Mapping[str, Any],
@@ -1145,16 +1181,23 @@ def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequ
     """What the receipt says of *batch*, the carried batch of the new plan cut from the source batch of *row* (:func:`carried_batches`): who wrote it,
     its requirements with their prints, the cases and operations the cut takes from the canon of the source, by id and digest, and the digest of all the
     cut says."""
-    if sorted(batch["owned_source_requirement_ids"]) != sorted(row["pairs"].values()):
+    owned, carried = list(batch["owned_source_requirement_ids"]), set(row["pairs"].values())
+    if not carried <= set(owned):
         raise ValueError(f"пачка {batch['batch_id']} плана держит не те требования, что переносятся из источника")
+    fresh = [item for item in owned if item not in carried]
     canon = found["effective"]["document"]
     part = _taken(canon, row["fragment"], row["pairs"], row["case_ids"])
     prints = {item["source_requirement_id"]: requirement_print(item) for item in canon["source_requirements"]}
-    return {"batch_id": batch["batch_id"], "namespace": batch["namespace"], "origin": row["origin"],
-            "content": content_digest(_cut(found, plan, rows, row, batch, {"digest": batch["context_receipt_digest"]})),
-            "requirements": [{"source_requirement_id": new, "carried_from": old, "print": prints[old]} for old, new in row["pairs"].items()],
-            "cases": [{"case_id": case["case_id"], "digest": case_digest(case)} for case in part["cases"]],
-            "operations": [{"capability_id": item["capability_id"], "digest": json_digest(item)} for item in part["operations"]]}
+    cut = _cut(found, plan, rows, row, batch, {"digest": batch["context_receipt_digest"]})
+    mixed = bool(fresh or row["needs"])
+    entry = {"batch_id": batch["batch_id"], "namespace": batch["namespace"], "origin": row["origin"],
+             "content": pasted_digest(cut, carried, {case["case_id"] for case in part["cases"]}, {item["capability_id"] for item in part["operations"]}) if mixed else content_digest(cut),
+             "requirements": [{"source_requirement_id": new, "carried_from": old, "print": prints[old]} for old, new in row["pairs"].items()],
+             "cases": [{"case_id": case["case_id"], "digest": case_digest(case)} for case in part["cases"]],
+             "operations": [{"capability_id": item["capability_id"], "digest": json_digest(item)} for item in part["operations"]]}
+    if mixed:  # a batch the code answers alone says nothing of these: its bytes are what they were
+        entry.update({"kind": "mixed", "fresh": fresh, "dropped": row["dropped"], "needs": row["needs"], "next_numbers": next_numbers(cut, batch["namespace"])})
+    return entry
 
 
 def carried_value(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -1201,6 +1244,7 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
 
 # ---- a batch that mixes what the code carries with what a model writes -------------------------------------------------------------------
 
+UNMET_SHOWN = 20  # the rows of what the generator did not write that the report data names; the count is whole
 _GLUED = (("source_to_canonical_mappings", "source_requirement_id"), ("requirements", "requirement_id"), ("operation_capabilities", "capability_id"), ("test_cases", "case_id"))
 _GLUED_NAMES = {"test_cases": "кейсов", "requirements": "канонических требований", "source_to_canonical_mappings": "привязок", "operation_capabilities": "операций"}
 _TECHNIQUE_KINDS = frozenset({"EP", "BVA", "DT", "PAIRWISE"})  # the techniques of a case (the schema of the canonical document; ``OTHER`` is none): a kind of these goes in ``technique``, any other in ``categories``
@@ -1268,7 +1312,7 @@ def glue(cut: Mapping[str, Any], answer: Any) -> tuple[Any, list[str]]:
 def next_numbers(cut: Mapping[str, Any], namespace: str) -> dict[str, int]:
     """The numbers the new cases and canonical requirements of a batch are numbered from: one above the highest number the carried part holds under the namespace."""
     def above(rows: Iterable[Mapping[str, Any]], key: str, prefix: str) -> int:
-        found = (re.fullmatch(rf"{prefix}-{re.escape(namespace)}-(\d+)", str(row.get(key))) for row in rows)
+        found = (re.fullmatch(rf"{prefix}-{re.escape(namespace)}-(\d{{1,9}})", str(row.get(key))) for row in rows)  # a number longer than nine digits is no number the code numbers by
         return max((int(match.group(1)) for match in found if match), default=0) + 1
 
     return {"case": above(cut.get("test_cases", ()), "case_id", "TC"), "requirement": above(cut.get("requirements", ()), "requirement_id", "CREQ")}
@@ -1346,7 +1390,9 @@ def request_inputs(root: Path, attempt_id: str, state: Mapping[str, Any], plan_d
 
     if batch_id not in _listed(root, attempt_id, state, plan_digest):
         return []
-    return [(str(pilot_state.publication_in(state, attempt_id, CARRIED_KIND)["artifact_digest"]), f"квитанция {CARRIED_KIND}: пачку {batch_id} отвечает код")]
+    mixed = _listed(root, attempt_id, state, plan_digest)[batch_id].get("kind", "whole") == "mixed"
+    return [(str(pilot_state.publication_in(state, attempt_id, CARRIED_KIND)["artifact_digest"]),
+             f"квитанция {CARRIED_KIND}: " + (f"часть пачки {batch_id} перенесена, остальное пишет модель" if mixed else f"пачку {batch_id} отвечает код"))]
 
 
 def check_carried(root: Path, attempt_id: str, state: Mapping[str, Any], plan: Mapping[str, Any], fragments: Sequence[Mapping[str, Any]]) -> None:
@@ -1354,16 +1400,60 @@ def check_carried(root: Path, attempt_id: str, state: Mapping[str, Any], plan: M
     from tools import model_inputs
     from tools.fixes import CLOSE_RUN_FIX
 
-    listed = carried_listed(root, attempt_id, state, plan["digest"])
+    listed = _listed(root, attempt_id, state, plan["digest"])
     for batch, fragment in zip(plan["batches"], fragments, strict=True):
-        if (entry := listed.get(batch["batch_id"])) and content_digest(fragment) != entry["content"]:
+        if not (entry := listed.get(batch["batch_id"])):
+            continue
+        if entry.get("kind", "whole") == "mixed":  # the answer is the model's: what the code carried stands in it as the receipt says, to the byte
+            said = pasted_digest(fragment, {row["source_requirement_id"] for row in entry["requirements"]}, {row["case_id"] for row in entry["cases"]},
+                                 {row["capability_id"] for row in entry["operations"]})
+        else:
+            said = content_digest(fragment)
+        if said != entry["content"]:
             raise model_inputs.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: пачка {batch['namespace']} перенесена, а записанный ответ не тот, что в квитанции "
                                                   f"{CARRIED_KIND}; fix: {CLOSE_RUN_FIX}")
 
 
-def code_fragment(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], str]:
-    """``(fragment, run id of the source)`` — the answer of the carried batch *batch_id* of this run, cut anew from the source proved whole
-    (:func:`proved_carry`); reads only."""
+def _rows_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Every row of the receipt ``carried-cases`` of the published plan of this run; [] where the run carries nothing (nothing else is read then)."""
+    from tools import model_inputs  # up the layers only inside a function
+    from tools.run_receipts import publication_in  # the owner of the name, not the facade (test_pilot_state_refs)
+    from tools.run_store import project_of  # as ``plan_source`` takes it
+
+    if publication_in(state, attempt_id, CARRIED_KIND) is None:
+        return []
+    return list((_recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"]) or {}).get("batches", ()))
+
+
+def _mixed_entry(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str) -> Mapping[str, Any] | None:
+    """The row of the receipt ``carried-cases`` of *batch_id* where the batch is a mixed one, else None; a run that carries nothing reads nothing for it."""
+    return next((row for row in _rows_of(root, attempt_id, state) if row["batch_id"] == batch_id and row.get("kind", "whole") == "mixed"), None)
+
+
+def paste_carried(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Any) -> tuple[Any, list[str]]:
+    """The answer of a model for the batch *batch_id* with the carried part glued to it where the batch is a mixed one (``glue``; the part is cut anew from the
+    source proved whole, ``code_fragment``) — before any check of the answer; any other answer as it is."""
+    if _mixed_entry(root, attempt_id, state, batch_id) is None:
+        return value, []
+    return glue(code_fragment(root, attempt_id, batch_id)[0], value)
+
+
+def check_needs(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Mapping[str, Any], transport_attempts: Any) -> None:
+    """The answer for a mixed batch (the part glued) holds what was named to its generator, or it is refused once (``refuse_unmet``); the one retry the stage has
+    (``--transport-attempts 2``) is not refused for it: what is still missing is said to the reviewer (``unmet_after``) and in the report, the run goes on."""
+    entry = _mixed_entry(root, attempt_id, state, batch_id)
+    if entry is not None and transport_attempts != 2 and (unmet := unmet_needs(entry.get("needs", ()), value)):
+        refuse_unmet(unmet)
+
+
+def unmet_after(root: Path, attempt_id: str, state: Mapping[str, Any], document: Mapping[str, Any]) -> list[dict[str, str]]:
+    """What the generators of the mixed batches of a run were asked and the set *document* (the candidate, the canonical document) still lacks:
+    ``unmet_needs`` of every row of ``needs`` of the receipt; empty where the run carries nothing."""
+    return unmet_needs([row for entry in _rows_of(root, attempt_id, state) for row in entry.get("needs", ())], document)
+
+
+def _cut_of(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
+    """``(cut, the row of the source batch, the carry proved)`` of the carried batch *batch_id* of this run, cut anew from the source proved whole (:func:`proved_carry`)."""
     from tools import model_inputs, pilot_state
     from tools.run_store import project_of
 
@@ -1373,7 +1463,24 @@ def code_fragment(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str,
     batch = next(row for row in plan["batches"] if row["batch_id"] == batch_id)
     row = next(row for row in proved["rows"] if row["batch"]["namespace"] == batch["namespace"])
     receipt = pilot_state.read_context_selection(root, attempt_id, str(batch["context_receipt_digest"]))
-    return _cut(proved["found"], plan, proved["rows"], row, batch, receipt), proved["found"]["source"]["run_id"]
+    return _cut(proved["found"], plan, proved["rows"], row, batch, receipt), row, proved
+
+
+def code_fragment(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], str]:
+    """``(fragment, run id of the source)`` — the answer of the carried batch *batch_id* of this run, cut anew from the source proved whole
+    (:func:`proved_carry`); reads only.  Of a mixed batch: the carried part, which :func:`glue` puts before the answer of the model."""
+    cut, _row, proved = _cut_of(root, attempt_id, batch_id)
+    return cut, proved["found"]["source"]["run_id"]
+
+
+def ready_file(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str) -> dict[str, Any] | None:
+    """What the generator of the batch *batch_id* reads of what is ready (:func:`ready_view`); None where the batch is no mixed one."""
+    entry = _mixed_entry(root, attempt_id, state, batch_id)
+    if entry is None:
+        return None
+    cut, row, _proved = _cut_of(root, attempt_id, batch_id)
+    codes = {item["case_id"]: item["code"] for item in entry["dropped"]}
+    return ready_view(cut, [{**case, "code": codes[case["case_id"]]} for case in row["fragment"]["test_cases"] if case["case_id"] in codes], entry["needs"], entry["next_numbers"])
 
 
 def request_batch(root: Path, attempt_id: str, stage: str) -> None:
@@ -1416,8 +1523,9 @@ def generator_labels(root: Path, attempt_id: str) -> list[str]:
 
 def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """What the report says of a carry: of the cases of the accepted set *accepted*, how many stand as carried (by the id and digest the receipt
-    carried-cases names), from which run and written by which models, the requirements the carry found changed (``affected``) and the ids of the cases written anew
-    (``anew``) — the records of this run alone, no earlier run is read; None for a run that carries nothing, or without an accepted set."""
+    carried-cases names), from which run and written by which models, the requirements the carry found changed (``affected``), the ids of the cases written anew
+    (``anew``) and, where the generator of a mixed batch was asked for what the carry lost and the set still lacks it, ``unmet`` — the rows (``unmet_needs``, at most
+    ``UNMET_SHOWN``) and ``unmet_count`` — the records of this run alone, no earlier run is read; None for a run that carries nothing, or without an accepted set."""
     from tools import model_inputs, pilot_state
     from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
     from tools.run_store import project_of
@@ -1433,13 +1541,15 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
         anew = [case["case_id"] for case in accepted["test_cases"] if (case["case_id"], case_digest(case)) not in listed]
     except (KeyError, OSError, TypeError, ValueError):
         return None
+    unmet = unmet_needs([row for entry in recorded["batches"] for row in entry.get("needs", ())], accepted)
     try:  # the person finds a case by the number of the document of cases — the ids of the package are in the record, not in the text
         numbers = shown_numbers(root, attempt_id, accepted)
         labels = list(dict.fromkeys(f"ТК-{numbers[case_id]}" for case_id in anew))
     except (KeyError, OSError, TypeError, ValueError):
         labels = None  # the line says how many were written anew, not which
     return {"run_id": recorded["source"]["run_id"], "cases": len(accepted["test_cases"]), "carried": len(rows), "affected": list(recorded["affected"]), "anew": anew,
-            **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"]))}
+            **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"])),
+            **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {})}
 
 
 # ---- the tests of earlier runs -----------------------------------------------------------------------------------------------------------
@@ -1539,8 +1649,11 @@ class Carrying(NamedTuple):
 
 def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> Callable[..., Any]:
     """``plan_batches_for_project`` of a plan that carries *rows* (``carried_batches`` of *found*): the carried batches first, in the order of the plan of
-    the source and under its namespaces, then the batches of the affected requirements, planned alone, under namespaces after every one of the
-    source.  The context and the notes are those of the plan of the affected requirements — of all of them where none is affected."""
+    the source and under its namespaces — each holds, beside the requirements it carries, those of the affected ones that go to it (``assign_fresh``: the carried
+    requirement before them in their document, if the plan of the affected requirements keeps them in one batch: what the model writes of a mixed batch is the
+    affected ones alone, so the limits of a batch are theirs), a batch that mixes the two —, then the batches of the affected requirements that go to none,
+    planned alone, under namespaces after every one of the source.  The context and the notes are those of the plan of the affected requirements — of all of
+    them where none is affected."""
     def build(requirements: list[dict[str, Any]], evidence: Mapping[str, Any], project: Path, files: list[Path], receipts: Any, imported: Any,
               out_of_scope: Any, sources: Sequence[str], modes: tuple[str, ...] = ()) -> Any:
         from tools.batch_assembly import BatchPlan, plan_batches, plan_batches_for_project, with_digest
@@ -1548,13 +1661,23 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
         scope = plan_batches(requirements, evidence, out_of_scope=out_of_scope)  # the requirements in scope, numbered, and the exclusions, as every plan holds them
         place = {row["source_requirement_id"]: row["display_order"] for row in scope["source_requirements"]}
         affected = set(found["choice"]["affected"])
-        asked = [row for row in scope["source_requirements"] if row["source_requirement_id"] in affected] or scope["source_requirements"]
-        basis = plan_batches_for_project([{**row, "display_order": at} for at, row in enumerate(asked, 1)], evidence, project, files, receipts, imported,
-                                         None, sources, modes=modes)
+        def planned(ids: Collection[str]) -> Any:  # the plan of these requirements alone (all of the scope where there are none)
+            asked = [row for row in scope["source_requirements"] if row["source_requirement_id"] in ids] or scope["source_requirements"]
+            return plan_batches_for_project([{**row, "display_order": at} for at, row in enumerate(asked, 1)], evidence, project, files, receipts, imported,
+                                            None, sources, modes=modes)
+
+        basis, given = planned(affected), {}
+        rest = [row["source_requirement_id"] for row in scope["source_requirements"] if row["source_requirement_id"] in affected]
+        if rest:  # a requirement goes to the batch of its neighbour only where the plan of the affected ones keeps it with those that go there: one batch is what a model writes
+            together = {item: number for number, batch in enumerate(basis["batches"]) for item in batch["owned_source_requirement_ids"]}
+            home = {new: row["batch"]["namespace"] for row in rows for new in row["pairs"].values()}
+            given, rest = assign_fresh(scope["source_requirements"], home, lambda _namespace, owned: len({together.get(item) for item in owned}) == 1)
+            if given and rest:
+                basis = planned(rest)
         source = rows[0]["planned"]
         last = max(int(batch["namespace"][1:]) for batch in source["batches"])
-        members = [(row["batch"]["namespace"], sorted(row["pairs"].values(), key=place.__getitem__)) for row in rows]
-        members += [(f"B{last + at}", batch["owned_source_requirement_ids"]) for at, batch in enumerate(basis["batches"] if affected else (), 1)]
+        members = [(row["batch"]["namespace"], sorted([*row["pairs"].values(), *given.get(row["batch"]["namespace"], ())], key=place.__getitem__)) for row in rows]
+        members += [(f"B{last + at}", batch["owned_source_requirement_ids"]) for at, batch in enumerate(basis["batches"] if rest else (), 1)]
         body = {key: value for key, value in basis.items() if key not in ("digest", "out_of_scope")}
         body.update({key: scope[key] for key in ("source_requirements", "out_of_scope") if key in scope})
         body["batches"] = [batch_row(ordinal, namespace, owned, evidence["header_digest"], evidence["context_receipt_digest"])

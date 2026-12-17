@@ -571,6 +571,8 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
                 files.append(diff)
             if (bones := _skeleton(project, root, attempt_id, journal.plan(state), digest, write_views)) is not None:  # a plan of v0.8: the other code files
                 files.append(bones)
+        elif stage.startswith("tc-generator:BATCH-") and (ready := _ready_cases(project, root, state, attempt_id, stage, digest, write_views)) is not None:  # a mixed batch: what is ready, not the receipt
+            files.append(ready)
         elif digest in journal.expands:
             targets, context = journal.expands[digest]
             if context and stage.startswith("tc-generator:") and (named := journal.plan(state).get("context_files")):  # the generator and its rework read the files the plan names
@@ -657,6 +659,7 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
 
 INVENTORY_VIEW = "inventory-view-v1"
 PLAN_VIEW = "plan-view-v1"
+READY_VIEW = "готовые кейсы"
 REQUIREMENTS_VIEW = "requirements-view-v1"
 CHANGE_DIFF_VIEW = "change-diff-v1"
 SKELETON_VIEW = "скелет"
@@ -684,6 +687,31 @@ def rework_view_path(root: Path, answer_digest: str) -> Path:
 
 def plan_view_path(root: Path, plan_digest: str) -> Path:
     return Path(root) / "review-views" / (str(plan_digest).removeprefix("sha256:") + ".plan-view.json")
+
+
+def ready_view_path(root: Path, receipt_digest: str, stage: str) -> Path:
+    return Path(root) / "review-views" / f"{str(receipt_digest).removeprefix('sha256:')}.{stage.partition(':')[2]}.ready-view.json"
+
+
+def _ready_cases(project: Path, root: Path, state: Any, attempt_id: str, stage: str, digest: str, write: bool) -> dict[str, Any] | None:
+    """The file of what a mixed batch has ready (``carry.ready_file``), written beside the request, where *digest* is the receipt of the carry that request binds;
+    None for any other input and for a batch the code answers alone.  The report (*write* false) counts it only when it is on the disk: the source run it is cut
+    from may be gone by then."""
+    from tools.carry import CARRIED_KIND, ready_file  # the receipt of a carry is its business (a view, as the plan view is the plan's)
+    from tools.run_receipts import publication_in  # the owner of the name, not the facade (test_pilot_state_refs)
+
+    receipt = publication_in(state, attempt_id, CARRIED_KIND)
+    if receipt is None or str(receipt["artifact_digest"]) != digest:
+        return None
+    target = ready_view_path(root, digest, stage)
+    if not write:
+        return {"digest": digest, "path": str(target), "bytes": target.stat().st_size, "basis": READY_VIEW} if target.is_file() else None
+    ready = ready_file(root, attempt_id, state, stage.partition(":")[2])
+    if ready is None:
+        return None
+    data = _compact(ready)
+    _write_view(project, root, target, data, True)
+    return {"digest": digest, "path": str(target), "bytes": len(data), "basis": READY_VIEW}
 
 
 def inventory_view_bytes(project: Path, root: Path, inventory_digest: str) -> bytes:

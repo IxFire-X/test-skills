@@ -102,18 +102,27 @@ def _submit(pack: Path, root: Path, stage: str, slot: str, answer: bytes) -> dic
     return said["result"]
 
 
+def _written_by_model(pack: Path, root: Path, attempt_id: str, stage: str, number: int) -> dict:
+    """The model writes the batch B1 of a repeat whose requirement SREQ-``number`` is its own to write: its part alone, the code puts the carried cases into the answer."""
+    plan = published_plan_of(root, attempt_id)
+    code, asked = _prepare(pack, root, stage, "--model-id", "model-generator", "--invocation-id", f"generator-of-{root.name[:8]}")
+    assert code == 0 and asked["result"]["nonce"], asked
+    context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])
+    fragment = json.loads(json.dumps(batch_fragment(plan, context, 0), ensure_ascii=False).replace("0001", f"{number:04d}"))
+    fragment["owned_source_requirement_ids"] = list(plan["batches"][0]["owned_source_requirement_ids"])
+    data = Path(flows._put(root / "tmp" / "fragment.json", with_digest({key: value for key, value in fragment.items() if key != "digest"}))).read_bytes()
+    return _submit(pack, root, stage, asked["result"]["answer_slot"], data)
+
+
 def _answered(pack: Path, source: dict) -> tuple[Path, str]:
-    """A repeat of ``source`` with its second requirement changed, every batch answered: B1 and B3 by the code, B4 by the model."""
+    """A repeat of ``source`` with its second requirement changed, every batch answered: B1 — it takes the changed requirement, the code puts the carried one into
+    the answer — by the model, B3 by the code."""
     root, attempt_id = _repeat(pack, source, _lines(2))
     assert _plan_from(pack, root, source)[0] == 0
-    stages, plan = _stages(root, attempt_id), published_plan_of(root, attempt_id)
-    _by_code(pack, root, source, stages["B1"])
-    _by_code(pack, root, source, stages["B3"])
-    code, asked = _prepare(pack, root, stages["B4"], "--model-id", "model-generator")
-    assert code == 0 and asked["result"]["nonce"], asked
-    context = read_context_selection(root, attempt_id, plan["batches"][2]["context_receipt_digest"])
-    fragment = Path(flows._put(root / "tmp" / "fragment.json", batch_fragment(plan, context, 2))).read_bytes()
-    assert "candidate" in _submit(pack, root, stages["B4"], asked["result"]["answer_slot"], fragment)
+    stages = _stages(root, attempt_id)
+    assert list(stages) == ["B1", "B3"]
+    _written_by_model(pack, root, attempt_id, stages["B1"], 2)
+    assert "candidate" in _by_code(pack, root, source, stages["B3"])
     return root, attempt_id
 
 
@@ -143,7 +152,7 @@ def repeated(pack: Path, source: dict) -> dict:
 
 def test_the_carried_cases_stand_as_the_review_of_the_source_accepted_them(source: dict, repeated: dict) -> None:
     theirs, mine = (read_effective_canonical(run["run_root"], run["attempt_id"])["document"]["test_cases"] for run in (source, repeated))
-    assert [case["case_id"] for case in mine] == ["TC-B1-0001", "TC-B4-0002", "TC-B3-0003"]
+    assert [case["case_id"] for case in mine] == ["TC-B1-0001", "TC-B1-0002", "TC-B3-0003"]
     assert [carry.case_digest(mine[0]), carry.case_digest(mine[2])] == [carry.case_digest(theirs[0]), carry.case_digest(theirs[2])]
 
 
@@ -172,10 +181,13 @@ def test_a_repeat_of_a_repeat_keeps_who_wrote_each_batch(pack: Path, source: dic
     root, attempt_id = _repeat(pack, source, _lines(1, 2))
     assert _plan_from(pack, root, repeated)[0] == 0
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
-    assert {row["namespace"]: row["origin"]["run_id"] for row in carried["batches"]} == {"B3": source["run_root"].name, "B4": repeated["run_root"].name}
-    assert {row["namespace"]: row["origin"]["nonces"] for row in carried["batches"]}["B3"] == [nonce_digest(source["nonces"][2])]  # kept through a carry of a carry
-    for namespace in ("B3", "B4"):
-        _by_code(pack, root, repeated, _stages(root, attempt_id)[namespace])
+    by_name = {row["namespace"]: row for row in carried["batches"]}
+    assert {name: row["origin"]["run_id"] for name, row in by_name.items()} == {"B1": source["run_root"].name, "B3": source["run_root"].name}  # the run a batch was first written in
+    assert by_name["B3"]["origin"]["nonces"] == [nonce_digest(source["nonces"][2])]  # kept through a carry of a carry
+    assert [by_name["B1"].get("kind"), by_name["B1"]["fresh"]] == ["mixed", ["SREQ-0001"]]  # B1 of the repeat was mixed: its carried part is its second requirement, the model's
+    assert len(by_name["B1"]["origin"]["labels"]) == 2 and len(by_name["B3"]["origin"]["labels"]) == 1  # B1: the session of the source and the one of the repeat
+    _written_by_model(pack, root, attempt_id, _stages(root, attempt_id)["B1"], 1)
+    _by_code(pack, root, repeated, _stages(root, attempt_id)["B3"])
 
 
 def test_where_no_requirement_changed_the_code_writes_the_set_of_the_source(pack: Path, source: dict) -> None:
@@ -225,7 +237,7 @@ def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: 
             in planned["result"]["notes"]), planned["result"]["notes"]
     plan = published_plan_of(root, attempt_id)
     assert [(row["namespace"], row["owned_source_requirement_ids"]) for row in plan["batches"]] == [
-        ("B1", ["SREQ-0001"]), ("B3", ["SREQ-0003"]), ("B4", ["SREQ-0002"])] and plan["order"] == "requirements"
+        ("B1", ["SREQ-0001", "SREQ-0002"]), ("B3", ["SREQ-0003"])] and plan["order"] == "requirements"
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
     assert (carried["plan_digest"], carried["affected"], [row["namespace"] for row in carried["batches"]]) == (plan["digest"], ["SREQ-0002"], ["B1", "B3"])
     assert planned["result"]["requirements_file"].endswith("requirements.md"), planned  # a plan published without a submit says its scope there too
@@ -296,7 +308,7 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
         "загрузите только кейсы, написанные заново (номера — строкой выше, названия — в документе кейсов этого прогона). Прежние кейсы по тем же требованиям остались в Zephyr: "
         f"какие из них лишние, видно по документу кейсов прогона {source['run_root'].name[:8]}. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — "
         "тогда каждый кейс судится заново.")]
-    assert "TC-B" not in "\n".join(lines) and report["carried_cases"]["anew"] == ["TC-B4-0002"]  # the ids of the package stay in the record, not in the text for the person
+    assert "TC-B" not in "\n".join(lines) and report["carried_cases"]["anew"] == ["TC-B1-0002"]  # the ids of the package stay in the record, not in the text for the person
     assert not [row for row in lines if row.startswith("- Повтор: из прогона")]  # the run carries by groups: the line above says it
 
 

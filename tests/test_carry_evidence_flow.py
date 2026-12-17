@@ -75,7 +75,7 @@ def test_a_repeat_of_a_repeat_carries_from_the_repeat_whose_reviewer_read_the_do
     assert _next_command(pack, source, root).endswith(f" --reuse-from {repeated['run_root'].name}")
     assert _plan_from(pack, root, repeated)[0] == 0
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
-    assert {row["namespace"]: row["origin"]["run_id"] for row in carried["batches"]} == {"B3": source["run_root"].name, "B4": repeated["run_root"].name}
+    assert {row["namespace"]: row["origin"]["run_id"] for row in carried["batches"]} == {"B1": source["run_root"].name, "B3": source["run_root"].name}  # the run a batch was first written in
     assert _stages(root, attempt_id)
 
 

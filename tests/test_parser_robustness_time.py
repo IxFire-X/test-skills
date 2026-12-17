@@ -53,6 +53,23 @@ def run():
 """, 0.25)
 
 
+def test_r6_an_id_that_ends_in_a_long_run_of_digits_and_then_a_letter() -> None:
+    _time(r"""
+from tools.carry import id_ranges
+def run():
+    id_ranges(["TC-" + "1" * 100_000 + "a"] * 3)
+""", 0.25)
+
+
+def test_r7_the_numbers_of_a_cut_whose_ids_are_long() -> None:
+    _time(r"""
+from tools.carry import next_numbers
+cut = {"test_cases": [{"case_id": "TC-B1-" + "9" * 100_000 + "x"}] * 5 + [{"case_id": "TC-B1-0007"}], "requirements": [{"requirement_id": "CREQ-B1-" + "7" * 100_000}]}
+def run():
+    assert next_numbers(cut, "B1") == {"case": 8, "requirement": 1}
+""", 0.25)
+
+
 _CELL = """
 from tools.cases_import import password_cells
 case = {"row": 2, "key": "", "title": "t", "objective": %s, "preconditions": "", "steps": [], "management": {"custom_fields": {}}}

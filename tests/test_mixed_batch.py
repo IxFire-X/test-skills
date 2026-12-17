@@ -288,6 +288,49 @@ def test_the_refusal_is_one_error_with_all_the_rows() -> None:
     assert [row["message"] for row in raised.value.diagnostics] == [row["message"] for row in carry.unmet_rows(unmet)]
 
 
+def _asked(monkeypatch: pytest.MonkeyPatch, entry: Mapping[str, Any] | None) -> None:
+    monkeypatch.setattr(carry, "_mixed_entry", lambda *_args: entry)
+
+
+def test_an_answer_that_lacks_what_was_asked_is_refused_the_first_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    _asked(monkeypatch, {"needs": [{"creq": "CREQ-B1-009"}]})
+    with pytest.raises(BatchAssemblyError) as raised:
+        carry.check_needs(Path("."), "A", {}, "BATCH-1", _glued(), 1)
+    assert raised.value.code == "BATCH_SEMANTIC_CONFLICT"
+
+
+def test_the_retry_of_the_stage_is_not_refused_for_what_was_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    _asked(monkeypatch, {"needs": [{"creq": "CREQ-B1-009"}]})
+    carry.check_needs(Path("."), "A", {}, "BATCH-1", _glued(), 2)  # no raise: the run goes on, the reviewer and the report say what is missing
+
+
+def test_a_batch_that_is_no_mixed_one_is_not_asked_for_anything(monkeypatch: pytest.MonkeyPatch) -> None:
+    _asked(monkeypatch, None)
+    carry.check_needs(Path("."), "A", {}, "BATCH-1", _glued(), 1)
+
+
+# ---- who wrote what a repeat of a repeat carries --------------------------------------------------------------------------------------
+
+def _source(batch: str = "BATCH-1") -> dict[str, Any]:
+    request = {"model_id": "model-b", "invocation_id": "session-b", "nonce_sha256": "sha256:" + "b" * 64}
+    return {"run_id": "r" * 32, "stages": {f"tc-generator:{batch}": (request, {}), "tc-generator:rework-1": ({"invocation_id": "session-r"}, {})}}
+
+
+def test_the_origin_of_a_batch_the_source_wrote_itself_is_its_own_session() -> None:
+    assert carry._written_by(_source(), "BATCH-1", None) == {"run_id": "r" * 32, "model": "model-b", "labels": ["session-b", "session-r"], "nonces": ["sha256:" + "b" * 64]}
+
+
+def test_the_origin_of_a_whole_batch_the_source_carried_is_that_of_its_own_source() -> None:
+    earlier = {"kind": "whole", "origin": {"run_id": "q" * 32, "model": "model-a", "labels": ["session-a"], "nonces": []}}
+    assert carry._written_by(_source(), "BATCH-1", earlier) == {"run_id": "q" * 32, "model": "model-a", "labels": ["session-a", "session-r"], "nonces": []}
+
+
+def test_the_origin_of_a_mixed_batch_the_source_carried_holds_both_sessions() -> None:
+    earlier = {"kind": "mixed", "origin": {"run_id": "q" * 32, "model": "model-a", "labels": ["session-a"], "nonces": ["sha256:" + "a" * 64]}}
+    said = carry._written_by(_source(), "BATCH-1", earlier)
+    assert said == {"run_id": "q" * 32, "model": "model-a, model-b", "labels": ["session-a", "session-b", "session-r"], "nonces": ["sha256:" + "a" * 64, "sha256:" + "b" * 64]}
+
+
 # ---- what the generator is told ------------------------------------------------------------------------------------------------------
 
 def _view() -> dict[str, Any]:

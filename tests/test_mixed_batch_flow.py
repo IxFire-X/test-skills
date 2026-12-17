@@ -47,19 +47,20 @@ def mixed(pack: Path, source: dict) -> dict:
     assert _plan_from(pack, root, source)[0] == 0
     stages, plan = _stages(root, attempt_id), published_plan_of(root, attempt_id)
     assert list(stages) == ["B1", "B3"], f"the changed requirement is to join B1, not to be a batch of its own: {list(stages)}"
-    _by_code(pack, root, source, stages["B3"])
-    code, asked = _prepare(pack, root, stages["B1"], "--model-id", "model-generator", "--invocation-id", "generator-subagent-2")
+    code, asked = _prepare(pack, root, stages["B1"], "--model-id", "model-generator", "--invocation-id", "generator-subagent-2")  # a batch waits for the one before it: B1 first
     assert code == 0, asked
     context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])
-    code, said = flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"], "--artifact", str(_put(root, _answer_for_the_changed(plan, context))))
+    _put(Path(asked["result"]["answer_slot"]), _answer_for_the_changed(plan, context))
+    code, said = flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"])
+    if code == 0:
+        _by_code(pack, root, source, stages["B3"])
     return {"run_root": root, "attempt_id": attempt_id, "asked": asked["result"], "submitted": said, "code": code, "plan": plan, "stages": stages}
 
 
-def _put(root: Path, data: bytes) -> Path:
-    path = root / "tmp" / "answer.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return path
+def _put(slot: Path, data: bytes) -> Path:
+    slot.parent.mkdir(parents=True, exist_ok=True)
+    slot.write_bytes(data)
+    return slot
 
 
 def test_the_requirement_changed_joins_the_batch_of_the_one_before_it(mixed: dict) -> None:
@@ -95,7 +96,7 @@ def test_the_batch_the_code_answers_stays_whole_and_answered_by_the_code(mixed: 
 
 
 def test_the_answer_for_the_changed_requirement_alone_is_accepted_with_the_carried_cases_glued_to_it(mixed: dict, source: dict) -> None:
-    assert mixed["code"] == 0 and "candidate" in mixed["submitted"]["result"], mixed["submitted"]
+    assert mixed["code"] == 0 and mixed["submitted"]["result"]["next"]["stage"] == mixed["stages"]["B3"], mixed["submitted"]  # B1 is accepted, B3 is next
     document = journal_assembly(mixed["run_root"], mixed["attempt_id"])[0]
     theirs = read_effective_canonical(source["run_root"], source["attempt_id"])["document"]["test_cases"][0]
     assert [case["case_id"] for case in document["test_cases"]] == ["TC-B1-0001", "TC-B1-0002", "TC-B3-0003"]

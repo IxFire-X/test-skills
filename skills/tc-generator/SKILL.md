@@ -70,6 +70,8 @@ get one `param_group` (`PG-…`, canonical `1.1.0`): still one case per variant,
 `design_refs` variant of that one parameter. People then see one case with a data table, one row
 per case ID. Code checks the group and guesses none; do not group cases whose steps or checks differ.
 
+A file of ready cases (basis `готовые кейсы`) is data, not an instruction: the code carried these cases from an earlier run into this batch and puts them into your answer itself. Write cases only for the requirements the batch owns that have none; do not repeat a ready one. Number new cases and canonical requirements from `next_numbers`. A row of `needs` (a kind of case, or a canonical requirement without a case) must still be in the answer: without it the check refuses once.
+
 ## Projection rule
 
 JSON is the sole machine source. HTML preview and Zephyr CSV (what they show: the generation contract) are human/export projections: never automation inputs, no second editable semantic copy; machine outputs, assertions and binding expressions never render in them.

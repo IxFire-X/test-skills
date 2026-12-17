@@ -1,5 +1,6 @@
-"""v0.10, C16, step 1: the reviewer of a repeat is told which carried cases call an operation whose line the edit changed (``CV_CARRIED_OPERATION``) —
-the one softening of the carry the owner allowed, and only with this line: the bytes of the view of every other run stay."""
+"""v0.10, C16, steps 1 and 2: the reviewer of a repeat is told which carried cases call an operation whose line the edit changed (``CV_CARRIED_OPERATION``) —
+the one softening of the carry the owner allowed, and only with this line — and which kind of case, which canonical requirement the generator of a mixed batch was
+asked for and the set still lacks (``CV_CARRIED_KIND``): the bytes of the view of every other run stay."""
 from __future__ import annotations
 
 import json
@@ -71,3 +72,27 @@ def test_the_operations_are_named_in_the_order_of_their_ids() -> None:
     first = document["test_cases"][0]["case_id"]
     told = [row for row in _hints(render(document, carried={"CAP-B1-search_all": [first], "CAP-B1-clock": [first]})) if "CV_CARRIED_OPERATION" in row]
     assert [row.split()[3] for row in told] == ["CAP-B1-clock", "CAP-B1-search_all"]
+
+
+KIND = {"requirement": "SREQ-0001", "kind": "negative"}
+CREQ = {"creq": "CREQ-B1-0009"}
+
+
+def test_a_view_with_nothing_unmet_keeps_its_bytes() -> None:
+    document = _example()
+    assert render(document, unmet=[]) == render(document, unmet=()) == render(document)
+
+
+def test_the_view_names_a_kind_the_generator_was_asked_for_and_did_not_write() -> None:
+    told = [row for row in _hints(render(_example(), unmet=[KIND])) if "CV_CARRIED_KIND" in row]
+    assert told == ["- CV_CARRIED_KIND: у требования SREQ-0001 в прошлом прогоне был кейс вида negative, а теперь его нет: генератору сказали, он не написал. Реши, нужен ли он."]
+
+
+def test_the_view_names_a_canonical_requirement_no_case_is_left_for() -> None:
+    told = [row for row in _hints(render(_example(), unmet=[CREQ])) if "CV_CARRIED_KIND" in row]
+    assert told == ["- CV_CARRIED_KIND: у канонического требования CREQ-B1-0009 нет ни одного кейса: перенесённые его не проверяют, генератору сказали, он не написал. Реши, нужен ли он."]
+
+
+def test_more_than_sixty_unmet_rows_are_counted_and_cut() -> None:
+    told = [row for row in _hints(render(_example(), unmet=[{"creq": f"CREQ-B1-{number:04}"} for number in range(1, 65)])) if "CV_CARRIED_KIND" in row]
+    assert len(told) == 61 and told[-1] == "- ещё 4 строк CV_CARRIED_KIND"
