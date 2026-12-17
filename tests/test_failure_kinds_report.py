@@ -392,3 +392,14 @@ def test_the_guide_of_the_agent_hands_the_new_lines_of_ingest_to_the_human() -> 
 
     guide = (Path(__file__).resolve().parent.parent / "skills" / "orchestrate" / "references" / "mode-b.md").read_text(encoding="utf-8")
     assert "`flaky_note`" in guide and "`stand_fail_note`" in guide and "pass them to the human as they are" in guide
+
+
+def test_a_check_that_quotes_a_network_exception_is_the_word_of_the_application() -> None:
+    """The application answered and showed the refusal of its own dependency: the check did not hold, the stand did answer.  A set-up that wraps the exception read no answer."""
+    from tools.quarantine import stand_is_silent
+
+    text = "expected the page to hold «Ivan» but it was «java.net.ConnectException: Connection refused»"
+    for name in ("org.opentest4j.AssertionFailedError", "java.lang.AssertionError", "org.junit.ComparisonFailure", "org.opentest4j.MultipleFailuresError"):
+        assert not stand_is_silent(name, text), name
+    assert stand_is_silent("com.x.OwnerTest$SetupFailed", "SETUP-B1-001-1 failed: java.net.ConnectException: Connection refused")
+    assert stand_is_silent("java.io.UncheckedIOException", "java.net.ConnectException: Connection refused")

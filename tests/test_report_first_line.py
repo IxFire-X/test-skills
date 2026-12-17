@@ -128,3 +128,13 @@ def test_the_words_of_the_tests_and_whether_the_closing_accepted_the_run_are_one
 
     report = {"acceptance": WHOLE, "policy_profile": MODE_B, "counts": RED, "stops": {"reason_code": None}, "execution_stats": FAILED, "quarantine": [{}] * 2, "failure_groups": []}
     assert _tests_said(report) == ("упали 2 из 5 методов", False)
+
+
+def test_a_first_run_that_failed_on_an_attempt_still_open_is_said_and_the_run_stays_open() -> None:
+    """The closing says nothing of the run yet: the words of the tests, no verdict — and the page takes the same pair (the two met in one function and a line came back where a pair is read)."""
+    from tools.run_report import _tests_clause, _tests_said, run_state
+
+    report = {"policy_profile": "local-pilot-v1", "counts": {"execution": "FAIL"}, "execution_stats": {"total": 3, "failed": 1, "errors": 1}, "acceptance": {"outcome": "ACCEPTED_WHOLE"}}
+    assert _tests_said(report) == ("упали 2 из 3; попытка не закрыта", None)
+    assert _tests_clause(report) == "Автотесты: упали 2 из 3; попытка не закрыта."
+    assert run_state(report) == "open"
