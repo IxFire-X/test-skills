@@ -690,3 +690,8 @@ def test_a_question_of_many_requirements_is_asked_under_each_of_them() -> None:
     note = {"kind": "question", "number": "SREQ-2", "numbers": ["SREQ-2", "SREQ-4"], "topic": "Вход", "ask": "Какой статус при ошибке?", "doc": "", "code": "", "why": "", "places": [], "text": ""}
     data = _data(notes=[note])
     assert [len(_requirement(data, code)["ask"]) for code in ("U02", "T02")] == [1, 1]
+
+
+def test_a_requirement_named_twice_by_a_note_has_it_once() -> None:
+    data = _data(notes=[_many("SREQ-1", "SREQ-1")])
+    assert len(_requirement(data, "U01")["div"]) == 1
