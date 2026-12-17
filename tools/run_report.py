@@ -1929,14 +1929,15 @@ def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
     if not full:
         return []
     labels, new_file, new_cases = carried.get("anew_labels") or [], carried.get("new_file"), carried.get("new_cases", 0)
+    loaded = f"Набор {carried['previous_csv']} уже загружен" if carried.get("previous_csv") else "Прошлый набор уже загружен"  # the file of the earlier set, where its run reads: the person may have skipped the run between
     if new_file:
-        first = f"- Прошлый набор уже загружен — загрузите только новое: {new_file} ({_how_many(new_cases, len(labels) or None)})."
+        first = f"- {loaded} — загрузите только новое: {new_file} ({_how_many(new_cases, len(labels) or None)})."
     elif new_cases:  # the file does not lie in the run: the cases are named by their numbers
-        first = f"- Прошлый набор уже загружен — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {full}."
+        first = f"- {loaded} — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {full}."
     else:
-        first = "- Прошлый набор уже загружен — новых кейсов нет, загружать нечего."
+        first = f"- {loaded} — новых кейсов нет, загружать нечего."
     lines = ["## Что делать в Zephyr", "", first,
-             f"- Прошлый набор не загружали — загрузите всё: {full} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
+             f"- {'Не загружали' if carried.get('previous_csv') else 'Прошлый набор не загружали'} — загрузите всё: {full} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
     if carried.get("gone"):
         lines.append(f"- Уберите в архив: {carry.case_numbers_said(carried['gone'])} прошлого набора — их требований в документе больше нет.")
     if carried.get("replaced"):

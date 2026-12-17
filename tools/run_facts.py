@@ -214,7 +214,9 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         from tools.carry import cases_said  # the words of a repeat are the carry's; the module is above this one: up the layers only inside a function
 
         second, count = new_only
-        return f"{head}. В Zephyr: прошлый набор уже там — {f'грузите {second} ({cases_said(count)})' if second else 'новых кейсов нет'}; не загружали — {csv}{rejected}."
+        if second is None:  # no second file, or not one: a package before wrote none and wrote cases anew; only the report counts what is new
+            return f"{head}. Файл всего набора: {csv}{rejected}; что из него грузить — в report.md, раздел „Что делать в Zephyr“."
+        return f"{head}. В Zephyr: прошлый набор уже там — грузите {second} ({cases_said(count)}); не загружали — {csv}{rejected}."
     return f"{head}{',' if whole else ';'} файл для Zephyr готов: {csv}{rejected}."
 
 
@@ -244,17 +246,17 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
 
 
 def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
-    """Of a run that carries cases: its second CSV (the path from the project; ``None`` where nothing was written anew) and the number of its cases; ``None`` for a run that carries none.
-    The file is looked for by its name in the folder of the set — nothing of the carry is read."""
+    """Of a run that carries cases: its second CSV (the path from the project; ``None`` where there is not exactly one of the set — none written, none by a package before, two of a cut run and
+    its repeat) and the number of its cases; ``None`` for a run that carries none.  The file is looked for by its name — the start of the CSV of the set — in the folder: nothing of the carry is read."""
     from tools.carry import NEW_ONLY, carries  # the carry is above this module: up the layers only inside a function
 
     if not document or not carries(root, attempt_id, state):
         return None
     base = f"{document['document_id']}.r{document['revision']}.zephyr-scale.{NEW_ONLY}-"
     found = sorted((path, int(path.name.removeprefix(base).removesuffix(".csv"))) for path in (root / "published").glob(f"{base}*.csv") if path.name.removeprefix(base).removesuffix(".csv").isdigit())
-    if not found:
+    if len(found) != 1:  # none, or a cut run and its repeat: which one is the latest is no knowledge
         return None, 0
-    path, count = found[-1]
+    path, count = found[0]
     try:
         return path.relative_to(Path(project).resolve()).as_posix(), count
     except ValueError:

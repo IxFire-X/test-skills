@@ -1893,7 +1893,7 @@ def requirement_label(row: Mapping[str, Any], documents: int = 1) -> str:
     the run has more than one document).  The ``SREQ-n`` of the package stands in no document of the human's."""
     from tools.build_context import document_labels  # a plain reader of the numbers of a document; the context is not above this module, the import is the one place that reads them
 
-    first = next(iter(str(row.get("text") or "").strip().splitlines()), "")
+    first = next(iter(str(row.get("text") or "").strip().splitlines()), "").lstrip(" \t>#*-").replace("*", "")  # under the marking of markdown («- **FR-12.4** Текст», «## FR-3», «> P03.») the number is the same
     if found := document_labels(first):
         return found[0]
     path, line = next(((path, line) for path, line in map(mark_place, row.get("provenance") or ()) if line is not None), ("", None))
@@ -2076,12 +2076,13 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
             document = read_effective_canonical(source, satt)["document"]
             before = shown_numbers(source, satt, document)
         base = f"{document['document_id']}.r{document['revision']}"
+        previous = {"previous_csv": f"{base}.zephyr-scale.csv"}  # the set the person may have loaded: named, so that the third run in a row is not read as the second
         gone, replaced = old_cases_left(document, standing, {row["id"] for row in removed_rows})
         shown = said(requirement_labels(document["source_requirements"]))
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
         file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), f"{base}.html")
-        return {"previous_file": file, **({"gone": labels(gone)} if gone else {}), **({"replaced": labels(replaced)} if replaced else {}), **shown}
+        return {"previous_file": file, **previous, **({"gone": labels(gone)} if gone else {}), **({"replaced": labels(replaced)} if replaced else {}), **shown}
     except (KeyError, OSError, TypeError, ValueError):
         return shown
 

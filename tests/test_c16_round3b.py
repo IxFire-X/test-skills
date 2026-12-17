@@ -94,6 +94,21 @@ def test_the_answer_of_a_batch_is_refused_at_its_own_submit_for_a_group_the_code
     assert any(row["path"] == "/test_cases/0/param_group" and "B3" in row["message"] for row in caught.value.diagnostics)
 
 
+def test_a_setup_id_the_code_pastes_elsewhere_is_a_row_of_the_refusal_at_the_submit_of_the_batch(monkeypatch: Any) -> None:
+    seen: list[Any] = []
+
+    def taken(fragment: dict[str, Any], carried: Any) -> list[tuple[str, str]]:
+        seen.append(carried)
+        return [("/test_cases/0/setup/0/setup_id", "SETUP-X-01: the setup id is already in batch B3")]
+
+    monkeypatch.setattr(batch_assembly, "_taken_setups", taken)
+    header, context = batch_header(), context_receipt()
+    plan = batch_plan(header, context)
+    with pytest.raises(BatchAssemblyError) as caught:
+        validate_fragment(batch_fragment(plan, context, 0), plan, header, context, carried_cases=_taken())
+    assert seen == [_taken()] and [row["code"] for row in caught.value.diagnostics if row["path"] == "/test_cases/0/setup/0/setup_id"] == ["BATCH_ID_CONFLICT"]
+
+
 def test_the_names_the_code_pastes_are_part_of_what_the_answer_is_checked_against(monkeypatch: Any) -> None:
     monkeypatch.setattr(carry, "_mixed_entry", lambda *_args: {"fresh": [], "needs": [], "cases": []})
     monkeypatch.setattr(carry, "_cut_of", lambda *_args: ({**_cut(), "namespace": "B1"}, {"fragment": {}, "batch": {"namespace": "B1"}}, _proved(monkeypatch)))
