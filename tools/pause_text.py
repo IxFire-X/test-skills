@@ -1,18 +1,20 @@
 """What the human is shown when the run stops after the marking: the questions of the document, one item each, in words a person reads without us.
 
-An item is a line of the user's own document (its place, its start), what the marking found unclear, its question and the place where the answer goes — the end of the line — with the
-phrase to put there; ``{…}`` is the human's own word, never a default of ours.  The pool is the gaps and the marks of «unset» the code found, and the questions of the marking (a pair has
+An item is a line of the user's own document (its place, its start), what the marking found unclear and its question: two lines.  The place where the answer goes — the end of the line — and
+the phrase to put there are the agent's (``pause_items``), not the human's reading; ``{…}`` is the human's own word, never a default of ours, and a phrase is only for a status and a text: any other
+answer is a sentence the agent writes from the question and the answer.  The pool is the gaps and the marks of «unset» the code found, and the questions of the marking (a pair has
 its answer in the document: it is no item; a question of the environment — an address, a port, an account — stays in ``questions-for-analyst.md``).  The order is the group (a gap, a mark, a
 status, a text, the rest), a status the code answers with 5xx first, then the order of the document; seven items at once and twenty for «покажи все».  Code only: nothing is written, no model is called."""
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from tools import cases_import
 from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
-from tools.scope_pause import requirements_of
+from tools.run_store import project_of
+from tools.scope_pause import gap_rows, requirements_of, unclear_of
 from tools.secret_rules import quoted_line_rule
 
 AT_ONCE = 7  # items shown at once; the rest by the word «покажи все»
@@ -21,6 +23,8 @@ START_LIMIT = 80  # characters of the start of a line
 TAIL_LIMIT = 60  # characters of the end of a line the phrase goes after
 FIRST = "Прежде чем писать кейсы, есть вопросы к документу."
 HOW = "Ответьте на то, что знаете, — парой слов. «Не знаю» — пропуск: кейс проверит только то, что документ называет."
+BY_NUMBERS = "Можно по номерам: „1 — 409, 2 — не знаю“."
+FILE = "questions-for-analyst.md"
 NO_QUESTIONS = "Вопросов к документу нет: скажите «продолжай» или назовите требования, которые исключить."
 NOT_AS_IN_CODE = ("Ответ «как в коде» не принимаем: код мог быть неправ. Правку в документ вносит ваш агент с вашего согласия; "
                   "если документ — копия из другой системы, внесите правку и там.")
@@ -28,12 +32,15 @@ OR_EXCLUDE = "Если хотите не отвечать, а исключить
 SECRET_LINE = "(строка не показана: в ней похоже на секрет)"
 SECRET_WORDS = "(слова не показаны: в них похоже на секрет)"
 NO_PLACE = "Место в документе не названо"
-GROUPS = (("gap", "Нет результата, который можно проверить"), ("tbd", "Помечено как неясное"), ("статус", "Статус отказа"), ("текст", "Текст ответа"), ("другое", "Другое"))
-PHRASES = {"статус": ("Статус отказа — {…}.", "The rejection status is {…}."), "текст": ("Текст ответа — «{…}».", "The response text is “{…}”.")}
+GROUPS = (("gap", "Нет результата, который можно проверить"), ("tbd", "Помечено как неясное"), ("статус", "Каким статусом отвечать"), ("текст", "Каким текстом отвечать"), ("другое", "Другое"))
+PHRASES = {"статус": ("Статус ответа — {…}.", "The response status is {…}."), "текст": ("Текст ответа — «{…}».", "The response text is “{…}”.")}  # «ответа», not «отказа»: a repeated call may answer 200
 ENVIRONMENT = frozenset({"порт", "порта", "порту", "порте", "порты", "хост", "хоста", "хосту", "хосте", "окружение", "окружения", "окружении", "окружению",
                          "стенд", "стенда", "стенду", "стенде"})  # whole words of a question about the place the run goes in, not the document
 ENVIRONMENT_PAIRS = (("адрес", ("сервер", "стенд", "сервис", "хост")), ("учётн", ("запис",)), ("учетн", ("запис",)))  # a word and the word after it: «адрес сервера», «учётная запись»
 LINE_STOPS = ".,;:!?()«»\"'"
+LABEL_SKIPS = " -*+#>|"  # what stands before the mark of a requirement in a list, a table, a heading
+LABEL_STOPS = ".:;)(|*_`"
+LABEL_LIMIT = 12  # characters of a mark: «FR-02», «O07», «2.2.4»
 CODES = ("SREQ-", "CREQ-")
 CASES = "TC-B"
 
@@ -49,13 +56,32 @@ def shown_line(path: str, text: str) -> str | None:
     return None if quoted_line_rule(Path(path).suffix, line) else line
 
 
-def _words(text: str, own: str) -> str:
-    """The marking's words for a person: a number of ours in them becomes «это требование», «другое требование», «один из кейсов»; the words a rule reads as a secret are not shown."""
+def label_of(line: str) -> str:
+    """The mark a document puts at the start of a requirement («O07.», «FR-02:», «2.2.4.») — its first word, where it is short and has a digit; empty where there is none."""
+    words = line.lstrip(LABEL_SKIPS).split(None, 1)
+    first = words[0].strip(LABEL_STOPS) if words else ""
+    return first if first and len(first) <= LABEL_LIMIT and any(char.isdigit() for char in first) else ""
+
+
+def place_words(label: str, line: int, path: str, here: str) -> str:
+    """A requirement the person can find: «O07 (строка 25)», without a mark «строка 25»; of another document the path goes first.  It is no case: it does not bend."""
+    where = f"строка {line}" if path == here else f"{path}, строка {line}"
+    return f"{label} ({where})" if label else where
+
+
+def questions_count(count: int) -> str:
+    last, tens = count % 10, count % 100
+    return f"{count} " + ("вопрос" if last == 1 and tens != 11 else "вопроса" if 2 <= last <= 4 and not 12 <= tens <= 14 else "вопросов")
+
+
+def _words(text: str, own: str, named: Callable[[str], str | None]) -> str:
+    """The marking's words for a person: a number of ours in them becomes «это требование», the mark and the line of the other requirement (*named*; «другое требование» where its place is
+    not known), «один из кейсов»; the words a rule reads as a secret are not shown."""
     said = []
     for word in str(text).split():
         core = word.strip(LINE_STOPS)
         if core.startswith(CODES):
-            word = word.replace(core, "это требование" if core == own else "другое требование")
+            word = word.replace(core, "это требование" if core == own else named(core) or "другое требование")
         elif core.startswith(CASES):
             word = word.replace(core, "один из кейсов")
         said.append(word)
@@ -108,13 +134,21 @@ def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: M
     return sorted(found, key=lambda item: (rank[item["group"]], not item["five"], order.get(item["requirement"], len(order))))
 
 
-def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unread: Sequence[str], cited: Mapping[str, set[int]], requirement: Mapping[str, Any] | None, csv: str | None) -> dict[str, Any]:
-    """One item with the place of its requirement in the document and the phrase of its answer; the place is empty where the document names none."""
-    unclear, ask = _words(row["unclear"], row["requirement"]), _words(row["ask"], row["requirement"])
+def _located(source: Mapping[str, Any] | None, documents: Mapping[str, bytes]) -> bool:
+    """The requirement stands on a line of a document of the run that can be read."""
+    return not (source is None or source["missing"] or source["record"] is not None or source["lines"] is None or source["path"] not in documents)
+
+
+def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unread: Sequence[str], cited: Mapping[str, set[int]], requirement: Mapping[str, Any] | None, csv: str | None,
+          named: Callable[[str, str], str | None]) -> dict[str, Any]:
+    """One item with the place of its requirement in the document and the phrase of its answer; the place is empty where the document names none.  *named*: the place of another
+    requirement for a word of the marking, as seen from the path given."""
+    source = requirement_source(requirement, documents, cited, unread, csv) if requirement is not None else None
+    here = str(source["path"]) if source is not None and source["path"] else ""
+    unclear, ask = (_words(row[key], row["requirement"], lambda code: named(code, here)) for key in ("unclear", "ask"))
     item: dict[str, Any] = {"n": at, "kind": row["kind"], "group": row["group"], "requirement": row["requirement"], "path": None, "line": None, "last_line": None, "quote": None,
                             "unclear": unclear, "ask": ask, "insert_after": None, "phrase": ""}
-    source = requirement_source(requirement, documents, cited, unread, csv) if requirement is not None else None
-    if source is None or source["missing"] or source["record"] is not None or source["lines"] is None or source["path"] not in documents:
+    if not _located(source, documents):
         return item
     path, (first, last) = source["path"], source["lines"]
     lines = document_lines(documents[path])
@@ -122,20 +156,19 @@ def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     item.update(path=path, line=first, last_line=last)
     if shown_line(path, str(source["text"])) is not None and shown_line(path, start) is not None and shown_line(path, end) is not None:  # the whole block is judged, not the part shown
         item.update(quote=_start(start), insert_after=_tail(end))
-    if row["kind"] != "tbd":
-        russian, template = is_russian(end), PHRASES.get(row["group"], ("{…}.", "{…}."))
-        item["phrase"] = template[0 if russian else 1]
+    if row["group"] in PHRASES:  # a gap, a mark and any other question have no phrase: an answer «да» would go into the document as the word «да.»
+        item["phrase"] = PHRASES[row["group"]][0 if is_russian(end) else 1]
     return item
 
 
-def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: Path | None, more: int, *, show_all: bool = False) -> str:
-    """The text for the human: what stopped the run, how to answer, the items by group, the rest."""
+def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True) -> str:
+    """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest."""
     lines = [FIRST, f"Остановка: {'; '.join(reasons)}."]
     if requirements_file is not None:
         lines.append(f"Что взято в требования — {requirements_file}.")
     if not items:
         return "\n".join([*lines, NO_QUESTIONS])
-    lines += [HOW]
+    lines += [HOW, BY_NUMBERS]
     title = {code: name for code, name in GROUPS}
     shown = None
     for item in items:
@@ -145,17 +178,16 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
         place = f"Строка {item['line']}, {item['path']}: " + (f"«{item['quote']}»" if item["quote"] is not None else SECRET_LINE) if item["line"] is not None else NO_PLACE
         said = f"{_capital(str(item['unclear']).rstrip('.'))}. {_capital(str(item['ask']))}" if item["unclear"] else _capital(str(item["ask"]))
         lines += [f"{item['n']}. {place}", f"   {said}"]
-        if item["phrase"] and item["line"] is not None:
-            after = f", после «{item['insert_after']}»" if item["insert_after"] is not None else ""
-            lines.append(f"   Вставить в конец строки {item['last_line']}{after}: «{item['phrase']}»")
     if more:
-        lines += ["", f"Ещё {more} — в questions-for-analyst.md." if show_all else f"Ещё {more} — сказать «покажи все» или ответить в документе; остальные — в questions-for-analyst.md."]
+        rest = f"Ещё {questions_count(more)}"
+        lines += ["", (f"{rest}: откройте {FILE}." if in_file else f"{rest} не показаны.") if show_all
+                  else (f"{rest}: скажите «покажи все» или откройте {FILE}." if in_file else f"{rest}: скажите «покажи все».")]
     return "\n".join([*lines, "", NOT_AS_IN_CODE, OR_EXCLUDE])
 
 
-def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement
-    and its place, as many as the longer text shows)."""
+def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False) -> dict[str, Any]:
+    """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
+    its place and its phrase, as many as the longer text shows).  *drafted*: ``questions-for-analyst.md`` was written; the texts name it where it holds what they leave out."""
     requirements = sorted(requirements_of(marker), key=lambda row: row.get("display_order") or 0)
     order = {str(row["source_requirement_id"]): at for at, row in enumerate(requirements)}
     found = run_documents(root, attempt_id, state, live=True)  # the receipt the step has just read: the read of the command is kept, no second one
@@ -168,11 +200,30 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
         if place is not None and place[1] is not None:
             cited.setdefault(place[0], set()).add(place[1])
     by_code = {str(row["source_requirement_id"]): row for row in requirements}
+
+    def named(code: str, here: str) -> str | None:
+        """The place of another requirement: its mark (the first word of its line) and the line."""
+        requirement = by_code.get(code)
+        source = requirement_source(requirement, documents, cited, unread, csv) if requirement is not None else None
+        if not _located(source, documents):
+            return None
+        path, line = str(source["path"]), source["lines"][0]
+        text = " ".join(document_lines(documents[path])[line - 1].split())
+        return place_words(label_of(text) if shown_line(path, text) is not None else "", line, path, here)
+
     pool = _pool(marker, gaps, order)
-    items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv) for at, row in enumerate(pool[:ALL], 1)]
+    items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv, named) for at, row in enumerate(pool[:ALL], 1)]
+    listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
+
+    def in_file(left: Sequence[Mapping[str, Any]]) -> bool:
+        return drafted and all(row["requirement"] in listed for row in left)
+
     file = root / "requirements.md"
-    path = file if file.is_file() else None
-    view = {"pause_text": render(items[:AT_ONCE], reasons, path, len(pool) - AT_ONCE if len(pool) > AT_ONCE else 0), "pause_items": items}
+    try:
+        shown = file.relative_to(Path(project_of(root)).resolve()).as_posix() if file.is_file() else None  # from the root of the project: no path of the machine
+    except ValueError:
+        shown = file.name if file.is_file() else None
+    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:])), "pause_items": items}
     if len(pool) > AT_ONCE:
-        view["pause_text_all"] = render(items, reasons, path, len(pool) - len(items), show_all=True)
+        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]))
     return view

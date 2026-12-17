@@ -484,7 +484,7 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str
     marker = _marker(root, state, attempt_id)
     draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True)  # the gaps the step has worked out: the documents are not read a second time for the draft
     reasons = reason_texts(step["reasons"])
-    view = pause_text.build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"]) if marker is not None else {}
+    view = pause_text.build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"], draft is not None) if marker is not None else {}
     return {"pause_reasons": reasons, **view, **({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
 
 
