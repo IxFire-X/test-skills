@@ -1,6 +1,7 @@
 """q2: what the code lays out for an HTTP step — the response template, the type of a path value — and what it still leaves to the check."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -143,6 +144,25 @@ def test_a_shape_that_is_not_the_only_one_is_left_to_the_check(pointers: list[st
     document, summary = _laid(_step("/owners", *[_body(pointer) for pointer in pointers]))
     assert _text(document) == "Ответ.\n\nHTTP 200 OK" and "http_body_template ×1" not in summary
     assert _codes(document) == ["SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING"]
+
+
+@pytest.mark.parametrize("value", [None, "Davis"])
+@pytest.mark.parametrize("turn", [1, -1])
+def test_a_field_that_is_there_and_equals_a_value_is_shown_by_the_value(value: Any, turn: int) -> None:
+    document, _summary = _laid(_step("/owners", *[_body("/bio"), _body("/bio", "equals", value)][::turn]))
+    assert _text(document).endswith('Пример тела:\n{\n  "bio": ' + ("null" if value is None else f'"{value}"') + "\n}") and _codes(document) == []
+
+
+@pytest.mark.parametrize(("pointer", "literal"), [("/bio", None), ("", {"bio": None}), ("/bio", "Davis")])
+def test_a_field_another_check_gives_a_value_needs_no_placeholder(pointer: str, literal: Any) -> None:
+    shown = literal if isinstance(literal, dict) else {"bio": literal}
+    text = "Ответ.\n\nHTTP 200 OK\n\n" + json.dumps(shown, ensure_ascii=False, indent=2)
+    document, _summary = _laid(_step("/owners", _body("/bio"), _body(pointer, "equals", literal), text=text), key="OWN-T1")
+    assert _text(document) == text and "SEMANTIC_HUMAN_EXPECTATION_PLACEHOLDER" not in _codes(document)
+
+
+def test_two_values_of_one_field_are_left_to_the_check() -> None:
+    assert http_body_template(body_rows({}, [_body("/bio", "equals", "a"), _body("/bio", "equals", "b")])) is None
 
 
 def test_the_text_of_an_imported_case_stays_as_the_human_wrote_it() -> None:
