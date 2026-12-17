@@ -476,3 +476,70 @@ class OrdersTest {
 
 def test_what_only_goes_into_a_definition_may_not_assign_the_value_a_check_reads() -> None:
     assert judge(HELPER, (SEND, "        Request request = request(method, answer = null);\n"))
+
+
+# ---- the places a rule refuses that no test noticed (a sweep: each refusal taken out in turn) ---------------------------------------------------
+
+def test_a_set_up_that_lost_its_call_of_the_code_of_the_project_is_refused() -> None:
+    before = SETUP.replace('        Reply created = send("POST", "/seed", "{}");', '        OrderService.create("a");\n        Reply created = send("POST", "/seed", "{}");')
+    after = before.replace('        OrderService.create("a");\n', "")
+    found = guard("java", before.encode(), after.encode(), selected=frozenset({"creates"}), main_types=frozenset({"OrderService"}), stand_env=None, setup=frozenset({"seed"}))
+    assert [x.rule for x in found] == ["П7"]
+
+
+def test_a_method_that_reads_the_address_of_the_stand_is_not_changed() -> None:
+    before = SETUP.replace('        Reply created = send("POST", "/seed", "{}");', '        String base = System.getenv("SHOP_URL");\n        Reply created = send("POST", "/seed", "{}");')
+    after = before.replace('"/seed"', '"/seed/v2"')
+    found = guard("java", before.encode(), after.encode(), selected=frozenset({"creates"}), main_types=frozenset(), stand_env="SHOP_URL", setup=frozenset({"seed"}))
+    assert [x.rule for x in found] == ["П11"]
+
+
+def test_a_static_import_that_a_check_stands_on_is_not_taken_out() -> None:
+    imported = HELPER.replace("import org.junit.jupiter.api.Test;", "import static org.junit.jupiter.api.Assertions.assertEquals;\nimport org.junit.jupiter.api.Test;")
+    assert [x.rule for x in judge(imported, ("import static org.junit.jupiter.api.Assertions.assertEquals;\n", ""))] == ["Б2"]
+
+
+def test_a_body_of_a_set_up_that_is_too_long_to_compare_is_not_read() -> None:
+    long = SETUP.replace('        send("POST", "/prepare", "{}");\n', "".join(f'        send("POST", "/p{n}", "{{}}");\n' for n in range(700)))
+    assert [x.rule for x in judge(long, ('"/p5"', '"/p5x"'), setup=("prepare",))] == ["П10"]
+
+
+def test_a_test_that_grew_past_the_limit_of_statements_is_not_read() -> None:
+    more = "".join(f"        int keep{n} = {n};\n" for n in range(401))
+    assert [x.rule for x in judge(SETUP, ("        String id = seed();\n", "        String id = seed();\n" + more))] == ["П10"]
+
+
+def test_a_new_method_may_not_leave_by_a_lambda_nor_catch() -> None:
+    new = '    private String pick() {\n%s        return "/seed";\n    }\n\n    private Reply send('
+    use = (SEED, '        send("POST", pick(), "{}");\n')
+    assert judge(NAMES, use, ("    private Reply send(", new % '        Runnable r = () -> send("GET", "/x", null);\n'), setup=("seed",))
+    assert judge(NAMES, use, ("    private Reply send(", new % "        try {\n            seed();\n        } catch (Exception e) {\n        }\n"), setup=("seed",))
+
+
+def test_the_statement_that_makes_the_value_a_check_reads_is_not_taken_out() -> None:
+    assert [x.rule for x in judge(HELPER, ('        Reply reply = send("POST", "/orders", "{}");\n', ""))] == ["П4"]
+
+
+def test_the_statement_that_makes_the_value_stays_outside_the_frame_the_check_is_in() -> None:
+    framed = '''import org.junit.jupiter.api.Test;
+
+class OrdersTest {
+
+    @Test
+    void creates() {
+        Reply reply = send("GET", "/o", null);
+        if (ready) {
+            assertEquals(200, reply.status());
+        }
+    }
+
+    private Reply send(String method, String path, String body) {
+        return client.call(method, path, body);
+    }
+}
+'''
+    assert judge(framed, ('        Reply reply = send("GET", "/o", null);\n        if (ready) {\n', '        if (ready) {\n            Reply reply = send("GET", "/o", null);\n'))
+
+
+def test_a_checking_helper_called_where_there_was_none_is_a_new_check() -> None:
+    assert [x.rule for x in judge(NESTED, ("        verifyOrder(reply);\n", "        verifyOrder(reply);\n        verifyOrder(reply);\n"))] == ["Б1"]
