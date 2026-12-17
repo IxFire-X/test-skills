@@ -157,3 +157,52 @@ def test_an_old_note_makes_no_section_of_pairs() -> None:
 
 def test_a_pair_alone_is_a_question_file_with_one_section() -> None:
     assert analyst_questions([PAIR]).startswith("# Вопросы аналитику\n\n## Расхождения кода и требований\n")
+
+
+# ---- a note about several requirements («SREQ-0013, SREQ-0021 и SREQ-0030: …») ---------------------------------------------------------------------
+
+MANY = "SREQ-0013, SREQ-0021 и SREQ-0030: вход с неверным паролем — по документу: отказ; по коду: вход открыт (почему: проверка снята; a/B.java:7)"
+
+
+def test_a_pair_of_several_requirements_is_a_pair_with_all_their_numbers() -> None:
+    note = parse_note(MANY)
+    assert (note["kind"], note["number"], note["numbers"]) == ("pair", "SREQ-0013", ["SREQ-0013", "SREQ-0021", "SREQ-0030"])
+    assert (note["topic"], note["doc"], note["code"], note["places"]) == ("вход с неверным паролем", "отказ", "вход открыт", ["a/B.java:7"])
+
+
+def test_the_numbers_may_be_told_by_commas_or_by_and() -> None:
+    assert parse_note(MANY.replace(", SREQ-0021 и ", ", SREQ-0021, "))["numbers"] == ["SREQ-0013", "SREQ-0021", "SREQ-0030"]
+    assert parse_note(MANY.replace("SREQ-0013, SREQ-0021 и SREQ-0030", "SREQ-0013 и SREQ-0021"))["numbers"] == ["SREQ-0013", "SREQ-0021"]
+
+
+def test_the_old_sentence_of_several_requirements_gives_code_and_doc() -> None:
+    note = parse_note("SREQ-0003 и SREQ-0006: код отвечает 200 — требование ждёт 201")
+    assert (note["kind"], note["number"], note["numbers"], note["code"], note["doc"]) == ("sentence", "SREQ-0003", ["SREQ-0003", "SREQ-0006"], "отвечает 200", "201")
+
+
+def test_any_other_sentence_of_several_requirements_names_them_and_is_shown_as_it_is() -> None:
+    line = "SREQ-0001, SREQ-0008: путь сохранения не прослежен — реализаций нет"
+    note = parse_note(line)
+    assert (note["kind"], note["numbers"], note["text"], note["code"], note["doc"]) == ("sentence", ["SREQ-0001", "SREQ-0008"], line, "", "")
+
+
+def test_the_other_kinds_name_one_requirement_or_none() -> None:
+    assert parse_note(GAP)["numbers"] == ["REQ-1"] and parse_note(ASK, {"SREQ-0007"})["numbers"] == ["SREQ-0007"]
+    assert parse_note(OLD)["numbers"] == ["SREQ-0003"] and parse_note("src/a.py — нет проверки")["numbers"] == []
+    assert parse_note(PAIR)["numbers"] == ["SREQ-0024"]
+
+
+def test_words_before_the_colon_are_no_numbers() -> None:
+    note = parse_note("вход, выход: тема — по документу: отказ; по коду: открыт")
+    assert (note["kind"], note["numbers"]) == ("sentence", [])
+    assert parse_note("Объём OpenSpec: только изменение — контекст")["numbers"] == []
+
+
+def test_more_numbers_than_the_limit_are_no_list_of_requirements() -> None:
+    head = ", ".join(f"SREQ-{n:04d}" for n in range(1, 60))
+    assert parse_note(f"{head}: вход — по документу: отказ; по коду: открыт")["kind"] == "sentence"
+
+
+def test_the_questions_file_names_every_requirement_of_a_pair() -> None:
+    text = analyst_questions([MANY])
+    assert "- SREQ-0013, SREQ-0021, SREQ-0030: вход с неверным паролем" in text
