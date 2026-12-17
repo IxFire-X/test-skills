@@ -265,6 +265,8 @@ def test_an_answered_stop_is_a_round_too(tmp_path: Path, monkeypatch: pytest.Mon
     first = _run(tmp_path, monkeypatch, capsys, [GAP])
     code, out = submit_scope(capsys, first, {"decision": "continue"})
     assert code == 0, out
+    code, out = submit_plan(capsys, first)  # it went on to its plan: the answer of the human stays in its record
+    assert code == 0, out
     scope = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED))
     assert scope["pending"] is False and scope["round"] == first.name
 
