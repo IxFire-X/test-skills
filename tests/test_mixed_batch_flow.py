@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests import test_profile_flows as flows
-from tests.helpers_canon import batch_fragment, refresh_digest
+from tests.helpers_canon import batch_fragment, refresh_digest, renumbered
 from tests.helpers_run import published_plan_of
 from tests.test_carry_flow import _by_code, _lines, _plan_from, _prepare, _repeat, _stages
 from tests.test_pack_profile import copy_profile
@@ -33,7 +33,7 @@ def source(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
 def _answer_for_the_changed(plan: dict, context: dict) -> bytes:
     """What a generator writes for the batch B1 of the repeat, whose requirements are SREQ-0001 (carried) and SREQ-0002 (written anew): its part alone."""
     fragment = batch_fragment(plan, context, 0)
-    text = json.dumps(fragment, ensure_ascii=False).replace("0001", "0002")
+    text = renumbered(json.dumps(fragment, ensure_ascii=False), 2)
     fragment = json.loads(text)
     fragment["owned_source_requirement_ids"] = list(plan["batches"][0]["owned_source_requirement_ids"])
     refresh_digest(fragment)
@@ -117,7 +117,7 @@ def needing(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     run = flows._front(pack, tmp_path_factory.mktemp("needs-source"), "cases-only-v1", requirements=3)
     path = Path(run["fragments"][0])
     fragment = json.loads(path.read_bytes())
-    second = json.loads(json.dumps(fragment["test_cases"][0]).replace("0001", "0002"))
+    second = json.loads(renumbered(json.dumps(fragment["test_cases"][0]), 2))
     second.update(title="Негативная проверка, см. SREQ-0002", categories=["negative"], display_order=2, requirement_ids=fragment["test_cases"][0]["requirement_ids"])
     fragment["test_cases"].append(second)
     refresh_digest(fragment)

@@ -172,10 +172,19 @@ def test_a_case_under_the_number_of_a_carried_one_is_refused_with_the_number_to_
     assert "TC-B1-001 занят перенесённым кейсом «Один»" in rows[0]["message"] and "TC-B1-0002" in rows[0]["message"]
 
 
-def test_the_number_a_refusal_starts_from_goes_past_the_ids_the_code_did_not_carry() -> None:
-    answer = _writing()
+FRESH = ["SREQ-0002"]  # the requirement the generator of the batch must write
+
+
+def _taking(answer: dict[str, Any]) -> dict[str, Any]:
+    """*answer* with the requirement it must write bound to the number of the carried canonical requirement, under other words: another's text under a number that is taken."""
     answer["requirements"].append({"requirement_id": "CREQ-B1-001", "text": "Иначе"})
-    rows = carry.occupied_rows(_cut(), answer, "B1", ["TC-B1-007", "CREQ-B1-005"])  # the ids of the source batch that did not go: `next_numbers` of the file does not give them again
+    answer["source_to_canonical_mappings"].append({"source_requirement_id": "SREQ-0002", "canonical_requirement_ids": ["CREQ-B1-001"]})
+    return answer
+
+
+def test_the_number_a_refusal_starts_from_goes_past_the_ids_the_code_did_not_carry() -> None:
+    answer = _taking(_writing())
+    rows = carry.occupied_rows(_cut(), answer, "B1", ["TC-B1-007", "CREQ-B1-005"], FRESH)  # the ids of the source batch that did not go: `next_numbers` of the file does not give them again
     said = " | ".join(row["message"] for row in rows)
     assert "новые кейсы — с TC-B1-0008" in said and "новые канонические требования — с CREQ-B1-0006" in said
 
@@ -196,10 +205,8 @@ def test_a_case_the_answer_wrote_again_word_for_word_is_no_refusal() -> None:
     assert carry.occupied_rows(_cut(), answer, "B1") == []
 
 
-def test_a_canonical_requirement_under_the_number_of_a_carried_one_is_refused() -> None:
-    answer = _answer()
-    answer["requirements"].append({"requirement_id": "CREQ-B1-001", "text": "Иначе"})
-    rows = carry.occupied_rows(_cut(), answer, "B1")
+def test_a_canonical_requirement_under_the_number_of_a_carried_one_is_refused_where_a_new_requirement_is_bound_to_it() -> None:
+    rows = carry.occupied_rows(_cut(), _taking(_answer()), "B1", fresh=FRESH)
     assert len(rows) == 1 and "CREQ-B1-001 занят перенесённым" in rows[0]["message"] and "CREQ-B1-0002" in rows[0]["message"]
 
 
@@ -211,9 +218,44 @@ def test_an_operation_under_the_id_of_a_carried_one_is_refused_with_the_way_out(
 
 
 def test_every_row_of_the_answer_that_is_taken_is_named_at_once() -> None:
-    answer = _writing()
-    answer["requirements"].append({"requirement_id": "CREQ-B1-001", "text": "Иначе"})
-    assert len(carry.occupied_rows(_cut(), answer, "B1")) == 2
+    assert len(carry.occupied_rows(_cut(), _taking(_writing()), "B1", fresh=FRESH)) == 2
+
+
+def test_an_honest_repeat_of_a_ready_canonical_requirement_is_no_refusal() -> None:
+    answer = _answer()
+    answer["requirements"].append({"requirement_id": "CREQ-B1-001", "text": "О"})  # the ready one as the file of ready cases shows it: the text cut, no provenance
+    assert carry.occupied_rows(_cut(), answer, "B1", fresh=FRESH) == []
+
+
+def test_a_repeat_of_a_ready_canonical_requirement_is_put_back_as_it_was_and_told() -> None:
+    answer = _answer()
+    answer["requirements"].append({"requirement_id": "CREQ-B1-001", "text": "О"})
+    value, filled = carry.glue(_cut(), answer)
+    assert [row["text"] for row in value["requirements"] if row["requirement_id"] == "CREQ-B1-001"] == ["Один"] and "канонических требований 1" in " ".join(filled)
+
+
+def test_a_new_requirement_bound_to_a_taken_number_is_no_theft_where_the_batch_must_write_nothing() -> None:
+    assert carry.occupied_rows(_cut(), _taking(_answer()), "B1") == []  # no requirement is named as its own to write: nothing claims the number
+
+
+def test_the_refusal_of_a_taken_number_names_both_ways_out() -> None:
+    rows = carry.occupied_rows(_cut(), _taking(_writing()), "B1", fresh=FRESH)
+    assert len(rows) == 2 and all("убери строку" in row["fix"] and "он уже в наборе" in row["fix"] for row in rows)
+
+
+def _ready_entry(monkeypatch: Any) -> None:
+    monkeypatch.setattr(carry, "_mixed_entry", lambda *_args: ENTRY)
+    monkeypatch.setattr(carry, "_cut_of", lambda *_args: ({**_cut(), "namespace": "B1"}, {"fragment": {}, "batch": {"namespace": "B1"}}, {}))
+    monkeypatch.setattr(carry, "pasted_operations", lambda *_args: [])
+
+
+def test_the_requirements_the_batch_must_write_tell_a_repeat_from_a_theft_where_the_answer_is_checked(monkeypatch: Any) -> None:
+    _ready_entry(monkeypatch)
+    honest = _answer()
+    honest["requirements"].append({"requirement_id": "CREQ-B1-001", "text": "О"})
+    assert carry.paste_checked(Path("."), "a" * 32, {}, "BATCH-1", honest).occupied == []
+    taken = carry.paste_checked(Path("."), "a" * 32, {}, "BATCH-1", _taking(_answer())).occupied
+    assert len(taken) == 1 and "CREQ-B1-001 занят" in taken[0]["message"]
 
 
 def test_a_mapping_the_answer_changed_is_no_number_to_refuse() -> None:

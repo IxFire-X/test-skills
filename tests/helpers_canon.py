@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 from tests.helpers_cli import ROOT
 
@@ -118,6 +119,12 @@ def batch_fragment(plan, context, batch_index: int):
 
 def refresh_digest(fragment: dict) -> None:
     fragment["digest"] = self_digest(fragment)
+
+
+def renumbered(text: str, number: int) -> str:
+    """*text* (a fragment of ``batch_fragment`` as JSON) with the number 0001 of its ids as *number*: a number after a dash that no letter or digit follows — a digest of the
+    fragment holds «0001» now and then, and a replace over the whole text breaks it."""
+    return re.sub(r"(?<=-)0001(?![0-9a-z])", f"{number:04d}", text)
 
 
 # ---- from tests/test_param_groups.py -------------------------------------------------------------

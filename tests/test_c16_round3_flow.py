@@ -10,7 +10,7 @@ import pytest
 
 from tests import test_carry_flow as cf
 from tests import test_profile_flows as flows
-from tests.helpers_canon import batch_fragment
+from tests.helpers_canon import batch_fragment, renumbered
 from tests.helpers_run import published_plan_of
 from tests.test_c16_round2_flow import OPERATION, RESULT, _calling
 from tests.test_pack_profile import copy_profile
@@ -49,7 +49,7 @@ def _answer(root: Path, attempt_id: str, *, number: str, operation: dict | None 
     """What the generator of B1 writes for the requirement SREQ-0002: a case and a canonical requirement of its own, numbered *number*, and the operation *operation* if any."""
     plan = published_plan_of(root, attempt_id)
     context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])
-    fragment = json.loads(json.dumps(batch_fragment(plan, context, 0), ensure_ascii=False).replace("0001", "0002"))
+    fragment = json.loads(renumbered(json.dumps(batch_fragment(plan, context, 0), ensure_ascii=False), 2))
     fragment["owned_source_requirement_ids"] = list(plan["batches"][0]["owned_source_requirement_ids"])
     if number != "0002":
         fragment = json.loads(json.dumps(fragment, ensure_ascii=False).replace("TC-B1-0002", f"TC-B1-{number}").replace("CREQ-B1-0002", f"CREQ-B1-{number}"))
@@ -98,3 +98,12 @@ def test_an_operation_of_the_other_batch_described_in_other_words_is_refused_at_
     code, refused = flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"])
     assert code == 2 and refused["code"] == "BATCH_CAPABILITY_CONFLICT", refused  # not a dead end at the prepare of B3, which no answer of a model can mend
     assert OPERATION in json.dumps(refused, ensure_ascii=False)  # the refusal holds the description to take verbatim
+
+
+def test_a_ready_canonical_requirement_the_answer_repeats_is_no_refusal(pack: Path, late: dict) -> None:
+    root, attempt_id, stages, asked = _opened(pack, late, 2)
+    answer = json.loads(_answer(root, attempt_id, number="0002"))
+    answer["requirements"].append({"requirement_id": "CREQ-B1-0001", "display_order": 99, "text": "Требование 0001 (в сокращении)", "provenance": []})  # the ready one, as a model copies it from the file
+    Path(asked["answer_slot"]).write_bytes(Path(flows._put(root / "tmp" / "fragment.json", with_digest({key: value for key, value in answer.items() if key != "digest"}))).read_bytes())
+    code, done = flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"])
+    assert code == 0, done  # a repeat: the ready requirement stands as it was, the answer is told it was put back

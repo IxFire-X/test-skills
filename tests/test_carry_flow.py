@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests import test_profile_flows as flows
-from tests.helpers_canon import batch_fragment
+from tests.helpers_canon import batch_fragment, renumbered
 from tests.helpers_review import verdict_file
 from tests.helpers_run import published_plan_of, step_events
 from tests.test_pack_profile import copy_profile
@@ -110,7 +110,7 @@ def _written_by_model(pack: Path, root: Path, attempt_id: str, stage: str, numbe
     code, asked = _prepare(pack, root, stage, "--model-id", "model-generator", "--invocation-id", f"generator-of-{root.name[:8]}")
     assert code == 0 and asked["result"]["nonce"], asked
     context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])
-    fragment = json.loads(json.dumps(batch_fragment(plan, context, 0), ensure_ascii=False).replace("0001", f"{number:04d}"))
+    fragment = json.loads(renumbered(json.dumps(batch_fragment(plan, context, 0), ensure_ascii=False), number))
     fragment["owned_source_requirement_ids"] = list(plan["batches"][0]["owned_source_requirement_ids"])
     data = Path(flows._put(root / "tmp" / "fragment.json", with_digest({key: value for key, value in fragment.items() if key != "digest"}))).read_bytes()
     return _submit(pack, root, stage, asked["result"]["answer_slot"], data)
@@ -358,6 +358,19 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     assert "- Прошлый набор уже загружен — новых кейсов нет, загружать нечего." in lines
     assert "- Уберите в архив: ТК-3 прошлого набора — их требований в документе больше нет." in lines
     assert not [row for row in lines if "только-новые" in row or "Оба файла" in row] and not list((root / "published").glob("*только-новые*"))  # nothing is new: no second file
+
+
+def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_many_are_gone_at_least(pack: Path, source: dict) -> None:
+    """The second requirement said otherwise and the third is gone: the package cannot tell which of the two the one new line stands for, so it says one is gone at least."""
+    root, attempt_id = _repeat(pack, source, _lines(2)[:2])
+    assert _plan_from(pack, root, source)[0] == 0
+    stages = _stages(root, attempt_id)
+    assert list(stages) == ["B1"], stages
+    _written_by_model(pack, root, attempt_id, stages["B1"], 2)
+    _accepted_by_review(pack, root, attempt_id)
+    (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2)[:2], ""]), encoding="utf-8")
+    lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
+    assert any(row.startswith("- Написано заново: ТК-2 (1).") and row.endswith("Удалено не меньше 1 из: REQ-2, REQ-3.") for row in lines), lines
 
 
 def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pack: Path, source: dict) -> None:
