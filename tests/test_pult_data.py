@@ -297,6 +297,13 @@ def test_a_test_that_was_not_run_proves_nothing() -> None:
     assert facts["summary"]["code"]["proven"] == {"x": 1, "y": 4}
 
 
+def test_a_helper_of_a_test_is_not_a_test() -> None:
+    given = _proof(["S1"], [], [("TC-1", "S1")])
+    given["automation"]["artifacts"]["implementation_relations"].append({"kind": "setup", "case_id": "TC-1", "file_id": "FILE-1", "symbol_id": "HELPER", "setup_id": "SETUP-1"})
+    facts = _facts(report=_ran([]), **given)
+    assert facts["summary"]["code"]["proven"] == {"x": 1, "y": 4}
+
+
 def test_no_proof_without_a_run_of_tests() -> None:
     assert _facts()["summary"]["code"]["proven"] is None
 
