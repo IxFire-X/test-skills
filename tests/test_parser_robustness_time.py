@@ -392,6 +392,9 @@ texts = ["\\" * 100_000 + "u0061", "\\u" * 50_000, "\\" + "u" * 100_000 + "0061"
 def run():
     for text in texts:
         java_obscured(text)
+""", 1.0)
+
+
 def test_notes_of_the_marker_a_line_of_labels_and_of_dashes_is_read_in_a_pass() -> None:  # covers: marker_notes.parse_note (no regular expression: the labels of a pair, the 4 parts of a gap, the places of a reason), 40 000 labels, 100 000 dashes
     _time(r"""
 from tools.marker_notes import parse_note
