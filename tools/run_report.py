@@ -1924,7 +1924,8 @@ def _how_many(cases: int, numbers: int | None) -> str:
 def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
     """What to do in Zephyr after a repeat, first of all (the texts of the plan of 17.12): the package does not know whether the earlier set is loaded, so it says what to load either
     way; the cases of the earlier set are named by their number in its document of cases and its file — to archive where their requirements are gone, to check where new ones stand
-    in their place; nothing is deleted for the person, and no id of the package is in the text."""
+    in their place; nothing is deleted for the person, and no id of the package is in the text.  A line says only what the code counted: a file only where it lies, «written anew» only
+    where something was."""
     full = carried.get("csv_file")
     if not full:
         return []
@@ -1941,9 +1942,11 @@ def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
     if carried.get("gone"):
         lines.append(f"- Уберите в архив: {carry.case_numbers_said(carried['gone'])} прошлого набора — их требований в документе больше нет.")
     if carried.get("replaced"):
-        lines.append(f"- Проверьте: {carry.case_numbers_said(carried['replaced'])} прошлого набора — вместо них написаны новые. Лишние уберите в архив.")
-    if (carried.get("gone") or carried.get("replaced")) and carried.get("previous_file"):
-        lines += ["", f"Номера прошлого набора — по файлу {carried['previous_file']}. Не удаляйте кейсы: вместе с ними пропадёт история запусков.", ""]
+        where = "вместо них написаны новые" if new_cases else "в новом наборе их нет"  # nothing written anew: the cases are not in the new set, and that is all the code knows
+        lines.append(f"- Проверьте: {carry.case_numbers_said(carried['replaced'])} прошлого набора — {where}. Лишние уберите в архив.")
+    if carried.get("gone") or carried.get("replaced"):
+        earlier = f"по файлу {carried['previous_file']}" if carried.get("previous_file") else "по документу кейсов прошлого прогона"  # the file is named where it lies in the folder of the earlier run
+        lines += ["", f"Номера прошлого набора — {earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков.", ""]
     return [*lines, "- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).", ""]
 
 

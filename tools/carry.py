@@ -2041,12 +2041,13 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
     ``csv_numbers`` — the numbers the document of cases gives them, said where they are fewer than the cases (a group of parameters is one number)."""
     from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
 
-    name = new_only_name(accepted, anew)
+    name, full = new_only_name(accepted, anew), f"{accepted['document_id']}.r{accepted['revision']}.zephyr-scale.csv"
     try:
-        lies = anew > 0 and (published_dir(root) / name).is_file()
+        folder = published_dir(root)
+        lies, there = anew > 0 and (folder / name).is_file(), (folder / full).is_file()
     except OSError:
-        lies = False
-    return {"csv_file": f"{accepted['document_id']}.r{accepted['revision']}.zephyr-scale.csv", "csv_cases": len(accepted["test_cases"]), "new_cases": anew,
+        lies = there = False
+    return {**({"csv_file": full} if there else {}), "csv_cases": len(accepted["test_cases"]), "new_cases": anew,  # no file of the set in the folder: no word of what to load of it
             **({"csv_numbers": len(set(numbers.values()))} if numbers else {}), **({"new_file": name} if lies else {})}
 
 
@@ -2076,13 +2077,13 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
             document = read_effective_canonical(source, satt)["document"]
             before = shown_numbers(source, satt, document)
         base = f"{document['document_id']}.r{document['revision']}"
-        previous = {"previous_csv": f"{base}.zephyr-scale.csv"}  # the set the person may have loaded: named, so that the third run in a row is not read as the second
         gone, replaced = old_cases_left(document, standing, {row["id"] for row in removed_rows})
         shown = said(requirement_labels(document["source_requirements"]))
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
-        file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), f"{base}.html")
-        return {"previous_file": file, **previous, **({"gone": labels(gone)} if gone else {}), **({"replaced": labels(replaced)} if replaced else {}), **shown}
+        file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), None)
+        csv = f"{base}.zephyr-scale.csv"  # the set the person may have loaded: named where it lies, so that the third run in a row is not read as the second
+        return {**({"previous_file": file} if file else {}), **({"previous_csv": csv} if (folder / csv).is_file() else {}), **({"gone": labels(gone)} if gone else {}), **({"replaced": labels(replaced)} if replaced else {}), **shown}
     except (KeyError, OSError, TypeError, ValueError):
         return shown
 
