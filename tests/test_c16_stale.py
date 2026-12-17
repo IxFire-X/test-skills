@@ -87,7 +87,7 @@ def test_another_method_is_another_request() -> None:
 
 
 def test_a_query_of_the_path_is_not_part_of_the_path_a_line_names() -> None:
-    plan = _edited(_source(OLD.replace("/api/articles/:slug", "/api/articles/:slug?x=1"), _call("DELETE", "/api/articles/{slug}", 204)), NEW.replace("/api/articles/:slug", "/api/articles/:slug?x=1"))
+    plan = _edited(_source("L09. `GET /api/tags?limit=5` отдаёт 200 и список.", _call("GET", "/api/tags", 200)), "L09. `GET /api/tags?limit=5` отдаёт 201 и список.")
     assert _left(plan) == {"TC-1": "CASE_REQ_CHANGED", "TC-2": "CASE_STALE_CHECK"}
 
 
