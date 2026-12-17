@@ -299,7 +299,11 @@ def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path,
 
 def test_the_first_report_warns_where_the_marking_retold_the_document_and_the_report_of_a_repeat_does_not(source: dict, repeated: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(carry, "paraphrase_counts", lambda root, attempt_id: {"verbatim": 1, "total": 4})
-    first, again = (run_report.build_report(run["project"], run["run_root"].name)[0] for run in (source, repeated))
+    document = source["project"] / DOCUMENT  # a report reads the document as the run read it: later tests changed it
+    document.write_text("# Требования\n\n" + "\n".join(_lines()) + "\n", encoding="utf-8")
+    first = run_report.build_report(source["project"], source["run_root"].name)[0]
+    document.write_text("# Требования\n\n" + "\n".join(_lines(2)) + "\n", encoding="utf-8")
+    again = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
     assert "CV_PARAPHRASED" in first["warnings"] and first["paraphrase"] == {"verbatim": 1, "total": 4}
     assert "CV_PARAPHRASED" not in again["warnings"] and "paraphrase" not in again
     assert any(row.startswith("- После правки документа большую часть кейсов придётся писать заново: дословно в документе стоят 1 из 4 требований") for row in run_report.render_markdown(first).splitlines())
