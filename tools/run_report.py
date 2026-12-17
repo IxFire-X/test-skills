@@ -19,8 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, execution_gate, fixes, output_guard
-from tools.carry import id_ranges
+from tools import call_trace, carry, execution_gate, fixes, output_guard
 from tools.clock import parse_z
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
@@ -1394,11 +1393,12 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         review = "; ".join(filter(None, [review, "автотесты проверены в той же сессии (SELF); независимость не засчитана"]))
     scope = _scope(root, attempt_id, state)
     refused = refusals(root, events)
-    from tools.carry import own_tests_left, report_facts as carry_facts
+    from tools.carry import own_tests_left, paraphrase_counts, report_facts as carry_facts
 
     classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
                                           for row in status.get("quarantine") or []], execution, automation)
     moved = carry_facts(root, attempt_id, state, document if canon_basis is None else None)  # what the run carried: the warnings and the lines say it
+    retold = found if attempt_id and not moved and (found := paraphrase_counts(root, attempt_id)) and _paraphrase_line(found["verbatim"], found["total"]) else None  # the first report: a document the marking mostly retold
 
     report = {
         "schema_version": "1.0.0", "run_id": run["manifest"]["run_id"], "policy_profile": run["manifest"]["policy_profile"], "test_level": test_level(project, root, attempt),
@@ -1414,7 +1414,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "warnings": budget_warnings(calls, measured) + (["STEP_OUTPUT_LARGE"] if any(call.get("output_large") for call in calls) else [])
                     + (["CV_DATA_MISMATCH"] if mismatched else []) + (["CV_NO_END_TO_END"] if path_hint else []) + (["REQUIREMENTS_FEWER_THAN_LABELS"] if labels else [])
                     + (["CV_EXISTING_TEST"] if existing and existing["repeating"] else [])
-                    + (["CV_CARRIED_OPERATION"] if moved and moved.get("operation_cases") else []) + (["CV_CARRIED_COUNT"] if moved and moved.get("fewer") else [])
+                    + (["CV_PARAPHRASED"] if retold else []) + (["CV_CARRIED_OPERATION"] if moved and moved.get("operation_cases") else []) + (["CV_CARRIED_COUNT"] if moved and moved.get("fewer") else [])
                     + (["CV_REFERENCE"] if compared and (compared["gaps"] or compared["new"] or compared["duplicates"]) else [])
                     + (["SCOPE_DECISION_MISMATCH"] if scope and scope.get("mismatch") else [])
                     + ([f"SKILLSRC_CHANGED: {limits_note}"] if limits_note else [])
@@ -1430,7 +1430,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"openspec_scope": found} if (found := openspec_scope_lines(pilot.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
-        **({"carried_cases": moved} if moved else {}),  # a run that carries only
+        **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **_unconfirmed(root, attempt_id, state),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
@@ -1875,6 +1875,8 @@ def _coverage_lines(report: Mapping[str, Any]) -> list[str]:
 def _warning_line(code: str, report: Mapping[str, Any]) -> str:
     """A line of «Предупреждения»; a weak or unreliable review says how many control errors of its view it caught (the numbers of the run, not a guess)."""
     canaries = report.get("review_canaries") or {}
+    if code == "CV_PARAPHRASED" and (found := report.get("paraphrase")) and (line := _paraphrase_line(found["verbatim"], found["total"])):
+        return line  # the line carries its own words, as the numbers are the run's
     if code in {"REVIEW_UNRELIABLE", "REVIEW_WEAK"} and type(canaries.get("seeded")) is int and type(canaries.get("caught")) is int:
         counted = f"поймано {canaries['caught']} из {canaries['seeded']}" if code == "REVIEW_UNRELIABLE" else f"пропущено {canaries['seeded'] - canaries['caught']} из {canaries['seeded']}"
         return f"- {code}: {counted} контрольных ошибок (канареек) в виде ревьюера — {_WARNING_TEXT[code]}"
@@ -1892,10 +1894,10 @@ def _operation_lines(row: Mapping[str, Any]) -> list[str]:
 
 
 def _fewer_lines(row: Mapping[str, Any]) -> list[str]:
-    """The requirements that have fewer cases than they had (``CV_CARRIED_COUNT``): the first of them with the counts, the rest counted."""
-    shown = [f"{item['requirement']} (было {item['was']}, стало {item['now']})" for item in row.get("fewer") or []]
+    """The requirements that have fewer cases than they had (``CV_CARRIED_COUNT``), by the number their document gives them: the first ten with the counts, the rest counted."""
+    shown = [f"{item['requirement']} (было {item['was']}, стало {item['now']})" for item in (row.get("fewer") or [])[:carry.REQUIREMENTS_SHOWN]]
     more = row.get("fewer_count", len(shown)) - len(shown)
-    return [f"- Кейсов у требований стало меньше: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + "."] if shown else []
+    return [f"- Кейсов стало меньше у требований: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + " — проверьте, всё ли нужное покрыто."] if shown else []
 
 
 def _unmet_lines(row: Mapping[str, Any]) -> list[str]:
@@ -1909,35 +1911,76 @@ def _unmet_lines(row: Mapping[str, Any]) -> list[str]:
 _REUSED_KINDS = (("context-marker:", "разметка"), ("tc-generator:", "пачки кейсов"), ("tc-reviewer:", "ревью кейсов"), ("tc-to-autotest:", "автотесты"))
 
 
-def _csv_advice(run_id: str, anew: bool) -> str:
-    """What to do with the CSV of a repeat in Zephyr.  The ids of the cases are the package's own, the document and the CSV do not hold them: the cases written anew are named by
-    their number in the document of cases («ТК-n»), the old ones that stay in Zephyr — by the document of the earlier run.  Nothing is deleted for the person."""
-    new = "загрузите только кейсы, написанные заново (номера — строкой выше, названия — в документе кейсов этого прогона)" if anew else "новых кейсов нет, загружать нечего"
-    return (f"- CSV — весь набор, вместе с перенесёнными кейсами. Прошлый CSV в Zephyr не загружали — загружайте этот целиком. Загружали — повторная загрузка создаст дубли: {new}. "
-            f"Прежние кейсы по тем же требованиям остались в Zephyr: какие из них лишние, видно по документу кейсов прогона {run_id[:8]}. "
-            "Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — тогда каждый кейс судится заново.")
+_cases = carry.cases_said
 
 
-def _counted(ids: Sequence[str]) -> str:
-    return f"{len(ids)} ({id_ranges(ids)})" if ids else "0"
+def _how_many(cases: int, numbers: int | None) -> str:
+    """The cases of a CSV; where the document of cases shows them under fewer numbers (a group of parameters is one number) both counts are said."""
+    if numbers is None or numbers == cases:
+        return _cases(cases)
+    return f"{_cases(cases)} в CSV; в документе кейсов они под {numbers} {'номером' if numbers % 10 == 1 and numbers % 100 != 11 else 'номерами'}"
+
+
+def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
+    """What to do in Zephyr after a repeat, first of all (the texts of the plan of 17.12): the package does not know whether the earlier set is loaded, so it says what to load either
+    way; the cases of the earlier set are named by their number in its document of cases and its file — to archive where their requirements are gone, to check where new ones stand
+    in their place; nothing is deleted for the person, and no id of the package is in the text."""
+    full = carried.get("csv_file")
+    if not full:
+        return []
+    labels, new_file, new_cases = carried.get("anew_labels") or [], carried.get("new_file"), carried.get("new_cases", 0)
+    if new_file:
+        first = f"- Прошлый набор уже загружен — загрузите только новое: {new_file} ({_how_many(new_cases, len(labels) or None)})."
+    elif new_cases:  # the file does not lie in the run: the cases are named by their numbers
+        first = f"- Прошлый набор уже загружен — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {full}."
+    else:
+        first = "- Прошлый набор уже загружен — новых кейсов нет, загружать нечего."
+    lines = ["## Что делать в Zephyr", "", first,
+             f"- Прошлый набор не загружали — загрузите всё: {full} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
+    if carried.get("gone"):
+        lines.append(f"- Уберите в архив: {carry.case_numbers_said(carried['gone'])} прошлого набора — их требований в документе больше нет.")
+    if carried.get("replaced"):
+        lines.append(f"- Проверьте: {carry.case_numbers_said(carried['replaced'])} прошлого набора — вместо них написаны новые. Лишние уберите в архив.")
+    if (carried.get("gone") or carried.get("replaced")) and carried.get("previous_file"):
+        lines += ["", f"Номера прошлого набора — по файлу {carried['previous_file']}. Не удаляйте кейсы: вместе с ними пропадёт история запусков.", ""]
+    return [*lines, "- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).", ""]
+
+
+def _anew_line(carried: Mapping[str, Any]) -> str:
+    """What was written anew — by the numbers of the document of cases, never the ids of the package — and the requirements by the number their document gives them."""
+    anew, numbers = carried.get("anew") or [], carried.get("anew_labels")
+    written = f"{carry.case_numbers_said(numbers)} ({len(anew)})" if anew and numbers else _cases(len(anew)) if anew else "ничего"
+    said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(names)}" for head, names in (("Изменены требования", carried.get("changed")), ("Удалены требования", carried.get("removed"))) if names)]
+    return "- " + ". ".join(said) + "."
 
 
 def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
-    """What a repeat took and what it wrote anew — from the records of this run alone, no earlier run is read.  A carry by groups: the approved line, whose cases were rewritten and what was written anew (the ids,
-    all of them, no titles: the report holds no text of the project) and the advice for the CSV; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
+    """What a repeat took and what it wrote anew — from the records of this run, the earlier run read only for the numbers of its cases.  A carry by groups: the part «Подробнее о повторе» —
+    the approved line, what was written anew and the requirements that changed or are gone, what the reviewer was told; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
     carried = report.get("carried_cases")
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
-        anew, numbers = carried.get("anew") or [], carried.get("anew_labels")  # the numbers of the document of cases; the ids of the package stay in the record
-        written = f"{len(anew)} ({id_ranges(numbers)})" if anew and numbers else str(len(anew))
-        return [_carried_line(carried), *_operation_lines(carried),
-                f"- Переписаны кейсы требований: {_counted(carried.get('affected') or [])} — изменённых, новых и связанных с ними. Написано заново: кейсов {written}.",
-                *_fewer_lines(carried), *_unmet_lines(carried), _csv_advice(str(carried["run_id"]), bool(anew))]
+        return ["## Подробнее о повторе", "", _carried_line(carried), *_operation_lines(carried), _anew_line(carried), *_fewer_lines(carried), *_unmet_lines(carried), ""]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []
     kinds = [word for prefix, word in _REUSED_KINDS if any(str(row["stage"]).startswith(prefix) for row in reused)]
     whence = sorted({str(row["reused_from"])[:8] for row in reused})
     return [f"- Повтор: из {'прогона' if len(whence) == 1 else 'прогонов'} {', '.join(whence)} взято без вызова модели — {', '.join(kinds)}."]
+
+
+def _carried_part(report: Mapping[str, Any]) -> list[str]:
+    """The two parts of the report of a repeat that carries, straight after the sum — what to do in Zephyr, what the package did — and the heading of the facts of the run that follow."""
+    parts = [*_zephyr_lines(report["carried_cases"]), *_repeat_lines(report)]
+    return [*parts, "## О прогоне", ""] if parts else []
+
+
+def _paraphrase_line(verbatim: int, total: int) -> str | None:
+    """The warning of the report of the first run: a document the marking mostly retold is carried badly after an edit (under 80 % of the requirements word for word; «большую часть» under 50 %)."""
+    if not total or verbatim * 100 >= total * 80:
+        return None
+    part = "большую часть кейсов" if verbatim * 2 < total else "часть кейсов"
+    return (f"- После правки документа {part} придётся писать заново: дословно в документе стоят {verbatim} из {total} требований, остальные разметка пересказала. "
+            "Нумерованные пункты («REQ-1. …») переносятся лучше связного текста.")
 
 
 def _own_tests_line(count: int) -> str:
@@ -1963,11 +2006,12 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     totals = report.get("model_totals") or model_totals(report["model_calls"])
     lines = [
         f"# Отчёт прогона {report['run_id']}", "", *_acceptance_lines(report), f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", "",
+        *(_carried_part(report) if report.get("carried_cases") else []),
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
         f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
-        *_repeat_lines(report),
+        *([] if report.get("carried_cases") else _repeat_lines(report)),
         *([_own_tests_line(report["own_tests_of_earlier_runs"])] if report.get("own_tests_of_earlier_runs") else []),
         *([f"- Результат запуска тестов: {report['execution_source']['note']} (слово команды: {report['execution_source']['challenge']})"]
           if report.get("execution_source") else []), "",

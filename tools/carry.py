@@ -62,7 +62,7 @@ REASONS = {
     "SOURCE_CSV": "кейсы прогона с --cases не переносятся",
     "NO_BLOCKS": "у него нет квитанции requirement-blocks",
     "DOCS_SET": "другой набор документов задачи",
-    "DOCS_OUTSIDE": "изменены строки вне блоков требований: {path}",
+    "DOCS_OUTSIDE": "изменены строки вне требований: {path}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново",
     "DOCS_ORDER": "общие требования стоят в другом порядке: {path}",
     "DOC_GONE": "документ этого прогона изменён или пропал",
     "CANON_BROKEN": "канон прогона-источника не разбирается: {error}",
@@ -1827,12 +1827,122 @@ def generator_labels(root: Path, attempt_id: str) -> list[str]:
     return own + [label for origin in carried_origins(root, attempt_id, state, asked) for label in origin["labels"]]
 
 
+REQUIREMENTS_SHOWN = 10  # the requirements the report names to the human; the rest is counted
+CASES_SHOWN = 40  # the numbers of cases the report names to the human, as ranges; the rest is counted
+NEW_ONLY = "только-новые"  # the part of the name of the second CSV of a repeat: the cases written anew, and no other
+
+
+def cases_said(count: int) -> str:
+    """«1 кейс», «2 кейса», «5 кейсов»."""
+    word = "кейс" if count % 10 == 1 and count % 100 != 11 else "кейса" if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14 else "кейсов"
+    return f"{count} {word}"
+
+
+def said_list(items: Sequence[str], limit: int = REQUIREMENTS_SHOWN) -> str:
+    """*items* one after another, the first *limit* of them, the rest counted."""
+    return ", ".join(items[:limit]) + (f" и ещё {len(items) - limit}" if len(items) > limit else "")
+
+
+def case_numbers_said(labels: Sequence[str], limit: int = CASES_SHOWN) -> str:
+    """The numbers of the cases *labels* (``ТК-n``) as ranges, the first *limit* of them, the rest counted."""
+    return id_ranges(list(labels)[:limit]) + (f" и ещё {len(labels) - limit}" if len(labels) > limit else "")
+
+
+def requirement_label(row: Mapping[str, Any], documents: int = 1) -> str:
+    """What the human calls a requirement: the number its document gives it («P03», «FR-12.4») where its text starts with one, else its line («строка 47», with the file where
+    the run has more than one document).  The ``SREQ-n`` of the package stands in no document of the human's."""
+    from tools.build_context import document_labels  # a plain reader of the numbers of a document; the context is not above this module, the import is the one place that reads them
+
+    first = next(iter(str(row.get("text") or "").strip().splitlines()), "")
+    if found := document_labels(first):
+        return found[0]
+    path, line = next(((path, line) for path, line in map(mark_place, row.get("provenance") or ()) if line is not None), ("", None))
+    return "—" if line is None else f"строка {line}" + (f" ({path.rsplit('/', 1)[-1]})" if documents > 1 else "")
+
+
+def requirement_labels(rows: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """``{id of the source requirement: requirement_label}`` of *rows*."""
+    many = len({mark_place(mark)[0] for row in rows for mark in row.get("provenance") or ()}) > 1
+    return {row["source_requirement_id"]: requirement_label(row, 2 if many else 1) for row in rows}
+
+
+def old_cases_left(source: Mapping[str, Any], standing: Collection[str], removed: Collection[str]) -> tuple[list[str], list[str]]:
+    """The cases of the source set that do not stand in the new one, in its order: ``(gone, replaced)`` — *gone*: every requirement the case checks is among *removed*, nothing
+    is written in its place; *replaced*: the others (a requirement it checks is written again, or it checks a requirement that stays too).  *standing*: the ids of the cases carried."""
+    owners: dict[str, set[str]] = {}
+    for mapping in source.get("source_to_canonical_mappings") or ():
+        for name in mapping["canonical_requirement_ids"]:
+            owners.setdefault(name, set()).add(mapping["source_requirement_id"])
+    gone: list[str] = []
+    replaced: list[str] = []
+    for case in source.get("test_cases") or ():
+        if case["case_id"] in standing:
+            continue
+        of = set().union(*(owners.get(name, set()) for name in case.get("requirement_ids", ())))
+        (gone if of and of <= set(removed) else replaced).append(case["case_id"])
+    return gone, replaced
+
+
+def new_case_ids(document: Mapping[str, Any], listed: Collection[tuple[str, str]]) -> list[str]:
+    """The ids of the cases of *document* that are not carried — the receipt names a carried case by ``(id, digest)`` — in its order: what was written anew."""
+    return [case["case_id"] for case in document["test_cases"] if (case["case_id"], case_digest(case)) not in listed]
+
+
+def new_only_name(document: Mapping[str, Any], count: int) -> str:
+    """The name of the second CSV: beside the CSV of the set, the cases written anew, *count* of them."""
+    return f"{document['document_id']}.r{document['revision']}.zephyr-scale.{NEW_ONLY}-{count}.csv"
+
+
+def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, naming: tuple[str, str] | None) -> bytes:
+    """The CSV of *document* with the cases *ids* alone, as the CSV of the set renders them."""
+    from tools.case_projections import render_zephyr_csv_validated  # the files of a set are above this module: up the layers only inside a function
+
+    return render_zephyr_csv_validated({**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}, profile, naming).payload
+
+
+def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> Path | None:
+    """The second CSV of a repeat that carries, beside the CSV of the set: only the cases of *effective* written anew (by the id and digest the receipt ``carried-cases`` names), in the
+    folder of the set, created once — the same bytes again are the file that is there.  None where the run carries nothing or nothing was written anew; the path where it is."""
+    from tools import model_inputs  # the inputs of the steps are above this module: up the layers only inside a function
+    from tools.confined_output import create_confined_bytes_exclusive  # the files of a set are above this module: the same
+    from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
+    from tools.run_journal import derive_state  # the journal of a run is above this module: the same
+    from tools.run_receipts import publication_in  # the receipts of a run: the same
+    from tools.run_store import project_of  # the store of the runs: the same
+
+    state = derive_state(root)
+    if publication_in(state, attempt_id, CARRIED_KIND) is None:
+        return None
+    recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
+    if recorded is None:
+        return None
+    ids = new_case_ids(effective, {(case["case_id"], case["digest"]) for row in recorded["batches"] for case in row["cases"]})
+    if not ids:
+        return None
+    target = published_dir(root) / new_only_name(effective, len(ids))
+    create_confined_bytes_exclusive(project_of(root), root, target, new_only_csv(effective, ids, profile, naming))
+    return target
+
+
+def paraphrase_counts(root: Path, attempt_id: str) -> dict[str, int] | None:
+    """Of the requirements of the marking of this run, how many stand word for word on a line of their document (``verbatim``) and how many there are (``total``), from its receipt
+    ``requirement-blocks``: what the next repeat can carry is that.  None where the run has no such receipt or it does not read."""
+    from tools.run_receipts import read_attempt_receipt  # the receipts of a run are above this module: up the layers only inside a function
+
+    try:
+        rows = read_attempt_receipt(root, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]["requirements"]
+        return {"verbatim": sum(1 for row in rows if row["verbatim"]), "total": len(rows)}
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+
+
 def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """What the report says of a carry: of the cases of the accepted set *accepted*, how many stand as carried (by the id and digest the receipt
     carried-cases names), from which run and written by which models, the requirements the carry found changed (``affected``), the ids of the cases written anew
     (``anew``), ``operation_cases`` — how many of the carried cases call an operation whose line the edit changed —, ``fewer`` and ``fewer_count`` — the requirements that
     have fewer cases than they had (``fewer_cases``) — and, where the generator of a mixed batch was asked for what the carry lost and the set still lacks it, ``unmet`` — the rows
-    (``unmet_needs``, at most ``UNMET_SHOWN``) and ``unmet_count`` — the records of this run alone, no earlier run is read; None for a run that carries nothing, or without an accepted set."""
+    (``unmet_needs``, at most ``UNMET_SHOWN``) and ``unmet_count`` — the records of this run; the earlier run is read only for what the human needs of its set (``_earlier_facts``: the file of its
+    document of cases and the numbers of its cases) and nothing of it where it does not read; None for a run that carries nothing, or without an accepted set."""
     from tools import model_inputs, pilot_state
     from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
     from tools.run_store import project_of
@@ -1850,17 +1960,65 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
         return None
     unmet = unmet_needs([row for entry in recorded["batches"] for row in entry.get("needs", ())], accepted)
     fewer = fewer_cases({row["requirement"]: row["was"] for row in recorded.get("fewer", ())}, accepted)
-    standing = {case["case_id"] for case in accepted["test_cases"] if (case["case_id"], case_digest(case)) in listed}
+    standing = {case["case_id"] for case in accepted["test_cases"] if (case["case_id"], case_digest(case)) in listed}  # the cases carried keep their ids
     called = len({case_id for row in recorded.get("operations_to_check", ()) for case_id in row["case_ids"] if case_id in standing})  # carried cases whose operation's line changed
     try:  # the person finds a case by the number of the document of cases — the ids of the package are in the record, not in the text
         numbers = shown_numbers(root, attempt_id, accepted)
         labels = list(dict.fromkeys(f"ТК-{numbers[case_id]}" for case_id in anew))
     except (KeyError, OSError, TypeError, ValueError):
-        labels = None  # the line says how many were written anew, not which
+        numbers, labels = {}, None  # the line says how many were written anew, not which
+    named = requirement_labels(accepted["source_requirements"])  # the requirements as the document of the human numbers them, never as the package
+    owner = {name: item for item, row in ((row["source_requirement_id"], row) for row in accepted.get("source_to_canonical_mappings") or ()) for name in row["canonical_requirement_ids"]}
+    fewer = [{**row, "requirement": named.get(row["requirement"], row["requirement"])} for row in fewer]
+    unmet = [{"creq": f"пункт требования {named.get(owner.get(row['creq']), '—')}"} if "creq" in row else {**row, "requirement": named.get(row["requirement"], row["requirement"])} for row in unmet]
+    asked = [named[item] for item in recorded.get("changed", recorded["affected"]) if item in named]
     return {"run_id": recorded["source"]["run_id"], "cases": len(accepted["test_cases"]), "carried": len(rows), "affected": list(recorded["affected"]), "anew": anew,
             **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"])),
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
-            **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {})}
+            **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked,
+            **_set_facts(root, accepted, numbers, len(anew)), **_earlier_facts(root, recorded, standing)}
+
+
+def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int) -> dict[str, Any]:
+    """The files of the set the human loads: the CSV of the whole set and its cases, and the second CSV where something was written anew (and where the file lies in the run);
+    ``csv_numbers`` — the numbers the document of cases gives them, said where they are fewer than the cases (a group of parameters is one number)."""
+    from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
+
+    name = new_only_name(accepted, anew)
+    try:
+        lies = anew > 0 and (published_dir(root) / name).is_file()
+    except OSError:
+        lies = False
+    return {"csv_file": f"{accepted['document_id']}.r{accepted['revision']}.zephyr-scale.csv", "csv_cases": len(accepted["test_cases"]), "new_cases": anew,
+            **({"csv_numbers": len(set(numbers.values()))} if numbers else {}), **({"new_file": name} if lies else {})}
+
+
+def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str]) -> dict[str, Any]:
+    """What the human needs of the set of the earlier run, read from the run itself (its set, its numbers): the file of its document of cases, the numbers of its cases that do
+    not stand — ``gone`` (the requirements are gone), ``replaced`` (written again) — and the removed requirements by their labels.  Nothing of it where that run does not read."""
+    from tools.effective_canonical import read_effective_canonical  # the set a run published: above this module, up the layers only inside a function
+    from tools.model_records import as_recorded  # a run read as it was recorded: the same
+    from tools.orchestrate_test_case_revision import published_dir, shown_numbers  # the review is above this module: the same
+    from tools.run_store import project_of  # the store of the runs: the same
+
+    removed_rows = list(recorded.get("removed") or ())
+    shown = {"removed": [(label if (label := requirement_label({"text": row["text"]})) != "—" else f"«{row['text'][:30]}…»") for row in removed_rows]} if removed_rows else {}  # where the earlier run does not read: by the text
+    try:
+        source = Path(project_of(root)) / ".pilot-runs" / recorded["source"]["run_id"]
+        satt = str(recorded["source"]["attempt_id"])
+        with as_recorded(source):
+            document = read_effective_canonical(source, satt)["document"]
+            before = shown_numbers(source, satt, document)
+        base = f"{document['document_id']}.r{document['revision']}"
+        gone, replaced = old_cases_left(document, standing, {row["id"] for row in removed_rows})
+        names = requirement_labels(document["source_requirements"])
+        shown = {"removed": [names[row["id"]] for row in removed_rows if row["id"] in names]} if removed_rows else {}
+        labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
+        folder = published_dir(source)
+        file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), f"{base}.html")
+        return {"previous_file": file, **({"gone": labels(gone)} if gone else {}), **({"replaced": labels(replaced)} if replaced else {}), **shown}
+    except (KeyError, OSError, TypeError, ValueError):
+        return shown
 
 
 # ---- the tests of earlier runs -----------------------------------------------------------------------------------------------------------

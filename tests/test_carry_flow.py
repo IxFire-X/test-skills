@@ -297,6 +297,14 @@ def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path,
     assert status["carry_reason"] == f"изменены строки вне требований: {DOCUMENT}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново", status
 
 
+def test_the_first_report_warns_where_the_marking_retold_the_document_and_the_report_of_a_repeat_does_not(source: dict, repeated: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(carry, "paraphrase_counts", lambda root, attempt_id: {"verbatim": 1, "total": 4})
+    first, again = (run_report.build_report(run["project"], run["run_root"].name)[0] for run in (source, repeated))
+    assert "CV_PARAPHRASED" in first["warnings"] and first["paraphrase"] == {"verbatim": 1, "total": 4}
+    assert "CV_PARAPHRASED" not in again["warnings"] and "paraphrase" not in again
+    assert any(row.startswith("- После правки документа большую часть кейсов придётся писать заново: дословно в документе стоят 1 из 4 требований") for row in run_report.render_markdown(first).splitlines())
+
+
 def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: dict) -> None:
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")  # as the repeat read it: later tests changed it
     report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
@@ -327,9 +335,9 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     rows, only = (list(csv.reader(io.StringIO(path.read_bytes().decode("utf-8-sig")))) for path in (full, new))
     title = next(case["title"] for case in read_effective_canonical(root, attempt_id)["document"]["test_cases"] if case["case_id"] == "TC-B1-0002")
     assert new.name.endswith(".только-новые-1.csv") and [row[1] for row in only[1:] if row[1]] == [title] and title in [row[1] for row in rows]  # the head and the one case written anew
-    code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
+    _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)  # the exit code of a run of cases is not zero: nothing is verified by execution
     shown = lambda path: path.relative_to(source["project"]).as_posix()  # noqa: E731
-    assert code == 0 and finished["human_summary"] == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите {shown(new)} (1 кейс); не загружали — {shown(full)}.", finished
+    assert finished["human_summary"] == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите {shown(new)} (1 кейс); не загружали — {shown(full)}.", finished
 
 
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:

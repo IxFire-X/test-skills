@@ -198,6 +198,13 @@ def test_cases_of_a_set_that_are_not_carried_are_the_new_ones() -> None:
     assert carry.new_case_ids(document, listed) == ["TC-batch-a-002"]
 
 
+def test_a_case_that_stands_under_its_id_with_other_bytes_is_a_new_one() -> None:
+    document = _two_cases()
+    listed = {(case["case_id"], carry.case_digest(case)) for case in document["test_cases"]}
+    document["test_cases"][1] = {**document["test_cases"][1], "title": "Другое название"}
+    assert carry.new_case_ids(document, listed) == ["TC-batch-a-002"]
+
+
 # ---- the first report warns of a document that is hard to carry ---------------------------------------------------------------------------
 
 def test_a_document_stood_word_for_word_in_less_than_half_is_hard_to_carry() -> None:

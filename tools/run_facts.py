@@ -197,8 +197,9 @@ def _last_refusal(root: Path, events: Sequence[Mapping[str, Any]]) -> Mapping[st
     return None
 
 
-def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool) -> str:
-    """The outcome of the review of a set of cases in one line for a person (``human_summary`` of finish and status)."""
+def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, new_only: tuple[str | None, int] | None = None) -> str:
+    """The outcome of the review of a set of cases in one line for a person (``human_summary`` of finish and status).  *new_only* — of a repeat that carries cases: its second CSV
+    and the number of the cases in it (``None``, 0 where nothing was written anew): two files, and which of them to load where the earlier set is in Zephyr and where it is not."""
     total, accepted = acceptance["generated"], acceptance["accepted"]
     if acceptance["outcome"] == "REWORK":
         why = (f"ревью отклонило {acceptance['removed']} из {total} (больше допустимой доли)" if acceptance.get("reason") == "OVER_SHARE"
@@ -209,6 +210,11 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool)
     if not present:
         return f"{head}, но файла для Zephyr в прогоне нет" + (f": {csv}." if csv else ".")
     rejected = "" if whole else f", отклонённые — {str(csv).removesuffix('.zephyr-scale.csv')}.REJECTED-CASES.html"
+    if new_only is not None:
+        from tools.carry import cases_said  # the words of a repeat are the carry's; the module is above this one: up the layers only inside a function
+
+        second, count = new_only
+        return f"{head}. В Zephyr: прошлый набор уже там — {f'грузите {second} ({cases_said(count)})' if second else 'новых кейсов нет'}; не загружали — {csv}{rejected}."
     return f"{head}{',' if whole else ';'} файл для Zephyr готов: {csv}{rejected}."
 
 
@@ -234,7 +240,27 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
         shown = None if csv is None else csv.relative_to(Path(project).resolve()).as_posix()
     except ValueError:
         shown = str(csv)
-    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file()), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
+    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file(), _new_only(project, root, attempt_id, document, state)), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
+
+
+def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
+    """Of a run that carries cases: its second CSV (the path from the project; ``None`` where nothing was written anew) and the number of its cases; ``None`` for a run that carries none.
+    The file is looked for by its name in the folder of the set — nothing of the carry is read."""
+    from tools.carry import CARRIED_KIND, NEW_ONLY  # the carry is above this module: up the layers only inside a function
+    from tools.run_journal import derive_state  # the journal of a run: the same
+    from tools.run_receipts import publication_in  # the receipts of a run: the same
+
+    if not document or publication_in(state if state is not None else derive_state(root), attempt_id, CARRIED_KIND) is None:
+        return None
+    base = f"{document['document_id']}.r{document['revision']}.zephyr-scale.{NEW_ONLY}-"
+    found = sorted((path, int(path.name.removeprefix(base).removesuffix(".csv"))) for path in (root / "published").glob(f"{base}*.csv") if path.name.removeprefix(base).removesuffix(".csv").isdigit())
+    if not found:
+        return None, 0
+    path, count = found[-1]
+    try:
+        return path.relative_to(Path(project).resolve()).as_posix(), count
+    except ValueError:
+        return str(path), count
 
 
 def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:
