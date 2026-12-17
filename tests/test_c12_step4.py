@@ -14,8 +14,10 @@ from tests.test_c12_pause_text import _lines, _many, _numbered, _prepare, _statu
 from tools import pause_text, scope_pause
 
 
-GAP_LATER = "после правки документа у требования появился пробел: нет наблюдаемого результата"  # the reason of a stop of a round: said as the human sees it, not as the marking
-TBD_LATER = "после правки документа в тексте требования появилась метка неясного (TBD и подобные)"
+NEW_AFTER = "после правки документа появилось новое: "  # the reason of a stop of a round: said as the human sees it, not as the marking; the beginning stands once
+GAP_LATER = NEW_AFTER + "у требования нет наблюдаемого результата"
+TBD_TAIL = "в тексте требования метка неясного (TBD и подобные)"
+TBD_LATER = NEW_AFTER + TBD_TAIL
 
 
 def _gap(n: int) -> str:
@@ -93,6 +95,16 @@ def test_the_stop_of_a_round_shows_what_is_new_and_names_its_reason_in_the_words
     assert [item["requirement"] for item in out["pause_items"]] == ["SREQ-0004"] and out["pause_reasons"] == [GAP_LATER]
     assert out["pause_text"].splitlines()[1] == f"Остановка: {GAP_LATER}."
     assert "FR-04. Операция номер 4" in out["pause_text"] and not any(word in out["pause_text"] for word in ("FR-01", "FR-02", "FR-03"))
+
+
+def test_a_gap_and_a_mark_that_are_new_are_told_after_one_beginning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    lines = _lines(4)
+    _many(tmp_path, monkeypatch, capsys, lines, [_gap(3)])
+    answered = _answered(lines)
+    answered[1] += " Требует уточнения."
+    root = _many(tmp_path, monkeypatch, capsys, answered, [_gap(3), _gap(4)])
+    assert [row["text"] for row in _scope(root)["reasons"]] == [GAP_LATER, TBD_TAIL]
+    assert _prepare(capsys, root)["pause_text"].splitlines()[1] == f"Остановка: {GAP_LATER}; {TBD_TAIL}."
 
 
 # ---- a section the human was shown empty ----------------------------------------------------------------------------------------------------
@@ -183,7 +195,7 @@ def test_the_limits_of_seven_and_twenty_count_requirements(tmp_path: Path, monke
     said = [f"SREQ-{n:04d} вопрос ({DOC}:{n + 2}) — не сказано{n} — вопрос про документ {n}?" for n in range(1, 9)]
     said += [f"SREQ-{n:04d} вопрос (src/main/File{n}.java:3) — код делает иначе{n} — вопрос про код {n}?" for n in range(1, 9)]
     out = _prepare(capsys, _many(tmp_path, monkeypatch, capsys, _lines(8), said, pause=True))
-    assert _numbered(out["pause_text"]) == 7 and len(_items(out)) == 8 and "Ещё 1 вопрос: скажите «покажи все»" in out["pause_text"]
+    assert _numbered(out["pause_text"]) == 7 and len(_items(out)) == 8 and "Ещё 1 требование с вопросами: скажите «покажи все»" in out["pause_text"]
     assert out["pause_text"].count("Ещё:") == 7 and _numbered(out["pause_text_all"]) == 8
 
 

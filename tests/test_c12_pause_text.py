@@ -210,26 +210,27 @@ def test_seven_items_at_once_and_the_rest_by_the_word(tmp_path: Path, monkeypatc
     result = _prepare(capsys, root)
     text = result["pause_text"]
     assert _numbered(text) == 7 and "7. Строка 9," in text and "8. Строка" not in text
-    assert "Ещё 5 вопросов: скажите «покажи все» или откройте questions-for-analyst.md." in text
+    assert "Ещё 5 требований с вопросами: скажите «покажи все» или откройте questions-for-analyst.md." in text
     assert _numbered(result["pause_text_all"]) == 12 and "Ещё" not in result["pause_text_all"].split("Ответ «как в коде»")[0]
 
 
 def test_twenty_items_for_show_all_and_the_rest_in_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _many(tmp_path, monkeypatch, capsys, _lines(25), [_status(n) for n in range(1, 26)])
     result = _prepare(capsys, root)
-    assert _numbered(result["pause_text_all"]) == 20 and "Ещё 5 вопросов: откройте questions-for-analyst.md." in result["pause_text_all"]
+    assert _numbered(result["pause_text_all"]) == 20 and "Ещё 5 требований с вопросами: откройте questions-for-analyst.md." in result["pause_text_all"]
     assert len(result["pause_items"]) == 20
 
 
 def test_the_file_is_named_only_where_it_holds_the_rest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     lines = [f"FR-{n:02d}. Операция номер {n} — TBD." for n in range(1, 10)] + ["FR-10. Операция номер 10 возвращает список."]  # a mark the marking worded away is the code's own finding: the file of the questions has no line of it
     result = _prepare(capsys, _many(tmp_path, monkeypatch, capsys, lines, [], worded_away=" — TBD"))
-    assert _numbered(result["pause_text"]) == 7 and "Ещё 2 вопроса: скажите «покажи все»." in result["pause_text"] and "questions-for-analyst" not in result["pause_text"]
+    assert _numbered(result["pause_text"]) == 7 and "Ещё 2 требования с вопросами: скажите «покажи все»." in result["pause_text"] and "questions-for-analyst" not in result["pause_text"]
 
 
 def test_the_count_of_the_rest_is_said_in_the_right_case() -> None:
-    said = {1: "1 вопрос", 2: "2 вопроса", 4: "4 вопроса", 5: "5 вопросов", 11: "11 вопросов", 12: "12 вопросов", 14: "14 вопросов", 21: "21 вопрос", 22: "22 вопроса", 25: "25 вопросов"}
-    assert {count: pause_text.questions_count(count) for count in said} == said
+    said = {1: "1 требование с вопросами", 2: "2 требования с вопросами", 4: "4 требования с вопросами", 5: "5 требований с вопросами", 11: "11 требований с вопросами", 12: "12 требований с вопросами",
+            14: "14 требований с вопросами", 21: "21 требование с вопросами", 22: "22 требования с вопросами", 25: "25 требований с вопросами"}
+    assert {count: pause_text.requirements_count(count) for count in said} == said
 
 
 def test_no_second_text_where_seven_are_all(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
