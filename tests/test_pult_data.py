@@ -546,3 +546,51 @@ def test_a_case_with_a_password_in_a_step_is_not_shown_in_that_step() -> None:
     step["action"], step["test_data"], step["expectations"][0]["text"] = f"Войти, {SECRET}", SECRET, f"Ответ 200, {SECRET}"
     case = _case(_data(document=document), "ТК-1")
     assert case["steps"] == [[HIDDEN, HIDDEN, HIDDEN]]
+
+
+# the words of the first line: the same for the report and for the page
+def _line(**given) -> str:
+    return _facts(**given)["summary"]["trust"]["line"]
+
+
+def test_a_set_to_trust_says_what_the_reviewer_found() -> None:
+    assert _line() == "Кейсам можно верить: ревьюер нашёл 9 из 10 нарочно подложенных ошибок, у каждого требования есть кейс."
+
+
+def test_a_review_of_the_same_session_says_so() -> None:
+    assert _line(report=_report(reviewer_isolation_state="x")) == "Просмотрите кейсы перед загрузкой: их проверяла та же сессия, что писала."
+
+
+def test_a_weak_review_says_how_many_it_found() -> None:
+    report = _report(review_canaries={"seeded": 10, "caught": 3, "status": "WEAK"})
+    assert _line(report=report) == "Просмотрите кейсы перед загрузкой: ревьюер нашёл только 3 из 10 нарочно подложенных ошибок."
+
+
+def test_a_review_with_no_seeded_errors_says_so() -> None:
+    assert _line(report=_report(review_canaries=None)) == "Просмотрите кейсы перед загрузкой: ревьюер не проверялся нарочно подложенными ошибками."
+
+
+def test_a_requirement_without_a_case_is_named_in_the_line() -> None:
+    document = _document(FOUR + [("TC-9", ["SREQ-5"], ["positive"], "HIGH")], lines={"SREQ-5": 11})
+    document["test_cases"] = document["test_cases"][:4]
+    assert _line(document=document, numbers={f"TC-{n}": n for n in range(1, 5)}) == "Просмотрите кейсы перед загрузкой: без кейса осталось требование 5."
+
+
+def test_a_set_accepted_in_part_says_how_many_are_left() -> None:
+    report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 4, "removed": 2, "coverage_gaps": [], "rework": None})
+    assert _line(report=report) == "Просмотрите кейсы перед загрузкой: принята только часть набора, не вошло 2 кейса."
+
+
+def test_the_line_names_two_reasons_at_most() -> None:
+    report = _report(reviewer_isolation_state="x", review_canaries={"seeded": 10, "caught": 3, "status": "WEAK"})
+    assert _line(report=report) == "Просмотрите кейсы перед загрузкой: их проверяла та же сессия, что писала; ревьюер нашёл только 3 из 10 нарочно подложенных ошибок."
+
+
+def test_the_line_has_none_of_the_inside_words() -> None:
+    lines = [_line(report=_report(reviewer_isolation_state="x", review_canaries=None)), _line(report=_report(review_canaries={"seeded": 4, "caught": 0, "status": "WEAK"}))]
+    assert [word for text in lines for word in ("SELF", "канарей", "контрольн", "CANARIES") if word in text] == []
+
+
+def test_the_page_says_the_same_line_as_the_summary() -> None:
+    facts = _facts(report=_report(reviewer_isolation_state="x"))
+    assert facts["data"]["says"] == {"ok": False, "line": facts["summary"]["trust"]["line"]}
