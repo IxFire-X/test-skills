@@ -278,7 +278,7 @@ def _falls(report: Mapping[str, Any], document: Mapping[str, Any], labels: Mappi
         named |= {str(item) for item in row.get("failed_rows") or [] if str(item) in order}
         method = str(row.get("method") or "")
         setup = row["failure_class"] == "setup" if row.get("failure_class") else method in setups
-        rows.append({"name": method.rsplit(".", 1)[-1], "file": str(row.get("file") or ""), "why": "" if setup else _shown(causes.get(method, "")),
+        rows.append({"name": method.rsplit(".", 1)[-1], "file": str(row.get("file") or ""), "why": "" if setup else causes.get(method, ""),
                      "cases": [labels[case] for case in sorted(named, key=order.__getitem__)], "setup": setup})
     return rows
 
@@ -332,8 +332,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     refs = Counter(code for codes in own.values() if len(codes) < WIDE for code in codes)
     home = {case: THROUGH if not codes or len(codes) >= WIDE else min(codes, key=lambda code: refs[code]) for case, codes in own.items()}
     cases = [{"id": labels[case["case_id"]], "home": home[case["case_id"]], "reqs": own[case["case_id"]], "kinds": _kinds(case["categories"]),
-              "high": case["priority"] == "HIGH", "title": _shown(case["title"]), "aim": _shown(case["objective"]), "pre": [_shown(item) for item in case["preconditions"]],
-              "steps": [[_shown(step["action"]), _shown(step.get("test_data") or ""), " ".join(_shown(item["text"]) for item in step["expectations"])] for step in case["steps"]],
+              "high": case["priority"] == "HIGH", "title": case["title"], "aim": case["objective"], "pre": list(case["preconditions"]),
+              "steps": [[step["action"], step.get("test_data") or "", " ".join(item["text"] for item in step["expectations"])] for step in case["steps"]],
               "tech": technique_name(case["technique"]) if case.get("technique", "OTHER") != "OTHER" else ""} for case in document["test_cases"]]
     said = {"SREQ-": code_of, "CREQ-": {creq: ", ".join(dict.fromkeys(code_of[sid] for sid in sids)) for creq, sids in by_canon.items()}, "TC-": labels}
 
@@ -352,18 +352,24 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
             seen.add((code, text.casefold()))
             questions.setdefault(code, []).append({"what": plain(what), "ask": plain(question)})
 
+    told = 0  # the divergences: a pair of many requirements stands under each of them and is one
     for note in notes:
-        sid, kind = str(note.get("number") or ""), note.get("kind")
-        if sid not in code_of:
+        named = [sid for sid in dict.fromkeys(note.get("numbers") or [str(note.get("number") or "")]) if sid in code_of]
+        kind = note.get("kind")
+        if not named:
             loose += 1
-        elif kind == "pair":
-            divergences.setdefault(code_of[sid], []).append({"topic": plain(note["topic"]), "doc": plain(note["doc"]), "code": plain(note["code"]), "why": plain(note["why"]), "at": list(note["places"])})
+        elif kind == "pair" or kind not in ("question", "gap") and note.get("doc") and note.get("code"):  # a pair; an old phrase read in both halves has no topic
+            found = {"topic": plain(note["topic"]), "doc": plain(note["doc"]), "code": plain(note["code"]), "why": plain(note["why"]), "at": list(note["places"])} if kind == "pair" else \
+                    {"doc": plain(note["doc"]), "code": plain(note["code"]), "at": list(note.get("places") or [])}
+            told += 1
+            for sid in named:
+                divergences.setdefault(code_of[sid], []).append(found)
         elif kind in ("question", "gap"):
-            ask(sid, note.get("topic") or "", note.get("ask") or "")
-        elif note.get("doc") and note.get("code"):  # an old phrase read in both halves: no topic
-            divergences.setdefault(code_of[sid], []).append({"doc": plain(note["doc"]), "code": plain(note["code"]), "at": list(note.get("places") or [])})
+            for sid in named:
+                ask(sid, note.get("topic") or "", note.get("ask") or "")
         else:  # an old phrase read in no way: one phrase, no empty half, no divergence
-            read_notes.setdefault(code_of[sid], []).append({"text": plain(note.get("text") or ""), "at": list(note.get("places") or [])})
+            for sid in named:
+                read_notes.setdefault(code_of[sid], []).append({"text": plain(note.get("text") or ""), "at": list(note.get("places") or [])})
     for row in asked:
         for sid in dict.fromkeys([row["source_requirement_id"]] if "source_requirement_id" in row else [sid for creq in row["requirement_ids"] for sid in by_canon.get(creq, ())]):
             if sid in code_of:
@@ -380,7 +386,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     mark = json.dumps([[labels[case["case_id"]], case["title"], [[step["action"], step.get("test_data") or "", " ".join(item["text"] for item in step["expectations"])] for step in case["steps"]]]
                        for case in document["test_cases"]], ensure_ascii=False).encode("utf-8")  # of the set itself, not of what is shown
     metadata = document.get("metadata") or {}
-    data = {"mode": "review", "run": str(report["run_id"])[:8], "set": hashlib.sha256(mark).hexdigest()[:4], "date": _date(document, report), "title": _shown((metadata.get("subject") or {}).get("name") or ""),
+    data = {"mode": "review", "run": str(report["run_id"])[:8], "set": hashlib.sha256(mark).hexdigest()[:4], "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "doc": (metadata.get("documentation") or [""])[0], "written": generated, "accepted": accepted, "left": left, "verdict": counts.get("review_verdict") == "ACCEPTED",
             "gaps": len(acceptance.get("coverage_gaps") or []), "sown": canaries.get("seeded"), "caught": canaries.get("caught"), "trust": canaries.get("status") or "",
             "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "requirements": rows, "cases": cases}
@@ -409,7 +415,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     ranked = sorted(asked_codes, key=lambda code: (-weight[code], asked_codes.index(code)))
     flat = len({weight[code] for code in asked_codes}) == 1
     summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line}, "tests_state": state,
-               "code": {"divergent": [row["code"] for row in rows if row["div"]], "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["setup"]),
+               "code": {"divergent": [row["code"] for row in rows if row["div"]], "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["setup"]),
                         "tests": tests, "proven": _proven(rows, own, execution, automation) if state == "ran" else None},
                "questions": {"top": ranked[:TOP_FLAT if flat else TOP], "requirements": len(asked_codes), "total": sum(len(row["ask"]) for row in rows)},
                "numbers": {"requirements": len(rows), "cases": len(cases), "written": generated, "accepted": accepted, "left": left, "without_case": len(without)}, "loose": loose}
