@@ -151,7 +151,7 @@ def _from_code(source: str, local: Collection[str]) -> bool:
 def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: Mapping[str, int], local: Collection[str] = (), only: Collection[str] | None = None) -> list[dict[str, Any]]:
     """The candidates, one for a requirement, each ``{kind, group, five, requirement, unclear, ask, also}``, in the order of the pause: the question in the words of the document
     first (a gap, a mark, then the questions that stand on a document of the human), the others of the requirement — what the code says — in ``also``.  *only*: the requirements a
-    round shows (the new ones); no other."""
+    round shows (the new ones): the questions of no other are in the pool; the rows of *gaps* are the round's own."""
     known = {str(row["source_requirement_id"]) for row in requirements_of(marker)}
     found: list[dict[str, Any]] = []
     for row in gaps:
@@ -165,14 +165,13 @@ def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: M
         five = says_5xx(f"{note['topic']} {note['ask']}")
         theme = question_theme(note)
         group = theme if theme in ("статус", "текст") else "статус" if five else "другое"
-        if group == "другое" and environment(note):
+        if (group == "другое" and environment(note)) or (only is not None and note["number"] not in only):
             continue
         found.append({"kind": "question", "group": group, "five": five, "requirement": note["number"], "unclear": note["topic"], "ask": note["ask"], "code": _from_code(note["source"], local)})
     rank = {code: at for at, (code, _title) in enumerate(GROUPS)}
     by_requirement: dict[str, list[dict[str, Any]]] = {}
     for row in found:
-        if only is None or row["requirement"] in only:
-            by_requirement.setdefault(row["requirement"] or f"#{len(by_requirement)}", []).append(row)  # a row that names no requirement stands alone
+        by_requirement.setdefault(row["requirement"] or f"#{len(by_requirement)}", []).append(row)  # a row that names no requirement stands alone
     merged = []
     for rows in by_requirement.values():
         rows = sorted(rows, key=lambda row: (rank[row["group"]], not row["five"]))  # the order of the marking stays inside a group
@@ -269,9 +268,9 @@ def no_stop(drafted: bool) -> str:
 
 
 def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False,
-          empty: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+          empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None) -> dict[str, Any]:
     """The words of the stop of the run in *root*: its documents as the receipts of the run hold them (``run_documents``), then ``compose``.  *drafted*: ``questions-for-analyst.md`` was
-    written; the texts name it where it holds what they leave out."""
+    written; the texts name it where it holds what they leave out.  *only*: the requirements whose questions a round shows (the others were seen); None — all."""
     found = run_documents(root, attempt_id, state, live=True)  # the receipt the step has just read: the read of the command is kept, no second one
     csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
     file = root / "requirements.md"
@@ -279,11 +278,11 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
         shown = file.relative_to(Path(project_of(root)).resolve()).as_posix() if file.is_file() else None  # from the root of the project: no path of the machine
     except ValueError:
         shown = file.name if file.is_file() else None
-    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty)
+    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only)
 
 
 def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
-            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None) -> dict[str, Any]:
     """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
     its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
     requirements = sorted(requirements_of(marker), key=lambda row: row.get("display_order") or 0)
@@ -305,7 +304,7 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
         text = " ".join(document_lines(documents[path])[line - 1].split())
         return place_words(label_of(text) if shown_line(path, text) is not None else "", line, path, here)
 
-    pool = _pool(marker, gaps, order, {*documents, *unread})
+    pool = _pool(marker, gaps, order, {*documents, *unread}, only)
     items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv, named) for at, row in enumerate(pool[:ALL], 1)]
     listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
 

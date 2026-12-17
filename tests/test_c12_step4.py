@@ -2,6 +2,7 @@
 gave — in the stop before it; a named section that was empty there); one requirement is one item of the pause, the other questions of it a line «Ещё: …»; the words of an item read without the code."""
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ from tests.helpers_run import submit_scope
 from tests.test_c12_named import DOC as NAMED_DOC, SECTIONS, TEXT as NAMED_TEXT, _named, _run as _run_named, _scope as _scope_named
 from tests.test_c12_pause import DOC, STATUS_1, TEXT_3, _codes, _scope
 from tests.test_c12_pause_text import _lines, _many, _numbered, _prepare, _status
-from tools import pause_text
+from tools import pause_text, scope_pause
 
 
 def _gap(n: int) -> str:
@@ -147,12 +148,13 @@ def test_the_question_that_is_the_words_of_the_document_comes_first_whatever_the
     assert _items(out)[0]["ask"] == "какой статус вернуть при отказе?"
 
 
-def test_an_item_stands_in_the_best_group_of_its_questions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_an_item_stands_in_the_group_of_the_question_in_the_words_of_the_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     other = "SREQ-0001 вопрос поле (docs/requirements.md:3) — не сказано, какой длины поле — какая длина?"
     status = "SREQ-0001 вопрос (src/main/Orders.java:12) — код не называет статус — какой статус вернуть при отказе?"
     out = _prepare(capsys, _many(tmp_path, monkeypatch, capsys, _lines(2), [other, status], pause=True))
-    assert len(_items(out)) == 1 and _items(out)[0]["group"] == "статус" and "Каким статусом отвечать\n1. " in out["pause_text"]
-    assert _items(out)[0]["ask"] == "какая длина?"  # the words of the document are the item; the code's question is the line more
+    item = _items(out)[0]
+    assert len(_items(out)) == 1 and item["group"] == "другое" and item["ask"] == "какая длина?" and item["phrase"] == ""  # no phrase of a status for a question of a length
+    assert item["also"] == ["Код не называет статус. Какой статус вернуть при отказе?"]
 
 
 def test_a_mark_of_unset_and_a_question_of_one_requirement_are_one_item(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -202,3 +204,11 @@ def test_the_two_halves_of_an_item_are_joined_by_one_sentence_end(unclear: str) 
                                              ("createdAt is not named", "createdAt is not named")])
 def test_the_capital_letter_does_not_touch_the_name_of_a_field(said: str, shown: str) -> None:
     assert pause_text._capital(said) == shown
+
+
+def test_the_place_of_a_requirement_is_found_in_a_big_document_in_a_time_that_does_not_grow_with_the_product() -> None:
+    lines = [f"FR-{n:05d}. Операция номер {n} обрабатывает запрос и отвечает по документу." for n in range(30000)]
+    requirements = [{"source_requirement_id": f"SREQ-{n:04d}", "text": lines[n * 90], "provenance": [f"docs/big.md:{n * 90 + 1 - 3}"]} for n in range(300)]  # every old line is three above where it stands now
+    began = time.process_time()
+    places = scope_pause._places(requirements, {"docs/big.md": "\n".join(lines)}, moved=True)
+    assert time.process_time() - began < 5 and places["SREQ-0007"] == ("docs/big.md", 7 * 90 + 1) and places["SREQ-0299"] == ("docs/big.md", 299 * 90 + 1)

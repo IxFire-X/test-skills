@@ -184,11 +184,11 @@ def test_the_answer_continue_lets_the_run_go_on(tmp_path: Path, monkeypatch: pyt
     assert _scope(root)["pending"] is False
 
 
-def test_a_run_after_an_edit_that_left_the_section_empty_stops_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_run_after_an_edit_that_left_the_section_empty_does_not_stop_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     first = _run(tmp_path, monkeypatch, capsys, SECTIONS)
     assert _scope(first)["pending"] is True
     again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, TEXT.replace("Список визитов — по 5", "Список визитов — по 10")))
-    assert again["pending"] is True and again["round"] is None and _named(again) == [("Пустой", True)]  # the edit did not fill the section: the human is told again (no round lifts this reason)
+    assert again["pending"] is False and again["round"] == first.name and _named(again) == [("Пустой", True)]  # the human was shown this section empty: the line stays for the file and the report, the stop does not
 
 
 def test_a_round_that_lifts_a_gap_does_not_say_it_lifted_the_stop_a_named_section_keeps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

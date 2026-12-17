@@ -102,7 +102,7 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
     attempt_id = str(attempt["attempt_id"])
     texts = scope_pause.document_texts(root, attempt_id, state)
     published = scope_pause.published_scope(root, attempt_id, state)
-    pending = False
+    pending, fresh = False, None
     if published is not None:
         head = NEXT_PLANNED
         excluded = {str(row["source_requirement_id"]) for row in published["out_of_scope"]}
@@ -110,6 +110,7 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
     else:
         scope = scope_pause.scope_state(root, attempt_id, state, marker)
         pending = scope["pending"]
+        fresh = None if scope.get("fresh") is None else set(scope["fresh"])  # a round stops on what is new to the human only: the others do not wait
         reasons = {row["code"] for row in scope["reasons"]}
         head = (NEXT_GOING if not pending else NEXT_PAUSE if reasons & {"gap", "tbd"} else NEXT_PAUSE_THEME if "theme" in reasons else NEXT_PAUSE_NAMED if "named" in reasons
                 else NEXT_PAUSE_REQUEST)
@@ -121,8 +122,9 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
     status = {}
     for requirement in requirements:
         code = str(requirement["source_requirement_id"])
-        status[code] = (EXCLUDED if code in excluded else WAITING if pending and code in gaps else WAITING_THEME if pending and code in themed
-                        else WAITING_CUT if pending and code in cut else UNCLEAR if code in cut
+        waits = pending and (fresh is None or code in fresh)
+        status[code] = (EXCLUDED if code in excluded else WAITING if waits and code in gaps else WAITING_THEME if waits and code in themed
+                        else WAITING_CUT if waits and code in cut else UNCLEAR if code in cut
                         else ASKED if code in asked else IN_CASES)
     return head, status
 

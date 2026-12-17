@@ -303,7 +303,7 @@ def test_a_document_among_several_that_changed_is_another_round(tmp_path: Path, 
 
 
 def test_a_stop_by_the_request_is_a_round_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    first = _run(tmp_path, monkeypatch, capsys, [], pause=True)
+    first = _run(tmp_path, monkeypatch, capsys, [GAP], pause=True)  # the gap stood in the stop the human asked for: he saw it
     scope = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED))
     assert scope["pending"] is False and scope["round"] == first.name
 
