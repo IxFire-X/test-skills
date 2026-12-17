@@ -324,9 +324,22 @@ def test_an_old_phrase_with_both_halves_has_no_topic() -> None:
     assert _requirement(_data(notes=[note]), "U01")["div"] == [{"doc": "отказ 422", "code": "создаёт пользователя", "at": []}]
 
 
-def test_an_old_phrase_that_is_read_in_no_way_stays_one_phrase_without_empty_halves() -> None:
-    note = {"kind": "sentence", "number": "SREQ-1", "topic": "", "doc": "", "code": "", "why": "", "places": [], "ask": "", "text": "SREQ-1: странная фраза без подписей"}
-    assert _requirement(_data(notes=[note]), "U01")["div"] == [{"text": "U01: странная фраза без подписей", "at": []}]
+def _phrase(**more) -> dict:
+    return {"kind": "sentence", "number": "SREQ-1", "topic": "", "doc": "", "code": "", "why": "", "places": [], "ask": "", "text": "SREQ-1: обход тегов не проверялся", **more}
+
+
+def test_an_old_phrase_that_is_read_in_no_way_is_a_note_of_the_reading_not_a_divergence() -> None:
+    row = _requirement(_data(notes=[_phrase()]), "U01")
+    assert (row["div"], row["note"]) == ([], [{"text": "U01: обход тегов не проверялся", "at": []}])
+
+
+def test_a_phrase_read_in_no_way_is_no_divergence_of_the_count() -> None:
+    assert _facts(notes=[_phrase(), _phrase(number="SREQ-3")])["summary"]["code"]["divergent"] == []
+
+
+def test_a_requirement_with_a_pair_and_a_phrase_keeps_both_apart() -> None:
+    row = _requirement(_data(notes=[_pair(), _phrase()]), "U01")
+    assert (len(row["div"]), len(row["note"])) == (1, 1)
 
 
 def test_a_note_of_no_requirement_is_counted_and_not_shown() -> None:
@@ -474,3 +487,62 @@ def test_five_hundred_cases_are_built_in_seconds() -> None:
     started = time.monotonic()
     _data(cases=cases, sources={})
     assert time.monotonic() - started < 5
+
+
+# one line of the document is one requirement of the page
+def _split_line() -> dict:
+    """The marker split U01 (line 4) in two: SREQ-1 and SREQ-5 stand on the same line."""
+    return _document(FOUR + [("TC-5", ["SREQ-5"], ["negative"], "MEDIUM")], lines={"SREQ-5": 4})
+
+
+def test_two_requirements_of_the_markup_on_one_line_are_one_requirement_of_the_page() -> None:
+    data = _data(document=_split_line(), numbers={f"TC-{n}": n for n in range(1, 6)})
+    assert [row["code"] for row in data["requirements"]] == ["U01", "U02", "T01", "T02"]
+
+
+def test_the_cases_and_the_notes_of_both_halves_of_a_line_are_of_its_requirement() -> None:
+    facts = _facts(document=_split_line(), numbers={f"TC-{n}": n for n in range(1, 6)}, notes=[_pair("SREQ-5")])
+    data = facts["data"]
+    assert ([case["home"] for case in data["cases"] if case["id"] in ("ТК-1", "ТК-5")], len(_requirement(data, "U01")["div"]), facts["summary"]["numbers"]["requirements"]) == (["U01", "U01"], 1, 4)
+
+
+# a number of a case is the document's: no number, no page
+def test_a_case_without_a_number_of_the_document_gives_no_data() -> None:
+    facts = _facts(numbers={"TC-1": 1, "TC-2": 2, "TC-3": 3})
+    assert (facts["data"], facts["reason"], facts["missing"]) == (None, "NO_NUMBER", ["TC-4"])
+
+
+def test_the_summary_of_a_run_without_numbers_is_still_there() -> None:
+    facts = _facts(numbers={})
+    assert (facts["summary"]["trust"]["ok"], facts["summary"]["numbers"]["requirements"]) == (True, 4)
+
+
+# a line of somebody's text on the page goes by the rule of requirements.md
+HIDDEN = "не показано"
+SECRET = "password: Zxcvbnm98765"
+
+
+def test_a_requirement_with_a_password_is_not_shown() -> None:
+    text = TEXT.replace("Вход по логину и паролю.".encode(), f"Вход: {SECRET} для администратора.".encode())
+    row = _requirement(_data(sources={DOC: text}), "U02")
+    assert (row["lead"], row["rest"], row["scenes"]) == (HIDDEN, "", [])
+
+
+def test_a_note_with_a_password_is_not_shown() -> None:
+    row = _requirement(_data(notes=[_pair(doc=f"отказ, {SECRET}", why=SECRET)]), "U01")["div"][0]
+    assert (row["doc"], row["why"], row["code"]) == (HIDDEN, HIDDEN, "создаёт пользователя")
+
+
+def test_a_phrase_and_a_question_with_a_password_are_not_shown() -> None:
+    note = _phrase(text=f"SREQ-1: {SECRET}")
+    ask = {"kind": "question", "number": "SREQ-2", "topic": "Вход", "ask": f"Это {SECRET} верно?", "doc": "", "code": "", "why": "", "places": [], "text": ""}
+    data = _data(notes=[note, ask])
+    assert (_requirement(data, "U01")["note"][0]["text"], _requirement(data, "U02")["ask"][0]["ask"]) == (HIDDEN, HIDDEN)
+
+
+def test_a_case_with_a_password_in_a_step_is_not_shown_in_that_step() -> None:
+    document = _document(FOUR)
+    step = document["test_cases"][0]["steps"][0]
+    step["action"], step["test_data"], step["expectations"][0]["text"] = f"Войти, {SECRET}", SECRET, f"Ответ 200, {SECRET}"
+    case = _case(_data(document=document), "ТК-1")
+    assert case["steps"] == [[HIDDEN, HIDDEN, HIDDEN]]
