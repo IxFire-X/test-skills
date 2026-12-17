@@ -298,7 +298,7 @@ def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path,
 
 
 def test_the_first_report_warns_where_the_marking_retold_the_document_and_the_report_of_a_repeat_does_not(source: dict, repeated: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(carry, "paraphrase_counts", lambda root, attempt_id: {"verbatim": 1, "total": 4})
+    monkeypatch.setattr(carry, "paraphrase_counts", lambda root, attempt_id, state: {"verbatim": 1, "total": 4})
     document = source["project"] / DOCUMENT  # a report reads the document as the run read it: later tests changed it
     document.write_text("# Требования\n\n" + "\n".join(_lines()) + "\n", encoding="utf-8")
     first = run_report.build_report(source["project"], source["run_root"].name)[0]
@@ -340,8 +340,8 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     title = next(case["title"] for case in read_effective_canonical(root, attempt_id)["document"]["test_cases"] if case["case_id"] == "TC-B1-0002")
     assert new.name.endswith(".только-новые-1.csv") and [row[1] for row in only[1:] if row[1]] == [title] and title in [row[1] for row in rows]  # the head and the one case written anew
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)  # the exit code of a run of cases is not zero: nothing is verified by execution
-    shown = lambda path: path.relative_to(source["project"]).as_posix()  # noqa: E731
-    assert finished["human_summary"] == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите {shown(new)} (1 кейс); не загружали — {shown(full)}.", finished
+    new_path, full_path = (path.relative_to(source["project"]).as_posix() for path in (new, full))
+    assert finished["human_summary"] == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите {new_path} (1 кейс); не загружали — {full_path}.", finished
 
 
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:

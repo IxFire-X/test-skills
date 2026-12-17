@@ -246,11 +246,9 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
 def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
     """Of a run that carries cases: its second CSV (the path from the project; ``None`` where nothing was written anew) and the number of its cases; ``None`` for a run that carries none.
     The file is looked for by its name in the folder of the set — nothing of the carry is read."""
-    from tools.carry import CARRIED_KIND, NEW_ONLY  # the carry is above this module: up the layers only inside a function
-    from tools.run_journal import derive_state  # the journal of a run: the same
-    from tools.run_receipts import publication_in  # the receipts of a run: the same
+    from tools.carry import NEW_ONLY, carries  # the carry is above this module: up the layers only inside a function
 
-    if not document or publication_in(state if state is not None else derive_state(root), attempt_id, CARRIED_KIND) is None:
+    if not document or not carries(root, attempt_id, state):
         return None
     base = f"{document['document_id']}.r{document['revision']}.zephyr-scale.{NEW_ONLY}-"
     found = sorted((path, int(path.name.removeprefix(base).removesuffix(".csv"))) for path in (root / "published").glob(f"{base}*.csv") if path.name.removeprefix(base).removesuffix(".csv").isdigit())

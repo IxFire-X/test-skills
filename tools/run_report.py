@@ -1398,7 +1398,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
     classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
                                           for row in status.get("quarantine") or []], execution, automation)
     moved = carry_facts(root, attempt_id, state, document if canon_basis is None else None)  # what the run carried: the warnings and the lines say it
-    retold = found if attempt_id and not moved and (found := paraphrase_counts(root, attempt_id)) and _paraphrase_line(found["verbatim"], found["total"]) else None  # the first report: a document the marking mostly retold
+    retold = found if attempt_id and not moved and (found := paraphrase_counts(root, attempt_id, state)) and _paraphrase_line(found["verbatim"], found["total"]) else None  # the first report: a document the marking mostly retold
 
     report = {
         "schema_version": "1.0.0", "run_id": run["manifest"]["run_id"], "policy_profile": run["manifest"]["policy_profile"], "test_level": test_level(project, root, attempt),

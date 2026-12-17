@@ -1218,11 +1218,11 @@ def _line(run_id: str | None, code: str, text: str) -> str:
 def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> Mapping[str, Any] | None:
     """The value of the receipt ``carried-cases`` of a run where it is for the plan *plan_digest*: None without one, or with one for another plan — the
     agent put the ordinary plan, and the receipt holds nothing."""
-    from tools import pilot_state
+    from tools.run_receipts import publication_in, read_attempt_receipt  # the owner of the receipts: the facade is not reached for more often (test_pilot_state_refs)
 
-    if pilot_state.publication_in(state, attempt_id, CARRIED_KIND) is None:
+    if publication_in(state, attempt_id, CARRIED_KIND) is None:
         return None
-    value = pilot_state.read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
+    value = read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
     return value if value["plan_digest"] == plan_digest else None
 
 
@@ -1900,6 +1900,22 @@ def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, 
     return render_zephyr_csv_validated({**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}, profile, naming).payload
 
 
+def carries(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
+    """Whether the attempt published the receipt ``carried-cases``.  A run that carries nothing — most runs — has no such file: it is looked for on the disk first, and the journal is
+    read (*state*, or the one of the run) only where the file is, so the commands of a run that carries nothing read no more than they did."""
+    from tools.pilot_state import receipt_target  # the one name of the place of a receipt: the facade holds it
+
+    try:
+        if not receipt_target(Path(root), attempt_id, CARRIED_KIND).is_file():
+            return False
+    except (OSError, ValueError):
+        return False
+    from tools.run_journal import derive_state  # the journal of a run is above this module: up the layers only inside a function
+    from tools.run_receipts import publication_in  # the owner of the receipts
+
+    return publication_in(state if state is not None else derive_state(Path(root)), attempt_id, CARRIED_KIND) is not None
+
+
 def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> Path | None:
     """The second CSV of a repeat that carries, beside the CSV of the set: only the cases of *effective* written anew (by the id and digest the receipt ``carried-cases`` names), in the
     folder of the set, created once — the same bytes again are the file that is there.  None where the run carries nothing or nothing was written anew; the path where it is."""
@@ -1907,12 +1923,11 @@ def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], pr
     from tools.confined_output import create_confined_bytes_exclusive  # the files of a set are above this module: the same
     from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
     from tools.run_journal import derive_state  # the journal of a run is above this module: the same
-    from tools.run_receipts import publication_in  # the receipts of a run: the same
     from tools.run_store import project_of  # the store of the runs: the same
 
-    state = derive_state(root)
-    if publication_in(state, attempt_id, CARRIED_KIND) is None:
+    if not carries(root, attempt_id):
         return None
+    state = derive_state(root)
     recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
     if recorded is None:
         return None
@@ -1924,13 +1939,14 @@ def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], pr
     return target
 
 
-def paraphrase_counts(root: Path, attempt_id: str) -> dict[str, int] | None:
+def paraphrase_counts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, int] | None:
     """Of the requirements of the marking of this run, how many stand word for word on a line of their document (``verbatim``) and how many there are (``total``), from its receipt
-    ``requirement-blocks``: what the next repeat can carry is that.  None where the run has no such receipt or it does not read."""
-    from tools.run_receipts import read_attempt_receipt  # the receipts of a run are above this module: up the layers only inside a function
+    ``requirement-blocks``: what the next repeat can carry is that.  The journal is the one the report holds (*state*).  None where the run has no such receipt or it does not read."""
+    from tools.pilot_state import read_attempt_receipt_with_state, run_root_of  # the reader of a receipt by a state in hand: the facade holds it
 
     try:
-        rows = read_attempt_receipt(root, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]["requirements"]
+        project, run = run_root_of(root)
+        rows = read_attempt_receipt_with_state(project, run, state, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]["requirements"]
         return {"verbatim": sum(1 for row in rows if row["verbatim"]), "total": len(rows)}
     except (KeyError, OSError, TypeError, ValueError):
         return None
@@ -1943,11 +1959,12 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
     have fewer cases than they had (``fewer_cases``) — and, where the generator of a mixed batch was asked for what the carry lost and the set still lacks it, ``unmet`` — the rows
     (``unmet_needs``, at most ``UNMET_SHOWN``) and ``unmet_count`` — the records of this run; the earlier run is read only for what the human needs of its set (``_earlier_facts``: the file of its
     document of cases and the numbers of its cases) and nothing of it where it does not read; None for a run that carries nothing, or without an accepted set."""
-    from tools import model_inputs, pilot_state
+    from tools import model_inputs
     from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
+    from tools.run_receipts import publication_in  # the owner of the receipts: the facade is not reached for more often (test_pilot_state_refs)
     from tools.run_store import project_of
 
-    if accepted is None or pilot_state.publication_in(state, attempt_id, CARRIED_KIND) is None:
+    if accepted is None or publication_in(state, attempt_id, CARRIED_KIND) is None:
         return None
     try:
         recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])

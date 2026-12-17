@@ -232,6 +232,13 @@ def test_the_reason_of_the_lines_outside_the_requirements_says_where_to_put_the_
                                                                          "или сразу под ней: новый раздел заставляет писать все кейсы заново")
 
 
+def test_a_run_without_the_receipt_of_a_carry_reads_no_journal(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_journal
+
+    monkeypatch.setattr(run_journal, "derive_state", lambda *_args: pytest.fail("the journal is read"))
+    assert carry.carries(tmp_path, "a" * 32) is False and carry.carries(tmp_path, "not an attempt") is False
+
+
 # ---- the second file is made where a set is published ----------------------------------------------------------------------------------------
 
 def test_the_set_a_rework_closes_is_offered_for_the_second_file(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
