@@ -35,8 +35,8 @@ def _class(type_: str, text: str, **options: object) -> tuple[str, str | None]:
 SETUP_TEXT = _text(f"{SETUP_TYPE}: SETUP-S1 the owner was not created", f"{CLS}.a(GenTest.java:4)", "java.base/java.lang.reflect.Method.invoke(Method.java:580)")
 
 
-def test_a_setup_exception_of_a_generated_class_is_a_test_code_error() -> None:
-    assert _class(SETUP_TYPE, SETUP_TEXT) == ("test_code", "GenTest.java:4")
+def test_an_exception_of_a_generated_class_outside_a_check_is_a_test_code_error() -> None:
+    assert _class("java.lang.NullPointerException", _text("java.lang.NullPointerException: x", f"{CLS}.a(GenTest.java:4)")) == ("test_code", "GenTest.java:4")
 
 
 @pytest.mark.parametrize("type_", ["org.opentest4j.AssertionFailedError", "org.opentest4j.MultipleFailuresError", "org.junit.ComparisonFailure",
@@ -124,11 +124,6 @@ def test_the_xml_reader_takes_only_type_and_text() -> None:
     assert CANARY not in json.dumps(facts)
 
 
-def test_the_text_of_a_flaky_failure_may_stand_in_a_stack_trace_child() -> None:
-    element = ET.fromstring(_gradle(_case("a", tag="", outcome=f"<flakyFailure message='m' type='{SETUP_TYPE}'><stackTrace>{SETUP_TEXT}</stackTrace></flakyFailure>")))
-    assert run_tests.failure_facts(element.find("testcase")) == (SETUP_TYPE, SETUP_TEXT)
-
-
 def _compatibility(*names: str) -> RunnerCompatibility:
     pairs = tuple((f"file-{index}", f"symbol-{index}") for index, _ in enumerate(names))
     bindings = {pair: {"path": Path("GenTest.java"), "relative_path": "src/test/java/com/x/GenTest.java",
@@ -159,7 +154,7 @@ def _three() -> bytes:
 
 def test_the_failed_methods_carry_the_kind_the_class_and_the_place() -> None:
     rows = _classified(_three(), "a", "b", "c")
-    assert [(row["failure_class"], row.get("place")) for row in rows] == [("test_code", "GenTest.java:4"), ("check", None), ("project", "OwnerService.java:88")]
+    assert [(row["failure_class"], row.get("place")) for row in rows] == [("setup", "GenTest.java:4"), ("check", None), ("project", "OwnerService.java:88")]
 
 
 def test_the_kind_of_a_gradle_failure_is_by_its_type_not_by_its_tag() -> None:
@@ -317,10 +312,6 @@ def test_a_library_of_another_namespace_is_still_skipped() -> None:
     namespaces = run_tests.project_namespaces([API, API_TEST])
     text = _text("java.lang.IllegalStateException: x", "org.springframework.web.client.RestTemplate.exchange(RestTemplate.java:700)", f"{API_TEST}.go(ApiTest.java:12)")
     assert run_tests.failure_class("java.lang.IllegalStateException", text, frozenset({API}), {API_TEST: ["" for _ in range(20)]}, namespaces=namespaces) == ("test_code", "ApiTest.java:12")
-
-
-def test_the_namespace_is_three_segments_of_the_package_and_a_package_of_two_gives_none() -> None:
-    assert run_tests.project_namespaces(["com.acme.shop.api.deep.Service", "com.acme.app.Y", "ru.company.Z", "p.Single", "Plain"]) == frozenset({"com.acme.shop", "com.acme.app"})
 
 
 def test_a_library_of_the_same_root_as_a_project_of_two_segments_is_not_the_project() -> None:

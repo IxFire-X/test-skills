@@ -1,14 +1,14 @@
 """C20 step 1: what the human reads of the kinds of a failure — the first line of the report, the list of findings, the line about the flaky tests,
 the lines of ``ingest`` and the stand (handoff/v010/plans/c20-plan.md § 3.3; the lines are approved by the lead, 17.12).
 
-The first line says it in the words of a person who reads it the first time: «77 тестов сломались сами, до проверки; 16 нашли расхождение»."""
+The first line says it in the words of a person who reads it the first time: «77 — не удалась подготовка; 16 нашли расхождение».  Round 2 (17.12): no word says
+a failure of the test is not a fault of the application — the set-up of a test asks the application, and its wrong answer is the application's."""
 from __future__ import annotations
 
 import pytest
 
 from tests.test_report_first_line import CASES_ONLY, CLOSED, MODE_B, RED, WHOLE
 from tools import exec_commands, exec_runner, project_inventory, quarantine, run_report, stand
-from tools.run_pipeline import build_parser
 from tools.run_report import _acceptance_lines
 
 FIRST = "**Кейсы: принято 66 из 66. Автотесты: упали {failed} из {total} методов{kinds}, причин: 5. Прогон не принят.**"
@@ -27,18 +27,19 @@ def _first(report: dict) -> str:
 
 
 def test_the_report_names_the_kinds() -> None:
-    assert _first(_report({"test_code": 77, "check": 16})) == FIRST.format(failed=93, total=93, kinds=" (77 тестов сломались сами, до проверки; 16 нашли расхождение)")
+    assert _first(_report({"setup": 77, "check": 16})) == FIRST.format(failed=93, total=93, kinds=" (77 — не удалась подготовка; 16 нашли расхождение)")
 
 
 @pytest.mark.parametrize(("kinds", "words"), [
-    ({"test_code": 1}, "1 тест сломался сам, до проверки"),
-    ({"test_code": 2}, "2 теста сломались сами, до проверки"),
-    ({"test_code": 21}, "21 тест сломался сам, до проверки"),
+    ({"setup": 1}, "1 — не удалась подготовка"),
+    ({"setup": 21}, "21 — не удалась подготовка"),
+    ({"test_code": 2}, "2 — исключение в коде теста, вне проверки"),
     ({"check": 1}, "1 нашёл расхождение"),
     ({"check": 5}, "5 нашли расхождение"),
-    ({"project": 14}, "14 дошли до кода проекта, и он бросил исключение"),
+    ({"project": 14}, "14 — исключение в коде проекта"),
     ({"unclear": 3}, "3 — по трассе не определить"),
-    ({"check": 55, "project": 14, "unclear": 3}, "55 нашли расхождение; 14 дошли до кода проекта, и он бросил исключение; 3 — по трассе не определить"),
+    ({"setup": 55, "check": 16, "test_code": 2, "project": 14, "unclear": 3},
+     "55 — не удалась подготовка; 16 нашли расхождение; 2 — исключение в коде теста, вне проверки; 14 — исключение в коде проекта; 3 — по трассе не определить"),
 ])
 def test_the_words_of_each_kind(kinds: dict, words: str) -> None:
     assert f"({words})" in _first(_report(kinds))
@@ -49,18 +50,34 @@ def test_a_report_of_an_older_run_has_no_kinds() -> None:
 
 
 def test_cases_only_report_has_no_kind_words() -> None:
-    line = _first({**_report({"test_code": 77, "check": 16}), "policy_profile": CASES_ONLY, "counts": CLOSED})
-    assert "сломались" not in line and "расхождение" not in line
+    line = _first({**_report({"setup": 77, "check": 16}), "policy_profile": CASES_ONLY, "counts": CLOSED})
+    assert "подготовка" not in line and "расхождение" not in line
 
 
 def _findings(report: dict) -> str:
     return next(line for line in _acceptance_lines(report) if line.startswith("Находки:"))
 
 
-def test_the_findings_paragraph_defines_the_four_kinds() -> None:
+def test_the_findings_paragraph_defines_the_five_kinds() -> None:
     paragraph = _findings(_report({"test_code": 1}, 1, quarantine=[{"failure_class": "test_code"}]))
-    assert all(word in paragraph for word in ("«проверка» — ", "«исключение в коде проекта» — ", "«ошибка кода теста» — ", "«неясно» — "))
+    assert all(word in paragraph for word in ("«проверка» — ", "«подготовка» — ", "«исключение в коде проекта» — ", "«исключение в коде теста» — ", "«неясно» — "))
     assert "assertion_failed" not in paragraph and "error — " not in paragraph
+
+
+def test_the_paragraph_says_of_a_setup_that_the_answer_may_be_the_application() -> None:
+    paragraph = _findings(_report({"setup": 1}, 1, quarantine=[{"failure_class": "setup"}]))
+    assert ("«подготовка» — проверка кейса не выполнялась: на подготовительный запрос пришёл не тот ответ; причина — данные, доступ, адрес стенда или само приложение, "
+            "прочтите ответ в тексте падения") in paragraph
+    assert ("«исключение в коде теста» — тест упал вне проверки: чаще ошибка самого теста, но так же выглядит и неожиданный ответ приложения — прочтите текст падения") in paragraph
+
+
+def test_no_word_of_the_package_tells_that_a_failure_of_the_test_is_not_a_fault_of_the_application() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    texts = [path for pattern in ("tools/*.py", "skills/**/*.md", "docs/*.md", "*.md") for path in root.glob(pattern)]
+    said = [path.name for path in texts if any(phrase in path.read_text(encoding="utf-8") for phrase in ("сломались сами", "сломался сам", "до проверки", "это не дефект приложения"))]
+    assert texts and said == []
 
 
 def test_the_findings_paragraph_of_an_older_run_is_as_it_was() -> None:
@@ -68,7 +85,8 @@ def test_the_findings_paragraph_of_an_older_run_is_as_it_was() -> None:
 
 
 @pytest.mark.parametrize(("fields", "kind"), [
-    ({"failure_class": "test_code"}, "ошибка кода теста"),
+    ({"failure_class": "test_code"}, "исключение в коде теста"),
+    ({"failure_class": "setup"}, "подготовка"),
     ({"failure_class": "check"}, "проверка"),
     ({"failure_class": "project", "place": "OwnerService.java:88"}, "исключение в коде проекта: OwnerService.java:88"),
     ({"failure_class": "unclear"}, "неясно"),
@@ -86,24 +104,39 @@ def test_a_place_that_reads_as_a_secret_is_not_shown() -> None:
 
 # --- flaky tests ------------------------------------------------------------------------------------------------------------------------------
 
-NEW_RUN = "scan с теми же --module, --docs, --profile и флагом --new-run"
+FIX = "новый прогон того же запроса: scan --project . --docs docs --module . --profile local-pilot-v1 --new-run"
 
 
-def test_the_line_about_the_flaky_tests_says_what_to_do() -> None:
-    assert quarantine.flaky_line(["ApiTest.a", "ApiTest.b"], 2) == (
+def test_the_line_about_the_flaky_tests_of_a_run_without_a_result_says_what_to_do() -> None:
+    assert quarantine.flaky_line(["ApiTest.a", "ApiTest.b"], 2, FIX) == (
         "Нестабильных тестов: 2 (упали, на повторе прошли): ApiTest.a, ApiTest.b. Нестабильный тест не считается прошедшим, поэтому результат запуска не определён. "
-        f"Результат этой попытки записан и не меняется: разберитесь с этими тестами и начните новый прогон — {NEW_RUN}.")
+        f"Результат этой попытки записан и не меняется: разберитесь с этими тестами, затем {FIX}")
+
+
+def test_the_line_beside_a_failed_run_does_not_say_the_result_is_not_known() -> None:
+    line = quarantine.flaky_line(["ApiTest.a"], 1, FIX, failed=True)
+    assert line == "Ещё нестабильных: 1 (упали, на повторе прошли): ApiTest.a. Нестабильный тест не считается прошедшим."
+    assert "не определён" not in line and "прогон" not in line
 
 
 def test_the_line_about_the_flaky_tests_shows_five_names_and_the_count() -> None:
-    line = quarantine.flaky_line([f"T.m{index}" for index in range(7)], 7)
+    line = quarantine.flaky_line([f"T.m{index}" for index in range(7)], 7, FIX)
     assert "T.m0, T.m1, T.m2, T.m3, T.m4 и ещё 2." in line and "T.m5" not in line and line.startswith("Нестабильных тестов: 7 ")
-    assert "и ещё 3." in quarantine.flaky_line([f"T.m{index}" for index in range(5)], 8)  # more flaky tests than the receipt named
+    assert "и ещё 3." in quarantine.flaky_line([f"T.m{index}" for index in range(5)], 8, FIX)  # more flaky tests than the receipt named
 
 
-def test_the_advice_of_the_flaky_line_is_a_command_the_scan_takes() -> None:
-    args = build_parser().parse_args(["scan", "--project", ".", "--docs", "docs", "--module", ".", "--profile", "local-pilot-v1", "--new-run"])
-    assert args.new_run is True and all(flag in quarantine.flaky_line(["a"], 1) for flag in ("--module", "--docs", "--profile", "--new-run"))
+def test_the_package_has_one_copy_of_the_advice_of_a_new_run() -> None:
+    from tools import model_inputs
+
+    assert not hasattr(quarantine, "NEW_RUN_ADVICE") and callable(model_inputs.new_run_fix)
+
+
+def test_the_flaky_note_of_ingest_gives_the_command_of_the_run_not_a_phrase_of_its_own(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from tools import model_inputs
+
+    monkeypatch.setattr(model_inputs, "new_run_fix", lambda root: f"FIX-OF-{root.name}")
+    report = {"verdict": "UNKNOWN", "flaky_methods": [{"nodeid": "FILE-1::SYMBOL-1"}]}
+    assert exec_commands._flaky_note(report, {"FILE-1::SYMBOL-1": "ApiTest.a"}, tmp_path)["flaky_note"].endswith(f"затем FIX-OF-{tmp_path.name}")
 
 
 def test_a_flaky_run_is_not_called_lost_in_the_first_line() -> None:
@@ -112,25 +145,57 @@ def test_a_flaky_run_is_not_called_lost_in_the_first_line() -> None:
     assert _first(report) == "**Кейсы: принято 66 из 66. Автотесты: нестабильных 2 из 5 методов (упали, на повторе прошли), результат не определён. Прогон не принят.**"
 
 
-def test_ingest_tells_the_flaky_tests() -> None:
-    report = {"verdict": "UNKNOWN", "flaky_methods": [{"nodeid": "FILE-1::SYMBOL-1"}, {"nodeid": "FILE-1::SYMBOL-2"}]}
+def test_a_failed_run_with_a_flaky_test_has_a_result_and_the_line_does_not_deny_it() -> None:
+    report = _report(None, 1, counts={"automation": True, "execution": "FAIL", "accepted": False, "completion": "COMPLETE"}, flaky={"count": 1, "methods": ["ApiTest.c"], "fix": FIX},
+                     execution_stats={"total": 5, "passed": 3, "failed": 1, "errors": 0, "flaky": 1}, quarantine=[{}], failure_groups=[])
+    lines = _acceptance_lines(report)
+    assert "упали 1 из 5 методов" in lines[2] and quarantine.flaky_line(["ApiTest.c"], 1, FIX, failed=True) in lines
+    assert not any("результат запуска не определён" in line for line in lines)
+
+
+def test_ingest_tells_the_flaky_tests_and_a_failed_run_has_the_other_words(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from tools import model_inputs
+
+    monkeypatch.setattr(model_inputs, "new_run_fix", lambda root: FIX)
     names = {"FILE-1::SYMBOL-1": "ApiTest.a", "FILE-1::SYMBOL-2": "ApiTest.b"}
-    assert exec_commands._flaky_note(report, names) == {"flaky_note": quarantine.flaky_line(["ApiTest.a", "ApiTest.b"], 2)}
+    flaky = [{"nodeid": "FILE-1::SYMBOL-1"}, {"nodeid": "FILE-1::SYMBOL-2"}]
+    assert exec_commands._flaky_note({"verdict": "UNKNOWN", "flaky_methods": flaky}, names, tmp_path) == {"flaky_note": quarantine.flaky_line(["ApiTest.a", "ApiTest.b"], 2, FIX)}
+    assert exec_commands._flaky_note({"verdict": "FAIL", "flaky_methods": flaky}, names, tmp_path) == {"flaky_note": quarantine.flaky_line(["ApiTest.a", "ApiTest.b"], 2, FIX, failed=True)}
 
 
-def test_ingest_says_nothing_of_a_run_without_flaky_tests() -> None:
-    assert exec_commands._flaky_note({"verdict": "PASS"}, {}) == {}
+def test_ingest_says_nothing_of_a_run_without_flaky_tests(tmp_path) -> None:
+    assert exec_commands._flaky_note({"verdict": "PASS"}, {}, tmp_path) == {}
+
+
+def test_the_line_of_numbers_for_the_human_counts_the_flaky_tests(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+    from tools.run_facts import run_numbers
+
+    rows = [{"file_id": "F", "symbol_id": name, "status": status} for name, status in (("a", "PASSED"), ("b", "FAILED"), ("c", "FLAKY"), ("d", "FLAKY"))]
+    payload = {"verdict": "FAIL", "execution_source": {"statement": "reports"}, "execution_evidence": rows, "stats": {"total": 4, "passed": 1, "failed": 1, "errors": 0, "skipped": 0, "flaky": 2}}
+    symbols = [{"file_id": "F", "symbol_id": name, "locator": {"kind": "python_module_function", "function_name": f"test_{name}"}} for name in "abcd"]
+    monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: {"record": {"payload": payload}})
+    monkeypatch.setattr(pilot_state, "derive_state", lambda *_args: {"events": []})
+    monkeypatch.setattr(run_report, "automation_artifact", lambda *_args: {"artifacts": {"generated_symbols": symbols}})
+    assert run_numbers(tmp_path, "0" * 32)["for_human"] == ("По отчётам пакета: тестовых методов 4, прошли 1, упали 1, пропущены 0, нестабильных 2; упали: test_b. Сверьте с выводом вашей сборки.")
+
+
+def test_how_to_use_says_what_a_flaky_run_is() -> None:
+    from pathlib import Path
+
+    guide = (Path(__file__).resolve().parent.parent / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+    assert any("UNKNOWN" in line and "нестабильн" in line for line in guide.splitlines())
 
 
 # --- ingest: the classes and the stand -------------------------------------------------------------------------------------------------------
 
 def _methods(**counts: int) -> list[dict]:
-    return [{"nodeid": f"FILE-1::SYMBOL-{kind}-{index}", "kind": "error", "message": "SETUP-S1 owner was not created", "failure_type": "com.x.GenTest$SetupFailed",
+    return [{"nodeid": f"FILE-1::SYMBOL-{kind}-{index}", "kind": "error", "message": f"SETUP-S{index}: 403 " + '{"detail":"Forbidden"}', "failure_type": "com.x.GenTest$SetupFailed",
              "failure_class": kind} for kind, count in counts.items() for index in range(count)]
 
 
 def test_ingest_counts_the_classes() -> None:
-    assert exec_commands._failure_classes({"failed_methods": _methods(test_code=15, check=81)}) == {"failure_classes": {"test_code": 15, "check": 81}}
+    assert exec_commands._failure_classes({"failed_methods": _methods(setup=15, check=81)}) == {"failure_classes": {"setup": 15, "check": 81}}
 
 
 def test_ingest_of_a_run_without_classes_says_none() -> None:
@@ -143,38 +208,104 @@ def at_a_stand(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stand, "module_stand", lambda *_: {"service_url_env": "PETCLINIC_URL", "tests_only": False})
 
 
-def _stand_note(report: dict) -> dict:
-    return exec_commands._stand_fail_note(None, None, {}, report)
+def _stand_note(rows: list[dict], passed: int | None = 0) -> dict:
+    return exec_commands._stand_fail_note(None, None, {}, {"failed_methods": rows, **({"stats": {"passed": passed}} if passed is not None else {})})
 
 
-def test_one_kind_of_setup_failure_on_a_stand_stops_with_the_variable(at_a_stand: None) -> None:
-    note = _stand_note({"failed_methods": _methods(test_code=15, check=81)})["stand_fail_note"]
-    assert note == ("Все 15 падений подготовки одинаковы — похоже на адрес или доступ к стенду, а не на ошибку тестов: проверьте адрес и доступ в PETCLINIC_URL "
-                    f"и начните новый прогон — {NEW_RUN}.")
+def _network(count: int, type_: str = "java.net.ConnectException", message: str = "<redacted>") -> list[dict]:
+    return [{"nodeid": f"FILE-1::SYMBOL-net-{index}", "kind": "error", "message": message, "failure_type": type_, "failure_class": "unclear"} for index in range(count)]
 
 
-def test_a_setup_failure_without_a_stand_does_not(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_test_passed_and_the_setups_got_one_answer_stops_with_the_variable(at_a_stand: None) -> None:
+    note = _stand_note(_methods(setup=15, check=81))["stand_fail_note"]
+    assert note == ("Ни один тест не прошёл, и 15 падений подготовки одинаковы (ответ 403): сначала проверьте адрес и доступ в PETCLINIC_URL. "
+                    "Если они верны — это ответ приложения: прочтите текст падения.")
+
+
+def test_the_id_of_the_setup_and_the_time_are_no_part_of_the_key(at_a_stand: None) -> None:
+    rows = _methods(setup=3)
+    for index, row in enumerate(rows):
+        row["message"] = f"SETUP-B1-15{index}-0{index} failed: HTTP 404 " + '{"timestamp":"2026-12-09T02:00:53.498831Z"}'
+    assert "ответ 404" in _stand_note(rows)["stand_fail_note"]
+
+
+def test_a_stand_that_cannot_be_reached_stops_whatever_the_class_of_the_failure(at_a_stand: None) -> None:
+    note = _stand_note(_network(5))["stand_fail_note"]
+    assert note.startswith("Ни один тест не прошёл, и 5 падений подготовки одинаковы (нет соединения): сначала проверьте адрес и доступ в PETCLINIC_URL.")
+
+
+@pytest.mark.parametrize("type_", ["java.net.ConnectException", "java.net.UnknownHostException", "java.net.NoRouteToHostException", "java.net.http.HttpConnectTimeoutException",
+                                   "org.springframework.web.client.ResourceAccessException"])
+def test_the_network_types_of_a_stand(type_: str, at_a_stand: None) -> None:
+    assert "нет соединения" in _stand_note(_network(2, type_))["stand_fail_note"]
+
+
+def test_a_run_with_a_passed_test_says_nothing_of_the_stand(at_a_stand: None) -> None:
+    assert _stand_note(_methods(setup=2), passed=8) == {}  # eight tests passed and POST /orders answers 500: the application, not the address
+
+
+def test_a_run_whose_passed_tests_are_not_known_says_nothing_of_the_stand(at_a_stand: None) -> None:
+    assert _stand_note(_methods(setup=3), passed=None) == {}
+
+
+def test_the_setups_of_two_answers_do_not_make_one_cause(at_a_stand: None) -> None:
+    rows = _methods(setup=3)
+    rows[1]["message"] = "SETUP-S9: 404 not found"
+    assert _stand_note(rows) == {}
+
+
+def test_a_setup_and_a_network_failure_are_two_causes(at_a_stand: None) -> None:
+    assert _stand_note(_methods(setup=2) + _network(2)) == {}
+
+
+def test_setups_with_no_text_or_a_masked_one_have_no_key(at_a_stand: None) -> None:
+    rows = _methods(setup=3)
+    for row in rows:
+        row["message"] = "SETUP-S1: <redacted>"
+    assert _stand_note(rows) == {}
+    for row in rows:
+        row["message"] = ""
+    assert _stand_note(rows) == {}
+
+
+def test_setups_without_the_code_of_an_answer_have_no_key(at_a_stand: None) -> None:
+    rows = _methods(setup=3)
+    for row in rows:
+        row["message"] = "SETUP-B1-150-01: boom"
+    assert _stand_note(rows) == {}
+
+
+def test_an_error_of_the_test_is_no_failure_of_the_stand(at_a_stand: None) -> None:
+    assert _stand_note(_methods(test_code=4)) == {}
+
+
+def test_a_stand_without_a_stand_does_not(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stand, "module_stand", lambda *_: None)
-    assert _stand_note({"failed_methods": _methods(test_code=77)}) == {}
-
-
-def test_different_setup_failures_on_a_stand_do_not(at_a_stand: None) -> None:
-    rows = _methods(test_code=3)
-    rows[1]["message"] = "SETUP-S2 the answer was 500"
-    assert _stand_note({"failed_methods": rows}) == {}
+    assert _stand_note(_methods(setup=77)) == {}
 
 
 def test_a_single_setup_failure_on_a_stand_does_not(at_a_stand: None) -> None:
-    assert _stand_note({"failed_methods": _methods(test_code=1, check=9)}) == {}
+    assert _stand_note(_methods(setup=1, check=9)) == {}
 
 
 def test_checks_alone_on_a_stand_do_not(at_a_stand: None) -> None:
-    assert _stand_note({"failed_methods": _methods(check=16)}) == {}
+    assert _stand_note(_methods(check=16)) == {}
 
 
 def test_the_name_of_the_stand_variable_is_shown_by_the_rule_of_the_words(at_a_stand: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stand, "module_stand", lambda *_: {"service_url_env": "PASSWORD=hunter2hunter2", "tests_only": False})
-    assert "hunter2" not in _stand_note({"failed_methods": _methods(test_code=4)}).get("stand_fail_note", "")
+    assert "hunter2" not in _stand_note(_methods(setup=4)).get("stand_fail_note", "")
+
+
+def test_a_repeated_ingest_tells_the_lines_again(monkeypatch: pytest.MonkeyPatch, tmp_path, at_a_stand: None) -> None:
+    from tools import model_inputs, pilot_state
+
+    monkeypatch.setattr(model_inputs, "new_run_fix", lambda root: FIX)
+    payload = {"verdict": "FAIL", "stats": {"passed": 0}, "failed_methods": _methods(setup=3), "flaky_methods": [{"nodeid": "FILE-1::SYMBOL-1"}]}
+    monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: {"record": {"payload": payload}})
+    monkeypatch.setattr(exec_commands, "_method_names", lambda root: {"FILE-1::SYMBOL-1": "ApiTest.a"})
+    lines = exec_commands._late_lines({"run_root": str(tmp_path), "attempt": {"attempt_id": "A" * 32}, "manifest": {"project": str(tmp_path)}})
+    assert set(lines) == {"failure_classes", "stand_fail_note", "flaky_note"} and lines["failure_classes"] == {"setup": 3}
 
 
 # --- the classes of the project come from the inventory, the generated sources from the answer ----------------------------------------------
@@ -219,9 +350,9 @@ def test_the_generated_sources_are_those_of_the_classes_the_run_bound() -> None:
 
 
 def test_the_report_names_the_flaky_tests_with_what_to_do() -> None:
-    report = _report(None, 0, counts={"automation": True, "execution": "UNKNOWN", "accepted": False, "completion": "COMPLETE"}, flaky={"count": 2, "methods": ["ApiTest.a", "ApiTest.b"]},
+    report = _report(None, 0, counts={"automation": True, "execution": "UNKNOWN", "accepted": False, "completion": "COMPLETE"}, flaky={"count": 2, "methods": ["ApiTest.a", "ApiTest.b"], "fix": FIX},
                      execution_stats={"total": 5, "passed": 3, "failed": 0, "errors": 0, "flaky": 2}, quarantine=[], failure_groups=[])
-    assert quarantine.flaky_line(["ApiTest.a", "ApiTest.b"], 2) in _acceptance_lines(report)
+    assert quarantine.flaky_line(["ApiTest.a", "ApiTest.b"], 2, FIX) in _acceptance_lines(report)
 
 
 def test_the_report_of_a_run_without_flaky_tests_has_no_such_line() -> None:
