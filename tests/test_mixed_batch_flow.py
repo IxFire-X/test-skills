@@ -132,7 +132,7 @@ def test_a_requirement_that_keeps_its_cases_but_not_a_kind_is_named_to_the_gener
     stages, plan = _stages(root, attempt_id), published_plan_of(root, attempt_id)
     row = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]["batches"][0]
     assert (row["kind"], row["fresh"], row["needs"], [item["case_id"] for item in row["cases"]]) == ("mixed", ["SREQ-0002"], [{"requirement": "SREQ-0001", "kinds": ["negative"]}], ["TC-B1-0001"])
-    assert row["dropped"] == [{"case_id": "TC-B1-0002", "code": "CASE_NAMED_ID"}] and row["next_numbers"] == {"case": 2, "requirement": 2}
+    assert row["dropped"] == [{"case_id": "TC-B1-0002", "code": "CASE_NAMED_ID"}] and row["next_numbers"] == {"case": 3, "requirement": 2}  # the number of the dropped case is not given again
     code, asked = _prepare(pack, root, stages["B1"], "--model-id", "model-generator", "--invocation-id", "generator-subagent-3")
     assert code == 0, asked
     context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])

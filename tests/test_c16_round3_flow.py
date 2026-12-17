@@ -69,6 +69,17 @@ def test_a_case_under_the_number_of_a_carried_one_is_refused_and_the_way_out_is_
     assert flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"], "--transport-attempts", "2")[0] == 0  # the way out: the number named
 
 
+def test_a_taken_number_is_refused_also_where_the_rest_of_the_answer_is_whole(pack: Path, late: dict) -> None:
+    root, attempt_id, stages, asked = _opened(pack, late, 2)
+    answer = json.loads(_answer(root, attempt_id, number="0002"))
+    taken = json.loads(json.dumps(answer["test_cases"][0], ensure_ascii=False).replace("TC-B1-0002", "TC-B1-0001").replace("STEP-B1-0002", "STEP-B1-0001").replace("EXP-B1-0002", "EXP-B1-0001"))
+    taken["title"] = "Другой кейс под занятым номером"
+    answer["test_cases"].append(taken)  # the own case of the requirement stays: only the text under the number of the carried one is more
+    Path(asked["answer_slot"]).write_bytes(Path(flows._put(root / "tmp" / "fragment.json", with_digest({key: value for key, value in answer.items() if key != "digest"}))).read_bytes())
+    code, refused = flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"])
+    assert code == 2 and "TC-B1-0001 занят перенесённым кейсом" in json.dumps(refused, ensure_ascii=False), refused  # not written quietly: the carried case would stand in place of it
+
+
 def test_the_file_of_ready_cases_shows_the_operation_of_the_batch_the_code_answers(pack: Path, late: dict) -> None:
     root, attempt_id, _stages, _asked = _opened(pack, late, 2)
     batch_id = published_plan_of(root, attempt_id)["batches"][0]["batch_id"]
