@@ -120,13 +120,15 @@ def _module_run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     return root
 
 
-def test_the_round_is_of_the_documents_of_the_project_not_of_one_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_run_of_another_module_is_no_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = tmp_path / "project"
     _two_modules(project)
     a = _module_run(project, monkeypatch, capsys, "a", TEXT)
     assert _scope(a)["pending"] is True
-    b = _scope(_module_run(project, monkeypatch, capsys, "b", EDITED))  # the human saw the questions of this document and edited it: the other module goes on
-    assert b["pending"] is False and b["round"] == a.name
+    other = _scope(_module_run(project, monkeypatch, capsys, "b", EDITED))  # the human saw the questions about the code of the module a: the marking of the module b has its own
+    assert other["pending"] is True and other["round"] is None
+    again = _scope(_module_run(project, monkeypatch, capsys, "a", EDITED_AGAIN))  # the module of the run that stopped goes on
+    assert again["pending"] is False and again["round"] == a.name
 
 
 # ---- В4: the advice of the command keeps the request of the human ------------------------------------------------------------------------------------
