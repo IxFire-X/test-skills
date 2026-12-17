@@ -73,7 +73,7 @@ COND = '''import org.junit.jupiter.api.Test;
 class OrdersCondTest {
 
     @Test
-    void cond() {
+    void creates() {
         boolean ready = true;
         Reply reply = send("GET", "/orders/1", null);
         if (ready) {
@@ -94,6 +94,9 @@ def judged(base: str, *edits: tuple[str, str], test: str = "creates", selected: 
         assert after.count(old) == 1, old
         after = after.replace(old, new)
     return guard("java", base.encode(), after.encode(), selected=frozenset(selected if selected is not None else {test}), main_types=frozenset(), stand_env=None, setup=setup)
+
+
+NOT_UNDERSTOOD = {"a unicode escape in the file"}  # the rows that are refused because the text is not read, not because of a rule
 
 
 ALLOWED = {
@@ -166,6 +169,32 @@ def test_more_than_a_hundred_places_changed_in_a_test_are_not_read() -> None:
     assert [item.rule for item in found] == ["П10"]
 
 
+def test_a_statement_that_defines_the_expected_value_is_not_taken_out() -> None:
+    old = "class T {\n    int exp = 5;\n    @Test\n    void a() {\n        int exp = 201;\n        Reply r = send();\n        assertEquals(exp, r.status());\n    }\n}\n"
+    found = guard("java", old.encode(), old.replace("        int exp = 201;\n", "").encode(), selected=frozenset({"a"}), main_types=frozenset(), stand_env=None, setup=frozenset())
+    assert [item.rule for item in found] == ["П4"]
+
+
+def test_more_than_four_hundred_statements_in_a_test_are_not_read() -> None:
+    steps = "".join(f"        int keep{n} = {n};\n" for n in range(401))
+    base = BASE.replace("        seed();\n", steps)
+    assert [item.rule for item in judged(base, ('"/orders"', '"/v2/orders"'))] == ["П10"]
+
+
+def test_a_block_nested_deeper_than_thirty_two_is_not_read() -> None:
+    deep = "        if (flag) {\n" * 33 + "            int inner = 1;\n" + "        }\n" * 33
+    base = BASE.replace("        seed();\n", deep)
+    assert [item.rule for item in judged(base, ('"/orders"', '"/v2/orders"'))] == ["П10"]
+
+
+def test_the_rule_that_refuses_is_the_one_of_the_reason() -> None:
+    """The words of a refusal are what the person reads: a changed test that was not selected, a changed life-cycle method and a method nobody named are each told apart."""
+    assert [item.rule for item in judged(BASE, ("        seed();\n", "        seed();\n        int note = 1;\n"), selected={"reads"})] == ["П8"]
+    life = "class T {\n    @BeforeEach\n    void up() {\n        int a = 1;\n    }\n    @Test\n    void t() {\n        assertEquals(1, f());\n    }\n}\n"
+    found = guard("java", life.encode(), life.replace("int a = 1;", "int a = 2;").encode(), selected=frozenset({"t"}), main_types=frozenset(), stand_env=None, setup=frozenset())
+    assert [item.rule for item in found] == ["П3"]
+
+
 @pytest.mark.parametrize("name", sorted(ALLOWED))
 def test_an_edit_the_table_allows_goes_through(name: str) -> None:
     base, edits = ALLOWED[name]
@@ -176,7 +205,9 @@ def test_an_edit_the_table_allows_goes_through(name: str) -> None:
 @pytest.mark.parametrize("name", sorted(FROZEN))
 def test_an_edit_the_table_does_not_allow_is_refused(name: str) -> None:
     base, edits = FROZEN[name]
-    assert judged(base, *edits, test="loop" if base is LOOP else "creates"), name
+    found = judged(base, *edits, test="loop" if base is LOOP else "creates")
+    assert found, name
+    assert {item.rule for item in found} != {"П10"} or name in NOT_UNDERSTOOD, f"{name}: refused only because the file was not understood, not by the rule it is meant to show"
 
 
 def test_a_selected_name_that_is_not_in_the_file_is_not_understood_and_says_so() -> None:
