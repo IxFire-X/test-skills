@@ -3,6 +3,7 @@ wrote is text on it, never markup.  The look is the owner's (``tools/pult_page.h
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -87,3 +88,8 @@ def test_the_template_puts_no_invisible_sign_into_the_text_a_person_copies() -> 
 def test_the_template_does_not_count_the_state_of_the_run_from_the_tests() -> None:
     template = TEMPLATE.read_text(encoding="utf-8")
     assert "Прогон принят" not in template and "Прогон не принят" not in template and "Прогон ещё не закончен" not in template
+
+
+def test_the_template_keys_a_card_by_its_case_and_not_by_its_label() -> None:
+    template = TEMPLATE.read_text(encoding="utf-8")
+    assert re.search(r"\.(?:get|set|has|delete|add)\((?:c|left\[0\])\.id\b", template) is None and '"c-" + c.id' not in template
