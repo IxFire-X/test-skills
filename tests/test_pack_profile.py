@@ -100,7 +100,8 @@ def test_a_pack_without_a_manifest_says_so_in_one_line(tmp_path: Path) -> None:
 # ---- the exact set of files ----------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("extra", ["tools/evil.py", "tools/exec_commands.py", "tools/notes.txt", "skills/orchestrate/run.sh", "tools/x.pyc",
-                                   "schemas/extra.schema.json", "json.py", "sitecustomize.py", "conftest.py", "evil/__init__.py"])
+                                   "schemas/extra.schema.json", "json.py", "sitecustomize.py", "conftest.py", "evil/__init__.py", "tools/page.html", "skills/orchestrate/page.html",
+                                   "tools/pult_page.html.bak"])
 def test_an_extra_file_is_refused_with_its_name_and_a_fix(tmp_path: Path, extra: str) -> None:
     pack = copy_profile(tmp_path / "pack", "cases-only")
     (pack / extra).parent.mkdir(parents=True, exist_ok=True)
@@ -296,7 +297,7 @@ def test_the_version_is_written_once_in_the_contract_and_read_from_there(tmp_pat
     contract = json.loads((ROOT / "contracts" / "pipeline.json").read_text(encoding="utf-8"))
     version = contract["release_qualification"]["package_version"]
     literals = [path.relative_to(ROOT).as_posix() for folder in ("tools", "schemas", "skills") for path in (ROOT / folder).rglob("*")
-                if path.is_file() and path.suffix in {".py", ".json", ".md"} and version in path.read_text(encoding="utf-8")]
+                if path.is_file() and path.suffix in {".py", ".json", ".md", ".html"} and version in path.read_text(encoding="utf-8")]
     assert literals == [], literals
 
     pack = _copy_runtime(ROOT, tmp_path / "pack")

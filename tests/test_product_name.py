@@ -16,7 +16,7 @@ TITLES = {"README.md": "# Камертон\n", "HOW-TO-USE.md": "# Камерт�
 @pytest.mark.parametrize("profile", ["cases-only", "mode-b"])
 def test_the_texts_of_the_delivery_have_no_old_name(profile: str) -> None:
     paths = pack_registry.profile_paths([row["path"] for row in pack_registry.registry_rows(ROOT)], profile)
-    texts = [path for path in paths if Path(path).suffix in (".md", ".txt", ".json", ".py", ".csv", ".example")]
+    texts = [path for path in paths if Path(path).suffix in (".md", ".txt", ".json", ".py", ".csv", ".example", ".html")]
     old = [path for path in texts if "Трасс" in (text := (ROOT / path).read_text(encoding="utf-8")) or "Trassa" in text]
     assert texts and old == [], old
 

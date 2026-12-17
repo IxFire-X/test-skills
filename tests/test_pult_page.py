@@ -1,0 +1,79 @@
+"""The page of the acceptance (``tools.pult_page``): one HTML file with the data of the run in a block of JSON.  It has no address of a network and starts nothing; what the project
+wrote is text on it, never markup.  The look is the owner's (``tools/pult_page.html``); these tests keep what must not change under it."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.test_pult_data import _facts
+from tools import pack_registry
+from tools.pult_page import page
+
+pytestmark = pytest.mark.contract
+TEMPLATE = Path(__file__).resolve().parents[1] / "tools" / "pult_page.html"
+HOSTILE = 'Он сказал: "стоп" </script><script>alert(1)</script> <!-- \u2028 \u2029 */ /*DATA*/ \\ \x01'
+
+
+def _block(data: bytes) -> tuple[str, dict]:
+    text = data.decode("utf-8")
+    head, _, rest = text.partition('<script type="application/json" id="data">')
+    body, _, tail = rest.partition("</script>")
+    return head + tail, json.loads(body)
+
+
+def test_the_template_has_one_place_for_the_data() -> None:
+    assert TEMPLATE.read_text(encoding="utf-8").count("/*DATA*/") == 1
+
+
+def test_the_template_reaches_no_address_and_starts_nothing() -> None:
+    text = TEMPLATE.read_text(encoding="utf-8")
+    found = [word for word in ("://", "src=", "href=", "url(", "@import", "<link", "<iframe", "<object", "<embed", "<form", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write",
+                               "eval(", "new Function", "setTimeout(\"", "fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "import(", "importScripts", "window.open") if word in text]
+    assert found == []
+
+
+def test_the_template_allows_nothing_but_its_own_style_and_script() -> None:
+    assert 'content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"' in TEMPLATE.read_text(encoding="utf-8")
+
+
+def test_the_template_has_no_show_and_no_path_of_a_machine() -> None:
+    text = TEMPLATE.read_text(encoding="utf-8")
+    assert ("const STORY = null;" in text, [word for word in ("ПОКАЗ", "C:\\", "D:\\", "/Users/", "/home/") if word in text]) == (True, [])
+
+
+def test_the_block_of_the_page_is_the_data_whatever_the_text_in_it() -> None:
+    data = _facts()["data"]
+    data["title"] = HOSTILE
+    data["requirements"][0]["lead"] = HOSTILE
+    _outside, back = _block(page(data))
+    assert back == data
+
+
+def test_the_data_is_the_only_thing_that_changes() -> None:
+    other = _facts()["data"]
+    other["title"] = HOSTILE
+    assert _block(page(_facts()["data"]))[0] == _block(page(other))[0] == TEMPLATE.read_text(encoding="utf-8").replace('<script type="application/json" id="data">/*DATA*/</script>', "")
+
+
+def test_the_text_of_the_project_cannot_close_the_block() -> None:
+    data = _facts()["data"]
+    data["title"] = HOSTILE
+    assert page(data).decode("utf-8").count("</script>") == TEMPLATE.read_text(encoding="utf-8").count("</script>")
+
+
+def test_the_same_data_is_the_same_page() -> None:
+    assert page(_facts()["data"]) == page(_facts()["data"])
+
+
+def test_the_page_carries_the_first_words_of_the_report() -> None:
+    facts = _facts()
+    _outside, back = _block(page(facts["data"]))
+    assert back["says"]["line"] == facts["summary"]["trust"]["line"]
+
+
+@pytest.mark.parametrize("profile", ["mode-b", "cases-only"])
+def test_the_page_and_its_template_are_files_of_every_delivery(profile: str) -> None:
+    paths = [row["path"] for row in pack_registry.registry_rows(TEMPLATE.parents[1])]
+    assert {"tools/pult.py", "tools/pult_page.py", "tools/pult_page.html"} <= set(pack_registry.profile_paths(paths, profile))
