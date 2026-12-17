@@ -379,10 +379,24 @@ def _direct_requests(source: Mapping[str, Any], new_texts: Mapping[str, str]) ->
                 sent[name].append(case["case_id"])
             for item in (item for item, calls in named.items() if call in calls):
                 rests.setdefault(name, set()).add(item)
-                before, after = _words(old[item]), _words(new_texts[item])
-                if any(value <= before and not value <= after for value in _step_values(step)):
+                if _vanished(step, old[item], new_texts[item]):
                     stale.add(case["case_id"])
     return stale, rests, sent
+
+
+def _vanished(step: Mapping[str, Any], old: str, new: str) -> bool:
+    """Whether the step checks or sends a value the *old* text of a line named and the *new* one does not."""
+    before, after = _words(old), _words(new)
+    return any(value <= before and not value <= after for value in _step_values(step))
+
+
+def _stale_operations(source: Mapping[str, Any], operations: Mapping[str, set[str] | None], new_texts: Mapping[str, str]) -> set[str]:
+    """The cases with a step that calls an operation of the project (a capability) whose description cites a place on a changed line — the places of ``operations``, none where they
+    are in doubt — and expects a value that line no longer names (``_vanished``): what the operation gives is the line's to say, as the status of a request is.  *new_texts*: as
+    for ``_direct_requests``."""
+    old = {row["source_requirement_id"]: row["text"] for row in source["source_requirements"] if row["source_requirement_id"] in new_texts}
+    return {case["case_id"] for case in source["test_cases"] for step in (*case.get("setup", ()), *case.get("steps", ()))
+            if (name := (step.get("operation") or {}).get("capability_id")) and any(_vanished(step, old[item], new_texts[item]) for item in (operations.get(name) or set()) & set(old))}
 
 
 _Held = tuple[set[str] | None, bool]  # what the receipt recorded a case or an operation rests on (None: nothing is known), and whether it is the one the receipt carried
@@ -447,8 +461,9 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     rests on, ``needs`` ``{requirement: {kinds, creq}}`` what a requirement that goes lost: the kinds of case it had and the canonical requirements none of whose cases goes — the
     generator is told, the requirement is not written anew —, ``fewer`` the requirements that go with fewer cases than they had, ``had`` how many every requirement had,
     ``through`` the requirements whose lost through case linked them with which, ``creq_leaning`` the requirements each canonical requirement rests on.
-    *new_texts* — the new text of the changed requirements that something stands in place of: a direct request that a changed line names (``_direct_requests``) and that checks or
-    sends what the new text does not name is ``CASE_STALE_CHECK``; the others are told to the reviewer, as the operations are."""
+    *new_texts* — the new text of the changed requirements that something stands in place of: a direct request that a changed line names (``_direct_requests``), or a call of an
+    operation whose description cites a place on it (``_stale_operations``), that checks or sends what the new text does not name is ``CASE_STALE_CHECK``; the others are told to the
+    reviewer, as the operations are."""
     cases = {case["case_id"]: case for case in source["test_cases"]}
     touched = set(changed)
     mapped = {row["source_requirement_id"]: list(row["canonical_requirement_ids"]) for row in source["source_to_canonical_mappings"]}
@@ -467,6 +482,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     kinds = {item: frozenset().union(*(kinds_of(case_id) for case_id in of_item[item])) for item in order}
     operations, leaning, creq_leaning = _leaned_on(source, earlier)
     stale_check, rests, sent = _direct_requests(source, new_texts or {})
+    stale_check |= _stale_operations(source, operations, new_texts or {})
     named_by_item, named_by_case = _names(source, answers)
     out = {item: "CASE_REQ_CHANGED" for item in order if item in touched}  # a requirement that does not go, and the code of why
     out |= {item: "CASE_NO_COVER" for item in order if item not in out and not (mapped.get(item) and checked.issuperset(mapped[item]))}  # a successor by subtraction, or one that maps nowhere
