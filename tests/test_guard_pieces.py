@@ -32,11 +32,16 @@ def test_the_pieces_of_a_file_of_the_reader_are_the_file(source: bytes) -> None:
     assert _cover_is_whole(source)
 
 
+UNBALANCED = {"H52:before", "081-S16:before", "081-S16:after"}  # a bracket that never closes (a lost line of a model): such a file has no pieces, the guard says П10
+
+
 def test_the_pieces_of_every_file_of_the_reader_and_of_the_first_draft_are_the_file() -> None:
-    names = [name for name, source in [*reviewer_files(), *author_files()] if guard_module.pieces("java", source) is None]
-    assert not names, names[:5]
-    for _name, source in [*reviewer_files(), *author_files()]:
-        _cover_is_whole(source)
+    files = [*reviewer_files(), *author_files()]
+    names = {name for name, source in files if guard_module.pieces("java", source) is None}
+    assert names == UNBALANCED, names
+    for name, source in files:
+        if name not in UNBALANCED:
+            _cover_is_whole(source)
 
 
 def test_a_file_cut_anywhere_is_pieces_or_nothing_never_a_crash() -> None:

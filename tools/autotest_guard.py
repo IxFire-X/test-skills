@@ -1,39 +1,49 @@
-"""The guard of a repair round: what a repair of generated Java tests may not do (C20, mode B).
+"""The guard of a repair round: what a repair of generated Java tests may change (C20, mode B).
 
 Pure functions over the bytes of a test file before and after a repair — no reading, no writing, no process, no environment (conditions U3, U11):
 the caller (the table of the acceptance by moments, the closing of the first run) gives the bytes, the names of the tests of the selected failures, the
-types of the main code (from the frozen inventory of ``scan``) and the *name* of the variable of the stand address (its value is never read).
+names of the methods of the set-up (the relation ``setup`` of the accepted automation), the types of the main code (from the frozen inventory of ``scan``) and
+the *name* of the variable of the stand address (its value is never read).
 
-A Java source is read by tokens, with no parser: comments are dropped, a line break before a dot does not change a token, a text block is one token.
-A *check* is a statement that calls an assertion, an assumption, ``fail``, ``verify``, ``andExpect``, the response part of a RestAssured chain, a
-BDDMockito ``then(x).should…``, an Awaitility ``until…``, or a method of the same file whose body holds a check (found transitively).  A check statement
-is split into the *actual* (what the test looks at) and the *expected* (what it demands): the expected part is frozen, in the actual one only literals may
-change.  A form that is not known counts as all expected (П0).  Any doubt is a violation: the guard errs towards refusing a repair, never towards
-letting a weakened test through.
+The principle is *forbidden what is not allowed*, not a list of known weakenings.  The file is cut into pieces without a rest — imports, the skeleton
+(class headers, fields, annotations, method headers), the bodies of the methods, in them the statements — and every piece that differs after the repair has to be in
+a place where a change is allowed:
 
-Rules (the words of the refusals are in ``REASONS``): Б1 a check is removed, changed, moved or wrapped; Б2 a helper that checks is changed or a check is
-replaced by a method of the file; Б3 the annotations of a test; Б4 a skip is new; Б5 a test is removed or renamed; П0 a form of a check that is not known;
-П1 the body of a check block; П2 a ``try``/``catch`` around a check, a ``throw`` taken off a ``catch``; П3 what the expected leans on; П4 the definition
-of the expected, and the definition of the actual beyond its literals; П5 the class (annotations, header, nested classes); П6 a new ``return``/``throw``
-or a new substitution (``mock``, ``spy``, ``when`` …); П7 fewer calls of the code of the project; П8 a test that did not fail is changed; П10 the file is
-not understood; П11 a method that reads the address of the stand.  П9 (the set of files) is the caller's.
+* the imports (a plain one; a static one only if no check reads its name);
+* the body of a method of the set-up and a new private method that only such places call: anything but a way out, a substitution, a check, a block of behaviour,
+  a name that a check reads;
+* in a failing test: a statement before its first check, outside every frame, that touches no name a check reads (the value a check reads may be read on the right
+  of a new declaration); the definition of the value a check reads (the same variable, a call on the same receiver, never a literal or a ``new``); the part of a chain
+  before its first word of a check (``given()…get(p)``, ``mvc.perform(…)``);
+* the helper that brings the value a check reads, but not silently (the caller shows it) and never with a new ``return`` of a literal or a call fewer than there were.
+
+Everything else is frozen: the check with its frame, the expected and what it leans on, the names a check reads, the life cycle, the annotations, the fields, the
+other classes, the tests that did not fail.  What the guard does not understand is not let through (П10).  The words of the refusals (``REASONS``) explain a refusal;
+they are not the net.
 """
 from __future__ import annotations
 
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import NamedTuple
+from difflib import SequenceMatcher
+from typing import Iterable, NamedTuple, Sequence
+
+from tools.java_text import java_obscured, java_spans
 
 REASONS = {
-    "Б1": "проверка удалена, изменена или обёрнута", "Б2": "изменено тело помощника, который проверяет, или проверка заменена методом файла", "Б3": "изменены аннотации теста",
-    "Б4": "прибавилось пропуска теста", "Б5": "удалён или переименован тест", "П0": "форму проверки не разобрать — всё в ней считается ожидаемым",
-    "П1": "изменено тело блока проверки", "П2": "try/catch изменил цепочку проверки", "П3": "изменено то, на что опирается ожидаемое",
-    "П4": "изменено определение ожидаемого, а в определении фактического меняются только литералы", "П5": "изменены аннотации, заголовок класса или прибавлен вложенный класс",
-    "П6": "прибавился return/throw или подмена (mock, spy, when …)", "П7": "убыли обращения к коду проекта", "П8": "изменён тест, который не падал",
-    "П10": "разбор файла не уверен", "П11": "затронут адрес стенда",
+    "Б1": "проверка удалена, изменена, обёрнута или прибавлена", "Б2": "изменено тело помощника, который проверяет, или помощник, который приносит фактическое, потерял вызов", "Б3": "изменены аннотации теста",
+    "Б4": "прибавилось пропуска теста", "Б5": "удалён или переименован метод", "П0": "форму проверки не разобрать — всё в ней считается ожидаемым",
+    "П1": "изменено тело блока проверки", "П2": "прибавился catch или снят throw в catch", "П3": "изменён метод, не названный подготовкой и не приносящий фактическое",
+    "П4": "изменено определение ожидаемого, а определение фактического — не тот же вызов того же получателя", "П5": "изменено вне тел методов: заголовок класса, поле, заголовок метода, вложенный класс",
+    "П6": "прибавился выход, подмена, поведение в лямбде или анонимном классе", "П7": "убыли обращения к коду проекта", "П8": "изменён тест, который не падал",
+    "П10": "разбор файла не уверен", "П11": "затронут адрес стенда", "П12": "оператор читает или меняет то, что читает проверка",
+    "П13": "оператор вне места, где менять можно (после первой проверки или внутри рамки)",
 }
 MAX_TOKENS = 60_000  # a generated test file is far smaller; a bigger one is not read
+MAX_STATEMENTS = 400  # of a method: the alignment of two longer bodies is not made
+MAX_BODY = 8_000  # tokens of a body that is compared token by token
+MAX_HUNKS = 100
 TESTS = {"Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate"}
 CHECK_EXACT = {"fail", "verify", "verifyNoMoreInteractions", "verifyNoInteractions", "verifyZeroInteractions", "andExpect", "andExpectAll", "expect", "expectMessage",
                "expectCause", "expectThrows", "assumeTrue", "assumeFalse", "assumeThat", "assumeNotNull", "assumingThat", "assumeNoException", "until", "untilAsserted",
@@ -48,18 +58,21 @@ MESSAGES = {"as", "describedAs", "withFailMessage", "overridingErrorMessage"}
 SKIPS = {"assumeTrue", "assumeFalse", "assumeThat", "assumeNotNull", "assumingThat", "assumeNoException", "abort", "Assumptions", "Assume"}
 MOCKS = {"mock", "spy", "when", "doReturn", "doNothing", "doThrow", "doAnswer", "thenReturn", "thenAnswer", "thenThrow", "MockBean", "MockitoBean", "SpyBean",
          "MockitoSpyBean", "Mock", "Spy", "InjectMocks", "given"}
+EXITS = {"return", "throw", "continue", "break", "yield"}
 CONSTRUCTS = {"try", "catch", "finally", "if", "else", "for", "while", "do", "switch", "->"}
 NOT_METHOD = {"if", "for", "while", "switch", "catch", "synchronized", "return", "new", "throw", "else", "try", "do"}
 BEFORE_NAME = {".", "new", "=", "(", ",", "return", "->", ":", "?", "!", "+", "&&", "||", "record"}
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
-LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
 CHECK_TYPE = re.compile(r"(?:^|\.)[A-Z]\w*(?:Check|Checks|Assert|Asserts|Assertion|Assertions|Verify|Verifier|Validator|Verification)\.\w+$")  # ``ApiCheck.status(r, 200)``: a call that is no word of a check
-LABEL = '@Tag ( "test-skills-finding" )'  # the label of the package itself: it may come and go
-SURFACE = {"getenv": "env", "getProperty": "env", "ProcessBuilder": "process", "Runtime": "process", "getRuntime": "process"}
+LABEL = ("@", "Tag", "(", '"test-skills-finding"', ")")  # the label of the package itself: it may come and go
+SURFACE = {"getenv": "env", "getProperty": "env", "setProperty": "env", "ProcessBuilder": "process", "Runtime": "process", "getRuntime": "process", "exit": "process", "halt": "process",
+           "forName": "reflection", "setAccessible": "reflection", "getDeclaredMethod": "reflection", "getDeclaredField": "reflection", "newInstance": "reflection",
+           "Socket": "net", "ServerSocket": "net", "DatagramSocket": "net"}
 OPEN = {"(": ")", "{": "}", "[": "]"}
 _FAILED = (RecursionError, IndexError, KeyError, ValueError, TypeError)  # what a file of a model that the reading did not foresee may raise
 _ONE = re.compile(r"\s")
+_TYPE_KEYWORDS = ("class", "interface", "enum", "record")
 
 
 @dataclass(frozen=True)
@@ -78,10 +91,17 @@ class HelperChange:
 
 @dataclass(frozen=True)
 class Shown:
-    kind: str  # import | method | lifecycle | url | env | process | net | file | path
+    kind: str  # import | method | lifecycle | url | env | process | net | file | reflection | literal
     method: str
     line: int
     text: str
+
+
+@dataclass(frozen=True)
+class Piece:
+    kind: str  # import | package | header | field | initializer | constructor | method-header | statement | opaque
+    start: int  # the index of its first token
+    end: int  # one past its last
 
 
 class St(NamedTuple):
@@ -91,59 +111,63 @@ class St(NamedTuple):
     line: int
     end: int
     inner: bool  # a statement of a block that belongs to a check (the lambda of ``assertThrows``)
+    lo: int  # the first and the last token of the statement in the body of its method
+    hi: int
 
 
 class M(NamedTuple):
+    name: str
+    cls: str  # the path of the classes around it: ``T.Inner``
     params: tuple[str, ...]  # the names of the parameters
     ann: tuple[str, ...]
     body: tuple[str, ...]
     at: int  # the index of the first token of the body in the file
     line: int
     test: bool
+    hdr: int  # the first token of its header (annotations, modifiers, type, name)
+    end: int  # the index of the closing brace
 
 
 # ---- the lexer: tokens and the line of each ------------------------------------------------------------------------------------------------
 
-def _lex(src: str) -> tuple[list[str], list[int]]:
+def _lex(src: str) -> tuple[list[str], list[int], bool]:
+    """``(tokens, the line of each, every literal closed)``: the comments and literals come from the one lexer of Java text (``java_text``)."""
     out: list[str] = []
     at: list[int] = []
-    i, n, line, seen = 0, len(src), 1, 0
+    state = [1, 0]  # the line of the last token, the offset to which lines are counted
 
     def put(text: str, start: int) -> None:
-        nonlocal line, seen
-        line += src.count("\n", seen, start)
-        seen = start
+        state[0] += src.count("\n", state[1], start)
+        state[1] = start
         out.append(text)
-        at.append(line)
+        at.append(state[0])
 
+    ok, pos = True, 0
+    for kind, start, end, _opening, closing in [*java_spans(src), ("end", len(src), len(src), 0, 0)]:
+        _code(src, pos, start, put, out)
+        if kind in ("string", "char", "text"):
+            ok = ok and bool(closing)
+            put(_ONE.sub(" ", src[start:end]), start)  # the signs of white space inside a literal are one sign: the text is joined and split by spaces later
+        elif kind == "name":
+            ok = False  # a name in backticks is not Java
+        pos = end
+        if len(out) > MAX_TOKENS:
+            break
+    return out, at, ok
+
+
+def _code(src: str, i: int, n: int, put: object, out: list[str]) -> None:
+    """The tokens of the code in ``src[i:n]``: a name with its dots (a line break at a dot of a chain does not change the token), ``->``, ``::``, any other sign alone."""
     while i < n and len(out) <= MAX_TOKENS:
         c = src[i]
         if c.isspace():
             i += 1
-        elif src.startswith("//", i):
-            j = src.find("\n", i)
-            i = n if j < 0 else j
-        elif src.startswith("/*", i):
-            j = src.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-        elif src.startswith('"""', i):  # a text block: a backslash takes the next sign, so ``\"""`` does not end it
-            j = i + 3
-            while j < n and not src.startswith('"""', j):
-                j += 2 if src[j] == "\\" else 1
-            put(_ONE.sub("\u00a0", src[i:j + 3]), i)
-            i = min(n, j + 3)
-        elif c in "\"'":
-            j = i + 1
-            while j < n and src[j] != c and src[j] != "\n":
-                j += 2 if src[j] == "\\" else 1
-            put(_ONE.sub("\u00a0", src[i:j + 1]), i)  # the signs of white space inside a literal are one sign: the text is joined and split by spaces later
-            i = j + 1
         elif c.isalnum() or c in "_$":
             j = i
             while True:
                 while j < n and (src[j].isalnum() or src[j] in "_$."):
                     j += 1
-                k = j  # a line break at a dot of a chain (``a\n.b``, ``a.\nb``) does not change the token ``a.b``
+                k = j
                 while k < n and src[k].isspace():
                     k += 1
                 if k > j and k + 1 < n and ((src[k] == "." and (src[k + 1].isalpha() or src[k + 1] in "_$") and src[j - 1] != ".")
@@ -151,18 +175,17 @@ def _lex(src: str) -> tuple[list[str], list[int]]:
                     j = k + (1 if src[k] == "." else 0)
                     continue
                 break
-            put("".join(src[i:j].split()), i)
+            put("".join(src[i:j].split()), i)  # type: ignore[operator]
             i = j
         elif src.startswith("->", i) or src.startswith("::", i):
-            put(src[i:i + 2], i)
+            put(src[i:i + 2], i)  # type: ignore[operator]
             i += 2
         else:
-            put(c, i)
+            put(c, i)  # type: ignore[operator]
             i += 1
-    return out, at
 
 
-def _match(t: list[str] | tuple[str, ...], i: int, open_: str, close: str) -> int:
+def _match(t: Sequence[str], i: int, open_: str, close: str) -> int:
     depth = 0
     for j in range(i, len(t)):
         depth += (t[j] == open_) - (t[j] == close)
@@ -171,7 +194,7 @@ def _match(t: list[str] | tuple[str, ...], i: int, open_: str, close: str) -> in
     return len(t) - 1
 
 
-def _pairs(t: list[str] | tuple[str, ...]) -> dict[int, int]:
+def _pairs(t: Sequence[str]) -> dict[int, int]:
     """The index of each opening bracket → the index of its closing one, in one pass (the file is balanced: ``_balanced`` was true)."""
     out: dict[int, int] = {}
     stack: list[int] = []
@@ -195,7 +218,7 @@ def _heads(x: str) -> list[str]:
     return [p for p in x.split(".") if p]
 
 
-def _balanced(t: list[str]) -> bool:
+def _balanced(t: Sequence[str]) -> bool:
     stack: list[str] = []
     for x in t:
         if x in OPEN:
@@ -205,29 +228,44 @@ def _balanced(t: list[str]) -> bool:
     return not stack
 
 
-# ---- the file: methods, annotations, the class ---------------------------------------------------------------------------------------------
+# ---- the file: classes, methods, the skeleton ---------------------------------------------------------------------------------------------
 
-def _annotations(t: list[str], lo: int, hi: int) -> tuple[str, ...]:
-    """The annotations between *lo* and *hi* as ``@Name (args)`` by the last segment of the name, sorted: the order does not count, ``@DisplayName`` and the label
-    of the package do not count either; a reason that holds the label (``@Disabled("test-skills-finding")``) is an annotation like any other."""
+def _annotations(t: Sequence[str], lo: int, hi: int) -> tuple[str, ...]:
+    """The annotations between *lo* and *hi* as ``@Name (args)`` by the last segment of the name."""
     found, j = [], lo
     while j < hi:
         if t[j] == "@" and j + 1 < hi:
             e = j + 2
             if e < hi and t[e] == "(":
                 e = _match(t, e, "(", ")") + 1
-            text = f"@{_last(t[j + 1])}" + (" " + " ".join(t[j + 2:e]) if e > j + 2 else "")
-            if _last(t[j + 1]) != "DisplayName" and text != LABEL:
-                found.append(text)
+            found.append(f"@{_last(t[j + 1])}" + (" " + " ".join(t[j + 2:e]) if e > j + 2 else ""))
             j = e
         else:
             j += 1
-    return tuple(sorted(found))
+    return tuple(found)
 
 
-def _methods(t: list[str], at: list[int]) -> dict[str, M]:
+def _classes(t: Sequence[str], pair: dict[int, int]) -> list[tuple[str, int, int, int]] | None:
+    """``(name, keyword, open, close)`` of every class, interface, enum and record; None where a header is not read."""
+    out = []
+    for i, x in enumerate(t):
+        if x not in _TYPE_KEYWORDS or (i and t[i - 1] in ("@", ".")):
+            continue  # ``@interface``, ``int[].class``
+        if x == "record" and not (i + 2 < len(t) and _name(t[i + 1]) and t[i + 2] in ("(", "<")):
+            continue  # a name that is no declaration
+        if i + 1 >= len(t) or not _name(t[i + 1]) or t[i + 1] in KEYWORDS:
+            return None
+        j = i + 2
+        while j < len(t) and t[j] != "{":
+            j = pair[j] + 1 if t[j] == "(" else j + 1
+        if j >= len(t):
+            return None
+        out.append((t[i + 1], i, j, pair[j]))
+    return out
+
+
+def _methods(t: Sequence[str], at: Sequence[int], classes: Sequence[tuple[str, int, int, int]], pair: dict[int, int]) -> dict[str, M]:
     out: dict[str, M] = {}
-    pair = _pairs(t)
     i = 0
     while i < len(t) - 1:
         if t[i + 1] == "(" and _name(t[i]) and t[i] not in NOT_METHOD and (i == 0 or t[i - 1] not in BEFORE_NAME):
@@ -242,100 +280,175 @@ def _methods(t: list[str], at: list[int]) -> dict[str, M]:
                     depth += (t[a] == ")") - (t[a] == "(")
                     a -= 1
                 ann = _annotations(t, a + 1, i)
-                key, n = t[i], 2
-                while key in out:  # the same name twice (an overload, ``close`` of two nested classes) keeps apart
-                    key, n = f"{t[i]}#{n}", n + 1
-                out[key] = M(tuple(g[-1] for g in _call_args(t, i + 1)[0] if g), ann, tuple(t[k + 1:end]), k + 1, at[i], any(x[1:].split(" ")[0] in TESTS for x in ann))
+                around = sorted((c for c in classes if c[2] < i < c[3]), key=lambda c: c[2])
+                cls = ".".join(c[0] for c in around)
+                base, n = f"{cls}.{t[i]}", 2
+                key = base
+                while key in out:  # the same name twice (an overload) keeps apart
+                    key, n = f"{base}#{n}", n + 1
+                out[key] = M(t[i], cls, tuple(g[-1] for g in _call_args(t, i + 1)[0] if g), ann, tuple(t[k + 1:end]), k + 1, at[i], any(x[1:].split(" ")[0] in TESTS for x in ann), a + 1, end)
                 i = end + 1
                 continue
         i += 1
     return out
 
 
-def _class_parts(t: list[str]) -> tuple[tuple[str, ...], tuple[str, ...], dict[str, str], dict[str, str]]:
-    """The annotations, the header, the fields (name → text) and the nested classes (name → text) of the first class of a file."""
-    i, head_at = 0, 0
-    while i < len(t) and t[i] not in ("class", "record", "interface", "enum"):
-        if t[i] in ("import", "package"):
-            while i < len(t) and t[i] != ";":
-                i += 1
-            head_at = i + 1
-        elif t[i] == "@":
-            e = i + 2
-            if e < len(t) and t[e] == "(":
-                e = _match(t, e, "(", ")") + 1
-            i = head_at = e
-            continue
+def _cut(f: _File) -> list[Piece]:
+    """The file cut into leaves without a rest: the imports and the package, the headers of the classes, the fields, the initializers, the header of each method with its
+    closing brace, the statements of each body (with the braces of its blocks), and one ``opaque`` leaf for what is not cut (the constants of an enum)."""
+    marks: list[Piece] = []
+    first = min(c[1] for c in f.classes)
+    i = 0
+    while i < first:
+        if f.t[i] in ("import", "package"):
+            j = f.t.index(";", i)
+            marks.append(Piece(f.t[i], i, j + 1))
+            i = j
         i += 1
-    start = next((k for k in range(i, len(t)) if t[k] == "{"), len(t))
-    pair = _pairs(t)
-    end = pair[start] if start < len(t) else len(t)
-    fields: dict[str, str] = {}
-    nested: dict[str, str] = {}
-    k, cur = start + 1, []
-    while k < end:
-        tok = t[k]
-        if tok == "{":
-            close = pair[k]
-            kw = next((x for x in cur if x in ("class", "record", "enum", "interface")), None)
-            depth, eq_top = 0, False
-            for x in cur:
-                depth += (x == "(") - (x == ")")
-                eq_top = eq_top or (x == "=" and depth == 0)
-            if kw:
-                nested[cur[cur.index(kw) + 1]] = " ".join(cur + t[k:close + 1])
-            elif eq_top:  # a field with a block as its initializer
-                cur += t[k:close + 1]
-                k = close + 1
-                continue
-            cur, k = [], close + 1
-            continue
-        if tok == ";":
-            name = cur[cur.index("=") - 1] if "=" in cur else (cur[-1] if cur else "")
-            if name:
-                fields[name] = " ".join(cur)
-            cur = []
-        else:
-            cur.append(tok)
-        k += 1
-    return _annotations(t, 0, head_at), tuple(t[head_at:start]), fields, nested
+    for _n, kw, opening, close in f.classes:
+        if f.t[kw] == "enum":
+            j = opening + 1
+            while j < close and f.t[j] != ";":
+                j = f.pair[j] + 1 if f.t[j] in OPEN else j + 1
+            marks.append(Piece("opaque", opening + 1, j))
+    for key, m in f.ms.items():
+        marks.append(Piece("constructor" if m.name == m.cls.rsplit(".", 1)[-1] else "method-header", m.hdr, m.at))
+        marks.append(Piece("method-header", m.end, m.end + 1))
+        at = m.at
+        for s in f.stmts(key):
+            marks += [Piece("statement", at, m.at + s.lo)] if m.at + s.lo > at else []
+            marks.append(Piece("statement", m.at + s.lo, m.at + s.hi + 1))
+            at = m.at + s.hi + 1
+        marks += [Piece("statement", at, m.end)] if m.end > at else []
+    marks = sorted((mark for mark in marks if mark.end > mark.start), key=lambda mark: (mark.start, -mark.end))
+    edges = {c[2] for c in f.classes} | {c[3] for c in f.classes}
+    out: list[Piece] = []
+    at = 0
+    for mark in [*marks, Piece("end", len(f.t), len(f.t))]:
+        if mark.start < at:
+            continue  # inside what an earlier piece holds (a method in the body of an enum constant)
+        for a, b in _segments(f.t[at:mark.start]):
+            end = at + b + (b < mark.start - at)
+            out.append(Piece("header" if at + b in edges or at + b >= mark.start else ("field" if f.t[at + b] == ";" else "initializer"), at + a, end))
+        if mark.kind != "end":
+            out.append(mark)
+        at = mark.end
+    return out
+
+
+def _skeleton(f: _File, skip: frozenset[str] = frozenset()) -> tuple[list[str], list[int]]:
+    """The tokens of the leaves that are not statements and not imports, without the labels the package puts and the names a person gives (``@DisplayName``):
+    ``(tokens, the index of each in the file)``.  A method in *skip* is left out whole."""
+    cut = bytearray(len(f.t))
+    for leaf in f.leaves:
+        if leaf.kind in ("statement", "import"):
+            cut[leaf.start:leaf.end] = b"\x01" * (leaf.end - leaf.start)
+    for key in skip:
+        m = f.ms[key]
+        cut[m.hdr:m.end + 1] = b"\x01" * (m.end + 1 - m.hdr)
+    for i, x in enumerate(f.t):
+        if x == "@" and f.t[i + 1:i + 2] == ["DisplayName"] and f.t[i + 2:i + 3] == ["("]:
+            cut[i:f.pair[i + 2] + 1] = b"\x01" * (f.pair[i + 2] + 1 - i)
+        elif tuple(f.t[i:i + len(LABEL)]) == LABEL:
+            cut[i:i + len(LABEL)] = b"\x01" * len(LABEL)
+    kept = [i for i in range(len(f.t)) if not cut[i]]
+    return [f.t[i] for i in kept], kept
+
+
+def _segments(t: Sequence[str]) -> list[tuple[int, int]]:
+    """``(start, the index of the sign that ends it)`` of the segments of a run of members: a segment ends at ``;``, ``{`` or ``}``, but not inside parentheses and not at
+    the braces of an array (``= {1, 2}``, ``int[] {1}``); a rest without a sign is ``(start, len)``."""
+    out, start, depth, i = [], 0, 0, 0
+    while i < len(t):
+        x = t[i]
+        depth += (x == "(") - (x == ")")
+        if x == "{" and depth == 0 and i and t[i - 1] in ("=", "]"):
+            i = _match(t, i, "{", "}")
+        elif x in (";", "{", "}") and depth == 0:
+            out.append((start, i))
+            start = i + 1
+        i += 1
+    return out + ([(start, len(t))] if start < len(t) else [])
+
+
+def _fields(skeleton: Sequence[str]) -> frozenset[str]:
+    """The names of the fields: a segment of the skeleton that ends at ``;`` — the name before ``=``, or the last one."""
+    out = set()
+    for a, b in _segments(skeleton):
+        if b < len(skeleton) and skeleton[b] == ";":
+            depth, name = 0, ""
+            for y in skeleton[a:b]:
+                depth += (y == "(") - (y == ")")
+                if y == "=" and depth == 0:
+                    break
+                if _name(y) and depth == 0 and y not in KEYWORDS and "." not in y:
+                    name = y
+            out.add(name)
+    out.discard("")
+    return frozenset(out)
 
 
 class _File:
     """A Java source as the guard reads it."""
 
     def __init__(self, text: str) -> None:
-        self.t, self.at = _lex(text)
+        self.t, self.at, ok = _lex(text)
         self.bad = ""
-        if len(self.t) > MAX_TOKENS:
+        self.pair: dict[int, int] = {}
+        self.classes: list[tuple[str, int, int, int]] = []
+        self.ms: dict[str, M] = {}
+        self.leaves: list[Piece] = []
+        self.skeleton: list[str] = []
+        self.fields: frozenset[str] = frozenset()
+        self.roles: dict[str, list[str] | None] = {}
+        self._st: dict[tuple[str, frozenset[str]], list[St]] = {}
+        self.obscured = java_obscured(text) is not None  # the text reads otherwise than javac reads it: the pieces are made, the guard does not judge such a file
+        if not ok:
+            self.bad = "литерал не закрыт"
+        elif len(self.t) > MAX_TOKENS:
             self.bad = "файл слишком велик для разбора"
         elif not self.t or not _balanced(self.t):
             self.bad = "скобки не сходятся"
-        elif not any(x in ("class", "record", "interface", "enum") for x in self.t):
-            self.bad = "в файле нет класса"
-        self.ms: dict[str, M] = {} if self.bad else _methods(self.t, self.at)
-        self.ann, self.head, self.fields, self.nested = ((), (), {}, {}) if self.bad else _class_parts(self.t)
+        else:
+            self.pair = _pairs(self.t)
+            self.classes = _classes(self.t, self.pair) or []
+            if not self.classes:
+                self.bad = "в файле нет класса или заголовок класса не разобран"
+            elif self.t[max(c[3] for c in self.classes) + 1:]:
+                self.bad = "после последнего класса остались знаки"
+            else:
+                self.ms = _methods(self.t, self.at, self.classes, self.pair)
+        self.named = {m.name: key for key, m in reversed(list(self.ms.items())) if not m.test}  # a method by its name (the first of an overload)
         self.helpers = _helpers(self.ms)
         self.junit4 = "org.junit.Assert" in " ".join(self.t) or "org.junit.Assert.*" in self.t
-        self.roles: dict[str, list[str] | None] = {}
-        self._st: dict[tuple[str, frozenset[str]], list[St]] = {}
+        if not self.bad:
+            self.leaves = _cut(self)
+            self.skeleton, _at = _skeleton(self)
+            self.fields = _fields(self.skeleton)
+            if self._stray():
+                self.bad = "член класса не разобран"
 
-    def stmts(self, name: str) -> list[St]:
-        key = (name, frozenset(self.helpers))
-        if key not in self._st:
-            m = self.ms[name]
-            self._st[key] = _statements(list(m.body), self.at[m.at:m.at + len(m.body)], self)
-        return self._st[key]
+    def _stray(self) -> bool:
+        """A segment of the skeleton that begins with a sign no member begins with (``= 1;``)."""
+        return any(a < b and self.skeleton[a] not in ("{", "}", ";") and not (_name(self.skeleton[a]) or self.skeleton[a] in ("@", "<", "(", "[")) for a, b in _segments(self.skeleton))
+
+    def stmts(self, key: str) -> list[St]:
+        cache = (key, frozenset(self.helpers))
+        if cache not in self._st:
+            m = self.ms[key]
+            self._st[cache] = _statements(list(m.body), self.at[m.at:m.at + len(m.body)], self)
+        return self._st[cache]
 
 
 def _helpers(ms: dict[str, M]) -> frozenset[str]:
+    """The names of the methods whose body holds a check, transitively."""
     found: set[str] = set()
     changed = True
     while changed:
         changed = False
-        for name, m in ms.items():
-            if not m.test and name.split("#")[0] not in found and _check_in(list(m.body), found):
-                found.add(name.split("#")[0])
+        for m in ms.values():
+            if not m.test and m.name not in found and _check_in(list(m.body), found):
+                found.add(m.name)
                 changed = True
     return frozenset(found)
 
@@ -346,7 +459,7 @@ def _is_check_word(w: str) -> bool:
     return w.startswith("assert") or w.startswith("failBecause") or w in CHECK_EXACT
 
 
-def _check_in(toks: list[str], hs: set[str] | frozenset[str]) -> bool:
+def _check_in(toks: Sequence[str], hs: set[str] | frozenset[str]) -> bool:
     """A statement (or a body) calls a check: an assertion word, a helper of the file, the response part of a RestAssured chain, a BDDMockito ``then(x).should…``."""
     rest = False
     for i, x in enumerate(toks[:-1]):
@@ -362,7 +475,7 @@ def _check_in(toks: list[str], hs: set[str] | frozenset[str]) -> bool:
     return False
 
 
-def _call_args(toks: list[str], open_i: int) -> tuple[list[list[str]], int]:
+def _call_args(toks: Sequence[str], open_i: int) -> tuple[list[list[str]], int]:
     close = _match(toks, open_i, "(", ")")
     out: list[list[str]] = []
     cur: list[str] = []
@@ -399,7 +512,7 @@ def _drop_messages(toks: list[str]) -> list[str]:
 
 def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
     """``(actual, expected, kind)`` of a check statement: what the test looks at and what it demands; ``kind`` is ``free`` when the actual part is a request that
-    stands in the statement of its check (only its literals are free), ``exact`` for the other known forms, empty for a form that is not known (all expected)."""
+    stands in the statement of its check (the part before the first word of a check), ``exact`` for the other known forms, empty for a form that is not known (all expected)."""
     for i, x in enumerate(toks):
         if i + 1 >= len(toks) or toks[i + 1] != "(":
             continue
@@ -433,7 +546,7 @@ def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
         if w == "verify":
             a, c = _call_args(toks, i + 1)
             return (a[0] if a else []), _flat(a[1:]) + toks[c + 1:], "exact"
-        if w in f.helpers and w in f.ms:
+        if w in f.helpers and w in f.named:
             roles = _helper_roles(f, w)
             a, c = _call_args(toks, i + 1)
             if roles is None or len(roles) != len(a):
@@ -447,10 +560,11 @@ def _helper_roles(f: _File, name: str) -> list[str] | None:
     if name in f.roles:
         return f.roles[name]
     f.roles[name] = None  # against a recursion
-    if name not in f.ms or len(f.roles) > 200:  # a chain of helpers longer than that is not read: the form is not known
+    if name not in f.named or len(f.roles) > 200:  # a chain of helpers longer than that is not read: the form is not known
         return None
-    params = f.ms[name].params
-    stmts = f.stmts(name)
+    key = f.named[name]
+    params = f.ms[key].params
+    stmts = f.stmts(key)
     defs = _definitions(stmts)
     local = _var_roles(stmts, f)
     out = []
@@ -496,11 +610,11 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
             w = _last(x)
             if w in DIRECT_BLOCK:
                 return True
-            if w in hs and i + 1 < len(toks) and toks[i + 1] == "(" and w in f.ms:
+            if w in hs and i + 1 < len(toks) and toks[i + 1] == "(" and w in f.named:
                 roles = _helper_roles(f, w)
                 if roles and "E" in roles:
-                    checked = {h for s in f.stmts(w) if s.check for x2 in s.text.split(" ") for h in _heads(x2)[:1]}
-                    if any(p in checked for p in f.ms[w].params):
+                    checked = {h for s in f.stmts(f.named[w]) if s.check for x2 in s.text.split(" ") for h in _heads(x2)[:1]}
+                    if any(p in checked for p in f.ms[f.named[w]].params):
                         return True
         return False
 
@@ -514,7 +628,8 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
 
     def emit() -> None:
         text = " ".join(cur)
-        out.append(St(text, tuple(x for x in chain if x), (bool(owned) and owned[-1]) or _check_in(cur, hs), lines[first_at[0]], lines[first_at[-1]], bool(owned) and owned[-1]))
+        out.append(St(text, tuple(x for x in chain if x), (bool(owned) and owned[-1]) or _check_in(cur, hs), lines[first_at[0]], lines[first_at[-1]], bool(owned) and owned[-1],
+                      first_at[0], first_at[-1]))
         cur.clear()
         first_at.clear()
 
@@ -591,8 +706,8 @@ def _extraction(text: str, v: str) -> bool:
 
 
 def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
-    """local → 'E' (frozen) | 'A' (only literals change) | None (free).  A local that only gives a value out (``int x = v.member(..)``) passes 'A', not 'E', to the
-    variable it was taken from: the expectation is what the stand issued, the arguments of the set-up that issued it may be mended (the smoothing S-a)."""
+    """local → 'E' (frozen) | 'A' (the value a check looks at) | None.  A local that only gives a value out (``int x = v.member(..)``) passes 'A', not 'E', to the
+    variable it was taken from: the expectation is what the stand issued, the arguments of the set-up that issued it may be mended."""
     defs = _definitions(stmts)
     split = {i: _split(s.text.split(" "), f) for i, s in enumerate(stmts) if s.check}
     used_in: dict[str, list[int]] = {}
@@ -616,7 +731,7 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
         role[v] = pos
     out: dict[str, str | None] = {v: None for v in role}
     changed = True
-    while changed:  # a fixed point: a definition that is itself frozen or literals-only passes its role on
+    while changed:  # a fixed point: a definition that is itself frozen or the value a check looks at passes its role on
         changed = False
         for v, pos in reversed(list(role.items())):  # the later definitions give their role first: a chain settles in a pass or two
             kinds, ok = set(), True
@@ -643,95 +758,365 @@ def _roles_of_locals(stmts: list[St], f: _File) -> dict[str, str]:
 
 def _first(text: str) -> set[str]:
     """The first name of each word of a statement: the variables it uses."""
-    return {h for x in text.split(" ") for h in _heads(x)[:1]}
+    return {h for x in text.split(" ") for h in _heads(x)[:1] if _name(h)}
 
 
-def _refs(text: str) -> set[str]:
-    return {h for x in text.split(" ") for h in _heads(x)}
+def _skey(s: St, f: _File) -> tuple:
+    """What a statement is by, for the alignment of two bodies: the statement as it is; but a check in a chain by the part from its first word of a check on (the request
+    before it is a request, judged on its own)."""
+    if s.check and not s.inner:
+        a, e, kind = _split(s.text.split(" "), f)
+        if kind == "free":
+            return "c", " ".join(e), s.chain
+    return "s", s.text, s.chain, s.check
 
 
-def _shape(text: str) -> str:
-    return " ".join("<lit>" if x[:1] in "\"'" or x[:1].isdigit() or x in ("true", "false", "null") else x for x in text.split(" "))
+# ---- what the checks read ---------------------------------------------------------------------------------------------------------------
+
+class _Cone:
+    """What the checks of the selected tests read, found in the file before the repair: the names (locals and fields) a check reads and what they were taken
+    from, the fields among them, and the methods of the file the value a check looks at leans on."""
+
+    def __init__(self, f: _File, keys: Iterable[str]) -> None:
+        self.names: set[str] = set()
+        self.expected: set[str] = set()
+        self.roles: dict[str, dict[str, str]] = {}
+        seeds: set[str] = set()
+        for key in keys:
+            st = f.stmts(key)
+            self.roles[key] = _roles_of_locals(st, f)
+            for s in st:
+                if s.check:
+                    self.names |= _first(s.text)
+                    a, e, _k = _split(s.text.split(" "), f)
+                    self.expected |= _first(" ".join(e))
+                    seeds |= {_last(x) for x in a if "." not in x}
+            defs = _definitions(st)
+            for text, role in self.roles[key].items():
+                if role == "A":
+                    seeds |= {x for x in text.split(" ") if "." not in x}
+                else:
+                    self.expected |= _first(text)
+            grew = True
+            while grew:  # a local taken from what a check reads is read by it too
+                grew = False
+                for v, i in defs.items():
+                    if v not in self.names and _first(st[i].text) & self.names:
+                        self.names.add(v)
+                        grew = True
+            for v, i in defs.items():
+                if v in self.expected:
+                    self.expected |= _first(st[i].text)
+        self.fields = f.fields & (self.names | self.expected)
+        self.own_calls: set[str] = set()
+        todo = {x for x in seeds if x in f.named}
+        while todo:
+            name = todo.pop()
+            if name in self.own_calls:
+                continue
+            self.own_calls.add(name)
+            body = f.ms[f.named[name]].body
+            todo |= {x for i, x in enumerate(body[:-1]) if body[i + 1] == "(" and x in f.named and x not in self.own_calls}
 
 
-def _key(s: St, f: _File) -> tuple[str, str, tuple[str, ...], bool]:
-    """What a check statement is by: the shape of its actual part, its expected part without the messages, the chain around it, whether its form is known."""
-    if s.inner:
-        return "", s.text, s.chain, True
-    a, e, kind = _split(s.text.split(" "), f)
-    return (_shape(" ".join(a)) if kind == "free" else " ".join(a)), " ".join(e), s.chain, bool(kind)
+# ---- the table: what a repair may change ------------------------------------------------------------------------------------------------
+
+def _keys_of(f: _File, names: frozenset[str]) -> tuple[set[str], list[str]]:
+    """``(the keys of the tests the names select, the names that select none)``: a name is the path of the classes and the method, or the method alone when it is the only one."""
+    tests = {key: m for key, m in f.ms.items() if m.test}
+    plain = Counter(m.name for m in tests.values())
+    keys = {key for key, m in tests.items() if key.split("#")[0] in names or (plain[m.name] == 1 and m.name in names)}
+    known = {key.split("#")[0] for key in tests} | {m.name for m in tests.values() if plain[m.name] == 1}
+    return keys, sorted(names - known)
 
 
-# ---- the rules ---------------------------------------------------------------------------------------------------------------------------
+def _new_indexes(before: Sequence[str], after: Sequence[str]) -> list[int]:
+    """The indexes of the tokens of *after* that are not in *before* (inserted or replaced)."""
+    out: list[int] = []
+    for tag, _i1, _i2, j1, j2 in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+        if tag in ("insert", "replace"):
+            out.extend(range(j1, j2))
+    return out
 
-def _closure(fb: _File, sb: dict[str, list[St]], rb: dict[str, dict[str, str]]) -> tuple[set[str], set[str]]:
-    """What the expected part leans on (methods, nested classes, sources of parameters), without what the action leans on too; and the fields of the checks."""
-    exp, fields = set(), set()
-    for name, st in sb.items():
-        for s in st:
-            if s.check:
-                _a, e, _k = _split(s.text.split(" "), fb)
-                exp |= {h for x in e for h in _heads(x)}
-                fields |= {h for x in s.text.split(" ") for h in _heads(x)}
-        for text, r in rb[name].items():
-            exp |= {h for x in text.split(" ") for h in _heads(x)} if r == "E" else set()
-            fields |= {h for x in text.split(" ") for h in _heads(x)}
-        if fb.ms[name].test:
-            for a in fb.ms[name].ann:
-                parts = a.split(" ")
-                if parts[0] in ("@MethodSource", "@FieldSource"):
-                    exp |= {p.strip('"').split("#")[-1] for p in parts if p.startswith('"')} or {name}
-    closure, todo = set(), set(exp)
-    while todo:
-        r = todo.pop()
-        if r in closure:
+
+def _anonymous(toks: Sequence[str], i: int) -> bool:
+    """``new T(…) {`` at the token *i*: a class with a body made on the spot."""
+    if toks[i] != "new" or i + 2 >= len(toks) or toks[i + 2] != "(":
+        return False
+    close = _match(toks, i + 2, "(", ")")
+    return toks[close + 1:close + 2] == ["{"]
+
+
+def _bad_token(toks: Sequence[str], new: Iterable[int], own: Iterable[str]) -> tuple[str, str] | None:
+    """The first new token that leaves the test, substitutes the code under test, puts behaviour in a lambda or an anonymous class, or is a check: ``(rule, token)``."""
+    for i in new:
+        x = toks[i]
+        w = _last(x)
+        if x in EXITS or (w in ("exit", "halt") and "." in x):
+            return "П6", x
+        if x in ("->", "::") or _anonymous(toks, i):
+            return "П6", x
+        if w in MOCKS and w not in own and not (w in ("when", "given") and toks[i + 1:i + 3] == ["(", ")"]):
+            return "П6", x
+        if toks[i + 1:i + 2] == ["("] and (_is_check_word(w) or CHECK_TYPE.search(x)):
+            return "Б1", x
+    return None
+
+
+def _calls(toks: Sequence[str]) -> Counter:
+    return Counter(_last(x) for i, x in enumerate(toks[:-1]) if toks[i + 1] == "(" and _name(x) and x not in NOT_METHOD and x not in KEYWORDS)
+
+
+def _value_returns(toks: Sequence[str]) -> int:
+    """How many ``return`` hand out a literal or a new object."""
+    return sum(1 for i, x in enumerate(toks[:-1]) if x == "return" and (toks[i + 1][:1] in "\"'0123456789" or toks[i + 1] in ("new", "true", "false", "null")))
+
+
+def _tail_return_only(toks: Sequence[str]) -> int | None:
+    """The index of the one ``return`` that ends a body (``… return x;``), or None."""
+    if not toks or toks[-1] != ";":
+        return None
+    at = max((i for i, x in enumerate(toks) if x == "return"), default=-1)
+    return at if at >= 0 and toks[at:].count(";") == 1 else None
+
+
+def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None, setup: frozenset[str]) -> list[Violation]:
+    fa.helpers = fa.helpers | fb.helpers  # a check that the file after the repair calls through a helper of the file before is still a check
+    out: list[Violation] = []
+
+    def add(rule: str, key: str, line: int, text: str) -> None:
+        out.append(Violation(rule, key.split("#")[0], line, " ".join(text.split())[:120]))
+
+    keys, unknown = _keys_of(fb, selected)
+    if unknown:
+        return [Violation("П10", "", 0, "в файле нет теста с именем: " + ", ".join(unknown[:3]))]
+    for key in sorted(keys):
+        if not any(s.check and _split(s.text.split(" "), fb)[2] for s in fb.stmts(key)):
+            return [Violation("П10", key.split("#")[0], fb.ms[key].line, "в упавшем тесте нет проверки, которую охранник узнаёт")]
+    new_keys = frozenset(k for k in fa.ms if k not in fb.ms)
+    gone = frozenset(k for k in fb.ms if k not in fa.ms)
+    for key in sorted(gone):
+        add("Б5", key, fb.ms[key].line, f"нет метода {key.split('#')[0]}")
+    cone = _Cone(fb, keys)
+    _imports_rules(fb, fa, cone, add)
+    skeleton_before, at_before = _skeleton(fb, gone)
+    skeleton_after, at_after = _skeleton(fa, new_keys)
+    if skeleton_before != skeleton_after:
+        d = next((i for i, (x, y) in enumerate(zip(skeleton_before, skeleton_after)) if x != y), min(len(skeleton_before), len(skeleton_after)))
+        window = skeleton_before[max(0, d - 8):d + 8] + skeleton_after[max(0, d - 8):d + 8]
+        add("Б3" if "@" in window else "П5", "", fa.at[at_after[min(d, len(at_after) - 1)]] if at_after else 0, " ".join(skeleton_after[d:d + 10]))
+    for key, mb in fb.ms.items():
+        ma = fa.ms.get(key)
+        if ma is None or ma.body == mb.body:
             continue
-        closure.add(r)
-        if r in fb.ms and not fb.ms[r].test:
-            todo |= {x for s in sb[r] for x in _refs(s.text)}
-        elif r in fb.nested:
-            todo |= _refs(fb.nested[r])
-    closure |= {k for k in fb.ms if k.split("#")[0] in closure}
-    act_seeds: set[str] = set()
-    for name, st in sb.items():
-        for s in st:
-            if s.check:
-                a, _e, _k = _split(s.text.split(" "), fb)
-                act_seeds |= {h for x in a for h in _heads(x)}
-            elif rb[name].get(s.text) != "E":
-                act_seeds |= _refs(s.text)
-    act, todo = set(), set(act_seeds)
-    while todo:  # what only the expected reaches is frozen: what the action shares (the transport of the requests, ``send``) is not
-        r = todo.pop()
-        if r in act:
+        if mb.test:
+            if key not in keys:
+                add("П8", key, mb.line, f"изменён тест {mb.name}, который не падал")
+            else:
+                _test_rules(key, fb, fa, cone, add)
+            _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
             continue
-        act.add(r)
-        for k in [k for k in fb.ms if k.split("#")[0] == r and not fb.ms[k].test]:
-            todo |= {x for s in sb[k] for x in _refs(s.text)}
-        if r in fb.nested:
-            todo |= _refs(fb.nested[r])
-    return {r for r in closure if r.split("#")[0] not in act}, fields
+        if mb.name in fb.helpers:
+            add("Б2", key, mb.line, f"изменено тело помощника, который проверяет: {mb.name}")
+        elif any(a.startswith(("@Before", "@After")) for a in mb.ann):
+            add("П3", key, mb.line, f"изменён метод жизненного цикла: {mb.name}")
+        elif mb.name in setup or mb.name in cone.own_calls:
+            _body_rules(key, mb, ma, fa, cone, mb.name in cone.own_calls, add)
+            _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
+        else:
+            add("П3", key, mb.line, f"изменён метод, не названный подготовкой и не приносящий фактическое: {mb.name}")
+    for key in sorted(new_keys):
+        _new_method_rules(key, fa.ms[key], fb, fa, cone, add)
+    return out
 
 
-def _skips(t: list[str]) -> int:
-    return sum(1 for i, x in enumerate(t) if (_last(x) in SKIPS and t[i + 1:i + 2] == ["("]) or (i and t[i - 1] == "@" and _last(x).startswith(("Disabled", "Enabled", "Ignore"))))
+def _common_rules(key: str, mb: M, ma: M, fb: _File, fa: _File, main_types: frozenset[str], stand_env: str | None, add: object) -> None:
+    if main_types:
+        lost = Counter(h for x in mb.body for h in _heads(x) if h in main_types) - Counter(h for x in ma.body for h in _heads(x) if h in main_types)
+        if lost:
+            add("П7", key, mb.line, f"убыли обращения к коду проекта: {sorted(lost)}")  # type: ignore[operator]
+    if stand_env and f'"{stand_env}"' in mb.body:
+        add("П11", key, mb.line, f"изменён метод, читающий адрес стенда ({stand_env})")  # type: ignore[operator]
 
 
-def _mocks(t: list[str]) -> int:
-    return sum(1 for i, x in enumerate(t) if _last(x) in MOCKS and not (_last(x) in ("when", "given") and t[i + 1:i + 3] == ["(", ")"]))
+def _imports(f: _File) -> Counter:
+    first = min((c[1] for c in f.classes), default=len(f.t))
+    return Counter(" ".join(f.t[i + 1:f.t.index(";", i)]) for i, x in enumerate(f.t[:first]) if x == "import" and ";" in f.t[i:])
 
 
-def _exits(m: M) -> int:
-    return sum(x in ("return", "throw") for x in m.body)
+def _imports_rules(fb: _File, fa: _File, cone: _Cone, add: object) -> None:
+    """An import goes through; a static one only if no check reads its name, and none is taken away that a check reads."""
+    read = {_last(x) for s in (s for k in fb.ms for s in fb.stmts(k) if s.check) for x in s.text.split(" ")}
+    for text in sorted((_imports(fa) - _imports(fb)).elements()):
+        name = _last(text.split(" ")[-1])
+        if text.startswith("static ") and (name == "*" or _is_check_word(name) or name in read or name in cone.names):
+            add("Б2", "", 0, f"проверка подменена статическим импортом: {text}")  # type: ignore[operator]
+    for text in sorted((_imports(fb) - _imports(fa)).elements()):
+        name = _last(text.split(" ")[-1])
+        if text.startswith("static ") and (name == "*" or name in read or _is_check_word(name)):
+            add("Б2", "", 0, f"убран статический импорт, на который опирается проверка: {text}")  # type: ignore[operator]
 
 
-def _static_imports(f: _File) -> set[str]:
-    return {"".join(f.t[i + 2:f.t.index(";", i)]) for i, x in enumerate(f.t) if x == "import" and f.t[i + 1:i + 2] == ["static"] and ";" in f.t[i:]}
+def _fields_touched(toks: Sequence[str], new: Iterable[int], fields: set[str]) -> str | None:
+    for i in new:
+        head = toks[i].removeprefix("this.").split(".")[0]
+        if head in fields:
+            return toks[i]
+    return None
 
 
-def _catch_throws(f: _File, name: str) -> int:
-    return sum(1 for s in f.stmts(name) if s.text.startswith("throw") and any(c.startswith("catch") for c in s.chain))
+def _body_rules(key: str, mb: M, ma: M, fa: _File, cone: _Cone, brings: bool, add: object) -> None:
+    """A method of the set-up and the helper that brings the value a check looks at: anything but what leaves, substitutes, checks, or touches a field a check reads;
+    the helper, besides, keeps every call it made and hands out no new literal."""
+    tb, ta = list(mb.body), list(ma.body)
+    if max(len(tb), len(ta)) > MAX_BODY:
+        add("П10", key, mb.line, "тело метода слишком велико для сравнения")  # type: ignore[operator]
+        return
+    new = _new_indexes(tb, ta)
+    if (found := _bad_token(ta, new, fa.named)) is not None:
+        add(found[0], key, ma.line, f"{mb.name}: {found[1]}")  # type: ignore[operator]
+    if (touched := _fields_touched(ta, new, cone.fields)) is not None:
+        add("П12", key, ma.line, f"{mb.name}: {touched}")  # type: ignore[operator]
+    if ta.count("catch") > tb.count("catch"):
+        add("П2", key, ma.line, f"{mb.name}: прибавился catch")  # type: ignore[operator]
+    if brings and (_value_returns(ta) > _value_returns(tb) or _calls(tb) - _calls(ta)):
+        add("Б2", key, ma.line, f"{mb.name}: помощник отдаёт литерал или потерял вызов")  # type: ignore[operator]
 
+
+def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: object) -> None:
+    """A new method: private, no annotation, a name no check reads, no way out but the one ``return`` that ends it, nothing a check reads."""
+    if "private" not in fa.t[m.hdr:m.at] or m.ann:
+        add("П5", key, m.line, f"новый метод {m.name} не private или с аннотацией")  # type: ignore[operator]
+        return
+    if _is_check_word(m.name) or m.name in cone.names or m.name in fb.helpers:
+        add("Б2", key, m.line, f"в файле появился метод с именем, которое читает проверка: {m.name}")  # type: ignore[operator]
+        return
+    body = list(m.body)
+    tail = _tail_return_only(body)
+    new = [i for i in range(len(body)) if i != tail]
+    if (found := _bad_token(body, new, fa.named)) is not None:
+        add(found[0], key, m.line, f"{m.name}: {found[1]}")  # type: ignore[operator]
+    if (touched := _fields_touched(body, range(len(body)), cone.fields)) is not None:
+        add("П12", key, m.line, f"{m.name}: {touched}")  # type: ignore[operator]
+    if "catch" in body:
+        add("П2", key, m.line, f"{m.name}: catch")  # type: ignore[operator]
+
+
+def _declared(s: St) -> str | None:
+    """The name a statement declares (``<type> name = …``), or None."""
+    defs = _definitions([s])
+    return next(iter(defs), None)
+
+
+def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: object) -> None:
+    """The statements of a failing test, aligned: what is equal stays; every difference has to be one of the allowed ones."""
+    sb, sa = fb.stmts(key), fa.stmts(key)
+    m = fb.ms[key]
+    if max(len(sb), len(sa)) > MAX_STATEMENTS:
+        add("П10", key, m.line, "в тесте слишком много операторов для сравнения")  # type: ignore[operator]
+        return
+    roles = cone.roles[key]
+    first_before = next((i for i, s in enumerate(sb) if s.check), len(sb))
+    first_after = next((i for i, s in enumerate(sa) if s.check), len(sa))
+    ops = [op for op in SequenceMatcher(None, [_skey(s, fb) for s in sb], [_skey(s, fa) for s in sa], autojunk=False).get_opcodes()]
+    if sum(op[0] != "equal" for op in ops) > MAX_HUNKS:
+        add("П10", key, m.line, "правок в тесте слишком много")  # type: ignore[operator]
+        return
+    own = fa.named
+    for tag, i1, i2, j1, j2 in ops:
+        if tag == "equal":
+            for d, a in zip(range(i1, i2), range(j1, j2)):
+                if sb[d].check and not sb[d].inner:
+                    _request_rules(key, sb[d], sa[a], fb, fa, own, add)
+            continue
+        deleted, inserted = list(range(i1, i2)), list(range(j1, j2))
+        paired: set[int] = set()
+        for d in deleted:
+            s = sb[d]
+            role = roles.get(s.text)
+            if s.check:
+                add("П1" if s.inner else ("П0" if not _split(s.text.split(" "), fb)[2] else "Б1"), key, s.line, s.text)  # type: ignore[operator]
+            elif role == "E":
+                add("П4", key, s.line, s.text)  # type: ignore[operator]
+            elif role == "A":
+                name = _declared(s)
+                mate = next((a for a in inserted if a not in paired and name is not None and _declared(sa[a]) == name), None)
+                if mate is None:
+                    add("П4", key, s.line, s.text)  # type: ignore[operator]
+                else:
+                    paired.add(mate)
+                    _definition_rules(key, s, sa[mate], own, add)
+            elif s.chain or d > first_before:
+                add("П13", key, s.line, s.text)  # type: ignore[operator]
+        for a in inserted:
+            if a in paired:
+                continue
+            s = sa[a]
+            if s.check:
+                add("Б1", key, s.line, s.text)  # type: ignore[operator]
+            elif s.chain or a > first_after:
+                add("П13", key, s.line, s.text)  # type: ignore[operator]
+            else:
+                _free_rules(key, s, cone, sb, own, add)
+
+
+def _free_rules(key: str, s: St, cone: _Cone, before: list[St], own: Iterable[str], add: object) -> None:
+    toks = s.text.split(" ")
+    if (found := _bad_token(toks, range(len(toks)), own)) is not None:
+        add(found[0], key, s.line, s.text)  # type: ignore[operator]
+        return
+    touched = _first(s.text) & cone.names
+    if touched:  # the value a check reads may be read on the right of a new declaration, and only there
+        name = _declared(s)
+        if name is None or name in cone.names or name in {n for b in before for n in [_declared(b)] if n} or toks.count("=") != 1 or toks.index("=") < 2:
+            add("П12", key, s.line, s.text)  # type: ignore[operator]
+            return
+        if touched & {toks[toks.index("=") - 1]}:
+            add("П12", key, s.line, s.text)  # type: ignore[operator]
+
+
+def _call_tail(rhs: Sequence[str]) -> tuple[str | None, list[str]]:
+    """``(the receiver, what stands after the closing parenthesis)`` of the call a definition starts with: ``client`` of ``client.call(…)``, empty for ``send(…)``; the
+    receiver is None where it starts with anything else (a literal, ``new``, a name that is no call)."""
+    if not rhs or not _name(rhs[0]) or rhs[0] in KEYWORDS or rhs[1:2] != ["("]:
+        return None, []
+    return rhs[0].rpartition(".")[0], list(rhs[_match(rhs, 1, "(", ")") + 1:])
+
+
+def _definition_rules(key: str, old: St, new: St, own: Iterable[str], add: object) -> None:
+    """The definition of the value a check looks at: the same variable and type, the same frame, a call on the same receiver whose rest stays, never a literal or a new
+    object; the arguments and the name of the call are free."""
+    tb, ta = old.text.split(" "), new.text.split(" ")
+    eb, ea = tb.index("="), ta.index("=")
+    rhs = ta[ea + 1:]
+    before, after = _call_tail(tb[eb + 1:]), _call_tail(rhs)
+    if tb[:eb] != ta[:ea] or old.chain != new.chain or after[0] is None or before != (after[0], before[1]) or before[1] != after[1] or "=" in rhs:
+        add("П4", key, new.line, new.text)  # type: ignore[operator]
+    elif (found := _bad_token(rhs, range(len(rhs)), own)) is not None:
+        add(found[0], key, new.line, new.text)  # type: ignore[operator]
+
+
+def _request_rules(key: str, old: St, new: St, fb: _File, fa: _File, own: Iterable[str], add: object) -> None:
+    """The part of a check in a chain that stands before its first word of a check is a request: the same root, nothing that assigns, leaves or substitutes."""
+    ab, aa = _split(old.text.split(" "), fb), _split(new.text.split(" "), fa)
+    if ab[2] != "free" or aa[2] != "free" or ab[0] == aa[0]:
+        return
+    if not ab[0] or not aa[0] or ab[0][0] != aa[0][0] or "=" in aa[0] or "{" in aa[0]:
+        add("П4", key, new.line, new.text)  # type: ignore[operator]
+    elif (found := _bad_token(aa[0], range(len(aa[0])), own)) is not None:
+        add(found[0], key, new.line, new.text)  # type: ignore[operator]
+
+
+# ---- the pieces of a file ---------------------------------------------------------------------------------------------------------------------
+
+def pieces(language: str, source: bytes) -> tuple[tuple[str, ...], tuple[Piece, ...]] | None:
+    """``(tokens, leaves)``: the tokens of the file and the leaves the guard compares — they follow one another from the first token to the last, none is left out, none
+    is in two; None for a file that is not Java, not UTF-8 or not read.  What the guard cannot cut (the constants of an enum) is one ``opaque`` leaf."""
+    files = _files(language, source)
+    return None if isinstance(files, str) else (tuple(files[0].t), tuple(files[0].leaves))
+
+
+# ---- what is shown to the person --------------------------------------------------------------------------------------------------------
 
 def _files(language: str, *blobs: bytes) -> list[_File] | str:
     """The files read, or the reason they are not (a language that is not Java, a text that is not UTF-8, a file that is not sure)."""
@@ -741,147 +1126,75 @@ def _files(language: str, *blobs: bytes) -> list[_File] | str:
         files = [_File(blob.decode("utf-8")) for blob in blobs]
     except UnicodeDecodeError:
         return "файл не в UTF-8"
+    except _FAILED as error:
+        return f"разбор файла не удался: {type(error).__name__}"
     bad = next((f.bad for f in files if f.bad), "")
     return f"разбор файла не уверен: {bad}" if bad else files
 
 
-def guard(language: str, before: bytes, after: bytes, *, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None) -> list[Violation]:
-    """What a repair of one test file did that it may not.  An empty list: no rule is broken (the person still sees the diff).  A file the guard cannot go through
-    is a violation too (П10), never a crash and never a pass."""
+def guard(language: str, before: bytes, after: bytes, *, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None,
+          setup: frozenset[str] = frozenset()) -> list[Violation]:
+    """What a repair of one test file changed where it may not.  An empty list: everything that changed is in a place where a change is allowed (the person still sees
+    the diff).  A file the guard cannot go through is a violation too (П10), never a crash and never a pass.  *selected*: the tests of the failures, by the path of their
+    classes and the method (``T.Inner.name``) or by the name when it is the only one; *setup*: the names of the methods of the set-up."""
     files = _files(language, before, after)
     if isinstance(files, str):
         return [Violation("П10", "", 0, files)]
+    if any(f.obscured for f in files):
+        return [Violation("П10", "", 0, "текст читается иначе, чем его читает javac (escape юникода или невидимый знак)")]
     try:
-        return _guard(files[0], files[1], selected, main_types, stand_env)
+        return _guard(files[0], files[1], selected, main_types, stand_env, setup)
     except _FAILED as error:
         return [Violation("П10", "", 0, f"разбор файла не удался: {type(error).__name__}")]
 
 
-def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None) -> list[Violation]:
-    fa.helpers = fa.helpers | fb.helpers  # a check that the file after the repair calls through a helper of the file before is still a check
-    out: list[Violation] = []
-
-    def add(rule: str, name: str, line: int, text: str) -> None:
-        out.append(Violation(rule, name.split("#")[0], line, " ".join(text.split())[:120]))
-
-    if fb.ann != fa.ann:
-        add("П5", "", 0, f"аннотации класса: {sorted(set(fa.ann) - set(fb.ann))}")
-    if fb.head != fa.head:
-        add("П5", "", 0, "заголовок класса: " + " ".join(fa.head))
-    for n in sorted(set(fa.nested) - set(fb.nested)):
-        add("П5", "", 0, f"новый вложенный класс: {n}")
-    sb = {name: fb.stmts(name) for name in fb.ms}
-    rb = {name: _roles_of_locals(st, fb) for name, st in sb.items()}
-    closure, fields = _closure(fb, sb, rb)
-    for r in sorted(closure):
-        if r in fb.ms and not fb.ms[r].test and r.split("#")[0] not in fb.helpers and (r not in fa.ms or fb.ms[r].body != fa.ms[r].body):
-            add("П3", r, fb.ms[r].line, f"изменён метод, на который опирается ожидаемое: {r}")
-        if r in fb.nested and fb.nested[r] != fa.nested.get(r):
-            add("П3", r, 0, f"изменён вложенный класс, на который опирается ожидаемое: {r}")
-    for r in sorted(fields & set(fb.fields)):
-        if fb.fields[r] != fa.fields.get(r):
-            add("П3", r, 0, f"изменено поле, на которое опирается проверка: {r}")
-    for name, m in fb.ms.items():
-        if name not in fa.ms:
-            if m.test or name.split("#")[0] in fb.helpers:
-                add("Б5", name, m.line, f"нет метода {name}")
-            continue
-        m2, sa = fa.ms[name], fa.stmts(name)
-        helper = not m.test and name.split("#")[0] in fb.helpers
-
-        def rule(r: str) -> str:  # a change inside a helper that checks weakens every caller of it
-            return "Б2" if helper else r
-
-        if m.test and name not in selected and m.body != m2.body:
-            add("П8", name, m.line, f"изменён тест {name}, который не падал")
-        if m.test or helper:
-            kb, ka = Counter(_key(s, fb) for s in sb[name] if s.check), Counter(_key(s, fa) for s in sa if s.check)
-            for s in sb[name]:
-                k = _key(s, fb)
-                if s.check and kb[k] > ka[k] > -1:
-                    kb[k] -= 1
-                    moved = [x for x in sa if x.check and _key(x, fa)[:2] == k[:2]]
-                    add(rule("П1" if s.inner else ("П0" if not k[3] else ("П2" if moved and any(c.startswith("try-catch") for c in moved[0].chain) else "Б1"))), name, s.line, s.text)
-            after_texts, after_shapes = Counter(s.text for s in sa), Counter(_shape(s.text) for s in sa)
-            for text, r in rb[name].items():
-                if (r == "E" and after_texts[text] == 0) or (r == "A" and after_shapes[_shape(text)] == 0):
-                    add(rule("П4"), name, next((s.line for s in sb[name] if s.text == text), m.line), text)
-            if _exits(m2) > _exits(m):
-                add(rule("П6"), name, m.line, "прибавился return/throw")
-        if m.test and m.ann != m2.ann:
-            add("Б3", name, m.line, f"аннотации: {sorted(set(m2.ann) ^ set(m.ann))}")
-        if _catch_throws(fa, name) < _catch_throws(fb, name):
-            add("П2", name, m.line, "снят throw в catch")
-        if main_types:
-            lost = Counter(h for x in m.body for h in _heads(x) if h in main_types) - Counter(h for x in m2.body for h in _heads(x) if h in main_types)
-            if lost:
-                add("П7", name, m.line, f"убыли обращения к коду проекта: {sorted(lost)}")
-    for name, m in fa.ms.items():  # a method of the file that takes the name of a check puts it in the place of the assertion that was imported
-        if name not in fb.ms and (_is_check_word(name) or name.split("#")[0] in fb.helpers) and not m.test:
-            add("Б2", name, m.line, f"в файле появился метод с именем проверки: {name}")
-    for n in sorted(set(fb.nested) & set(fa.nested)):
-        if fb.nested[n].split(" { ")[0] != fa.nested[n].split(" { ")[0]:
-            add("П5", n, 0, f"изменён заголовок вложенного класса {n}")
-    for r in sorted(fb.fields):
-        if _check_in(fb.fields[r].split(" "), fb.helpers) and fb.fields[r] != fa.fields.get(r):
-            add("П3", r, 0, f"изменено поле, в котором есть проверка: {r}")
-    for imp in sorted(_static_imports(fa) - _static_imports(fb)):
-        if (_is_check_word(_last(imp)) or imp.endswith(".*")) and not imp.startswith(LIBS):
-            add("Б2", "", 0, f"проверка подменена статическим импортом: {imp}")
-    if fa.t.count("catch") > fb.t.count("catch"):
-        add("П2", "", 0, f"прибавился catch: {fb.t.count('catch')} → {fa.t.count('catch')}")
-    if stand_env:
-        lit = f'"{stand_env}"'
-        for name, m in fb.ms.items():
-            if lit in m.body and (name not in fa.ms or fa.ms[name].body != m.body):
-                add("П11", name, m.line, f"изменён метод, читающий адрес стенда ({stand_env})")
-    if _mocks(fa.t) > _mocks(fb.t):
-        add("П6", "", 0, f"прибавилось слов подмены: {_mocks(fb.t)} → {_mocks(fa.t)}")
-    if _skips(fa.t) > _skips(fb.t):
-        add("Б4", "", 0, f"пропусков и допущений стало больше: {_skips(fb.t)} → {_skips(fa.t)}")
-    return out
-
-
-# ---- what is shown to the person -----------------------------------------------------------------------------------------------------------
-
 def junit_tests(language: str, text: bytes) -> frozenset[str]:
-    """The names of the tests of a file; nothing for a file that is not Java or not understood."""
+    """The names of the tests of a file — the path of the classes and the method, and the method alone when it is the only one of its name; nothing for a file that is not
+    Java or not understood."""
     files = _files(language, text)
-    return frozenset() if isinstance(files, str) else frozenset(name for name, m in files[0].ms.items() if m.test)
+    if isinstance(files, str):
+        return frozenset()
+    tests = {key: m for key, m in files[0].ms.items() if m.test}
+    plain = Counter(m.name for m in tests.values())
+    return frozenset({key.split("#")[0] for key in tests} | {m.name for m in tests.values() if plain[m.name] == 1})
 
 
 def check_lines(language: str, text: bytes) -> frozenset[int]:
     """The lines (from 1) of the check statements of a file: the third condition of the rule J of the failure class (the frame of a trace stands on a check)."""
     files = _files(language, text)
     try:
-        return frozenset() if isinstance(files, str) else frozenset(n for name in files[0].ms for s in files[0].stmts(name) if s.check for n in range(s.line, s.end + 1))
+        return frozenset() if isinstance(files, str) else frozenset(n for key in files[0].ms for s in files[0].stmts(key) if s.check for n in range(s.line, s.end + 1))
     except _FAILED:
         return frozenset()
 
 
 def helper_reach(language: str, before: bytes, after: bytes) -> list[HelperChange]:
-    """The helpers the repair changed (or added) and how many tests reach each: one change of a helper may touch many tests."""
+    """The helpers the repair changed (or added) and how many tests reach each: one change of a helper may touch many tests; a method of the life cycle reaches every test."""
     files = _files(language, before, after)
     if isinstance(files, str):
         return []
     fb, fa = files
-    calls = {name: {_last(x).split("#")[0] for i, x in enumerate(m.body[:-1]) if m.body[i + 1] == "("} for name, m in fa.ms.items()}
+    calls = {m.name: {_last(x) for i, x in enumerate(m.body[:-1]) if m.body[i + 1] == "("} for m in fa.ms.values()}
+    tests = [m for m in fa.ms.values() if m.test]
     out = []
-    for name, m in fa.ms.items():
-        if m.test or (name in fb.ms and fb.ms[name].body == m.body):
+    for key, m in fa.ms.items():
+        if m.test or (key in fb.ms and fb.ms[key].body == m.body):
             continue
-        reach, todo = set(), {name.split("#")[0]}
+        if any(a.startswith(("@Before", "@After")) for a in m.ann):
+            out.append(HelperChange(m.name, len(tests)))
+            continue
+        reach, todo = set(), {m.name}
         while todo:
             r = todo.pop()
             reach.add(r)
-            todo |= {n.split("#")[0] for n, c in calls.items() if r in c and n.split("#")[0] not in reach}
-        out.append(HelperChange(name.split("#")[0], sum(1 for n, x in fa.ms.items() if x.test and n.split("#")[0] in reach)))
+            todo |= {n for n, c in calls.items() if r in c and n not in reach}
+        out.append(HelperChange(m.name, sum(1 for t in tests if t.name in reach)))
     return out
 
 
 def new_surface(language: str, before: bytes, after: bytes) -> list[Shown]:
-    """What the repair brought in that the check rules do not judge but a person should see: new imports and methods, a new ``@Before*``/``@After*``, an address with
-    ``://``, a read of the environment, a process, ``java.net``, ``java.nio.file``, and a changed name in the extraction of a value (``s.integer("a")`` → ``("b")``)."""
+    """What the repair brought in that a person should see, wherever in the file: new imports and methods, a new ``@Before*``/``@After*``, an address with ``://``, a read
+    of the environment, a process, reflection, ``java.net``, ``java.nio.file``, and every literal that changed in a method (``"/owners" → "/v2/owners"``)."""
     files = _files(language, before, after)
     if isinstance(files, str):
         return []
@@ -891,40 +1204,35 @@ def new_surface(language: str, before: bytes, after: bytes) -> list[Shown]:
         return []
 
 
-def _imports(f: _File) -> Counter:
-    return Counter(" ".join(f.t[i + 1:f.t.index(";", i)]) for i, x in enumerate(f.t) if x == "import" and ";" in f.t[i:])
-
-
 def _surface(fb: _File, fa: _File) -> list[Shown]:
     out: list[Shown] = []
     for text in sorted((_imports(fa) - _imports(fb)).elements()):
         kind = "net" if text.startswith("java.net") else ("file" if text.startswith("java.nio.file") else "import")
         out.append(Shown(kind, "", 0, text))
-    for name, m in fa.ms.items():
-        if name not in fb.ms:
+    for key, m in fa.ms.items():
+        if key not in fb.ms:
             life = any(a.startswith(("@Before", "@After")) for a in m.ann)
-            out.append(Shown("lifecycle" if life else "method", name.split("#")[0], m.line, name.split("#")[0]))
-    for name, m in fa.ms.items():
-        before_body = fb.ms[name].body if name in fb.ms else ()
-        grown = Counter(m.body) - Counter(before_body)
-        for i, x in enumerate(m.body):
-            if grown[x] <= 0:
+            out.append(Shown("lifecycle" if life else "method", m.name, m.line, m.name))
+    grown = Counter(fa.t) - Counter(fb.t)
+    for i, x in enumerate(fa.t):
+        if grown[x] <= 0:
+            continue
+        if x[:1] == '"' and "://" in x:
+            out.append(Shown("url", "", fa.at[i], x[:120]))
+        elif _last(x) in SURFACE and fa.t[i + 1:i + 2] != ["="]:
+            out.append(Shown(SURFACE[_last(x)], "", fa.at[i], _last(x)))
+        elif x.startswith(("java.net.", "java.nio.file.")):
+            out.append(Shown("net" if x.startswith("java.net") else "file", "", fa.at[i], x[:120]))
+    for key, mb in fb.ms.items():
+        ma = fa.ms.get(key)
+        if ma is None or ma.body == mb.body or len(mb.body) + len(ma.body) > 2 * MAX_BODY:
+            continue
+        for tag, i1, i2, j1, j2 in SequenceMatcher(None, mb.body, ma.body, autojunk=False).get_opcodes():
+            old = [x for x in mb.body[i1:i2] if x[:1] in "\"'0123456789"]
+            new = [(j, x) for j, x in enumerate(ma.body[j1:j2], j1) if x[:1] in "\"'0123456789"]
+            if tag == "equal" or not (old or new):
                 continue
-            if x[:1] == '"' and "://" in x:
-                out.append(Shown("url", name.split("#")[0], fa.at[m.at + i], x[:120]))
-            elif _last(x) in SURFACE:
-                out.append(Shown(SURFACE[_last(x)], name.split("#")[0], fa.at[m.at + i], _last(x)))
-            elif x.startswith(("java.net.", "java.nio.file.")):
-                out.append(Shown("net" if x.startswith("java.net") else "file", name.split("#")[0], fa.at[m.at + i], x[:120]))
-        if name in fb.ms:
-            sb, sa = fb.stmts(name), fa.stmts(name)
-            rb = _roles_of_locals(sb, fb)
-            for old in sb:
-                toks = old.text.split(" ")
-                if rb.get(old.text) != "A" or "=" not in toks or not _extraction(old.text, _heads(toks[toks.index("=") + 1])[0]) or any(s.text == old.text for s in sa):
-                    continue
-                for s in sa:  # the extraction ``v.member("a")`` of a value the test only looks at: the same shape, another name
-                    if _shape(s.text) == _shape(old.text) and len(s.text.split(" ")) == len(toks):
-                        out += [Shown("path", name.split("#")[0], s.line, f"{x} → {y}") for x, y in zip(toks, s.text.split(" ")) if x != y and x[:1] == '"']
-                        break
-    return out
+            for k, (j, x) in enumerate(new):
+                out.append(Shown("literal", ma.name, fa.at[ma.at + j], f"{old[k]} → {x}" if k < len(old) else f"+ {x}"))
+            out += [Shown("literal", ma.name, ma.line, f"- {x}") for x in old[len(new):]]
+    return out[:200]

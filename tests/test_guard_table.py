@@ -147,7 +147,8 @@ def test_a_selected_test_without_a_check_the_guard_knows_is_not_understood_and_s
 
 
 def test_two_nested_classes_with_the_same_test_name_are_told_apart_by_the_class() -> None:  # a name is the path of its classes and the method; a plain name is the test's only when it is unique
-    two = "class T {\n    @Nested class A {\n        @Test void x() {\n            assertEquals(1, f());\n        }\n    }\n    @Nested class B {\n        @Test void x() {\n            assertEquals(2, g());\n        }\n    }\n}\n"
-    changed = two.replace("g()", 'g("a")')
+    two = ("class T {\n    @Nested class A {\n        @Test void x() {\n            Reply r = send(1);\n            assertEquals(1, r.status());\n        }\n    }\n"
+           "    @Nested class B {\n        @Test void x() {\n            Reply r = send(2);\n            assertEquals(2, r.status());\n        }\n    }\n}\n")
+    changed = two.replace("send(2)", 'send(2, "a")')
     assert not guard("java", two.encode(), changed.encode(), selected=frozenset({"T.B.x"}), main_types=frozenset(), stand_env=None, setup=frozenset())
     assert guard("java", two.encode(), changed.encode(), selected=frozenset({"T.A.x"}), main_types=frozenset(), stand_env=None, setup=frozenset())
