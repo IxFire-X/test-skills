@@ -14,6 +14,7 @@ NEW = "REVIEWED\n"
 
 def _restore(project: Path, relative: str, monkeypatch: pytest.MonkeyPatch, test_root: str = "tests"):
     digest = "sha256:" + hashlib.sha256(NEW.encode("utf-8")).hexdigest()
+    (project / "run").mkdir(exist_ok=True)  # the run is there: the edit of the person is kept in it before the restore writes over it
     coordinates = {"run_root": project / "run", "attempt": {"attempt_id": "a1"}, "module_root": project, "manifest": {"project": project}}
     inputs = {"automation": {"artifacts": {"generated_files": [{"path": relative, "content": NEW}]}}}
     monkeypatch.setattr("tools.generated_delta.journal_automation", lambda _root, _attempt: inputs)
@@ -44,6 +45,7 @@ def test_a_restore_after_a_failed_one_puts_the_reviewed_file_back(tmp_path: Path
         _restore(tmp_path, "tests/t.py", monkeypatch)
     assert _restore(tmp_path, "tests/t.py", monkeypatch) == (["tests/t.py"], [])
     assert target.read_text(encoding="utf-8") == NEW
+    assert (tmp_path / "run" / "replaced" / "tests" / "t.py").read_text(encoding="utf-8") == "RE"  # the edit kept by the first, failed restore is the one copy
 
 
 def test_a_link_above_the_parent_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
