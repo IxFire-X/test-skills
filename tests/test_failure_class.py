@@ -319,8 +319,17 @@ def test_a_library_of_another_namespace_is_still_skipped() -> None:
     assert run_tests.failure_class("java.lang.IllegalStateException", text, frozenset({API}), {API_TEST: ["" for _ in range(20)]}, namespaces=namespaces) == ("test_code", "ApiTest.java:12")
 
 
-def test_the_namespace_is_three_segments_of_the_package_at_most_and_two_at_least() -> None:
-    assert run_tests.project_namespaces(["com.acme.shop.api.deep.Service", "org.x.Y", "p.Single", "Plain"]) == frozenset({"com.acme.shop", "org.x"})
+def test_the_namespace_is_three_segments_of_the_package_and_a_package_of_two_gives_none() -> None:
+    assert run_tests.project_namespaces(["com.acme.shop.api.deep.Service", "com.acme.app.Y", "ru.company.Z", "p.Single", "Plain"]) == frozenset({"com.acme.shop", "com.acme.app"})
+
+
+def test_a_library_of_the_same_root_as_a_project_of_two_segments_is_not_the_project() -> None:
+    namespaces = run_tests.project_namespaces(["ru.company.Service", "ru.company.ServiceTest"])
+    text = _text("java.lang.IllegalStateException: x", "ru.company.lib.Util.go(Util.java:5)", "ru.company.ServiceTest.go(ServiceTest.java:12)")
+    assert run_tests.failure_class("java.lang.IllegalStateException", text, frozenset({"ru.company.Service"}), {"ru.company.ServiceTest": ["" for _ in range(20)]}, namespaces=namespaces) == ("test_code", "ServiceTest.java:12")
+    two = run_tests.project_namespaces(["com.company.app.Service", "com.company.app.ServiceTest"])
+    text = _text("java.lang.IllegalStateException: x", "com.company.lib.Util.go(Util.java:5)", "com.company.app.ServiceTest.go(ServiceTest.java:12)")
+    assert run_tests.failure_class("java.lang.IllegalStateException", text, frozenset({"com.company.app.Service"}), {"com.company.app.ServiceTest": ["" for _ in range(20)]}, namespaces=two) == ("test_code", "ServiceTest.java:12")
 
 
 def test_ingest_hands_the_classes_and_the_generated_sources_to_the_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

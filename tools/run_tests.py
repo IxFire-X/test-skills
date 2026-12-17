@@ -1030,9 +1030,10 @@ def is_check_type(type_: str) -> bool:
 
 
 def project_namespaces(classes: Iterable[str]) -> frozenset[str]:
-    """The first (at most three) segments of the package of each class that has at least two: a class of this namespace that the inventory of the module
-    does not hold is the code of a neighbouring module of the project, not a library (the inventory is that of one module)."""
-    return frozenset(".".join(name.split(".")[:-1][:3]) for name in classes if name.count(".") >= 2)
+    """The first three segments of the package of each class that has at least three: a class of this namespace that the inventory of the module does not hold
+    is the code of a neighbouring module of the project, not a library (the inventory is that of one module).  A package of two segments (``ru.company``) gives no
+    namespace: it would take a library of the same company (``ru.company.lib``) for the project, and a failure of a class that is not known stays ``unclear``."""
+    return frozenset(".".join(name.split(".")[:-1][:3]) for name in classes if name.count(".") >= 3)
 
 
 def failure_class(type_: str, text: str, main_classes: AbstractSet[str], generated: Mapping[str, Sequence[str]], *, test_classes: AbstractSet[str] = frozenset(),
