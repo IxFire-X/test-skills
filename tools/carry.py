@@ -70,6 +70,7 @@ REASONS = {
     "NO_GROUP_CONFIRMED": "ни у одного кейса прошлого прогона не подтверждены те же требования и строки документов",
     "OVER_HALF_CHANGED": "изменено или удалено требований: {changed} из {total}; кейсов прошлого прогона {cases}, могло бы перенестись {kept} — меньше половины, и требований затронуто больше половины: проще и не дороже написать заново",
     "CASE_REQ_CHANGED": "изменено или удалено требование кейса",
+    "CASE_REQ_REMOVED": "требование кейса удалено: писать нечего",
     "CASE_STALE_LINE": "проверка или данные кейса опираются на строку изменённого требования",
     "CASE_NAMED_ID": "в тексте назван номер требования, которое изменено или получило другой номер",
     "CASE_LINES_UNKNOWN": "кейс перенесён в прошлый прогон из более раннего, и строки, на которые он опирается, там не записаны",
@@ -322,48 +323,68 @@ def _lean_places(source: Mapping[str, Any]) -> Callable[[Iterable[Any]], set[str
     return places
 
 
-def _carried_leaning(source: Mapping[str, Any], earlier: Mapping[str, Any] | None) -> tuple[dict[str, set[str] | None], dict[str, set[str] | None]]:
-    """``({case id → the source requirements the case rests on}, {operation id → the same})`` of the cases and operations the source carried itself — those its
-    receipt *earlier* lists by id and digest.  The marks of such a case name lines of the document of the run it was written in, not of the source: what it rests on
-    is what the receipt recorded in the numbers of the source (``leaning``); where the receipt says nothing of it, None — nothing is known."""
+_Held = tuple[set[str] | None, bool]  # what the receipt recorded a case or an operation rests on (None: nothing is known), and whether it is the one the receipt carried
+
+
+def _carried_leaning(source: Mapping[str, Any], earlier: Mapping[str, Any] | None) -> tuple[dict[str, _Held], dict[str, _Held], dict[str, set[str]]]:
+    """``({case id → _Held}, {operation id → _Held}, {canonical requirement id → the source requirements it rests on})`` of what the source carried itself — found by its
+    id in the receipt *earlier*.  The marks of such a case name lines of the document of the run it was written in, not of the source: what it rests on is what the receipt
+    recorded in the numbers of the source (``leaning``).  A case under the same id with other bytes (a letter mended by the reviewer) is not the one the receipt carried: its
+    record and its marks are read together (``_leaned_on``).  A canonical requirement a carry placed cites the lines of its requirement: where it rested on another, the receipt says."""
     if earlier is None:
-        return {}, {}
+        return {}, {}, {}
     said = earlier.get("leaning") or {}
-    cases = {(row["case_id"], row["digest"]) for batch in earlier["batches"] for row in batch["cases"]}
-    operations = {(row["capability_id"], row["digest"]) for batch in earlier["batches"] for row in batch["operations"]}
-    return ({case["case_id"]: set(said["cases"][case["case_id"]]) if case["case_id"] in said.get("cases", {}) else None
-             for case in source["test_cases"] if (case["case_id"], case_digest(case)) in cases},
-            {row["capability_id"]: set(said["operations"][row["capability_id"]]) if row["capability_id"] in said.get("operations", {}) else None
-             for row in source.get("operation_capabilities", ()) if (row["capability_id"], json_digest(row)) in operations})
+    cases = {row["case_id"]: row["digest"] for batch in earlier["batches"] for row in batch["cases"]}
+    operations = {row["capability_id"]: row["digest"] for batch in earlier["batches"] for row in batch["operations"]}
+    return ({case["case_id"]: (set(said["cases"][case["case_id"]]) if case["case_id"] in said.get("cases", {}) else None, case_digest(case) == cases[case["case_id"]])
+             for case in source["test_cases"] if case["case_id"] in cases},
+            {row["capability_id"]: (set(said["operations"][row["capability_id"]]) if row["capability_id"] in said.get("operations", {}) else None,
+                                    json_digest(row) == operations[row["capability_id"]])
+             for row in source.get("operation_capabilities", ()) if row["capability_id"] in operations},
+            {name: set(ids) for name, ids in (said.get("requirements") or {}).items()})
 
 
-def _leaned_on(source: Mapping[str, Any], earlier: Mapping[str, Any] | None = None) -> tuple[dict[str, set[str] | None], dict[str, set[str] | None]]:
+def _leaned_on(source: Mapping[str, Any], earlier: Mapping[str, Any] | None = None) -> tuple[dict[str, set[str] | None], dict[str, set[str] | None], dict[str, set[str]]]:
     """``({operation id → the source requirements whose block holds a line its description cites}, {case id → those whose block holds a line its types,
-    schemas, blockers or steps cite, or the canonical requirements it checks})``.  The first a reviewer is told of, the second keep a case out: a check or a datum
-    written from a line that has changed is old, so is a requirement written from it, an operation is a description a reviewer reads again.  Of what the source
-    carried itself, what its receipt *earlier* recorded (None: nothing is known of it)."""
+    schemas, blockers or steps cite, or the canonical requirements it checks}, {canonical requirement id → those whose block holds a line it cites})``.  The first a reviewer
+    is told of, the other two keep a case or a requirement out: a check or a datum written from a line that has changed is old, so is a requirement written from it, an
+    operation is a description a reviewer reads again.  Of what the source carried itself, what its receipt *earlier* recorded (None: nothing is known of it); where the same
+    id stands with other bytes, the record and the marks together."""
     places = _lean_places(source)
-    held_cases, held_operations = _carried_leaning(source, earlier)
+    held_cases, held_operations, held_creqs = _carried_leaning(source, earlier)
     canonical = {row["requirement_id"]: row for row in source.get("requirements", ())}
-    operations = {row["capability_id"]: held_operations[row["capability_id"]] if row["capability_id"] in held_operations else places(row.get("provenance", ()))
+
+    def read(held: _Held | None, marks: Callable[[], set[str]]) -> set[str] | None:
+        if held is None:
+            return marks()  # the source wrote it: its marks are lines of its own document
+        record, exact = held
+        return record if exact else marks() | (record or set())
+
+    creqs = {name: places(row.get("provenance", ())) | held_creqs.get(name, set()) for name, row in canonical.items()}
+    operations = {row["capability_id"]: read(held_operations.get(row["capability_id"]), lambda row=row: places(row.get("provenance", ())))
                   for row in source.get("operation_capabilities", ())}
-    return operations, {case["case_id"]: held_cases[case["case_id"]] if case["case_id"] in held_cases
-                        else places([*_provenance_marks([*case.get("setup", ()), *case.get("steps", ())]),
-                                     *(mark for name in case["requirement_ids"] for mark in canonical.get(name, {}).get("provenance", ()))])
-                        for case in source["test_cases"]}
+    cases = {case["case_id"]: read(held_cases.get(case["case_id"]),
+                                   lambda case=case: places([*_provenance_marks([*case.get("setup", ()), *case.get("steps", ())]),
+                                                             *(mark for name in case["requirement_ids"] for mark in canonical.get(name, {}).get("provenance", ()))])
+                                   | set().union(*(held_creqs.get(name, set()) for name in case["requirement_ids"])))
+             for case in source["test_cases"]}
+    return operations, cases, creqs
 
 
 def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed: Collection[str], answers: Sequence[Mapping[str, Any]] = (),
-                 earlier: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                 earlier: Mapping[str, Any] | None = None, removed: Collection[str] = ()) -> dict[str, Any]:
     """Which cases and which source requirements of *source*, an accepted canonical document, are carried into a run that found *matched* again (id in the source →
     id in the new run) and holds *changed* — the requirements not found exactly once or not the same — changed.  A case goes when every requirement it
     checks goes, no check of it rests on a line a changed requirement owns (an operation does not count: ``operations``), no text of it names a requirement the
-    carry leaves out or renumbers, and all the cases of its group of parameters go.  A requirement goes when it is not changed, each canonical requirement it maps
-    to was checked by a case of the source, some case of it goes, and no text taken along for it names a requirement of its group that does not go (what it lost of
-    its cases — a kind, a canonical requirement none of whose cases goes — is ``needs``).  Both are asked until nothing moves: ``{requirements, cases, why, operations, leaning, needs}`` — the sets that go, ``why`` the code of every case that does not,
-    ``operations`` the operations of the carried cases whose description rests on a changed line, ``leaning`` the changed lines a case rests on, ``needs``
-    ``{requirement: {kinds, creq}}`` what a requirement that goes lost: the kinds of case it had and the canonical requirements none of whose cases goes — the generator
-    is told, the requirement is not written anew."""
+    carry leaves out or renumbers, and all the cases of its group of parameters go.  A requirement goes when it is not changed, no canonical requirement it maps to
+    cites a line of a changed requirement or maps to one (its text goes with it, and a case is asked for it), each canonical requirement it maps to was checked by a case of
+    the source, some case of it goes, and no text taken along for it names a requirement of its group that does not go (what it lost of its cases — a kind, a canonical
+    requirement none of whose cases goes — is ``needs``).  Both are asked until nothing moves: ``{requirements, cases, why, operations, leaning, needs, fewer, had, through,
+    creq_leaning}`` — the sets that go, ``why`` the code of every case that does not (``CASE_REQ_REMOVED``: every requirement of it that does not go is one of *removed* — the
+    generator has nothing to write for it), ``operations`` the operations of the carried cases whose description rests on a changed line, ``leaning`` the changed lines a case
+    rests on, ``needs`` ``{requirement: {kinds, creq}}`` what a requirement that goes lost: the kinds of case it had and the canonical requirements none of whose cases goes — the
+    generator is told, the requirement is not written anew —, ``fewer`` the requirements that go with fewer cases than they had, ``had`` how many every requirement had,
+    ``through`` the requirements whose lost through case linked them with which, ``creq_leaning`` the requirements each canonical requirement rests on."""
     cases = {case["case_id"]: case for case in source["test_cases"]}
     touched = set(changed)
     mapped = {row["source_requirement_id"]: list(row["canonical_requirement_ids"]) for row in source["source_to_canonical_mappings"]}
@@ -380,10 +401,12 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
         return _kinds(cases[case_id]) | (frozenset({THROUGH}) if len(of_case[case_id]) > 1 else frozenset())
 
     kinds = {item: frozenset().union(*(kinds_of(case_id) for case_id in of_item[item])) for item in order}
-    operations, leaning = _leaned_on(source, earlier)
+    operations, leaning, creq_leaning = _leaned_on(source, earlier)
     named_by_item, named_by_case = _names(source, answers)
     out = {item: "CASE_REQ_CHANGED" for item in order if item in touched}  # a requirement that does not go, and the code of why
     out |= {item: "CASE_NO_COVER" for item in order if item not in out and not (mapped.get(item) and checked.issuperset(mapped[item]))}  # a successor by subtraction, or one that maps nowhere
+    stale = {name for name, lean in creq_leaning.items() if lean & touched}  # a canonical requirement written from a line a changed requirement owns: its text is old
+    out |= {item: "CASE_STALE_LINE" for item in order if item not in out and any(name in stale or touched.intersection(owners[name]) for name in mapped.get(item, ()))}
     why = {case_id: "CASE_REQ_CHANGED" if of_case[case_id] & touched else "CASE_LINES_UNKNOWN" if leaning[case_id] is None else "CASE_STALE_LINE"
            for case_id in cases if of_case[case_id] & touched or leaning[case_id] is None or leaning[case_id] & touched}
     variants: dict[str, list[str]] = {}
@@ -422,10 +445,18 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
                 needs[item] = lost
             if sum(1 for case_id in of_item[item] if case_id in live) < len(of_item[item]):
                 fewer[item] = len(of_item[item])  # how many it had: the answer is counted against it (``fewer_cases``)
+    gone = set(removed)
+    for case_id in why:  # a case none of whose requirements that stay is left: nothing for a generator to write
+        out_of = of_case[case_id] - alive
+        if out_of and out_of <= gone:
+            why[case_id] = "CASE_REQ_REMOVED"
+    through = {item: sorted({other for case_id in of_item[item] if case_id not in live and len(of_case[case_id]) > 1 for other in of_case[case_id] - {item}})
+               for item, lost in needs.items() if THROUGH in lost["kinds"]}  # the requirements a lost through case linked it with
     calls = {case_id: _called([cases[case_id]]) for case_id in cases if case_id in live}
     to_check = {name: callers for name, lean in sorted(operations.items())
                 if (lean is None or lean & touched) and (callers := [case_id for case_id in cases if name in calls.get(case_id, ())])}  # None: in doubt, the reviewer reads it
-    return {"requirements": alive, "cases": live, "why": why, "operations": to_check, "leaning": leaning, "op_leaning": operations, "needs": needs, "fewer": fewer}
+    return {"requirements": alive, "cases": live, "why": why, "operations": to_check, "leaning": leaning, "op_leaning": operations, "needs": needs, "fewer": fewer,
+            "had": {item: len(of_item[item]) for item in order if of_item[item]}, "through": through, "creq_leaning": creq_leaning}
 
 
 def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[str, str], changed: Collection[str]) -> dict[str, list[str]]:
@@ -460,9 +491,15 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     ``cases``    — ``{total, kept}``: the cases of the source and those that go;
     ``operations_to_check`` — ``{operation id → carried case ids}`` of the operations whose description rests on a line a change touched: the reviewer is told;
     ``needs``    — ``{id in the new run: {kinds, creq}}`` of the requirements that go with less than they had (the generator is told what to add);
-    ``fewer``    — ``{id in the new run: how many cases it had}`` of the requirements that go with fewer cases than they had (the answer is counted against it);
+    ``fewer``    — ``{id in the new run: how many cases it had}`` of the requirements that go with fewer cases than they had and of those written again in place of one that
+                   had cases (the answer is counted against it);
+    ``through_with`` — ``{id in the new run: the ids of the new run that stand where the requirements its lost through case linked it with stood}``: a through case is asked
+                   for only where one of them is in the batch;
+    ``changed``  — the requirements of the new run that are not what they were (edited, new), ``removed`` — ``{id, text}`` of those of the source no requirement of the new run
+                   stands in place of: what the reviewer is told apart;
     ``operation_requirements`` — ``{operation id → the requirements of the new run whose lines the operation rested on}`` of the operations to check;
-    ``leaning``  — ``{cases, operations}``: the requirements of the new run each carried case and operation rests on (the next repeat reads it, not the marks);
+    ``leaning``  — ``{cases, operations, requirements}``: the requirements of the new run each carried case, operation and canonical requirement rests on (the next repeat
+                   reads it, not the marks);
     ``affected`` — the requirements of the new run the generator writes, in their order;
     ``share``    — their share of the requirements of the new run; over :data:`MOST_AFFECTED` of them and of the cases of the source left, nothing is carried and every
                    requirement is affected.  *earlier* — the receipt ``carried-cases`` of the source, if it carried (``_carried_leaning``)."""
@@ -470,7 +507,10 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     named = {requirement_print(row) for row in requirements}
     matched = _found_again(source["source_requirements"], requirements)
     changed = {item for item in old if item not in matched or not same(item, matched[item])}
-    verdict = case_verdict(source, matched, changed, answers, earlier)
+    new = [row["source_requirement_id"] for row in requirements]
+    replaced = _replaced([row["source_requirement_id"] for row in source["source_requirements"]], new, matched, changed)
+    removed = {item for item in changed if not replaced.get(item)}  # nothing of the new run stands where it stood
+    verdict = case_verdict(source, matched, changed, answers, earlier, removed)
     alive, live = verdict["requirements"], verdict["cases"]
     carried: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
@@ -483,7 +523,6 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
             left.append({"source_requirement_ids": rest, "case_ids": rest_cases, "gone": [item for item in rest if old[item] not in named],
                          **({"reason": "кейс опирается на строку изменённого требования: " + ", ".join(stale)} if stale else {})})
     taken = {item for group in carried for item in group["requirements"].values()}
-    new = [row["source_requirement_id"] for row in requirements]
     affected = [item for item in new if item not in taken]
     share = len(affected) / len(new) if new else 1.0
     total, kept = len(source["test_cases"]), len(live)
@@ -491,14 +530,27 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     operations = verdict["operations"]
     needs = {matched[item]: lost for item, lost in verdict["needs"].items()}
     fewer = {matched[item]: was for item, was in verdict["fewer"].items()}
-    replaced = _replaced([row["source_requirement_id"] for row in source["source_requirements"]], new, matched, changed)
+    for item, had in verdict["had"].items():  # a requirement written again counts what the one it stands in place of had: where one stands in place of it
+        if item not in alive and len(replaced.get(item, ())) == 1:
+            fewer[replaced[item][0]] = fewer.get(replaced[item][0], 0) + had
+    through_with = {matched[item]: sorted({new_id for other in others for new_id in replaced.get(other, ())}) for item, others in verdict["through"].items()}
+    unchanged = {matched[item] for item in matched if item not in changed}
     for_operation = {name: sorted({new_id for item in (verdict["op_leaning"][name] or set()) & changed for new_id in replaced.get(item, ())}) for name in operations}
+    canon_of = {row["source_requirement_id"]: row["canonical_requirement_ids"] for row in source["source_to_canonical_mappings"]}
+    resting = {name for item in alive for name in canon_of.get(item, ())}
     leaning = {"cases": {row["case_id"]: sorted(matched[item] for item in verdict["leaning"][row["case_id"]]) for row in source["test_cases"] if row["case_id"] in live},
                "operations": {name: sorted(matched[item] for item in lean) for name, lean in verdict["op_leaning"].items() if lean is not None and not lean & changed}}
+    by_requirement = {name: sorted(matched[item] for item in lean if item in matched) for name, lean in verdict["creq_leaning"].items() if name in resting and lean}
+    if by_requirement:
+        leaning["requirements"] = by_requirement
+    now = [item for item in new if item not in unchanged]
+    texts = {row["source_requirement_id"]: row["text"] for row in source["source_requirements"]}
+    gone = [{"id": item, "text": _head(texts[item])} for item in old if item in removed]
     if share > MOST_AFFECTED and ((total - kept) / total if total else 1.0) > MOST_AFFECTED:
-        carried, affected, operations, needs, fewer, for_operation, leaning = [], new, {}, {}, {}, {}, {"cases": {}, "operations": {}}
+        carried, affected, operations, needs, fewer, for_operation, leaning, through_with = [], new, {}, {}, {}, {}, {"cases": {}, "operations": {}}, {}
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3), "cases": {"total": total, "kept": kept}, "items": items,
-            "operations_to_check": operations, "operation_requirements": for_operation, "needs": needs, "fewer": fewer, "leaning": leaning}
+            "operations_to_check": operations, "operation_requirements": for_operation, "needs": needs, "fewer": fewer, "leaning": leaning,
+            "through_with": through_with, "changed": now, "removed": gone}
 
 
 def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> Refusal | None:
@@ -1208,10 +1260,30 @@ def carried_batches(project: Path, found: Mapping[str, Any]) -> list[dict[str, A
     codes = {row["case_id"]: row["code"] for row in found["choice"].get("items", ()) if not row["taken"]}
     wanted = found["choice"].get("needs", {})
     return [{"batch": batch, "fragment": fragment, "pairs": mine, "case_ids": carried_ids, "origin": _written_by(source, batch["batch_id"], own.get(batch["batch_id"])), "planned": plan,
-             "dropped": [{"case_id": case["case_id"], "code": codes[case["case_id"]]} for case in fragment["test_cases"] if case["case_id"] in codes],
+             "dropped": dropped_for_model(fragment, codes),
              "needs": _need_rows({new: wanted[new] for new in mine.values() if new in wanted})}
             for batch, fragment in zip(plan["batches"], found["answers"], strict=True)
             if (mine := {item: pairs[item] for item in batch["owned_source_requirement_ids"] if item in pairs})]
+
+
+def dropped_for_model(fragment: Mapping[str, Any], codes: Mapping[str, str]) -> list[dict[str, str]]:
+    """The cases of a source batch that do not go and that a generator has something to write for: ``{case_id, code}`` — not the ones every requirement of which is removed."""
+    return [{"case_id": case["case_id"], "code": codes[case["case_id"]]} for case in fragment["test_cases"] if codes.get(case["case_id"], "CASE_REQ_REMOVED") != "CASE_REQ_REMOVED"]
+
+
+def asked_of(rows: Sequence[Mapping[str, Any]], through_with: Mapping[str, Sequence[str]], owned: Collection[str]) -> list[dict[str, Any]]:
+    """The rows of ``needs`` a generator can meet: a through case is asked for (``THROUGH`` among the kinds of a requirement) only where the batch holds one of the
+    requirements the lost case linked it with (*through_with*, ``carry_plan``), else the kind is left out and a row without a kind is gone.  A requirement the plan does
+    not name keeps its rows (a receipt of before)."""
+    kept: list[dict[str, Any]] = []
+    for row in rows:
+        if "kinds" in row and THROUGH in row["kinds"] and row["requirement"] in through_with and not set(through_with[row["requirement"]]) & set(owned):
+            kinds = [kind for kind in row["kinds"] if kind != THROUGH]
+            if kinds:
+                kept.append({**row, "kinds": kinds})
+        else:
+            kept.append(dict(row))
+    return kept
 
 
 def _need_rows(wanted: Mapping[str, Mapping[str, Sequence[str]]]) -> list[dict[str, Any]]:
@@ -1264,14 +1336,15 @@ def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequ
     part = _taken(canon, row["fragment"], row["pairs"], row["case_ids"])
     prints = {item["source_requirement_id"]: requirement_print(item) for item in canon["source_requirements"]}
     cut = _cut(found, plan, rows, row, batch, {"digest": batch["context_receipt_digest"]})
-    mixed = bool(fresh or row["needs"] or row["dropped"])  # a case of the batch that does not go is its generator's to write again, whatever the requirements say
+    needs = asked_of(row["needs"], found.get("choice", {}).get("through_with", {}), owned)  # a through case is asked for where the batch holds the other requirement of it
+    mixed = bool(fresh or needs or row["dropped"])  # a case of the batch that does not go is its generator's to write again, whatever the requirements say
     entry = {"batch_id": batch["batch_id"], "namespace": batch["namespace"], "origin": row["origin"],
              "content": pasted_digest(cut, carried, {case["case_id"] for case in part["cases"]}, {item["capability_id"] for item in part["operations"]}) if mixed else content_digest(cut),
              "requirements": [{"source_requirement_id": new, "carried_from": old, "print": prints[old]} for old, new in row["pairs"].items()],
              "cases": [{"case_id": case["case_id"], "digest": case_digest(case)} for case in part["cases"]],
              "operations": [{"capability_id": item["capability_id"], "digest": json_digest(item)} for item in part["operations"]]}
     if mixed:  # a batch the code answers alone says nothing of these: its bytes are what they were
-        entry.update({"kind": "mixed", "fresh": fresh, "dropped": row["dropped"], "needs": row["needs"], "next_numbers": next_numbers(cut, batch["namespace"])})
+        entry.update({"kind": "mixed", "fresh": fresh, "dropped": row["dropped"], "needs": needs, "next_numbers": next_numbers(cut, batch["namespace"])})
     return entry
 
 
@@ -1286,12 +1359,14 @@ def carried_value(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Seque
                 for name, ids in sorted(choice.get("operations_to_check", {}).items())]
     leaning = choice.get("leaning") or {}
     fewer = [{"requirement": item, "was": was} for item, was in sorted(choice.get("fewer", {}).items())]
+    removed = [dict(row) for row in choice.get("removed", ())]
     return {"source": {"run_id": source["run_id"], "attempt_id": str(source["attempt"]["attempt_id"]), "effective_digest": effective["digest"],
                        "document_digest": effective["document_digest"], "ledger_digest": effective["reviewer_session_digest"],
                        "blocks_digest": found["blocks_digest"]},
             "plan_digest": plan["digest"], "batches": [_carried_entry(found, plan, rows, row, batches[row["batch"]["namespace"]]) for row in rows],
             "affected": choice["affected"], "share": choice["share"], **({"operations_to_check": to_check} if to_check else {}),
-            **({"leaning": leaning} if leaning.get("cases") or leaning.get("operations") else {}), **({"fewer": fewer} if fewer else {})}
+            **({"leaning": leaning} if leaning.get("cases") or leaning.get("operations") or leaning.get("requirements") else {}), **({"fewer": fewer} if fewer else {}),
+            **({"changed": list(choice["changed"])} if "changed" in choice else {}), **({"removed": removed} if removed else {})}
 
 
 def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1756,7 +1831,8 @@ def review_facts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[
             return None
         return {"operations": operations_to_check(root, attempt_id, state),
                 "requirements": {row["capability_id"]: list(row.get("requirement_ids", ())) for row in recorded.get("operations_to_check", ())},
-                "cases": sum(len(batch["cases"]) for batch in recorded["batches"]), "changed": list(recorded["affected"])}
+                "cases": sum(len(batch["cases"]) for batch in recorded["batches"]), "changed": list(recorded.get("changed", recorded["affected"])),  # a receipt of before: all it wrote again
+                **({"removed": [dict(row) for row in recorded["removed"]]} if recorded.get("removed") else {})}
     except (KeyError, OSError, TypeError, ValueError):
         return {"unbuilt": True}
 

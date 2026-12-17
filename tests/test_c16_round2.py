@@ -146,11 +146,11 @@ def test_the_refusal_of_a_through_case_says_what_it_is() -> None:
 
 
 def test_a_requirement_that_lost_cases_is_named_with_how_many_it_had() -> None:
-    assert _after(_cross(), 2)["fewer"] == {"SREQ-0001": 2}  # TC-1 and TC-3; TC-3 goes
+    assert _after(_cross(), 2)["fewer"] == {"SREQ-0001": 2, "SREQ-0002": 2}  # TC-1 and TC-3, TC-3 goes; the second, written again, had TC-2 and TC-3
 
 
 def test_a_requirement_that_lost_no_case_is_not_named() -> None:
-    assert _after(_cross(), 3)["fewer"] == {}
+    assert _after(_cross(), 3)["fewer"] == {"SREQ-0003": 1}  # no requirement that stays lost a case; the third, written again, had one
 
 
 def test_fewer_cases_than_before_is_a_row_not_a_refusal() -> None:
