@@ -416,3 +416,19 @@ def run():
         question_theme({**note, "topic": text, "ask": text})
     question_theme(note)
 """, 0.5)
+
+
+def test_the_words_of_the_pause_are_cut_and_read_in_a_pass() -> None:  # covers: pause_text._words, _tail, _start, is_russian, render (string operations, no expression of its own), 400 000 characters of a word, of a line and of the words of the marking
+    _time(r"""
+from tools.pause_text import _start, _tail, _words, is_russian, render
+words = "SREQ-0001 слово, " * 25_000
+line = "я" * 400_000
+item = {"n": 1, "group": "статус", "line": 3, "path": "a.md", "quote": _start(words), "unclear": words, "ask": words, "last_line": 3, "insert_after": _tail(words), "phrase": "x"}
+def run():
+    _words(words, "SREQ-0001")
+    for text in (line, words):
+        _start(text)
+        _tail(text)
+        is_russian(text)
+    render([item] * 20, ["r"], None, 0)
+""", 1.0)
