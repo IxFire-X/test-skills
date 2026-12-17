@@ -155,6 +155,7 @@ def test_a_call_on_a_receiver_may_move_into_a_call_of_the_file_only_where_that_c
     assert judge(before, 'client.call("/x")', 'relay("/x")') == []
     assert judge(before, 'client.call("/x")', 'stub("/x")')
     assert judge(before, 'client.call("/x")', 'relay("/x").orElse(null)')
+    assert judge(before, 'client.call("/x")', 'stub(client.call("/x"))')
 
 
 def test_what_reads_the_answer_changes_in_its_literals_only_though_the_chain_is_the_same() -> None:
