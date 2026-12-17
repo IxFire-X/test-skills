@@ -8,7 +8,7 @@ status, a text, the rest), a status the code answers with 5xx first, then the or
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools import cases_import
 from tools.marker_notes import marker_notes, question_theme, says_5xx
@@ -44,8 +44,10 @@ LINE_STOPS = ".,;:!?()«»\"'"
 LABEL_SKIPS = " -*+#>|"  # what stands before the mark of a requirement in a list, a table, a heading
 LABEL_STOPS = ".:;)(|*_`"
 LABEL_LIMIT = 12  # characters of a mark: «FR-02», «O07», «2.2.4»
+NAME_CHARS = "_=/()[]{}<>@#"  # a word with one of these is a name of the code or of a field, not a word of a sentence
 CODES = ("SREQ-", "CREQ-")
 CASES = "TC-B"
+MORE = "Ещё:"  # the line of the other questions of the requirement an item is
 
 
 def is_russian(text: str) -> bool:
@@ -102,7 +104,22 @@ def _words(text: str, own: str, named: Callable[[str], str | None]) -> str:
 
 
 def _capital(text: str) -> str:
-    return text[:1].upper() + text[1:]
+    """The text with a capital first letter — but not where it starts with the name of a field or of a thing of the code (``createdAt``, ``unique_author_slug``, ``limit=0``), or with a
+    Latin word in a Russian sentence (``tag, author``): the capital would make another name of it."""
+    first = (text.split(None, 1) or [""])[0]
+    named = any(char.isupper() for char in first[1:]) or any(char in first for char in NAME_CHARS) or (first[:1].isascii() and is_russian(text))
+    return text if named else text[:1].upper() + text[1:]
+
+
+def _stop(text: str) -> str:
+    """The first half of an item ends its sentence: a full stop, unless the words end with «?» or «!» already."""
+    said = text.rstrip()
+    return said if said.endswith(("?", "!")) else said.rstrip(".") + "."
+
+
+def _said(unclear: str, ask: str) -> str:
+    """What is unclear and the question, as one run of words: the sentence of the first, then the second."""
+    return f"{_stop(_capital(unclear))} {_capital(ask)}" if unclear else _capital(ask)
 
 
 def _start(text: str) -> str:
@@ -124,15 +141,24 @@ def environment(note: Mapping[str, Any]) -> bool:
                for at, word in enumerate(words))
 
 
-def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: Mapping[str, int]) -> list[dict[str, Any]]:
-    """The candidates, each ``{kind, group, five, requirement, unclear, ask}``, in the order of the pause."""
+def _from_code(source: str, local: Collection[str]) -> bool:
+    """A question of the marking is bound to the place it was asked about, ``SREQ-0001 (path:line)``: a file the run does not hold as a document of the human is code (a file with a
+    mark ``#section`` is its path before the mark); a question that names no place is the human's own words."""
+    path = source.rpartition("(")[2].rstrip(")").rpartition(":")[0].split("#", 1)[0]
+    return bool(path) and path not in local
+
+
+def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: Mapping[str, int], local: Collection[str] = (), only: Collection[str] | None = None) -> list[dict[str, Any]]:
+    """The candidates, one for a requirement, each ``{kind, group, five, requirement, unclear, ask, also}``, in the order of the pause: the question in the words of the document
+    first (a gap, a mark, then the questions that stand on a document of the human), the others of the requirement — what the code says — in ``also``.  *only*: the requirements a
+    round shows (the new ones); no other."""
     known = {str(row["source_requirement_id"]) for row in requirements_of(marker)}
     found: list[dict[str, Any]] = []
     for row in gaps:
         if not row.get("theme"):  # a theme row is a question of the marking: it comes below, with its own words
             ids = row.get("source_requirement_ids") or []
             found.append({"kind": "tbd" if row.get("cut") else "gap", "group": "tbd" if row.get("cut") else "gap", "five": False, "requirement": ids[0] if ids else "",
-                          "unclear": row["missing"], "ask": row["question"]})
+                          "unclear": row["missing"], "ask": row["question"], "code": False})
     for note in marker_notes(marker.get("warnings") or [], known):
         if note["kind"] != "question":
             continue
@@ -141,9 +167,18 @@ def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: M
         group = theme if theme in ("статус", "текст") else "статус" if five else "другое"
         if group == "другое" and environment(note):
             continue
-        found.append({"kind": "question", "group": group, "five": five, "requirement": note["number"], "unclear": note["topic"], "ask": note["ask"]})
+        found.append({"kind": "question", "group": group, "five": five, "requirement": note["number"], "unclear": note["topic"], "ask": note["ask"], "code": _from_code(note["source"], local)})
     rank = {code: at for at, (code, _title) in enumerate(GROUPS)}
-    return sorted(found, key=lambda item: (rank[item["group"]], not item["five"], order.get(item["requirement"], len(order))))
+    by_requirement: dict[str, list[dict[str, Any]]] = {}
+    for row in found:
+        if only is None or row["requirement"] in only:
+            by_requirement.setdefault(row["requirement"] or f"#{len(by_requirement)}", []).append(row)  # a row that names no requirement stands alone
+    merged = []
+    for rows in by_requirement.values():
+        rows = sorted(rows, key=lambda row: (rank[row["group"]], not row["five"]))  # the order of the marking stays inside a group
+        main = next((row for row in rows if not row["code"]), rows[0])
+        merged.append({**main, "five": any(row["five"] for row in rows), "also": [(row["unclear"], row["ask"]) for row in rows if row is not main]})
+    return sorted(merged, key=lambda item: (rank[item["group"]], not item["five"], order.get(item["requirement"], len(order))))
 
 
 def _located(source: Mapping[str, Any] | None, documents: Mapping[str, bytes]) -> bool:
@@ -158,8 +193,9 @@ def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     source = requirement_source(requirement, documents, cited, unread, csv) if requirement is not None else None
     here = str(source["path"]) if source is not None and source["path"] else ""
     unclear, ask = (_words(row[key], row["requirement"], lambda code: named(code, here)) for key in ("unclear", "ask"))
+    also = [_said(*(_words(text, row["requirement"], lambda code: named(code, here)) for text in pair)) for pair in row.get("also") or []]
     item: dict[str, Any] = {"n": at, "kind": row["kind"], "group": row["group"], "requirement": row["requirement"], "path": None, "line": None, "last_line": None, "quote": None,
-                            "unclear": unclear, "ask": ask, "insert_after": None, "after_block": False, "phrase": ""}
+                            "unclear": unclear, "ask": ask, "also": also, "insert_after": None, "after_block": False, "phrase": ""}
     if not _located(source, documents):
         return item
     path, (first, last) = source["path"], source["lines"]
@@ -219,8 +255,7 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
             shown = item["group"]
             lines += ["", title[shown]]
         place = f"Строка {item['line']}, {item['path']}: " + (f"«{item['quote']}»" if item["quote"] is not None else SECRET_LINE) if item["line"] is not None else NO_PLACE
-        said = f"{_capital(str(item['unclear']).rstrip('.'))}. {_capital(str(item['ask']))}" if item["unclear"] else _capital(str(item["ask"]))
-        lines += [f"{item['n']}. {place}", f"   {said}"]
+        lines += [f"{item['n']}. {place}", f"   {_said(str(item['unclear']), str(item['ask']))}", *([f"   {MORE} {' '.join(item['also'])}"] if item.get("also") else [])]
     if more:
         rest = f"Ещё {questions_count(more)}"
         lines += ["", (f"{rest}: откройте {FILE}." if in_file else f"{rest} не показаны.") if show_all
@@ -270,7 +305,7 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
         text = " ".join(document_lines(documents[path])[line - 1].split())
         return place_words(label_of(text) if shown_line(path, text) is not None else "", line, path, here)
 
-    pool = _pool(marker, gaps, order)
+    pool = _pool(marker, gaps, order, {*documents, *unread})
     items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv, named) for at, row in enumerate(pool[:ALL], 1)]
     listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
 
