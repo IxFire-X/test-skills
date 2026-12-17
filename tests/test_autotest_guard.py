@@ -343,7 +343,26 @@ def test_new_surface_names_what_the_repair_brought_in() -> None:
     before = src(a_test("assertEquals(1, f());"))
     after = src(a_test('assertEquals(1, f());\n  String u = "http://host/x"; String e = System.getenv("X");'), "@BeforeEach void up() { }", "void extra() { }", header="import java.net.URI;\nimport java.util.List;\n")
     kinds = sorted({row.kind for row in new_surface("java", before, after)})
-    assert kinds == ["env", "import", "lifecycle", "literal", "method", "net", "url"]
+    assert kinds == ["call", "env", "import", "lifecycle", "literal", "method", "net", "url"]
+
+
+def test_a_changed_call_of_a_request_passes_and_is_shown() -> None:
+    old = 'Result r = RestAssured.given().body("x").when().post("/u"); assertEquals(201, r.status());'
+    new = old.replace(".post(", ".get(")
+    assert pair(old, new) == []
+    assert [(row.kind, row.text) for row in new_surface("java", src(a_test(old)), src(a_test(new)))] == [("call", "post → get")]
+
+
+def test_the_changed_literals_are_shown_twelve_at_most_and_the_rest_is_counted() -> None:
+    old = "".join(f'send("/p{n}"); ' for n in range(20)) + "assertEquals(1, f());"
+    rows = new_surface("java", src(a_test(old)), src(a_test(old.replace("/p", "/q"))))
+    assert [row.kind for row in rows] == ["literal"] * 13 and rows[-1].text == "и ещё 8"
+
+
+def test_a_method_of_the_life_cycle_that_the_repair_changed_reaches_every_test() -> None:
+    before = src(a_test("assertEquals(1, f());"), "@Test void b() { }", "@BeforeEach void up() { int x = 1; }")
+    (change,) = helper_reach("java", before, before.replace(b"int x = 1;", b"int x = 2;"))
+    assert (change.helper, change.tests) == ("up", 2)
 
 
 def test_a_changed_path_of_the_actual_value_passes_and_is_shown() -> None:
