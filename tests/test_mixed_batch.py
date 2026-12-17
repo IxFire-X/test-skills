@@ -310,6 +310,51 @@ def test_a_batch_that_is_no_mixed_one_is_not_asked_for_anything(monkeypatch: pyt
     carry.check_needs(Path("."), "A", {}, "BATCH-1", _glued(), 1)
 
 
+# ---- the carried part of a recorded mixed answer is proved byte for byte -------------------------------------------------------------
+
+def _mixed_row() -> tuple[dict[str, Any], dict[str, Any]]:
+    """``(the receipt's row, the recorded answer)`` of a mixed batch whose carried part is the cut and whose own part is the answer's."""
+    answer, _filled = carry.glue(_cut(), _answer())
+    row = {"batch_id": "BATCH-1", "kind": "mixed", "content": carry.pasted_digest(_cut(), {"SREQ-0001"}, {"TC-B1-001"}, {"CAP-B1-open"}),
+           "requirements": [{"source_requirement_id": "SREQ-0001"}], "cases": [{"case_id": "TC-B1-001"}], "operations": [{"capability_id": "CAP-B1-open"}]}
+    return row, answer
+
+
+def _proved(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any], fragment: dict[str, Any]) -> None:
+    monkeypatch.setattr(carry, "_listed", lambda *_args: {row["batch_id"]: row})
+    carry.check_carried(Path("."), "A", {}, {"digest": "d", "batches": [{"batch_id": "BATCH-1", "namespace": "B1"}]}, [fragment])
+
+
+def test_the_recorded_answer_that_holds_the_carried_part_is_proved(monkeypatch: pytest.MonkeyPatch) -> None:
+    row, answer = _mixed_row()
+    _proved(monkeypatch, row, answer)
+
+
+def test_what_the_model_wrote_of_its_own_is_not_the_receipts_business(monkeypatch: pytest.MonkeyPatch) -> None:
+    row, answer = _mixed_row()
+    answer["test_cases"][1]["title"] = "Иное, своё"
+    answer["test_cases"].append({"case_id": "TC-B1-003", "title": "Ещё", "requirement_ids": ["CREQ-B1-002"]})
+    _proved(monkeypatch, row, answer)
+
+
+def test_a_renumbered_carried_case_is_the_same_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    row, answer = _mixed_row()
+    answer["test_cases"][0]["display_order"] = 9  # the order is what a glue numbers anew
+    _proved(monkeypatch, row, answer)
+
+
+@pytest.mark.parametrize("change", [lambda value: value["test_cases"][0].update(title="Другая проверка"), lambda value: value["requirements"][0].update(text="Другой текст"),
+                                    lambda value: value["operation_capabilities"][0].update(action="закрыть"), lambda value: value["test_cases"].pop(0)],
+                         ids=["a-case", "a-canonical-requirement", "an-operation", "a-case-gone"])
+def test_a_changed_byte_of_the_carried_part_is_a_reuse_mismatch(monkeypatch: pytest.MonkeyPatch, change: Any) -> None:
+    from tools.model_inputs import ModelReuseMismatch
+
+    row, answer = _mixed_row()
+    change(answer)
+    with pytest.raises(ModelReuseMismatch):
+        _proved(monkeypatch, row, answer)
+
+
 # ---- who wrote what a repeat of a repeat carries --------------------------------------------------------------------------------------
 
 def _source(batch: str = "BATCH-1") -> dict[str, Any]:
@@ -408,6 +453,14 @@ def test_the_code_answers_the_whole_batches_alone(monkeypatch: pytest.MonkeyPatc
 def test_a_run_of_mixed_batches_alone_has_no_batch_the_code_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     _recorded(monkeypatch, "mixed")
     assert carry.carried_listed(Path("run"), "a", {}, "sha256:p") == {}
+
+
+def test_a_long_text_of_the_file_of_ready_cases_is_cut_and_a_short_one_is_not() -> None:
+    cut = _cut()
+    cut["requirements"][0]["text"] = "я" * 200
+    cut["test_cases"][0]["title"] = "Один"
+    view = carry.ready_view(cut, [], [], {"case": 2, "requirement": 2})
+    assert view["requirements"][0]["text"] == "я" * 79 + "…" and view["cases"][0]["title"] == "Один"
 
 
 # ---- the role ------------------------------------------------------------------------------------------------------------------------

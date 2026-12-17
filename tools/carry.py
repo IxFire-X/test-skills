@@ -1244,6 +1244,7 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
 
 # ---- a batch that mixes what the code carries with what a model writes -------------------------------------------------------------------
 
+READY_TEXT = 80  # the characters of a text of the file of ready cases: the generator reads the whole ones in the documents and the code
 UNMET_SHOWN = 20  # the rows of what the generator did not write that the report data names; the count is whole
 _GLUED = (("source_to_canonical_mappings", "source_requirement_id"), ("requirements", "requirement_id"), ("operation_capabilities", "capability_id"), ("test_cases", "case_id"))
 _GLUED_NAMES = {"test_cases": "кейсов", "requirements": "канонических требований", "source_to_canonical_mappings": "привязок", "operation_capabilities": "операций"}
@@ -1360,13 +1361,20 @@ def refuse_unmet(unmet: Sequence[Mapping[str, str]]) -> None:
                              rows[0]["fix"] if count == 1 else f"исправь все {count} диагностик из diagnostics за один заход (у каждой свой fix) и подай фрагмент ещё раз")
 
 
+def _head(text: Any) -> str:
+    """The first ``READY_TEXT`` characters of *text*, «…» after a longer one: the whole texts are in the documents and the code the generator reads anyway."""
+    text = str(text or "")
+    return text if len(text) <= READY_TEXT else text[:READY_TEXT - 1] + "…"
+
+
 def ready_view(cut: Mapping[str, Any], dropped: Sequence[Mapping[str, Any]], needs: Sequence[Mapping[str, Any]], numbers: Mapping[str, int]) -> dict[str, Any]:
-    """The file of ready cases a generator of a mixed batch reads — data, no instruction: the carried part by its headers (the cases without their steps), the cases of
-    the source batch that do not go (*dropped*: the cases with their ``code``) with the reason of the table, what the answer must hold, where the numbers start."""
-    return {"requirements": [{"id": row["requirement_id"], "text": row.get("text", "")} for row in cut.get("requirements", ())],
-            "operations": [{"id": row["capability_id"], "action": row.get("action", "")} for row in cut.get("operation_capabilities", ())],
-            "cases": [{"id": case["case_id"], "title": case.get("title", ""), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ()))} for case in cut.get("test_cases", ())],
-            "dropped": [{"id": case["case_id"], "title": case.get("title", ""), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ())),
+    """The file of ready cases a generator of a mixed batch reads — data, no instruction: the carried part by its headers (the cases without their steps, the texts cut
+    to ``READY_TEXT``), the cases of the source batch that do not go (*dropped*: the cases with their ``code``) with the reason of the table, what the answer must
+    hold, where the numbers start."""
+    return {"requirements": [{"id": row["requirement_id"], "text": _head(row.get("text"))} for row in cut.get("requirements", ())],
+            "operations": [{"id": row["capability_id"], "action": _head(row.get("action"))} for row in cut.get("operation_capabilities", ())],
+            "cases": [{"id": case["case_id"], "title": _head(case.get("title")), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ()))} for case in cut.get("test_cases", ())],
+            "dropped": [{"id": case["case_id"], "title": _head(case.get("title")), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ())),
                          "reason": REASONS[case["code"]]} for case in dropped],
             "needs": [dict(row) for row in needs], "next_numbers": dict(numbers)}
 
