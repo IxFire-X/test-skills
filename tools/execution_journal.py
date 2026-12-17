@@ -635,6 +635,21 @@ def _check_materialization_command(project: Path, root: Path, attempt: Mapping[s
         raise ValueError("invalid materialization command receipt")
 
 
+def _check_repair_input(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:
+    """What the repairing model reads (step 3a): the failures of the first run in groups, bound to the receipt of that run and to the failures it carries."""
+    from tools import repair_circle  # a file of mode B, as this one
+
+    payload = receipt.get("payload")
+    try:
+        execution_record = _read_attempt_receipt_with_state(project, root, state, str(attempt["attempt_id"]), "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
+        failed = [row for row in execution_record["payload"].get("failed_methods") or [] if isinstance(row, Mapping)]
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("invalid repair-input receipt") from error
+    if (set(receipt) != common | {"payload"} or not identity_matches or not isinstance(payload, Mapping)
+            or payload.get("execution_receipt_digest") != execution_record.get("digest") or repair_circle.input_problem(payload, failed=failed) is not None):
+        raise ValueError("invalid repair-input receipt")
+
+
 def _check_resume_validation(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:
     _validate_schema("resume-validation-receipt.schema.json", receipt)
     expected_keys = common | {
@@ -852,6 +867,7 @@ RECEIPT_CHECKS = {
     "materialization-ownership": _check_phase5_receipt,
     "disposition-plan": _check_phase5_receipt,
     "disposition-receipt": _check_phase5_receipt,
+    "repair-input": _check_repair_input,
 }
 
 
@@ -1107,6 +1123,11 @@ def publish_phase5_receipt(run_root: Path, attempt_id: str, kind: str, payload: 
     if kind not in {"materialization-ownership", "disposition-plan", "disposition-receipt"}:
         raise ValueError("invalid phase5 receipt kind")
     return publish_bound(run_root, attempt_id, kind, {"payload": dict(payload)})
+
+
+def publish_repair_input(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Bind the input of the repair to the attempt (the receipt and its publication) and read it back; the same document again changes nothing."""
+    return publish_bound(run_root, attempt_id, "repair-input", {"payload": dict(document)})
 
 
 def publish_run_artifact_bytes(run_root: Path, attempt_id: str, relative_name: str, data: bytes) -> Mapping[str, Any]:

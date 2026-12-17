@@ -65,6 +65,7 @@
     {"path": "receipts/<attempt>.resume-validation.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "resume-validation", "registry_id": "resume_validation_receipt"},
     {"path": null, "event": "none", "profiles": ["local-pilot-v1"], "registry_id": "execution_trace", "note": "a projection of the facts of the attempt, never stored: the pre-finalization trace carries the sha256 of the trace and the verdict of the audit"},
     {"path": null, "event": "none", "profiles": ["local-pilot-v1"], "registry_id": "trace_audit", "note": "a projection of the facts of the attempt, never stored: the pre-finalization trace carries the sha256 of the trace and the verdict of the audit"},
+    {"path": "receipts/<attempt>.repair-input.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "repair-input"},
     {"path": "receipts/<attempt>.disposition-plan.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "disposition-plan"},
     {"path": "receipts/<attempt>.disposition-receipt.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "disposition-receipt", "registry_id": "disposition_receipt"},
     {"path": "receipts/<attempt>.batch-plan.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "batch-plan", "registry_id": "batch_plan"},

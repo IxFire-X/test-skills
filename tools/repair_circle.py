@@ -21,7 +21,10 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from tools import autotest_guard
 
 REPAIR_OFFERED = False  # step 3b: the one line that turns the circle on
+GENERATOR_STAGE = "tc-to-autotest:repair"  # the stages of the circle: the repairing model and the reviewer of its answer
+REVIEWER_STAGE = "autotest-reviewer:repair"
 
+SCHEMA = "repair-input/v1"
 REPAIRABLE = ("test_code", "setup")
 MAX_MESSAGE = 500  # signs of the message of a failure that the model reads
 MAX_GROUP = 2048  # bytes of a group of the input
@@ -39,6 +42,7 @@ _REF = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+(?:-\d+)*\b")  # ``TC-12`
 _NUMBER = re.compile(r"\d+")
 _CODE = re.compile(r"\b(?:was|got|actual|status)\W{0,4}([1-5]\d\d)\b", re.IGNORECASE)  # the answer of the server: «but was:<403>», not the expected 201
 _SPACE = re.compile(r"\s+")
+_ADDRESS = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/\"'<>)\]]+")  # scheme://host[:port]: the path stays — the repair needs it
 
 
 def selected_rows(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -52,6 +56,11 @@ def group_key(row: Mapping[str, Any]) -> tuple[str, str, str, str]:
     return str(row.get("failure_class")), str(row.get("failure_type") or ""), message[:MAX_MESSAGE], str(row.get("place") or "")
 
 
+def mask_addresses(text: str) -> str:
+    """The host of an address in a text of the stand is ``<адрес>``; what follows it (the path) stays."""
+    return _ADDRESS.sub("<адрес>", text)
+
+
 def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
@@ -61,9 +70,10 @@ def _size(group: Mapping[str, Any]) -> int:
 
 
 def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str], cases: Mapping[str, Sequence[str]], clean: Callable[[str], str],
-                 warnings: Sequence[str] = ()) -> dict[str, Any]:
+                 warnings: Sequence[str] = (), execution_receipt_digest: str = "") -> dict[str, Any]:
     """The document the repairing model reads, from the failed rows of the first run.
 
+    *execution_receipt_digest*: the digest of the receipt of the first run the failures are read from — the input is bound to it.
     *names*: the node id of a test → the name the model and the person know it by (``Class.method``); *cases*: the node id → the ids of the cases it belongs to; *clean*: the
     scan of the text of a run (a secret is replaced there, an address of a host too) — every text of the stand goes through it before it is in the document.  Groups of the most
     failures first; a group is at most ``MAX_GROUP`` bytes, the document at most ``MAX_INPUT``: the first groups keep their message, the others only their names."""
@@ -78,7 +88,7 @@ def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str],
     built: list[dict[str, Any]] = []
     for number, group in enumerate(ordered, 1):
         row = group["row"]
-        message = _cut(clean(str(row.get("message") or "")), MAX_MESSAGE)
+        message = _cut(_SPACE.sub(" ", mask_addresses(clean(str(row.get("message") or "")))).strip(), MAX_MESSAGE)
         entry: dict[str, Any] = {
             "group": f"G{number}", "class": str(row.get("failure_class")), "count": len(group["tests"]), "tests": group["tests"][:MAX_NAMES],
             "more": max(0, len(group["tests"]) - MAX_NAMES), "type": clean(str(row.get("failure_type") or ""))[:200], "message": message,
@@ -90,7 +100,7 @@ def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str],
             entry["message"] = _cut(entry["message"], len(entry["message"]) // 2)
         built.append(entry)
     selected = [names.get(str(row.get("nodeid")), str(row.get("nodeid"))) for row in chosen]
-    document: dict[str, Any] = {"schema": "repair-input/v1", "stand_data": STAND_DATA, "selected": selected[:MAX_SELECTED], "selected_count": len(selected), "groups": [],
+    document: dict[str, Any] = {"schema": SCHEMA, "execution_receipt_digest": execution_receipt_digest, "stand_data": STAND_DATA, "selected": selected[:MAX_SELECTED], "selected_count": len(selected), "groups": [],
                                 "groups_omitted": 0, "warnings": [_cut(clean(text), MAX_REASON) for text in warnings][:MAX_WARNINGS]}
     total = _size(document) + 16  # the room of the count of the omitted groups
     for entry in built:  # the first groups keep their words; a group that does not fit keeps its names; one that still does not fit is only counted
@@ -103,6 +113,87 @@ def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str],
         else:
             document["groups_omitted"] += 1
     return document
+
+
+_GROUP_KEYS = {"group", "class", "count", "tests", "more", "type", "message", "place", "cases", "answer_code"}
+_DOCUMENT_KEYS = {"schema", "execution_receipt_digest", "stand_data", "selected", "selected_count", "groups", "groups_omitted", "warnings"}
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def _texts(value: Any, limit: int) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) and len(item) <= limit for item in value)
+
+
+def input_problem(document: Any, *, failed: Sequence[Mapping[str, Any]] | None = None) -> str | None:
+    """Why *document* is no input of the repair — its shape, its limits, what it is bound to; ``None`` when it is one.  *failed*: the ``failed_methods`` of the receipt of the first
+    run, when the caller has them — the number of the selected tests is then theirs (an input that selects more or fewer than the run failed is not the run's)."""
+    if not isinstance(document, dict) or set(document) != _DOCUMENT_KEYS or document["schema"] != SCHEMA or document["stand_data"] != STAND_DATA:
+        return "не вход починки: ключи или схема"
+    if not isinstance(document["execution_receipt_digest"], str) or not _DIGEST.fullmatch(document["execution_receipt_digest"]):
+        return "вход не привязан к квитанции первого запуска"
+    if not _texts(document["selected"], 200) or len(document["selected"]) > MAX_SELECTED or not _texts(document["warnings"], MAX_REASON) or len(document["warnings"]) > MAX_WARNINGS:
+        return "списки входа длиннее предела"
+    if any(type(document[key]) is not int or document[key] < 0 for key in ("selected_count", "groups_omitted")) or document["selected_count"] < len(document["selected"]):
+        return "числа входа неверны"
+    if failed is not None and document["selected_count"] != len(selected_rows(failed)):
+        return "число отобранных тестов не то, что упало в первом запуске"
+    if not isinstance(document["groups"], list) or len(json.dumps(document, ensure_ascii=False).encode("utf-8")) > MAX_INPUT:
+        return "вход длиннее предела"
+    for number, group in enumerate(document["groups"], 1):
+        if not isinstance(group, dict) or not set(group) <= _GROUP_KEYS or not _GROUP_KEYS - {"answer_code"} <= set(group) or group["group"] != f"G{number}":
+            return f"группа {number} входа не по форме"
+        if group["class"] not in REPAIRABLE or type(group["count"]) is not int or group["count"] < 1 or type(group["more"]) is not int or group["more"] < 0:
+            return f"группа {number} входа: класс или числа"
+        if not _texts(group["tests"], 300) or len(group["tests"]) > MAX_NAMES or not _texts(group["cases"], 100) or len(group["cases"]) > MAX_CASES:
+            return f"группа {number} входа: имена или кейсы"
+        if not all(isinstance(group[key], str) for key in ("type", "message", "place")) or len(group["message"]) > MAX_MESSAGE or len(group["type"]) > 200 or len(group["place"]) > 200:
+            return f"группа {number} входа: текст длиннее предела"
+        if "answer_code" in group and (type(group["answer_code"]) is not int or group["class"] != "setup"):
+            return f"группа {number} входа: код ответа"
+    return None
+
+
+CAUSE_WORDS = {"setup": "подготовка не удалась", "test_code": "ошибка в коде теста до проверки"}
+CALLS = "до 4 вызовов модели"
+
+
+def question(document: Mapping[str, Any], *, failed: int, total: int, repair: str, close: str) -> dict[str, Any]:
+    """What the person is told after the first ``ingest`` of a run with failures that a repair may touch — one question, not a set of fields: how many failed and why, what the
+    package offers, what it costs.  ``text`` is the whole of it; ``causes`` are the lines of the groups."""
+    causes = []
+    for group in document["groups"]:
+        said = f"{group['count']} — {CAUSE_WORDS[group['class']]}"
+        if group.get("answer_code"):
+            said += f" (ответ сервера {group['answer_code']})"
+        elif group["message"]:
+            said += f": {_cut(group['message'], 80)}"
+        causes.append(said)
+    if document["groups_omitted"]:
+        causes.append(f"ещё групп: {document['groups_omitted']}")
+    chosen = document["selected_count"]
+    text = (f"Упало {failed} из {total} тестов; {chosen} из них — не проверки, а подготовка или код теста ({'; '.join(causes)}). "
+            f"Починить эти тесты — {repair}; закрыть как есть — {close}. Починка — {CALLS}; в проект ничего не пишется, пока вы не примете правку.")
+    return {"text": text, "causes": causes, "selected": chosen, "calls": CALLS, "repair": repair, "close": close}
+
+
+def automation_tables(automation: Mapping[str, Any]) -> dict[str, Any]:
+    """From the artifact of the automation that the run executed: ``names`` (node id → ``Class.method``), ``cases`` (node id → the cases it implements) and ``setup`` (the
+    names of the methods that the relations of kind ``setup`` point at — the helpers that prepare the data of a case)."""
+    from tools.generated_delta import method_name  # the one reading of a locator that the reports and the quarantine use
+
+    body = automation["artifacts"]
+    names = {f"{row['file_id']}::{row['symbol_id']}": method_name(row["locator"]) for row in body["generated_symbols"]}
+    cases: dict[str, list[str]] = {}
+    setup: set[str] = set()
+    for relation in body["implementation_relations"]:
+        node = f"{relation['file_id']}::{relation['symbol_id']}"
+        if node not in names:
+            continue
+        if relation["kind"] == "setup":
+            setup.add(names[node])
+        elif relation["case_id"] not in cases.setdefault(node, []):
+            cases[node].append(relation["case_id"])
+    return {"names": names, "cases": cases, "setup": frozenset(setup)}
 
 
 def digest_of(value: Any) -> str:

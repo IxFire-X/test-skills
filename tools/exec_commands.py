@@ -1098,11 +1098,65 @@ def _method_names(root: Path) -> dict[str, str]:
         return {}
 
 
+def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Step 3a: the question that stands in the place of the closing of an attempt whose first run failed where a repair may touch (``repair_circle.selected_rows``) — the input of
+    the repairing model is published as a receipt of the attempt, from the failures the receipt of the run already holds (no report is read again), and the attempt stays open.
+    ``None``: the circle is off, the run did not fail so, the module's stand is the first suspect (``_stand_fail_note``), the attempt is closed, or the automation is not the executed one."""
+    from tools import repair_circle  # a module of the mode-B delivery, as stand's
+    from tools.automation_validation import automation_sha256  # the same tie of a report to its automation as the quarantine's
+    from tools.execution_journal import canonical_runner_output, publish_repair_input  # the scan of the text of a run (a secret is replaced, not refused) and the publisher of the receipt of the repair
+    from tools.run_journal import derive_state  # the journal is read for the state of the attempt
+    from tools.run_receipts import read_attempt_receipt  # and the receipt of the run, from the files that own them
+    from tools.run_report import automation_artifact, review_notes  # the automation the run executed and the warnings of its review
+
+    if not repair_circle.REPAIR_OFFERED or report.get("verdict") != "FAIL":
+        return None
+    root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
+    failed = [row for row in report.get("failed_methods") or [] if isinstance(row, Mapping)]
+    if not repair_circle.selected_rows(failed) or _stand_fail_note(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report):
+        return None
+    state = derive_state(root)
+    if next((row["state"] for row in state["attempts"] if row["attempt_id"] == attempt_id), "TERMINAL") == "TERMINAL":
+        return None
+    try:
+        automation = automation_artifact(root, state["events"])
+        if automation_sha256(automation) != report.get("automation_sha256"):
+            return None
+        tables = repair_circle.automation_tables(automation)
+        executed = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["digest"]
+        try:
+            warnings = review_notes(root, attempt_id, "autotests")["texts"]
+        except (KeyError, OSError, TypeError, ValueError):  # the warnings are help for the model, not a condition
+            warnings = []
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return None
+
+    def clean(text: str) -> str:
+        return canonical_runner_output(text).decode("utf-8", errors="replace")
+
+    document = repair_circle.repair_input(failed, names=tables["names"], cases=tables["cases"], clean=clean, warnings=warnings, execution_receipt_digest=executed)
+    publish_repair_input(root, attempt_id, document)
+    project, run = Path(coordinates["manifest"]["project"]), root.name
+    return repair_circle.question(document, failed=len(failed), total=int((report.get("stats") or {}).get("total") or len(failed)),
+                                  repair=_pipeline_line("prepare", project, run, "--stage", repair_circle.GENERATOR_STAGE), close=_pipeline_line("finish", project, run))
+
+
 def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> int:
     from tools.finalize_attempt import finalize_durable_execution_attempt
     from tools.stand import stand_skip_note
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
+    try:
+        asked = _repair_offer(coordinates, report)
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
+        reason = "RECEIPT_FILE_UNBOUND" if isinstance(error, ReceiptFileUnbound) else "FINALIZATION"
+        _print({"status": "error", "stage": "ingest", "reason": reason, "message": str(error), "attempt_id": attempt_id,
+                "fix": fix_for(reason) if reason == "RECEIPT_FILE_UNBOUND" else INGEST_AGAIN_FIX})
+        return 2
+    if asked is not None:
+        _print({"status": "ok", "stage": "ingest", "run_id": coordinates["manifest"]["run_id"], "attempt_id": attempt_id, "verdict": report.get("verdict"), "accepted": False,
+                "finalization": "open", "repair": asked, **_run_numbers(root, attempt_id), **_failure_lines(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report)})
+        return 0
     try:
         closed = finalize_durable_execution_attempt(root, attempt_id)
     except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:

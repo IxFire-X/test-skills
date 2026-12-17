@@ -14,8 +14,11 @@ NAMES = {f"f::{n}": f"OwnersTest.t{n}" for n in range(1, 40)}
 CASES = {f"f::{n}": [f"TC-{n % 3 + 1}"] for n in range(1, 40)}
 
 
+DIGEST = "sha256:" + "a" * 64
+
+
 def _input(rows, **kwargs) -> dict:
-    return rc.repair_input(rows, names=NAMES, cases=CASES, clean=kwargs.pop("clean", lambda text: text), **kwargs)
+    return rc.repair_input(rows, names=NAMES, cases=CASES, clean=kwargs.pop("clean", lambda text: text), execution_receipt_digest=DIGEST, **kwargs)
 
 
 def test_only_the_failures_that_a_repair_may_touch_are_selected() -> None:
@@ -242,3 +245,98 @@ def test_a_changed_request_of_a_selected_test_is_shown_and_not_refused() -> None
     result = rc.checked_files({"T.java": (SOURCE, changed)}, selected=frozenset({"a"}), setup=frozenset(), main_types=frozenset(), stand_env=None)
 
     assert not result["violations"]
+
+
+# the shape of the input, as the check of its receipt reads it
+
+def _problem(document=None, **changes):
+    document = {**(document or _input([_row("f::1")])), **changes}
+    return rc.input_problem(document)
+
+
+def test_the_input_the_code_built_is_no_problem() -> None:
+    assert _problem() is None
+
+
+def test_the_input_is_bound_to_the_receipt_of_the_first_run() -> None:
+    assert _problem(execution_receipt_digest="") is not None
+
+
+def test_the_input_with_a_key_more_is_refused() -> None:
+    assert _problem(extra=1) is not None
+
+
+def test_the_input_with_a_text_of_the_stand_instead_of_the_note_is_refused() -> None:
+    assert _problem(stand_data="") is not None
+
+
+def test_the_count_of_the_selected_is_the_count_of_the_run_that_failed() -> None:
+    failed = [_row("f::1"), _row("f::2", kind="check")]
+
+    assert rc.input_problem(_input(failed), failed=failed) is None
+    assert rc.input_problem(_input(failed), failed=[*failed, _row("f::3")]) is not None
+
+
+def test_a_group_with_a_class_of_a_failure_that_is_not_repaired_is_refused() -> None:
+    document = _input([_row("f::1")])
+
+    assert _problem(groups=[{**document["groups"][0], "class": "check"}]) is not None
+
+
+def test_groups_not_numbered_from_one_are_refused() -> None:
+    document = _input([_row("f::1")])
+
+    assert _problem(groups=[{**document["groups"][0], "group": "G2"}]) is not None
+
+
+def test_a_message_longer_than_the_limit_is_refused() -> None:
+    document = _input([_row("f::1")])
+
+    assert _problem(groups=[{**document["groups"][0], "message": "x" * 501}]) is not None
+
+
+def test_more_than_three_names_in_a_group_are_refused() -> None:
+    document = _input([_row("f::1")])
+
+    assert _problem(groups=[{**document["groups"][0], "tests": ["a", "b", "c", "d"]}]) is not None
+
+
+# the tables of the automation
+
+AUTOMATION = {"artifacts": {
+    "generated_symbols": [{"file_id": "F1", "symbol_id": "S1", "locator": {"kind": "java_class_method", "class_fqn": "a.b.OwnersTest", "method_name": "creates"}},
+                          {"file_id": "F1", "symbol_id": "S2", "locator": {"kind": "java_class_method", "class_fqn": "a.b.OwnersTest", "method_name": "setUpOwner"}}],
+    "implementation_relations": [{"kind": "setup", "case_id": "TC-1", "setup_id": "SETUP-1", "file_id": "F1", "symbol_id": "S2"},
+                                 {"kind": "operation", "case_id": "TC-1", "step_id": "STEP-1", "file_id": "F1", "symbol_id": "S1"},
+                                 {"kind": "assertion", "case_id": "TC-1", "step_id": "STEP-1", "expectation_id": "EXP-1", "assertion_id": "ASSERT-1", "file_id": "F1", "symbol_id": "S1"},
+                                 {"kind": "operation", "case_id": "TC-2", "step_id": "STEP-1", "file_id": "F1", "symbol_id": "S1"}]}}
+
+
+def test_the_tables_name_the_methods_the_cases_of_a_test_and_the_setup_helpers() -> None:
+    tables = rc.automation_tables(AUTOMATION)
+
+    assert tables["names"]["F1::S1"] == "OwnersTest.creates"
+    assert tables["cases"] == {"F1::S1": ["TC-1", "TC-2"]}
+    assert tables["setup"] == frozenset({"OwnersTest.setUpOwner"})
+
+
+# what the person is told
+
+def test_the_question_names_how_many_failed_why_what_is_offered_and_what_it_costs() -> None:
+    document = _input([_row("f::1"), _row("f::2", kind="test_code", message="boom", place="C.java:3")])
+
+    asked = rc.question(document, failed=9, total=12, repair="REPAIR-CMD", close="FINISH-CMD")
+
+    assert asked["text"] == (
+        "Упало 9 из 12 тестов; 2 из них — не проверки, а подготовка или код теста (1 — подготовка не удалась (ответ сервера 403); 1 — ошибка в коде теста до проверки: boom). "
+        "Починить эти тесты — REPAIR-CMD; закрыть как есть — FINISH-CMD. Починка — до 4 вызовов модели; в проект ничего не пишется, пока вы не примете правку.")
+
+
+def test_the_hosts_of_addresses_in_a_message_are_masked_and_their_paths_stay() -> None:
+    document = _input([_row("f::1", message="POST http://user:pw@10.1.2.3:8080/api/owners failed")])
+
+    assert document["groups"][0]["message"] == "POST <адрес>/api/owners failed"
+
+
+def test_a_message_of_many_lines_is_one_line() -> None:
+    assert _input([_row("f::1", message="a\n\n   b\tc")])["groups"][0]["message"] == "a b c"

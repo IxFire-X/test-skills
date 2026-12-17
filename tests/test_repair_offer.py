@@ -1,0 +1,118 @@
+"""C20 step 3a: ``ingest`` of a run whose failures a repair may touch — the circle is off by default, and when it is on the attempt stays open and the input is a receipt of it."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.p4_flow import ingest, junit, materialize, word, write_report
+from tests.test_exec_prepares import _project
+from tools import exec_runner, pilot_state, repair_circle
+
+REPORT = "test-results/pytest.xml"
+
+
+def _failing(suite: str, *, message: str = "expected 201 but was 403") -> str:
+    return (f'<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="{suite}" errors="0" failures="1" skipped="0" tests="1" time="0.01" '
+            f'timestamp="2026-11-05T10:00:00.000000+00:00" hostname="h"><testcase classname="tests.test_generated" name="test_selected" time="0.01">'
+            f'<failure type="SetupFailed" message="{message}">{message}</failure></testcase></testsuite></testsuites>')
+
+
+def _as_setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fixture project is Python, whose failures have no class yet (rule J is Java's): the rows are given the class of a failed set-up."""
+    real = exec_runner._failed_methods
+    monkeypatch.setattr(exec_runner, "_failed_methods", lambda *args, **kwargs: [{**row, "failure_class": "setup", "failure_type": "SetupFailed", "place": "Owners.java:12"}
+                                                                                    for row in real(*args, **kwargs) or []])
+
+
+def _failed_run(tmp_path: Path, capsys, **kwargs):
+    project, run_root, attempt_id = _project(tmp_path)
+    printed = materialize(project, run_root, capsys)
+    write_report(project / REPORT, _failing(word(printed), **kwargs))
+    return project, run_root, attempt_id
+
+
+def _state(run_root: Path, attempt_id: str) -> str:
+    return next(row["state"] for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)
+
+
+def test_the_circle_is_off_and_a_failed_run_is_closed_as_it_was(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert repair_circle.REPAIR_OFFERED is False
+    assert code == 1 and output["finalization"] == "complete" and "repair" not in output and _state(run_root, attempt_id) == "TERMINAL"
+
+
+def test_with_the_circle_on_a_failed_set_up_leaves_the_attempt_open_and_asks_one_question(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert code == 0 and output["finalization"] == "open" and output["accepted"] is False and _state(run_root, attempt_id) != "TERMINAL"
+    text = output["repair"]["text"]
+    assert text.startswith("Упало 1 из 1 тестов; 1 из них — не проверки, а подготовка или код теста (1 — подготовка не удалась (ответ сервера 403)). Починить эти тесты — ")
+    assert "prepare" in output["repair"]["repair"] and "tc-to-autotest:repair" in output["repair"]["repair"] and "finish" in output["repair"]["close"]
+    assert text.endswith("Починка — до 4 вызовов модели; в проект ничего не пишется, пока вы не примете правку.")
+
+
+def test_the_input_is_a_receipt_of_the_attempt_bound_to_the_receipt_of_the_run(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+    ingest(project, run_root, capsys)
+
+    receipt = pilot_state.read_attempt_receipt(run_root, attempt_id, "repair-input", "ARTIFACT_PUBLISHED")
+    executed = pilot_state.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")
+
+    assert receipt["record"]["payload"]["execution_receipt_digest"] == executed["record"]["digest"]
+    assert receipt["record"]["payload"]["groups"][0]["answer_code"] == 403
+
+
+def test_the_same_ingest_again_says_the_same_and_writes_nothing_new(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, _attempt_id = _failed_run(tmp_path, capsys)
+    _code, first = ingest(project, run_root, capsys)
+    before = pilot_state.derive_state(run_root)
+
+    code, again = ingest(project, run_root, capsys)
+
+    assert code == 0 and again["repair"] == first["repair"] and pilot_state.derive_state(run_root) == before
+
+
+def test_a_failure_of_a_check_is_no_offer(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = exec_runner._failed_methods
+    monkeypatch.setattr(exec_runner, "_failed_methods", lambda *args, **kwargs: [{**row, "failure_class": "check"} for row in real(*args, **kwargs) or []])
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert code == 1 and output["finalization"] == "complete" and _state(run_root, attempt_id) == "TERMINAL"
+
+
+def test_the_finish_closes_an_attempt_that_was_left_open_by_the_offer(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import finalize_attempt
+
+    _as_setup(monkeypatch)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+    ingest(project, run_root, capsys)
+
+    assert finalize_attempt.finish_closes(run_root, attempt_id) is True
+
+
+def test_a_run_that_passed_is_no_offer(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, _attempt_id = _project(tmp_path)
+    printed = materialize(project, run_root, capsys)
+    write_report(project / REPORT, junit([("tests.test_generated", "test_selected")], suite=word(printed)))
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert code == 0 and output["finalization"] == "complete" and "repair" not in output

@@ -1180,9 +1180,12 @@ def finish_refusal(run_root: Path, attempt_id: str, abandon: str | None = None) 
 
 def _result_recorded(run_root: Path, attempt_id: str) -> bool:
     """The attempt is open, and the journal binds the receipt of its result: ``finish`` closes it by that result (it does not read the state of the automation then)."""
+    from tools.run_journal import derive_state  # read from the file that owns it (the refs of the facade only fall)
+    from tools.run_receipts import read_attempt_receipt  # the same: the receipt of the result is read from its owner
+
     try:
-        row = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)
-        pilot_state.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")
+        row = next(row for row in derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)
+        read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")
     except (KeyError, StopIteration, TypeError, ValueError, OSError):
         return False
     return row["state"] != "TERMINAL"
