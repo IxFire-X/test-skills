@@ -102,7 +102,8 @@ NOT_UNDERSTOOD = {"a unicode escape in the file"}  # the rows that are refused b
 ALLOWED = {
     "the path of the request": (BASE, [('"/orders"', '"/v2/orders"')]),
     "the body of the request": (BASE, [('"{\\"qty\\":1}"', '"{\\"qty\\":1,\\"customer\\":\\"Anna\\"}"')]),
-    "another method of the same receiver": (BASE, [("send(\"POST\", \"/orders\"", "sendJson(\"POST\", \"/orders\"")]),
+    "another method of the same receiver that leads to the old call": (BASE, [("send(\"POST\", \"/orders\"", "sendJson(\"POST\", \"/orders\""),
+                                                                            ("    private Reply send(", "    private Reply sendJson(String method, String path, String body) {\n        return send(method, path, body);\n    }\n\n    private Reply send(")]),
     "an import": (BASE, [("import org.junit.jupiter.api.Test;", "import java.util.List;\nimport org.junit.jupiter.api.Test;")]),
     "a statement of the set-up": (BASE, [('        send("POST", "/seed", "{}");', '        send("POST", "/seed", "{}");\n        send("POST", "/seed2", "{}");')]),
     "a literal of the set-up": (BASE, [('"/seed"', '"/seed/v2"')]),
@@ -135,6 +136,8 @@ FROZEN = {
     "a new field": (BASE, [("    private int expectedStatus = 201;", "    private int expectedStatus = 201;\n    private int extra = 1;")]),
     "a test that did not fail": (BASE, [('send("GET", "/orders/1", null)', 'send("GET", "/orders/2", null)')]),
     "a method that shadows the word of a check": (BASE, [("    private Reply send(", "    private void assertEquals(int a, int b) {\n    }\n\n    private Reply send(")]),
+    "another method of the same receiver that does not lead to the old call": (BASE, [("send(\"POST\", \"/orders\"", "stub(\"POST\", \"/orders\""),
+                                                                                ("    private Reply send(", "    private Reply stub(String method, String path, String body) {\n        return new Reply(201);\n    }\n\n    private Reply send(")]),
     "the helper that brings the value answers a literal": (BASE, [("        return client.call(method, path, body);", "        return new Reply(201);")]),
     "the helper that brings the value does not call": (BASE, [("        return client.call(method, path, body);", "        return null;")]),
     "the name of the test": (BASE, [("void creates()", "void createsOrder()")]),

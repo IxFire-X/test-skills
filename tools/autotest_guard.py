@@ -1031,9 +1031,9 @@ def _known(toks: list[str], f: _File) -> bool:
 
 
 def _hands_out(s: St) -> bool:
-    """A ``return`` that gives out a value made of locals — it starts with no call of its own (``return send(path, body)`` hands out what a call answered; the locals in it are its request)."""
+    """A ``return`` that gives out a value made of locals — it starts with no call of its own (``return client.call(path, body)`` hands out what a call answered; the locals in it are its request)."""
     toks = s.text.split(" ")
-    return toks[0] == "return" and not (len(toks) > 2 and toks[2] == "(" and _name(toks[1]) and toks[1] not in KEYWORDS and "." not in toks[1])
+    return toks[0] == "return" and not (len(toks) > 2 and toks[2] == "(" and _name(toks[1]) and toks[1] not in KEYWORDS)
 
 
 def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None, setup: frozenset[str]) -> list[Violation]:
@@ -1401,10 +1401,12 @@ def _same_value(was: Sequence[str], rhs: Sequence[str], cone: _Cone, fa: _File) 
     if {x.split(".")[0] for x in was if _name(x)} & cone.direct:
         return False
     a, b = _chain(was), _chain(rhs)
-    if a is None or b is None or not (a[1] and b[1]) or a[0] != b[0]:
+    if a is None or b is None or not (a[1] and b[1]):
         return False
     old, new = a[1], b[1]
-    if old[0] != new[0] and not a[0] and not _reaches(fa, [new[0]], old[0]):
+    if a[0] != b[0]:  # another receiver: only the call that moved into a method of the file, and that method leads to the old call
+        return not b[0] and len(new) == 1 and _reaches(fa, [new[0]], _first_call(was))
+    if old[0] != new[0] and not a[0] and not (_reaches(fa, [new[0]], old[0]) or (new[0] not in fa.named and old[0] in REQUESTS and new[0] in REQUESTS)):  # a call of the file's own: only one that leads to the old; a verb of a library (a static import) for another
         return False
     if len(old) == len(new) == 1 and old != new:  # one call by another name: a call that sends a request for another, or a call of the file that leads to the old one
         return (old[0] in REQUESTS and new[0] in REQUESTS) or bool(not a[0] and _reaches(fa, [new[0]], old[0]))
