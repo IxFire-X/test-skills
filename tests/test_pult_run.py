@@ -121,13 +121,13 @@ def test_an_old_page_is_not_left_behind_a_page_that_failed(tmp_path: Path, monke
 
 def test_what_the_marker_and_the_generator_ask_reaches_the_build_in_its_form(monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import orchestrate_test_case_revision as revision
-    from tools import pult, requirement_lines, run_report
+    from tools import pult, run_report
 
     document = {"source_requirements": [{"source_requirement_id": "SREQ-1"}], "document_id": "TCDOC-x", "revision": 3}
     seen: dict = {}
     monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (document, False))
     monkeypatch.setattr(revision, "shown_numbers", lambda *_args: {})
-    monkeypatch.setattr(requirement_lines, "receipt_documents", lambda *_args: {})
+    monkeypatch.setattr(run_report, "receipt_documents", lambda *_args: {})
     monkeypatch.setattr(pult, "build", lambda *args, **_given: seen.update(args=args) or {"data": None, "reason": "NO_NUMBER"})
     unclear = [{"source_requirement_id": "SREQ-1", "source": "SREQ-1 вопрос", "unclear": "что со статусом", "question": "Какой статус?", "warning": "w"},
                {"source_requirement_id": "SREQ-1", "source": "SREQ-1", "mark": "TBD", "text": "слова"}]
@@ -152,14 +152,14 @@ def test_a_set_that_cannot_be_read_is_a_code_of_its_own(monkeypatch: pytest.Monk
 
 def _built(monkeypatch: pytest.MonkeyPatch, report: dict) -> tuple:
     from tools import orchestrate_test_case_revision as revision
-    from tools import pilot_state, pult, requirement_lines, run_report
+    from tools import pult, run_report
 
     seen: dict = {}
     document = {"source_requirements": [{"source_requirement_id": "SREQ-1"}], "document_id": "TCDOC-x", "revision": 3}
     monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (document, False))
     monkeypatch.setattr(revision, "shown_numbers", lambda *_args: {})
-    monkeypatch.setattr(requirement_lines, "receipt_documents", lambda *_args: {})
-    monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: {"record": {"payload": {"receipt": 1}}})
+    monkeypatch.setattr(run_report, "receipt_documents", lambda *_args: {})
+    monkeypatch.setattr(run_report, "read_attempt_receipt", lambda *_args: {"record": {"payload": {"receipt": 1}}})
     monkeypatch.setattr(run_report, "automation_artifact", lambda *_args: {"automation": 1})
     monkeypatch.setattr(pult, "build", lambda *args, **_given: seen.update(args=args) or {"data": None, "reason": "NO_NUMBER"})
     run_report._page(Path("."), report, [], "a", {"events": []}, [], [])

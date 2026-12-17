@@ -19,15 +19,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, execution_gate, fixes, output_guard
+from tools import call_trace, carry, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
 from tools.marker_notes import parse_note
 from tools.pause_text import shown_words
+from tools.marker_notes import marker_notes, parse_note
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
-from tools.requirement_lines import changed_document_lines, changed_documents
+from tools.requirement_lines import changed_document_lines, changed_documents, receipt_documents
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE
+from tools.run_receipts import read_attempt_receipt
 from tools.run_store import project_of
 from tools.stages import ROLES
 
@@ -2230,7 +2232,7 @@ def write_report(project: Path, run_id: str) -> list[str]:
 
 def _write_report(project: Path, run_id: str) -> list[str]:
     from tools import pilot_state
-    from tools.confined_output import atomic_write_confined_bytes_at_root
+    from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes, remove_confined_bytes_if_equal
 
     project = Path(project).resolve()
     root = project / ".pilot-runs" / run_id
@@ -2255,8 +2257,10 @@ def _write_report(project: Path, run_id: str) -> list[str]:
     for name, data in outputs.items():
         atomic_write_confined_bytes_at_root(project, root, root / name, data)
         written.append(str(root / name))
-    if not page_name:
-        _drop_pages(project, root)  # a page of an earlier report is no page of this one
+    if not page_name:  # a page of an earlier report is no page of this one
+        for path in sorted((root / "published").glob("*.priemka.html")):
+            if (data := read_confined_bytes(project, root, path)) is not None:
+                remove_confined_bytes_if_equal(project, root, path, data)
     return written
 
 
@@ -2264,9 +2268,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
           generated: Sequence[Mapping[str, Any]]) -> tuple[str | None, bytes | None, dict[str, str]]:
     """``(name, bytes, what the report says)`` of the page of the acceptance of the accepted set, built from ``pult.build`` (the numbers of the first lines of the report are its numbers too).
     No accepted set: no page; a page that cannot be built is a code (the report is written whatever)."""
-    from tools import orchestrate_test_case_revision, pilot_state, pult, pult_page
-    from tools.marker_notes import marker_notes
-    from tools.requirement_lines import receipt_documents
+    from tools.orchestrate_test_case_revision import shown_numbers  # the module of the journal of the cases: loaded where the page is built, as the other steps of this report do
 
     document, unreadable = _effective_document(root, attempt_id)
     if document is None:
@@ -2278,12 +2280,12 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         execution = automation = None
         if report.get("execution_stats"):
             try:
-                execution = pilot_state.read_attempt_receipt(root, str(attempt_id), "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+                execution = read_attempt_receipt(root, str(attempt_id), "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
                 automation = automation_artifact(root, list(state["events"]))
             except (KeyError, OSError, TypeError, ValueError):
                 execution = automation = None  # no proof by the tests: the page says nothing of it
         known = {str(row["source_requirement_id"]) for row in document["source_requirements"]}
-        facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), orchestrate_test_case_revision.shown_numbers(root, str(attempt_id), document),
+        facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document),
                            marker_notes(warnings, known), asked, execution, automation)
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
@@ -2291,15 +2293,6 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         return name, pult_page.page(facts["data"]), {"file": name}
     except (KeyError, OSError, TypeError, ValueError, IndexError, AttributeError):
         return None, None, {"error": "BUILD_ERROR"}
-
-
-def _drop_pages(project: Path, root: Path) -> None:
-    from tools.confined_output import read_confined_bytes, remove_confined_bytes_if_equal
-
-    for path in sorted((root / "published").glob("*.priemka.html")) if (root / "published").is_dir() else []:
-        data = read_confined_bytes(project, root, path)
-        if data is not None:
-            remove_confined_bytes_if_equal(project, root, path, data)
 
 
 def _unclear_texts(root: Path) -> list[dict[str, str]]:
