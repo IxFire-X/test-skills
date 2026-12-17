@@ -30,7 +30,9 @@ SECRET_WORDS = "(слова не показаны: в них похоже на �
 NO_PLACE = "Место в документе не названо"
 GROUPS = (("gap", "Нет результата, который можно проверить"), ("tbd", "Помечено как неясное"), ("статус", "Статус отказа"), ("текст", "Текст ответа"), ("другое", "Другое"))
 PHRASES = {"статус": ("Статус отказа — {…}.", "The rejection status is {…}."), "текст": ("Текст ответа — «{…}».", "The response text is “{…}”.")}
-ENVIRONMENT = ("адрес", "порт", "хост", "url", "учётн", "логин", "пароль", "токен", "окружени", "стенд")  # words of a question about the place the run goes in, not the document
+ENVIRONMENT = frozenset({"порт", "порта", "порту", "порте", "порты", "хост", "хоста", "хосту", "хосте", "окружение", "окружения", "окружении", "окружению",
+                         "стенд", "стенда", "стенду", "стенде"})  # whole words of a question about the place the run goes in, not the document
+ENVIRONMENT_PAIRS = (("адрес", ("сервер", "стенд", "сервис", "хост")), ("учётн", ("запис",)), ("учетн", ("запис",)))  # a word and the word after it: «адрес сервера», «учётная запись»
 LINE_STOPS = ".,;:!?()«»\"'"
 CODES = ("SREQ-", "CREQ-")
 CASES = "TC-B"
@@ -76,9 +78,12 @@ def _tail(text: str) -> str:
     return "…" + (cut.split(" ", 1)[1] if " " in cut and not text[-TAIL_LIMIT - 1].isspace() else cut)
 
 
-def _environment(note: Mapping[str, Any]) -> bool:
-    said = f"{note['topic']} {note['ask']}".casefold()
-    return any(word in said for word in ENVIRONMENT)
+def environment(note: Mapping[str, Any]) -> bool:
+    """A question of the marking about the place the run goes in — a server address, a port, a host, an account to enter with, the stand — and not about what the product does: it stays in
+    the file.  Whole words (a field «адрес владельца», a «портал», the length of a password are the document's)."""
+    words = [word.strip(LINE_STOPS) for word in f"{note['topic']} {note['ask']}".casefold().split()]
+    return any(word in ENVIRONMENT or any(word.startswith(first) and at + 1 < len(words) and words[at + 1].startswith(after) for first, after in ENVIRONMENT_PAIRS)
+               for at, word in enumerate(words))
 
 
 def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: Mapping[str, int]) -> list[dict[str, Any]]:
@@ -96,7 +101,7 @@ def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: M
         five = says_5xx(f"{note['topic']} {note['ask']}")
         theme = question_theme(note)
         group = theme if theme in ("статус", "текст") else "статус" if five else "другое"
-        if group == "другое" and _environment(note):
+        if group == "другое" and environment(note):
             continue
         found.append({"kind": "question", "group": group, "five": five, "requirement": note["number"], "unclear": note["topic"], "ask": note["ask"]})
     rank = {code: at for at, (code, _title) in enumerate(GROUPS)}
