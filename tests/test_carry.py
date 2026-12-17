@@ -339,7 +339,7 @@ def test_a_requirement_moved_under_another_heading_is_affected() -> None:
 
 
 @pytest.mark.parametrize(("old", "new", "reason"), [
-    ("Вводная.", "Иная вводная.", "изменены строки вне блоков требований: docs/spec.md"),
+    ("Вводная.", "Иная вводная.", "изменены строки вне требований: docs/spec.md. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново"),
     ("FR-2. Поиск по фамилии.\n\nFR-3. Список по 5.", "FR-3. Список по 5.\n\nFR-2. Поиск по фамилии.", "общие требования стоят в другом порядке: docs/spec.md"),
 ], ids=["a-line-outside-the-blocks", "requirements-changed-places"])
 def test_a_change_of_a_document_outside_its_requirements_carries_nothing(old: str, new: str, reason: str) -> None:
@@ -537,7 +537,7 @@ def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_pa
     monkeypatch.setattr(carry, "code_differences", lambda *_runs: pytest.fail("код сравнивают у источника, которого отсеяла квитанция"))
     read, how_whole = model_inputs.run_source, []
     monkeypatch.setattr(model_inputs, "run_source", lambda *asked, **how: how_whole.append(how.get("whole", True)) or read(*asked, **how))
-    assert _found(source, run_root) == {"reason": f"изменены строки вне блоков требований: {PAGE}", "code": "DOCS_OUTSIDE", "decided": True}
+    assert _found(source, run_root) == {"reason": f"изменены строки вне требований: {PAGE}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново", "code": "DOCS_OUTSIDE", "decided": True}
     assert how_whole == [False]  # the source is never read whole
 
 

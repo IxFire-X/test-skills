@@ -82,4 +82,4 @@ def test_a_repeat_of_a_repeat_carries_from_the_repeat_whose_reviewer_read_the_do
 def test_a_line_outside_the_blocks_still_keeps_a_source_whose_reviewer_read_the_document_from_a_carry(pack: Path, source: dict) -> None:
     root = _repeat(pack, source, _lines(2), title="Требования, редакция 2")[0]
     said = _plan_from(pack, root, source)[1]["result"]["carry"]
-    assert said == {"carried": False, "reason": f"изменены строки вне блоков требований: {DOCUMENT}"}
+    assert said == {"carried": False, "reason": f"изменены строки вне требований: {DOCUMENT}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново"}

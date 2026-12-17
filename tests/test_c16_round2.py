@@ -165,13 +165,13 @@ def _repeat(**more: Any) -> dict[str, Any]:
 
 
 def test_the_report_names_the_lines_the_checks_were_written_by() -> None:
-    assert run_report._repeat_lines(_repeat())[0] == ("- Перенесено без переписывания: 2 из 3 кейсов — их требования и строки документов, по которым написаны проверки, "
+    assert run_report._repeat_lines(_repeat())[2] == ("- Перенесено без переписывания: 2 из 3 кейсов — их требования и строки документов, по которым написаны проверки, "
                                                       "не изменились (прогон aaaaaaaa, генератор — m). Написано заново: 1. Ревью — всего набора.")
 
 
 def test_the_report_says_how_many_carried_cases_call_an_operation_whose_line_changed() -> None:
     lines = run_report._repeat_lines(_repeat(operation_cases=2))
-    assert lines[1] == "- У 2 из них изменилась строка, по которой описана операция: ревьюеру они названы."
+    assert lines[3] == "- У 2 из них изменилась строка, по которой описана операция: ревьюеру они названы."
 
 
 def test_the_report_says_nothing_of_operations_where_no_line_changed() -> None:
@@ -179,8 +179,8 @@ def test_the_report_says_nothing_of_operations_where_no_line_changed() -> None:
 
 
 def test_the_report_names_the_requirements_that_have_fewer_cases() -> None:
-    lines = run_report._repeat_lines(_repeat(fewer=[{"requirement": "SREQ-0001", "was": 2, "now": 1}], fewer_count=1))
-    assert "- Кейсов у требований стало меньше: SREQ-0001 (было 2, стало 1)." in lines
+    lines = run_report._repeat_lines(_repeat(fewer=[{"requirement": "P01", "was": 2, "now": 1}], fewer_count=1))
+    assert "- Кейсов стало меньше у требований: P01 (было 2, стало 1) — проверьте, всё ли нужное покрыто." in lines
 
 
 # ---- 6: the note of a plan is read by the human ------------------------------------------------------------------------------------------

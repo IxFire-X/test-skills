@@ -2,7 +2,9 @@
 repeat (``prepare --stage plan --reuse-from``) and its batches.  What the code decides piece by piece: ``test_carry.py``."""
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 
@@ -246,7 +248,7 @@ def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: 
 def test_a_repeat_that_carries_nothing_asks_for_the_ordinary_plan_and_says_why(pack: Path, source: dict) -> None:
     root, attempt_id = _repeat(pack, source, _lines(2), title="Требования, редакция 2")
     code, said = _plan_from(pack, root, source)
-    assert code == 0 and said["result"]["carry"] == {"carried": False, "reason": f"изменены строки вне блоков требований: {DOCUMENT}"}, said
+    assert code == 0 and said["result"]["carry"] == {"carried": False, "reason": f"изменены строки вне требований: {DOCUMENT}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново"}, said
     assert said["result"]["answer_slot"] == str(root / "incoming" / "plan.json") and not _carries(root, attempt_id), said
 
 
@@ -292,7 +294,7 @@ def test_next_says_nothing_of_the_carry_where_the_plan_carries(pack: Path, alone
 def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path, alone: dict) -> None:
     root = _repeat(pack, alone, _lines(2), title="Требования, редакция 4")[0]
     status = flows._status(pack, alone["project"], root.name, "generator", "prepare")
-    assert status["carry_reason"] == f"изменены строки вне блоков требований: {DOCUMENT}", status
+    assert status["carry_reason"] == f"изменены строки вне требований: {DOCUMENT}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново", status
 
 
 def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: dict) -> None:
@@ -302,14 +304,32 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
             "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")
     lines = run_report.render_markdown(report).splitlines()
     assert line in lines
-    assert "- Переписаны кейсы требований: 1 (SREQ-0002) — изменённых, новых и связанных с ними. Написано заново: кейсов 1 (ТК-2)." in lines  # the number of the document of cases
-    assert [row for row in lines if row.startswith("- CSV — весь набор,")] == [(
-        "- CSV — весь набор, вместе с перенесёнными кейсами. Прошлый CSV в Zephyr не загружали — загружайте этот целиком. Загружали — повторная загрузка создаст дубли: "
-        "загрузите только кейсы, написанные заново (номера — строкой выше, названия — в документе кейсов этого прогона). Прежние кейсы по тем же требованиям остались в Zephyr: "
-        f"какие из них лишние, видно по документу кейсов прогона {source['run_root'].name[:8]}. Чтобы Key сохранялись, повторяйте по выгрузке из Zephyr (`--cases`) — "
-        "тогда каждый кейс судится заново.")]
+    published = repeated["run_root"] / "published"
+    full, new = (next(published.glob(pattern)).name for pattern in ("*.zephyr-scale.csv", "*.zephyr-scale.только-новые-*.csv"))
+    earlier = next((source["run_root"] / "published").glob("*.html")).name  # the document of cases of the earlier run: the numbers «прошлого набора» are its numbers
+    time = next(index for index, row in enumerate(lines) if row.startswith("Время: "))
+    assert lines[time + 2] == "## Что делать в Zephyr" and lines.index("## Подробнее о повторе") < lines.index("## О прогоне") < lines.index("- Профиль: cases-only-v1")  # the thing to do first, the story after
+    assert f"- Прошлый набор уже загружен — загрузите только новое: {new} (1 кейс)." in lines
+    assert f"- Прошлый набор не загружали — загрузите всё: {full} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
+    assert "- Проверьте: ТК-2 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines and f"Номера прошлого набора — по файлу {earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+    assert "- Написано заново: ТК-2 (1). Изменены требования: REQ-2." in lines  # the number of the document of cases, the number of the requirement in its document
+    assert lines[lines.index("## Что делать в Zephyr"):].index("- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).") < lines.index("## Подробнее о повторе")
+    assert not [row for row in lines if row.startswith(("- CSV — весь набор", "- Переписаны кейсы требований"))]
     assert "TC-B" not in "\n".join(lines) and report["carried_cases"]["anew"] == ["TC-B1-0002"]  # the ids of the package stay in the record, not in the text for the person
     assert not [row for row in lines if row.startswith("- Повтор: из прогона")]  # the run carries by groups: the line above says it
+
+
+def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: Path, source: dict) -> None:
+    root, attempt_id = _answered(pack, source)
+    _accepted_by_review(pack, root, attempt_id)
+    published = root / "published"
+    full, new = (next(published.glob(pattern)) for pattern in ("*.zephyr-scale.csv", "*.zephyr-scale.только-новые-*.csv"))
+    rows, only = (list(csv.reader(io.StringIO(path.read_bytes().decode("utf-8-sig")))) for path in (full, new))
+    title = next(case["title"] for case in read_effective_canonical(root, attempt_id)["document"]["test_cases"] if case["case_id"] == "TC-B1-0002")
+    assert new.name.endswith(".только-новые-1.csv") and [row[1] for row in only[1:] if row[1]] == [title] and title in [row[1] for row in rows]  # the head and the one case written anew
+    code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
+    shown = lambda path: path.relative_to(source["project"]).as_posix()  # noqa: E731
+    assert code == 0 and finished["human_summary"] == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите {shown(new)} (1 кейс); не загружали — {shown(full)}.", finished
 
 
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:
@@ -322,10 +342,10 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines()[:2], ""]), encoding="utf-8")
     lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
     assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
-    assert any(row.startswith("- Переписаны кейсы требований:") and row.endswith("Написано заново: кейсов 0.") for row in lines), lines
-    advice = next(row for row in lines if row.startswith("- CSV — весь набор,"))
-    assert "загружайте этот целиком. Загружали — повторная загрузка создаст дубли: новых кейсов нет, загружать нечего. Прежние кейсы по тем же требованиям остались в Zephyr:" in advice
-    assert "удалите" not in advice and "загрузите только" not in advice
+    assert "- Написано заново: ничего. Удалены требования: REQ-3." in lines, lines
+    assert "- Прошлый набор уже загружен — новых кейсов нет, загружать нечего." in lines
+    assert "- Уберите в архив: ТК-3 прошлого набора — их требований в документе больше нет." in lines
+    assert not [row for row in lines if "только-новые" in row or "Оба файла" in row] and not list((root / "published").glob("*только-новые*"))  # nothing is new: no second file
 
 
 def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pack: Path, source: dict) -> None:
@@ -385,4 +405,4 @@ def test_the_numbers_of_the_report_are_those_of_the_document_where_the_code_took
     report = run_report.build_report(limited["project"], root.name)[0]
     document = next((root / "published").glob("*.md")).read_text(encoding="utf-8")
     assert "## ТК-2. " in document and "## ТК-1. " not in document  # the document of the rest keeps ТК-2 and ТК-3
-    assert "Написано заново: кейсов 1 (ТК-2)." in run_report.render_markdown(report)
+    assert "- Написано заново: ТК-2 (1)." in run_report.render_markdown(report)
