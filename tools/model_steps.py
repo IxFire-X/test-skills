@@ -518,6 +518,8 @@ def _spent_fix(run_root: Path, stage_instance_id: str) -> str:
     if command := abort_command(run_root, stage_instance_id):  # the review and the rework end by their own abort, the run goes on
         return RETRY_SPENT + ABORT_LEAD + command + " — выполни её; дальше следующий шаг назовёт status"
     cause = spent_abandon(stage_instance_id)
+    if stage_instance_id.endswith(":repair"):  # the result of the first run stands: finish closes by it, there is no abandon of an attempt that ran
+        return RETRY_SPENT + "починка не принята: закрой прогон командой finish — он закроет попытку по результату первого запуска"
     if cause is None:
         return RETRY_SPENT + _RETRY_EXHAUSTED_FIX.removeprefix("fix: ")
     root = Path(run_root).resolve()

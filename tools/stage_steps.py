@@ -21,6 +21,7 @@ from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
+from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools.run_store import project_of
 from tools.design_hints import quality_pass
 
@@ -272,6 +273,18 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
                   {"stage": reviewer, "input_digests": [], "done": bool(_events(state, attempt_id, reviewer, "MODEL_RESPONSE_RECEIVED")),
                    "open": lambda model_id, invocation_id, fresh, revision=revision: _open_automation_review(root, attempt_id, revision, model_id, invocation_id, fresh),
                    **({} if answered else {"waits": f"ждёт принятого ответа {generator}"})}]
+    repair_generator, repair_reviewer = REPAIR_GENERATOR, REPAIR_REVIEWER
+    if _events(state, attempt_id, repair_generator, "MODEL_REQUESTED") or finalize_attempt.repair_offered(root, attempt_id):  # after the result of the first run: the repair, once
+        from tools import execution_gate  # the gate: the module of the repair is of mode B
+
+        answered = _answered(state, attempt_id, repair_generator)
+        open_review, answer_of = execution_gate.from_mode_b("repair_circle", "open_review", "answer_of")
+        files = (answer_of(root, attempt_id) or {}).get("files") if answered else None
+        steps.append({"stage": repair_generator, "input_digests": [], "done": answered, "invocation": "tc-to-autotest-repair"})
+        if files != []:  # an answer that changes no file (every group is the application's) has no review: the word of the model is told as unchecked by a second one
+            steps.append({"stage": repair_reviewer, "input_digests": [], "done": bool(_events(state, attempt_id, repair_reviewer, "MODEL_RESPONSE_RECEIVED")),
+                          "open": lambda model_id, invocation_id, fresh, reuse_from=None: open_review(root, attempt_id, model_id, invocation_id, fresh),
+                          **({} if answered else {"waits": f"ждёт ответа {repair_generator}"})})
     return [step for step in steps if step["stage"].startswith(family + ":")]
 
 
@@ -289,6 +302,10 @@ def _automation_check(root: Path, stage: str, value: Mapping[str, Any], *, fresh
     (``tools.automation_acceptance``).  A refusal leaves the answer unwritten.  *fresh* False: the answer is a recorded one (a reuse, a repeated ``submit``) — the rows of a new answer do not judge it."""
     from tools import execution_gate
 
+    if stage == REPAIR_GENERATOR:  # its own form: the verdicts, the files and the guard (``repair_circle``), not the table of the acceptance of an automation
+        if fresh:
+            _refuse_rows(stage, execution_gate.from_mode_b("repair_circle", "answer_rows")[0](project_of(root), root, str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"]), value))
+        return
     _refuse_rows(stage, execution_gate.acceptance_rows("submit:generator", root, stage, value, fresh=fresh))
 
 
@@ -297,6 +314,9 @@ def _automation_review_check(root: Path, stage: str, value: Mapping[str, Any]) -
     (pairs, files) it mends in its own answer.  A refusal leaves the answer unwritten; the reviewer mends it in its own step."""
     from tools import execution_gate
 
+    if stage == REPAIR_REVIEWER:
+        _refuse_rows(stage, execution_gate.from_mode_b("repair_circle", "review_answer_rows")[0](project_of(root), root, str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"]), value))
+        return
     _refuse_rows(stage, execution_gate.acceptance_rows("submit:reviewer", root, stage, value))
 
 
@@ -800,6 +820,9 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     pending = [part for part in parts if not part["done"]]
     asked = next((part for part in pending if _events(state, attempt_id, part["stage"], "MODEL_REQUESTED")), None)
     step = asked or (pending[0] if pending else parts[-1])  # every part of the marker answered, the merge not: submit repeats it
+    if asked and step["stage"] in (REPAIR_GENERATOR, REPAIR_REVIEWER) and step["stage"] in spent_stages(root, attempt_id):  # the repair was not accepted: the first result stands, finish closes by it
+        return {"next": {"verb": "finish", "stage": None}, "waiting_for": "agent",
+                "recovery": f"повтор стадии {step['stage']} исчерпан: починка не принята; прогон закрывает finish по результату первого запуска (ничего не записано)"}
     if asked and step["stage"] in spent_stages(root, attempt_id) and (cause := spent_abandon(step["stage"])):  # the one retry was refused: submit again is no way on, the run is closed
         return {"next": {"verb": "finish", "stage": None}, "abandon": cause, "waiting_for": "agent",
                 "recovery": f"повтор стадии {step['stage']} исчерпан, третьего вызова модели нет: закрой прогон командой next_command (finish --abandon {cause}) и выполни команду нового scan, которую она напечатает"}

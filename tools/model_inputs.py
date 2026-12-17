@@ -534,8 +534,13 @@ class ModelRequestOutOfOrder(ValueError):
 
 def _require_next_automation_stage(run_root: Path, attempt_id: str, stage_instance_id: str) -> None:
     """The chain's next stage is what finish reads (automation_next); a final chain is left to the existing checks."""
-    from tools.finalize_attempt import automation_next
+    from tools.finalize_attempt import automation_next, repair_offered
 
+    if stage_instance_id.endswith(":repair"):  # the stages after the result: asked only where the circle offers them
+        if not repair_offered(run_root, attempt_id):
+            raise ModelRequestOutOfOrder(f"MODEL_REQUEST_OUT_OF_ORDER: {stage_instance_id} — починка здесь не предлагается (нет записанного результата с входом починки); "
+                                         "fix: прогон закрывает finish; ничего не записано")
+        return
     try:
         outcome, expected = automation_next(run_root, attempt_id)
     except (KeyError, OSError, TypeError, ValueError):
@@ -1411,6 +1416,13 @@ def _expected_model_inputs(
 def _automation_inputs(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage_instance_id: str) -> list[tuple[str, str]]:
     """The two inputs of tc-to-autotest / autotest-reviewer read from the journal; an unreadable predecessor raises its read error."""
     stage, _, instance = stage_instance_id.partition(":")
+    if instance == "repair":  # the repair reads its input (the failures of the first run, bound to the receipt of that run); its reviewer reads, first, the answer it reviews
+        entered = _read_attempt_receipt_with_state(project, root, state, attempt_id, "repair-input", "ARTIFACT_PUBLISHED")["record"]
+        if stage == "tc-to-autotest":
+            return [(str(entered["digest"]), "digest квитанции repair-input (ingest №1)")]
+        candidate = next(event for event in reversed(state["events"]) if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED"
+                         and event.get("stage_instance_id") == "tc-to-autotest:repair")
+        return [(str(candidate["artifact_digest"]), "digest ответа tc-to-autotest:repair"), (str(entered["digest"]), "digest квитанции repair-input (ingest №1)")]
     if stage == "tc-to-autotest":
         effective = _read_effective_canonical_with_state(project, root, state, attempt_id)
         return [(str(effective["document_digest"]), "effective.document_digest (эффективный канон)"),
@@ -1516,6 +1528,13 @@ def _response_bindings(
             add("/artifacts/validation_report/candidate/document_sha256", candidate, "boundary.canonical_branch_digest")
             if report["verdict"] == "ПРИНЯТО" and isinstance(report.get("effective"), Mapping):
                 add("/artifacts/validation_report/effective/document_sha256", candidate, "ПРИНЯТО выбирает кандидата: boundary.canonical_branch_digest")
+        elif instance == "repair":  # the answers of the repair name the digests of what they answer: the input (the repairer), the answer reviewed (the reviewer)
+            if stage == "tc-to-autotest":
+                add("/artifacts/repair_input_digest", str(request["input_digests"][0]), "вход 1 запроса (квитанция repair-input)")
+                for index, row in enumerate(value["artifacts"]["files"]):
+                    add(f"/artifacts/files/{index}/content_digest", "sha256:" + hashlib.sha256(str(row["content"]).encode("utf-8")).hexdigest(), "sha256 поля content этого файла (UTF-8)")
+            else:
+                add("/artifacts/repair_review/repair_digest", str(request["input_digests"][0]), "вход 1 запроса (ответ tc-to-autotest:repair)")
         elif stage == "tc-to-autotest":
             effective = _read_effective_canonical_with_state(project, root, state, attempt_id)
             artifacts = value["artifacts"]
@@ -1655,7 +1674,7 @@ def _expand_short_answer(project: Path, root: Path, state: Mapping[str, Any], at
     """C18: the full answer of the generator of the automation of a short one (``tools.automation_validation.expand_short``) — before the digests and the schema, so that the journal, the review
     and every check read the full artifact.  What it cannot lay out is the refusal of the answer (the one retry stays); an answer in the old form, a stage that is not the automation's, a run
     whose document or first revision cannot be read: as they are (the checks name them)."""
-    if not stage_instance_id.startswith("tc-to-autotest:") or not isinstance(value.get("artifacts"), Mapping):
+    if not stage_instance_id.startswith("tc-to-autotest:") or stage_instance_id.endswith(":repair") or not isinstance(value.get("artifacts"), Mapping):  # the repair has its own form: nothing to lay out
         return value, []
     try:
         expand_short, short_error = execution_gate.from_mode_b("automation_validation", "expand_short", "ShortFormError")

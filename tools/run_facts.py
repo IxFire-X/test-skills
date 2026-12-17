@@ -14,6 +14,7 @@ from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
 from tools.names import PROFILE_CASES_ONLY
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
+from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER, REPAIR_STAGES  # the stages after the result: the circle of the repair
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
 
@@ -378,7 +379,11 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                 next_artifact = REVIEW  # nobody reviews the rework before V7b: finish publishes r2
             elif stage_id.startswith("tc-generator:") and _batches_all_answered(root, attempt_id, responses):
                 next_artifact = REVIEW  # the last answer assembled the candidate; prepare of the review publishes it from the journal
-            if stage_id.startswith("autotest-reviewer:"):
+            if stage_id == REPAIR_GENERATOR:  # an answer that changes no file has no review: the closing is next
+                next_artifact = AUTOMATION_REVIEW if (execution_gate.from_mode_b("repair_circle", "answer_of")[0](root, attempt_id) or {}).get("files") else CLOSURE  # mode B: asked only where a repair was
+            elif stage_id == REPAIR_REVIEWER:
+                next_artifact = CLOSURE
+            elif stage_id.startswith("autotest-reviewer:"):
                 from tools.finalize_attempt import automation_next, correction_offered
 
                 outcome = automation_next(root, attempt_id)[0]
@@ -419,7 +424,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         ("effective-canonical", CLOSURE if attempt["policy_profile"] == PROFILE_CASES_ONLY else AUTOMATION),
         ("execution-inputs", MATERIALIZE), ("generated-delta", MATERIALIZE),
         ("materialization-command", HUMAN_RUN), ("execution-receipt", CLOSURE),
-        ("disposition-receipt", CLOSURE), ("resume-validation", DRIFT),
+        ("disposition-receipt", CLOSURE), ("resume-validation", DRIFT), ("repair-input", AUTOMATION),
     ):
         path = pilot._receipt_target(root, attempt_id, kind)
         if not path.exists():
@@ -440,6 +445,11 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
 
                 nothing = nothing_to_automate(value, any(row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("attempt_id") == attempt_id and row.get("stage_instance_id") == "tc-to-autotest:r1" for row in events))
                 next_artifact = CLOSURE if nothing else AUTOMATION
+            if kind == "repair-input":  # the repair is the next step of an attempt that offers it; a closed circle or an answer that changes no file leaves the closing
+                from tools.finalize_attempt import repair_offered  # the closing sits above this module
+
+                next_artifact = AUTOMATION if repair_offered(root, attempt_id) and not any(row.get("stage_instance_id") in REPAIR_STAGES and row["event_type"] == "MODEL_RESPONSE_RECEIVED"
+                                                                                           and row.get("attempt_id") == attempt_id for row in events) else CLOSURE
             if kind == "generated-delta" and value["delta"]["facts"]["completion"] != "COMPLETE":
                 next_artifact, facts["stop_reason"] = CLOSURE, "MATERIALIZATION_INCOMPLETE"
             if kind == "execution-receipt":

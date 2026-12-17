@@ -19,6 +19,7 @@ from typing import Any, Iterator, Mapping, Sequence
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import digest_bytes
 from tools.project_inventory import ContextSelectionError, validate_context_receipt_binding
+from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two model stages after the result: their names are the journal's
 from tools.run_store import AS_RECORDED as _AS_RECORDED, read_mode
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
@@ -419,6 +420,10 @@ def _validate_model_stage_artifact(stage_instance_id: str, value: Mapping[str, A
             raise ValueError("invalid generator fragment artifact")
     elif stage_instance_id in ("tc-reviewer:canonical", _REWORK_REVIEW_STAGE):
         schema_name = "tc-reviewer-output.schema.json"
+    elif stage_instance_id == REPAIR_GENERATOR:
+        schema_name, revision_path = "tc-to-autotest-repair-output.schema.json", None  # an answer of the repair: no revision of the automation, its own form
+    elif stage_instance_id == REPAIR_REVIEWER:
+        schema_name, revision_path = "autotest-reviewer-repair-output.schema.json", None
     elif stage_instance_id.startswith("tc-to-autotest:"):
         schema_name, revision_path = "tc-to-autotest-output.schema.json", ("automation_revision",)
     elif stage_instance_id.startswith("autotest-reviewer:"):
@@ -426,7 +431,7 @@ def _validate_model_stage_artifact(stage_instance_id: str, value: Mapping[str, A
     else:
         raise ValueError("unsupported model stage artifact")
     diagnostics = schema_diagnostics(dict(value), _SCHEMA_ROOT / schema_name, _PACK_ROOT)
-    if not diagnostics and stage_instance_id.startswith(("tc-to-autotest:", "autotest-reviewer:")):  # the revision once the schema holds the path (artifacts may be null)
+    if not diagnostics and stage_instance_id.startswith(("tc-to-autotest:", "autotest-reviewer:")) and revision_path is not None:  # the revision once the schema holds the path (artifacts may be null)
         revision, wanted = value["artifacts"], stage_instance_id.rsplit(":r", 1)[1]
         for key in revision_path:
             revision = revision[key]

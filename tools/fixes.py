@@ -469,7 +469,7 @@ SPENT_ABORT_HUMAN = ("Повтор уже был, а ответ модели в�
 def spent_abandon(stage: str) -> str | None:
     """The cause that leaves the run when the retry of ``stage`` is spent: before the review of the cases the run is left, the automation is abandoned; None — no command is promised."""
     family = stage.split(":", 1)[0]
-    if spent_abort(stage):  # a session of the review and the rework end by ``submit --abort``, not by ``finish``
+    if spent_abort(stage) or stage.endswith(":repair"):  # a session of the review and the rework end by ``submit --abort``, not by ``finish``; a repair that was not accepted leaves the run as the first result closes it
         return None
     return "STAGE_RETRY_EXHAUSTED" if family in ("tc-to-autotest", "autotest-reviewer") else "LEFT_BEFORE_REVIEW" if family in ("context-marker", "tc-generator", "plan") else None
 

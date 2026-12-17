@@ -376,7 +376,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     prefix, key = _REVIEWS[review][:2]
     state = pilot.derive_state(root)
     responses = [row for row in state["events"] if row.get("attempt_id") == attempt_id
-                 and row["event_type"] == "MODEL_RESPONSE_RECEIVED" and str(row.get("stage_instance_id")).startswith(prefix)]
+                 and row["event_type"] == "MODEL_RESPONSE_RECEIVED" and str(row.get("stage_instance_id")).startswith(prefix) and not str(row.get("stage_instance_id")).endswith(":repair")]  # the repair is no review of the set
     if not responses:
         return empty
     stage = str(responses[-1]["stage_instance_id"])
@@ -665,7 +665,8 @@ def phases(events: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
                       and first_generator is not None and event["seq"] < first_generator["seq"]), None)
     review_request = _find(ordered, "REVIEW_REQUESTED", "tc-reviewer:")
     review_response = _find(ordered, "MODEL_RESPONSE_RECEIVED", "tc-reviewer:", last=True)
-    autotest_response = _find(ordered, "MODEL_RESPONSE_RECEIVED", "autotest-reviewer:", last=True)
+    autotest_response = next((event for event in reversed(ordered) if event["event_type"] == "MODEL_RESPONSE_RECEIVED"
+                              and str(event.get("stage_instance_id") or "").startswith("autotest-reviewer:") and not str(event.get("stage_instance_id")).endswith(":repair")), None)  # the repair is a phase after the result
     last_candidate = _find(ordered, "CANDIDATE_PUBLISHED", "tc-generator:BATCH-", last=True)
     rows: list[dict[str, Any]] = []
 
@@ -1076,7 +1077,7 @@ def _cause_lines(report: Mapping[str, Any]) -> list[str]:
 def automation_artifact(root: Path, events: Sequence[Mapping[str, Any]]) -> Any:
     """The newest ``tc-to-autotest`` answer of the run, by its journal digest."""
     response = next((event for event in reversed(events) if event["event_type"] == "MODEL_RESPONSE_RECEIVED"
-                     and str(event.get("stage_instance_id")).startswith("tc-to-autotest:")), None)
+                     and str(event.get("stage_instance_id")).startswith("tc-to-autotest:") and not str(event.get("stage_instance_id")).endswith(":repair")), None)  # the repair answer is no automation
     if not response:
         return None
     from tools import pilot_state as pilot

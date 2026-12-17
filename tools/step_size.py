@@ -33,6 +33,7 @@ from tools.json_cli import JsonArgumentParser, cli_error, one_closure
 from tools.output_guard import OutputRefused, input_file, project_path, run_name
 from tools.requirement_lines import mark_place
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW
+from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools import stages
 from tools.run_store import project_of
 
@@ -340,7 +341,7 @@ def _compact(value: Any) -> bytes:
 
 _RECEIPT_SLOTS = ("receipts/{a}.batch-plan.json", "receipts/{a}.generator-header.json", "receipts/{a}.style-samples.json",
                   "receipts/{a}.prior-capabilities-*.json", "receipts/{a}.imported-cases-*.json", "receipts/{a}.imported-cases.json",
-                  "receipts/{a}.reviewer-session-boundary.json", "receipts/{a}.automation-review-boundary-*.json", "receipts/{a}.carried-cases.json",
+                  "receipts/{a}.reviewer-session-boundary.json", "receipts/{a}.automation-review-boundary-*.json", "receipts/{a}.carried-cases.json", "receipts/{a}.repair-input.json",
                   "artifacts/{a}/*")  # run artifacts of the attempt (publish_run_artifact_bytes), also without a suffix
 _BUNDLES = ("cases", "candidate-bundle")  # where publish_test_case_bundle writes the document of the run
 
@@ -535,7 +536,7 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
     unresolved: list[dict[str, str]] = []
     contexts: list[str] = []
     effective = None
-    if stage.startswith("autotest-reviewer:") or stage == "tc-to-autotest:r2":  # the document the answer of the generator is checked against; its view of the cases goes among the files of the answer (r2 reads r1 so)
+    if stage.startswith("autotest-reviewer:") or stage in ("tc-to-autotest:r2", REPAIR_GENERATOR):  # the document the answer of the generator is checked against; its view of the cases goes among the files of the answer (r2 reads r1 so)
         from tools.pilot_state import read_effective_canonical_if_present
 
         effective = read_effective_canonical_if_present(root, attempt_id)
@@ -554,6 +555,8 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
             continue
         if position in views:
             files.append({"digest": digest, "path": str(views[position]), "bytes": views[position].stat().st_size, "basis": "вид"})
+        elif position == 0 and stage == REPAIR_REVIEWER:  # the reviewer of the repair reads the change the code built (below), not the answer with its whole files
+            continue
         elif position == 0 and stage.startswith("autotest-reviewer:") and (text := automation_text_rows(project, root, journal.files.get(digest, []), digest, write_views, effective and effective["document"],
                                                                                                          *(_first_revision(project, root, journal, state, attempt_id) if stage == "autotest-reviewer:r2" else ()))) is not None:
             files.extend(text)  # the answer of the automation as files of code and tables, not its JSON
@@ -626,6 +629,8 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
                 files.append({"digest": answer, "path": str(paths[0]), "bytes": paths[0].stat().st_size, "basis": basis})
             else:
                 unresolved.append({"digest": answer, "source": source, "reason": "not-in-journal"})  # e.g. an r2 requested before r1
+    if stage in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # the repair reads the tests that ran (and the cases), the reviewer of it the change; both, beside the input of the repair
+        files.extend(_repair_files(project, root, state, attempt_id, stage, effective, write_views))
     if stage.startswith("autotest-reviewer:"):  # the document the answer of the generator is checked against: the view of the effective one (the whole file is over the budget on a real project)
         from tools.pilot_state import read_attempt_receipt
 
@@ -939,6 +944,30 @@ def input_size(found: Mapping[str, Any]) -> int:
     return sum({row["path"]: int(row["bytes"]) for row in found["files"]}.values()) + sum(int(row["bytes"]) for row in found["bindings"])
 
 
+def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, effective: Any, write_views: bool) -> list[dict[str, Any]]:
+    """The files beyond the input of the repair that a step of it reads: the repairer — the tests that ran (code and tables, as the review of the automation reads them); its reviewer —
+    the change as the code built it from the answer, the same for both of them in one file of the run."""
+    if stage == REPAIR_REVIEWER:
+        from tools.execution_gate import from_mode_b  # the module of the repair is of mode B
+
+        candidate = next((str(event["artifact_digest"]) for event in reversed(state["events"]) if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED"
+                          and event.get("stage_instance_id") == REPAIR_GENERATOR), None)
+        if candidate is None:
+            return []
+        data = from_mode_b("repair_circle", "review_view_bytes")[0](project, root, attempt_id)
+        target = Path(root) / "review-views" / (candidate.removeprefix("sha256:") + ".repair.md")
+        _write_view(project, root, target, data, write_views)
+        return [{"digest": candidate, "path": str(target), "bytes": len(data), "basis": "правка"}]
+    answers = [str(event["artifact_digest"]) for stage_id in ("tc-to-autotest:r2", "tc-to-autotest:r1") for event in state["events"]
+               if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == stage_id][-1:]
+    if not answers:
+        return []
+    digest = answers[0]
+    paths = [root / "model-stage-artifacts" / attempt_id / (digest.removeprefix("sha256:") + ".json")]
+    rows = automation_text_rows(project, root, paths, digest, write_views, effective and effective["document"])
+    return rows if rows is not None else [{"digest": digest, "path": str(paths[0]), "bytes": paths[0].stat().st_size, "basis": "тесты, которые запускали"}] if paths[0].is_file() else []
+
+
 def autotest_view(root: Path, document_digest: str) -> Path:
     """Where ``prepare`` of the generator writes the view of the effective document."""
     return root / "review-views" / (str(document_digest).removeprefix("sha256:") + ".autotest.md")
@@ -969,7 +998,7 @@ def request_files(run_root: Path, stage: str) -> dict[str, Any]:
             result["junit_params"] = {"available": params, "rule": (
                 "группа param_group — один @ParameterizedTest(name = \"[{index}] {0}\"), строки литералами по display_order"
                 if params else "junit-jupiter-params нет в зависимостях тестов: по методу @Test на каждый кейс группы, зависимость не добавлять")}
-        if stage.startswith("tc-to-autotest:") and (held := from_mode_b("generated_delta", "occupied_paths")[0](frozen_baseline(root, attempt))):  # the paths ``submit`` refuses (the same frozen baseline)
+        if stage.startswith("tc-to-autotest:") and stage != REPAIR_GENERATOR and (held := from_mode_b("generated_delta", "occupied_paths")[0](frozen_baseline(root, attempt))):  # the paths ``submit`` refuses (the same frozen baseline)
             result["occupied_paths"] = occupied_field(held)
     return with_test_env(root, result)
 
@@ -985,7 +1014,7 @@ def build_file_rows(project: Path, inventory: Mapping[str, Any], module_root: Pa
             for row, path in found if row and (raw := held_bytes(project, row)) is not None]
 
 
-MODES = ("stand", "shared-data", "import", "param-groups")  # one order for every step: a repeat reads the same files in the same order
+MODES = ("stand", "shared-data", "import", "param-groups", "repair")  # one order for every step: a repeat reads the same files in the same order
 _STAND_STAGES = ("tc-generator:BATCH-", "tc-generator:rework-", "tc-reviewer:rework-", "tc-to-autotest:", "autotest-reviewer:")  # the steps whose read carries ``stand`` (compact_inputs), and the review of the cases
 
 
@@ -1011,7 +1040,7 @@ def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Map
     """The inserts of rare modes a step reads (W3.2), in the order of ``MODES`` — the one source of prepare's ``read.role_files``, the budget of the
     step, the record of its size and the report: ``stand`` when the module tests against a stand (a batch with a baseline, the automation, its review
     and the review of the cases); ``shared-data`` for the generator and the review of the cases when the module's data are shared (``shared_data``);
-    ``import`` for the generator and the review of the cases of a run with ``--cases``; ``param-groups`` when the document
+    ``import`` for the generator and the review of the cases of a run with ``--cases``; ``repair`` for the two steps of the repair (``tc-to-autotest:repair``, ``autotest-reviewer:repair``); ``param-groups`` when the document
     of the review or of the automation has a parameter group — never for the generator (it decides on a group itself).  Everything is read from the
     run and does not change after the step: the report rebuilds the modes of a call made earlier.  *state*: the journal the caller holds (no second read)."""
     from tools.cases_import import cases_path
@@ -1036,6 +1065,8 @@ def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Map
         found.add("import")
     if family in ("tc-reviewer", "tc-to-autotest", "autotest-reviewer") and _grouped(root, str(attempt["attempt_id"]), family):
         found.add("param-groups")
+    if stage in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # the repair of the tests after a failed run: the rules of what it may change and of how it is judged
+        found.add("repair")
     return tuple(mode for mode in MODES if mode in found)
 
 
@@ -1108,7 +1139,7 @@ def window_covers(stage: str) -> bool:
     """Whether the stop of the window covers the stage: the first review of the cases and each review of the autotests.  The review of the rework (``tc-reviewer:rework-1``) sees the
     reworked cases only and is not covered; the marker, the generators and the automation write an answer nobody knows before the step."""
     role, _, name = stage.partition(":")
-    return (role == "tc-reviewer" and name == "canonical") or role == "autotest-reviewer"
+    return (role == "tc-reviewer" and name == "canonical") or (role == "autotest-reviewer" and name != "repair")
 
 
 def read_inputs(run_root: Path, stage: str, state: Mapping[str, Any]) -> dict[str, Any]:

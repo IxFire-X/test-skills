@@ -1069,6 +1069,20 @@ def correction_offered(run_root: Path, attempt_id: str) -> bool:
     return reviewed["artifacts"]["autotest_review"]["verdict"] == "ТРЕБУЕТ ДОРАБОТКИ"
 
 
+def repair_offered(run_root: Path, attempt_id: str) -> bool:
+    """The two stages of the repair may be asked (step 3a): the circle is on, the attempt is open with the result of its first run recorded, and the input of the repair is published
+    — all read from the journal.  The one place that reads the switch (``repair_circle.REPAIR_OFFERED``): a test flips that one name."""
+    if not execution_gate.execution_available() or not execution_gate.from_mode_b("repair_circle", "REPAIR_OFFERED")[0]:
+        return False
+    from tools.run_journal import derive_state  # read from the file that owns it (the refs of the facade only fall)
+    from tools.run_receipts import publication_in  # the same: the publication of a receipt in the journal
+
+    state = derive_state(run_root)
+    attempt = next((row for row in state["attempts"] if row["attempt_id"] == attempt_id), None)
+    return (attempt is not None and attempt["state"] != "TERMINAL" and publication_in(state, attempt_id, "repair-input") is not None
+            and any(event["event_type"] == "EXECUTION_STARTED" and event.get("attempt_id") == attempt_id for event in state["events"]))
+
+
 # the closed list of `finish --abandon` codes and the state each one closes
 ABANDON_CODES = ("STAGE_RETRY_EXHAUSTED", "ASSEMBLY_INVALID", "AUTOMATION_NOT_MATERIALIZABLE")
 _PENDING_ABANDON = ("STAGE_RETRY_EXHAUSTED", "ASSEMBLY_INVALID")
