@@ -1337,6 +1337,8 @@ def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequ
     prints = {item["source_requirement_id"]: requirement_print(item) for item in canon["source_requirements"]}
     cut = _cut(found, plan, rows, row, batch, {"digest": batch["context_receipt_digest"]})
     needs = asked_of(row["needs"], found.get("choice", {}).get("through_with", {}), owned)  # a through case is asked for where the batch holds the other requirement of it
+    fragment = row["fragment"]
+    held = [*(case["case_id"] for case in fragment.get("test_cases", ())), *(item["requirement_id"] for item in fragment.get("requirements", ()))]  # the ids the source batch held: none is taken again
     mixed = bool(fresh or needs or row["dropped"])  # a case of the batch that does not go is its generator's to write again, whatever the requirements say
     entry = {"batch_id": batch["batch_id"], "namespace": batch["namespace"], "origin": row["origin"],
              "content": pasted_digest(cut, carried, {case["case_id"] for case in part["cases"]}, {item["capability_id"] for item in part["operations"]}) if mixed else content_digest(cut),
@@ -1344,7 +1346,7 @@ def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequ
              "cases": [{"case_id": case["case_id"], "digest": case_digest(case)} for case in part["cases"]],
              "operations": [{"capability_id": item["capability_id"], "digest": json_digest(item)} for item in part["operations"]]}
     if mixed:  # a batch the code answers alone says nothing of these: its bytes are what they were
-        entry.update({"kind": "mixed", "fresh": fresh, "dropped": row["dropped"], "needs": needs, "next_numbers": next_numbers(cut, batch["namespace"])})
+        entry.update({"kind": "mixed", "fresh": fresh, "dropped": row["dropped"], "needs": needs, "next_numbers": next_numbers(cut, batch["namespace"], held)})
     return entry
 
 
@@ -1434,7 +1436,8 @@ def glue(cut: Mapping[str, Any], answer: Any) -> tuple[Any, list[str]]:
     carries an id of the cut is the code's — the copy of the same bytes is told (``перенесённое восстановлено ×N``), another text under the same id is told too
     (``модель изменила перенесённое: …``: the person learns the model did not agree), the version of the code stands; the operations written again with the
     same bytes are none of it.  The orders are numbered over the union, the questions and the diagnostics of both kept once, the digest of the cut is dropped
-    and the owned requirements are the plan's where the answer names none.  An answer that is no completed object is left to the checks."""
+    and the owned requirements are the plan's: the code puts them.  An answer that is no completed object is left to the checks; a row whose id is no text is
+    the schema's to refuse.  What of the answer takes an id of the cut with other bytes is refused before this (``occupied_rows``), so that only a copy or a mapping reaches it."""
     if not isinstance(answer, dict) or answer.get("status") != "COMPLETE":
         return answer, []
     value = deepcopy(answer)
@@ -1445,7 +1448,7 @@ def glue(cut: Mapping[str, Any], answer: Any) -> tuple[Any, list[str]]:
         kept, altered = [], 0
         for row in mine:
             row_id = row.get(ident) if isinstance(row, dict) else None
-            if row_id in ready:
+            if isinstance(row_id, str) and row_id in ready:
                 if {name: item for name, item in row.items() if name != "display_order"} != {name: item for name, item in ready[row_id].items() if name != "display_order"}:
                     altered += 1
                 elif key != "operation_capabilities":
@@ -1460,19 +1463,66 @@ def glue(cut: Mapping[str, Any], answer: Any) -> tuple[Any, list[str]]:
         if key in cut or key in value:
             ours = list(cut.get(key, ()))
             value[key] = [*deepcopy(ours), *(row for row in (value.get(key) if isinstance(value.get(key), list) else []) if row not in ours)]
-    if value.get("owned_source_requirement_ids") in (None, "") and "owned_source_requirement_ids" in cut:
-        value["owned_source_requirement_ids"] = list(cut["owned_source_requirement_ids"])
+    if "owned_source_requirement_ids" in cut:
+        value["owned_source_requirement_ids"] = list(cut["owned_source_requirement_ids"])  # the plan's: what a model names here is its mistake to make, not a refusal
     value.pop("digest", None)
     return value, [*([f"перенесённое восстановлено ×{again}"] if again else []), *([f"модель изменила перенесённое: {', '.join(f'{_GLUED_NAMES[key]} {changed[key]}' for key in _GLUED_NAMES if key in changed)}; взяты прежние версии"] if changed else [])]
 
 
-def next_numbers(cut: Mapping[str, Any], namespace: str) -> dict[str, int]:
-    """The numbers the new cases and canonical requirements of a batch are numbered from: one above the highest number the carried part holds under the namespace."""
-    def above(rows: Iterable[Mapping[str, Any]], key: str, prefix: str) -> int:
-        found = (re.fullmatch(rf"{prefix}-{re.escape(namespace)}-(\d{{1,9}})", str(row.get(key))) for row in rows)  # a number longer than nine digits is no number the code numbers by
+def next_numbers(cut: Mapping[str, Any], namespace: str, held: Iterable[str] = ()) -> dict[str, int]:
+    """The numbers the new cases and canonical requirements of a batch are numbered from: one above the highest number the carried part holds under the namespace, or the
+    ids *held* — those of the source batch that do not go: a number of them is not taken again."""
+    def above(ids: Iterable[Any], prefix: str) -> int:
+        found = (re.fullmatch(rf"{prefix}-{re.escape(namespace)}-(\d{{1,9}})", str(item)) for item in ids)  # a number longer than nine digits is no number the code numbers by
         return max((int(match.group(1)) for match in found if match), default=0) + 1
 
-    return {"case": above(cut.get("test_cases", ()), "case_id", "TC"), "requirement": above(cut.get("requirements", ()), "requirement_id", "CREQ")}
+    kept = list(held)
+    return {"case": above([*(row.get("case_id") for row in cut.get("test_cases", ())), *kept], "TC"),
+            "requirement": above([*(row.get("requirement_id") for row in cut.get("requirements", ())), *kept], "CREQ")}
+
+
+def _bare(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: item for name, item in row.items() if name != "display_order"}
+
+
+def occupied_rows(cut: Mapping[str, Any], answer: Any, namespace: str) -> list[dict[str, str]]:
+    """The rows of ``diagnostics`` for what the *answer* of a generator wrote under an id the carried part *cut* holds, with other bytes: a case, a canonical requirement, an
+    operation.  The id is taken: «номер занят перенесённым …; новые — с N» (``next_numbers``) — never swapped for the cut's quietly, which loses what the model wrote.  The
+    same bytes are the copy of one (``glue`` restores it); a mapping is no number the model picks; an id that is no text is the schema's to refuse."""
+    if not isinstance(answer, dict) or answer.get("status") != "COMPLETE":
+        return []
+    first = next_numbers(cut, namespace)
+    cases, creqs = f"TC-{namespace}-{first['case']:04d}", f"CREQ-{namespace}-{first['requirement']:04d}"
+    rows: list[dict[str, str]] = []
+    for key, ident in _GLUED[1:]:
+        ready = {row[ident]: row for row in cut.get(key, ())}
+        for place, row in enumerate(answer.get(key) if isinstance(answer.get(key), list) else ()):
+            row_id = row.get(ident) if isinstance(row, dict) else None
+            if not isinstance(row_id, str) or row_id not in ready or _bare(row) == _bare(ready[row_id]):
+                continue
+            if key == "operation_capabilities":
+                rows.append({"code": "BATCH_CAPABILITY_CONFLICT", "path": f"/{key}/{place}",
+                             "message": f"операция {row_id} описана в перенесённой части, а в ответе описана иначе",
+                             "fix": f"возьми описание операции {row_id} слово в слово из `operations` файла готовых кейсов (или не описывай её: она уже в наборе); нужна другая — заведи новую с другим `action`"})
+            elif key == "test_cases":
+                rows.append({"code": "BATCH_ID_CONFLICT", "path": f"/{key}/{place}",
+                             "message": f"номер {row_id} занят перенесённым кейсом «{ready[row_id].get('title')}»; новые кейсы — с {cases}",
+                             "fix": f"дай новому кейсу номер {cases} или выше (`next_numbers` в файле готовых кейсов); перенесённые кейсы не переписывай"})
+            else:
+                rows.append({"code": "BATCH_ID_CONFLICT", "path": f"/{key}/{place}",
+                             "message": f"номер {row_id} занят перенесённым каноническим требованием; новые канонические требования — с {creqs}",
+                             "fix": f"дай новому каноническому требованию номер {creqs} или выше (`next_numbers` в файле готовых кейсов); перенесённые требования не переписывай"})
+    return rows
+
+
+def refused_with(rows: Sequence[Mapping[str, str]], error: BaseException | None = None) -> Exception:
+    """The one refusal of an answer: *rows*, then the diagnostics of *error* — what the check of the fragment found besides —, the code of the first row."""
+    from tools.batch_assembly import BatchAssemblyError  # up the layers: the plan takes this module at its top
+
+    every = [*(dict(row) for row in rows), *(getattr(error, "diagnostics", None) or ())]
+    count = len(every)
+    return BatchAssemblyError(every[0]["code"], every[0]["message"] if count == 1 else f"{every[0]['message']}; всего диагностик {count} — все в diagnostics, у каждой свой fix", every,
+                              every[0]["fix"] if count == 1 else f"исправь все {count} диагностик из diagnostics за один заход (у каждой свой fix) и подай фрагмент ещё раз")
 
 
 def unmet_needs(needs: Sequence[Mapping[str, Any]], fragment: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -1496,10 +1546,24 @@ def unmet_needs(needs: Sequence[Mapping[str, Any]], fragment: Mapping[str, Any])
     return unmet
 
 
+def unmet_fresh(entry: Mapping[str, Any], fragment: Mapping[str, Any]) -> list[str]:
+    """The requirements the generator of a mixed batch must write (``fresh``) none of whose cases is its own: a case of the fragment — not one of those the code pasted — that
+    checks a canonical requirement they map to.  A carried case of another requirement does not stand for it."""
+    pasted = {row["case_id"] for row in entry.get("cases", ())}
+    mapped = {row["source_requirement_id"]: set(row.get("canonical_requirement_ids") or ()) for row in fragment.get("source_to_canonical_mappings") or () if isinstance(row, dict)}
+    own = [set(case.get("requirement_ids") or ()) for case in fragment.get("test_cases") or () if isinstance(case, dict) and case.get("case_id") not in pasted]
+    return [item for item in entry.get("fresh", ()) if not any(mapped.get(item, set()) & checked for checked in own)]
+
+
 def unmet_rows(unmet: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
     """The rows of ``diagnostics`` of the refusal of an answer that lacks what was named to its generator: what is missing, and the one way to put it right."""
     rows = []
     for row in unmet:
+        if "fresh" in row:
+            rows.append({"code": "BATCH_UNCOVERED_REQUIREMENT", "path": "/test_cases",
+                         "message": f"у требования {row['fresh']} нет собственного кейса: кейсы с номерами перенесённых не в счёт — они чужие",
+                         "fix": f"напиши для {row['fresh']} кейс под новым номером (`next_numbers` в файле готовых кейсов), в `requirement_ids` — его каноническое требование, и подай фрагмент ещё раз"})
+            continue
         if "creq" in row:
             rows.append({"code": "BATCH_SEMANTIC_CONFLICT", "path": "/test_cases",
                          "message": f"у канонического требования {row['creq']} нет ни одного кейса: перенесённые кейсы его не проверяют",
@@ -1544,17 +1608,21 @@ def _head(text: Any) -> str:
 
 
 def ready_view(cut: Mapping[str, Any], dropped: Sequence[Mapping[str, Any]], needs: Sequence[Mapping[str, Any]], numbers: Mapping[str, int],
-               questions: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+               questions: Sequence[Mapping[str, Any]] = (), *, elsewhere: Sequence[Mapping[str, Any]] = (), changed: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """The file of ready cases a generator of a mixed batch reads — data, no instruction: the carried part by its headers (the cases without their steps, the texts cut
-    to ``READY_TEXT``), the cases of the source batch that do not go (*dropped*: the cases with their ``code``) with the reason of the table, what the answer must
-    hold, where the numbers start, and the questions of the source to the analyst that name a requirement carried and one that is not (*questions*: not carried
-    with the cut; the generator asks them again or does not)."""
-    return {"requirements": [{"id": row["requirement_id"], "text": _head(row.get("text"))} for row in cut.get("requirements", ())],
-            "operations": [{"id": row["capability_id"], "action": _head(row.get("action"))} for row in cut.get("operation_capabilities", ())],
+    to ``READY_TEXT`` but the text of a canonical requirement a case is asked for), the operations — whole: what a case calls it must call as it is described —, those the
+    code pastes into the other batches of the plan (*elsewhere*: whole too; to call one the answer copies it word for word) and, of both, those whose line the edit changed
+    (*changed*: ``{id, requirements}``; they stay as they were, a new one has another ``action``), the cases of the source batch that do not go (*dropped*: the cases with
+    their ``code``) with the reason of the table, what the answer must hold, where the numbers start, and the questions of the source to the analyst that name a
+    requirement carried and one that is not (*questions*: not carried with the cut; the generator asks them again or does not)."""
+    asked = {row["creq"] for row in needs if "creq" in row}
+    return {"requirements": [{"id": row["requirement_id"], "text": str(row.get("text") or "") if row["requirement_id"] in asked else _head(row.get("text"))} for row in cut.get("requirements", ())],
+            "operations": [dict(row) for row in cut.get("operation_capabilities", ())],
             "cases": [{"id": case["case_id"], "title": _head(case.get("title")), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ()))} for case in cut.get("test_cases", ())],
             "dropped": [{"id": case["case_id"], "title": _head(case.get("title")), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ())),
                          "reason": REASONS[case["code"]]} for case in dropped],
-            "needs": [dict(row) for row in needs], "next_numbers": dict(numbers), **({"questions": [dict(row) for row in questions]} if questions else {})}
+            "needs": [dict(row) for row in needs], "next_numbers": dict(numbers), **({"questions": [dict(row) for row in questions]} if questions else {}),
+            **({"operations_elsewhere": [dict(row) for row in elsewhere]} if elsewhere else {}), **({"operations_changed": [dict(row) for row in changed]} if changed else {})}
 
 
 # ---- a carried batch, answered by the code -------------------------------------------------------------------------------------------------
@@ -1621,19 +1689,42 @@ def _mixed_entry(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id
     return next((row for row in _rows_of(root, attempt_id, state) if row["batch_id"] == batch_id and row.get("kind", "whole") == "mixed"), None)
 
 
-def paste_carried(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Any) -> tuple[Any, list[str]]:
+class Pasted(NamedTuple):
+    """The answer of a model with the carried part glued to it: ``value``, what the glue told (``filled``), the rows of the refusal for what the answer wrote under an id
+    that is taken (``occupied``) and the operations of the other batches the answer is checked against (``elsewhere``)."""
+    value: Any
+    filled: list[str]
+    occupied: list[dict[str, str]]
+    elsewhere: list[dict[str, Any]]
+
+
+def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Any) -> Pasted:
     """The answer of a model for the batch *batch_id* with the carried part glued to it where the batch is a mixed one (``glue``; the part is cut anew from the
-    source proved whole, ``code_fragment``) — before any check of the answer; any other answer as it is."""
+    source proved whole, once) — before any check of the answer; any other answer as it is."""
     if _mixed_entry(root, attempt_id, state, batch_id) is None:
-        return value, []
-    return glue(code_fragment(root, attempt_id, batch_id)[0], value)
+        return Pasted(value, [], [], [])
+    cut, row, proved = _cut_of(root, attempt_id, batch_id)
+    glued, filled = glue(cut, value)
+    return Pasted(glued, filled, occupied_rows(cut, value, str(cut["namespace"])), pasted_operations(proved, row["batch"]["namespace"]))
+
+
+def paste_carried(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Any) -> tuple[Any, list[str]]:
+    """The answer of a model for the batch *batch_id* with the carried part glued to it where the batch is a mixed one (``paste_checked``): the value and what the glue told."""
+    pasted = paste_checked(root, attempt_id, state, batch_id, value)
+    return pasted.value, pasted.filled
 
 
 def check_needs(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Mapping[str, Any], transport_attempts: Any) -> None:
-    """The answer for a mixed batch (the part glued) holds what was named to its generator, or it is refused once (``refuse_unmet``); the one retry the stage has
-    (``--transport-attempts 2``) is not refused for it: what is still missing is said to the reviewer (``unmet_after``) and in the report, the run goes on."""
+    """The answer for a mixed batch (the part glued) holds a case of its own for every requirement it must write (``unmet_fresh``: refused on the retry too) and what was
+    named to its generator, or it is refused once (``refuse_unmet``); the one retry the stage has (``--transport-attempts 2``) is not refused for the second: what is still
+    missing is said to the reviewer (``unmet_after``) and in the report, the run goes on."""
     entry = _mixed_entry(root, attempt_id, state, batch_id)
-    if entry is not None and transport_attempts != 2 and (unmet := unmet_needs(entry.get("needs", ()), value)):
+    if entry is None:
+        return
+    if fresh := unmet_fresh(entry, value):  # no retry mends a set that lacks a requirement: the same rule as the coverage of the batch
+        rows = unmet_rows([{"fresh": item} for item in fresh])
+        raise refused_with(rows)
+    if transport_attempts != 2 and (unmet := unmet_needs(entry.get("needs", ()), value)):
         refuse_unmet(unmet)
 
 
@@ -1644,6 +1735,14 @@ def unmet_after(root: Path, attempt_id: str, state: Mapping[str, Any], document:
     recorded = _receipt_of(root, attempt_id, state)
     return [*unmet_needs([row for entry in recorded.get("batches", ()) for row in entry.get("needs", ())], document),
             *fewer_cases({row["requirement"]: row["was"] for row in recorded.get("fewer", ())}, document)]
+
+
+def pasted_operations(proved: Mapping[str, Any], skip: str | None = None) -> list[dict[str, Any]]:
+    """The operations, whole, the code pastes into the batches of the carry *proved* — those but the batch of the namespace *skip* —, by id."""
+    canon = proved["found"]["effective"]["document"]
+    found = {item["capability_id"]: item for row in proved["rows"] if row["batch"]["namespace"] != skip
+             for item in _taken(canon, row["fragment"], row["pairs"], row["case_ids"])["operations"]}
+    return [found[name] for name in sorted(found)]
 
 
 def _cut_of(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
@@ -1673,11 +1772,16 @@ def ready_file(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: 
     if entry is None:
         return None
     cut, row, _proved = _cut_of(root, attempt_id, batch_id)
+    here = {item["capability_id"] for item in cut.get("operation_capabilities", ())}
+    elsewhere = [item for item in pasted_operations(_proved, row["batch"]["namespace"]) if item["capability_id"] not in here]
+    touched = {item["capability_id"]: list(item.get("requirement_ids", ())) for item in _receipt_of(root, attempt_id, state).get("operations_to_check", ())}
+    changed = [{"id": name, "requirements": touched[name]} for name in sorted(touched) if name in here | {item["capability_id"] for item in elsewhere}]
     codes = {item["case_id"]: item["code"] for item in entry["dropped"]}
     own, carried = {item["requirement_id"] for item in cut["requirements"]}, {old: new for item in _proved["rows"] for old, new in item["pairs"].items()}
     asked = [{**item, "question": _renumbered(item["question"], carried)} for item in row["fragment"].get("analyst_questions", ())
              if set(item["requirement_ids"]) & own and not set(item["requirement_ids"]) <= own]  # one that names a requirement left out as well as one carried
-    return ready_view(cut, [{**case, "code": codes[case["case_id"]]} for case in row["fragment"]["test_cases"] if case["case_id"] in codes], entry["needs"], entry["next_numbers"], asked)
+    return ready_view(cut, [{**case, "code": codes[case["case_id"]]} for case in row["fragment"]["test_cases"] if case["case_id"] in codes], entry["needs"], entry["next_numbers"], asked,
+                      elsewhere=elsewhere, changed=changed)
 
 
 def request_batch(root: Path, attempt_id: str, stage: str) -> None:

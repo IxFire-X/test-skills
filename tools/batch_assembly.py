@@ -649,7 +649,7 @@ def prior_capabilities(plan: dict[str, Any], batch_id: str, fragments: list[dict
 
 
 def _require_prior_capabilities(fragment: dict[str, Any], earlier: list[dict[str, Any]]) -> None:
-    """The same capability ID has the same bytes, the same adapter/action the same ID as in the earlier batches."""
+    """The same capability ID has the same bytes, the same adapter/action the same ID as in the earlier batches (and in the carried part of the others: ``validate_fragment``)."""
     known = {item["capability_id"]: item for item in _capabilities_of(earlier)}
     actions = {(item.get("adapter"), item.get("action")): key for key, item in known.items()}
     for capability in fragment["operation_capabilities"]:
@@ -658,8 +658,8 @@ def _require_prior_capabilities(fragment: dict[str, Any], earlier: list[dict[str
         if owner is not None and canonical_bytes(owner) != canonical_bytes(capability):
             raise BatchAssemblyError(
                 "BATCH_CAPABILITY_CONFLICT",
-                f"capability {key} differs from capability {owner['capability_id']} of an earlier batch; take it verbatim from the "
-                f"prior capabilities input: {canonical_bytes(owner).decode('utf-8')}")
+                f"capability {key} differs from capability {owner['capability_id']} of another batch; take it verbatim from the "
+                f"prior capabilities input or from the operations of the file of ready cases: {canonical_bytes(owner).decode('utf-8')}")
 
 
 def _new_cases(fragment: dict[str, Any], batch: dict[str, Any], imported: Mapping[str, Any]) -> tuple[list[tuple[int, Any]], set[int]]:
@@ -1013,13 +1013,16 @@ def _namespace_rows(fragment: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: dict[str, Any], context_receipt: dict[str, Any],
-                      prior_fragments: list[dict[str, Any]] | None = None, imported: Mapping[str, Any] | None = None, *, assembled: bool = False) -> dict[str, Any] | None:
+                      prior_fragments: list[dict[str, Any]] | None = None, imported: Mapping[str, Any] | None = None, *, assembled: bool = False,
+                      carried_operations: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
     """Validate a complete or failed fragment against controller-owned bindings (and, from batch 2, the earlier batches).
 
     The bindings (batch_id, namespace, ownership, the header and the context receipt) are refused alone and first; every
     other violation comes in one ``BatchAssemblyError.diagnostics`` list, each row with its fix.  The order of ``requirement_ids``
     and ``categories`` is laid out by the code first — what it changed is returned as ``{"normalized": [...]}``.  ``assembled``: the fragment was accepted when it was answered and the assembly judges it again with no
-    CSV at hand — the check of the Key and the links of a tracker (a run with no CSV) is the answer's, not the assembly's."""
+    CSV at hand — the check of the Key and the links of a tracker (a run with no CSV) is the answer's, not the assembly's.  *carried_operations* — the operations the code
+    pastes into the other batches of the plan: an operation of the fragment that is another description of one of them, or the same action under another id, is refused
+    here, at its own submit, not at the batch the code answers."""
     batches = _plan_batches(plan)
     if not isinstance(fragment, dict):
         raise _refusal("BATCH_SEMANTIC_CONFLICT", "", "fragment must be an object",
@@ -1097,8 +1100,8 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
         refuse()
     for path, message in _namespace_rows(fragment):
         add("BATCH_ID_CONFLICT", "BATCH_ID_CONFLICT", path, message)
-    if batch["ordinal"] > 1:
-        check(_require_prior_capabilities, fragment, earlier)
+    if batch["ordinal"] > 1 or carried_operations:
+        check(_require_prior_capabilities, fragment, [*earlier, {"operation_capabilities": [dict(item) for item in carried_operations]}] if carried_operations else earlier)
     if imported is not None:
         check(require_imported_human_fields, fragment, batch, imported)
         from tools.cases_import import tracker_fields  # cases_import imports this module (a cycle): lazy, as the other imports of it here

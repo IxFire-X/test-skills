@@ -1898,6 +1898,14 @@ def _fewer_lines(row: Mapping[str, Any]) -> list[str]:
     return [f"- Кейсов у требований стало меньше: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + "."] if shown else []
 
 
+def _unmet_lines(row: Mapping[str, Any]) -> list[str]:
+    """What the generator of a mixed batch was told the batch lacks and did not write (``unmet``): a kind of case of a requirement, a canonical requirement without a case —
+    the first of them, the rest counted.  The reviewer reads the same (``CV_CARRIED_KIND``)."""
+    shown = [f"{item['requirement']} (нет кейса вида {item['kind']})" if "kind" in item else f"{item['creq']} (нет ни одного кейса)" for item in row.get("unmet") or []]
+    more = row.get("unmet_count", len(shown)) - len(shown)
+    return [f"- Генератору сказали, чего не хватает пачке, и он это не написал: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + "."] if shown else []
+
+
 _REUSED_KINDS = (("context-marker:", "разметка"), ("tc-generator:", "пачки кейсов"), ("tc-reviewer:", "ревью кейсов"), ("tc-to-autotest:", "автотесты"))
 
 
@@ -1923,7 +1931,7 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
         written = f"{len(anew)} ({id_ranges(numbers)})" if anew and numbers else str(len(anew))
         return [_carried_line(carried), *_operation_lines(carried),
                 f"- Переписаны кейсы требований: {_counted(carried.get('affected') or [])} — изменённых, новых и связанных с ними. Написано заново: кейсов {written}.",
-                *_fewer_lines(carried), _csv_advice(str(carried["run_id"]), bool(anew))]
+                *_fewer_lines(carried), *_unmet_lines(carried), _csv_advice(str(carried["run_id"]), bool(anew))]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []

@@ -50,7 +50,8 @@ CARRIED_COUNT = "CV_CARRIED_COUNT"
 CARRIED_CHANGED = "CV_CARRIED_CHANGED"
 CARRIED_SHOWN = 60  # the ids of the cases one such line names; the count of the rest stands beside them
 CARRIED_OPERATIONS = 10  # the operations named, one line each: the count of the rest stands in a line of its own
-CHANGED_SHOWN = 20  # the requirements the line of a repeat names as changed
+CHANGED_SHOWN = 20  # the requirements the line of a repeat names as changed, and as removed
+REMOVED_TEXT = 80  # the characters of the text of a removed requirement the line holds
 MIN_LITERAL = 3
 LITERAL_LIMIT = 200
 _PLACEHOLDER = re.compile(r"\{[^{}]*\}")
@@ -377,12 +378,18 @@ def _existing_lines(document: Mapping[str, Any], existing: Mapping[str, Any]) ->
     return ([line] if line else []) + ["- Существующие тесты проекта (справка, не вердикт):"] + ["  " + row for row in body.splitlines()]
 
 
+def _start(text: Any) -> str:
+    """The first ``REMOVED_TEXT`` characters of the text of a removed requirement, «…» after a longer one."""
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= REMOVED_TEXT else text[:REMOVED_TEXT - 1] + "…"
+
+
 def _carried_lines(document: Mapping[str, Any], carried: Mapping[str, Sequence[str]], unmet: Sequence[Mapping[str, Any]] = (), carry: Mapping[str, Any] | None = None) -> list[str]:
     """``CV_CARRIED_OPERATION`` — a line per operation (``CARRIED_OPERATIONS`` at most, the rest counted) whose description the edit of the document touched, with the
     requirement of this run whose line it rested on (``carry["requirements"]``), the carried cases of the document that call it — they were not written again — and
     the new ones that call it too: the reviewer reads the operation once more with them; where the list could not be built (``carry["unbuilt"]``) a line says so.
-    ``CV_CARRIED_CHANGED`` — one line for any repeat that carries (``carry["cases"]``, ``carry["changed"]``): how many cases were not written again and which
-    requirements were.  ``CV_CARRIED_KIND`` — a line per kind of case a requirement had in the earlier run and the set still lacks (*unmet*, ``carry.unmet_after``: the
+    ``CV_CARRIED_CHANGED`` — one line for any repeat that carries (``carry["cases"]``, ``carry["changed"]``): how many cases were not written again, which
+    requirements changed and, apart, which were removed (``carry["removed"]``: the start of their text).  ``CV_CARRIED_KIND`` — a line per kind of case a requirement had in the earlier run and the set still lacks (*unmet*, ``carry.unmet_after``: the
     generator of the batch was told and did not write it), and per canonical requirement none of whose cases stands; ``CV_CARRIED_COUNT`` — per requirement that has fewer
     cases than it had, ``CARRIED_SHOWN`` at most of them together.  None of either where there is none (the bytes of the view of before)."""
     carry = carry or {}
@@ -402,10 +409,12 @@ def _carried_lines(document: Mapping[str, Any], carried: Mapping[str, Sequence[s
     if len(named) > CARRIED_OPERATIONS:
         lines.append(f"- ещё {len(named) - CARRIED_OPERATIONS} операций с {CARRIED_OPERATION}")
     if "cases" in carry:
-        changed = list(carry.get("changed", ()))
-        lines.append(f"- {CARRIED_CHANGED}: Перенесено {carry['cases']} кейсов. "
-                     + ("Изменены требования: " + ", ".join(changed[:CHANGED_SHOWN]) + (f" и ещё {len(changed) - CHANGED_SHOWN}" if len(changed) > CHANGED_SHOWN else "")
-                        + ". Прочти их новый текст и проверь, не стал ли неверным кто-то из перенесённых." if changed else "Изменённых требований нет."))
+        changed, removed = list(carry.get("changed", ())), list(carry.get("removed", ()))
+        said = ("Изменены требования: " + ", ".join(changed[:CHANGED_SHOWN]) + (f" и ещё {len(changed) - CHANGED_SHOWN}" if len(changed) > CHANGED_SHOWN else "")
+                + ". Прочти их новый текст и проверь, не стал ли неверным кто-то из перенесённых.") if changed else ""
+        gone = ("Удалены требования: " + ", ".join("«" + _start(row.get("text")) + "»" for row in removed[:CHANGED_SHOWN]) + (f" и ещё {len(removed) - CHANGED_SHOWN}" if len(removed) > CHANGED_SHOWN else "")
+                + ". Их кейсы не перенесены: проверь, не опирался ли на них кто-то из перенесённых.") if removed else ""
+        lines.append(f"- {CARRIED_CHANGED}: Перенесено {carry['cases']} кейсов. " + (" ".join(part for part in (said, gone) if part) or "Изменённых требований нет."))
     for row in unmet[:CARRIED_SHOWN]:
         lines.append(f"- {CARRIED_COUNT}: у требования {row['requirement']} было {row['was']} кейсов, стало {row['now']}. Реши, не потерялось ли что-то нужное."
                      if "was" in row else

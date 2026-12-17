@@ -69,6 +69,12 @@ def test_a_new_case_on_a_carried_canonical_requirement_rests_on_the_lines_its_re
     assert _left(_plan(source, 4, earlier=earlier))["TC-2"] == "CASE_STALE_LINE"
 
 
+def test_a_requirement_whose_carried_canonical_requirement_rested_on_a_line_the_receipt_recorded_is_written_again() -> None:
+    source = _resting()  # the marks of CREQ-0002 say nothing: the carry placed it by the line of its own requirement
+    earlier = _recorded(source, {"cases": {"TC-1": []}, "requirements": {"CREQ-0002": ["SREQ-0004"]}})
+    assert "SREQ-0002" in _plan(source, 4, earlier=earlier)["affected"]
+
+
 def test_the_plan_records_what_a_carried_canonical_requirement_rests_on() -> None:
     source = _resting()
     source["requirements"][1]["provenance"] = ["docs/spec.md:7 — x"]  # CREQ-0002, of the second requirement, cites a line of the fourth
@@ -371,3 +377,24 @@ def test_the_batch_a_removed_requirements_case_leaves_is_asked_for_nothing(monke
                         "items": [{"case_id": "TC-B1-0002", "taken": False, "code": "CASE_REQ_REMOVED"}]}}
     monkeypatch.setattr(model_inputs, "strict_read", lambda *_args: plan)
     assert carry.carried_batches(Path("."), found)[0]["dropped"] == []
+
+
+def _found(**choice: Any) -> dict[str, Any]:
+    return {"source": {"run_id": "a" * 32, "attempt": {"attempt_id": "b" * 32}},
+            "effective": {"digest": "sha256:" + "1" * 64, "document_digest": "sha256:" + "2" * 64, "reviewer_session_digest": "sha256:" + "3" * 64},
+            "blocks_digest": "sha256:" + "4" * 64, "choice": {"affected": ["SREQ-0002", "SREQ-0003"], "share": 0.4, **choice}}
+
+
+def test_the_receipt_holds_what_changed_and_what_was_removed() -> None:
+    value = carry.carried_value(_found(changed=["SREQ-0002"], removed=[{"id": "SREQ-0009", "text": "Список"}]), {"digest": "sha256:" + "5" * 64, "batches": []}, [])
+    assert value["changed"] == ["SREQ-0002"] and value["removed"] == [{"id": "SREQ-0009", "text": "Список"}]
+
+
+def test_the_receipt_of_a_repeat_that_changed_nothing_says_so_and_names_no_removal() -> None:
+    value = carry.carried_value(_found(changed=[]), {"digest": "sha256:" + "5" * 64, "batches": []}, [])
+    assert value["changed"] == [] and "removed" not in value
+
+
+def test_the_receipt_records_the_lines_a_canonical_requirement_rests_on() -> None:
+    value = carry.carried_value(_found(leaning={"cases": {}, "operations": {}, "requirements": {"CREQ-0002": ["SREQ-0004"]}}), {"digest": "sha256:" + "5" * 64, "batches": []}, [])
+    assert value["leaning"]["requirements"] == {"CREQ-0002": ["SREQ-0004"]}

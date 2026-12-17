@@ -617,9 +617,10 @@ def _publish_model_stage_artifact(
     mechanics: list[str] = []
     if stage_instance_id.startswith("tc-generator:BATCH-"):  # the order of requirement_ids and categories is the code's work, as in the check of a fragment
         from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
-        from tools.carry import paste_carried  # above the core: the receipt of a carry is its business
+        from tools.carry import paste_checked  # above the core: the receipt of a carry is its business
 
-        value, pasted = paste_carried(root, attempt_id, state, stage_instance_id.partition(":")[2], value)  # a mixed batch: what the code carried stands in the answer before any check
+        carried = paste_checked(root, attempt_id, state, stage_instance_id.partition(":")[2], value)  # a mixed batch: what the code carried stands in the answer before any check
+        value, pasted = carried.value, carried.filled
         value, normalized = normalize_fragment(value)
         value, mechanics = fill_fragment_mechanics(value, **_stand_option(project, root, state))  # ids, display_order, defaults, the types the code can take
         mechanics = [*pasted, *mechanics]
@@ -725,13 +726,25 @@ def _publish_model_stage_artifact(
                 # header is refused by _expected_model_inputs (audit 1, 5g); such a run keeps the coverage rule
                 require_batch_coverage(value)
             else:  # the whole fragment check (coverage inside) against the journal, before the write
-                validate_fragment(value, dict(published[0]), dict(published[1]), dict(read_context_selection(root, attempt_id, str(request["input_digests"][1]))),
-                                  _accepted_earlier_fragments(project, root, state, attempt_id, published[0], stage_instance_id.split(":", 1)[1]),
-                                  imported=_imported_for_answer(project, root, state, attempt_id, stage_instance_id.split(":", 1)[1], request))
-                if isinstance(value, dict) and value.get("status") == "COMPLETE":
-                    from tools.carry import check_needs  # above the core, as paste_carried
+                try:
+                    validate_fragment(value, dict(published[0]), dict(published[1]), dict(read_context_selection(root, attempt_id, str(request["input_digests"][1]))),
+                                      _accepted_earlier_fragments(project, root, state, attempt_id, published[0], stage_instance_id.split(":", 1)[1]),
+                                      imported=_imported_for_answer(project, root, state, attempt_id, stage_instance_id.split(":", 1)[1], request),
+                                      carried_operations=carried.elsewhere)
+                    if isinstance(value, dict) and value.get("status") == "COMPLETE":
+                        from tools.carry import check_needs  # above the core, as paste_checked
 
-                    check_needs(root, attempt_id, state, stage_instance_id.partition(":")[2], value, transport_attempts)  # what was named to the generator of a mixed batch
+                        check_needs(root, attempt_id, state, stage_instance_id.partition(":")[2], value, transport_attempts)  # what was named to the generator of a mixed batch
+                except BatchAssemblyError as error:
+                    if carried.occupied:  # what is taken is named with the rest, in one refusal
+                        from tools.carry import refused_with  # above the core, as paste_checked
+
+                        raise refused_with(carried.occupied, error) from error
+                    raise
+                if carried.occupied:
+                    from tools.carry import refused_with  # above the core, as paste_checked
+
+                    raise refused_with(carried.occupied)
         except BatchAssemblyError as error:
             retry = "отдай исправленный фрагмент единственным повтором стадии (--transport-attempts 2), ничего не записано"
             rows = getattr(error, "diagnostics", ())  # the whole list, each row with its fix
