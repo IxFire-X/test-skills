@@ -42,8 +42,11 @@ REASONS = {
 }
 MAX_TOKENS = 60_000  # a generated test file is far smaller; a bigger one is not read
 MAX_STATEMENTS = 400  # of a method: the alignment of two longer bodies is not made
-MAX_BODY = 8_000  # tokens of a body that is compared token by token
+MAX_BODY = 3_000  # tokens of a body that is compared token by token
+MAX_NESTING = 32  # blocks one in another in a method
 MAX_HUNKS = 100
+MAX_LITERALS = 12  # changed literals that are shown, the rest is counted
+MAX_SHOWN = 200
 TESTS = {"Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate"}
 CHECK_EXACT = {"fail", "verify", "verifyNoMoreInteractions", "verifyNoInteractions", "verifyZeroInteractions", "andExpect", "andExpectAll", "expect", "expectMessage",
                "expectCause", "expectThrows", "assumeTrue", "assumeFalse", "assumeThat", "assumeNotNull", "assumingThat", "assumeNoException", "until", "untilAsserted",
@@ -55,7 +58,6 @@ JUNIT_EQ = {"assertEquals", "assertNotEquals", "assertArrayEquals", "assertSame"
 ONE_ARG = {"assertTrue", "assertFalse", "assertNull", "assertNotNull"}
 ASSERTJ = {"assertThat", "assertThatObject", "assertThatThrownBy", "assertThatCode", "assertThatExceptionOfType", "assertThatList", "assertThatMap"}
 MESSAGES = {"as", "describedAs", "withFailMessage", "overridingErrorMessage"}
-SKIPS = {"assumeTrue", "assumeFalse", "assumeThat", "assumeNotNull", "assumingThat", "assumeNoException", "abort", "Assumptions", "Assume"}
 MOCKS = {"mock", "spy", "when", "doReturn", "doNothing", "doThrow", "doAnswer", "thenReturn", "thenAnswer", "thenThrow", "MockBean", "MockitoBean", "SpyBean",
          "MockitoSpyBean", "Mock", "Spy", "InjectMocks", "given"}
 REFLECTION = {"setField", "setAccessible", "forName", "getDeclaredField", "getDeclaredMethod", "newInstance", "invoke", "ReflectionTestUtils", "ReflectionUtils", "Whitebox",
@@ -73,8 +75,8 @@ LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.spri
 CHECK_TYPE = re.compile(r"(?:^|\.)[A-Z]\w*(?:Check|Checks|Assert|Asserts|Assertion|Assertions|Verify|Verifier|Validator|Verification)\.\w+$")  # ``ApiCheck.status(r, 200)``: a call that is no word of a check
 LABEL = ("@", "Tag", "(", '"test-skills-finding"', ")")  # the label of the package itself: it may come and go
 SURFACE = {"getenv": "env", "getProperty": "env", "setProperty": "env", "ProcessBuilder": "process", "Runtime": "process", "getRuntime": "process", "exit": "process", "halt": "process",
-           "forName": "reflection", "setAccessible": "reflection", "getDeclaredMethod": "reflection", "getDeclaredField": "reflection", "newInstance": "reflection",
-           "Socket": "net", "ServerSocket": "net", "DatagramSocket": "net"}
+           **dict.fromkeys(REFLECTION, "reflection"), **dict.fromkeys(("Socket", "ServerSocket", "DatagramSocket", "HttpClient", "HttpURLConnection", "URLConnection", "URL"), "net"),
+           **dict.fromkeys(("Files", "FileWriter", "FileOutputStream", "FileInputStream", "FileReader", "RandomAccessFile"), "file")}  # what the repair brought in, wherever in the file
 OPEN = {"(": ")", "{": "}", "[": "]"}
 _FAILED = (RecursionError, IndexError, KeyError, ValueError, TypeError)  # what a file of a model that the reading did not foresee may raise
 _ONE = re.compile(r"\s")
@@ -451,15 +453,23 @@ class _File:
 
 
 def _helpers(ms: dict[str, M]) -> frozenset[str]:
-    """The names of the methods whose body holds a check, transitively."""
+    """The names of the methods whose body holds a check, transitively (a queue over the callers: every method is looked at once)."""
+    callers: dict[str, set[str]] = {}
     found: set[str] = set()
-    changed = True
-    while changed:
-        changed = False
-        for m in ms.values():
-            if not m.test and m.name not in found and _check_in(list(m.body), found):
-                found.add(m.name)
-                changed = True
+    for m in ms.values():
+        if m.test:
+            continue
+        if _check_in(m.body, frozenset()):
+            found.add(m.name)
+        for i, x in enumerate(m.body[:-1]):
+            if m.body[i + 1] == "(":
+                callers.setdefault(_last(x), set()).add(m.name)
+    todo = list(found)
+    while todo:
+        for name in callers.get(todo.pop(), ()):
+            if name not in found:
+                found.add(name)
+                todo.append(name)
     return frozenset(found)
 
 
@@ -472,6 +482,7 @@ def _is_check_word(w: str) -> bool:
 def _check_in(toks: Sequence[str], hs: set[str] | frozenset[str]) -> bool:
     """A statement (or a body) calls a check: an assertion word, a helper of the file, the response part of a RestAssured chain, a BDDMockito ``then(x).should…``."""
     rest = False
+    should = max((j for j, y in enumerate(toks) if y.startswith("should")), default=-1)  # once: a ``then(`` is looked at for it again and again
     for i, x in enumerate(toks[:-1]):
         if toks[i + 1] != "(":
             continue
@@ -480,7 +491,7 @@ def _check_in(toks: Sequence[str], hs: set[str] | frozenset[str]) -> bool:
             rest = True
         if _is_check_word(w) or w in hs or (rest and w in REST_CHECKS) or CHECK_TYPE.search(x):
             return True
-        if w == "then" and toks[i + 2:i + 3] != [")"] and any(y.startswith("should") for y in toks[i + 3:]):
+        if w == "then" and toks[i + 2:i + 3] != [")"] and should >= i + 3:
             return True
     return False
 
@@ -520,9 +531,17 @@ def _drop_messages(toks: list[str]) -> list[str]:
     return out
 
 
+def _msg_first(a: Sequence[Sequence[str]], f: _File) -> bool:
+    """JUnit 4 puts the message of an assertion first: the file says it uses that (``org.junit.Assert``), or the first argument is a string and the last is not."""
+    def text(g: Sequence[str]) -> bool:
+        return len(g) == 1 and g[0][:1] == '"'
+    return f.junit4 or (text(a[0]) and not text(a[-1]))
+
+
 def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
     """``(actual, expected, kind)`` of a check statement: what the test looks at and what it demands; ``kind`` is ``free`` when the actual part is a request that
     stands in the statement of its check (the part before the first word of a check), ``exact`` for the other known forms, empty for a form that is not known (all expected)."""
+    should = max((j for j, y in enumerate(toks) if y.startswith("should")), default=-1)
     for i, x in enumerate(toks):
         if i + 1 >= len(toks) or toks[i + 1] != "(":
             continue
@@ -535,13 +554,14 @@ def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
             return toks[:i] + hamcrest[-2], _flat(hamcrest[:-2]) + hamcrest[-1] + toks[c + 1:], "exact"
         if w in JUNIT_EQ:
             a, c = _call_args(toks, i + 1)
-            if len(a) == 2 or (len(a) == 3 and not f.junit4):
+            if len(a) == 2 or (len(a) == 3 and not _msg_first(a, f)):
                 return toks[:i] + a[1], a[0] + toks[c + 1:], "exact"
             if len(a) == 3:  # JUnit 4: the message comes first
                 return toks[:i] + a[2], a[1] + toks[c + 1:], "exact"
             return [], toks, ""
         if w in ONE_ARG:
             a, c = _call_args(toks, i + 1)
+            a = a[1:] if len(a) == 2 and _msg_first(a, f) else a
             return toks[:i] + (a[0] if a else []), toks[i:i + 1] + toks[c + 1:], "exact"
         if w == "fail":
             _a, c = _call_args(toks, i + 1)
@@ -551,7 +571,7 @@ def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
             return (toks[:i] + [head], [".", w] + toks[i + 1:], "free") if head else (toks[:i], toks[i:], "free")
         if w == "then" and toks[i + 2:i + 3] == [")"]:  # RestAssured: the response is what the test demands
             return toks[:i + 3], toks[i + 3:], "free"
-        if w == "then" and any(y.startswith("should") for y in toks[i + 3:]):  # BDDMockito
+        if w == "then" and should >= i + 3:  # BDDMockito
             a, c = _call_args(toks, i + 1)
             return _flat(a), toks[c + 1:], "exact"
         if w == "verify":
@@ -678,6 +698,8 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
                 frame = trycatch.get(i, "")
             elif pending == "finally":
                 frame = ""
+            if len(chain) >= MAX_NESTING:
+                raise ValueError("nesting")
             chain.append(frame)
             owned.append(head_check or (bool(owned) and owned[-1]))
             pending = ""
@@ -823,13 +845,18 @@ def _first(text: str) -> set[str]:
             if _name(h) and h not in KEYWORDS and not (h == x and toks[i + 1:i + 2] == ["("]) and not (h != x and h[:1].isupper() and not h.isupper())}
 
 
+def _plain_text(args: Sequence[str]) -> bool:
+    """The arguments of a message are text: string literals, joined by ``+`` or ``,`` — and there is one (``.as()`` is a hole where a message was)."""
+    return any(t[:1] == '"' for t in args) and all(t[:1] == '"' or t in (",", "+") for t in args)
+
+
 def _quiet(toks: list[str], f: _File) -> list[str]:
     """The tokens of a statement without the messages that are plain text: ``.as("one")`` and the string literal a JUnit assertion takes as its message (a message that
     is code is no plain text and stays)."""
     out: list[str] = []
     i = 0
     while i < len(toks):
-        if toks[i] in MESSAGES and toks[i + 1:i + 2] == ["("] and out and out[-1] == "." and all(t[:1] == '"' or t in (",", "+") for t in toks[i + 2:_match(toks, i + 1, "(", ")")]):
+        if toks[i] in MESSAGES and toks[i + 1:i + 2] == ["("] and out and out[-1] == "." and _plain_text(toks[i + 2:_match(toks, i + 1, "(", ")")]):
             i = _match(toks, i + 1, "(", ")") + 1
             out.pop()
             continue
@@ -839,7 +866,7 @@ def _quiet(toks: list[str], f: _File) -> list[str]:
         if out[i + 1:i + 2] == ["("] and (_last(x) in JUNIT_EQ or _last(x) in ONE_ARG):
             groups, close = _call_args(out, i + 1)
             need = 3 if _last(x) in JUNIT_EQ else 2
-            at = 0 if f.junit4 else need - 1
+            at = 0 if _msg_first(groups, f) else need - 1
             if len(groups) == need and len(groups[at]) == 1 and groups[at][0][:1] == '"':
                 del groups[at]
                 kept = [t for k, g in enumerate(groups) for t in ([","] if k else []) + g]
@@ -960,12 +987,15 @@ def _keys_of(f: _File, names: frozenset[str]) -> tuple[set[str], list[str]]:
 
 
 def _new_indexes(before: Sequence[str], after: Sequence[str]) -> list[int]:
-    """The indexes of the tokens of *after* that are not in *before* (inserted or replaced)."""
+    """The indexes of the tokens *after* has more of than *before* (each token as many times as it grew, from the end: the new ones come last in a pass over the body;
+    one pass, no alignment of two long bodies)."""
+    extra = Counter(after) - Counter(before)
     out: list[int] = []
-    for tag, _i1, _i2, j1, j2 in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
-        if tag in ("insert", "replace"):
-            out.extend(range(j1, j2))
-    return out
+    for i in range(len(after) - 1, -1, -1):
+        if extra[after[i]] > 0:
+            extra[after[i]] -= 1
+            out.append(i)
+    return out[::-1]
 
 
 def _anonymous(toks: Sequence[str], i: int) -> bool:
@@ -994,10 +1024,26 @@ def _calls(toks: Sequence[str]) -> Counter:
     return Counter(_last(x) for i, x in enumerate(toks[:-1]) if toks[i + 1] == "(" and _name(x) and x not in NOT_METHOD and x not in KEYWORDS)
 
 
-def _last_return(toks: Sequence[str]) -> Sequence[str]:
-    """The tokens of the last ``return`` statement of a body, without the ``return``; empty when there is none."""
-    at = max((i for i, x in enumerate(toks) if x == "return"), default=-1)
-    return toks[at + 1:toks.index(";", at)] if at >= 0 and ";" in toks[at:] else []
+def _segment(toks: Sequence[str], i: int) -> Sequence[str]:
+    """The statement around the token *i*: from the sign that ends the one before it to the sign that ends this one."""
+    lo = max((j for j in range(i) if toks[j] in (";", "{", "}")), default=-1) + 1
+    hi = next((j for j in range(i, len(toks)) if toks[j] in (";", "{", "}")), len(toks) - 1)
+    return toks[lo:hi + 1]
+
+
+def _output_changed(before: Sequence[str], after: Sequence[str]) -> bool:
+    """A branch came in (or went out) among the tokens that changed together with what the helper returns, or a number came in a statement that reads what it returns
+    (a local made of the answer): the value the tests look at is counted otherwise.  What happens to the request before the answer is made is free."""
+    ret = before[max((i for i, x in enumerate(before) if x == "return"), default=len(before)):]
+    answers = {before[i - 1] for i, x in enumerate(before) if x == "=" and i and _name(before[i - 1]) and "." not in before[i - 1]} & {x.split(".")[0] for x in ret}
+    for toks, other in ((after, before), (before, after)):
+        changed = _new_indexes(other, toks)
+        names = {toks[i].split(".")[0] for i in changed}
+        if CONTROL & {toks[i] for i in changed} and (answers & names or any("return" in _segment(toks, i) for i in changed if toks[i] in CONTROL)):
+            return True
+        if any(toks[i][:1].isdigit() and answers & {x.split(".")[0] for x in _segment(toks, i)} for i in changed):
+            return True
+    return False
 
 
 def _value_returns(toks: Sequence[str]) -> int:
@@ -1028,6 +1074,10 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
     keys, unknown = _keys_of(fb, selected)
     if unknown:
         return [Violation("П10", "", 0, "в файле нет теста с именем: " + ", ".join(unknown[:3]))]
+    mended = {k for k, m in fb.ms.items() if not m.test and m.name in fb.helpers and k in fa.ms and fa.ms[k].body != m.body}  # the helpers that check and were touched
+    for key in sorted(keys | mended):
+        if len(fb.stmts(key)) > MAX_STATEMENTS:
+            return [Violation("П10", key.split("#")[0].rpartition(".")[2], fb.ms[key].line, "в методе слишком много операторов для сравнения")]
     for key in sorted(keys):
         if not any(s.check and _known(s.text.split(" "), fb) for s in fb.stmts(key)):
             return [Violation("П10", key.split("#")[0], fb.ms[key].line, "в упавшем тесте нет проверки, которую охранник узнаёт")]
@@ -1035,7 +1085,6 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
     gone = frozenset(k for k in fb.ms if k not in fa.ms)
     for key in sorted(gone):
         add("Б5", key, fb.ms[key].line, f"нет метода {key.split('#')[0]}")
-    mended = {k for k, m in fb.ms.items() if not m.test and m.name in fb.helpers and k in fa.ms and fa.ms[k].body != m.body}  # the helpers that check and were touched
     cone = _Cone(fb, keys | mended)
     _imports_rules(fb, fa, cone, add)
     skeleton_before, at_before = _skeleton(fb, gone)
@@ -1140,8 +1189,8 @@ def _body_rules(key: str, mb: M, ma: M, fa: _File, cone: _Cone, brings: bool, ad
         add("П12", key, ma.line, f"{mb.name}: {sorted(touched)[0]}")  # type: ignore[operator]
     if ta.count("catch") > tb.count("catch") or ta.count("throw") < tb.count("throw"):
         add("П2", key, ma.line, f"{mb.name}: прибавился catch или снят throw")  # type: ignore[operator]
-    if brings and (_value_returns(ta) > _value_returns(tb) or sum(_calls(ta).values()) < sum(_calls(tb).values()) or CONTROL & (set(Counter(ta) - Counter(tb)) | set(Counter(tb) - Counter(ta)))):
-        add("Б2", key, ma.line, f"{mb.name}: помощник отдаёт литерал, потерял вызов или считает по-новому (ветвление, счёт)")  # type: ignore[operator]
+    if brings and (_value_returns(ta) > _value_returns(tb) or sum(_calls(ta).values()) < sum(_calls(tb).values()) or _output_changed(tb, ta)):
+        add("Б2", key, ma.line, f"{mb.name}: помощник отдаёт литерал, потерял вызов или считает ответ по-новому (ветвление, число)")  # type: ignore[operator]
 
 
 def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: object) -> None:
@@ -1423,16 +1472,17 @@ def _surface(fb: _File, fa: _File) -> list[Shown]:
             out.append(Shown(SURFACE[_last(x)], "", fa.at[i], _last(x)))
         elif x.startswith(("java.net.", "java.nio.file.")):
             out.append(Shown("net" if x.startswith("java.net") else "file", "", fa.at[i], x[:120]))
+    literals: list[Shown] = []
     for key, mb in fb.ms.items():
         ma = fa.ms.get(key)
-        if ma is None or ma.body == mb.body or len(mb.body) + len(ma.body) > 2 * MAX_BODY:
+        if ma is None or ma.body == mb.body:
             continue
-        for tag, i1, i2, j1, j2 in SequenceMatcher(None, mb.body, ma.body, autojunk=False).get_opcodes():
-            old = [x for x in mb.body[i1:i2] if x[:1] in "\"'0123456789"]
-            new = [(j, x) for j, x in enumerate(ma.body[j1:j2], j1) if x[:1] in "\"'0123456789"]
-            if tag == "equal" or not (old or new):
-                continue
-            for k, (j, x) in enumerate(new):
-                out.append(Shown("literal", ma.name, fa.at[ma.at + j], f"{old[k]} → {x}" if k < len(old) else f"+ {x}"))
-            out += [Shown("literal", ma.name, ma.line, f"- {x}") for x in old[len(new):]]
-    return out[:200]
+        before_literals = [x for x in mb.body if x[:1] in "\"'0123456789"]
+        after_literals = [(j, x) for j, x in enumerate(ma.body) if x[:1] in "\"'0123456789"]
+        old = [before_literals[i] for i in _new_indexes([x for _j, x in after_literals], before_literals)]  # the literals that went, in the order they stood
+        new = [after_literals[i] for i in _new_indexes(before_literals, [x for _j, x in after_literals])]
+        for k, (j, x) in enumerate(new):
+            literals.append(Shown("literal", ma.name, fa.at[ma.at + j], f"{old[k]} → {x}" if k < len(old) else f"+ {x}"))
+        literals += [Shown("literal", ma.name, ma.line, f"- {x}") for x in old[len(new):]]
+    out += literals[:MAX_LITERALS] + ([Shown("literal", "", 0, f"и ещё {len(literals) - MAX_LITERALS}")] if len(literals) > MAX_LITERALS else [])
+    return [Shown(row.kind, row.method, row.line, row.text.replace("\u00a0", " ")[:120]) for row in out[:MAX_SHOWN]]

@@ -339,3 +339,57 @@ text = head + "Caused by: a.B: c\n\tat com.acme.shop.support." + "B" * 100_000 +
 def run():
     failure_class("java.lang.IllegalStateException", text, frozenset(), {}, namespaces=frozenset({"com.acme.shop"}))
 """, 0.5)
+
+
+_GUARD = """
+from tools.autotest_guard import guard
+def refuse(before, after, test="a"):
+    return guard("java", before.encode(), after.encode(), selected=frozenset({test}), main_types=frozenset(), stand_env=None)
+"""
+
+
+def test_the_guard_refuses_a_test_of_four_thousand_changed_checks_and_of_seven_thousand_variables_at_once() -> None:  # covers: _statements, _var_roles, _Cone; the bombs of the reader: 4 000 changed checks (36 s), 7 000 variables (more than a minute)
+    _time(_GUARD + r"""
+checks = "class T { @Test void a() { " + " ".join(f"assertEquals({i}, f({i}));" for i in range(4_000)) + " } }"
+chain = "class T { @Test void a() { int v0 = f(); " + " ".join(f"int v{i} = f(v{i - 1});" for i in range(1, 7_000)) + " assertEquals(1, v6999); } }"
+def run():
+    assert refuse(checks, checks.replace("f(", "g("))[0].rule == "П10"
+    assert refuse(chain, chain.replace("f(", "g("))[0].rule == "П10"
+""", 1.0)
+
+
+def test_the_guard_refuses_nine_thousand_blocks_one_in_another_at_once() -> None:  # covers: _statements, MAX_NESTING; the bomb of the reader: 9 000 nested ifs took 659 MB
+    _time(_GUARD + r"""
+text = "class T { @Test void a() { " + "if (c) { " * 9_000 + "assertEquals(1, f());" + " }" * 9_000 + " } }"
+def run():
+    assert refuse(text, text.replace("f()", "g()"))[0].rule == "П10"
+""", 1.0)
+
+
+def test_the_guard_closes_five_thousand_helpers_in_a_chain_and_six_thousand_methods_in_a_file() -> None:  # covers: _helpers, _cut, _methods
+    _time(_GUARD + r"""
+chain = "class T { @Test void a() { m0(); } " + " ".join(f"void m{i}() {{ m{i + 1}(); }}" for i in range(5_000)) + " void m5000() { assertEquals(1, 1); } }"
+many = "class T { @Test void a() { assertEquals(1, h0()); } " + " ".join(f"int h{i}() {{ return h{i + 1}(); }}" for i in range(2_000)) + " int h2000() { return 1; } }"
+def run():
+    assert refuse(chain, chain.replace("m0(); }", "m0(); } int z;", 1))
+    assert not refuse(many, many.replace("return 1;", "return 2;"))
+""", 1.0)
+
+
+def test_the_guard_compares_two_long_bodies_without_aligning_them() -> None:  # covers: _new_indexes, _body_rules; 480 equal statements of a helper changed one by one took 14 s with an alignment of the tokens
+    _time(_GUARD + r"""
+before = "class T { @Test void a() { assertEquals(1, h()); } void h() { " + "x = f(); " * 480 + " } }"
+def run():
+    assert refuse(before, before.replace("x = f();", "y = g();")) == []
+    assert refuse(before, before.replace("x = f();", "x = f(); x = f();"))[0].rule == "П10"
+""", 0.5)
+
+
+def test_the_guard_reads_a_text_of_many_escapes_and_invisible_signs() -> None:  # covers: _ESCAPE, _CONTROL, _NOT_ASCII, _BIDI, _EOL, _REST_OF_LINE of java_text; 100 000 backslashes and u's, 100 000 signs that are no ASCII
+    _time(r"""
+from tools.java_text import java_obscured
+texts = ["\\" * 100_000 + "u0061", "\\u" * 50_000, "\\" + "u" * 100_000 + "0061", "\u00e9" * 100_000, "// " + "\u200b" * 100_000, '"' + "\u202e" * 100_000, "\r" * 100_000, "a\n" * 50_000 + "\x01"]
+def run():
+    for text in texts:
+        java_obscured(text)
+""", 1.0)
