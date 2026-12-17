@@ -196,3 +196,14 @@ def test_the_numbers_of_the_cases_take_the_answer_of_the_review_that_the_caller_
 
     monkeypatch.setattr(review_canaries, "recorded_answer", lambda *_args: pytest.fail("the answer is read again"))
     assert shown_numbers(Path("."), "a", {"test_cases": []}, {"artifacts": {}}) == {}
+
+
+def test_a_candidate_the_review_has_not_accepted_is_no_set_for_the_page(tmp_path: Path) -> None:
+    from tests.helpers_review import opened_review
+    from tools.run_report import build_report, write_report
+
+    run = opened_review(tmp_path)
+    handed: dict = {}
+    assert build_report(run["project"], run["run_root"].name, None, handed)[0]["counts"]["canon_basis"] and handed["document"] is None
+    write_report(run["project"], run["run_root"].name)
+    assert (_pages(run), "Страницы приёмки нет: набор не принят." in _markdown(run)) == ([], True)
