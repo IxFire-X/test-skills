@@ -15,6 +15,7 @@ import contextlib
 import functools
 import hashlib
 import itertools
+import json
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from tools.canonical_document import canonical_bytes
+from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents
@@ -1975,18 +1977,58 @@ def requirement_labels(rows: Sequence[Mapping[str, Any]]) -> dict[str, str]:
 def old_cases_left(source: Mapping[str, Any], standing: Collection[str], removed: Collection[str]) -> tuple[list[str], list[str]]:
     """The cases of the source set that do not stand in the new one, in its order: ``(gone, replaced)`` — *gone*: every requirement the case checks is among *removed*, nothing
     is written in its place; *replaced*: the others (a requirement it checks is written again, or it checks a requirement that stays too).  *standing*: the ids of the cases carried."""
-    owners: dict[str, set[str]] = {}
-    for mapping in source.get("source_to_canonical_mappings") or ():
-        for name in mapping["canonical_requirement_ids"]:
-            owners.setdefault(name, set()).add(mapping["source_requirement_id"])
+    owners = _owners(source)
     gone: list[str] = []
     replaced: list[str] = []
     for case in source.get("test_cases") or ():
         if case["case_id"] in standing:
             continue
-        of = set().union(*(owners.get(name, set()) for name in case.get("requirement_ids", ())))
-        (gone if of and of <= set(removed) else replaced).append(case["case_id"])
+        (gone if (of := _requirements_of(case, owners)) and of <= set(removed) else replaced).append(case["case_id"])
     return gone, replaced
+
+
+def earlier_split(source: Mapping[str, Any], recorded: Mapping[str, Any], standing: Collection[str]) -> dict[str, list[str]]:
+    """The cases of the earlier set *source* that do not stand, by what the receipt *recorded* says of their requirements: ``{gone, replaced, with_removed, absent}``
+    (:func:`old_cases_left`, :func:`split_left`) — the requirements the run carried (``carried_from``), those known to be removed and those of which one of several is."""
+    removed = {row["id"] for row in recorded.get("removed") or ()}
+    gone, left = old_cases_left(source, standing, removed)
+    replaced, with_removed, absent = split_left(source, left, removed, {row["carried_from"] for entry in recorded["batches"] for row in entry["requirements"]},
+                                                {item["id"] for row in recorded.get("removed_among") or () for item in row["of"]})
+    return {"gone": gone, "replaced": replaced, "with_removed": with_removed, "absent": absent}
+
+
+def _owners(source: Mapping[str, Any]) -> dict[str, set[str]]:
+    """``{canonical requirement → the source requirements it stands for}`` of a set."""
+    owners: dict[str, set[str]] = {}
+    for mapping in source.get("source_to_canonical_mappings") or ():
+        for name in mapping["canonical_requirement_ids"]:
+            owners.setdefault(name, set()).add(mapping["source_requirement_id"])
+    return owners
+
+
+def _requirements_of(case: Mapping[str, Any], owners: Mapping[str, set[str]]) -> set[str]:
+    """The source requirements a case checks."""
+    return set().union(*(owners.get(name, set()) for name in case.get("requirement_ids", ())))
+
+
+def split_left(source: Mapping[str, Any], left: Sequence[str], removed: Collection[str], carried: Collection[str], unsure: Collection[str] = ()) -> tuple[list[str], list[str], list[str]]:
+    """The cases *left* of the earlier set (the second of :func:`old_cases_left`) by what the new set holds in their place, each in the order of *left*: ``(replaced, with_removed,
+    absent)``.  *replaced*: a requirement of the case is written again (it is not carried, not removed, not in doubt) — the new cases stand where it stood; *with_removed*: its
+    requirements are carried or removed and one is removed — nothing is written in its place; *absent*: the rest (its requirements stand, or one is of those of which one is gone and
+    which one is not known): the code knows that the case is not in the new set and nothing else."""
+    owners, by_case = _owners(source), {case["case_id"]: case for case in source.get("test_cases") or ()}
+    replaced: list[str] = []
+    with_removed: list[str] = []
+    absent: list[str] = []
+    for case_id in left:
+        of = _requirements_of(by_case[case_id], owners)
+        if of - set(carried) - set(removed) - set(unsure):
+            replaced.append(case_id)
+        elif not of & set(unsure) and of & set(removed):
+            with_removed.append(case_id)
+        else:
+            absent.append(case_id)
+    return replaced, with_removed, absent
 
 
 def new_case_ids(document: Mapping[str, Any], listed: Collection[tuple[str, str]]) -> list[str]:
@@ -2136,22 +2178,54 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
                 **({"removed_among": [{"count": row["count"], "of": [label(item) for item in row["of"]]} for row in among_rows]} if among_rows else {})}
 
     shown = said({})
+    project = Path(project_of(root))
+    source = project / ".pilot-runs" / recorded["source"]["run_id"]
+    day = ended_on(project, source)  # the earlier set is told apart from this one by its run and the day it ended: its file has this one's name
+    shown = {**shown, **({"previous_day": day} if day else {})}
     try:
-        source = Path(project_of(root)) / ".pilot-runs" / recorded["source"]["run_id"]
         satt = str(recorded["source"]["attempt_id"])
         with as_recorded(source):
             document = read_effective_canonical(source, satt)["document"]
             before = shown_numbers(source, satt, document)
         base = f"{document['document_id']}.r{document['revision']}"
-        gone, replaced = old_cases_left(document, standing, {row["id"] for row in removed_rows})
-        shown = said(requirement_labels(document["source_requirements"]))
+        cases = earlier_split(document, recorded, standing)
+        shown = {**shown, **said(requirement_labels(document["source_requirements"]))}
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
         file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), None)
-        csv = f"{base}.zephyr-scale.csv"  # the set the person may have loaded: named where it lies, so that the third run in a row is not read as the second
-        return {**({"previous_file": file} if file else {}), **({"previous_csv": csv} if (folder / csv).is_file() else {}), **({"gone": labels(gone)} if gone else {}), **({"replaced": labels(replaced)} if replaced else {}), **shown}
+        return {**({"previous_file": file} if file else {}), **{kind: labels(ids) for kind, ids in cases.items() if ids}, **shown}
     except (KeyError, OSError, TypeError, ValueError):
         return shown
+
+
+def ended_on(project: Path, run: Path) -> str | None:
+    """``дд.мм.гггг`` — the day of the last line of the journal of *run* (``observed_at``, the machine clock): the day that run ended; None where its journal does not read."""
+    try:
+        data = read_confined_bytes(project, run, run / "events.jsonl")
+        last = next(line for line in reversed((data or b"").decode("utf-8").splitlines()) if line.strip())
+        year, month, day = str(json.loads(last)["observed_at"])[:10].split("-")
+    except (KeyError, OSError, StopIteration, TypeError, ValueError):
+        return None
+    return f"{day}.{month}.{year}" if (year + month + day).isdigit() and (len(year), len(month), len(day)) == (4, 2, 2) else None
+
+
+def earlier_said(run_id: str, day: str | None) -> str:
+    """How the report and ``finish`` call the set of the earlier run: by the run (eight characters) and the day it ended — its CSV has the name of this run's, the same document and revision."""
+    return f"{run_id[:8]}, {day}" if day else run_id[:8]
+
+
+def earlier_run_said(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> str | None:
+    """:func:`earlier_said` of the run the set of *attempt_id* was carried from, by the receipt ``carried-cases``; None for a run that carries nothing or where the receipt does not read."""
+    from tools.run_journal import derive_state  # the journal of a run is above this module: up the layers only inside a function
+    from tools.run_store import project_of  # as ``plan_source`` takes it
+
+    try:
+        recorded = _receipt_of(root, attempt_id, state if state is not None else derive_state(root))
+        run_id = str(recorded["source"]["run_id"]) if recorded else None
+        project = Path(project_of(root))
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+    return earlier_said(run_id, ended_on(project, project / ".pilot-runs" / run_id)) if run_id else None
 
 
 # ---- the tests of earlier runs -----------------------------------------------------------------------------------------------------------

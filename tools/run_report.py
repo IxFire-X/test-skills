@@ -1921,16 +1921,22 @@ def _how_many(cases: int, numbers: int | None) -> str:
     return f"{_cases(cases)} в CSV; в документе кейсов они под {numbers} {'номером' if numbers % 10 == 1 and numbers % 100 != 11 else 'номерами'}"
 
 
+def _in_order(labels: Sequence[str]) -> list[str]:
+    """The numbers ``ТК-n`` once each, by n."""
+    return sorted(dict.fromkeys(labels), key=lambda label: int(number) if (number := label.rpartition("-")[2]).isdigit() else 0)
+
+
 def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
     """What to do in Zephyr after a repeat, first of all (the texts of the plan of 17.12): the package does not know whether the earlier set is loaded, so it says what to load either
-    way; the cases of the earlier set are named by their number in its document of cases and its file — to archive where their requirements are gone, to check where new ones stand
-    in their place; nothing is deleted for the person, and no id of the package is in the text.  A line says only what the code counted: a file only where it lies, «written anew» only
-    where something was."""
+    way; the earlier set and this one lie under one name (the same document, the same revision), so the earlier one is named by its run and the day it ended, this one as the set of this
+    run.  The cases of the earlier set are named by their number in its document of cases — to archive where their requirements are gone, to check where new ones stand in their
+    place, where they checked a removed requirement too, or where they are not in the new set; nothing is deleted for the person, and no id of the package is in the text.  A line says
+    only what the code counted: a path only where the file lies, «written anew» only where something was."""
     full = carried.get("csv_file")
     if not full:
         return []
     labels, new_file, new_cases = carried.get("anew_labels") or [], carried.get("new_file"), carried.get("new_cases", 0)
-    loaded = f"Набор {carried['previous_csv']} уже загружен" if carried.get("previous_csv") else "Прошлый набор уже загружен"  # the file of the earlier set, where its run reads: the person may have skipped the run between
+    loaded = f"Набор прошлого прогона ({carry.earlier_said(str(carried['run_id']), carried.get('previous_day'))}) уже загружен"
     if new_file:
         first = f"- {loaded} — загрузите только новое: {new_file} ({_how_many(new_cases, len(labels) or None)})."
     elif new_cases:  # the file does not lie in the run: the cases are named by their numbers
@@ -1938,14 +1944,22 @@ def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
     else:
         first = f"- {loaded} — новых кейсов нет, загружать нечего."
     lines = ["## Что делать в Zephyr", "", first,
-             f"- {'Не загружали' if carried.get('previous_csv') else 'Прошлый набор не загружали'} — загрузите всё: {full} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
-    if carried.get("gone"):
-        lines.append(f"- Уберите в архив: {carry.case_numbers_said(carried['gone'])} прошлого набора — их требований в документе больше нет.")
-    if carried.get("replaced"):
-        where = "вместо них написаны новые" if new_cases else "в новом наборе их нет"  # nothing written anew: the cases are not in the new set, and that is all the code knows
-        lines.append(f"- Проверьте: {carry.case_numbers_said(carried['replaced'])} прошлого набора — {where}. Лишние уберите в архив.")
-    if carried.get("gone") or carried.get("replaced"):
-        earlier = f"по файлу {carried['previous_file']}" if carried.get("previous_file") else "по документу кейсов прошлого прогона"  # the file is named where it lies in the folder of the earlier run
+             f"- Не загружали — загрузите весь набор этого прогона: {full} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
+
+    def said(head: str, numbers: Sequence[str], many: str, one: str) -> str:
+        return f"- {head}: {carry.case_numbers_said(numbers)} прошлого набора — {one if len(numbers) == 1 else many}"
+
+    gone, with_removed = carried.get("gone") or [], carried.get("with_removed") or []
+    replaced, absent = (carried.get("replaced") or [], carried.get("absent") or []) if new_cases else ([], _in_order([*(carried.get("replaced") or []), *(carried.get("absent") or [])]))  # nothing written anew: a case that does not stand is not in the new set, and that is all the code knows
+    for head, numbers, many, one in (
+            ("Уберите в архив", gone, "их требований в документе больше нет.", "его требования в документе больше нет."),
+            ("Проверьте", replaced, "вместо них написаны новые. Лишние уберите в архив.", "вместо него написаны новые. Лишний уберите в архив."),
+            ("Проверьте", with_removed, "в новом наборе их нет: они проверяли и удалённое требование. Не нужны — уберите в архив.", "в новом наборе его нет: он проверял и удалённое требование. Не нужен — уберите в архив."),
+            ("Проверьте", absent, "в новом наборе их нет. Лишние уберите в архив.", "в новом наборе его нет. Лишний уберите в архив.")):
+        if numbers:
+            lines.append(said(head, numbers, many, one))
+    if gone or replaced or with_removed or absent:
+        earlier = f"по документу кейсов прогона {str(carried['run_id'])[:8]}" + (f": .pilot-runs/{carried['run_id']}/published/{carried['previous_file']}" if carried.get("previous_file") else "")  # the file is named where it lies in the folder of the earlier run
         lines += ["", f"Номера прошлого набора — {earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков.", ""]
     return [*lines, "- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).", ""]
 

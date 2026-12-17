@@ -99,8 +99,30 @@ def test_a_case_that_is_left_out_of_a_requirement_that_stays_is_only_absent() ->
     assert _split({"TC-2", "TC-3", "TC-4", "TC-5"}, set(), {"SREQ-0001", "SREQ-0002", "SREQ-0003", "SREQ-0004"}) == ([], [], ["TC-1"])
 
 
+def test_a_case_of_a_removed_requirement_and_one_of_which_one_is_gone_is_only_absent() -> None:
+    """TC-3 checks the first requirement (removed) and the second (one of two is gone): the code cannot say that the case checked a requirement that is gone."""
+    assert _split({"TC-4", "TC-5"}, {"SREQ-0001"}, {"SREQ-0003", "SREQ-0004"}, unsure={"SREQ-0002"}) == ([], [], ["TC-2", "TC-3"])
+
+
 def test_a_requirement_of_which_one_is_gone_and_which_is_not_known_leaves_its_cases_only_absent() -> None:
     assert _split({"TC-1", "TC-4", "TC-5"}, set(), {"SREQ-0001", "SREQ-0003", "SREQ-0004"}, unsure={"SREQ-0002"}) == ([], [], ["TC-2", "TC-3"])
+
+
+def _recorded(*, removed: tuple[str, ...] = (), among: tuple[str, ...] = (), carried: tuple[str, ...]) -> dict[str, Any]:
+    """What the receipt ``carried-cases`` of a repeat records of the requirements of ``_cross()``: those carried (``carried_from``), those removed, those of which one of several is."""
+    return {"removed": [{"id": name, "text": "x"} for name in removed], **({"removed_among": [{"count": 1, "of": [{"id": name, "text": "x"} for name in among]}]} if among else {}),
+            "batches": [{"requirements": [{"source_requirement_id": f"N{number}", "carried_from": name, "print": "p"} for number, name in enumerate(carried)]}]}
+
+
+def test_the_receipt_of_a_repeat_sorts_the_cases_that_do_not_stand_into_four_kinds() -> None:
+    """TC-1 is the only case standing; TC-2: the second requirement (removed), TC-3: the first and the second, TC-4: the third (changed), TC-5: the fourth (carried; its case was cut)."""
+    recorded = _recorded(removed=("SREQ-0002",), carried=("SREQ-0001", "SREQ-0004"))
+    assert carry.earlier_split(_cross(), recorded, {"TC-1"}) == {"gone": ["TC-2"], "replaced": ["TC-4"], "with_removed": ["TC-3"], "absent": ["TC-5"]}
+
+
+def test_the_receipt_names_the_requirements_of_which_one_of_several_is_gone() -> None:
+    recorded = _recorded(among=("SREQ-0002", "SREQ-0003"), carried=("SREQ-0001", "SREQ-0004"))
+    assert carry.earlier_split(_cross(), recorded, {"TC-1", "TC-5"}) == {"gone": [], "replaced": [], "with_removed": [], "absent": ["TC-2", "TC-3", "TC-4"]}
 
 
 # ---- what to do in Zephyr, first --------------------------------------------------------------------------------------------------------------
@@ -123,7 +145,7 @@ def test_the_two_sets_of_one_document_and_one_revision_are_never_named_alike() -
 def test_where_the_journal_of_the_earlier_run_does_not_say_when_it_ended_the_set_is_named_by_its_run_alone() -> None:
     lines = run_report._zephyr_lines(_facts(previous_day=None))
     assert f"- Набор прошлого прогона (aaaaaaaa) уже загружен — загрузите только новое: {NEW_FILE} (1 кейс)." in lines
-    assert f"- Прошлый набор не загружали — загрузите весь набор этого прогона: {FILE} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
+    assert f"- Не загружали — загрузите весь набор этого прогона: {FILE} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
 
 
 def test_where_nothing_is_new_there_is_no_second_file_and_no_warning_of_two() -> None:

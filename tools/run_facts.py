@@ -197,9 +197,10 @@ def _last_refusal(root: Path, events: Sequence[Mapping[str, Any]]) -> Mapping[st
     return None
 
 
-def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, new_only: tuple[str | None, int] | None = None) -> str:
+def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, new_only: tuple[str | None, int] | None = None, previous: str | None = None) -> str:
     """The outcome of the review of a set of cases in one line for a person (``human_summary`` of finish and status).  *new_only* — of a repeat that carries cases: its second CSV
-    and the number of the cases in it (``None``, 0 where nothing was written anew): two files, and which of them to load where the earlier set is in Zephyr and where it is not."""
+    and the number of the cases in it (``None``, 0 where nothing was written anew): two files, and which of them to load where the earlier set is in Zephyr and where it is not;
+    *previous* — the earlier run and the day it ended (``carry.earlier_said``): its CSV has the name of this run's, so the sets are told apart by their runs, as in the report."""
     total, accepted = acceptance["generated"], acceptance["accepted"]
     if acceptance["outcome"] == "REWORK":
         why = (f"ревью отклонило {acceptance['removed']} из {total} (больше допустимой доли)" if acceptance.get("reason") == "OVER_SHARE"
@@ -216,7 +217,8 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         second, count = new_only
         if second is None:  # no second file, or not one: a package before wrote none and wrote cases anew; only the report counts what is new
             return f"{head}. Файл всего набора: {csv}{rejected}; что из него грузить — в report.md, раздел „Что делать в Zephyr“."
-        return f"{head}. В Zephyr: прошлый набор уже там — грузите {second} ({cases_said(count)}); не загружали — {csv}{rejected}."
+        earlier = f"набор прошлого прогона ({previous})" if previous else "прошлый набор"
+        return f"{head}. В Zephyr: {earlier} уже там — грузите {second} ({cases_said(count)}); не загружали — загрузите весь набор этого прогона: {csv}{rejected}. Оба файла сразу не грузите: будут дубли."
     return f"{head}{',' if whole else ';'} файл для Zephyr готов: {csv}{rejected}."
 
 
@@ -224,6 +226,7 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
     """``human_summary`` of a run of cases only, from the same outcome the report draws; nothing before the verdict of the review."""
     if manifest.get("policy_profile") != PROFILE_CASES_ONLY:
         return {}
+    from tools.carry import earlier_run_said  # the carry is above this module: up the layers only inside a function
     from tools.openspec_scope import summary_tail
     from tools.orchestrate_test_case_revision import acceptance_summary
     from tools.pilot_state import openspec_code_lines, read_effective_canonical_if_present
@@ -242,7 +245,9 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
         shown = None if csv is None else csv.relative_to(Path(project).resolve()).as_posix()
     except ValueError:
         shown = str(csv)
-    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file(), _new_only(project, root, attempt_id, document, state)), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
+    new_only = _new_only(project, root, attempt_id, document, state)
+    previous = None if not new_only or new_only[0] is None else earlier_run_said(root, attempt_id, state)  # the earlier set is named where the second file is told of
+    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file(), new_only, previous), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
 
 
 def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
