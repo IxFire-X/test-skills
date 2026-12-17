@@ -730,7 +730,7 @@ def _publish_model_stage_artifact(
                     validate_fragment(value, dict(published[0]), dict(published[1]), dict(read_context_selection(root, attempt_id, str(request["input_digests"][1]))),
                                       _accepted_earlier_fragments(project, root, state, attempt_id, published[0], stage_instance_id.split(":", 1)[1]),
                                       imported=_imported_for_answer(project, root, state, attempt_id, stage_instance_id.split(":", 1)[1], request),
-                                      carried_operations=carried.elsewhere)
+                                      **carried.checks)  # what the code pastes into the other batches: the operations and the cases (their groups, their setups)
                     if isinstance(value, dict) and value.get("status") == "COMPLETE":
                         from tools.carry import check_needs  # above the core, as paste_checked
 

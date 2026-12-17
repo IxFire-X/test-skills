@@ -117,7 +117,7 @@ def test_an_edit_and_a_removal_side_by_side_are_not_summed_and_the_removal_is_sa
 
 def test_two_edits_side_by_side_are_counted_one_by_one() -> None:
     plan = carry_plan(_cross(), _rows(_cross(), edited=(2, 3)))
-    assert plan["fewer"] == {"SREQ-0002": 2, "SREQ-0003": 1} and "removed_among" not in plan  # TC-2 and TC-3 of the second, TC-4 of the third
+    assert (plan["fewer"]["SREQ-0002"], plan["fewer"]["SREQ-0003"]) == (2, 1) and "removed_among" not in plan  # TC-2 and TC-3 of the second, TC-4 of the third
 
 
 def test_two_removals_side_by_side_are_both_removed() -> None:

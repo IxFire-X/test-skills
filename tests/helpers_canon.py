@@ -122,9 +122,16 @@ def refresh_digest(fragment: dict) -> None:
 
 
 def renumbered(text: str, number: int) -> str:
-    """*text* (a fragment of ``batch_fragment`` as JSON) with the number 0001 of its ids as *number*: a number after a dash that no letter or digit follows — a digest of the
-    fragment holds «0001» now and then, and a replace over the whole text breaks it."""
-    return re.sub(r"(?<=-)0001(?![0-9a-z])", f"{number:04d}", text)
+    """*text* (a fragment of ``batch_fragment`` as JSON) with the number 0001 of its ids, texts and marks as *number*, but in a string that holds a run of hex digits (a digest): a digest
+    of the fragment holds «0001» now and then, and a replace over the whole text breaks it."""
+    def walk(value: object) -> object:
+        if isinstance(value, str):
+            return value if re.search(r"[0-9a-f]{16,}", value) else value.replace("0001", f"{number:04d}")
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        return {key: walk(item) for key, item in value.items()} if isinstance(value, dict) else value
+
+    return json.dumps(walk(json.loads(text)), ensure_ascii=False)
 
 
 # ---- from tests/test_param_groups.py -------------------------------------------------------------

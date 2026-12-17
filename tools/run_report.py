@@ -1950,7 +1950,8 @@ def _anew_line(carried: Mapping[str, Any]) -> str:
     """What was written anew — by the numbers of the document of cases, never the ids of the package — and the requirements by the number their document gives them."""
     anew, numbers = carried.get("anew") or [], carried.get("anew_labels")
     written = f"{carry.case_numbers_said(numbers)} ({len(anew)})" if anew and numbers else _cases(len(anew)) if anew else "ничего"
-    said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(names)}" for head, names in (("Изменены требования", carried.get("changed")), ("Удалены требования", carried.get("removed"))) if names)]
+    said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(names)}" for head, names in (("Изменены требования", carried.get("changed")), ("Удалены требования", carried.get("removed"))) if names),
+            *(f"Удалено не меньше {row['count']} из: {carry.said_list(row['of'])}" for row in carried.get("removed_among") or ())]
     return "- " + ". ".join(said) + "."
 
 

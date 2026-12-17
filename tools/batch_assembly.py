@@ -648,8 +648,9 @@ def prior_capabilities(plan: dict[str, Any], batch_id: str, fragments: list[dict
     })
 
 
-def _require_prior_capabilities(fragment: dict[str, Any], earlier: list[dict[str, Any]]) -> None:
-    """The same capability ID has the same bytes, the same adapter/action the same ID as in the earlier batches (and in the carried part of the others: ``validate_fragment``)."""
+def _require_prior_capabilities(fragment: dict[str, Any], earlier: list[dict[str, Any]], ready: bool = False) -> None:
+    """The same capability ID has the same bytes, the same adapter/action the same ID as in the earlier batches (and in the carried part of the others: ``validate_fragment``).
+    *ready*: the batch has a file of ready cases (a mixed batch of a repeat) — the refusal names it beside the input every batch after the first has."""
     known = {item["capability_id"]: item for item in _capabilities_of(earlier)}
     actions = {(item.get("adapter"), item.get("action")): key for key, item in known.items()}
     for capability in fragment["operation_capabilities"]:
@@ -659,7 +660,7 @@ def _require_prior_capabilities(fragment: dict[str, Any], earlier: list[dict[str
             raise BatchAssemblyError(
                 "BATCH_CAPABILITY_CONFLICT",
                 f"capability {key} differs from capability {owner['capability_id']} of another batch; take it verbatim from the "
-                f"prior capabilities input or from the operations of the file of ready cases: {canonical_bytes(owner).decode('utf-8')}")
+                f"prior capabilities input{' or from the operations of the file of ready cases' if ready else ''}: {canonical_bytes(owner).decode('utf-8')}")
 
 
 def _new_cases(fragment: dict[str, Any], batch: dict[str, Any], imported: Mapping[str, Any]) -> tuple[list[tuple[int, Any]], set[int]]:
@@ -1014,7 +1015,7 @@ def _namespace_rows(fragment: dict[str, Any]) -> list[tuple[str, str]]:
 
 def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: dict[str, Any], context_receipt: dict[str, Any],
                       prior_fragments: list[dict[str, Any]] | None = None, imported: Mapping[str, Any] | None = None, *, assembled: bool = False,
-                      carried_operations: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
+                      carried_operations: Sequence[Mapping[str, Any]] | None = None, carried_cases: Sequence[Mapping[str, Any]] | None = None) -> dict[str, Any] | None:
     """Validate a complete or failed fragment against controller-owned bindings (and, from batch 2, the earlier batches).
 
     The bindings (batch_id, namespace, ownership, the header and the context receipt) are refused alone and first; every
@@ -1022,7 +1023,8 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     and ``categories`` is laid out by the code first — what it changed is returned as ``{"normalized": [...]}``.  ``assembled``: the fragment was accepted when it was answered and the assembly judges it again with no
     CSV at hand — the check of the Key and the links of a tracker (a run with no CSV) is the answer's, not the assembly's.  *carried_operations* — the operations the code
     pastes into the other batches of the plan: an operation of the fragment that is another description of one of them, or the same action under another id, is refused
-    here, at its own submit, not at the batch the code answers."""
+    here, at its own submit, not at the batch the code answers.  *carried_cases* — the same for the names that are the set's: ``{namespace, test_cases}`` of the other batches the code
+    pastes into — a group of parameters and a ``setup_id`` they hold are refused here too."""
     batches = _plan_batches(plan)
     if not isinstance(fragment, dict):
         raise _refusal("BATCH_SEMANTIC_CONFLICT", "", "fragment must be an object",
@@ -1101,7 +1103,8 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     for path, message in _namespace_rows(fragment):
         add("BATCH_ID_CONFLICT", "BATCH_ID_CONFLICT", path, message)
     if batch["ordinal"] > 1 or carried_operations:
-        check(_require_prior_capabilities, fragment, [*earlier, {"operation_capabilities": [dict(item) for item in carried_operations]}] if carried_operations else earlier)
+        check(_require_prior_capabilities, fragment, [*earlier, {"operation_capabilities": [dict(item) for item in carried_operations]}] if carried_operations else earlier,
+              carried_operations is not None or carried_cases is not None)  # a mixed batch of a repeat has the file of ready cases: both are given, empty or not
     if imported is not None:
         check(require_imported_human_fields, fragment, batch, imported)
         from tools.cases_import import tracker_fields  # cases_import imports this module (a cycle): lazy, as the other imports of it here
@@ -1162,9 +1165,11 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
         if not (uncovered and row["code"] == "SEMANTIC_UNCOVERED_REQUIREMENT"):
             add("BATCH_SEMANTIC_CONFLICT", row["code"], row["path"],
                 f"canonical pre-review audit failed: {row['code']} at {row['path']} (of this fragment) — {row['message']}")
-    for path, message in _taken_groups(fragment, earlier):
+    for path, message in _taken_groups(fragment, earlier, carried_cases or ()):
         add("BATCH_SEMANTIC_CONFLICT", "SEMANTIC_PARAM_GROUP_MISMATCH", path, message,
-            "дай группе этой пачки своё имя PG-…, которого нет в прошлых пачках: группа живёт в одной пачке")
+            "дай группе этой пачки своё имя PG-…, которого нет в других пачках (прошлые и `param_groups_elsewhere` файла готовых кейсов): группа живёт в одной пачке")
+    for path, message in _taken_setups(fragment, carried_cases or ()):
+        add("BATCH_ID_CONFLICT", "BATCH_ID_CONFLICT", path, message, "оставь `setup_id` пустым: код даёт ему номер сам, как номер шага, или назови его иначе — такого нет в других пачках")
     if batch["ordinal"] == max(item["ordinal"] for item in batches.values()) and all(part["status"] == "COMPLETE" for part in earlier):
         # the last batch: the rules of the whole document on the document assemble builds, so assemble refuses none of them
         try:
@@ -1219,11 +1224,11 @@ def _audit_rows(fragment: dict[str, Any], plan: dict[str, Any], header: dict[str
     return [row for row in validate_canonical_document_all(probe) if row["code"] not in DOCUMENT_WIDE_CODES]
 
 
-def _taken_groups(fragment: dict[str, Any], earlier: list[dict[str, Any]]) -> list[tuple[str, str]]:
-    """A param_group name an earlier batch took — (path, message), once per name. In the document the cases of both
-    batches are one group, and they cannot share requirement_ids: assemble refuses it as SEMANTIC_PARAM_GROUP_MISMATCH."""
+def _taken_groups(fragment: dict[str, Any], earlier: list[dict[str, Any]], carried: Sequence[Mapping[str, Any]] = ()) -> list[tuple[str, str]]:
+    """A param_group name an earlier batch took — or one the code pastes into another batch (*carried*: ``{namespace, test_cases}``) —, (path, message), once per name. In the
+    document the cases of both batches are one group, and they cannot share requirement_ids: assemble refuses it as SEMANTIC_PARAM_GROUP_MISMATCH."""
     taken: dict[str, str] = {}
-    for part in earlier:  # recorded answers: their shape is checked
+    for part in [*earlier, *carried]:  # recorded answers: their shape is checked; what the code pastes is the source's, whole
         for case in part["test_cases"]:
             if "param_group" in case:
                 taken.setdefault(case["param_group"], part["namespace"])
@@ -1234,6 +1239,15 @@ def _taken_groups(fragment: dict[str, Any], earlier: list[dict[str, Any]]) -> li
             rows.append((f"/test_cases/{index}/param_group", f"{case['param_group']}: the group is already in batch {namespace}; a group lives in "
                                                              "one batch (its cases share requirement_ids, a requirement belongs to its batch)"))
     return rows
+
+
+def _taken_setups(fragment: dict[str, Any], carried: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """A ``setup_id`` the code pastes into another batch (*carried*) that a case of the fragment names too — (path, message): a setup id is the document's, not a case's
+    (``SEMANTIC_DUPLICATE_ID``).  The code numbers an empty one by its case, so only a name the model chose can clash."""
+    taken = {setup.get("setup_id"): part["namespace"] for part in carried for case in part["test_cases"] for setup in case.get("setup") or () if isinstance(setup, dict)}
+    return [(f"/test_cases/{index}/setup/{place}/setup_id", f"{setup['setup_id']}: the setup id is already in batch {taken[setup['setup_id']]}; a setup id is the document's")
+            for index, case in enumerate(fragment["test_cases"]) for place, setup in enumerate(case.get("setup") or ())
+            if isinstance(setup, dict) and setup.get("setup_id") and setup["setup_id"] in taken]
 
 
 def require_batch_coverage(fragment: dict[str, Any]) -> None:

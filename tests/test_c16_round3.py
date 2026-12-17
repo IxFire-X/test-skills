@@ -194,6 +194,7 @@ def test_the_refusal_of_a_taken_number_names_the_number_the_file_of_ready_cases_
     monkeypatch.setattr(carry, "_mixed_entry", lambda *_args: ENTRY)
     monkeypatch.setattr(carry, "_cut_of", lambda *_args: ({**_cut(), "namespace": "B1"}, {"fragment": source, "batch": {"namespace": "B1"}}, {}))
     monkeypatch.setattr(carry, "pasted_operations", lambda *_args: [])
+    monkeypatch.setattr(carry, "pasted_cases", lambda *_args: [])
     pasted = carry.paste_checked(Path("."), "a" * 32, {}, "BATCH-1", _writing())
     assert "новые кейсы — с TC-B1-0010" in pasted.occupied[0]["message"]
     assert carry.next_numbers(_cut(), "B1", ["TC-B1-009", "CREQ-B1-005"]) == {"case": 10, "requirement": 6}  # what `_carried_entry` writes into the file
@@ -240,13 +241,14 @@ def test_a_new_requirement_bound_to_a_taken_number_is_no_theft_where_the_batch_m
 
 def test_the_refusal_of_a_taken_number_names_both_ways_out() -> None:
     rows = carry.occupied_rows(_cut(), _taking(_writing()), "B1", fresh=FRESH)
-    assert len(rows) == 2 and all("убери строку" in row["fix"] and "он уже в наборе" in row["fix"] for row in rows)
+    assert len(rows) == 2 and all("убери строку" in row["fix"] and " уже в наборе" in row["fix"] for row in rows)
 
 
 def _ready_entry(monkeypatch: Any) -> None:
     monkeypatch.setattr(carry, "_mixed_entry", lambda *_args: ENTRY)
     monkeypatch.setattr(carry, "_cut_of", lambda *_args: ({**_cut(), "namespace": "B1"}, {"fragment": {}, "batch": {"namespace": "B1"}}, {}))
     monkeypatch.setattr(carry, "pasted_operations", lambda *_args: [])
+    monkeypatch.setattr(carry, "pasted_cases", lambda *_args: [])
 
 
 def test_the_requirements_the_batch_must_write_tell_a_repeat_from_a_theft_where_the_answer_is_checked(monkeypatch: Any) -> None:

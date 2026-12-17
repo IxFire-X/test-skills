@@ -463,6 +463,6 @@ def test_a_long_text_of_the_file_of_ready_cases_is_cut_and_a_short_one_is_not() 
 def test_the_role_of_the_generator_says_of_the_file_of_ready_cases_in_one_short_paragraph() -> None:
     text = (ROOT / "skills" / "tc-generator" / "SKILL.md").read_text(encoding="utf-8")
     paragraphs = [block for block in text.split("\n\n") if "ready cases" in block]
-    assert len(paragraphs) == 1 and len(paragraphs[0].encode("utf-8")) <= 860, paragraphs  # the one paragraph holds the operations too (round 3: it was two, 841 bytes without them)
+    assert len(paragraphs) == 1 and len(paragraphs[0].encode("utf-8")) <= 925, paragraphs  # the one paragraph holds the operations too (round 3: it was two, 841 bytes without them) and the groups (round 3b: 851 → 922)
     assert "data" in paragraphs[0] and "next_numbers" in paragraphs[0] and "needs" in paragraphs[0]
     assert "operations_elsewhere" in paragraphs[0] and "operations_changed" in paragraphs[0]

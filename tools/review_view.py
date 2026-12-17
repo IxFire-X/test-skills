@@ -409,12 +409,15 @@ def _carried_lines(document: Mapping[str, Any], carried: Mapping[str, Sequence[s
     if len(named) > CARRIED_OPERATIONS:
         lines.append(f"- ещё {len(named) - CARRIED_OPERATIONS} операций с {CARRIED_OPERATION}")
     if "cases" in carry:
-        changed, removed = list(carry.get("changed", ())), list(carry.get("removed", ()))
+        changed, removed, among = list(carry.get("changed", ())), list(carry.get("removed", ())), list(carry.get("removed_among", ()))
         said = ("Изменены требования: " + ", ".join(changed[:CHANGED_SHOWN]) + (f" и ещё {len(changed) - CHANGED_SHOWN}" if len(changed) > CHANGED_SHOWN else "")
                 + ". Прочти их новый текст и проверь, не стал ли неверным кто-то из перенесённых.") if changed else ""
         gone = ("Удалены требования: " + ", ".join("«" + _start(row.get("text")) + "»" for row in removed[:CHANGED_SHOWN]) + (f" и ещё {len(removed) - CHANGED_SHOWN}" if len(removed) > CHANGED_SHOWN else "")
                 + ". Их кейсы не перенесены: проверь, не опирался ли на них кто-то из перенесённых.") if removed else ""
-        lines.append(f"- {CARRIED_CHANGED}: Перенесено {carry['cases']} кейсов. " + (" ".join(part for part in (said, gone) if part) or "Изменённых требований нет."))
+        some = " ".join(f"Удалено не меньше {row['count']} из: " + ", ".join("«" + _start(item.get("text")) + "»" for item in row["of"][:CHANGED_SHOWN])
+                        + (f" и ещё {len(row['of']) - CHANGED_SHOWN}" if len(row["of"]) > CHANGED_SHOWN else "") + ". Какие именно, неизвестно: проверь, не опирался ли на них кто-то из перенесённых."
+                        for row in among)
+        lines.append(f"- {CARRIED_CHANGED}: Перенесено {carry['cases']} кейсов. " + (" ".join(part for part in (said, gone, some) if part) or "Изменённых требований нет."))
     for row in unmet[:CARRIED_SHOWN]:
         lines.append(f"- {CARRIED_COUNT}: у требования {row['requirement']} было {row['was']} кейсов, стало {row['now']}. Реши, не потерялось ли что-то нужное."
                      if "was" in row else

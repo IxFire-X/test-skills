@@ -459,13 +459,17 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
             "had": {item: len(of_item[item]) for item in order if of_item[item]}, "through": through, "creq_leaning": creq_leaning}
 
 
-def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[str, str], changed: Collection[str]) -> dict[str, list[str]]:
-    """``{a requirement of the source that changed → the requirements of the new run that stand where it stood}``: the one the run found again but not the same,
-    else those no requirement of the source matches between the places of its nearest neighbours that stay (none where it was removed)."""
+def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[str, str], changed: Collection[str]) -> tuple[dict[str, list[str]], list[list[str]]]:
+    """``({a requirement of the source that changed → the requirements of the new run that stand where it stood}, the groups of requirements of which some are gone)``: the one
+    the run found again but not the same, else those no requirement of the source matches between the places of its nearest neighbours that stay (none where it was removed).
+    Between two neighbours that stay: as many old requirements as new ones — they stand in place of each other, in order; more old ones than new — one or more are gone and
+    which is not told (the group, with the old ones in order; each of them is credited with all the new ones, as before, but none is counted against them: ``had`` of two would
+    be summed on one); more new ones than old — as it always was, none is counted."""
     taken = set(matched.values())
     place = {item: at for at, item in enumerate(new_order)}
     stay = [item for item in order if item in matched and item not in changed]
     found: dict[str, list[str]] = {}
+    between: dict[tuple[int, int], list[str]] = {}
     for at, item in enumerate(order):
         if item in matched:
             found[item] = [matched[item]]
@@ -474,7 +478,15 @@ def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[s
         after = next((matched[other] for other in order[at + 1:] if other in stay), None)
         low, high = place[before] if before in place else -1, place[after] if after in place else len(new_order)
         found[item] = [new for new in new_order[low + 1:high] if new not in taken]
-    return found
+        between.setdefault((low, high), []).append(item)
+    unsure: list[list[str]] = []
+    for olds in between.values():
+        news = found[olds[0]]
+        if len(olds) == len(news):
+            found.update({old: [new] for old, new in zip(olds, news)})
+        elif news and len(olds) > len(news):
+            unsure.append(olds)
+    return found, unsure
 
 
 def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
@@ -496,7 +508,8 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     ``through_with`` — ``{id in the new run: the ids of the new run that stand where the requirements its lost through case linked it with stood}``: a through case is asked
                    for only where one of them is in the batch;
     ``changed``  — the requirements of the new run that are not what they were (edited, new), ``removed`` — ``{id, text}`` of those of the source no requirement of the new run
-                   stands in place of: what the reviewer is told apart;
+                   stands in place of: what the reviewer is told apart; ``removed_among`` — ``{count, of: [{id, text}]}`` where, between two requirements that stay, there are
+                   more old ones than new ones: not fewer than ``count`` of ``of`` are gone, which of them the package cannot tell (no count is made against the new ones);
     ``operation_requirements`` — ``{operation id → the requirements of the new run whose lines the operation rested on}`` of the operations to check;
     ``leaning``  — ``{cases, operations, requirements}``: the requirements of the new run each carried case, operation and canonical requirement rests on (the next repeat
                    reads it, not the marks);
@@ -508,7 +521,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     matched = _found_again(source["source_requirements"], requirements)
     changed = {item for item in old if item not in matched or not same(item, matched[item])}
     new = [row["source_requirement_id"] for row in requirements]
-    replaced = _replaced([row["source_requirement_id"] for row in source["source_requirements"]], new, matched, changed)
+    replaced, unsure = _replaced([row["source_requirement_id"] for row in source["source_requirements"]], new, matched, changed)
     removed = {item for item in changed if not replaced.get(item)}  # nothing of the new run stands where it stood
     verdict = case_verdict(source, matched, changed, answers, earlier, removed)
     alive, live = verdict["requirements"], verdict["cases"]
@@ -530,8 +543,9 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     operations = verdict["operations"]
     needs = {matched[item]: lost for item, lost in verdict["needs"].items()}
     fewer = {matched[item]: was for item, was in verdict["fewer"].items()}
+    unsettled = {item for group in unsure for item in group}  # one of them is gone, and which is not known: the cases they had are no count of the new one
     for item, had in verdict["had"].items():  # a requirement written again counts what the one it stands in place of had: where one stands in place of it
-        if item not in alive and len(replaced.get(item, ())) == 1:
+        if item not in alive and len(replaced.get(item, ())) == 1 and item not in unsettled:
             fewer[replaced[item][0]] = fewer.get(replaced[item][0], 0) + had
     through_with = {matched[item]: sorted({new_id for other in others for new_id in replaced.get(other, ())}) for item, others in verdict["through"].items()}
     unchanged = {matched[item] for item in matched if item not in changed}
@@ -546,11 +560,12 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     now = [item for item in new if item not in unchanged]
     texts = {row["source_requirement_id"]: row["text"] for row in source["source_requirements"]}
     gone = [{"id": item, "text": _head(texts[item])} for item in old if item in removed]
+    among = [{"count": len(group) - len(replaced[group[0]]), "of": [{"id": item, "text": _head(texts[item])} for item in group]} for group in unsure]
     if share > MOST_AFFECTED and ((total - kept) / total if total else 1.0) > MOST_AFFECTED:
         carried, affected, operations, needs, fewer, for_operation, leaning, through_with = [], new, {}, {}, {}, {}, {"cases": {}, "operations": {}}, {}
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3), "cases": {"total": total, "kept": kept}, "items": items,
             "operations_to_check": operations, "operation_requirements": for_operation, "needs": needs, "fewer": fewer, "leaning": leaning,
-            "through_with": through_with, "changed": now, "removed": gone}
+            "through_with": through_with, "changed": now, "removed": gone, **({"removed_among": among} if among else {})}
 
 
 def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> Refusal | None:
@@ -1361,13 +1376,14 @@ def carried_value(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Seque
     leaning = choice.get("leaning") or {}
     fewer = [{"requirement": item, "was": was} for item, was in sorted(choice.get("fewer", {}).items())]
     removed = [dict(row) for row in choice.get("removed", ())]
+    among = [{"count": row["count"], "of": [dict(item) for item in row["of"]]} for row in choice.get("removed_among", ())]
     return {"source": {"run_id": source["run_id"], "attempt_id": str(source["attempt"]["attempt_id"]), "effective_digest": effective["digest"],
                        "document_digest": effective["document_digest"], "ledger_digest": effective["reviewer_session_digest"],
                        "blocks_digest": found["blocks_digest"]},
             "plan_digest": plan["digest"], "batches": [_carried_entry(found, plan, rows, row, batches[row["batch"]["namespace"]]) for row in rows],
             "affected": choice["affected"], "share": choice["share"], **({"operations_to_check": to_check} if to_check else {}),
             **({"leaning": leaning} if leaning.get("cases") or leaning.get("operations") or leaning.get("requirements") else {}), **({"fewer": fewer} if fewer else {}),
-            **({"changed": list(choice["changed"])} if "changed" in choice else {}), **({"removed": removed} if removed else {})}
+            **({"changed": list(choice["changed"])} if "changed" in choice else {}), **({"removed": removed} if removed else {}), **({"removed_among": among} if among else {})}
 
 
 def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1489,21 +1505,25 @@ def _bare(row: Mapping[str, Any]) -> dict[str, Any]:
     return {name: item for name, item in row.items() if name != "display_order"}
 
 
-def occupied_rows(cut: Mapping[str, Any], answer: Any, namespace: str, held: Iterable[str] = ()) -> list[dict[str, str]]:
+def occupied_rows(cut: Mapping[str, Any], answer: Any, namespace: str, held: Iterable[str] = (), fresh: Iterable[str] = ()) -> list[dict[str, str]]:
     """The rows of ``diagnostics`` for what the *answer* of a generator wrote under an id the carried part *cut* holds, with other bytes: a case, a canonical requirement, an
     operation.  The id is taken: «номер занят перенесённым …; новые — с N» (``next_numbers``) — never swapped for the cut's quietly, which loses what the model wrote.  The
     same bytes are the copy of one (``glue`` restores it); a mapping is no number the model picks; an id that is no text is the schema's to refuse.  *held* — the ids of the source
-    batch (``held_ids``): the number named goes past them, as the file's ``next_numbers`` does."""
+    batch (``held_ids``): the number named goes past them, as the file's ``next_numbers`` does.  A canonical requirement is taken only where the answer binds a requirement the
+    batch must write (*fresh*) to its number: a ready one the answer repeats as the file shows it (the text cut, no provenance) is a repeat — ``glue`` puts the ready one back."""
     if not isinstance(answer, dict) or answer.get("status") != "COMPLETE":
         return []
     first = next_numbers(cut, namespace, held)
     cases, creqs = f"TC-{namespace}-{first['case']:04d}", f"CREQ-{namespace}-{first['requirement']:04d}"
+    asked = set(fresh)
+    bound = {name for row in answer.get("source_to_canonical_mappings") if isinstance(row, dict) and row.get("source_requirement_id") in asked
+             for name in (row.get("canonical_requirement_ids") if isinstance(row.get("canonical_requirement_ids"), list) else ())} if isinstance(answer.get("source_to_canonical_mappings"), list) else set()
     rows: list[dict[str, str]] = []
     for key, ident in _GLUED[1:]:
         ready = {row[ident]: row for row in cut.get(key, ())}
         for place, row in enumerate(answer.get(key) if isinstance(answer.get(key), list) else ()):
             row_id = row.get(ident) if isinstance(row, dict) else None
-            if not isinstance(row_id, str) or row_id not in ready or _bare(row) == _bare(ready[row_id]):
+            if not isinstance(row_id, str) or row_id not in ready or _bare(row) == _bare(ready[row_id]) or (key == "requirements" and row_id not in bound):
                 continue
             if key == "operation_capabilities":
                 rows.append({"code": "BATCH_CAPABILITY_CONFLICT", "path": f"/{key}/{place}",
@@ -1512,11 +1532,11 @@ def occupied_rows(cut: Mapping[str, Any], answer: Any, namespace: str, held: Ite
             elif key == "test_cases":
                 rows.append({"code": "BATCH_ID_CONFLICT", "path": f"/{key}/{place}",
                              "message": f"номер {row_id} занят перенесённым кейсом «{ready[row_id].get('title')}»; новые кейсы — с {cases}",
-                             "fix": f"дай новому кейсу номер {cases} или выше (`next_numbers` в файле готовых кейсов); перенесённые кейсы не переписывай"})
+                             "fix": f"новому кейсу дай номер {cases} или выше (`next_numbers` в файле готовых кейсов); повтор перенесённого — убери строку из ответа: он уже в наборе"})
             else:
                 rows.append({"code": "BATCH_ID_CONFLICT", "path": f"/{key}/{place}",
                              "message": f"номер {row_id} занят перенесённым каноническим требованием; новые канонические требования — с {creqs}",
-                             "fix": f"дай новому каноническому требованию номер {creqs} или выше (`next_numbers` в файле готовых кейсов); перенесённые требования не переписывай"})
+                             "fix": f"новому каноническому требованию дай номер {creqs} или выше (`next_numbers` в файле готовых кейсов); повтор перенесённого — убери строку из ответа: оно уже в наборе"})
     return rows
 
 
@@ -1613,13 +1633,15 @@ def _head(text: Any) -> str:
 
 
 def ready_view(cut: Mapping[str, Any], dropped: Sequence[Mapping[str, Any]], needs: Sequence[Mapping[str, Any]], numbers: Mapping[str, int],
-               questions: Sequence[Mapping[str, Any]] = (), *, elsewhere: Sequence[Mapping[str, Any]] = (), changed: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+               questions: Sequence[Mapping[str, Any]] = (), *, elsewhere: Sequence[Mapping[str, Any]] = (), changed: Sequence[Mapping[str, Any]] = (),
+               groups: Sequence[str] = ()) -> dict[str, Any]:
     """The file of ready cases a generator of a mixed batch reads — data, no instruction: the carried part by its headers (the cases without their steps, the texts cut
     to ``READY_TEXT`` but the text of a canonical requirement a case is asked for), the operations — whole: what a case calls it must call as it is described —, those the
     code pastes into the other batches of the plan (*elsewhere*: whole too; to call one the answer copies it word for word) and, of both, those whose line the edit changed
     (*changed*: ``{id, requirements}``; they stay as they were, a new one has another ``action``), the cases of the source batch that do not go (*dropped*: the cases with
     their ``code``) with the reason of the table, what the answer must hold, where the numbers start, and the questions of the source to the analyst that name a
-    requirement carried and one that is not (*questions*: not carried with the cut; the generator asks them again or does not)."""
+    requirement carried and one that is not (*questions*: not carried with the cut; the generator asks them again or does not), and the names of the groups of parameters the code
+    pastes into the other batches (*groups*: a group lives in one batch, so a name of them is no name for this one)."""
     asked = {row["creq"] for row in needs if "creq" in row}
     return {"requirements": [{"id": row["requirement_id"], "text": str(row.get("text") or "") if row["requirement_id"] in asked else _head(row.get("text"))} for row in cut.get("requirements", ())],
             "operations": [dict(row) for row in cut.get("operation_capabilities", ())],
@@ -1627,7 +1649,8 @@ def ready_view(cut: Mapping[str, Any], dropped: Sequence[Mapping[str, Any]], nee
             "dropped": [{"id": case["case_id"], "title": _head(case.get("title")), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ())),
                          "reason": REASONS[case["code"]]} for case in dropped],
             "needs": [dict(row) for row in needs], "next_numbers": dict(numbers), **({"questions": [dict(row) for row in questions]} if questions else {}),
-            **({"operations_elsewhere": [dict(row) for row in elsewhere]} if elsewhere else {}), **({"operations_changed": [dict(row) for row in changed]} if changed else {})}
+            **({"operations_elsewhere": [dict(row) for row in elsewhere]} if elsewhere else {}), **({"operations_changed": [dict(row) for row in changed]} if changed else {}),
+            **({"param_groups_elsewhere": list(groups)} if groups else {})}
 
 
 # ---- a carried batch, answered by the code -------------------------------------------------------------------------------------------------
@@ -1696,21 +1719,25 @@ def _mixed_entry(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id
 
 class Pasted(NamedTuple):
     """The answer of a model with the carried part glued to it: ``value``, what the glue told (``filled``), the rows of the refusal for what the answer wrote under an id
-    that is taken (``occupied``) and the operations of the other batches the answer is checked against (``elsewhere``)."""
+    that is taken (``occupied``) and what the answer is checked against besides (``checks``, the keywords of ``validate_fragment``): the operations (``carried_operations``)
+    and the cases (``carried_cases``, by batch) the code pastes into the other batches of the plan — one rule: what the code pastes is judged at the submit of the model."""
     value: Any
     filled: list[str]
     occupied: list[dict[str, str]]
-    elsewhere: list[dict[str, Any]]
+    checks: dict[str, Any]
 
 
 def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Any) -> Pasted:
     """The answer of a model for the batch *batch_id* with the carried part glued to it where the batch is a mixed one (``glue``; the part is cut anew from the
     source proved whole, once) — before any check of the answer; any other answer as it is."""
-    if _mixed_entry(root, attempt_id, state, batch_id) is None:
-        return Pasted(value, [], [], [])
+    entry = _mixed_entry(root, attempt_id, state, batch_id)
+    if entry is None:
+        return Pasted(value, [], [], {})
     cut, row, proved = _cut_of(root, attempt_id, batch_id)
     glued, filled = glue(cut, value)
-    return Pasted(glued, filled, occupied_rows(cut, value, str(cut["namespace"]), held_ids(row["fragment"])), pasted_operations(proved, row["batch"]["namespace"]))
+    other = row["batch"]["namespace"]
+    return Pasted(glued, filled, occupied_rows(cut, value, str(cut["namespace"]), held_ids(row["fragment"]), entry.get("fresh", ())),
+                  {"carried_operations": pasted_operations(proved, other), "carried_cases": pasted_cases(proved, other)})
 
 
 def paste_carried(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Any) -> tuple[Any, list[str]]:
@@ -1750,6 +1777,19 @@ def pasted_operations(proved: Mapping[str, Any], skip: str | None = None) -> lis
     return [found[name] for name in sorted(found)]
 
 
+def pasted_cases(proved: Mapping[str, Any], skip: str | None = None) -> list[dict[str, Any]]:
+    """The cases the code pastes into the batches of the carry *proved* but the batch of the namespace *skip*: ``{namespace, test_cases}`` of each, in the order of the plan — what an
+    answer is checked against for the names that are the set's, not a batch's (a group of parameters, a setup)."""
+    canon = proved["found"]["effective"]["document"]
+    return [{"namespace": row["batch"]["namespace"], "test_cases": cases} for row in proved["rows"] if row["batch"]["namespace"] != skip
+            and (cases := _taken(canon, row["fragment"], row["pairs"], row["case_ids"])["cases"])]
+
+
+def pasted_groups(parts: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The names of the groups of parameters in *parts* (``pasted_cases``), once each, sorted: the file of ready cases shows them, so that a model takes none."""
+    return sorted({case["param_group"] for part in parts for case in part["test_cases"] if "param_group" in case})
+
+
 def _cut_of(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
     """``(cut, the row of the source batch, the carry proved)`` of the carried batch *batch_id* of this run, cut anew from the source proved whole (:func:`proved_carry`)."""
     from tools import model_inputs, pilot_state
@@ -1786,7 +1826,7 @@ def ready_file(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: 
     asked = [{**item, "question": _renumbered(item["question"], carried)} for item in row["fragment"].get("analyst_questions", ())
              if set(item["requirement_ids"]) & own and not set(item["requirement_ids"]) <= own]  # one that names a requirement left out as well as one carried
     return ready_view(cut, [{**case, "code": codes[case["case_id"]]} for case in row["fragment"]["test_cases"] if case["case_id"] in codes], entry["needs"], entry["next_numbers"], asked,
-                      elsewhere=elsewhere, changed=changed)
+                      elsewhere=elsewhere, changed=changed, groups=pasted_groups(pasted_cases(_proved, row["batch"]["namespace"])))
 
 
 def request_batch(root: Path, attempt_id: str, stage: str) -> None:
@@ -2018,8 +2058,17 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
     from tools.orchestrate_test_case_revision import published_dir, shown_numbers  # the review is above this module: the same
     from tools.run_store import project_of  # the store of the runs: the same
 
-    removed_rows = list(recorded.get("removed") or ())
-    shown = {"removed": [(label if (label := requirement_label({"text": row["text"]})) != "—" else f"«{row['text'][:30]}…»") for row in removed_rows]} if removed_rows else {}  # where the earlier run does not read: by the text
+    removed_rows, among_rows = list(recorded.get("removed") or ()), list(recorded.get("removed_among") or ())
+
+    def said(names: Mapping[str, str]) -> dict[str, Any]:
+        """The removed requirements by the labels of their document (*names*; where the earlier run does not read: by the start of the text) — those known to be gone, and those of which some are."""
+        def label(row: Mapping[str, Any]) -> str:
+            return names.get(row["id"]) or (found if (found := requirement_label({"text": row["text"]})) != "—" else f"«{row['text'][:30]}…»")
+
+        return {**({"removed": [label(row) for row in removed_rows]} if removed_rows else {}),
+                **({"removed_among": [{"count": row["count"], "of": [label(item) for item in row["of"]]} for row in among_rows]} if among_rows else {})}
+
+    shown = said({})
     try:
         source = Path(project_of(root)) / ".pilot-runs" / recorded["source"]["run_id"]
         satt = str(recorded["source"]["attempt_id"])
@@ -2028,8 +2077,7 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
             before = shown_numbers(source, satt, document)
         base = f"{document['document_id']}.r{document['revision']}"
         gone, replaced = old_cases_left(document, standing, {row["id"] for row in removed_rows})
-        names = requirement_labels(document["source_requirements"])
-        shown = {"removed": [names[row["id"]] for row in removed_rows if row["id"] in names]} if removed_rows else {}
+        shown = said(requirement_labels(document["source_requirements"]))
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
         file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), f"{base}.html")
@@ -2116,7 +2164,8 @@ def review_facts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[
         return {"operations": operations_to_check(root, attempt_id, state),
                 "requirements": {row["capability_id"]: list(row.get("requirement_ids", ())) for row in recorded.get("operations_to_check", ())},
                 "cases": sum(len(batch["cases"]) for batch in recorded["batches"]), "changed": list(recorded.get("changed", recorded["affected"])),  # a receipt of before: all it wrote again
-                **({"removed": [dict(row) for row in recorded["removed"]]} if recorded.get("removed") else {})}
+                **({"removed": [dict(row) for row in recorded["removed"]]} if recorded.get("removed") else {}),
+                **({"removed_among": [dict(row) for row in recorded["removed_among"]]} if recorded.get("removed_among") else {})}
     except (KeyError, OSError, TypeError, ValueError):
         return {"unbuilt": True}
 
