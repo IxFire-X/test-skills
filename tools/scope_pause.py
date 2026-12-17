@@ -438,13 +438,14 @@ def _decider(root: Path, attempt_id: str, state: Mapping[str, Any], runs: Sequen
     from tools import requirement_lines  # it reads the receipts of the journal, which takes this module: up the layers only inside a function
     from tools.model_records import as_recorded  # the owner of the name, read the same way
 
-    mine = requirement_lines.document_digests(root, attempt_id, state)
+    mine: dict[str, str] | None = None  # read at the first earlier run that has a marking: a project without one costs nothing
     for path in runs[:ROUNDS_READ]:
         try:
             with as_recorded(path):  # its documents were edited since: the run is read as it was recorded, its receipts are not compared with the files again
                 read = _earlier(path)
                 if read is None:
                     continue
+                mine = requirement_lines.document_digests(root, attempt_id, state) if mine is None else mine
                 theirs = requirement_lines.document_digests(path, read[1], read[0])
                 common = mine.keys() & theirs.keys()
                 if not common or all(mine[name] == theirs[name] for name in common):
