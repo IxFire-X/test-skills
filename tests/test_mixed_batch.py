@@ -25,12 +25,12 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_a_requirement_that_would_lose_a_kind_goes_and_the_kind_is_named() -> None:
     plan = _after(_kinds(_cross(), TC3=(["negative"], None)), 2)  # the case of both, the only negative one, goes with the second
     assert _carried(plan) == ["TC-1", "TC-4", "TC-5"] and plan["affected"] == ["SREQ-0002"]
-    assert plan["needs"] == {"SREQ-0001": {"kinds": ["negative"], "creq": []}}
+    assert plan["needs"] == {"SREQ-0001": {"kinds": ["negative", "сквозной"], "creq": []}}  # TC-3 checks the first requirement and the second: a through case, a kind too
 
 
 def test_a_technique_is_named_as_a_kind_too() -> None:
     plan = _after(_kinds(_cross(), TC3=(["positive"], "BVA")), 2)
-    assert plan["needs"] == {"SREQ-0001": {"kinds": ["BVA"], "creq": []}}
+    assert plan["needs"] == {"SREQ-0001": {"kinds": ["BVA", "сквозной"], "creq": []}}
 
 
 def test_a_canonical_requirement_without_a_carried_case_is_named() -> None:
@@ -40,11 +40,11 @@ def test_a_canonical_requirement_without_a_carried_case_is_named() -> None:
     source["test_cases"][2]["requirement_ids"] = ["CREQ-0002", "CREQ-0005"]  # TC-3 is the one case of the fifth, and it goes with the second requirement
     plan = _after(source, 2)
     assert _carried(plan) == ["TC-1", "TC-4", "TC-5"] and plan["affected"] == ["SREQ-0002"]
-    assert plan["needs"] == {"SREQ-0001": {"kinds": [], "creq": ["CREQ-0005"]}}
+    assert plan["needs"] == {"SREQ-0001": {"kinds": ["сквозной"], "creq": ["CREQ-0005"]}}
 
 
 def test_a_requirement_that_loses_nothing_is_named_for_nothing() -> None:
-    assert _after(_cross(), 2)["needs"] == {}
+    assert _after(_cross(), 3)["needs"] == {}  # TC-4, the case of the third, goes with it, and no requirement that stays had it
 
 
 def test_a_requirement_that_does_not_go_has_no_need() -> None:

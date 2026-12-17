@@ -106,8 +106,33 @@
         "required": ["capability_id", "case_ids"],
         "properties": {
           "capability_id": {"$ref": "#/$defs/name"},
-          "case_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}}
+          "case_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
+          "requirement_ids": {
+            "description": "the requirements of this run whose lines the operation rested on: those that stand where the changed ones stood; the reviewer is told which",
+            "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}
+          }
         }
+      }
+    },
+    "leaning": {
+      "description": "the requirements of this run each carried case and operation rests on, by the lines its checks and its description cite, in the numbers of this run: the next repeat reads it, not the marks of the case (their lines are those of the document the case was written in); a carried case or operation it does not name is in doubt there",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cases", "operations"],
+      "properties": {
+        "cases": {"type": "object", "additionalProperties": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}}},
+        "operations": {"type": "object", "additionalProperties": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}}}
+      }
+    },
+    "fewer": {
+      "description": "the requirements that go with fewer cases than they had, with how many they had: the set is counted against it (CV_CARRIED_COUNT); absent where there are none",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requirement", "was"],
+        "properties": {"requirement": {"$ref": "#/$defs/name"}, "was": {"type": "integer", "minimum": 1}}
       }
     }
   },

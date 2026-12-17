@@ -46,7 +46,11 @@ DATA_MISMATCH = "CV_DATA_MISMATCH"
 NO_END_TO_END = "CV_NO_END_TO_END"
 CARRIED_OPERATION = "CV_CARRIED_OPERATION"
 CARRIED_KIND = "CV_CARRIED_KIND"
+CARRIED_COUNT = "CV_CARRIED_COUNT"
+CARRIED_CHANGED = "CV_CARRIED_CHANGED"
 CARRIED_SHOWN = 60  # the ids of the cases one such line names; the count of the rest stands beside them
+CARRIED_OPERATIONS = 10  # the operations named, one line each: the count of the rest stands in a line of its own
+CHANGED_SHOWN = 20  # the requirements the line of a repeat names as changed
 MIN_LITERAL = 3
 LITERAL_LIMIT = 200
 _PLACEHOLDER = re.compile(r"\{[^{}]*\}")
@@ -373,21 +377,39 @@ def _existing_lines(document: Mapping[str, Any], existing: Mapping[str, Any]) ->
     return ([line] if line else []) + ["- Существующие тесты проекта (справка, не вердикт):"] + ["  " + row for row in body.splitlines()]
 
 
-def _carried_lines(document: Mapping[str, Any], carried: Mapping[str, Sequence[str]], unmet: Sequence[Mapping[str, str]] = ()) -> list[str]:
-    """``CV_CARRIED_OPERATION`` — a line per operation whose description the edit of the document touched, with the carried cases of the document that call it: they
-    were not written again, so the reviewer reads the operation once more with them.  ``CV_CARRIED_KIND`` — a line per kind of case a requirement had in the earlier
-    run and the set still lacks (*unmet*, ``carry.unmet_after``: the generator of the batch was told and did not write it), and per canonical requirement none of
-    whose cases stands, ``CARRIED_SHOWN`` at most.  None of either where there is none (the bytes of the view of before)."""
+def _carried_lines(document: Mapping[str, Any], carried: Mapping[str, Sequence[str]], unmet: Sequence[Mapping[str, Any]] = (), carry: Mapping[str, Any] | None = None) -> list[str]:
+    """``CV_CARRIED_OPERATION`` — a line per operation (``CARRIED_OPERATIONS`` at most, the rest counted) whose description the edit of the document touched, with the
+    requirement of this run whose line it rested on (``carry["requirements"]``), the carried cases of the document that call it — they were not written again — and
+    the new ones that call it too: the reviewer reads the operation once more with them; where the list could not be built (``carry["unbuilt"]``) a line says so.
+    ``CV_CARRIED_CHANGED`` — one line for any repeat that carries (``carry["cases"]``, ``carry["changed"]``): how many cases were not written again and which
+    requirements were.  ``CV_CARRIED_KIND`` — a line per kind of case a requirement had in the earlier run and the set still lacks (*unmet*, ``carry.unmet_after``: the
+    generator of the batch was told and did not write it), and per canonical requirement none of whose cases stands; ``CV_CARRIED_COUNT`` — per requirement that has fewer
+    cases than it had, ``CARRIED_SHOWN`` at most of them together.  None of either where there is none (the bytes of the view of before)."""
+    carry = carry or {}
     held = {case["case_id"] for case in document["test_cases"]}
-    lines = []
-    for name, ids in sorted(carried.items()):
-        here = [case_id for case_id in ids if case_id in held]
-        if here:
-            lines.append(f"- {CARRIED_OPERATION}: операция {name} описана по строке документа, которую правка изменила; её зовут перенесённые кейсы ({len(here)}): "
-                         + ", ".join(here[:CARRIED_SHOWN]) + (f" и ещё {len(here) - CARRIED_SHOWN}" if len(here) > CARRIED_SHOWN else "")
-                         + ". Проверь, что они ещё верны: они перенесены как были.")
+    lines = [f"- {CARRIED_OPERATION}: список перенесённых кейсов с изменёнными операциями не построен: проверь операции всех перенесённых"] if carry.get("unbuilt") else []
+    named = [(name, [case_id for case_id in ids if case_id in held]) for name, ids in sorted(carried.items())]
+    named = [(name, here) for name, here in named if here]
+    for name, here in named[:CARRIED_OPERATIONS]:
+        called = {case["case_id"] for case in document["test_cases"] if any((step.get("operation") or {}).get("capability_id") == name for step in (*case.get("setup", ()), *case["steps"]))}
+        new = [case["case_id"] for case in document["test_cases"] if case["case_id"] in called and case["case_id"] not in here]
+        asked = carry.get("requirements", {}).get(name) or []
+        where = ("по строке требования " if len(asked) == 1 else "по строкам требований ") + ", ".join(asked) if asked else "по строке документа"
+        lines.append(f"- {CARRIED_OPERATION}: операция {name} описана {where}, которую правка изменила; её зовут перенесённые кейсы ({len(here)}): "
+                     + ", ".join(here[:CARRIED_SHOWN]) + (f" и ещё {len(here) - CARRIED_SHOWN}" if len(here) > CARRIED_SHOWN else "")
+                     + (f" — и новые ({len(new)}): " + ", ".join(new[:CARRIED_SHOWN]) + (f" и ещё {len(new) - CARRIED_SHOWN}" if len(new) > CARRIED_SHOWN else "") if new else "")
+                     + (". Проверь, что они ещё верны: перенесённые остались как были." if new else ". Проверь, что они ещё верны: они перенесены как были."))
+    if len(named) > CARRIED_OPERATIONS:
+        lines.append(f"- ещё {len(named) - CARRIED_OPERATIONS} операций с {CARRIED_OPERATION}")
+    if "cases" in carry:
+        changed = list(carry.get("changed", ()))
+        lines.append(f"- {CARRIED_CHANGED}: Перенесено {carry['cases']} кейсов. "
+                     + ("Изменены требования: " + ", ".join(changed[:CHANGED_SHOWN]) + (f" и ещё {len(changed) - CHANGED_SHOWN}" if len(changed) > CHANGED_SHOWN else "")
+                        + ". Прочти их новый текст и проверь, не стал ли неверным кто-то из перенесённых." if changed else "Изменённых требований нет."))
     for row in unmet[:CARRIED_SHOWN]:
-        lines.append(f"- {CARRIED_KIND}: у требования {row['requirement']} в прошлом прогоне был кейс вида {row['kind']}, а теперь его нет: генератору сказали, он не написал. Реши, нужен ли он."
+        lines.append(f"- {CARRIED_COUNT}: у требования {row['requirement']} было {row['was']} кейсов, стало {row['now']}. Реши, не потерялось ли что-то нужное."
+                     if "was" in row else
+                     f"- {CARRIED_KIND}: у требования {row['requirement']} в прошлом прогоне был кейс вида {row['kind']}, а теперь его нет: генератору сказали, он не написал. Реши, нужен ли он."
                      if "requirement" in row else
                      f"- {CARRIED_KIND}: у канонического требования {row['creq']} нет ни одного кейса: перенесённые его не проверяют, генератору сказали, он не написал. Реши, нужен ли он.")
     return lines + ([f"- ещё {len(unmet) - CARRIED_SHOWN} строк {CARRIED_KIND}"] if len(unmet) > CARRIED_SHOWN else [])
@@ -565,7 +587,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
            context: str | None = None, import_gaps: tuple[list[str], list[str]] | None = None,
            basis: Mapping[str, Any] | None = None, moved: Iterable[tuple[str, str, str]] = (),
            style: Mapping[str, Sequence[str]] | None = None, human: Collection[str] | None = None, only: Collection[str] | None = None,
-           carried: Mapping[str, Sequence[str]] | None = None, unmet: Sequence[Mapping[str, str]] = ()) -> bytes:
+           carried: Mapping[str, Sequence[str]] | None = None, unmet: Sequence[Mapping[str, Any]] = (), carry: Mapping[str, Any] | None = None) -> bytes:
     """The deterministic view of a valid canonical document: ``review`` for the reviewer, ``autotest`` for the
     automation generator. With the requirement *groups* (and *batches*) the review view adds ``CV_NO_END_TO_END``;
     without them the bytes are the same as before. With the map of *existing* project tests the hints add
@@ -577,7 +599,10 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     a line names the other cases, the generator's, whose text is judged as always; without it no line (the bytes of before).
     *only* — the profile ``autotest-review`` of the second review: the cases it holds whole; the others are named in one line.
     *carried* — ``{operation id → carried case ids}`` of a repeat whose edit touched the description of the operation: ``CV_CARRIED_OPERATION``; none, the same bytes.
-    *unmet* — what the generator of a mixed batch was asked and the set lacks (``carry.unmet_after``): ``CV_CARRIED_KIND``; none, the same bytes."""
+    *unmet* — what the generator of a mixed batch was asked and the set lacks, the requirements with fewer cases than they had (``carry.unmet_after``):
+    ``CV_CARRIED_KIND``, ``CV_CARRIED_COUNT``; none, the same bytes.
+    *carry* — what the receipt of a repeat says to the reviewer (``carry.review_facts``): the requirements an operation rested on, the line of a repeat
+    (``CV_CARRIED_CHANGED``), the line of a list that was not built; none, the same bytes."""
     from tools.canonical_document import document_sha256, require_valid_canonical_document
 
     if profile not in PROFILES:
@@ -596,7 +621,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     path_hint += _existing_lines(real, existing or {})
     path_hint += _reference_lines(None if reference is None else reference_match(real, list(reference)))
     path_hint += style_hint_lines(style or {})  # CV_STYLE_SAMPLE: none without a carried fact
-    path_hint += _carried_lines(real, carried or {}, unmet)  # CV_CARRIED_OPERATION, CV_CARRIED_KIND: none where the repeat carries no such case or lacks no such kind
+    path_hint += _carried_lines(real, carried or {}, unmet, carry)  # CV_CARRIED_*: none in a run that carries nothing, and where the repeat carries no such case or lacks no such kind
     lines = [
         f"# Вид для ревью {document['document_id']} r{document['revision']}", "",
         f"- Вид: {VIEW_VERSION}, построен кодом из кандидата; одинаковый кандидат — одинаковые байты.",
@@ -736,7 +761,7 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     """``(bytes, grouping, reference)``: the view of *document* with the hints of the run.  *basis* — the real candidate when
     *document* is its copy with canaries (the hints of the code are the real candidate's).  *human* — the set of ``_human_cases`` the seeding took
     (the view names the other cases as the generator's); not given, it is counted here."""
-    from tools.carry import operations_to_check, unmet_after  # the receipt of a carry is read through its owner, which reads the journal and the plan
+    from tools.carry import review_facts, unmet_after  # the receipt of a carry is read through its owner, which reads the journal and the plan
     from tools.cases_import import cases_path
     from tools.pilot_state import read_reference_cases
 
@@ -760,10 +785,8 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
         style = None if not review or attempt_id is None else run_style_hint(root, attempt_id, dict(real))
     except (OSError, ValueError, KeyError, TypeError):
         style = None
-    try:  # the operations of carried cases whose line the edit changed — a hint too, never a stop
-        carried = None if not review or attempt_id is None else operations_to_check(Path(root), attempt_id, state)
-    except (OSError, ValueError, KeyError, TypeError):
-        carried = None
+    facts = None if not review or attempt_id is None else review_facts(Path(root), attempt_id, state)  # what the receipt of a repeat says: a hint, never a stop (it says itself that it did not read)
+    carried = None if facts is None else facts.get("operations")
     try:  # what the generator of a mixed batch was asked and did not write — a hint as well
         unmet = [] if not review or attempt_id is None else unmet_after(Path(root), attempt_id, state, real)
     except (OSError, ValueError, KeyError, TypeError):
@@ -773,7 +796,7 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
                   reference=None if reference is None else reference["cases"],
                   imported=imported, human=(_human_cases(root, state, real) if human is None else human) if imported else None,
                   normalized=_normalized(root, state) if imported else 0,
-                  context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style, carried=carried, unmet=unmet)
+                  context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style, carried=carried, unmet=unmet, carry=facts)
     return data, grouping, reference
 
 

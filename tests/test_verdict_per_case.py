@@ -61,7 +61,7 @@ def test_every_case_of_the_source_has_its_row_and_the_counts_say_how_many_stay()
 @pytest.mark.parametrize(("technique", "stays"), [("OTHER", True), ("BVA", False)])
 def test_a_technique_is_a_kind_and_other_is_none(technique: str, stays: bool) -> None:
     plan = _after(_kinds(_cross(), TC3=(["positive"], technique)), 2)
-    assert ("SREQ-0001" not in plan["needs"]) is stays  # the first requirement lost the technique with the case of both: named, or nothing lost
+    assert ("BVA" not in plan["needs"]["SREQ-0001"]["kinds"]) is stays  # the first requirement lost the technique with the case of both: named, or nothing lost (the through kind is lost either way)
 
 
 def test_a_requirement_that_maps_to_no_canonical_requirement_is_written_anew() -> None:
@@ -220,16 +220,14 @@ def test_what_the_old_rule_carried_the_new_one_carries_unless_a_case_rests_on_a_
 
 # ---- a run with autotests -----------------------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("profile", ["cases-only-v1", "local-pilot-v1"])
-def test_a_run_of_either_profile_carries_cases(profile: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_without_the_cases_of_a_file_carries_cases_whatever_its_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(carry, "_csv_given", lambda _root: False)
-    assert carry.cases_never_carried(Path("run"), {"policy_profile": profile}) is None
+    assert carry.cases_never_carried(Path("run")) is None
 
 
-@pytest.mark.parametrize("profile", ["cases-only-v1", "local-pilot-v1"])
-def test_the_cases_of_a_file_are_carried_by_no_profile(profile: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_cases_of_a_file_are_carried_by_no_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(carry, "_csv_given", lambda _root: True)
-    assert carry.cases_never_carried(Path("run"), {"policy_profile": profile}).code == "NO_CARRY_CSV"
+    assert carry.cases_never_carried(Path("run")).code == "NO_CARRY_CSV"
 
 
 def test_no_reason_says_the_cases_of_a_run_with_autotests_are_not_carried() -> None:

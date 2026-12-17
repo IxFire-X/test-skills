@@ -840,6 +840,8 @@ _WARNING_TEXT = {**RECEIPT_WARNINGS, "CODEWORD_LOST": "запрос генера
                  "CV_DATA_MISMATCH": "значения входов шага не названы в его действии и данных (подсказка ревьюеру)",
                  "CV_NO_END_TO_END": "групп требований несколько, а ни один кейс не связывает две из них — нет сквозного кейса "
                                      "(подсказка ревьюеру)",
+                 "CV_CARRIED_OPERATION": "у перенесённых кейсов изменилась строка, по которой описана их операция (подсказка ревьюеру)",
+                 "CV_CARRIED_COUNT": "у требований кейсов стало меньше, чем было до правки (подсказка ревьюеру)",
                  "CV_EXISTING_TEST": "кейсы повторяют тесты проекта — тот же эндпоинт и исход (справка ревьюеру, кейсы остаются)",
                  "CV_REFERENCE": "сравнение с эталонными кейсами scan --reference: пробелы, новые без пары, возможные дубли (подсказка)",
                  "SCOPE_DECISION_MISMATCH": "scope-decision.json расходится с опубликованным планом: охват взят из плана (см. «Охват после разметки»)"}
@@ -1396,6 +1398,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
 
     classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
                                           for row in status.get("quarantine") or []], execution, automation)
+    moved = carry_facts(root, attempt_id, state, document if canon_basis is None else None)  # what the run carried: the warnings and the lines say it
+
     report = {
         "schema_version": "1.0.0", "run_id": run["manifest"]["run_id"], "policy_profile": run["manifest"]["policy_profile"], "test_level": test_level(project, root, attempt),
         "guarantee": GUARANTEE, "clock": CLOCK_NOTE,
@@ -1410,6 +1414,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "warnings": budget_warnings(calls, measured) + (["STEP_OUTPUT_LARGE"] if any(call.get("output_large") for call in calls) else [])
                     + (["CV_DATA_MISMATCH"] if mismatched else []) + (["CV_NO_END_TO_END"] if path_hint else []) + (["REQUIREMENTS_FEWER_THAN_LABELS"] if labels else [])
                     + (["CV_EXISTING_TEST"] if existing and existing["repeating"] else [])
+                    + (["CV_CARRIED_OPERATION"] if moved and moved.get("operation_cases") else []) + (["CV_CARRIED_COUNT"] if moved and moved.get("fewer") else [])
                     + (["CV_REFERENCE"] if compared and (compared["gaps"] or compared["new"] or compared["duplicates"]) else [])
                     + (["SCOPE_DECISION_MISMATCH"] if scope and scope.get("mismatch") else [])
                     + ([f"SKILLSRC_CHANGED: {limits_note}"] if limits_note else [])
@@ -1425,7 +1430,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"openspec_scope": found} if (found := openspec_scope_lines(pilot.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
-        **({"carried_cases": moved} if (moved := carry_facts(root, attempt_id, state, document if canon_basis is None else None)) else {}),  # a run that carries only
+        **({"carried_cases": moved} if moved else {}),  # a run that carries only
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **_unconfirmed(root, attempt_id, state),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
@@ -1877,8 +1882,20 @@ def _warning_line(code: str, report: Mapping[str, Any]) -> str:
 
 
 def _carried_line(row: Mapping[str, Any]) -> str:  # the text the user approved
-    return (f"- Перенесено без переписывания: {row['carried']} из {row['cases']} кейсов — их требования и относящиеся к ним строки документов не изменились "
+    return (f"- Перенесено без переписывания: {row['carried']} из {row['cases']} кейсов — их требования и строки документов, по которым написаны проверки, не изменились "
             f"(прогон {row['run_id'][:8]}, генератор — {row['models']}). Написано заново: {row['cases'] - row['carried']}. Ревью — всего набора.")
+
+
+def _operation_lines(row: Mapping[str, Any]) -> list[str]:
+    """Of the cases carried, those whose operation is described by a line the edit changed: the reviewer is told of them (``CV_CARRIED_OPERATION``)."""
+    return [f"- У {row['operation_cases']} из них изменилась строка, по которой описана операция: ревьюеру они названы."] if row.get("operation_cases") else []
+
+
+def _fewer_lines(row: Mapping[str, Any]) -> list[str]:
+    """The requirements that have fewer cases than they had (``CV_CARRIED_COUNT``): the first of them with the counts, the rest counted."""
+    shown = [f"{item['requirement']} (было {item['was']}, стало {item['now']})" for item in row.get("fewer") or []]
+    more = row.get("fewer_count", len(shown)) - len(shown)
+    return [f"- Кейсов у требований стало меньше: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + "."] if shown else []
 
 
 _REUSED_KINDS = (("context-marker:", "разметка"), ("tc-generator:", "пачки кейсов"), ("tc-reviewer:", "ревью кейсов"), ("tc-to-autotest:", "автотесты"))
@@ -1904,8 +1921,9 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
         anew, numbers = carried.get("anew") or [], carried.get("anew_labels")  # the numbers of the document of cases; the ids of the package stay in the record
         written = f"{len(anew)} ({id_ranges(numbers)})" if anew and numbers else str(len(anew))
-        return [_carried_line(carried), f"- Переписаны кейсы требований: {_counted(carried.get('affected') or [])} — изменённых, новых и связанных с ними. Написано заново: кейсов {written}.",
-                _csv_advice(str(carried["run_id"]), bool(anew))]
+        return [_carried_line(carried), *_operation_lines(carried),
+                f"- Переписаны кейсы требований: {_counted(carried.get('affected') or [])} — изменённых, новых и связанных с ними. Написано заново: кейсов {written}.",
+                *_fewer_lines(carried), _csv_advice(str(carried["run_id"]), bool(anew))]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []

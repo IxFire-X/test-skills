@@ -172,7 +172,7 @@ def test_the_same_documents_keep_the_reason_of_the_inputs_where_no_cases_are_eve
     sid = source["run_root"].name
     root, attempt_id = _repeat(pack, source, _lines())  # the document as the accepted run read it
     _whole_inventory_differs(monkeypatch)
-    monkeypatch.setattr(carry, "cases_never_carried", lambda _root, _attempt: carry.reason_for(never))
+    monkeypatch.setattr(carry, "cases_never_carried", lambda _root: carry.reason_for(never))
     offered = marker_reuse_suggestion(root, attempt_id, only=sid)
     cases = offered["cases"]
     assert offered["run_id"] == sid  # the marker is taken

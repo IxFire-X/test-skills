@@ -232,8 +232,8 @@ def test_a_changed_answer_of_a_carried_batch_assembles_nothing(pack: Path, sourc
 def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: dict) -> None:
     root, attempt_id = _repeat(pack, source, _lines(2))
     code, planned = _plan_from(pack, root, source)
-    assert code == 0 and planned["result"]["answered"] is True and planned["result"]["carry"] == {"carried": True}, planned
-    assert ("Кейсов переносится: 2 из 3; требований пишется заново: 1. Не идут — изменено или удалено требование кейса: TC-B2-0002."
+    assert code == 0 and planned["result"]["answered"] is True and planned["result"]["carry"]["carried"] is True, planned
+    assert ("Кейсов переносится: 2 из 3; требований пишется заново: 1. Не идут — изменено или удалено требование кейса: 1."
             in planned["result"]["notes"]), planned["result"]["notes"]
     plan = published_plan_of(root, attempt_id)
     assert [(row["namespace"], row["owned_source_requirement_ids"]) for row in plan["batches"]] == [
@@ -266,7 +266,7 @@ def test_after_the_marking_next_names_a_run_to_carry_from(pack: Path, source: di
     root = _repeat(pack, source, _lines(2))[0]
     command = _next_command(pack, source, root)
     code, planned = _prepare(pack, root, "plan", "--reuse-from", command.rpartition(" --reuse-from ")[2])
-    assert code == 0 and planned["result"]["carry"] == {"carried": True}, (command, planned)
+    assert code == 0 and planned["result"]["carry"]["carried"] is True, (command, planned)
 
 
 def test_next_names_the_ordinary_plan_where_no_run_gives_a_carry(pack: Path, source: dict) -> None:

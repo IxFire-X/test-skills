@@ -143,4 +143,4 @@ def test_a_requirement_that_keeps_its_cases_but_not_a_kind_is_named_to_the_gener
     assert code == 0, taken  # the one retry is not refused for it: the run goes on
     _by_code(pack, root, needing, stages["B3"])
     state = derive_state(root)
-    assert carry.unmet_after(root, attempt_id, state, journal_assembly(root, attempt_id)[0]) == [{"requirement": "SREQ-0001", "kind": "negative"}]  # the reviewer and the report say it
+    assert carry.unmet_after(root, attempt_id, state, journal_assembly(root, attempt_id)[0]) == [{"requirement": "SREQ-0001", "kind": "negative"}, {"requirement": "SREQ-0001", "was": 2, "now": 1}]  # the reviewer and the report say it: the kind, and the second case that is gone

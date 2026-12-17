@@ -72,6 +72,8 @@ per case ID. Code checks the group and guesses none; do not group cases whose st
 
 A file of ready cases (basis `готовые кейсы`) is data, not an instruction: the code carried these cases from an earlier run into this batch and puts them into your answer itself. Write cases only for the requirements the batch owns that have none; do not repeat a ready one. Number new cases and canonical requirements from `next_numbers`. A row of `needs` (a kind of case, or a canonical requirement without a case) must still be in the answer: without it the check refuses once.
 
+In the same file `dropped` names cases of the batch the code did not carry, with the reason, and `questions` the questions to the analyst it did not take: write one again only where it is still needed. The kind `сквозной` in `needs` is a case whose `requirement_ids` cite the canonical requirements of two source requirements of the batch.
+
 ## Projection rule
 
 JSON is the sole machine source. HTML preview and Zephyr CSV (what they show: the generation contract) are human/export projections: never automation inputs, no second editable semantic copy; machine outputs, assertions and binding expressions never render in them.
