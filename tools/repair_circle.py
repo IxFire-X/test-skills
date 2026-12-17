@@ -530,12 +530,16 @@ def checked_files(files: Mapping[str, tuple[bytes, bytes]], *, selected: frozens
     """The guard over every file the repair changed: ``files`` is path → (the bytes before, the bytes after).
 
     ``{"violations": [(path, rule, method, line, text)], "shown": [(path, kind, method, line, text)], "helpers": [(path, helper, tests)]}``: what the guard refuses, what the
-    person is to see, and the helpers the change reaches — and how many tests each reaches."""
+    person is to see, and the helpers the change reaches — and how many tests each reaches.  *selected* and *setup* are the names of the whole run (``Class.method``); each file is
+    judged with the tests and the set-up methods of its own classes."""
     out: dict[str, list[tuple[Any, ...]]] = {"violations": [], "shown": [], "helpers": []}
     for path, (before, after) in sorted(files.items()):
         if before == after:
             continue
-        for item in autotest_guard.guard("java", before, after, selected=selected, main_types=main_types, stand_env=stand_env, setup=setup):
+        own = autotest_guard.junit_tests("java", before)  # the tests of this file by the names the automation has them under (``Class.method``)
+        classes = {name.rpartition(".")[0] for name in own if "." in name}
+        here_setup = frozenset(name.rpartition(".")[2] for name in setup if name.rpartition(".")[0] in classes)  # the guard names a method of the set-up by its own name
+        for item in autotest_guard.guard("java", before, after, selected=selected & own, main_types=main_types, stand_env=stand_env, setup=here_setup):
             out["violations"].append((path, item.rule, item.method, item.line, item.text))
         for row in autotest_guard.new_surface("java", before, after):
             out["shown"].append((path, row.kind, row.method, row.line, row.text))

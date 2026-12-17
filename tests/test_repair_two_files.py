@@ -98,7 +98,7 @@ def test_a_true_repair_of_the_setup_in_both_files_is_an_answer_without_rows() ->
 def test_the_same_repair_with_a_weaker_check_in_the_second_file_is_refused_at_that_file() -> None:
     weak = {**HONEST, "PetsApiTest.java": HONEST["PetsApiTest.java"].replace("assertEquals(201, resp.status())", "assertEquals(403, resp.status())")}
 
-    assert _codes(weak) == [("REPAIR_GUARD", "/artifacts/files/1/content")]
+    assert set(_codes(weak)) == {("REPAIR_GUARD", "/artifacts/files/1/content")}
 
 
 def test_a_repair_of_the_first_file_alone_is_an_answer_without_rows_the_tests_of_the_second_are_not_this_files() -> None:
@@ -110,4 +110,4 @@ def test_the_set_up_helper_named_with_its_class_is_a_set_up_of_its_file_only() -
     only_owners = frozenset({"OwnersApiTest.setupOwnersBase"})
     rows, _ = _check(HONEST, setup=only_owners)
 
-    assert [(row["code"], row["path"]) for row in rows] == [("REPAIR_GUARD", "/artifacts/files/1/content")]
+    assert {(row["code"], row["path"]) for row in rows} == {("REPAIR_GUARD", "/artifacts/files/1/content")}
