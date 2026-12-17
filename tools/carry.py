@@ -1338,7 +1338,6 @@ def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequ
     cut = _cut(found, plan, rows, row, batch, {"digest": batch["context_receipt_digest"]})
     needs = asked_of(row["needs"], found.get("choice", {}).get("through_with", {}), owned)  # a through case is asked for where the batch holds the other requirement of it
     fragment = row["fragment"]
-    held = [*(case["case_id"] for case in fragment.get("test_cases", ())), *(item["requirement_id"] for item in fragment.get("requirements", ()))]  # the ids the source batch held: none is taken again
     mixed = bool(fresh or needs or row["dropped"])  # a case of the batch that does not go is its generator's to write again, whatever the requirements say
     entry = {"batch_id": batch["batch_id"], "namespace": batch["namespace"], "origin": row["origin"],
              "content": pasted_digest(cut, carried, {case["case_id"] for case in part["cases"]}, {item["capability_id"] for item in part["operations"]}) if mixed else content_digest(cut),
@@ -1346,7 +1345,7 @@ def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequ
              "cases": [{"case_id": case["case_id"], "digest": case_digest(case)} for case in part["cases"]],
              "operations": [{"capability_id": item["capability_id"], "digest": json_digest(item)} for item in part["operations"]]}
     if mixed:  # a batch the code answers alone says nothing of these: its bytes are what they were
-        entry.update({"kind": "mixed", "fresh": fresh, "dropped": row["dropped"], "needs": needs, "next_numbers": next_numbers(cut, batch["namespace"], held)})
+        entry.update({"kind": "mixed", "fresh": fresh, "dropped": row["dropped"], "needs": needs, "next_numbers": next_numbers(cut, batch["namespace"], held_ids(fragment))})
     return entry
 
 
@@ -1481,17 +1480,23 @@ def next_numbers(cut: Mapping[str, Any], namespace: str, held: Iterable[str] = (
             "requirement": above([*(row.get("requirement_id") for row in cut.get("requirements", ())), *kept], "CREQ")}
 
 
+def held_ids(fragment: Mapping[str, Any]) -> list[str]:
+    """The ids of the cases and canonical requirements the source batch *fragment* held: those the code did not carry are not given again, by the file of ready cases and by a refusal alike."""
+    return [*(case["case_id"] for case in fragment.get("test_cases", ())), *(item["requirement_id"] for item in fragment.get("requirements", ()))]
+
+
 def _bare(row: Mapping[str, Any]) -> dict[str, Any]:
     return {name: item for name, item in row.items() if name != "display_order"}
 
 
-def occupied_rows(cut: Mapping[str, Any], answer: Any, namespace: str) -> list[dict[str, str]]:
+def occupied_rows(cut: Mapping[str, Any], answer: Any, namespace: str, held: Iterable[str] = ()) -> list[dict[str, str]]:
     """The rows of ``diagnostics`` for what the *answer* of a generator wrote under an id the carried part *cut* holds, with other bytes: a case, a canonical requirement, an
     operation.  The id is taken: «номер занят перенесённым …; новые — с N» (``next_numbers``) — never swapped for the cut's quietly, which loses what the model wrote.  The
-    same bytes are the copy of one (``glue`` restores it); a mapping is no number the model picks; an id that is no text is the schema's to refuse."""
+    same bytes are the copy of one (``glue`` restores it); a mapping is no number the model picks; an id that is no text is the schema's to refuse.  *held* — the ids of the source
+    batch (``held_ids``): the number named goes past them, as the file's ``next_numbers`` does."""
     if not isinstance(answer, dict) or answer.get("status") != "COMPLETE":
         return []
-    first = next_numbers(cut, namespace)
+    first = next_numbers(cut, namespace, held)
     cases, creqs = f"TC-{namespace}-{first['case']:04d}", f"CREQ-{namespace}-{first['requirement']:04d}"
     rows: list[dict[str, str]] = []
     for key, ident in _GLUED[1:]:
@@ -1705,7 +1710,7 @@ def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_i
         return Pasted(value, [], [], [])
     cut, row, proved = _cut_of(root, attempt_id, batch_id)
     glued, filled = glue(cut, value)
-    return Pasted(glued, filled, occupied_rows(cut, value, str(cut["namespace"])), pasted_operations(proved, row["batch"]["namespace"]))
+    return Pasted(glued, filled, occupied_rows(cut, value, str(cut["namespace"]), held_ids(row["fragment"])), pasted_operations(proved, row["batch"]["namespace"]))
 
 
 def paste_carried(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Any) -> tuple[Any, list[str]]:

@@ -176,7 +176,8 @@ def test_the_number_a_refusal_starts_from_goes_past_the_ids_the_code_did_not_car
     answer = _writing()
     answer["requirements"].append({"requirement_id": "CREQ-B1-001", "text": "Иначе"})
     rows = carry.occupied_rows(_cut(), answer, "B1", ["TC-B1-007", "CREQ-B1-005"])  # the ids of the source batch that did not go: `next_numbers` of the file does not give them again
-    assert "новые кейсы — с TC-B1-0008" in rows[0]["message"] and "новые канонические требования — с CREQ-B1-0006" in rows[1]["message"]
+    said = " | ".join(row["message"] for row in rows)
+    assert "новые кейсы — с TC-B1-0008" in said and "новые канонические требования — с CREQ-B1-0006" in said
 
 
 def test_the_refusal_of_a_taken_number_names_the_number_the_file_of_ready_cases_names(monkeypatch: Any) -> None:
