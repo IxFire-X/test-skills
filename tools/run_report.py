@@ -1272,7 +1272,7 @@ def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict
         # the journal binds a plan (the generator was asked with it) that cannot be read now: the decision file has no event — it is not the scope
         return {"refused": {"code": "SCOPE_PLAN_UNREADABLE", "fix": fix_for("SCOPE_PLAN_UNREADABLE")}}
     try:
-        scope = scope_state(root, attempt_id, state)
+        scope = scope_state(root, attempt_id, state, round_after_plan=True)
     except ScopeRefused as error:  # a decision file that is not the human's answer: the report says so (a ScopeRefused is a ValueError, below)
         if published is None:
             fix = str(error).split("fix: ", 1)[1] if "fix: " in str(error) else fix_for(error.code)  # the text the status prints; the table when it has none

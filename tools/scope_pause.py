@@ -371,11 +371,13 @@ def reason_texts(reasons: Sequence[Mapping[str, Any]]) -> list[str]:
     return [str(row["text"]) for row in reasons]
 
 
-def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, raw: bool = False) -> dict[str, Any]:
+def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, raw: bool = False,
+                round_after_plan: bool = False) -> dict[str, Any]:
     """``pending`` — a reason to stop holds (``reasons``), the human has not answered and the run was not started with ``--no-pause``.  ``marker``: the caller's own
     read of :data:`marker_of` over ``state``, not read a second time.  ``round`` — the earlier run whose stop this run goes on after (``round_before``): the reasons of the
     marker stay named in ``reasons`` and ``gaps``, they do not stop; the request of the human always does.  *raw*: as the run stood before any answer and any round — for
-    ``round_before`` to ask an earlier run whether it stopped."""
+    ``round_before`` to ask an earlier run whether it stopped.  The round is asked while the plan is not published (after it nothing is left to stop, and every later command would pay for the
+    read of the earlier runs); *round_after_plan*: the report asks it for its line anyway."""
     from tools import pilot_state
 
     root = Path(run_root).resolve()
@@ -392,11 +394,12 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
     reasons = reasons_of(gaps, requested)
     marked = bool(gaps)  # a reason of the marker (1–3) holds
+    open_ = (marked or requested) and decision is None and not no_pause and not raw  # nothing answered, nothing lifted by the human
+    published = plan_of(root, attempt_id, state) if open_ else None  # the plan that is published closes the question: a run begun before the update has it and no answer, and none can be given to it
     lifted = None
-    if marked and not requested and not no_pause and decision is None and not raw:
+    if open_ and marked and not requested and (published is None or round_after_plan):
         lifted = round_before(root, attempt_id, state)  # asked only where it can change the stop: a run with no reason reads no earlier run
-    held = (marked and lifted is None or requested) and decision is None and not no_pause
-    return {"pending": held and not raw and plan_of(root, attempt_id, state) is None, "gaps": gaps, "decision": decision, "no_pause": no_pause,  # the plan that is published closes the question: a run begun before the update has it and no answer, and none can be given to it
+    return {"pending": open_ and (marked and lifted is None or requested) and published is None, "gaps": gaps, "decision": decision, "no_pause": no_pause,
             "known": marker is not None, "reasons": reasons, "round": lifted, "requested": requested}
 
 
