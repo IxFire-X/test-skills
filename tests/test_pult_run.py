@@ -294,3 +294,27 @@ def test_a_report_with_nothing_left_out_does_not_read_the_marker(monkeypatch: py
     monkeypatch.setattr(pult, "build", lambda *_args, **_given: {"data": None, "reason": "NO_NUMBER"})
     handed = {"document": {"source_requirements": [], "document_id": "x", "revision": 1}, "unreadable": False}
     assert run_report._page(Path("."), {}, [], "a", {"events": []}, [], [], handed)[2] == {"error": "NO_NUMBER"}
+
+
+def test_the_page_is_given_what_the_report_knows_of_the_tests_the_state_and_the_requirements_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import orchestrate_test_case_revision, pult, run_report, scope_pause
+    from tools.automation_validation import automation_sha256
+
+    automation = {"artifacts": {"generated_files": [{"file_id": "FILE-1", "path": "tests/t.py"}],
+                                "generated_symbols": [{"file_id": "FILE-1", "symbol_id": "S1", "locator": {"kind": "python_module_function", "function_name": "test_a"}}],
+                                "implementation_relations": [{"case_id": "TC-1", "file_id": "FILE-1", "symbol_id": "S1", "kind": "assertion"}]}}
+    given: dict = {}
+    monkeypatch.setattr(run_report, "read_attempt_receipt", lambda *_args: {"record": {"payload": {"automation_sha256": automation_sha256(automation)}}})
+    monkeypatch.setattr(run_report, "automation_artifact", lambda *_args: automation)
+    monkeypatch.setattr(run_report, "receipt_documents", lambda *_args: {})
+    monkeypatch.setattr(orchestrate_test_case_revision, "shown_numbers", lambda *_args, **_given: {})
+    monkeypatch.setattr(scope_pause, "marker_of", lambda *_args: {"marker": True})
+    monkeypatch.setattr(scope_pause, "requirements_of", lambda _marker: [{"source_requirement_id": "SREQ-3", "display_order": 3, "text": "Слова", "provenance": []}])
+    monkeypatch.setattr(pult, "build", lambda *args, **_given: given.update(notes=args[4], tied=args[8], result=args[9], out=args[10]) or {"data": None, "reason": "NO_NUMBER"})
+    handed = {"document": {"source_requirements": [], "document_id": "x", "revision": 1}, "unreadable": False}
+    report = {"execution_stats": {"total": 1, "passed": 1, "failed": 0, "errors": 0}, "acceptance": {"outcome": "REWORK"}, "counts": {"completion": "COMPLETE", "accepted": True, "automation": True, "execution": "PASS"},
+              "unconfirmed": {"without_case": ["SREQ-3"], "cut_marks": {"SREQ-3": "TBD"}}}
+    warnings = ["SREQ-3 вопрос (docs/feature.md:3) — не сказано, какой код вернёт отказ — какой код ответа должен вернуть отказ?"]  # a question only for a requirement the marker has
+    run_report._page(Path("."), report, warnings, "a", {"events": []}, [], [], handed)
+    assert (given["tied"], given["result"]["state"], [(row["source_requirement_id"], row["why"]) for row in given["out"]], [(note["kind"], note["number"]) for note in given["notes"]]) == (
+        {("tests/t.py", "test_a"): ["TC-1"]}, "not_accepted", [("SREQ-3", "в тексте «TBD»")], [("question", "SREQ-3")])

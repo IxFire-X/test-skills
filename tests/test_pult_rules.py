@@ -68,6 +68,12 @@ def test_failed_tests_of_a_run_that_is_not_accepted_are_counted_as_before() -> N
     assert line == "Прогон не принят: упали 2 автотеста из 4"
 
 
+def test_a_test_that_fell_before_its_check_is_said_so() -> None:
+    rows = [_fail("test_tc_3", failure_class="setup"), _fail("test_tc_4", failure_class="check")]
+    line = _data(report=_ran(rows), tied=TIED, result={"state": "not_accepted", "tests": ""}, **_proof(["S1", "S2"], ["S3", "S4"], FOUR_TESTS))["result"]["line"]
+    assert line == "Прогон не принят: упали 2 автотеста из 4, из них 1 не дошёл до проверки: не удалась подготовка"
+
+
 def test_failed_tests_that_name_no_case_are_said_so() -> None:
     line = _data(report=_ran([_fail("test_x")]), result={"state": "not_accepted", "tests": ""})["result"]["line"]
     assert line == "Прогон не принят: упал 1 автотест из 4; у 1 не определить, какой кейс"
@@ -147,6 +153,10 @@ def test_the_words_why_a_requirement_was_left_out_are_under_the_rule_of_the_secr
     assert _requirement(_data(sources={DOC: WITH_CUT}, left_out=[_cut(why=SECRET)]), "T03")["cut"] == HIDDEN
 
 
+def test_a_requirement_the_plan_left_out_stands_where_the_marker_has_it() -> None:
+    assert [row["code"] for row in _data(sources={DOC: WITH_CUT}, left_out=[_cut(display_order=0)])["requirements"]][0] == "T03"
+
+
 def test_a_requirement_the_plan_left_out_stands_after_the_ones_before_it_in_the_document() -> None:
     assert [row["code"] for row in _data(sources={DOC: WITH_CUT}, left_out=[_cut()])["requirements"]] == ["U01", "U02", "T01", "T02", "T03"]
 
@@ -201,6 +211,16 @@ def test_a_fall_that_cannot_be_tied_at_all_makes_every_case_unsure() -> None:
 
 def test_a_run_whose_falls_are_all_tied_has_no_unsure_case() -> None:
     assert _data(report=_ran([_fail("test_tc_3")]), tied=TIED, **_proof(["S1", "S2", "S4"], ["S3"], FOUR_TESTS))["unsure"] == []
+
+
+def test_a_requirement_whose_case_fell_is_bad_even_where_another_fall_is_unsure() -> None:
+    data = _data(report=_ran([_fail("test_tc_1"), _fail("test_x")]), tied=TIED, **_proof(["S2", "S3", "S4"], ["S1"], FOUR_TESTS))
+    assert [_requirement(data, code)["tested"] for code in ("U01", "U02")] == ["bad", "unsure"]
+
+
+def test_a_requirement_the_unsure_fall_may_belong_to_has_no_tick() -> None:
+    facts = _facts(report=_ran([_fail("test_x")]), **_proof(["S1", "S2", "S3", "S4"], [], FOUR_TESTS))
+    assert ([row["tested"] for row in facts["data"]["requirements"]], facts["summary"]["code"]["proven"]) == (["unsure"] * 4, {"x": 0, "y": 4})
 
 
 def test_the_requirement_of_a_case_that_fell_is_not_proved_and_the_others_are() -> None:

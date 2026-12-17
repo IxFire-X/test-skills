@@ -205,7 +205,7 @@ def cases_of_tests(execution: Mapping[str, Any], automation: Mapping[str, Any] |
     names = _method_index(execution, automation)
     found: dict[tuple[str, str], list[str]] = {}
     try:
-        relations = automation["artifacts"]["implementation_relations"] if names and automation else []
+        relations = automation["artifacts"]["implementation_relations"] if automation else []
     except (KeyError, TypeError):
         return {}
     for row in relations:
