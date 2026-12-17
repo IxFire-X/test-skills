@@ -226,7 +226,7 @@ def test_a_reader_of_a_cut_file_writes_nothing(tmp_path: Path, capsys: pytest.Ca
 
 # ---- the matrix of cuts: between a file and its event, at every receipt and closure file of mode B after the review ------------------
 
-REPORTS_OF_REPORT = frozenset({"report.md", "report.json", "questions-for-analyst.md"})  # what ``report`` writes: its own pages
+REPORTS_OF_REPORT = frozenset({"report.md", "report.json", "questions-for-analyst.md"})  # what ``report`` writes: its own pages (and the page of the acceptance beside the cases, ``.priemka.html``)
 
 
 def _readers_leave_the_run(run_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -235,7 +235,7 @@ def _readers_leave_the_run(run_root: Path, capsys: pytest.CaptureFixture[str]) -
     for command in ("status", "report"):
         main([command, "--project", str(run_root.parent.parent), "--run", run_root.name])
     capsys.readouterr()
-    assert {name: data for name, data in _files(run_root).items() if name not in REPORTS_OF_REPORT} == before
+    assert {name: data for name, data in _files(run_root).items() if name not in REPORTS_OF_REPORT and not name.endswith(".priemka.html")} == before
 
 
 def test_an_unbound_inputs_file_does_not_abandon_a_preparation(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:

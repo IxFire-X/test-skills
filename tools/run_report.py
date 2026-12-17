@@ -2254,12 +2254,13 @@ def _write_report(project: Path, run_id: str) -> list[str]:
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "analyst_other": other_questions(questions), "page": page}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
-        **({page_name: page_data} if page_name and page_data else {}),
     }
     written = []
     for name, data in outputs.items():
         atomic_write_confined_bytes_at_root(project, root, root / name, data)
         written.append(str(root / name))
+    if page_name and page_data:  # beside the cases, not among the three files the answer of the command names
+        atomic_write_confined_bytes_at_root(project, root, root / page_name, page_data)
     if not page_name:  # a page of an earlier report is no page of this one
         for path in sorted((root / "published").glob("*.priemka.html")):
             if (data := read_confined_bytes(project, root, path)) is not None:

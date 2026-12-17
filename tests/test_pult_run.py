@@ -220,3 +220,11 @@ def test_an_effective_file_that_cannot_be_read_is_handed_as_unreadable(tmp_path:
     handed: dict = {}
     build_report(run["project"], run["run_root"].name, None, handed)
     assert (handed["document"], handed["unreadable"]) == (None, True)
+
+
+def test_the_answer_of_the_report_names_three_files_and_the_page_is_none_of_them(tmp_path: Path) -> None:
+    from tools.run_report import write_report
+
+    pack, run, coordinates = _finished(tmp_path)
+    assert sorted(Path(path).name for path in write_report(run["project"], run["run_root"].name)) == ["questions-for-analyst.md", "report.json", "report.md"]
+    assert len(_pages(run)) == 1
