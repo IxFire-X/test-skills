@@ -244,11 +244,11 @@ def _reason_words(reason: Mapping[str, Any]) -> str:
     return f"без кейса {'осталось требование' if len(names) == 1 else 'остались требования'} {', '.join(names[:TOP])}{more}"
 
 
-def _trust_line(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any]) -> str:
-    """The first words of the report and of the page: the cases may be trusted, or what to look at before they are loaded (two reasons at most)."""
+def _trust_words(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any]) -> tuple[str, str]:
+    """The first words of the report and of the page as ``(head, why)``: the cases may be trusted, or what to look at before they are loaded (two reasons at most)."""
     if reasons:
-        return "Просмотрите кейсы перед загрузкой: " + "; ".join(_reason_words(reason) for reason in reasons[:2]) + "."
-    return f"Кейсам можно верить: ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок, у каждого требования есть кейс."
+        return "Просмотрите кейсы перед загрузкой", "; ".join(_reason_words(reason) for reason in reasons[:2])
+    return "Кейсам можно верить", f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок, у каждого требования есть кейс"
 
 
 def _tests_state(report: Mapping[str, Any]) -> str:
@@ -319,7 +319,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     automation it ran — only for the requirements the tests proved."""
     acceptance, counts, canaries = report.get("acceptance") or {}, report.get("counts") or {}, report.get("review_canaries") or {}
     if document is None:
-        return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED"}], "line": _trust_line([{"code": "NOT_ACCEPTED"}], {})}, "tests_state": _tests_state(report)}}
+        return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED"}], "line": "{}: {}.".format(*_trust_words([{"code": "NOT_ACCEPTED"}], {}))}, "tests_state": _tests_state(report)}}
     rows = _requirements(document, sources)
     code_of = {sid: row["code"] for row in rows for sid in row["sids"]}
     by_canon: dict[str, list[str]] = {}
@@ -401,8 +401,9 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         reasons.append({"code": "CANARIES", "caught": canaries.get("caught"), "seeded": canaries.get("seeded")})
     if without:
         reasons.append({"code": "NO_CASE", "codes": without})
-    line = _trust_line(reasons, canaries)
-    data["says"] = {"ok": not reasons, "line": line}
+    head, why = _trust_words(reasons, canaries)
+    line = f"{head}: {why}."
+    data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line}
     weight = Counter(code for code in home.values() if code != THROUGH)
     asked_codes = [row["code"] for row in rows if row["ask"]]
     ranked = sorted(asked_codes, key=lambda code: (-weight[code], asked_codes.index(code)))
