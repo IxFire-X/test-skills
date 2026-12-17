@@ -393,3 +393,14 @@ def test_a_dry_run_of_a_bad_answer_is_refused_and_records_nothing(offered) -> No
 
     assert code != 0 and "REPAIR_VERDICT_MISSING" in str(output)
     assert not [event for event in _events(run_root, "MODEL_RESPONSE_RECEIVED") if event["stage_instance_id"] == "tc-to-autotest:repair"]
+
+
+def test_a_repair_that_does_not_read_back_is_refused_where_the_view_for_the_reviewer_is_built(offered, monkeypatch: pytest.MonkeyPatch) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    monkeypatch.setattr(repair_circle, "review_view_bytes", lambda *_args: (_ for _ in ()).throw(KeyError("repair-input")))
+
+    code, output = prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
+
+    assert code != 0 and "REPAIR_INPUT_UNREADABLE" in str(output) and "finish" in str(output)

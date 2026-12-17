@@ -954,7 +954,10 @@ def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_i
                           and event.get("stage_instance_id") == REPAIR_GENERATOR), None)
         if candidate is None:
             return []
-        data = from_mode_b("repair_circle", "review_view_bytes")[0](project, root, attempt_id)
+        try:
+            data = from_mode_b("repair_circle", "review_view_bytes")[0](project, root, attempt_id)
+        except (KeyError, StopIteration, OSError, TypeError, ValueError, IndexError) as error:  # a receipt or the answer of the repairer that does not read back: the view cannot be built
+            raise ValueError(f"REPAIR_INPUT_UNREADABLE: вход починки или ответ правщика не читаются ({str(error)[:80]}): вид правки для ревьюера не построить; fix: повтори команду, если не помогает — закрой прогон командой finish") from error
         target = Path(root) / "review-views" / (candidate.removeprefix("sha256:") + ".repair.md")
         _write_view(project, root, target, data, write_views)
         return [{"digest": candidate, "path": str(target), "bytes": len(data), "basis": "правка"}]
