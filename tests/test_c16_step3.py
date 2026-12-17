@@ -18,13 +18,12 @@ from tools import carry, run_facts, run_report
 
 FILE = "TCDOC-d.r2.zephyr-scale.csv"
 NEW_FILE = "TCDOC-d.r2.zephyr-scale.только-новые-1.csv"
-PREVIOUS = "TCDOC-d.r1.zephyr-scale.csv"
 
 
 def _facts(**more: Any) -> dict[str, Any]:
     """What the report knows of a repeat that carried 2 of 3 cases and wrote one anew."""
-    return {"carried": 2, "cases": 3, "run_id": "a" * 32, "models": "m", "affected": ["SREQ-0002"], "anew": ["TC-B1-0002"], "anew_labels": ["ТК-2"], "previous_file": "TCDOC-d.r1.html", "previous_csv": PREVIOUS,
-            "csv_file": FILE, "csv_cases": 3, "new_file": NEW_FILE, "new_cases": 1, "changed": ["P03"], **more}
+    return {"carried": 2, "cases": 3, "run_id": "a" * 32, "models": "m", "affected": ["SREQ-0002"], "anew": ["TC-B1-0002"], "anew_labels": ["ТК-2"], "previous_file": "TCDOC-d.r1.html",
+            "csv_file": FILE, "csv_cases": 3, "new_file": NEW_FILE, "new_cases": 1, "changed": ["P03"], "previous_day": "17.12.2026", **more}
 
 
 def _text(lines: list[str]) -> str:
@@ -74,24 +73,62 @@ def test_nothing_is_left_of_a_set_every_case_of_which_stands() -> None:
     assert carry.old_cases_left(_document(["а"], [(1,)]), {"TC-1"}, set()) == ([], [])
 
 
+# ---- of those that are replaced: written again, checked a removed one too, or just not there -------------------------------------------------------
+
+def _split(standing: set[str], removed: set[str], carried: set[str], unsure: set[str] = frozenset()) -> tuple[list[str], list[str], list[str]]:
+    """``(replaced, with_removed, absent)`` of the cases of ``_cross()`` (TC-1: the first requirement, TC-2: the second, TC-3: both, TC-4: the third, TC-5: the fourth);
+    *carried*: the requirements of the earlier set that the new run carried, *removed* those known to be gone, *unsure* those of which one of two is."""
+    source = _cross()
+    _gone, left = carry.old_cases_left(source, standing, removed)
+    return carry.split_left(source, left, removed, carried, unsure)
+
+
+def test_a_case_of_a_requirement_written_again_is_replaced() -> None:
+    assert _split({"TC-1", "TC-4", "TC-5"}, set(), {"SREQ-0001", "SREQ-0003", "SREQ-0004"}) == (["TC-2", "TC-3"], [], [])
+
+
+def test_a_case_that_checked_a_removed_requirement_and_one_that_stays_has_nothing_in_its_place() -> None:
+    assert _split({"TC-1", "TC-4", "TC-5"}, {"SREQ-0002"}, {"SREQ-0001", "SREQ-0003", "SREQ-0004"}) == ([], ["TC-3"], [])
+
+
+def test_a_case_that_checked_a_removed_requirement_and_one_written_again_is_replaced() -> None:
+    assert _split({"TC-4", "TC-5"}, {"SREQ-0002"}, {"SREQ-0003", "SREQ-0004"}) == (["TC-1", "TC-3"], [], [])
+
+
+def test_a_case_that_is_left_out_of_a_requirement_that_stays_is_only_absent() -> None:
+    assert _split({"TC-2", "TC-3", "TC-4", "TC-5"}, set(), {"SREQ-0001", "SREQ-0002", "SREQ-0003", "SREQ-0004"}) == ([], [], ["TC-1"])
+
+
+def test_a_requirement_of_which_one_is_gone_and_which_is_not_known_leaves_its_cases_only_absent() -> None:
+    assert _split({"TC-1", "TC-4", "TC-5"}, set(), {"SREQ-0001", "SREQ-0003", "SREQ-0004"}, unsure={"SREQ-0002"}) == ([], [], ["TC-2", "TC-3"])
+
+
 # ---- what to do in Zephyr, first --------------------------------------------------------------------------------------------------------------
 
 def test_the_section_of_zephyr_says_which_file_to_load_where_the_earlier_set_is_there_and_where_it_is_not() -> None:
     lines = run_report._zephyr_lines(_facts())
     assert lines[:2] == ["## Что делать в Zephyr", ""]
-    assert f"- Набор {PREVIOUS} уже загружен — загрузите только новое: {NEW_FILE} (1 кейс)." in lines  # the file of the earlier set is named: the third run in a row may have skipped the second
-    assert f"- Не загружали — загрузите всё: {FILE} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
+    assert f"- Набор прошлого прогона (aaaaaaaa, 17.12.2026) уже загружен — загрузите только новое: {NEW_FILE} (1 кейс)." in lines  # the earlier set by its run and day: the name of its file is the name of this one
+    assert f"- Не загружали — загрузите весь набор этого прогона: {FILE} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
 
 
-def test_where_the_earlier_run_does_not_read_the_earlier_set_is_not_named_by_a_file() -> None:
-    lines = run_report._zephyr_lines(_facts(previous_csv=None))
-    assert f"- Прошлый набор уже загружен — загрузите только новое: {NEW_FILE} (1 кейс)." in lines
-    assert f"- Прошлый набор не загружали — загрузите всё: {FILE} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
+def test_the_two_sets_of_one_document_and_one_revision_are_never_named_alike() -> None:
+    """Live (A1): the earlier set and this one are both «…r1.zephyr-scale.csv»; the person loaded the wrong one or took all for loaded."""
+    lines = run_report._zephyr_lines(_facts())
+    first, second = (next(row for row in lines if row.startswith(start)) for start in ("- Набор прошлого прогона", "- Не загружали"))
+    assert FILE not in first and "aaaaaaaa" in first and "17.12.2026" in first
+    assert FILE in second and "aaaaaaaa" not in second and "этого прогона" in second
+
+
+def test_where_the_journal_of_the_earlier_run_does_not_say_when_it_ended_the_set_is_named_by_its_run_alone() -> None:
+    lines = run_report._zephyr_lines(_facts(previous_day=None))
+    assert f"- Набор прошлого прогона (aaaaaaaa) уже загружен — загрузите только новое: {NEW_FILE} (1 кейс)." in lines
+    assert f"- Прошлый набор не загружали — загрузите весь набор этого прогона: {FILE} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
 
 
 def test_where_nothing_is_new_there_is_no_second_file_and_no_warning_of_two() -> None:
     text = _text(run_report._zephyr_lines(_facts(new_file=None, new_cases=0)))
-    assert f"- Набор {PREVIOUS} уже загружен — новых кейсов нет, загружать нечего." in text and "Оба файла" not in text and "только-новые" not in text
+    assert "- Набор прошлого прогона (aaaaaaaa, 17.12.2026) уже загружен — новых кейсов нет, загружать нечего." in text and "Оба файла" not in text and "только-новые" not in text
 
 
 def test_the_cases_of_requirements_that_are_gone_are_for_the_archive() -> None:
@@ -99,9 +136,31 @@ def test_the_cases_of_requirements_that_are_gone_are_for_the_archive() -> None:
     assert "- Уберите в архив: ТК-5…7 прошлого набора — их требований в документе больше нет." in lines
 
 
+@pytest.mark.parametrize(("facts", "line"), [
+    ({"gone": ["ТК-36"]}, "- Уберите в архив: ТК-36 прошлого набора — его требования в документе больше нет."),
+    ({"replaced": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — вместо него написаны новые. Лишний уберите в архив."),
+    ({"with_removed": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — в новом наборе его нет: он проверял и удалённое требование. Не нужен — уберите в архив."),
+    ({"absent": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — в новом наборе его нет. Лишний уберите в архив."),
+], ids=["gone", "replaced", "with_removed", "absent"])
+def test_one_case_is_said_in_the_singular(facts: dict[str, Any], line: str) -> None:
+    assert line in run_report._zephyr_lines(_facts(**facts))
+
+
 def test_the_cases_that_were_replaced_are_for_the_human_to_check() -> None:
     lines = run_report._zephyr_lines(_facts(replaced=["ТК-1", "ТК-3"]))
     assert "- Проверьте: ТК-1, ТК-3 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines
+
+
+def test_cases_that_checked_a_removed_requirement_too_are_not_said_to_be_replaced() -> None:
+    """Live (the removal of T02): ТК-33…35 checked it together with a requirement that stays, nothing was written in their place; ТК-53 and ТК-64 were written again."""
+    lines = run_report._zephyr_lines(_facts(replaced=["ТК-53", "ТК-64"], with_removed=["ТК-33", "ТК-34", "ТК-35"]))
+    assert "- Проверьте: ТК-53, ТК-64 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines
+    assert "- Проверьте: ТК-33…35 прошлого набора — в новом наборе их нет: они проверяли и удалённое требование. Не нужны — уберите в архив." in lines
+
+
+def test_cases_that_do_not_stand_for_no_reason_the_code_counted_are_only_said_to_be_absent() -> None:
+    lines = run_report._zephyr_lines(_facts(absent=["ТК-7"]))
+    assert "- Проверьте: ТК-7 прошлого набора — в новом наборе его нет. Лишний уберите в архив." in lines and "вместо" not in _text(lines)
 
 
 def test_where_nothing_is_new_the_cases_that_do_not_stand_are_not_said_to_be_replaced() -> None:
@@ -112,13 +171,13 @@ def test_where_nothing_is_new_the_cases_that_do_not_stand_are_not_said_to_be_rep
 
 def test_where_the_file_of_the_earlier_set_is_not_there_the_numbers_are_of_its_document() -> None:
     lines = run_report._zephyr_lines(_facts(replaced=["ТК-1"], previous_file=None))
-    assert "Номера прошлого набора — по документу кейсов прошлого прогона. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+    assert "Номера прошлого набора — по документу кейсов прогона aaaaaaaa. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
     assert "None" not in _text(lines)
 
 
 def test_the_earlier_file_is_named_where_a_number_of_it_is() -> None:
     lines = run_report._zephyr_lines(_facts(replaced=["ТК-1"]))
-    assert "Номера прошлого набора — по файлу TCDOC-d.r1.html. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+    assert f"Номера прошлого набора — по документу кейсов прогона aaaaaaaa: .pilot-runs/{'a' * 32}/published/TCDOC-d.r1.html. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
 
 
 def test_no_number_of_the_earlier_set_no_word_of_its_file() -> None:
@@ -185,7 +244,15 @@ def test_a_run_that_carries_nothing_has_neither_part() -> None:
 
 def test_finish_says_which_file_to_load_where_the_earlier_set_is_there_and_where_it_is_not() -> None:
     text = run_facts.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 3, "accepted": 3, "removed": 0}, f"published/{FILE}", True, (f"published/{NEW_FILE}", 1))
-    assert text == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите published/{NEW_FILE} (1 кейс); не загружали — published/{FILE}."
+    assert text == (f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите published/{NEW_FILE} (1 кейс); не загружали — загрузите весь набор этого прогона: "
+                    f"published/{FILE}. Оба файла сразу не грузите: будут дубли.")
+
+
+def test_finish_names_the_earlier_set_by_its_run_and_day_as_the_report_does() -> None:
+    text = run_facts.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 3, "accepted": 3, "removed": 0}, f"published/{FILE}", True, (f"published/{NEW_FILE}", 1),
+                                   previous="aaaaaaaa, 17.12.2026")
+    assert text == (f"Кейсы приняты (3 из 3). В Zephyr: набор прошлого прогона (aaaaaaaa, 17.12.2026) уже там — грузите published/{NEW_FILE} (1 кейс); не загружали — "
+                    f"загрузите весь набор этого прогона: published/{FILE}. Оба файла сразу не грузите: будут дубли.")
 
 
 GENERIC = "что из него грузить — в report.md, раздел „Что делать в Zephyr“."

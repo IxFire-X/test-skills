@@ -47,6 +47,12 @@ def alone(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     return run
 
 
+def _earlier(source: dict) -> str:
+    """How the report calls the set of the run ``source``: its run (eight characters) and the day its journal ends."""
+    last = json.loads(next(row for row in reversed((source["run_root"] / "events.jsonl").read_text(encoding="utf-8").splitlines()) if row.strip()))["observed_at"]
+    return f"{source['run_root'].name[:8]}, {last[8:10]}.{last[5:7]}.{last[:4]}"
+
+
 def _lines(*changed: int) -> list[str]:
     """The requirement lines of the document of ``source``; ``changed`` — those that say another thing now."""
     return [f"REQ-{number} " + ("Пользователь видит пустой список. " if number in changed else "Пользователь видит список значений. ") * 60 for number in (1, 2, 3)]
@@ -322,10 +328,11 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     earlier = next((source["run_root"] / "published").glob("*.html")).name  # the document of cases of the earlier run: the numbers «прошлого набора» are its numbers
     time = next(index for index, row in enumerate(lines) if row.startswith("Время: "))
     assert lines[time + 2] == "## Что делать в Zephyr" and lines.index("## Подробнее о повторе") < lines.index("## О прогоне") < lines.index("- Профиль: cases-only-v1")  # the thing to do first, the story after
-    before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name  # the CSV of the earlier run: the section names it, the person may have loaded another one
-    assert f"- Набор {before} уже загружен — загрузите только новое: {new} (1 кейс)." in lines
-    assert f"- Не загружали — загрузите всё: {full} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
-    assert "- Проверьте: ТК-2 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines and f"Номера прошлого набора — по файлу {earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+    before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name  # the CSV of the earlier run is named as the new one: the sets are told apart by their runs
+    assert before == full and f"- Набор прошлого прогона ({_earlier(source)}) уже загружен — загрузите только новое: {new} (1 кейс)." in lines
+    assert f"- Не загружали — загрузите весь набор этого прогона: {full} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
+    assert "- Проверьте: ТК-2 прошлого набора — вместо него написаны новые. Лишний уберите в архив." in lines
+    assert f"Номера прошлого набора — по документу кейсов прогона {source['run_root'].name[:8]}: .pilot-runs/{source['run_root'].name}/published/{earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
     assert "- Написано заново: ТК-2 (1). Изменены требования: REQ-2." in lines  # the number of the document of cases, the number of the requirement in its document
     assert lines[lines.index("## Что делать в Zephyr"):].index("- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).") < lines.index("## Подробнее о повторе")
     assert not [row for row in lines if row.startswith(("- CSV — весь набор", "- Переписаны кейсы требований"))]
@@ -352,8 +359,8 @@ def test_a_file_of_the_earlier_set_that_is_not_in_its_folder_is_not_named(source
     earlier = [*(source["run_root"] / "published").glob("*.html"), *(source["run_root"] / "published").glob("*.md"), *(source["run_root"] / "published").glob("*.zephyr-scale.csv")]
     with _hidden(*earlier):
         lines = run_report.render_markdown(run_report.build_report(repeated["project"], repeated["run_root"].name)[0]).splitlines()
-    assert any(row.startswith("- Прошлый набор уже загружен — загрузите только новое: ") for row in lines) and any(row.startswith("- Прошлый набор не загружали — загрузите всё: ") for row in lines)
-    assert "Номера прошлого набора — по документу кейсов прошлого прогона. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+    assert any(row.startswith(f"- Набор прошлого прогона ({_earlier(source)}) уже загружен — загрузите только новое: ") for row in lines) and any(row.startswith("- Не загружали — загрузите весь набор этого прогона: ") for row in lines)
+    assert f"Номера прошлого набора — по документу кейсов прогона {source['run_root'].name[:8]}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
 
 
 def test_without_the_csv_of_the_set_the_report_does_not_send_to_zephyr(source: dict, repeated: dict) -> None:
@@ -373,7 +380,8 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     assert new.name.endswith(".только-новые-1.csv") and [row[1] for row in only[1:] if row[1]] == [title] and title in [row[1] for row in rows]  # the head and the one case written anew
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)  # the exit code of a run of cases is not zero: nothing is verified by execution
     new_path, full_path = (path.relative_to(source["project"]).as_posix() for path in (new, full))
-    assert finished["human_summary"] == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите {new_path} (1 кейс); не загружали — {full_path}.", finished
+    assert finished["human_summary"] == (f"Кейсы приняты (3 из 3). В Zephyr: набор прошлого прогона ({_earlier(source)}) уже там — грузите {new_path} (1 кейс); не загружали — "
+                                         f"загрузите весь набор этого прогона: {full_path}. Оба файла сразу не грузите: будут дубли."), finished
 
 
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:
@@ -387,9 +395,8 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
     assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
     assert "- Написано заново: ничего. Удалены требования: REQ-3." in lines, lines
-    before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name
-    assert f"- Набор {before} уже загружен — новых кейсов нет, загружать нечего." in lines
-    assert "- Уберите в архив: ТК-3 прошлого набора — их требований в документе больше нет." in lines
+    assert f"- Набор прошлого прогона ({_earlier(source)}) уже загружен — новых кейсов нет, загружать нечего." in lines
+    assert "- Уберите в архив: ТК-3 прошлого набора — его требования в документе больше нет." in lines
     assert not [row for row in lines if "только-новые" in row or "Оба файла" in row] and not list((root / "published").glob("*только-новые*"))  # nothing is new: no second file
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
     assert "новых кейсов нет" not in finished["human_summary"] and "Файл всего набора: " in finished["human_summary"] and "раздел „Что делать в Zephyr“" in finished["human_summary"], finished  # finish does not count what is new: the report does
