@@ -193,3 +193,13 @@ def test_a_value_of_an_operation_that_no_line_named_is_no_stale_check() -> None:
 
 def test_an_operation_on_a_removed_line_has_no_rule() -> None:
     assert _left(_edited(_on_lines(COUNT_OLD, _capability_step(17), cited=2), None)) == {"TC-1": "CASE_REQ_REMOVED"}
+
+
+def test_an_operation_whose_place_the_receipt_does_not_know_is_only_told_to_the_reviewer() -> None:
+    """The source carried the case itself and its receipt records no place of the operation: the code cannot tell that the line is the operation's, so it does not say stale."""
+    from tests.test_c16_round2 import _recorded
+
+    source = _on_lines(COUNT_OLD, _capability_step(17), cited=2)
+    rows = [{**row, "text": COUNT_NEW} if row["source_requirement_id"] == "SREQ-0001" else row for row in source["source_requirements"]]
+    plan = carry_plan(source, rows, earlier=_recorded(source, {"cases": {"TC-2": []}}, only=("TC-2",)))
+    assert "TC-2" not in _left(plan) and plan["operations_to_check"] == {"OP-1": ["TC-2"]}
