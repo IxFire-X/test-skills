@@ -268,6 +268,14 @@ def test_all_failed_tests_of_a_stand_name_the_variable_of_the_stand_address() ->
     assert any(ADDRESS in line for line in _acceptance_lines(_stand_report(_stand_groups("boom", "bang", "crash", "bump"), 4, 4)))  # four causes, nothing passed
 
 
+def test_all_failed_tests_say_that_the_set_up_of_the_tests_may_be_the_cause_if_the_address_and_the_access_are_right() -> None:
+    from tools.run_report import _acceptance_lines
+
+    lines = [line for line in _acceptance_lines(_stand_report(_stand_groups("boom", "bang", "crash", "bump"), 4, 4)) if "Упали все автотесты" in line]
+
+    assert len(lines) == 1 and "Если адрес и доступ верны, дело может быть в подготовке тестов." in lines[0]
+
+
 def test_a_run_in_process_says_nothing_of_the_address() -> None:
     from tools.run_report import _acceptance_lines
 
