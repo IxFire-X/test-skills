@@ -935,13 +935,14 @@ def _run_in_progress(project: Path, root: Path, request: Mapping[str, Any] | Non
         "message": "для этого проекта, документа и профиля уже есть незавершённый прогон; новый не создан",
         "fix": (f"продолжите его: {python} status --project {printed(project)} --run {root.name}; "
                 f"{finish}нужен ещё один прогон рядом или этот не закрыть — "
-                + (_scan_command(project, request, extra=("--new-run",)) if request is not None else "повторите этот scan с флагом --new-run")),
+                + (_scan_command(project, request, extra=("--new-run",), pause=True) if request is not None else "повторите этот scan с флагом --new-run")),
     }
 
 
-def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[str] = ()) -> str:
+def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[str] = (), pause: bool = False) -> str:
     """The scan of the same request, its flags as given — printed for the human; the code never runs it.  Every value through
-    ``printed`` (``COMMAND_NOT_PRINTABLE`` for one that cmd.exe, PowerShell or sh would read otherwise)."""
+    ``printed`` (``COMMAND_NOT_PRINTABLE`` for one that cmd.exe, PowerShell or sh would read otherwise).  *pause*: the request of the human to stop after the marking is kept — for
+    the request that was refused just now, not for the scan of the next run after one that was left (it is of one run)."""
     parts = [f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)}"]
     if request.get("module"):
         parts.append(f"--module {printed(request['module'])}")
@@ -955,6 +956,8 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
         parts.append("--accept-self-review")
     if request.get("no_pause"):
         parts.append("--no-pause")
+    if pause and request.get("pause"):
+        parts.append("--pause")
     if request.get("disposition_policy"):
         parts.append(f"--disposition-policy {command_token(request['disposition_policy'])}")
     if request.get("reference"):
