@@ -143,3 +143,53 @@ def test_the_reviewer_view_names_a_direct_request_as_an_operation_and_the_cases_
             if "CV_CARRIED_OPERATION" in row]
     assert told == [f"- CV_CARRIED_OPERATION: операция DELETE /api/articles описана по строке требования SREQ-0001, которую правка изменила; её зовут перенесённые кейсы (1): {first} "
                     f"— и новые (1): {second}. Проверь, что они ещё верны: перенесённые остались как были."]
+
+
+# ---- the same of an operation of the project (a capability), no HTTP in the case ------------------------------------------------------------------
+
+def _capability_step(value: int | str) -> dict[str, Any]:
+    """A step that calls the operation OP-1 and expects the result ``count`` to equal *value*."""
+    return {"operation": {"kind": "project_action", "capability_id": "OP-1"}, "inputs": [],
+            "expectations": [{"assertions": [{"actual": {"kind": "step_output", "name": "count"}, "operator": "equals", "expected": {"kind": "literal", "value": value}}]}]}
+
+
+def _on_lines(line: str, step: dict[str, Any], *, cited: int) -> dict[str, Any]:
+    """The first requirement is *line*, TC-2 calls OP-1 by *step*; the requirements stand on the lines 1, 3, 5, … of a document and the description of OP-1 cites the line *cited*."""
+    source = _source(line, step)
+    for number, row in enumerate(source["source_requirements"], start=1):
+        row["provenance"] = [f"docs/spec.md:{2 * number - 1} — x"]
+    source["operation_capabilities"] = [{"capability_id": "OP-1", "provenance": [f"docs/spec.md:{cited} — x"]}]
+    return source
+
+
+COUNT_OLD, COUNT_NEW = "L03. Список отдаёт по умолчанию 17 записей.", "L03. Список отдаёт по умолчанию 18 записей."
+
+
+def test_a_case_that_calls_an_operation_of_the_changed_line_and_waits_for_a_value_it_no_longer_names_is_not_carried() -> None:
+    plan = _edited(_on_lines(COUNT_OLD, _capability_step(17), cited=2), COUNT_NEW)
+    assert _left(plan) == {"TC-1": "CASE_REQ_CHANGED", "TC-2": "CASE_STALE_CHECK"} and plan["operations_to_check"] == {}
+
+
+def test_a_string_the_changed_line_no_longer_names_is_a_stale_check_of_an_operation_too() -> None:
+    old, new = "L03. Код приглашения — abcd.", "L03. Код приглашения — wxyz."
+    assert _left(_edited(_on_lines(old, _capability_step("abcd"), cited=2), new))["TC-2"] == "CASE_STALE_CHECK"
+
+
+def test_a_case_of_an_operation_whose_value_stays_on_the_changed_line_is_carried_and_the_reviewer_is_told() -> None:
+    plan = _edited(_on_lines(COUNT_OLD, _capability_step(17), cited=2), "L03. Список отдаёт по умолчанию 17 записей, не более 50.")
+    assert _left(plan) == {"TC-1": "CASE_REQ_CHANGED"} and plan["operations_to_check"] == {"OP-1": ["TC-2"]}
+
+
+def test_a_case_of_an_operation_described_on_another_line_is_carried_whatever_the_changed_line_says() -> None:
+    """OP-1 is cited at the line 9, in the block of the fifth requirement; the first requirement changed and lost the value: that is not the place of the operation."""
+    plan = _edited(_on_lines(COUNT_OLD, _capability_step(17), cited=9), COUNT_NEW)
+    assert _left(plan) == {"TC-1": "CASE_REQ_CHANGED"} and plan["operations_to_check"] == {}
+
+
+def test_a_value_of_an_operation_that_no_line_named_is_no_stale_check() -> None:
+    plan = _edited(_on_lines(COUNT_OLD, _capability_step(99), cited=2), COUNT_NEW)
+    assert _left(plan) == {"TC-1": "CASE_REQ_CHANGED"} and plan["operations_to_check"] == {"OP-1": ["TC-2"]}
+
+
+def test_an_operation_on_a_removed_line_has_no_rule() -> None:
+    assert _left(_edited(_on_lines(COUNT_OLD, _capability_step(17), cited=2), None)) == {"TC-1": "CASE_REQ_REMOVED"}
