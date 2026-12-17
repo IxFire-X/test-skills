@@ -206,6 +206,14 @@ def test_the_capital_letter_does_not_touch_the_name_of_a_field(said: str, shown:
     assert pause_text._capital(said) == shown
 
 
+def test_the_marker_role_asks_for_a_question_that_a_person_reads_without_the_code() -> None:
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "context-marker" / "SKILL.md").read_text(encoding="utf-8")
+    line = next(row for row in skill.splitlines() if row.strip().startswith("Words of a question:"))
+    assert "no name of a class, method, annotation or table" in line and "in brackets at the end" in line
+    assert "Was «" in line and "now «" in line and "unique_author_slug" in line  # one example of the live run: the words of the code, then the words of the document
+    assert "(код: schema.sql:31)" in line.split("now «")[1] and "unique_author_slug" not in line.split("now «")[1]
+
+
 def test_the_place_of_a_requirement_is_found_in_a_big_document_in_a_time_that_does_not_grow_with_the_product() -> None:
     lines = [f"FR-{n:05d}. Операция номер {n} обрабатывает запрос и отвечает по документу." for n in range(30000)]
     requirements = [{"source_requirement_id": f"SREQ-{n:04d}", "text": lines[n * 90], "provenance": [f"docs/big.md:{n * 90 + 1 - 3}"]} for n in range(300)]  # every old line is three above where it stands now
