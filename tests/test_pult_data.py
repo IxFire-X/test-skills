@@ -9,7 +9,6 @@ import pytest
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.pult import build
 
-pytestmark = pytest.mark.contract
 DOC = "docs/api.md"
 TEXT = ("# Интерфейс\n\n## Пользователи\nU01. Регистрация: логин не короче трёх знаков; пароль не короче восьми.\nU02. Вход по логину и паролю.\n\n"
         "## Статьи\nT01. Создание статьи с заголовком.\nT02. Удаление своей статьи.\n").encode()

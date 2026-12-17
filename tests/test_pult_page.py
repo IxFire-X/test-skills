@@ -12,7 +12,6 @@ from tests.test_pult_data import _facts
 from tools import pack_registry
 from tools.pult_page import page
 
-pytestmark = pytest.mark.contract
 TEMPLATE = Path(__file__).resolve().parents[1] / "tools" / "pult_page.html"
 HOSTILE = 'Он сказал: "стоп" </script><script>alert(1)</script> <!-- \u2028 \u2029 */ /*DATA*/ \\ \x01'
 

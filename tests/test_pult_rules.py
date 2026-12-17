@@ -8,7 +8,6 @@ import pytest
 from tests.test_pult_data import DOC, FOUR, SECRET, TEXT, _case, _data, _document, _facts, _ran, _report, _requirement
 from tools.names import PROFILE_LOCAL_PILOT
 
-pytestmark = pytest.mark.contract
 HIDDEN = "не показано"
 FILE = "tests/test_autotest_r1_cases.py"
 

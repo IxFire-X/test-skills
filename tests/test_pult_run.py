@@ -9,7 +9,6 @@ import pytest
 from tests import test_profile_flows as flows
 from tests.test_pack_profile import copy_profile
 
-pytestmark = pytest.mark.contract
 PAGE = "Страница приёмки: published/{stem}.priemka.html — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте."
 
 
