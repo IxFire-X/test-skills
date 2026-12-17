@@ -220,3 +220,8 @@ def test_the_place_of_a_requirement_is_found_in_a_big_document_in_a_time_that_do
     began = time.process_time()
     places = scope_pause._places(requirements, {"docs/big.md": "\n".join(lines)}, moved=True)
     assert time.process_time() - began < 5 and places["SREQ-0007"] == ("docs/big.md", 7 * 90 + 1) and places["SREQ-0299"] == ("docs/big.md", 299 * 90 + 1)
+
+
+def test_the_skill_tells_the_agent_what_an_item_with_more_questions_is() -> None:
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
+    assert "an entry with `also` is one requirement with more questions" in skill and "answers all of them" in skill
