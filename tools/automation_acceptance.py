@@ -93,7 +93,10 @@ def _command_length_rows(commands: Any, root: Path, attempt: Mapping[str, Any], 
     except (commands.HostStop, KeyError, TypeError, ValueError, OSError):  # a request that cannot be rebuilt here is ``materialize``'s refusal, never a reason to refuse the answer
         return []
     row = commands.command_too_long_row(project, module_root, str(attempt["module"]), request, value["artifacts"])
-    return _selector_rows(request.selectors, value["artifacts"]["generated_files"]) + ([row] if row else [])
+    unsafe = _selector_rows(request.selectors, value["artifacts"]["generated_files"])
+    if row and row["code"] == "RUNNER_COMMAND_NOT_PRINTABLE":  # the same sign seen twice is one refusal: a file is named by its path, a method by the row of the command
+        return [item for item in unsafe if item["path"] != "/artifacts/generated_symbols"] or [row]
+    return unsafe + ([row] if row else [])
 
 
 def _selector_rows(selectors: Sequence[str], files: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

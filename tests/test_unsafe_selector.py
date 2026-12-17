@@ -26,6 +26,11 @@ def test_a_file_whose_name_the_selector_cannot_carry_is_refused_at_submit(tmp_pa
     assert code == 2 and "RUNNER_REQUEST" in out["message"] and path in out["fix"], out
 
 
+def test_one_sign_in_the_name_of_a_file_is_one_refusal(tmp_path: Path) -> None:
+    code, out = _submit(tmp_path, "tests/test_a$b.py")
+    assert code == 2 and "RUNNER_REQUEST" in out["message"] and "RUNNER_COMMAND_NOT_PRINTABLE" not in str(out), out
+
+
 def test_a_name_with_a_space_or_a_dash_is_taken(tmp_path: Path) -> None:
     assert _submit(tmp_path, "tests/my tests/test-products.py")[0] == 0
 
