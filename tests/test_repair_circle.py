@@ -161,7 +161,7 @@ def test_a_quote_longer_than_the_limit_is_refused() -> None:
 
 
 def test_a_quote_of_the_case_text_is_taken_only_where_the_requirement_has_no_text() -> None:
-    quote = {**GOOD, "quote": "sends no date"}
+    quote = {**GOOD, "quote": "test sends no date"}
 
     assert _codes([quote], requirements={}, case_texts={"TC-2": "the test sends no date"}) == []
     assert _codes([quote], case_texts={"TC-2": "the test sends no date"}) == ["REPAIR_VERDICT_QUOTE"]
@@ -342,8 +342,8 @@ def test_the_question_names_how_many_failed_why_what_is_offered_and_what_it_cost
     asked = rc.question(document, failed=9, total=12, repair="REPAIR-CMD", close="FINISH-CMD")
 
     assert asked["text"] == (
-        "Упало 9 из 12 тестов; 2 из них — не проверки, а подготовка или код теста (1 — подготовка не удалась (ответ сервера 403); 1 — исключение в коде теста, вне проверки: boom). "
-        "Починить эти тесты — REPAIR-CMD; закрыть как есть — FINISH-CMD. Починка — до 4 вызовов модели; в проект ничего не пишется, пока вы не примете правку.")
+        "Упало 9 тестов из 12. 2 — не дошли до проверки: сервер ответил 403 на подготовке (1); исключение в коде теста, вне проверки (1): boom. 7 — проверка не сошлась, их починка не трогает. "
+        "Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; до 4 вызовов модели. Да — REPAIR-CMD; закрыть как есть — FINISH-CMD.")
 
 
 def test_the_hosts_of_addresses_in_a_message_are_masked_and_their_paths_stay() -> None:

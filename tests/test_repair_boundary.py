@@ -23,7 +23,7 @@ def test_u3_the_modules_of_the_circle_import_no_process_no_network_no_third_part
         imported = {alias.name.split(".")[0] for node in ast.walk(_tree(name)) if isinstance(node, ast.Import) for alias in node.names}
         imported |= {node.module.split(".")[0] for node in ast.walk(_tree(name)) if isinstance(node, ast.ImportFrom) and node.module and node.level == 0}
         assert not imported & FORBIDDEN_MODULES, (name, imported & FORBIDDEN_MODULES)
-        assert imported <= {"__future__", "hashlib", "json", "re", "pathlib", "typing", "dataclasses", "difflib", "collections", "tools"}, (name, sorted(imported))
+        assert imported <= {"__future__", "hashlib", "json", "re", "pathlib", "typing", "dataclasses", "difflib", "collections", "tools", "unicodedata"}, (name, sorted(imported))
 
 
 def test_u5_the_modules_of_the_circle_run_nothing_and_write_nothing_into_the_project() -> None:
