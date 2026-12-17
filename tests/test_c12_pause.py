@@ -229,9 +229,23 @@ def test_the_run_after_the_edit_of_a_stopped_one_goes_on(tmp_path: Path, monkeyp
 
 def test_stop_then_edit_then_no_stop_then_edit_then_stop_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _run(tmp_path, monkeypatch, capsys, [GAP])
-    assert _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED))["pending"] is False
+    second = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    assert _scope(second)["pending"] is False
+    code, out = submit_plan(capsys, second)  # it went on: its record is a plan without the answer of the human
+    assert code == 0, out
     third = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED_AGAIN))
     assert third["pending"] is True and third["round"] is None  # the nearest run with other bytes did not stop
+
+
+def test_a_run_with_a_plan_and_no_answer_did_not_stop_whatever_the_rules_say_of_it_today(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _scan(tmp_path, monkeypatch, capsys, TEXT)
+    monkeypatch.setattr(scope_pause, "theme_rows", lambda _marker: [])  # the package of that run had no such reason: it went on to the plan
+    _mark(capsys, root, TEXT, [STATUS_1, TEXT_3])
+    code, out = submit_plan(capsys, root)
+    assert code == 0, out
+    monkeypatch.undo()
+    scope = _scope(_run(tmp_path, monkeypatch, capsys, [STATUS_1, TEXT_3], EDITED))
+    assert scope["pending"] is True and scope["round"] is None  # the record says it did not stop: the first run of this package asks
 
 
 def test_an_abandoned_run_of_the_same_bytes_is_the_same_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
