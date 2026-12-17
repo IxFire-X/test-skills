@@ -319,6 +319,15 @@ def test_a_round_costs_no_read_where_no_reason_stops(tmp_path: Path, monkeypatch
     assert _scope(root)["pending"] is False
 
 
+def test_a_published_plan_asks_no_earlier_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _run(tmp_path, monkeypatch, capsys, [GAP])
+    root = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    code, out = submit_plan(capsys, root)
+    assert code == 0, out
+    monkeypatch.setattr(scope_pause, "round_before", lambda *_args, **_kwargs: pytest.fail("the plan is published: every later command would pay for the read"))
+    assert _scope(root)["pending"] is False
+
+
 def test_the_digests_of_the_documents_are_those_of_the_receipts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     first, second = _scan(tmp_path, monkeypatch, capsys, TEXT), _scan(tmp_path, monkeypatch, capsys, EDITED)
     found = [requirement_lines.document_digests(root, str(derive_state(root)["attempts"][-1]["attempt_id"]), derive_state(root)) for root in (first, second)]
