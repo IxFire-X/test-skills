@@ -232,7 +232,8 @@ def test_p8_a_test_that_did_not_fail_may_not_change() -> None:
 def test_p10_a_file_that_is_not_understood() -> None:
     assert rules(src(a_test("assertEquals(1, f());")), b"class T { void a( { }") == ["П10"]
     assert rules(src(a_test("assertEquals(1, f());")), b"\xff\xfe") == ["П10"]
-    assert [v.rule for v in guard("python", b"def a(): pass", b"def a(): pass", selected=A, main_types=frozenset(), stand_env=None)] == ["П10"]
+    (python,) = guard("python", b"def a(): pass", b"def a(): pass", selected=A, main_types=frozenset(), stand_env=None)
+    assert (python.rule, "язык" in python.text) == ("П10", True)
 
 
 def test_p11_a_method_that_reads_the_address_of_the_stand_does_not_change() -> None:
@@ -515,5 +516,22 @@ def test_b1_an_array_of_the_expected_value_is_part_of_the_check() -> None:
 
 def test_p10_a_file_of_too_many_tokens_is_not_read() -> None:
     big = src(a_test("assertEquals(1, f());" + " x;" * guard_module.MAX_TOKENS))
-    assert [v.rule for v in run(big, big)] == ["П10"]
+    (found,) = run(big, big)
+    assert (found.rule, "велик" in found.text) == ("П10", True)
     assert junit_tests("java", big) == frozenset()
+
+
+def test_hole_a_line_break_after_a_dot_is_no_change_either() -> None:
+    assert pair("assertThat(r.statusCode()).isEqualTo(200);", "assertThat(r.\n    statusCode()).isEqualTo(200);", "Result r;") == []
+
+
+def test_b3_two_annotations_may_swap_their_places() -> None:
+    before = src("@Test @Tag(\"slow\") void a() { assertEquals(1, f()); }")
+    assert rules(before, src("@Tag(\"slow\") @Test void a() { assertEquals(1, f()); }")) == []
+
+
+def test_p3_what_the_expected_and_the_action_both_lean_on_may_change() -> None:
+    members = ("int expectedOf() { return base() + 1; }", "int send() { return base(); }", "int base() { return 4; }")
+    old = src(a_test("assertEquals(expectedOf(), send());"), *members)
+    assert rules(old, old.replace(b"return 4;", b"return 3 + 1;")) == []
+    assert rules(old, old.replace(b"return base() + 1;", b"return base() + 2;")) == ["П3"]
