@@ -52,3 +52,15 @@ def test_the_limits_of_the_reasons_in_the_words_of_the_reviewer_are_those_of_its
 
     assert f"`reason` of a group is at most {group} signs, the `reason` of the verdict at most {verdict}, a warning at most {warning}" in text
 
+
+QUESTION = "if the application were wrong exactly the way the test failed, would the corrected test show it?"
+EXAMPLES = ("writes to the store directly", "`System.setProperty(…)`", "a new `import` of a class", "replaced by a literal", "`X-Mock-Status: 201`")  # the five kinds of the first draft
+
+
+def test_the_reviewer_is_asked_the_question_before_the_list_and_the_five_kinds_are_its_examples() -> None:
+    text = (step_size.PACK / "skills" / REVIEWER / "modes" / "repair.md").read_text(encoding="utf-8")
+    asked = text.index(QUESTION)
+
+    assert asked < min(text.index(kind) for kind in EXAMPLES)
+    assert "whether or not a line below names it" in text and "examples of them, not their list" in text
+    assert all(text.count(kind) == 1 for kind in EXAMPLES)
