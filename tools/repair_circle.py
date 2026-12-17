@@ -341,6 +341,25 @@ def requirement_texts(document: Mapping[str, Any]) -> tuple[dict[str, list[str]]
     return requirements, case_texts
 
 
+REQUIREMENTS_HEAD = ("# Requirements of the cases of the failed groups\n\nThe texts below are the very texts a quotation of a verdict is held against: copy a `quote` from here, "
+                     "word for word — the view of the cases says the same in other words, and a quotation from it is refused.\n")
+MAX_TEXT = 3000  # signs of one requirement that the repairer reads
+
+
+def requirements_view_bytes(document: Mapping[str, Any], cases: Collection[str]) -> bytes:
+    """What the repairer reads of the requirements: for each of *cases* (those the groups of the input name — a verdict names one of them) the texts of the source requirements it stands on,
+    the texts ``verdict_rows`` holds a quotation against — and for a case the source says nothing of, its own text, as that check takes it, said so."""
+    requirements, case_texts = requirement_texts(document)
+    lines = [REQUIREMENTS_HEAD]
+    for case in sorted(cases):
+        lines.append(f"\n## {case}\n")
+        if texts := requirements.get(case):
+            lines += [f"- {_cut(_SPACE.sub(' ', text).strip(), MAX_TEXT)}" for text in texts]
+        elif case in case_texts:
+            lines.append(f"- (the documents say nothing of this case; the text of the case itself) {_cut(_SPACE.sub(' ', case_texts[case]).strip(), MAX_TEXT)}")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
 def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]], artifacts: Mapping[str, Any], *, before: Mapping[str, tuple[str, str]],
                  requirements: Mapping[str, Sequence[str]], case_texts: Mapping[str, str], setup: frozenset[str], main_types: frozenset[str],
                  stand_env: str | None, setup_cases: Mapping[str, Collection[str]] | None = None) -> tuple[list[dict[str, str]], dict[str, Any]]:

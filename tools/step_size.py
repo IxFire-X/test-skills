@@ -984,7 +984,13 @@ def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_i
     rows = automation_text_rows(project, root, paths, digest, write_views, effective and effective["document"], only=only or None, tag=tag)
     if rows is None:
         return [{"digest": digest, "path": str(paths[0]), "bytes": paths[0].stat().st_size, "basis": "тесты, которые запускали"}] if paths[0].is_file() else []
-    return files_with_tests(rows, digest, wanted, tag) if wanted else rows
+    rows = files_with_tests(rows, digest, wanted, tag) if wanted else rows
+    if effective is None or not only:
+        return rows
+    data = from_mode_b("repair_circle", "requirements_view_bytes")[0](effective["document"], only)  # the texts a quotation is held against: the repairer reads those, not the canon the view of the cases is made of
+    target = Path(root) / "review-views" / f"{digest.removeprefix('sha256:')}{tag}.requirements.md"
+    _write_view(project, root, target, data, write_views)
+    return [*rows, {"digest": digest, "path": str(target), "bytes": len(data), "basis": "требования"}]
 
 
 REPAIR_VIEW_TAG = ".repair"  # after the digest in the names of the files the repair reads: the files of a review of the same answer keep their bytes

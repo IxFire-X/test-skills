@@ -64,3 +64,43 @@ def test_the_reviewer_is_asked_the_question_before_the_list_and_the_five_kinds_a
     assert asked < min(text.index(kind) for kind in EXAMPLES)
     assert "whether or not a line below names it" in text and "examples of them, not their list" in text
     assert all(text.count(kind) == 1 for kind in EXAMPLES)
+
+
+def _document() -> dict:
+    """The effective document in miniature: the case A stands on a source requirement (the canon says it otherwise), B on none, C is not asked about."""
+    return {"requirements": [{"requirement_id": "R1", "text": "canon: a user may register"}, {"requirement_id": "R2", "text": "canon: a user may log in"}],
+            "source_requirements": [{"source_requirement_id": "S1", "text": "`POST /users` with a name and an email   creates the user and answers 201"}],
+            "source_to_canonical_mappings": [{"source_requirement_id": "S1", "canonical_requirement_ids": ["R1"]}],
+            "test_cases": [{"case_id": "A", "title": "register", "objective": "a user registers", "preconditions": [], "requirement_ids": ["R1"]},
+                           {"case_id": "B", "title": "log in", "objective": "a user logs in", "preconditions": [], "requirement_ids": ["R2"]},
+                           {"case_id": "C", "title": "other", "objective": "another case", "preconditions": [], "requirement_ids": ["R1"]}]}
+
+
+def test_the_repairer_reads_the_source_texts_of_the_cases_it_may_name_and_the_case_where_the_documents_say_nothing() -> None:
+    text = repair_circle.requirements_view_bytes(_document(), {"A", "B"}).decode("utf-8")
+
+    assert "## A" in text and "`POST /users` with a name and an email creates the user and answers 201" in text  # the source text, its spaces collapsed
+    assert "canon: a user may register" not in text  # the canon is no text a quotation is held against
+    assert "## B" in text and "the documents say nothing of this case" in text and "log in" in text
+    assert "## C" not in text
+
+
+def test_a_quotation_copied_from_the_view_of_the_requirements_is_one_the_check_accepts() -> None:
+    document = _document()
+    requirements, case_texts = repair_circle.requirement_texts(document)
+    view = repair_circle.requirements_view_bytes(document, {"A"}).decode("utf-8")
+    line = next(row for row in view.splitlines() if row.startswith("- "))[2:]
+    groups = {"groups": [{"group": "G1", "class": "setup", "cases": ["A"]}]}
+
+    copied = {"group": "G1", "side": "application", "case_id": "A", "quote": line[:40], "reason": "the answer is 403"}
+    canon = {**copied, "quote": "canon: a user may register"}
+
+    assert repair_circle.verdict_rows(groups, [copied], requirements, case_texts=case_texts) == []
+    assert [row["code"] for row in repair_circle.verdict_rows(groups, [canon], requirements, case_texts=case_texts)] == ["REPAIR_VERDICT_QUOTE"]
+
+
+def test_the_words_of_the_repairer_name_the_file_the_code_writes_and_ask_for_the_request_that_failed() -> None:
+    text = (step_size.PACK / "skills" / "tc-to-autotest" / "modes" / "repair.md").read_text(encoding="utf-8")
+
+    assert f"`….{step_size.REPAIR_VIEW_TAG.lstrip('.')}.requirements.md`" in text
+    assert "which request of the set-up failed — its method and address" in text and "is no ground for either verdict" in text
