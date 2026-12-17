@@ -63,7 +63,7 @@ def _scope_steps(root: Path) -> list[dict[str, Any]]:
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     scope = scope_pause.scope_state(root, attempt_id, state)
     return [{"stage": "scope", "waiting_for": "human", "done": scope["decision"] is not None, "recheck": True, **scope,
-             "direct": (lambda root, step: scope_pause.ask(root, attempt_id, step),
+             "direct": (lambda root, step: scope_pause.ask(root, attempt_id, step, state),
                         lambda root, value, dry_run: _with_requirements_file(root, scope_pause.take(root, attempt_id, value, dry_run), dry_run))}
             ] if scope["known"] else []
 
