@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import api_with_capsys
-from tests.test_c12_pause import DOC, GAP, STATUS_1, TBD, TEXT, TEXT_3, _ask, _run, _scan
+from tests.test_c12_pause import DOC, GAP, STATUS_1, TBD, TEXT_3, _ask, _run, _scan
 from tools import pause_text
 
 FIRST = "Прежде чем писать кейсы, есть вопросы к документу."
