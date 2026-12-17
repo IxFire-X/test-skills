@@ -28,13 +28,13 @@ def _text(capsys: pytest.CaptureFixture[str], root: Path) -> str:
     return _prepare(capsys, root)["pause_text"]
 
 
-def _many(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lines: list[str], warnings: list[str], *, pause: bool = False) -> Path:
-    """A run on a document of ``lines`` (the first is on line 3) with the marking of one requirement a line."""
+def _many(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lines: list[str], warnings: list[str], *, pause: bool = False, worded_away: str = "") -> Path:
+    """A run on a document of ``lines`` (the first is on line 3) with the marking of one requirement a line; *worded_away*: the words of the lines the text of a requirement of the marking lacks."""
     text = "# Требования\n\n" + "\n".join(lines) + "\n"
     root = _scan(project, monkeypatch, capsys, text, pause=pause)
     digest = "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
     heads = [at for at, line in enumerate(lines) if line.startswith("FR-")]  # a requirement a line that starts with FR-: the lines after it are its own
-    rows = [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": lines[at], "provenance": [f"{DOC}:{at + 3}"], "digest": digest} for n, at in enumerate(heads, 1)]
+    rows = [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": lines[at].replace(worded_away, "") if worded_away else lines[at], "provenance": [f"{DOC}:{at + 3}"], "digest": digest} for n, at in enumerate(heads, 1)]
     code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "context-marker:baseline"])
     assert code == 0, out
     Path(out["result"]["answer_slot"]).write_text(json.dumps({"schema_version": "5.0.0", "stage": "context-marker", "warnings": warnings, "artifacts": {
@@ -213,8 +213,8 @@ def test_twenty_items_for_show_all_and_the_rest_in_the_file(tmp_path: Path, monk
 
 
 def test_the_file_is_named_only_where_it_holds_the_rest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    lines = [f"FR-{n:02d}. Операция номер {n} — TBD." for n in range(1, 10)]  # a mark of «unset» is the code's own finding: the file of the questions of the marking has no line of it
-    result = _prepare(capsys, _many(tmp_path, monkeypatch, capsys, lines, []))
+    lines = [f"FR-{n:02d}. Операция номер {n} — TBD." for n in range(1, 10)] + ["FR-10. Операция номер 10 возвращает список."]  # a mark the marking worded away is the code's own finding: the file of the questions has no line of it
+    result = _prepare(capsys, _many(tmp_path, monkeypatch, capsys, lines, [], worded_away=" — TBD"))
     assert _numbered(result["pause_text"]) == 7 and "Ещё 2 вопроса: скажите «покажи все»." in result["pause_text"] and "questions-for-analyst" not in result["pause_text"]
 
 
