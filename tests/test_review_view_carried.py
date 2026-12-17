@@ -6,11 +6,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
 from tools.review_view import render
 
-pytestmark = pytest.mark.contract
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json"
 OPERATION = "CAP-B1-search_all"

@@ -1051,9 +1051,8 @@ def _no_repair_lines(report: Mapping[str, Any]) -> list[str]:
     """A pytest run that failed while the circle is on: the repair is not offered — the guard of it judges Java only — and the report says so in one line, with no question."""
     if (report.get("counts") or {}).get("execution") != "FAIL" or not execution_gate.execution_available() or not execution_gate.from_mode_b("repair_circle", "REPAIR_OFFERED")[0]:
         return []
-    from tools.execution_adapters import PYTEST  # the adapter of the run, from the file that owns it
-
-    return ["> Починка упавших тестов для pytest не предлагается: её охранник проверяет только Java.", ""] if (report.get("environment") or {}).get("adapter") == PYTEST else []
+    (pytest_adapter,) = execution_gate.from_mode_b("execution_adapters", "PYTEST")
+    return ["> Починка упавших тестов для pytest не предлагается: её охранник проверяет только Java.", ""] if (report.get("environment") or {}).get("adapter") == pytest_adapter else []
 
 
 def _flaky_lines(report: Mapping[str, Any]) -> list[str]:
