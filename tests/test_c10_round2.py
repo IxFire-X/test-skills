@@ -284,7 +284,7 @@ def test_the_report_of_a_plan_published_before_the_update_says_the_pause_was_not
 
 def test_the_report_says_the_flag_only_where_the_flag_was_given(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     root, _attempt = _marked_run(tmp_path, TBD)
-    monkeypatch.setattr(scope_pause, "_no_pause", lambda _root: True)
+    monkeypatch.setattr(scope_pause, "_request", lambda _root: {"no_pause": True})
     assert submit_plan(capsys, root)[0] == 0
     write_report(root.parent.parent, root.name)
     assert "ответ человека: без остановки (scan --no-pause)" in (root / "report.md").read_text(encoding="utf-8")

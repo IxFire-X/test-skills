@@ -142,7 +142,7 @@ def test_the_question_names_the_mark_the_code_cut_by(tmp_path: Path, mark: str) 
 
 def test_the_pause_of_a_cut_requirement_is_lifted_by_the_flag_as_any_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, attempt_id = _marked_run(tmp_path, TBD)
-    monkeypatch.setattr(scope_pause, "_no_pause", lambda _root: True)
+    monkeypatch.setattr(scope_pause, "_request", lambda _root: {"no_pause": True})
     state = scope_pause.scope_state(root, attempt_id)
     assert state["pending"] is False and len(state["gaps"]) == 1, state
 

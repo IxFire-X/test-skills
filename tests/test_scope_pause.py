@@ -110,7 +110,7 @@ def test_the_scan_flag_no_pause_lifts_the_stop(tmp_path: Path, monkeypatch: pyte
     assert "--no-pause" in run_pipeline._scan_command(tmp_path, request)
     (tmp_path / "run").mkdir()
     root, attempt_id, _baseline, _receipts = _paused_run(tmp_path / "run")
-    monkeypatch.setattr(scope_pause, "_no_pause", lambda _root: True)
+    monkeypatch.setattr(scope_pause, "_request", lambda _root: {"no_pause": True})
     scope = scope_pause.scope_state(root, attempt_id)
     assert scope["pending"] is False and scope["no_pause"] is True and scope["gaps"]
 

@@ -359,7 +359,7 @@ def test_a_requirement_is_excluded_on_a_run_without_pause(tmp_path: Path, capsys
     from tools import scope_pause
 
     root, attempt_id = _paused(tmp_path)
-    monkeypatch.setattr(scope_pause, "_no_pause", lambda _root: True)
+    monkeypatch.setattr(scope_pause, "_request", lambda _root: {"no_pause": True})
     _put(root, SCOPE, EXCLUDE)
     code, out = _call(capsys, "submit", root, SCOPE)
     assert code == 0 and _decision(root, attempt_id)["decision"] == "exclude"

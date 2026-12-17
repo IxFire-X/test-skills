@@ -12,8 +12,10 @@ from types import SimpleNamespace
 import pytest
 
 from tests.helpers_run import api_with_capsys, submit_plan, submit_scope
-from tools import marker_notes, requirement_lines, run_pipeline, scope_pause
+from tools import marker_notes, requirement_lines, requirements_file, run_pipeline, scope_pause
+from tools.model_records import as_recorded
 from tools.run_journal import derive_state
+from tools.run_report import write_report
 
 DOC = "docs/requirements.md"
 TEXT = ("# Требования\n\nFR-01. Телефон владельца — 10 цифр.\nFR-02. Поиск по фамилии.\nFR-03. Список визитов — по 5 на странице.\nFR-04. Вход по паролю.\n")
@@ -22,6 +24,7 @@ EDITED_AGAIN = EDITED.replace("FR-04. Вход по паролю.", "FR-04. Вх
 TBD = TEXT.replace("FR-02. Поиск по фамилии.", "FR-02. Поиск по фамилии, TBD.")
 GAP = "SREQ-0003 сценарий (docs/requirements.md:5) — нет наблюдаемого канала — блокирует проверку — как проверить?"
 ASK = "SREQ-0001 вопрос (docs/requirements.md:3) — не сказано, сколько цифр в хвосте — сколько цифр нужно?"
+THEME_TEXTS = {"theme": "документ не говорит, каким статусом или текстом отвечать", "request": "вы попросили сначала показать разметку"}
 THEME_WORDS = {"gap": "в требованиях есть пробел", "tbd": "метка неясного", "theme": "документ не говорит, каким статусом или текстом отвечать",
                "request": "вы попросили сначала показать разметку"}
 
@@ -149,7 +152,8 @@ def test_a_mark_of_unset_stops_as_today_and_is_named(tmp_path: Path, monkeypatch
 
 
 def test_the_reasons_come_in_the_order_gap_tbd_theme_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    scope = _scope(_run(tmp_path, monkeypatch, capsys, [GAP, STATUS_1, TEXT_3], TBD, pause=True))
+    gap_4 = GAP.replace("SREQ-0003", "SREQ-0004").replace("requirements.md:5", "requirements.md:6")  # a requirement the questions below do not ask about: a gap that names asked ones is a question
+    scope = _scope(_run(tmp_path, monkeypatch, capsys, [gap_4, STATUS_1, TEXT_3], TBD, pause=True))
     assert _codes(scope) == ["gap", "tbd", "theme", "request"]
     assert [THEME_WORDS[row["code"]] in row["text"] for row in scope["reasons"]] == [True] * 4
 
@@ -270,8 +274,9 @@ def test_the_request_stands_after_a_round(tmp_path: Path, monkeypatch: pytest.Mo
 def test_only_the_runs_of_the_limit_are_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _run(tmp_path, monkeypatch, capsys, [GAP])
     _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
-    monkeypatch.setattr(scope_pause, "ROUNDS_READ", 1)
-    assert _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED))["pending"] is True  # the run of the stop is the second one back, past the limit
+    root = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    monkeypatch.setattr(scope_pause, "ROUNDS_READ", 1)  # after the runs: a scan undoes the patches of the test
+    assert _scope(root)["pending"] is True  # the run of the stop is the second one back, past the limit
 
 
 def test_a_round_costs_no_read_where_no_reason_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -286,3 +291,45 @@ def test_the_digests_of_the_documents_are_those_of_the_receipts(tmp_path: Path, 
     found = [requirement_lines.document_digests(root, str(derive_state(root)["attempts"][-1]["attempt_id"]), derive_state(root)) for root in (first, second)]
     assert set(found[0]) == {DOC} == set(found[1]) and found[0][DOC] != found[1][DOC]
     assert found[0][DOC].removeprefix("sha256:") == hashlib.sha256(TEXT.encode("utf-8")).hexdigest()
+
+
+def test_a_later_run_is_no_round_before_an_earlier_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _run(tmp_path, monkeypatch, capsys, [GAP])
+    second = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    assert _scope(second)["round"] == first.name
+    with as_recorded(first):  # the document was edited since: the first run is read as it was recorded
+        again = _scope(first)  # read after the second one was made: it stops, the later run lifts nothing before it
+    assert again["pending"] is True and again["round"] is None
+
+
+# ---- what the human is told ----------------------------------------------------------------------------------------------------------------------
+
+def test_the_prepare_of_the_scope_names_the_reasons(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _run(tmp_path, monkeypatch, capsys, [STATUS_1, TEXT_3], pause=True)
+    code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
+    assert code == 0 and out["result"]["pause_reasons"] == [THEME_TEXTS["theme"], THEME_TEXTS["request"]], out
+
+
+def test_the_file_of_the_requirements_waits_for_the_answer_about_the_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    text = (_run(tmp_path, monkeypatch, capsys, [STATUS_1, TEXT_3]) / "requirements.md").read_text(encoding="utf-8")
+    assert requirements_file.NEXT_PAUSE_THEME in text and text.count(requirements_file.WAITING_THEME) == 2 and requirements_file.NEXT_PAUSE not in text
+
+
+def test_the_file_of_the_requirements_after_a_request_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    text = (_run(tmp_path, monkeypatch, capsys, [], pause=True) / "requirements.md").read_text(encoding="utf-8")
+    assert requirements_file.NEXT_PAUSE_REQUEST in text and requirements_file.WAITING_THEME not in text
+
+
+def test_the_file_of_the_requirements_of_a_run_that_goes_on_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _run(tmp_path, monkeypatch, capsys, [GAP])
+    text = (_run(tmp_path, monkeypatch, capsys, [GAP], EDITED) / "requirements.md").read_text(encoding="utf-8")
+    assert requirements_file.NEXT_GOING in text and requirements_file.NEXT_PAUSE not in text
+
+
+def test_the_report_says_where_the_round_was(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _run(tmp_path, monkeypatch, capsys, [GAP])
+    root = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    code, out = submit_plan(capsys, root)
+    assert code == 0, out
+    write_report(tmp_path, root.name)
+    assert f"без остановки: круг вопросов уже был в прогоне {first.name[:8]}, документ с тех пор правили" in (root / "report.md").read_text(encoding="utf-8")

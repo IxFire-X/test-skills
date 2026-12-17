@@ -402,3 +402,17 @@ def run():
     parse_note(dashes)
     parse_note(dashes, {"SREQ-0001"})
 """, 1.0)
+
+
+def test_notes_of_the_marker_the_theme_and_the_5xx_of_a_question_are_read_in_a_pass() -> None:  # covers: marker_notes._STATUS, _TEXT, _FIVE (the words of a match are bounded, the line is cut at LINE_LIMIT), 400 000 characters of the shapes that make a word-chain regex quadratic
+    _time(r"""
+from tools.marker_notes import question_theme, says_5xx
+words = ["отвеча" * 700, "статус " * 700, "точн" * 1000 + " ", "код" + "а" * 3900, "текст " * 700, "возвраща" * 500, "\n ".join(["—"] * 2000), "выда" + " " * 3900, "ответ a" * 500]
+big = " ".join(words) * 100
+note = {"kind": "question", "theme": "", "topic": big, "ask": big}
+def run():
+    for text in [*words, big]:
+        says_5xx(text)
+        question_theme({**note, "topic": text, "ask": text})
+    question_theme(note)
+""", 0.5)
