@@ -345,3 +345,134 @@ def test_a_new_method_named_like_a_variable_a_check_reads_is_no_harm() -> None:
 
 def test_a_new_method_named_like_a_call_a_check_makes_is_refused() -> None:
     assert judge(NAMES, (SEED, '        send("POST", status("/seed"), "{}");\n'), ("    private Reply send(", '    private String status(String path) {\n        return "/api" + path;\n    }\n\n    private Reply send('), setup=("seed",))
+
+
+# ---- 2 (more). what a helper returns, moved or split ---------------------------------------------------------------------------------------
+
+SENDER = '''import org.junit.jupiter.api.Test;
+
+class OrdersTest {
+
+    @Test
+    void creates() {
+        int status = statusOf("/orders");
+        assertEquals(201, status);
+    }
+
+    private int statusOf(String path) {
+        return send("GET", path, null).status();
+    }
+
+    private Reply send(String method, String path, String body) {
+        return client.call(method, path, body);
+    }
+}
+'''
+
+
+def test_a_return_that_is_split_into_a_local_and_its_call_is_the_same_return() -> None:
+    two = [("        return send(\"GET\", path, null).status();\n", "        Reply reply = send(\"GET\", path, null);\n        return reply.status();\n")]
+    assert judge(SENDER, *two) == []
+    other = [("        return send(\"GET\", path, null).status();\n", "        Reply reply = other(path);\n        return reply.status();\n")]
+    assert judge(SENDER, *other)
+
+
+def test_a_returned_call_that_moved_into_a_new_method_is_the_same_return_when_the_method_makes_it() -> None:
+    moved = [("        return client.call(method, path, body);\n", "        return call(method, path, body);\n"),
+             ("    private Reply send(", "    private Reply call(String method, String path, String body) {\n        return client.call(method, path, body);\n    }\n\n    private Reply send(")]
+    assert judge(SENDER, *moved) == []
+    lost = [("        return client.call(method, path, body);\n", "        return call(method, path, body);\n"),
+            ("    private Reply send(", "    private Reply call(String method, String path, String body) {\n        return new Reply(200, \"\");\n    }\n\n    private Reply send(")]
+    assert judge(SENDER, *lost)
+
+
+def test_a_comparison_in_a_request_is_no_assignment() -> None:
+    chain = '''import org.junit.jupiter.api.Test;
+
+class OrdersApiTest {
+
+    @Test
+    void creates() {
+        given().header("Accept", "application/json").when().post("/orders").then().statusCode(201);
+    }
+}
+'''
+    assert judge(chain, ('.header("Accept", "application/json")', '.header("Accept", mode == null ? "application/json" : mode)')) == []
+    assert judge(chain, ('.header("Accept", "application/json")', '.header("Accept", mode = "application/json")'))
+
+
+# ---- the lines no test reached (coverage of the guard by its own tests) --------------------------------------------------------------------
+
+NESTED = '''import org.junit.jupiter.api.Test;
+
+class OrdersTest {
+
+    @Test
+    void creates() {
+        Reply reply = send("POST", "/orders", "{}");
+        verifyOrder(reply);
+    }
+
+    private void verifyOrder(Reply reply) {
+        checkStatus(reply);
+    }
+
+    private void checkStatus(Reply reply) {
+        assertEquals(201, reply.status());
+    }
+
+    private Reply send(String method, String path, String body) {
+        return client.call(method, path, body);
+    }
+}
+'''
+
+
+def test_a_helper_that_only_calls_a_helper_that_checks_is_a_check_too() -> None:
+    assert judge(NESTED, ('"/orders"', '"/v2/orders"')) == []
+    assert judge(NESTED, ("assertEquals(201, reply.status());", "assertEquals(200, reply.status());"))
+    assert judge(NESTED, ("        checkStatus(reply);\n", "        reply = other();\n        checkStatus(reply);\n"))
+
+
+def test_what_a_definition_of_the_value_is_given_may_not_leave_or_substitute_or_assign() -> None:
+    base = NESTED.replace("verifyOrder(reply);", "assertEquals(201, reply.status());")
+    assert judge(base, ('send("POST", "/orders", "{}")', 'send("POST", "/orders", () -> "{}")'))
+    assert judge(base, ('send("POST", "/orders", "{}")', 'send("POST", "/orders", reply = null)'))
+
+
+def test_the_request_part_of_a_chain_may_not_leave_or_substitute() -> None:
+    chain = '''import org.junit.jupiter.api.Test;
+
+class OrdersApiTest {
+
+    @Test
+    void creates() {
+        given().header("Accept", "application/json").when().post("/orders").then().statusCode(201);
+    }
+}
+'''
+    assert judge(chain, ('.header("Accept", "application/json")', '.header("Accept", () -> "application/json")'))
+
+
+def test_an_element_of_an_array_a_check_reads_is_not_assigned_before_the_check() -> None:
+    base = '''import org.junit.jupiter.api.Test;
+
+class OrdersTest {
+
+    @Test
+    void creates() {
+        int[] codes = new int[1];
+        Reply reply = send("GET", "/orders", null);
+        assertEquals(codes[0], reply.status());
+    }
+
+    private Reply send(String method, String path, String body) {
+        return client.call(method, path, body);
+    }
+}
+'''
+    assert judge(base, ('        Reply reply = send("GET", "/orders", null);\n', '        codes[0] = 500;\n        Reply reply = send("GET", "/orders", null);\n'))
+
+
+def test_what_only_goes_into_a_definition_may_not_assign_the_value_a_check_reads() -> None:
+    assert judge(HELPER, (SEND, "        Request request = request(method, answer = null);\n"))
