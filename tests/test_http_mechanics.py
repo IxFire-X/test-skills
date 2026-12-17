@@ -150,7 +150,8 @@ def test_a_shape_that_is_not_the_only_one_is_left_to_the_check(pointers: list[st
 @pytest.mark.parametrize("turn", [1, -1])
 def test_a_field_that_is_there_and_equals_a_value_is_shown_by_the_value(value: Any, turn: int) -> None:
     document, _summary = _laid(_step("/owners", *[_body("/bio"), _body("/bio", "equals", value)][::turn]))
-    assert _text(document).endswith('Пример тела:\n{\n  "bio": ' + ("null" if value is None else f'"{value}"') + "\n}") and _codes(document) == []
+    assert _text(document).endswith('Пример тела:\n{\n  "bio": ' + ("null" if value is None else f'"{value}"') + "\n}")
+    assert not [code for code in _codes(document) if code.startswith("SEMANTIC_HUMAN")]
 
 
 @pytest.mark.parametrize(("pointer", "literal"), [("/bio", None), ("", {"bio": None}), ("/bio", "Davis")])

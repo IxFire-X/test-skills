@@ -243,7 +243,7 @@ def body_rows(step: Mapping[str, Any], assertions: Any) -> list[tuple[Any, Any, 
 
 def http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
     """The human JSON template of a response body, laid out from ``body_rows``: ``equals`` a literal → the literal, any other operator → the
-    placeholder.  A body checked as a whole has two shapes: ``equals`` a literal object or array → that literal, ``length_equals 0`` → ``[]``.  None where
+    placeholder; a field checked for presence and for a value shows the value.  A body checked as a whole has two shapes: ``equals`` a literal object or array → that literal, ``length_equals 0`` → ``[]``.  None where
     the shape is not the only one — another check of the root, a gap in an array, a pointer that is an ancestor of another, two values for one pointer —
     and where no row needs a field: the text is then left as the model wrote it, and the check refuses it as it does."""
     if len(rows) == 1 and rows[0][0] == "":
@@ -262,7 +262,10 @@ def http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
             node = node.setdefault(token, {})
             if isinstance(node, tuple):
                 return None
-        if node.setdefault(tokens[-1], leaf) != leaf:
+        held = node.setdefault(tokens[-1], leaf)
+        if held == (BODY_PLACEHOLDER,):
+            node[tokens[-1]] = leaf
+        elif held != leaf and (isinstance(held, dict) or leaf != (BODY_PLACEHOLDER,)):
             return None
     if not tree:
         return None

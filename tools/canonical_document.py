@@ -303,6 +303,7 @@ def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], d
                 "SEMANTIC_HUMAN_EXPECTATION_BODY_DUPLICATE",
                 "an HTTP expectation holds one JSON block, the response template; the text has more",
             ))
+        valued = [_rfc6901_tokens(item["actual"]["pointer"]) for item in body_assertions if item["operator"] == "equals" and item.get("expected", {}).get("kind") == "literal"]
         for assertion in body_assertions:
             tokens = _rfc6901_tokens(assertion["actual"]["pointer"])
             rendered = _json_value_at(response, tokens)
@@ -323,7 +324,7 @@ def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], d
                 ))
             elif operator == "exists" and tokens and not isinstance(rendered, (dict, list)) and not (
                 isinstance(rendered, str) and _HUMAN_PLACEHOLDER.fullmatch(rendered)
-            ):
+            ) and not any(tokens[:len(held)] == held for held in valued):  # «the field is there» and «it equals null»: the value is the other check's, not invented
                 diagnostics.append(_diagnostic(
                     _pointer(*step_path, "expectations", expectation_index, "text"),
                     "SEMANTIC_HUMAN_EXPECTATION_PLACEHOLDER",
