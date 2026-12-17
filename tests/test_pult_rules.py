@@ -33,60 +33,60 @@ def _fail(method: str, **more) -> dict:
 # rule 1: the state of the run is the word of the report
 @pytest.mark.parametrize(("state", "words"), [("accepted", "Прогон принят"), ("partial", "Прогон принят частично"), ("not_accepted", "Прогон не принят"), ("open", "Прогон ещё не закончен")])
 def test_the_line_of_the_run_begins_with_the_state_the_report_gave(state: str, words: str) -> None:
-    assert _data(run={"state": state, "tests": ""})["run"]["line"].startswith(words)
+    assert _data(result={"state": state, "tests": ""})["result"]["line"].startswith(words)
 
 
 def test_the_state_of_the_run_is_in_the_data_as_it_was_given() -> None:
-    assert _data(run={"state": "not_accepted", "tests": ""})["run"]["state"] == "not_accepted"
+    assert _data(result={"state": "not_accepted", "tests": ""})["result"]["state"] == "not_accepted"
 
 
 def test_tests_that_all_passed_of_a_run_the_report_did_not_accept_are_not_a_run_that_passed_all() -> None:
     report = _ran([], stats={"total": 4, "passed": 4, "failed": 0, "errors": 0})
-    line = _data(report=report, run={"state": "not_accepted", "tests": "нестабильных 2 из 4 методов (упали, на повторе прошли), результат не определён"})["run"]["line"]
+    line = _data(report=report, result={"state": "not_accepted", "tests": "нестабильных 2 из 4 методов (упали, на повторе прошли), результат не определён"})["result"]["line"]
     assert line.startswith("Прогон не принят") and "прошли все" not in line and "нестабильных 2 из 4" in line
 
 
 def test_tests_that_passed_in_a_run_the_report_accepted_are_said_so() -> None:
     report = _ran([], stats={"total": 4, "passed": 4, "failed": 0, "errors": 0})
     report["counts"]["execution"] = "PASS"
-    assert _data(report=report, run={"state": "accepted", "tests": ""})["run"]["line"] == "Прогон принят: прошли все автотесты, их 4"
+    assert _data(report=report, result={"state": "accepted", "tests": ""})["result"]["line"] == "Прогон принят: прошли все автотесты, их 4"
 
 
 def test_a_run_of_cases_the_report_accepted_says_that_its_divergences_are_read_from_the_code() -> None:
     note = {"kind": "pair", "number": "SREQ-1", "topic": "Тема", "doc": "отказ", "code": "создаёт", "why": "", "places": [], "ask": "", "text": ""}
-    line = _data(notes=[note], run={"state": "accepted", "tests": ""})["run"]["line"]
+    line = _data(notes=[note], result={"state": "accepted", "tests": ""})["result"]["line"]
     assert line == "Прогон принят. Расхождения найдены при чтении кода, автотесты не запускались"
 
 
 def test_a_run_of_cases_without_divergences_says_that_it_has_no_tests() -> None:
-    assert _data(run={"state": "accepted", "tests": ""})["run"]["line"] == "Прогон принят. Автотестов в нём нет"
+    assert _data(result={"state": "accepted", "tests": ""})["result"]["line"] == "Прогон принят. Автотестов в нём нет"
 
 
 def test_failed_tests_of_a_run_that_is_not_accepted_are_counted_as_before() -> None:
-    line = _data(report=_ran([_fail("test_tc_3"), _fail("test_tc_4")]), tied=TIED, run={"state": "not_accepted", "tests": "упали 2 из 4 методов"},
-                 **_proof(["S1", "S2"], ["S3", "S4"], FOUR_TESTS))["run"]["line"]
+    line = _data(report=_ran([_fail("test_tc_3"), _fail("test_tc_4")]), tied=TIED, result={"state": "not_accepted", "tests": "упали 2 из 4 методов"},
+                 **_proof(["S1", "S2"], ["S3", "S4"], FOUR_TESTS))["result"]["line"]
     assert line == "Прогон не принят: упали 2 автотеста из 4"
 
 
 def test_failed_tests_that_name_no_case_are_said_so() -> None:
-    line = _data(report=_ran([_fail("test_x")]), run={"state": "not_accepted", "tests": ""})["run"]["line"]
+    line = _data(report=_ran([_fail("test_x")]), result={"state": "not_accepted", "tests": ""})["result"]["line"]
     assert line == "Прогон не принят: упал 1 автотест из 4; у 1 не определить, какой кейс"
 
 
 def test_a_run_that_is_open_says_so_whatever_its_tests_did() -> None:
     report = _report(policy_profile=PROFILE_LOCAL_PILOT, counts={"review_verdict": None, "execution": None, "automation": None, "accepted": None}, autotest_assertions={"x": 1})
-    assert _data(report=report, run={"state": "open", "tests": ""})["run"]["line"] == "Прогон ещё не закончен: автотесты написаны, ещё не запускались"
+    assert _data(report=report, result={"state": "open", "tests": ""})["result"]["line"] == "Прогон ещё не закончен: автотесты написаны, ещё не запускались"
 
 
 def test_a_run_that_is_not_accepted_for_tests_that_were_not_written_gives_the_reason_of_the_report() -> None:
     report = _report(policy_profile=PROFILE_LOCAL_PILOT, counts={"review_verdict": "ACCEPTED", "execution": "NOT_APPLICABLE", "automation": False, "accepted": False, "completion": "COMPLETE"})
-    data = _data(report=report, run={"state": "not_accepted", "tests": "в проект не записаны (стадия автоматизации исчерпала единственный повтор)"})
-    assert (data["tests_state"], data["run"]["line"]) == ("unwritten", "Прогон не принят. Автотесты: в проект не записаны (стадия автоматизации исчерпала единственный повтор)")
+    data = _data(report=report, result={"state": "not_accepted", "tests": "в проект не записаны (стадия автоматизации исчерпала единственный повтор)"})
+    assert (data["tests_state"], data["result"]["line"]) == ("unwritten", "Прогон не принят. Автотесты: в проект не записаны (стадия автоматизации исчерпала единственный повтор)")
 
 
 def test_a_partly_accepted_set_says_that_the_cases_that_were_left_are_in_the_csv_as_they_were() -> None:
     report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 4, "removed": 2, "coverage_gaps": [], "rework": None, "restored": [{"row": 5}, {"row": 6}]})
-    assert _data(report=report, run={"state": "partial", "tests": ""})["run"]["line"] == "Прогон принят частично: 2 кейса из 6 не вошли в набор; 2 из них в CSV как были"
+    assert _data(report=report, result={"state": "partial", "tests": ""})["result"]["line"] == "Прогон принят частично: 2 кейса из 6 не вошли в набор; 2 из них в CSV как были"
 
 
 def test_a_run_that_is_open_has_no_refusal_of_the_review_in_its_trust() -> None:
@@ -119,7 +119,7 @@ def _with_cut(**given) -> dict:
 
 def test_a_requirement_the_plan_left_out_is_a_row_of_the_page_with_the_words_why() -> None:
     row = _requirement(_with_cut(), "T03")
-    assert (row["cut"], row["line"], row["lead"]) == ("в тексте «TBD»", 12, "Обновление статьи: способ TBD.")
+    assert (row["cut"], row["line"], row["lead"], row["rest"]) == ("в тексте «TBD»", 12, "Обновление статьи:", "способ TBD.")
 
 
 def test_a_requirement_the_plan_left_out_has_no_case_and_the_cases_trust_says_it() -> None:
@@ -252,13 +252,6 @@ def test_the_section_of_a_requirement_is_under_the_rule_of_the_secrets() -> None
     cases = FOUR[:2]
     data = _data(cases=cases, sources={DOC: text}, document=_document(cases, lines={"SREQ-1": 4, "SREQ-2": 5}))
     assert {row["part"] for row in data["requirements"]} == {HIDDEN}
-
-
-@pytest.mark.parametrize(("left", "words"), [(1, "принята только часть набора, не вошёл 1 кейс"), (2, "принята только часть набора, не вошло 2 кейса"), (5, "принята только часть набора, не вошло 5 кейсов"),
-                                             (21, "принята только часть набора, не вошёл 21 кейс")])
-def test_the_number_of_the_cases_that_were_left_agrees_with_the_verb(left: int, words: str) -> None:
-    report = _report(acceptance={"outcome": "PARTIAL", "generated": 30, "accepted": 30 - left, "removed": left, "coverage_gaps": [], "rework": None})
-    assert _facts(report=report)["data"]["says"]["why"].startswith(words)
 
 
 def test_the_requirements_the_review_found_a_gap_in_are_named() -> None:

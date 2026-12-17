@@ -357,7 +357,7 @@ function svg(box, ...paths) {
   for (const d of paths) { const p = document.createElementNS(ns, "path"); p.setAttribute("d", d); node.append(p); }
   return node;
 }
-const glue = text => text.replace(/(?<=^|[\s(«])([А-Яа-яЁё]{1,2}|без|для|над|под|при|про|или|что|как|его|её|это) (?=\S)/g, "$1\u00a0").replace(/ ([—–]) /g, "\u00a0$1 ").replace(/(\d-)(?=\d)/g, "$1\u2060");  // предлог не остаётся висеть в конце строки
+const glue = text => text.replace(/(?<=^|[\s(«])([А-Яа-яЁё]{1,2}|без|для|над|под|при|про|или|что|как|его|её|это) (?=\S)/g, "$1\u00a0").replace(/ ([—–]) /g, "\u00a0$1 ");  // предлог не остаётся висеть в конце строки; невидимых знаков в тексте нет: его копируют
 const pen = document.createElement("canvas").getContext("2d");
 /* не больше rows строк шириной w; режем по словам и не оставляем в конце предлог или запятую */
 function clip(text, font, w, rows) {
@@ -376,7 +376,7 @@ function clip(text, font, w, rows) {
   }
   return text;
 }
-const coded = text => text.startsWith("```") ? el("pre", {cls: "fence"}, text.replace(/^```\w*\n?|\n?```$/g, "")) : text.split("`").map((part, i, all) => i % 2 && i < all.length - 1 ? el("code", {}, part) : glue(part));
+const coded = (text, raw) => text.startsWith("```") ? el("pre", {cls: "fence"}, text.replace(/^```\w*\n?|\n?```$/g, "")) : text.split("`").map((part, i, all) => i % 2 && i < all.length - 1 ? el("code", {}, part) : raw ? part : glue(part));  // raw: шаги кейса, как в документе кейсов, без склейки
 /* абзацы и списки документа; одиночный перенос строки — просто пробел */
 const blocks = text => text ? text.split(/(```[\s\S]*?```)/).flatMap(part => part.startsWith("```") ? [part] : lines(part)) : [];
 const lines = text => text ? text.split(/\n{2,}|\n(?=\s*(?:[-*|•]|\d+[.)])\s)/).map(part => part.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean) : [];
@@ -385,13 +385,13 @@ const num = (n, a, b, c) => n + " " + plural(n, a, b, c);
 const REQ = ["требование", "требования", "требований"], REQ_IN = ["требовании", "требованиях", "требованиях"], CASE = ["кейс", "кейса", "кейсов"];
 const up = text => /^[а-яё]/.test(text || "") ? text[0].toUpperCase() + text.slice(1) : text;  // имя из кода остаётся как есть
 
-const byId = new Map(D.cases.map(c => [c.id, c])), byCode = new Map(D.requirements.map(r => [r.code, r]));
+const byId = new Map(D.cases.map(c => [c.key, c])), byCode = new Map(D.requirements.map(r => [r.code, r]));
 const MAIN = D.cases.filter(c => !c.extra), EXTRA = D.cases.filter(c => c.extra);
 const RARE = MAIN.filter(c => c.high).length * 2 < MAIN.length;  // если важны почти все, слово ничего не говорит
 const FELL = new Map(), STUCK = new Map();  // упала сама проверка; тест до проверки не дошёл
 for (const t of D.fallen) for (const id of t.cases) { const to = t.setup ? STUCK : FELL; to.set(id, (to.get(id) || []).concat(t)); }
-const state = {on: new Map(D.cases.map(c => [c.id, !c.extra])), why: new Map(), open: new Set(), more: new Set(), q: "", list: PICK};
-const on = c => state.on.get(c.id);
+const state = {on: new Map(D.cases.map(c => [c.key, !c.extra])), why: new Map(), open: new Set(), more: new Set(), q: "", list: PICK};
+const on = c => state.on.get(c.key);
 const own = c => c.home !== "E2E";  // сквозной сценарий не считается проверкой отдельного требования
 
 /* требование: его код, состояния, кейсы */
@@ -403,9 +403,10 @@ const groupOf = new Map(GROUPS.map(g => [g.code, g]));
 const WIDE = MAIN.filter(c => !own(c));
 for (const g of GROUPS) {
   const mine = MAIN.filter(c => own(c) && c.reqs.includes(g.code));
-  g.fell = (mine.length ? mine : g.wide).filter(c => FELL.has(c.id));
-  g.stuck = (mine.length ? mine : g.wide).filter(c => STUCK.has(c.id));
-  g.flags = [g.div.length ? "div" : "", g.fell.length ? "fail" : "", g.ask.length ? "ask" : "", g.stuck.length && !g.fell.length ? "stuck" : ""].filter(Boolean);
+  g.fell = (mine.length ? mine : g.wide).filter(c => FELL.has(c.key));
+  g.stuck = (mine.length ? mine : g.wide).filter(c => STUCK.has(c.key));
+  g.unsure = g.tested === "unsure"; g.bad = g.tested === "bad" && !g.fell.length && !g.stuck.length;  // отметки из данных: страница их не считает
+  g.flags = [g.div.length ? "div" : "", g.fell.length ? "fail" : "", g.ask.length ? "ask" : "", g.stuck.length && !g.fell.length ? "stuck" : "", g.unsure ? "unsure" : "", g.bad ? "bad" : "", g.cut ? "cut" : ""].filter(Boolean);
 }
 const PARTS = [];
 for (const g of GROUPS) { if (!PARTS.length || PARTS.at(-1).name !== g.part) PARTS.push({name: g.part, rows: []}); PARTS.at(-1).rows.push(g); }
@@ -414,24 +415,19 @@ for (const g of GROUPS) { if (!PARTS.length || PARTS.at(-1).name !== g.part) PAR
 const T = D.tests, HAS = {div: GROUPS.filter(g => g.div.length), ask: GROUPS.filter(g => g.ask.length), fail: GROUPS.filter(g => g.fell.length), clean: GROUPS.filter(g => !g.flags.length)};
 const N = {req: GROUPS.length, div: HAS.div.length, divs: HAS.div.reduce((n, g) => n + g.div.length, 0), ask: HAS.ask.length, asks: HAS.ask.reduce((n, g) => n + g.ask.length, 0),
   clean: HAS.clean.length, main: MAIN.length, both: HAS.div.filter(g => g.fell.length).length, only: HAS.fail.filter(g => !g.div.length).length,
-  fell: MAIN.filter(c => FELL.has(c.id)).length, stuck: D.fallen.filter(t => t.setup).length, loose: D.fallen.filter(t => !t.cases.length).length,
   none: GROUPS.filter(g => !MAIN.some(c => c.reqs.includes(g.code))).length};
-const WHOLE = D.verdict && !D.left && D.accepted === D.written;
+const WHOLE = D.verdict && !D.left && D.accepted === D.written;  // отчёт принял набор целиком
 /* итог из двух частей: работа пакета (кейсы) и приложение (код) — это разные вещи, и вместе их не складываем.
    Слова первой части даёт пакет (data.says): те же, что в отчёте; страница своих не считает */
 const SETSAY = D.says.head, SETOK = D.says.ok, SETWHY = D.says.why ? D.says.why[0].toUpperCase() + D.says.why.slice(1) + ". " : "";
 const FACTS = [{n: D.accepted + " из " + D.written, t: "кейсов прошли проверку"}];  // почему кейсам можно верить
 if (D.sown && !D.says.why.includes(D.caught + " из " + D.sown)) FACTS.push({n: D.caught + " из " + D.sown, t: "нарочно подложенных ошибок проверка нашла"});
-FACTS.push(N.none ? {n: N.none + " из " + N.req, t: "требований остались без кейса"} : D.gaps ? {n: String(D.gaps), t: plural(D.gaps, "подробность", "подробности", "подробностей") + " требований без кейса"} : {n: String(N.req), t: plural(N.req, "требование", "требования", "требований") + (SETOK ? "" : ", и у каждого есть кейс")});
-/* судьба прогона одной строкой и с причиной; число кейсов рядом, потому что один автотест проверяет несколько */
-const RUNSAY = (() => {
-  const less = WHOLE ? "" : D.left ? D.left + " " + plural(D.left, "кейс", "кейса", "кейсов") + " из " + D.written + " " + plural(D.left, "не вошёл", "не вошли", "не вошли") + " в набор" : (D.written - D.accepted) + " " + plural(D.written - D.accepted, "кейс", "кейса", "кейсов") + " из " + D.written + " не " + plural(D.written - D.accepted, "прошёл", "прошли", "прошли") + " проверку";
-  if (D.tests_state === "pending") return "Прогон ещё не закончен: автотесты написаны, ещё не запускались" + (less ? "; " + less : "");
-  if (D.norun) return "Прогон не принят: автотесты не запустились" + (less ? "; " + less : "");
-  if (T && T.failed) return "Прогон не принят: " + plural(T.failed, "упал ", "упали ", "упали ") + num(T.failed, "автотест", "автотеста", "автотестов") + " из " + T.total + (N.stuck ? ", из них " + N.stuck + " не " + plural(N.stuck, "дошёл", "дошли", "дошли") + " до проверки: не удалась подготовка" : !N.loose && N.fell !== T.failed ? ", это " + num(N.fell, ...CASE) : "") + (N.loose ? "; у " + N.loose + " в отчёте не назван кейс" : "") + (less ? "; " + less : "");
-  if (less) return "Прогон принят частично: " + less;
-  return T ? "Прогон принят: прошли все автотесты, их " + T.total : "Прогон принят: в нём только кейсы, без автотестов";
-})();
+FACTS.push(N.none ? {n: N.none + " из " + N.req, t: "требований остались без кейса"} : D.gaps.length ? {n: String(D.gaps.length), t: plural(D.gaps.length, "подробность", "подробности", "подробностей") + " без кейса у " + plural(D.gaps.length, "требования ", "требований ", "требований ") + D.gaps.map(code => shown(byCode.get(code))).join(", ")} : {n: String(N.req), t: plural(N.req, "требование", "требования", "требований") + (SETOK ? "" : ", и у каждого есть кейс")});
+/* судьба прогона одной строкой: состояние и слова даёт отчёт (data.result), страница их не считает */
+const RUNSAY = D.result.line;
+const DOCS = (D.docs.length > 1 ? "Документы: " : "Документ: ") + D.docs.join(", ");
+const SURE = !!T && !T.failed && D.result.state === "accepted";  // «все автотесты прошли» — только когда отчёт принял прогон
+const UNSURE = new Set(D.unsure);  // кейсы, которым упавший тест мог принадлежать: связи «тест → кейс» не хватило
 
 /* что остаётся от покрытия, когда кейсы снимают */
 const cover = (cases, code, kind) => cases.filter(c => own(c) && c.reqs.includes(code) && c.kinds.includes(kind));
@@ -439,20 +435,20 @@ const BASE = D.requirements.flatMap(r => Object.keys(KIND).map(kind => ({code: r
 let LOST = [], SOLO = new Map();  // SOLO: кейс → проверки, которые сейчас держит он один
 function recount() {
   LOST = []; SOLO = new Map();
-  if (PICK) for (const x of BASE) { const left = cover(D.cases, x.code, x.kind).filter(on); if (!left.length) LOST.push(x); else if (left.length === 1) SOLO.set(left[0].id, (SOLO.get(left[0].id) || []).concat(x)); }
+  if (PICK) for (const x of BASE) { const left = cover(D.cases, x.code, x.kind).filter(on); if (!left.length) LOST.push(x); else if (left.length === 1) SOLO.set(left[0].key, (SOLO.get(left[0].key) || []).concat(x)); }
 }
-const soloText = c => { const by = new Map(); for (const x of SOLO.get(c.id) || []) by.set(x.kind, (by.get(x.kind) || []).concat(x.code)); return [...by].map(([kind, codes]) => "единственная " + KIND[kind][1].replace("проверки", "проверка") + (codes.length === 1 && codes[0] === c.home ? "" : " у " + codes.map(x => shown(byCode.get(x))).join(", "))).join("; "); };
+const soloText = c => { const by = new Map(); for (const x of SOLO.get(c.key) || []) by.set(x.kind, (by.get(x.kind) || []).concat(x.code)); return [...by].map(([kind, codes]) => "единственная " + KIND[kind][1].replace("проверки", "проверка") + (codes.length === 1 && codes[0] === c.home ? "" : " у " + codes.map(x => shown(byCode.get(x))).join(", "))).join("; "); };
 const EXTRASAY = "Основной набор уже проверяет каждое требование. Эти кейсы копают глубже: сохранилось ли изменение, не задело ли оно чужие данные, работают ли поля вместе. Они не обязательны, поэтому не отмечены: возьмите те, что важны вам.";
 /* потеряли проверку — сказать сразу и дать вернуть. Возвращает требования, которые потеряли её только что */
 let wasLost = new Set(), wasOn = null, undo = null;
 function snapped() {
-  const key = x => x.code + x.kind, fresh = wasOn ? LOST.filter(x => !wasLost.has(key(x))) : [], back = wasOn ? D.cases.filter(c => wasOn.has(c.id) && !on(c)) : [], old = $("snap");
-  wasLost = new Set(LOST.map(key)); wasOn = new Set(D.cases.filter(on).map(c => c.id));
+  const key = x => x.code + x.kind, fresh = wasOn ? LOST.filter(x => !wasLost.has(key(x))) : [], back = wasOn ? D.cases.filter(c => wasOn.has(c.key) && !on(c)) : [], old = $("snap");
+  wasLost = new Set(LOST.map(key)); wasOn = new Set(D.cases.filter(on).map(c => c.key));
   if (old) old.remove();
   if (back.length) undo = () => { undo = null; set(back, true); changed(back.length === 1 ? back[0] : undefined); };
   if (fresh.length && !$("done").open) {
     const box = el("div", {id: "snap", role: "status"}, el("i", {"aria-hidden": "true"}, "!"), el("button", {cls: "see", type: "button", title: "Показать, где", on: {click: () => { box.remove(); go(fresh[0].code); }}}, glue(lossSay(fresh, 2))),
-      el("button", {cls: "undo", type: "button", title: "Ctrl+Z", on: {click: () => { const c = back[0]; undo(); const to = $("c-" + c.id); if (to) to.querySelector("input").focus({preventScroll: true}); }}}, back.length > 1 ? "Вернуть " + num(back.length, ...CASE) : "Вернуть"));
+      el("button", {cls: "undo", type: "button", title: "Ctrl+Z", on: {click: () => { const c = back[0]; undo(); const to = $("c-" + c.key); if (to) to.querySelector("input").focus({preventScroll: true}); }}}, back.length > 1 ? "Вернуть " + num(back.length, ...CASE) : "Вернуть"));
     document.body.append(box);
     const leave = () => setTimeout(() => { if (box.matches(":hover,:focus-within")) leave(); else box.remove(); }, 9000); leave();
   }
@@ -478,7 +474,7 @@ function load() {
 }
 function save() { if (PICK) try { keep().setItem(KEY, JSON.stringify({on: [...state.on], why: [...state.why]})); } catch (e) { /* сказано при открытии */ } }
 function set(cases, value) {
-  for (const c of cases) { state.on.set(c.id, value); if (value) state.why.delete(c.id); }
+  for (const c of cases) { state.on.set(c.key, value); if (value) state.why.delete(c.key); }
   recount(); save();
 }
 const found = c => {
@@ -489,13 +485,13 @@ const found = c => {
 
 /* карточка кейса на приёмке; на выборе кейс — строка caseLine */
 function caseRow(c, redraw) {
-  const open = state.open.has(c.id), fell = FELL.has(c.id), others = own(c) ? c.reqs.filter(x => x !== c.home) : [];
-  return el("div", {cls: "cs" + (fell ? " fell" : ""), id: "c-" + c.id},
-    el("button", {cls: "head", type: "button", "aria-expanded": String(open), on: {click: () => { open ? state.open.delete(c.id) : state.open.add(c.id); redraw(c); }}},
+  const open = state.open.has(c.key), fell = FELL.has(c.key), others = own(c) ? c.reqs.filter(x => x !== c.home) : [];
+  return el("div", {cls: "cs" + (fell ? " fell" : ""), id: "c-" + c.key},
+    el("button", {cls: "head", type: "button", "aria-expanded": String(open), on: {click: () => { open ? state.open.delete(c.key) : state.open.add(c.key); redraw(c); }}},
       el("span", {cls: "tt"}, glue(c.title)), el("span", {cls: "arrow"}),
       el("span", {cls: "under"}, el("b", {}, c.id), c.kinds.map(k => el("span", {cls: "kind " + k}, KIND[k][0])), el("span", {}, num(c.steps.length, "шаг", "шага", "шагов")),
         c.high && RARE ? el("span", {}, "важный") : null, others.length ? el("span", {}, "заодно " + (others.length > 5 ? others.slice(0, 4).join(", ") + " и ещё " + (others.length - 4) : others.join(", "))) : null,
-        fell ? el("span", {cls: "bad"}, "автотест упал") : STUCK.has(c.id) ? el("span", {}, "автотест не дошёл до проверки") : null)),
+        fell ? el("span", {cls: "bad"}, "автотест упал") : STUCK.has(c.key) ? el("span", {}, "автотест не дошёл до проверки") : UNSURE.has(c.key) ? el("span", {}, "не определить, упал ли автотест") : c.tested === "bad" ? el("span", {cls: "bad"}, "автотест не прошёл") : null)),
     open ? caseBody(c) : null);
 }
 function caseBody(c) {
@@ -505,9 +501,10 @@ function caseBody(c) {
     c.pre.length ? [el("p", {cls: "pre-h"}, "Перед началом:"), el("ul", {}, c.pre.map(p => el("li", {}, coded(p))))] : null,
     el("div", {cls: "steps" + (data ? "" : " nodata")},
       el("div", {cls: "step top"}, el("span"), el("span", {}, "Действие"), data ? el("span", {}, "Данные") : null, el("span", {}, "Что должно быть")),
-      c.steps.map((s, i) => el("div", {cls: "step"}, el("b", {}, String(i + 1)), el("span", {}, coded(s[0])), data ? el("pre", {}, s[1]) : null, el("span", {}, coded(s[2]))))),
-    (FELL.get(c.id) || []).map(t => el("p", {cls: "felt"}, el("b", {}, "Автотест упал"), t.why ? ": " + t.why : "", ". ", el("code", {}, t.name))),
-    (STUCK.get(c.id) || []).map(t => el("p", {}, el("b", {}, "Автотест не дошёл до проверки"), ": не удалась подготовка. ", el("code", {}, t.name))));
+      c.steps.map((s, i) => el("div", {cls: "step"}, el("b", {}, String(i + 1)), el("span", {}, coded(s[0], true)), data ? el("pre", {}, s[1]) : null, el("span", {}, coded(s[2], true))))),
+    (FELL.get(c.key) || []).map(t => el("p", {cls: "felt"}, el("b", {}, "Автотест упал"), t.why ? ": " + t.why : "", ". ", el("code", {}, t.name))),
+    (STUCK.get(c.key) || []).map(t => el("p", {}, el("b", {}, "Автотест не дошёл до проверки"), ": не удалась подготовка. ", el("code", {}, t.name))),
+    UNSURE.has(c.key) ? el("p", {}, el("b", {}, "Не определить, упал ли автотест"), ": упал тест, который в отчёте не связан ни с одним кейсом.") : null);
 }
 /* заменить узел, не теряя место клавиатуры */
 function swapNode(old, next) {
@@ -517,30 +514,30 @@ function swapNode(old, next) {
 }
 const scenesOf = r => r.scenes.map(([name, lines]) => el("span", {cls: "scene"}, el("b", {}, name), lines.map(l => el("span", {}, coded(l)))));
 const textOf = r => [r.name ? null : el("strong", {}, coded(r.lead)), r.name ? coded(r.lead) : null, r.rest || r.name ? " " : null, blocks(r.rest).map((b, i) => i ? el("span", {cls: "para"}, coded(b)) : coded(b)), scenesOf(r)];
-const where = r => r.line ? "строка " + r.line : "";
+const where = r => r.line ? (D.docs.length > 1 && r.doc ? r.doc + ", " : "") + "строка " + r.line : "";
 const file = path => path.split("/").pop();
 const placeOf = at => el("code", {cls: "at", title: at}, file(at));
 /* чем подтверждено расхождение. Считаем кейсы, а не автотесты: рядом стоит список кейсов, и число должно с ним сходиться */
 function proof(g) {
   if (!T) return null;
-  if (!g.fell.length) return {yes: false, text: g.stuck.length ? "Автотест не дошёл до проверки: не удалась подготовка" : "Автотест на это не упал: посмотрите сами"};
-  const tests = [...new Set(g.fell.flatMap(c => FELL.get(c.id)))], n = g.fell.length;
+  if (!g.fell.length) return {yes: false, text: g.unsure ? "Упал автотест, какой кейс — не определить" : g.stuck.length ? "Автотест не дошёл до проверки: не удалась подготовка" : g.bad ? "Автотест не прошёл: посмотрите сами" : g.tested === "passed" ? "Автотест на это не упал: посмотрите сами" : "Автотеста на это требование не нашлось: посмотрите сами"};
+  const tests = [...new Set(g.fell.flatMap(c => FELL.get(c.key)))], n = g.fell.length;
   return {yes: true, cases: g.fell, why: [...new Set(tests.map(t => t.why).filter(Boolean))], text: n === 1 ? "Упал автотест" : "Автотест упал на " + num(n, "кейсе", "кейсах", "кейсах")};
 }
 
 /* строка для чата: прогон, что снято, что добавлено, итог и проверочный код от порчи при копировании */
 function choice() {
   const off = MAIN.filter(c => !on(c)), extra = EXTRA.filter(on), n = MAIN.length - off.length + extra.length;
-  const said = "Выбор кейсов " + D.run + "-" + D.set + ": " + (off.length || extra.length ? [off.length ? "снять " + off.map(c => c.id + (state.why.has(c.id) ? " (" + state.why.get(c.id) + ")" : "")).join(", ") : "",
+  const said = "Выбор кейсов " + D.run + "-" + D.set + ": " + (off.length || extra.length ? [off.length ? "снять " + off.map(c => c.id + (state.why.has(c.key) ? " (" + state.why.get(c.key) + ")" : "")).join(", ") : "",
     extra.length ? "добавить " + extra.map(c => c.id).join(", ") : ""].filter(Boolean).join("; ") : "весь основной набор") + "; всего " + n;
   let sum = 0x811c9dc5;  // по номерам, а не по фразе: лишний пробел из чата ничего не ломает
-  for (const ch of [D.run, D.set, ...off.map(c => "-" + c.id + (state.why.has(c.id) ? ":" + WHY.indexOf(state.why.get(c.id)) : "")), ...extra.map(c => "+" + c.id), n].join(" ")) { sum ^= ch.codePointAt(0); sum = Math.imul(sum, 0x01000193) >>> 0; }
+  for (const ch of [D.run, D.set, ...off.map(c => "-" + c.id + (state.why.has(c.key) ? ":" + WHY.indexOf(state.why.get(c.key)) : "")), ...extra.map(c => "+" + c.id), n].join(" ")) { sum ^= ch.codePointAt(0); sum = Math.imul(sum, 0x01000193) >>> 0; }
   return {off, extra, n, text: said + "; код " + sum.toString(16).toUpperCase().padStart(8, "0").slice(0, 4)};
 }
 function finish() {
   const got = choice(), line = el("textarea", {cls: "line", readonly: true, id: "d-line", rows: "3", "aria-label": "Строка выбора", on: {focus: e => e.target.select()}}, got.text);
   const said = el("p", {role: "status", cls: "said"}, "Вставьте строку агенту в чат. CSV для Zephyr соберёт пакет и перед этим ещё раз проверит набор.");
-  const item = c => el("li", {}, el("b", {}, c.id), el("span", {}, c.title, state.why.has(c.id) ? " — " + state.why.get(c.id) : null),
+  const item = c => el("li", {}, el("b", {}, c.id), el("span", {}, c.title, state.why.has(c.key) ? " — " + state.why.get(c.key) : null),
     el("button", {cls: "link", type: "button", on: {click: () => { set([c], !c.extra); changed(c); finish(); }}}, c.extra ? "Убрать" : "Вернуть"));
   const copy = el("button", {cls: "copy", type: "button", on: {click: async () => {
     line.focus(); line.select();
@@ -555,7 +552,7 @@ function finish() {
     el("p", {}, got.off.length || got.extra.length ? "Снято " + got.off.length + (EXTRA.length ? ", добавлено " + got.extra.length : "") + "." : "Вы ничего не меняли: пойдёт весь основной набор."),
     ...(LOST.length ? [el("p", {cls: "gloss"}, el("b", {}, "Потеряно проверок: " + LOST.length + ". "), lossSay(LOST, 6))] : []),
     line, ...(kept ? [] : [el("p", {cls: "nk"}, "Браузер не хранит отметки для этого файла: скопируйте строку до того, как закроете страницу.")]), el("div", {cls: "acts"}, copy, el("button", {cls: "link", type: "button", on: {click: () => $("done").close()}}, "Вернуться к кейсам"),
-      got.off.length || got.extra.length ? el("button", {cls: "link", type: "button", on: {click: () => { for (const c of D.cases) state.on.set(c.id, !c.extra); state.why.clear(); recount(); save(); changed(); finish(); }}}, "Начать заново") : null), said,
+      got.off.length || got.extra.length ? el("button", {cls: "link", type: "button", on: {click: () => { for (const c of D.cases) state.on.set(c.key, !c.extra); state.why.clear(); recount(); save(); changed(); finish(); }}}, "Начать заново") : null), said,
     ...(got.off.length ? [el("h3", {}, "Сняты"), el("ul", {}, got.off.map(item))] : []),
     ...(got.extra.length ? [el("h3", {}, "Добавлены"), el("ul", {}, got.extra.map(item))] : []));
   if (!$("done").open) $("done").showModal();
@@ -567,12 +564,13 @@ const HEAD = (() => {
   const off = D.norun ? "автотесты написаны, но не запустились" : D.tests_state === "pending" ? "автотесты написаны, ещё не запускались" : "автотесты в этом прогоне не писались";
   const ask = N.ask ? " Аналитику стоит задать вопросы по " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + "." : "";
   if (N.div) return {h: "Код расходится с документом в\u00a0" + num(N.div, ...REQ_IN) + " из\u00a0" + N.req,
-    p: "Это названо по чтению кода" + (T ? ", ещё до запуска тестов. " + (N.both ? N.both === N.div ? "На всех этих требованиях потом упал и автотест." : "На " + (N.both === 1 ? "одном" : N.both) + " из них потом упал и автотест." : "Автотесты этого не подтвердили: посмотрите сами.") : "; " + off + ".") + ask};
+    p: "Это названо по чтению кода" + (T ? ", ещё до запуска тестов. " + (N.both ? N.both === N.div ? "На всех этих требованиях потом упал и автотест." : "На " + (N.both === 1 ? "одном" : N.both) + " из них потом упал и автотест." : SURE ? "Автотесты этого не подтвердили: посмотрите сами." : "Запуск тестов не принят: посмотрите сами.") : "; " + off + ".") + ask};
   if (T && T.failed) return {h: plural(T.failed, "Упал ", "Упали ", "Упали ") + num(T.failed, "автотест", "автотеста", "автотестов") + " из\u00a0" + T.total, p: "По чтению кода расхождений с документом не названо: разберите, ошибся код или сам тест." + ask};
   if (D.tests_state === "pending") return {h: "Автотесты ещё не\u00a0запускались", p: "Прогон не закончен: тесты написаны, но запуска ещё не было. По чтению кода расхождений с документом не найдено." + ask};
   if (D.norun) return {h: "Автотесты не\u00a0запустились", p: "Дело в сборке или окружении. По чтению кода расхождений с документом не найдено, но запуском это не подтверждено." + ask};
-  if (N.ask) return {h: "Расхождений с\u00a0документом не\u00a0найдено", p: up(T ? "все автотесты прошли" : "код прочитан, " + off) + "." + ask};
-  return {h: "Расхождений с\u00a0документом не\u00a0найдено", p: up(T ? "все автотесты прошли" : "код прочитан, " + off) + ". Вопросов к аналитику нет."};
+  const read = SURE ? "все автотесты прошли" : T ? "результат запуска автотестов не принят" : "код прочитан, " + off;
+  if (N.ask) return {h: "Расхождений с\u00a0документом не\u00a0найдено", p: up(read) + "." + ask};
+  return {h: "Расхождений с\u00a0документом не\u00a0найдено", p: up(read) + ". Вопросов к аналитику нет."};
 })();
 function askText() {
   return HAS.ask.map(g => shown(g) + (g.line ? " (" + where(g) + ")" : "") + ". " + short(g) + "\n" + g.ask.map(q => "— " + (q.what ? up(q.what) + ". " : "") + q.ask).join("\n")).join("\n\n");
@@ -595,18 +593,18 @@ function paper(head, mark) {
   const table = (widths, names, rows, cls) => el("table", {cls: cls || ""}, el("colgroup", {}, widths.map(w => el("col", {style: w ? "width:" + w : null}))), el("thead", {}, el("tr", {}, names.map(n => el("th", {}, n)))), el("tbody", {}, rows));
   const tr = (...cells) => el("tr", {}, cells.map(c => c && c.td ? c.td : el("td", {}, c)));
   const cell = (cls, ...kids) => ({td: el("td", {cls}, kids)}), code = g => [el("b", {}, shown(g)), g.line ? el("small", {}, where(g)) : null];
-  const out = [el("p", {cls: "pm"}, "Камертон, " + (PICK ? "выбор кейсов" : "приёмка прогона") + ". Прогон " + D.run + " от " + D.date + ". " + up(D.title) + ". Документ: " + D.doc)];
+  const out = [el("p", {cls: "pm"}, "Камертон, " + (PICK ? "выбор кейсов" : "приёмка прогона") + ". Прогон " + D.run + " от " + D.date + ". " + up(D.title) + ". " + DOCS)];
   if (PICK) {
-    const got = choice(), list = cases => cases.map(c => el("div", {}, c.id + " " + c.title, state.why.has(c.id) ? " — " + state.why.get(c.id) : ""));
+    const got = choice(), list = cases => cases.map(c => el("div", {}, c.id + " " + c.title, state.why.has(c.key) ? " — " + state.why.get(c.key) : ""));
     out.push(el("h1", {}, "Что пойдёт в Zephyr: " + num(got.n, ...CASE)), el("p", {}, got.off.length || got.extra.length ? "Снято " + got.off.length + (EXTRA.length ? ", добавлено " + got.extra.length : "") + "." : "Ничего не снято: идёт весь основной набор."),
       LOST.length ? el("p", {cls: "pl"}, el("b", {}, "! Потеряно проверок: " + LOST.length + ". "), lossSay(LOST, 99)) : null, el("p", {cls: "pc"}, got.text));
-    if (got.off.length) out.push(el("h2", {}, "Сняты"), table(["16mm", "", "34mm"], ["", "кейс", "почему"], got.off.map(c => tr(el("b", {}, c.id), c.title, state.why.get(c.id) || "не указано")), "tight"));
+    if (got.off.length) out.push(el("h2", {}, "Сняты"), table(["16mm", "", "34mm"], ["", "кейс", "почему"], got.off.map(c => tr(el("b", {}, c.id), c.title, state.why.get(c.key) || "не указано")), "tight"));
     if (got.extra.length) out.push(el("h2", {}, "Добавлены"), table(["16mm", ""], ["", "кейс"], got.extra.map(c => tr(el("b", {}, c.id), c.title)), "tight"));
     out.push(el("h2", {}, "Пойдут в Zephyr"), table(["19mm", "58mm", ""], ["", "требование", "кейсы"], GROUPS.filter(g => g.main.concat(g.extra).some(on)).map(g => tr(code(g), short(g), list(g.main.concat(g.extra).filter(on)))).concat(WIDE.some(on) ? [tr("", "Сквозной сценарий: весь путь целиком", list(WIDE.filter(on)))] : []), "tight"));
     return el("section", {id: "paper"}, out);
   }
   const div = HAS.div.flatMap(g => g.div.map((d, i) => [g, d, i])), ask = HAS.ask.flatMap(g => g.ask.map((q, i) => [g, q, i]));
-  const said = g => g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") + (g.ask.length ? " и вопрос" : "") : g.fell.length ? proof(g).text : !MAIN.some(c => c.reqs.includes(g.code)) ? "нет ни одного кейса" : g.ask.length ? "спросить" : g.stuck.length ? "автотест не дошёл до проверки" : "замечаний нет";
+  const said = g => g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") + (g.ask.length ? " и вопрос" : "") : g.fell.length ? proof(g).text : g.unsure || g.bad ? proof(g).text.toLowerCase() : !MAIN.some(c => c.reqs.includes(g.code)) ? (g.cut ? "кейса нет: " + g.cut : "нет ни одного кейса") : g.ask.length ? "спросить" : g.stuck.length ? "автотест не дошёл до проверки" : "замечаний нет";
   out.push(el("h1", {}, HEAD.h), el("p", {}, el("b", {}, SETSAY + ". "), SETWHY + FACTS.map(f => f.n + " " + f.t).join(", ") + "."), el("p", {}, RUNSAY + "."));
   if (div.length) out.push(el("h2", {}, "Код делает иначе"), table(["17mm", "", "", "50mm"], div.some(x => x[1].topic) ? ["", "по документу", "по коду", "почему и где"] : ["", "документ ждёт", "код делает", "чем подтверждено"], div.map(([g, d, i]) => { const p = proof(g);
     if (d.topic) { const [doc, code] = halves(d); return [el("tr", {cls: "tp-r"}, el("td", {}, i ? el("small", {}, shown(g)) : el("b", {}, shown(g))), el("td", {colspan: "3"}, el("b", {}, glue(d.topic)))), tr(i || !g.line ? "" : el("small", {}, where(g)), doc, code, [glue(up(d.why || "")), el("small", {}, p && p.yes ? p.text + ": " + p.cases.map(c => c.id).join(", ") + ". " : "", d.at.map(a => [placeOf(a), " "]))])]; }
@@ -627,7 +625,8 @@ function printing(head, mark) {
 /* направление 4: сверка. Требование — струна между документом и кодом: спокойная, если сходится; дрожит, если код делает иначе; рвётся, если проверку потеряли */
 let view = "all", opened = null, kept = true;
 const bare = text => up(text.replace(/^код\s+/, ""));
-const E2E = WIDE.length ? {code: "E2E", wide: WIDE, div: [], note: [], ask: [], main: [], extra: [], shared: [], stuck: WIDE.filter(c => STUCK.has(c.id)), fell: WIDE.filter(c => FELL.has(c.id))} : null;
+const E2E = WIDE.length ? {code: "E2E", wide: WIDE, div: [], note: [], ask: [], main: [], extra: [], shared: [], stuck: WIDE.filter(c => STUCK.has(c.key)), fell: WIDE.filter(c => FELL.has(c.key)),
+  unsure: WIDE.some(c => UNSURE.has(c.key)), bad: WIDE.some(c => c.tested === "bad" && !FELL.has(c.key) && !STUCK.has(c.key))} : null;
 const checks = g => g === E2E ? WIDE : D.cases.filter(c => own(c) && c.reqs.includes(g.code));
 
 /* струны. Поле 300 на 40, тянется под ширину; толщина линии не тянется */
@@ -688,15 +687,16 @@ function stringOf(g, i) {
 function toneOf(g) {
   const hole = g !== E2E && !checks(g).some(c => !c.extra) && !g.wide.length ? "hole" : "";
   if (PICK) return lostOf(g.code).length ? "lost" : hole;
-  return [g.div.length ? "div" : g.fell.length ? "fail" : hole, g.ask.length ? "ask" : ""].filter(Boolean).join(" ");
+  return [g.div.length ? "div" : g.fell.length || g.unsure || g.bad ? "fail" : hole, g.ask.length ? "ask" : ""].filter(Boolean).join(" ");
 }
 /* слова справа: [текст, жирный ли, сколько строк]. Расхождение — полным текстом, до трёх строк */
 function rightText(g) {
-  if (g === E2E) return g.fell.length ? ["Автотест упал: путь рвётся на одном из расхождений", 1] : null;
+  if (g === E2E) return g.fell.length ? ["Автотест упал: путь рвётся на одном из расхождений", 1] : g.unsure ? ["Упал автотест, какой кейс — не определить", 1] : g.stuck.length ? ["Автотест не дошёл до проверки", 1] : g.bad ? ["Автотест не прошёл", 1] : null;
   if (opened === g.code && (g.div.length || g.ask.length)) return [[g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") : "", g.ask.length ? num(g.ask.length, "вопрос", "вопроса", "вопросов") : ""].filter(Boolean).join(" и "), 1];
   if (g.div.length) return [bare(g.div[0].code), 3, g.div.length > 1 ? num(g.div.length, "расхождение", "расхождения", "расхождений") + ": " : ""];
   if (g.fell.length) return [proof(g).text + ", по чтению кода расхождений нет", 2];
-  if (!checks(g).length && !g.wide.length) return ["Нет ни одного кейса", 1];
+  if (g.unsure || g.bad) return [proof(g).text, 1];
+  if (!checks(g).length && !g.wide.length) return [g.cut ? "Кейса нет: " + g.cut : "Нет ни одного кейса", 1];
   if (g.ask.length) return ["Спросить: " + g.ask[0].ask[0].toLowerCase() + g.ask[0].ask.slice(1), 1];
   return g.stuck.length ? ["Автотест не дошёл до проверки", 1] : null;
 }
@@ -749,14 +749,14 @@ function lineOf(g, part, i) {
 const kindWords = (c, solo) => { const names = KINDS.filter(([kind]) => c.kinds.includes(kind)).map(x => x[1]).join(" и "); return glue(names + (!solo ? "" : names.includes(" ") || solo.length > 1 || solo[0].code !== c.home ? ": " + soloText(c) : solo[0].kind === "edge" ? ", единственная" : ", единственный")); };
 /* выбор: кейс — своя нить под струной требования. Нить целая — берём, пунктир — сняли, толстая — держит проверку один */
 function caseLine(c, first, plain) {
-  const off = !on(c), open = state.open.has(c.id), solo = SOLO.get(c.id), closes = c.closes && c.closes.length ? glue(plain ? up(c.closes.join("; ")) : "закрывает пропуск: " + c.closes.join("; ")) : "";
+  const off = !on(c), open = state.open.has(c.key), solo = SOLO.get(c.key), closes = c.closes && c.closes.length ? glue(plain ? up(c.closes.join("; ")) : "закрывает пропуск: " + c.closes.join("; ")) : "";
   const turn = e => { set([c], e.target.checked); changed(c); };
-  return el("div", {cls: "ci" + (off ? " off" : "") + (c.extra ? " extra" : "") + (solo ? " one" : "") + (open ? " open" : ""), id: "c-" + c.id},
+  return el("div", {cls: "ci" + (off ? " off" : "") + (c.extra ? " extra" : "") + (solo ? " one" : "") + (open ? " open" : ""), id: "c-" + c.key},
     first ? el("span", {cls: "p"}, first) : null,
     el("label", {cls: "pick", title: off ? "Взять в CSV" : "Снять"}, el("input", {type: "checkbox", checked: !off, "aria-label": c.id + " " + c.title, on: {change: turn}})),
-    el("button", {cls: "nm", type: "button", "aria-expanded": String(open), title: c.title, on: {click: () => { open ? state.open.delete(c.id) : state.open.add(c.id); redraw(c); }}}, el("b", {}, c.id), el("span", {}, clip(glue(c.title), COL.nf, COL.nm, COL.phone || c.extra ? 4 : 2))),
+    el("button", {cls: "nm", type: "button", "aria-expanded": String(open), title: c.title, on: {click: () => { open ? state.open.delete(c.key) : state.open.add(c.key); redraw(c); }}}, el("b", {}, c.id), el("span", {}, clip(glue(c.title), COL.nf, COL.nm, COL.phone || c.extra ? 4 : 2))),
     string("calm", {cases: [c]}),
-    off && !c.extra ? el("span", {cls: "r why", role: "group", "aria-label": "Почему сняли"}, el("span", {}, "Почему?"), WHY.map(w => el("button", {type: "button", "aria-pressed": String(state.why.get(c.id) === w), on: {click: () => { state.why.get(c.id) === w ? state.why.delete(c.id) : state.why.set(c.id, w); save(); redraw(c); }}}, w)))
+    off && !c.extra ? el("span", {cls: "r why", role: "group", "aria-label": "Почему сняли"}, el("span", {}, "Почему?"), WHY.map(w => el("button", {type: "button", "aria-pressed": String(state.why.get(c.key) === w), on: {click: () => { state.why.get(c.key) === w ? state.why.delete(c.key) : state.why.set(c.key, w); save(); redraw(c); }}}, w)))
       : c.extra && closes ? el("span", {cls: "r shut"}, closes)
         : el("span", {cls: "r k"}, solo ? el("span", {cls: "solo", style: "grid-column:" + (KINDS.findIndex(([kind]) => c.kinds.includes(kind)) + 1) + "/-1"}, el("i", {cls: "dot"}), kindWords(c, solo).replace(/^[а-я]+, /, "")) : KINDS.map(([kind, name]) => c.kinds.includes(kind) ? el("span", {cls: "dots", title: name}, el("i", {cls: "dot"}), el("em", {}, name)) : el("span", {cls: "nil"}))),
     open ? caseBody(c) : null);
@@ -770,7 +770,7 @@ const fits = c => (view !== "off" || (!c.extra && !on(c))) && (view !== "extra" 
 function linesOf(g) {
   if (g === E2E) return WIDE.filter(fits).map(c => caseLine(c));
   const main = g.main.filter(fits);
-  return [main.map(c => caseLine(c)), !g.main.length && view === "all" && !state.q ? el("p", {cls: "near"}, g.shared.length ? "Своих кейсов нет: " + plural(g.shared.filter(on).length, "проверяет ", "проверяют ", "проверяют ") + num(g.shared.filter(on).length, ...CASE) + " других требований" : g.wide.length ? "Своих кейсов нет: проверяет сквозной сценарий" : "Нет ни одного кейса") : null, view === "off" ? null : extrasOf(g)];
+  return [main.map(c => caseLine(c)), !g.main.length && view === "all" && !state.q ? el("p", {cls: "near"}, g.shared.length ? "Своих кейсов нет: " + plural(g.shared.filter(on).length, "проверяет ", "проверяют ", "проверяют ") + num(g.shared.filter(on).length, ...CASE) + " других требований" : g.wide.length ? "Своих кейсов нет: проверяет сквозной сценарий" : g.cut ? "Кейса нет: " + g.cut : "Нет ни одного кейса") : null, view === "off" ? null : extrasOf(g)];
 }
 /* вкладка «Можно добавить»: сверху те, что закрывают пропуски */
 function extraView() {
@@ -782,7 +782,7 @@ function extraView() {
 const bigText = (text, small) => el("p", {cls: "w" + (small || text.length > 105 ? " s" : "")}, coded(up(text)));
 const ids = cases => el("span", {cls: "ids"}, cases.map(c => el("button", {type: "button", title: c.title, on: {click: () => toCase(c)}}, c.id)));
 const evidence = (g, d, last) => { const p = proof(g); return el("div", {cls: "ev"}, last ? p ? p.yes ? el("p", {}, p.text + " ", ids(p.cases), p.why.length ? " " + up(p.why.join("; ")) : null) : el("p", {}, p.text) : el("p", {}, "Названо по чтению кода, без автотестов") : null, el("div", {}, d.at.map(placeOf))); };
-const redraw = c => { const old = $("c-" + c.id); if (old) swapNode(old, PICK ? caseLine(c, (old.querySelector(":scope>.p") || {}).textContent) : caseRow(c, redraw)); };
+const redraw = c => { const old = $("c-" + c.key); if (old) swapNode(old, PICK ? caseLine(c, (old.querySelector(":scope>.p") || {}).textContent) : caseRow(c, redraw)); };
 const saidOf = g => el("div", {cls: "said"}, g.name ? el("h3", {}, g.name) : null, textOf(g), g.line ? el("span", {cls: "src-line"}, "В документе: " + where(g)) : null);
 function casesOf(g) {
   const helps = g.shared.filter(on);
@@ -791,7 +791,7 @@ function casesOf(g) {
     g.main.length ? helps.length ? el("p", {cls: "and"}, "И заодно: " + helps.slice(0, 10).map(c => c.id).join(", ") + (helps.length > 10 ? " и ещё " + (helps.length - 10) : "")) : null : nearOf(g)];
 }
 const nearOf = g => { const helps = g.shared.filter(on); return el("div", {}, el("div", {cls: "ch"}, helps.length ? plural(helps.length, "Проверяет ", "Проверяют ", "Проверяют ") + num(helps.length, ...CASE) + " других требований" : "Своих кейсов нет"),
-  helps.length ? [PICK ? el("p", {cls: "and"}, "Они уже в наборе, добавлять ничего не надо.") : null, ids(helps)] : el("p", {cls: "and"}, g.wide.length ? "Проверяет сквозной сценарий " + g.wide.map(c => c.id).join(", ") + "." : "Это требование не проверяет ни один кейс.")); };
+  helps.length ? [PICK ? el("p", {cls: "and"}, "Они уже в наборе, добавлять ничего не надо.") : null, ids(helps)] : el("p", {cls: "and"}, g.wide.length ? "Проверяет сквозной сценарий " + g.wide.map(c => c.id).join(", ") + "." : g.cut ? "Кейса нет: " + g.cut + "." : "Это требование не проверяет ни один кейс.")); };
 function pairOf(g, d, last) {
   const [doc, code] = halves(d), cls = "w" + (Math.max(d.doc.length, d.code.length) > (d.topic ? 70 : 105) ? " s" : "") + (d.topic ? " two-tone" : "");
   return el("div", {cls: "pair"}, d.topic ? el("p", {cls: "tp"}, glue(d.topic)) : null,
@@ -826,7 +826,7 @@ function rowOf(g, part, i) {
 const inView = g => {
   if (state.q) return (g === E2E ? "сквозной сценарий " + WIDE.map(c => c.id + c.title).join(" ") : [g.code, g.name, g.lead, g.rest, ...g.main.concat(g.extra).map(c => c.id + " " + c.title + " " + c.aim)].join(" ")).toLowerCase().includes(state.q);
   if (view === "all") return true;
-  if (g === E2E) return view === "off" ? WIDE.some(c => !on(c)) : view === "code" && g.fell.length > 0;
+  if (g === E2E) return view === "off" ? WIDE.some(c => !on(c)) : view === "code" && (g.fell.length > 0 || g.unsure);
   return {code: g.div.length + g.fell.length, ask: g.ask.length, off: g.main.filter(c => !on(c)).length, extra: g.extra.length}[view] > 0;
 };
 function drawList() {
@@ -976,8 +976,8 @@ function glow(node) { node.classList.remove("flash"); void node.offsetWidth; nod
 function toCase(c) {
   if ($("one").open) $("one").close();
   const code = own(c) ? c.home : "E2E";
-  if (!$("c-" + c.id)) { if (!$("g-" + code)) { view = "all"; state.q = ""; $("q").value = ""; drawBar(); drawList(); } if (!$("c-" + c.id) && opened !== code) toggle(code, true); }
-  const box = $("c-" + c.id); if (box) { box.scrollIntoView({block: "center", behavior: "instant"}); glow(box); const to = box.querySelector("input,button"); if (to) to.focus({preventScroll: true}); }
+  if (!$("c-" + c.key)) { if (!$("g-" + code)) { view = "all"; state.q = ""; $("q").value = ""; drawBar(); drawList(); } if (!$("c-" + c.key) && opened !== code) toggle(code, true); }
+  const box = $("c-" + c.key); if (box) { box.scrollIntoView({block: "center", behavior: "instant"}); glow(box); const to = box.querySelector("input,button"); if (to) to.focus({preventScroll: true}); }
 }
 
 function fit() {
@@ -994,7 +994,7 @@ function drawBar() {
   $("b-go").textContent = "Готово, " + num(t.n, ...CASE); $("nk").hidden = kept; $("whole").checked = state.list;
 }
 let justLost = new Set();
-function changed(c) { justLost = snapped(); if (c) for (const code of own(c) ? c.reqs : ["E2E"]) strike(code, on(c) ? -9 : 9); for (const code of justLost) snapString(code); if (justLost.size) setTimeout(() => { justLost = new Set(); }, 600); drawBar(); if (!c) return drawList(); for (const code of own(c) ? c.reqs : ["E2E", ...c.reqs]) swap(code); drawHarp(); const row = $("c-" + c.id), box = $("snap"); if (row && box) row.querySelector(".pick").after(box); }
+function changed(c) { justLost = snapped(); if (c) for (const code of own(c) ? c.reqs : ["E2E"]) strike(code, on(c) ? -9 : 9); for (const code of justLost) snapString(code); if (justLost.size) setTimeout(() => { justLost = new Set(); }, 600); drawBar(); if (!c) return drawList(); for (const code of own(c) ? c.reqs : ["E2E", ...c.reqs]) swap(code); drawHarp(); const row = $("c-" + c.key), box = $("snap"); if (row && box) row.querySelector(".pick").after(box); }
 
 /* по одному на весь экран: сначала сбои кода, от самых понятных; потом вопросы */
 const hard = d => ((d.doc + d.code).match(/[A-Za-z_\\{}\/=]+/g) || []).join("").length * 3 + (d.doc + d.code).length;  // меньше латиницы и короче — понятнее человеку не из проекта
@@ -1145,7 +1145,7 @@ if (PICK) {
       N.ask ? fact("", "?", "По " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + " документ молчит", "Надо спросить аналитика. ", copyButton("Скопировать вопросы", askText, "link")) : null));
   $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, "Что делает код"), el("span", {}, "кейсов"));
 }
-$("foot").textContent = up(D.title) + ". Документ: " + D.doc + ". " + (PICK ? "" : HEAD.p.replace(/ Аналитику стоит.*$/, "") + " Сквозной сценарий отдельным требованиям не засчитан.");
+$("foot").textContent = up(D.title) + ". " + DOCS + ". " + (PICK ? "" : HEAD.p.replace(/ Аналитику стоит.*$/, "") + " Сквозной сценарий отдельным требованиям не засчитан.");
 if (PICK) { $("b-loss").hidden = $("b-go").hidden = false; $("b-go").addEventListener("click", finish); $("b-loss").addEventListener("click", () => { if (LOST.length) go(LOST[0].code); }); }
 $("whole").addEventListener("change", e => { if (PICK) { state.list = e.target.checked; opened = null; } else { state.whole = e.target.checked; document.body.classList.toggle("whole", state.whole); } drawList(); });
 if (PICK) $("whole").nextSibling.data = "Кейсы списком";

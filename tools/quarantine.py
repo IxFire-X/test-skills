@@ -199,6 +199,22 @@ def _method_index(execution: Mapping[str, Any], automation: Mapping[str, Any] | 
         return {}
 
 
+def cases_of_tests(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[tuple[str, str], list[str]]:
+    """``(path, method) -> the ids of the cases`` the generated test checks, by the implementation relations of *automation* (a helper of setup is no test), by the same ties
+    as ``failure_texts``: nothing when the automation is not the one the run executed."""
+    names = _method_index(execution, automation)
+    found: dict[tuple[str, str], list[str]] = {}
+    try:
+        relations = automation["artifacts"]["implementation_relations"] if names and automation else []
+    except (KeyError, TypeError):
+        return {}
+    for row in relations:
+        place = names.get(f"{row.get('file_id')}::{row.get('symbol_id')}")
+        if place and row.get("kind") != "setup" and row.get("case_id") not in found.setdefault(place, []):
+            found[place].append(row["case_id"])
+    return {place: ids for place, ids in found.items() if ids}
+
+
 def failure_texts(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[tuple[str, str], str]:
     """``(path, method) -> text`` of each failure before its note: ``failed_methods[].message`` of the execution receipt (masked, the
     quotes whole), tied to its method by the symbols of the automation; nothing when the automation is not the one the run executed."""

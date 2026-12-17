@@ -286,9 +286,11 @@ def test_the_marker_the_report_cannot_read_gives_a_code_and_no_page(monkeypatch:
 
 
 def test_a_report_with_nothing_left_out_does_not_read_the_marker(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import pult, run_report, scope_pause
+    from tools import orchestrate_test_case_revision, pult, run_report, scope_pause
 
     monkeypatch.setattr(scope_pause, "marker_of", lambda *_args: pytest.fail("the marker is read for nothing"))
+    monkeypatch.setattr(run_report, "receipt_documents", lambda *_args: {})
+    monkeypatch.setattr(orchestrate_test_case_revision, "shown_numbers", lambda *_args, **_given: {})
     monkeypatch.setattr(pult, "build", lambda *_args, **_given: {"data": None, "reason": "NO_NUMBER"})
     handed = {"document": {"source_requirements": [], "document_id": "x", "revision": 1}, "unreadable": False}
     assert run_report._page(Path("."), {}, [], "a", {"events": []}, [], [], handed)[2] == {"error": "NO_NUMBER"}

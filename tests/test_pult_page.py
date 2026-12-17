@@ -86,4 +86,4 @@ def test_the_template_puts_no_invisible_sign_into_the_text_a_person_copies() -> 
 
 def test_the_template_does_not_count_the_state_of_the_run_from_the_tests() -> None:
     template = TEMPLATE.read_text(encoding="utf-8")
-    assert "Прогон принят" not in template and "Прогон не принят" not in template and "RUNSAY" not in template
+    assert "Прогон принят" not in template and "Прогон не принят" not in template and "Прогон ещё не закончен" not in template

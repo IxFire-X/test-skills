@@ -592,6 +592,13 @@ def _human_action(step: dict[str, Any], display_orders: dict[str, int] | None = 
     return action
 
 
+def step_texts(case: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """``(action, data, expected)`` of each step of *case* as the document of cases shows it: the action with its address resolved (``<ownerId из шага 1>``), the data the model
+    wrote, the expectations as a person reads them — the same texts, one place for the document and the page of the acceptance."""
+    orders = _orders(case)
+    return [(_human_action(step, orders), step["test_data"], "\n\n".join(_expected_texts(step))) for step in case["steps"]]
+
+
 def _html_action(step: dict[str, Any], display_orders: dict[str, int] | None = None) -> str:
     return _html_text(_human_action(step, display_orders))
 

@@ -26,7 +26,7 @@ def _document(cases: list[tuple], texts: dict[str, str] | None = None, lines: di
         "source_to_canonical_mappings": [{"source_requirement_id": sid, "canonical_requirement_ids": [sid.replace("SREQ", "CREQ")]} for sid in sids],
         "test_cases": [{"case_id": case, "display_order": number, "title": f"Название {case}", "objective": f"Цель {case}", "preconditions": [], "priority": priority,
                         "categories": list(categories), "technique": "OTHER", "management": {"folder": ""},
-                        "requirement_ids": [sid.replace("SREQ", "CREQ") for sid in own], "setup": [{"setup_id": f"SETUP-{case}"}],
+                        "requirement_ids": [sid.replace("SREQ", "CREQ") for sid in own], "setup": [{"setup_id": f"SETUP-{case}", "precondition_index": 0}],
                         "steps": [{"step_id": f"STEP-{case}", "display_order": 1, "action": f"Действие {case}", "operation": None, "inputs": [], "test_data": "",
                                    "expectations": [{"expectation_id": f"EXP-{case}", "text": "Ответ 200", "assertions": [{"assertion_id": f"ASSERT-{case}"}]}]}]}
                        for number, (case, own, categories, priority) in enumerate(cases, 1)],
@@ -613,10 +613,11 @@ def test_no_set_says_that_it_is_not_accepted() -> None:
     assert build(_report(), None, {}, {})["summary"]["trust"]["line"] == "Просмотрите кейсы перед загрузкой: набор не принят ревью."
 
 
-@pytest.mark.parametrize(("left", "word"), [(1, "кейс"), (2, "кейса"), (5, "кейсов"), (11, "кейсов"), (12, "кейсов"), (14, "кейсов"), (21, "кейс"), (24, "кейса")])
-def test_the_number_of_the_cases_left_is_said_in_russian(left: int, word: str) -> None:
+@pytest.mark.parametrize(("left", "verb", "word"), [(1, "не вошёл", "кейс"), (2, "не вошло", "кейса"), (5, "не вошло", "кейсов"), (11, "не вошло", "кейсов"), (12, "не вошло", "кейсов"),
+                                                    (14, "не вошло", "кейсов"), (21, "не вошёл", "кейс"), (24, "не вошло", "кейса")])
+def test_the_number_of_the_cases_left_is_said_in_russian(left: int, verb: str, word: str) -> None:
     report = _report(acceptance={"outcome": "PARTIAL", "generated": 30, "accepted": 30 - left, "removed": left, "coverage_gaps": [], "rework": None})
-    assert _line(report=report).endswith(f"не вошло {left} {word}.")
+    assert _line(report=report).endswith(f"{verb} {left} {word}.")
 
 
 def test_many_requirements_without_a_case_are_named_five_and_counted() -> None:

@@ -1739,17 +1739,26 @@ def _kinds_clause(kinds: Mapping[str, int]) -> str:
 
 def _tests_clause(report: Mapping[str, Any]) -> str:
     """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
+    words, accepted = _tests_said(report)
+    if accepted is None:
+        return ""
+    return (f"Автотесты: {words}. " if words else "") + f"Прогон {'принят' if accepted else 'не принят'}."
+
+
+def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
+    """``(the words of the tests, whether the closing accepted the run)`` as the first line says them: no words where it says nothing of the tests, ``None`` where the closing
+    says nothing of the run.  The first line and the page of the acceptance take the state of the run from here (``run_state``)."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
     if counts.get("execution") == "FAIL" and stats.get("total") and counts.get("accepted") is None and not counts.get("automation") and report.get("policy_profile") not in (None, execution_gate.CASES_ONLY):
         return f"Автотесты: упали {stats.get('failed', 0) + stats.get('errors', 0)} из {stats['total']}; попытка не закрыта."  # the first run failed and the attempt stays open (the repair is asked): the failures are said
     invalid = counts.get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"  # a closing that does not read back accepts nothing, in either profile
     if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
-        if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return "Прогон не принят." if invalid else ""
+        if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return "", False if invalid else None
         from tools.fixes import WINDOW_CLOSED_WHY  # the words of a window stop: only for a run closed not accepted
         from tools.run_pipeline import SECOND_PASS
         stops = report.get("stops") or {}
         why = (WINDOW_CLOSED_WHY if stops.get("window_closed") else SECOND_PASS.get(str(stops.get("reason_code")), "")).partition(";" if stops.get("window_closed") else ":")[0]  # the review did not fit the window: no retry was spent
-        return f"Автотесты: в проект не записаны{f' ({why})' if why else ''}. Прогон не принят."
+        return f"в проект не записаны{f' ({why})' if why else ''}", False
     from tools.publish_test_case_bundle import plural
 
     failed = stats.get("failed", 0) + stats.get("errors", 0)
@@ -1762,7 +1771,22 @@ def _tests_clause(report: Mapping[str, Any]) -> str:
              "результаты запуска не получены" if counts.get("execution") == "UNKNOWN" or (counts.get("execution") in {"PASS", "FAIL"} and not stats) else  # closed without reports (the numbers of such a close are zeros), no verdict or a receipt of the run that is lost
              f"прошли {stats['passed']} из {unit}" if counts.get("execution") == "PASS" and stats else
              f"упали {failed} из {unit}{kinds}{causes}" if stats else "запуск не выполнен")
-    return f"Автотесты: {tests}. Прогон {'принят' if counts.get('accepted') else 'не принят'}."
+    return tests, bool(counts.get("accepted"))
+
+
+def run_state(report: Mapping[str, Any]) -> str:
+    """The state of the run in one word — ``accepted``, ``partial``, ``not_accepted`` or ``open`` — as the first line of the report says it (``_acceptance_lines``): the closing's
+    word about the tests where the line has one, else the line's own «ПРИНЯТ» / «ПРИНЯТ ЧАСТИЧНО» / «Прогон не завершён».  The page of the acceptance shows this word; it counts none."""
+    acc, counts = report.get("acceptance"), report.get("counts") or {}
+    if not acc:
+        return "open"
+    done = counts.get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
+    accepted = _tests_said(report)[1]
+    if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL") or accepted is False:
+        return "not_accepted"
+    if acc["outcome"] == "PARTIAL":
+        return "partial" if done else "open"
+    return "accepted" if accepted or done else "open"
 
 
 def _label_lines(report: Mapping[str, Any]) -> list[str]:
@@ -2216,6 +2240,16 @@ def write_report(project: Path, run_id: str) -> list[str]:
     """Build and write the report inside one closure_cache: each journal and receipt is checked once, not per read.  A closed run is read as
     it was recorded (``pilot_state.as_recorded``): a file of the project edited since is no part of its report, every file of the run still is checked.
     An open run that fails over a changed file of its context is refused as CONTEXT_DRIFTED, as ``prepare`` and ``submit`` refuse it."""
+    return _reading(project, run_id, _write_report)
+
+
+def report_files(project: Path, run_id: str) -> dict[str, bytes]:
+    """What ``write_report`` writes — the three files and, under its name in ``published/``, the page of the acceptance — as bytes, nothing written (the run is only read)."""
+    files, page_name, page_data = _outputs(Path(project).resolve(), run_id)
+    return {**files, **({page_name: page_data} if page_name and page_data else {})}
+
+
+def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> Any:
     from tools import pilot_state
 
     root = Path(project).resolve() / ".pilot-runs" / run_id
@@ -2225,7 +2259,7 @@ def write_report(project: Path, run_id: str) -> list[str]:
         closed = bool(attempts) and attempts[-1]["state"] == "TERMINAL"
         with pilot_state.as_recorded(root) if closed else contextlib.nullcontext():
             try:
-                return _write_report(project, run_id)
+                return work(project, run_id)
             except ValueError:
                 if attempts and not closed:
                     pilot_state.context_receipts(root, str(attempts[-1]["attempt_id"]), state)  # raises CONTEXT_DRIFTED where a file of the context is why
@@ -2233,10 +2267,28 @@ def write_report(project: Path, run_id: str) -> list[str]:
 
 
 def _write_report(project: Path, run_id: str) -> list[str]:
-    from tools import pilot_state
     from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes, remove_confined_bytes_if_equal
 
     project = Path(project).resolve()
+    root = project / ".pilot-runs" / run_id
+    outputs, page_name, page_data = _outputs(project, run_id)
+    written = []
+    for name, data in outputs.items():
+        atomic_write_confined_bytes_at_root(project, root, root / name, data)
+        written.append(str(root / name))
+    if page_name and page_data:  # beside the cases, not among the three files the answer of the command names
+        atomic_write_confined_bytes_at_root(project, root, root / page_name, page_data)
+    if not page_name:  # a page of an earlier report is no page of this one
+        for path in sorted((root / "published").glob("*.priemka.html")):
+            if (data := read_confined_bytes(project, root, path)) is not None:
+                remove_confined_bytes_if_equal(project, root, path, data)
+    return written
+
+
+def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, bytes | None]:
+    """``(the three files by name, the name of the page, its bytes)`` of the report of the run — only read."""
+    from tools import pilot_state
+
     root = project / ".pilot-runs" / run_id
     kept: dict[int, Any] = {}
     handed: dict[str, Any] = {}
@@ -2255,23 +2307,35 @@ def _write_report(project: Path, run_id: str) -> list[str]:
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "analyst_other": other_questions(questions), "page": page}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
-    written = []
-    for name, data in outputs.items():
-        atomic_write_confined_bytes_at_root(project, root, root / name, data)
-        written.append(str(root / name))
-    if page_name and page_data:  # beside the cases, not among the three files the answer of the command names
-        atomic_write_confined_bytes_at_root(project, root, root / page_name, page_data)
-    if not page_name:  # a page of an earlier report is no page of this one
-        for path in sorted((root / "published").glob("*.priemka.html")):
-            if (data := read_confined_bytes(project, root, path)) is not None:
-                remove_confined_bytes_if_equal(project, root, path, data)
-    return written
+    return outputs, page_name, page_data
+
+
+def left_out(report: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], known: Collection[str]) -> list[dict[str, Any]]:
+    """The requirements of the marker that the plan does not have, the ones the report names — the code cut for the words of their text (``unconfirmed.without_case``) and the
+    human left out (``scope.out_of_scope``) — each with the words why it has no case.  Anything else the plan does not have is not named here."""
+    unconfirmed = report.get("unconfirmed") or {}
+    cut, marks = set(unconfirmed.get("without_case") or []), unconfirmed.get("cut_marks") or {}
+    human = {str(row["source_requirement_id"]): str(row.get("reason") or "") for row in (report.get("scope") or {}).get("out_of_scope") or []}
+    found = []
+    for row in rows:
+        sid = str(row["source_requirement_id"])
+        if sid in known:
+            continue
+        if sid in cut:
+            why = f"в тексте «{marks[sid]}»" if marks.get(sid) else "в тексте помечено неясным"
+        elif sid in human:
+            why = "исключено по решению человека" + (f": {human[sid]}" if human[sid] else "")
+        else:
+            continue
+        found.append({**row, "why": why})
+    return found
 
 
 def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],
           generated: Sequence[Mapping[str, Any]], handed: Mapping[str, Any]) -> tuple[str | None, bytes | None, dict[str, str]]:
     """``(name, bytes, what the report says)`` of the page of the acceptance of the accepted set, built from ``pult.build`` (the numbers of the first lines of the report are its numbers too).
     No accepted set: no page; a page that cannot be built is a code (the report is written whatever)."""
+    from tools import scope_pause  # the pause is above this module: loaded where the page is built, and only where the report names a requirement the plan left out
     from tools.orchestrate_test_case_revision import shown_numbers  # the module of the journal of the cases: loaded where the page is built, as the other steps of this report do
 
     document, unreadable = handed.get("document"), handed.get("unreadable")
@@ -2281,16 +2345,27 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         asked = [{"source_requirement_id": row["source_requirement_id"], "what": f"в тексте требования отмечена неясность («{row['mark']}»)", "ask": "Какое поведение требуется?"} if "mark" in row
                  else {"source_requirement_id": row["source_requirement_id"], "what": row["unclear"], "ask": row["question"]} for row in unclear]
         asked += [{"requirement_ids": row["requirement_ids"], "what": "", "ask": row["question"]} for row in generated]
-        execution = automation = None
+        execution = automation = tied = None
         if report.get("execution_stats"):
             try:
                 execution = read_attempt_receipt(root, str(attempt_id), "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
                 automation = automation_artifact(root, list(state["events"]))
+                (cases_of_tests,) = execution_gate.from_mode_b("quarantine", "cases_of_tests")
+                tied = cases_of_tests(execution, automation) if automation else None  # the cases each test checks: what a fall without a check named belongs to
             except (KeyError, OSError, TypeError, ValueError):
-                execution = automation = None  # no proof by the tests: the page says nothing of it
+                execution = automation = tied = None  # no proof by the tests: the page says nothing of it
         known = {str(row["source_requirement_id"]) for row in document["source_requirements"]}
+        out = []
+        if (report.get("unconfirmed") or {}).get("without_case") or (report.get("scope") or {}).get("out_of_scope"):  # the marker is read only where the report names a requirement the plan has not
+            try:
+                marker = scope_pause.marker_of(root, state, str(attempt_id))
+            except scope_pause.ScopeRefused:
+                return None, None, {"error": "SCOPE_UNREADABLE"}
+            out = left_out(report, scope_pause.requirements_of(marker), known) if marker else []
+        words, _accepted = _tests_said(report)
         facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
-                           marker_notes(warnings, known), asked, execution, automation)
+                           marker_notes(warnings, known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
+                           {"state": run_state(report), "tests": words}, out)
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"
