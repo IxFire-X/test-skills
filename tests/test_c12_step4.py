@@ -64,6 +64,15 @@ def test_a_question_of_the_theme_on_a_requirement_not_asked_before_stops_in_the_
     assert scope["pending"] is True and scope["fresh"] == ["SREQ-0002"] and _codes(scope) == ["theme"]
 
 
+def test_another_reason_on_a_line_the_stop_held_for_a_reason_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    lines = _lines(4)
+    _many(tmp_path, monkeypatch, capsys, lines, [STATUS_1, TEXT_3])  # SREQ-0003 stood in the stop as a question of the theme
+    answered = _answered(lines)
+    answered[2] += " Требует уточнения."  # the answer put the line against another: now the line itself says it is unclear (no case for it)
+    scope = _scope(_many(tmp_path, monkeypatch, capsys, answered, [STATUS_1, TEXT_3]))
+    assert scope["pending"] is True and scope["fresh"] == ["SREQ-0003"] and _codes(scope) == ["tbd"]
+
+
 def test_the_questions_of_the_theme_the_human_saw_stay_lifted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     lines = _lines(4)
     first = _many(tmp_path, monkeypatch, capsys, lines, [STATUS_1, TEXT_3])
