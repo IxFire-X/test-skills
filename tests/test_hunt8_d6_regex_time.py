@@ -21,9 +21,9 @@ HARD_LIMIT = 8.0  # seconds of wall time before the child is killed
 
 
 def _time(body: str, budget: float) -> None:
-    """Run *body* (statements, inside a function with ``ROOT`` importable) in a child, and fail if it takes more than *budget* seconds of its own clock."""
+    """Run *body* (statements, inside a function with ``ROOT`` importable) in a child, and fail if it takes more than *budget* seconds of the processor (a loaded machine is no reason to fail)."""
     program = ("import sys, time\nsys.path.insert(0, %r)\n" % str(ROOT)) + textwrap.dedent(body) + \
-        "\nstarted = time.perf_counter()\nrun()\nprint(time.perf_counter() - started)\n"
+        "\nstarted = time.process_time()\nrun()\nprint(time.process_time() - started)\n"
     try:
         done = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=HARD_LIMIT,
                               env={"PYTHONDONTWRITEBYTECODE": "1", "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", ""), "PATH": __import__("os").environ.get("PATH", "")})
