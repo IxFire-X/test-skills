@@ -230,3 +230,16 @@ def test_the_warning_has_its_words_in_the_list_of_warnings() -> None:
 def test_the_reason_of_the_lines_outside_the_requirements_says_where_to_put_the_answer_of_the_analyst() -> None:
     assert carry.say(carry.reason_for("DOCS_OUTSIDE", path="docs/a.md")) == ("изменены строки вне требований: docs/a.md. Ответ на вопрос аналитика ставьте в строку требования "
                                                                          "или сразу под ней: новый раздел заставляет писать все кейсы заново")
+
+
+# ---- the second file is made where a set is published ----------------------------------------------------------------------------------------
+
+def test_the_set_a_rework_closes_is_offered_for_the_second_file(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_rework_stage import _closed, _reviewed
+    from tools import orchestrate_test_case_revision as orchestrate
+
+    told: list[tuple[Any, ...]] = []
+    run, _done = _reviewed(tmp_path, monkeypatch)
+    monkeypatch.setattr(orchestrate, "_write_new_only", lambda *args: told.append(args))
+    _closed(run, capsys)
+    assert [(args[0], args[1], args[2]["revision"]) for args in told] == [(run["run_root"], run["attempt_id"], 2)]
