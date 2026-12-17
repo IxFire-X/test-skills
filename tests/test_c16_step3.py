@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -17,11 +18,12 @@ from tools import carry, run_facts, run_report
 
 FILE = "TCDOC-d.r2.zephyr-scale.csv"
 NEW_FILE = "TCDOC-d.r2.zephyr-scale.только-новые-1.csv"
+PREVIOUS = "TCDOC-d.r1.zephyr-scale.csv"
 
 
 def _facts(**more: Any) -> dict[str, Any]:
     """What the report knows of a repeat that carried 2 of 3 cases and wrote one anew."""
-    return {"carried": 2, "cases": 3, "run_id": "a" * 32, "models": "m", "affected": ["SREQ-0002"], "anew": ["TC-B1-0002"], "anew_labels": ["ТК-2"], "previous_file": "TCDOC-d.r1.html",
+    return {"carried": 2, "cases": 3, "run_id": "a" * 32, "models": "m", "affected": ["SREQ-0002"], "anew": ["TC-B1-0002"], "anew_labels": ["ТК-2"], "previous_file": "TCDOC-d.r1.html", "previous_csv": PREVIOUS,
             "csv_file": FILE, "csv_cases": 3, "new_file": NEW_FILE, "new_cases": 1, "changed": ["P03"], **more}
 
 
@@ -38,6 +40,11 @@ def test_a_requirement_is_called_by_the_number_its_document_gives_it() -> None:
 
 def test_a_requirement_without_a_number_is_called_by_its_line() -> None:
     assert carry.requirement_label({"text": "Список пуст", "provenance": ["docs/a.md:47 — список"]}) == "строка 47"
+
+
+@pytest.mark.parametrize("text", ["- **FR-12.4** Список пуст", "* **FR-12.4**: Список пуст", "## FR-12.4 Список пуст", "> FR-12.4. Список пуст", "> - **FR-12.4.** Список пуст"])
+def test_a_number_under_the_marking_of_markdown_is_the_number(text: str) -> None:
+    assert carry.requirement_label({"text": text, "provenance": ["docs/a.md:47"]}) == "FR-12.4"
 
 
 def test_a_line_of_one_of_several_documents_names_the_document() -> None:
@@ -72,13 +79,19 @@ def test_nothing_is_left_of_a_set_every_case_of_which_stands() -> None:
 def test_the_section_of_zephyr_says_which_file_to_load_where_the_earlier_set_is_there_and_where_it_is_not() -> None:
     lines = run_report._zephyr_lines(_facts())
     assert lines[:2] == ["## Что делать в Zephyr", ""]
+    assert f"- Набор {PREVIOUS} уже загружен — загрузите только новое: {NEW_FILE} (1 кейс)." in lines  # the file of the earlier set is named: the third run in a row may have skipped the second
+    assert f"- Не загружали — загрузите всё: {FILE} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
+
+
+def test_where_the_earlier_run_does_not_read_the_earlier_set_is_not_named_by_a_file() -> None:
+    lines = run_report._zephyr_lines(_facts(previous_csv=None))
     assert f"- Прошлый набор уже загружен — загрузите только новое: {NEW_FILE} (1 кейс)." in lines
     assert f"- Прошлый набор не загружали — загрузите всё: {FILE} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
 
 
 def test_where_nothing_is_new_there_is_no_second_file_and_no_warning_of_two() -> None:
     text = _text(run_report._zephyr_lines(_facts(new_file=None, new_cases=0)))
-    assert "- Прошлый набор уже загружен — новых кейсов нет, загружать нечего." in text and "Оба файла" not in text and "только-новые" not in text
+    assert f"- Набор {PREVIOUS} уже загружен — новых кейсов нет, загружать нечего." in text and "Оба файла" not in text and "только-новые" not in text
 
 
 def test_the_cases_of_requirements_that_are_gone_are_for_the_archive() -> None:
@@ -163,9 +176,52 @@ def test_finish_says_which_file_to_load_where_the_earlier_set_is_there_and_where
     assert text == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите published/{NEW_FILE} (1 кейс); не загружали — published/{FILE}."
 
 
-def test_finish_says_so_where_nothing_is_new() -> None:
+GENERIC = "что из него грузить — в report.md, раздел „Что делать в Zephyr“."
+
+
+def test_finish_does_not_say_nothing_is_new_where_the_second_file_is_not_one() -> None:
+    """The run of a package before had no second file and wrote cases anew; a cut and a repeated run leave two: only the report counts what is new."""
     text = run_facts.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 3, "accepted": 3, "removed": 0}, f"published/{FILE}", True, (None, 0))
-    assert text == f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — новых кейсов нет; не загружали — published/{FILE}."
+    assert text == f"Кейсы приняты (3 из 3). Файл всего набора: published/{FILE}; {GENERIC}"
+
+
+def test_finish_of_a_set_taken_in_part_names_the_rejected_cases_before_the_pointer() -> None:
+    text = run_facts.human_summary({"outcome": "PARTIAL", "generated": 3, "accepted": 2, "removed": 1}, f"published/{FILE}", True, (None, 0))
+    assert text.endswith(f"Файл всего набора: published/{FILE}, отклонённые — published/TCDOC-d.r2.REJECTED-CASES.html; {GENERIC}"), text
+
+
+def _published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *names: str) -> tuple[Path, Path]:
+    """A run that carries, with the files *names* in its folder of the set: ``(project, run root)``."""
+    monkeypatch.setattr(carry, "carries", lambda *_args: True)
+    root = tmp_path / ".pilot-runs" / "run"
+    (root / "published").mkdir(parents=True)
+    for name in names:
+        (root / "published" / name).write_text("x", encoding="utf-8")
+    return tmp_path, root
+
+
+DOCUMENT = {"document_id": "TCDOC-d", "revision": 2}
+
+
+def test_the_second_file_the_run_names_is_the_one_of_its_set_and_only_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root = _published(tmp_path, monkeypatch, NEW_FILE)
+    assert run_facts._new_only(project, root, "a", DOCUMENT, None) == (f".pilot-runs/run/published/{NEW_FILE}", 1)
+
+
+def test_the_file_of_an_earlier_revision_in_the_folder_is_no_second_file_of_this_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root = _published(tmp_path, monkeypatch, "TCDOC-d.r1.zephyr-scale.только-новые-2.csv", NEW_FILE)  # the folder holds what the earlier revisions wrote: the set of the accepted one is named
+    assert run_facts._new_only(project, root, "a", DOCUMENT, None) == (f".pilot-runs/run/published/{NEW_FILE}", 1)
+    assert run_facts._new_only(project, root, "a", {**DOCUMENT, "revision": 3}, None) == (None, 0)
+
+
+def test_two_second_files_of_one_set_are_none_that_is_told(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root = _published(tmp_path, monkeypatch, NEW_FILE, "TCDOC-d.r2.zephyr-scale.только-новые-3.csv")  # a cut run and its repeat: the latest by its name is no knowledge
+    assert run_facts._new_only(project, root, "a", DOCUMENT, None) == (None, 0)
+
+
+def test_no_second_file_is_none_that_is_told(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root = _published(tmp_path, monkeypatch)
+    assert run_facts._new_only(project, root, "a", DOCUMENT, None) == (None, 0)
 
 
 def test_finish_of_a_run_that_carries_nothing_keeps_its_bytes() -> None:

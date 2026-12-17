@@ -321,8 +321,9 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     earlier = next((source["run_root"] / "published").glob("*.html")).name  # the document of cases of the earlier run: the numbers «прошлого набора» are its numbers
     time = next(index for index, row in enumerate(lines) if row.startswith("Время: "))
     assert lines[time + 2] == "## Что делать в Zephyr" and lines.index("## Подробнее о повторе") < lines.index("## О прогоне") < lines.index("- Профиль: cases-only-v1")  # the thing to do first, the story after
-    assert f"- Прошлый набор уже загружен — загрузите только новое: {new} (1 кейс)." in lines
-    assert f"- Прошлый набор не загружали — загрузите всё: {full} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
+    before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name  # the CSV of the earlier run: the section names it, the person may have loaded another one
+    assert f"- Набор {before} уже загружен — загрузите только новое: {new} (1 кейс)." in lines
+    assert f"- Не загружали — загрузите всё: {full} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
     assert "- Проверьте: ТК-2 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines and f"Номера прошлого набора — по файлу {earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
     assert "- Написано заново: ТК-2 (1). Изменены требования: REQ-2." in lines  # the number of the document of cases, the number of the requirement in its document
     assert lines[lines.index("## Что делать в Zephyr"):].index("- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).") < lines.index("## Подробнее о повторе")
@@ -355,9 +356,12 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
     assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
     assert "- Написано заново: ничего. Удалены требования: REQ-3." in lines, lines
-    assert "- Прошлый набор уже загружен — новых кейсов нет, загружать нечего." in lines
+    before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name
+    assert f"- Набор {before} уже загружен — новых кейсов нет, загружать нечего." in lines
     assert "- Уберите в архив: ТК-3 прошлого набора — их требований в документе больше нет." in lines
     assert not [row for row in lines if "только-новые" in row or "Оба файла" in row] and not list((root / "published").glob("*только-новые*"))  # nothing is new: no second file
+    _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
+    assert "новых кейсов нет" not in finished["human_summary"] and "Файл всего набора: " in finished["human_summary"] and "раздел „Что делать в Zephyr“" in finished["human_summary"], finished  # finish does not count what is new: the report does
 
 
 def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_many_are_gone_at_least(pack: Path, source: dict) -> None:
