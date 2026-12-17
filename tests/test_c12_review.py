@@ -206,7 +206,7 @@ def _theme(topic: str, ask: str) -> str:
     return marker_notes.question_theme(marker_notes.parse_note(_ask(1, topic, ask), {"SREQ-0001"}))
 
 
-@pytest.mark.parametrize(("topic", "ask"), [("не назван статус заказа", "какие статусы у заказа?"), ("не назван статус оплаты", "какой статус у платежа?"), ("статус пользователя не определён", "когда он активен?"),
+@pytest.mark.parametrize(("topic", "ask"), [("не назван статус заказа", "какие статусы у заказа?"), ("не назван статус оплаты", "какой статус у платежа?"), ("статус пользователя не определён", "когда он активен?"), ("система отвечает при смене статуса заказа", "когда?"), ("статус 500 заказов не задан", "почему?"),
                                           ("статус заказа: не более 500 позиций", "сколько?"), ("кто отвечает за статус заказа", "кто?")])
 def test_a_status_of_a_thing_is_no_theme(topic: str, ask: str) -> None:
     assert _theme(topic, ask) == ""
@@ -257,12 +257,12 @@ def test_a_line_of_text_keeps_the_end_of_the_line() -> None:
     assert item["insert_after"] == "FR-01. Ответ сервиса такой:" and item["after_block"] is False and item["last_line"] == 3
 
 
-UNCLOSED = "# T\n\nFR-01. Пример:\n~~~\nкод\nещё код\n"
+UNCLOSED = "# T\n\nFR-01. Пример:\n~~~\nкод\n\nещё код\nи ещё\n"
 
 
 def test_a_block_of_code_that_is_not_closed_goes_to_the_end_of_the_document() -> None:
     item = _compose(UNCLOSED, 5)
-    assert item["insert_after"] is None and item["after_block"] is True and item["last_line"] == 6
+    assert item["insert_after"] is None and item["after_block"] is True and item["last_line"] == 8
 
 
 def test_a_requirement_before_the_block_and_the_line_after_it_keep_the_end_of_the_line() -> None:
@@ -313,8 +313,9 @@ def test_a_run_whose_start_is_not_known_has_no_round(tmp_path: Path, monkeypatch
     b = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
     attempt = str(scope_pause.derive_state(b)["attempts"][-1]["attempt_id"])
     assert scope_pause.round_before(b, attempt) == a.name
-    monkeypatch.setattr(scope_pause, "_began", lambda path: None)
-    assert scope_pause.round_before(b, attempt) is None  # the order of the runs is not known: the stop stays
+    real = scope_pause._began
+    monkeypatch.setattr(scope_pause, "_began", lambda path: None if path.name == b.name else real(path))
+    assert scope_pause.round_before(b, attempt) is None  # the start of this run is not known, so is not what is before it: the stop stays
 
 
 def _snapshot(root: Path) -> list[tuple[str, int, int]]:
