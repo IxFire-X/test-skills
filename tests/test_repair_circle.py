@@ -393,7 +393,7 @@ def test_a_file_named_twice_is_refused() -> None:
 
 
 def test_files_that_change_nothing_leave_the_selected_tests_without_a_repair() -> None:
-    assert _answer_codes([_file(JAVA)]) == ["REPAIR_NO_FILES"]
+    assert _answer_codes([_file(JAVA)]) == ["REPAIR_FILE_UNCHANGED", "REPAIR_NO_FILES"]
     assert _answer_codes([]) == ["REPAIR_NO_FILES"]
 
 
@@ -402,7 +402,7 @@ def test_the_application_verdict_of_every_group_needs_no_file() -> None:
 
 
 def test_the_application_verdict_makes_a_change_of_its_tests_a_refusal_of_the_guard() -> None:
-    assert _answer_codes([_file(JAVA.replace('"/owners"', '"/api/owners"'))], verdicts=[{**GOOD, "side": "application"}]) == ["REPAIR_GUARD"]
+    assert _answer_codes([_file(JAVA.replace('"/owners"', '"/api/owners"'))], verdicts=[{**GOOD, "side": "application"}]) == ["REPAIR_FILES_FOR_APPLICATION", "REPAIR_GUARD"]
 
 
 def test_the_verdict_refusals_come_with_those_of_the_files() -> None:

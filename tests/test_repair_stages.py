@@ -22,7 +22,7 @@ def offered(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch):
     """The first run failed in the set-up and ``ingest`` left the attempt open: ``(project, run_root, attempt_id)``."""
     _as_setup(monkeypatch)
     monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
-    monkeypatch.setattr(repair_circle, "checked_files", lambda *args, **kwargs: {"violations": [], "shown": [], "helpers": []})
+    monkeypatch.setattr(repair_circle, "checked_files", lambda *args, **kwargs: {"violations": [], "shown": [], "helpers": [], "shared": []})
     project, run_root, attempt_id = _project(tmp_path)
     printed = materialize(project, run_root, capsys)
     write_report(project / REPORT, _failing(word(printed)))
@@ -76,6 +76,7 @@ def test_status_names_the_repair_after_an_ingest_that_left_the_attempt_open(offe
     status = durable_status(run_root)
 
     assert status["state"] == "automation" and status["next"] == {"verb": "prepare", "stage": "tc-to-autotest:repair"}
+    assert status["waiting_for"] == "human"  # the question stands: an agent that goes on by status does not begin a repair that the person has not asked for
 
 
 def test_status_of_the_open_attempt_says_how_to_close_it_as_it_is(offered) -> None:
@@ -110,8 +111,8 @@ def test_a_test_file_edited_after_the_run_is_named_and_the_model_is_not_asked(of
 
     code, output = prepare_stage(run_root, "tc-to-autotest:repair")
 
-    assert code != 0 and "REPAIR_FILES_CHANGED" in str(output) and f"{path.name} (изменён)" in str(output) and "materialize --restore" in str(output)
-    assert _model_requests(run_root) == 0
+    assert code != 0 and "REPAIR_FILES_CHANGED" in str(output) and f"{path.name} (изменён)" in str(output) and "finish" in str(output)
+    assert "restore" not in str(output) and _model_requests(run_root) == 0  # the edit of a person is not erased by an advice of the package
 
 
 def test_a_test_file_deleted_after_the_run_is_named_and_the_model_is_not_asked(offered) -> None:
@@ -539,3 +540,102 @@ def test_the_repairer_reads_the_cases_of_its_groups_in_files_of_its_own_and_the_
     rows = json.loads(Path(output["result"]["read"]["list_path"]).read_text(encoding="utf-8"))["files"]
     views = [Path(row["path"]).name for row in rows if row.get("basis") in ("вид кейсов", "таблицы", "код")]
     assert views and all(".repair." in name for name in views), views
+
+
+# ---- round 3: what was decided is what is written -------------------------------------------------------------------------------------------
+
+def test_the_verdict_of_the_reviewer_is_in_the_state_and_in_the_report_after_the_circle(offered, capsys) -> None:
+    from tools.run_report import _repair_lines
+
+    project, run_root, attempt_id = offered
+    _whole_circle(run_root, attempt_id)
+
+    report = _report(project, run_root, capsys)
+
+    assert repair_circle.repair_state(run_root, attempt_id)["verdict"] == "ПРИНЯТЬ"
+    assert "ревьюер ответил: ПРИНЯТЬ" in repair_circle.state_text(repair_circle.repair_state(run_root, attempt_id))
+    text = "\n".join(_repair_lines(report))
+    assert "ревью: ПРИНЯТЬ" in text and "ревью нет" not in text
+
+
+def test_the_disagreement_of_the_reviewer_is_in_the_report_and_in_the_state(offered, capsys) -> None:
+    from tools.run_report import _repair_lines
+
+    project, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
+    code, output = submit_stage(run_root, "autotest-reviewer:repair", _review("ОТКЛОНИТЬ", agree=False))
+    assert code == 0, output
+
+    report = _report(project, run_root, capsys)
+
+    assert repair_circle.repair_state(run_root, attempt_id)["disagree"] == ["G1"]
+    assert "не согласен с группами G1" in repair_circle.state_text(repair_circle.repair_state(run_root, attempt_id))
+    text = "\n".join(_repair_lines(report))
+    assert "вторая модель не согласна, что группа G1" in text and "ревью: ОТКЛОНИТЬ" in text
+
+
+def test_the_reviewer_of_the_repair_reads_the_verdicts_of_the_groups_in_its_view(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    code, output = prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
+
+    assert code == 0, output.get("message") or output
+    view = next(Path(path) for path in output["result"]["read"]["head"] if path.endswith(".repair.md"))
+    assert "G1 (" in view.read_text(encoding="utf-8") and "правщик — тест" in view.read_text(encoding="utf-8")
+
+
+# ---- round 3: a drift or an edit while the circle runs is answered by the closing, and no advice erases the edit of a person ----------------------
+
+def test_a_drift_found_by_an_ingest_asked_again_after_the_circle_began_is_answered_by_the_closing_in_status(offered, capsys) -> None:
+    from tools import run_pipeline
+
+    project, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    (project / "late.txt").write_text("late\n", encoding="utf-8")
+    ingest(project, run_root, capsys)
+
+    status = run_pipeline.status_result(project, run_root.name)
+
+    assert status["state"] == "closure" and status["next"]["verb"] == "finish" and status["waiting_for"] == "human" and "finish" in status["next_command"]
+    assert "restore" not in str(status) and "--new-run" not in status["next_command"]
+
+
+def test_a_test_file_edited_after_the_question_is_answered_by_the_closing_in_status_and_no_advice_erases_the_edit(offered) -> None:
+    from tools import run_pipeline
+
+    project, run_root, attempt_id = offered
+    path = _written(project, run_root, attempt_id)
+    path.write_text(path.read_text(encoding="utf-8") + "\n# edited by hand\n", encoding="utf-8")
+
+    status = run_pipeline.status_result(project, run_root.name)
+
+    assert status["state"] == "closure" and status["next"]["verb"] == "finish" and status["waiting_for"] == "human"
+    assert f"{path.name} (изменён)" in status["recovery"] and "restore" not in str(status) and "починка не начнётся" in status["recovery"]
+
+
+def test_an_ingest_asked_again_after_a_test_file_was_edited_says_so_and_names_the_closing(offered, capsys) -> None:
+    project, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    path = _written(project, run_root, attempt_id)
+    path.write_text(path.read_text(encoding="utf-8") + "\n# edited by hand\n", encoding="utf-8")
+
+    code, output = ingest(project, run_root, capsys)
+
+    text = str(output["repair"]["text"])
+    assert f"{path.name} (изменён)" in text and "finish" in text and "restore" not in text
+
+
+def test_once_the_repairer_has_answered_the_review_is_the_agents_to_ask_without_a_new_word_of_the_person(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    status = durable_status(run_root)
+
+    assert status["next"] == {"verb": "prepare", "stage": "autotest-reviewer:repair"} and status["waiting_for"] == "agent"

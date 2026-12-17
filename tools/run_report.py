@@ -994,9 +994,11 @@ def _failure_kinds(rows: Sequence[Mapping[str, Any]], execution: Mapping[str, An
         return [dict(row) for row in rows], {}
     (failure_places,) = execution_gate.from_mode_b("quarantine", "failure_places")
     places = failure_places(execution, automation)
+    (silent,) = execution_gate.from_mode_b("quarantine", "stand_is_silent")
     counts: dict[str, int] = {}
     for row in failed:
-        counts[str(row["failure_class"])] = counts.get(str(row["failure_class"]), 0) + 1
+        kind = "stand" if silent(str(row.get("failure_type") or "")) else str(row["failure_class"])  # the stand did not answer: no check, no set-up of a test is read
+        counts[kind] = counts.get(kind, 0) + 1
     return [{**row, **places.get((str(row.get("file")), str(row.get("method"))), {})} for row in rows], {"failure_kinds": counts}
 
 
@@ -1025,23 +1027,35 @@ def _repair_facts(project: Path, root: Path, attempt_id: str | None, events: Seq
 
 def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     """The lines of the repair in the report: what the model decided is told as its word — who it called wrong with the quotation it gave and whether the quotation is of the
-    requirement or of the case — and how the change was reviewed."""
+    requirement or of the case — and what the second model said of each group and of the change; the words «не менялись» only where the bytes say so."""
     from tools.case_projections import escape_inline  # a quotation of the model goes into the report as plain text
     from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it
 
     found = report.get("repair")
     if not found:
         return []
+    state = found.get("state") or {}
+    asked = {"не просили": "и вторая модель его не проверяла", "спросили": "ответа второй модели нет"}.get(str(state.get("reviewer")), "вторая модель этой группы не видела")
     lines = []
     for verdict in [row for row in found.get("verdicts") or [] if row.get("side") == "application"][:3]:
         said = f"ответ сервера {verdict['answer_code']}, " if verdict.get("answer_code") else ""
         source = "требования" if verdict.get("of") == "requirement" else "текста кейса (у требования своего текста нет)"
+        heard = verdict.get("reviewer")
+        second = ("вторая модель согласна" if heard.get("agree") is True else f"вторая модель не согласна: {escape_inline(str(heard.get('reason')))}") if heard else asked
+        kept = "Тесты этой группы не менялись" if verdict.get("unchanged") else "Файл с тестами этой группы в правке изменён (тесты группы, названной приложением, менять не полагалось)"
         lines.append(f"> Починка: модель сочла неправым приложение, а не тест — {verdict['count']} {plural(verdict['count'], 'тест', 'теста', 'тестов')} ({said}группа {verdict['group']}), "
-                     f"кейс {escape_inline(str(verdict['case_id']))}, цитата {source}: «{escape_inline(str(verdict['quote']))}». Тесты этой группы не менялись; это вывод модели, а не проверка"
-                     + (", и вторая модель его не проверяла." if (found.get("state") or {}).get("reviewer") == "не просили" else "."))
-    state = found.get("state") or {}
+                     f"кейс {escape_inline(str(verdict['case_id']))}, цитата {source}: «{escape_inline(str(verdict['quote']))}». {kept}; это вывод модели, а не проверка; {second}.")
+    for verdict in [row for row in found.get("verdicts") or [] if row.get("side") == "test" and (row.get("reviewer") or {}).get("agree") is False][:3]:
+        lines.append(f"> Починка: вторая модель не согласна, что группа {verdict['group']} ({verdict['count']} {plural(verdict['count'], 'тест', 'теста', 'тестов')}) — вина теста: "
+                     f"{escape_inline(str(verdict['reviewer'].get('reason')))}.")
     if found.get("files"):
-        lines.append(f"> Починка: правка предложена в файлах — {len(found['files'])}; в проект она не записана" + (f"; ревью: {state['verdict']}" if state.get("verdict") else "; ревью нет") + ".")
+        review = (f"ревью: {state['verdict']}" if state.get("verdict") else {"не просили": "ревью не запрашивали", "спросили": "ревью запрошено, ответа нет"}.get(str(state.get("reviewer")), "ревью: ответ без решения"))
+        lines.append(f"> Починка: правка предложена в файлах — {len(found['files'])}; в проект она не записана; {review}.")
+    for row in (found.get("shared") or [])[:3]:
+        lines.append(f"> Починка: изменённый помощник подготовки {escape_inline(str(row['helper']))} готовит данные и кейсам, которые чинить не просили ({escape_inline(', '.join(row['cases'][:5]))}): они его тоже получат.")
+    if state.get("generator") == "спросили":
+        said = f" (отклонено ответов: {state['refused']['generator']})" if (state.get("refused") or {}).get("generator") else ""
+        lines.append(f"> Починка: правщик запрошен, ответа, который можно принять, нет{said}; правка не предложена, тесты не менялись.")
     if found.get("self") is True:
         lines.append("> Ревью починки сделано в той же сессии (SELF): результат не называется независимым.")
     return [*lines, ""] if lines else []
@@ -1063,7 +1077,7 @@ def _flaky_lines(report: Mapping[str, Any]) -> list[str]:
     return [flaky_line(flaky["methods"], flaky["count"], flaky["fix"], failed=(report.get("counts") or {}).get("execution") == "FAIL"), ""]
 
 
-_FINDING_KINDS = {"test_code": "исключение в коде теста", "setup": "подготовка", "check": "проверка", "unclear": "неясно"}  # the kind of a failure as a person reads it (the place of a project one follows)
+_FINDING_KINDS = {"test_code": "исключение в коде теста", "setup": "подготовка", "check": "проверка", "unclear": "неясно", "stand": "стенд не ответил"}  # the kind of a failure as a person reads it (the place of a project one follows)
 
 
 def _finding_line(row: Mapping[str, Any]) -> str:
@@ -1704,7 +1718,7 @@ def _kinds_clause(kinds: Mapping[str, int]) -> str:
     said = [f"{kinds['setup']} — не удалась подготовка"] if kinds.get("setup") else []
     said += [f"{kinds['check']} {plural(kinds['check'], 'нашёл расхождение', 'нашли расхождение', 'нашли расхождение')}"] if kinds.get("check") else []
     said += [f"{kinds[name]} — {words}" for name, words in (("test_code", "исключение в коде теста, вне проверки"), ("project", "исключение в коде проекта"),
-                                                           ("unclear", "по трассе не определить")) if kinds.get(name)]
+                                                           ("stand", "стенд не ответил (нет соединения или таймаут)"), ("unclear", "по трассе не определить")) if kinds.get(name)]
     return f" ({'; '.join(said)})" if said else ""
 
 
@@ -1822,7 +1836,9 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
         kinds_said = ("вид падения: «проверка» — не совпала проверка, возможный дефект приложения; «подготовка» — проверка кейса не выполнялась: на подготовительный запрос пришёл "
                       "не тот ответ; причина — данные, доступ, адрес стенда или само приложение, прочтите ответ в тексте падения; «исключение в коде проекта» — тест дошёл до приложения, "
                       "оно бросило исключение, место названо; «исключение в коде теста» — тест упал вне проверки: чаще ошибка самого теста, но так же выглядит и неожиданный ответ "
-                      "приложения — прочтите текст падения; «неясно» — по трассе не определить"
+                      "приложения — прочтите текст падения; "
+                      + ("«стенд не ответил» — тест не получил ответа приложения (нет соединения или время вышло): адрес, доступ, связь; " if (report.get("failure_kinds") or {}).get("stand") else "")
+                      + "«неясно» — по трассе не определить"
                       if report.get("failure_kinds") else
                       "вид падения: assertion_failed — не совпала проверка, возможный дефект приложения; error — исключение при выполнении, чаще ошибка теста или окружения")
         lines += ["Находки: тесты упали при запуске, это расхождения кода с требованиями или ошибки самих тестов — разберите каждый (список — в разделе «Находки»; "

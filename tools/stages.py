@@ -48,6 +48,7 @@ _RECOVERY = {
     "files": "файлы проекта изменились после scan: верните их — тогда прогон продолжится; пока они изменены, первый materialize закроет прогон, а ingest после materialize откажет; или начните новый прогон тем же scan с --new-run (drift.command)",
     "files_cases": "файлы проекта изменились после scan: верните их — тогда прогон продолжится; или начните новый прогон тем же scan с --new-run (drift.command)",  # a cases-only run: no materialize
     "files_repair": "файлы проекта изменились после scan: починка не начнётся — тесты правились бы по старому снимку; закройте прогон по первому запуску командой finish (он закроет его как не принятый) или начните новый тем же scan с --new-run (drift.command)",
+    "files_repair_tests": "файлы тестов или проекта изменили после запуска ({files}): починка не начнётся — тесты правились бы поверх правки человека; закройте прогон по первому запуску командой finish (он закроет его как не принятый, правка в файлах останется как есть)",
     "run": "файлы прогона не прошли проверку (evidence_errors): они повреждены или изменились; продолжать нельзя — начните новый прогон тем же scan с --new-run",
     "unknown": "стадия не распознана: ничего не выполняй, покажи человеку этот вывод status",
 }
@@ -71,8 +72,11 @@ def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:
         state, verb = "left", "scan"
     elif step is None:
         state, verb = "done", "report"
-    elif facts.get("drift") and stops_on_drift(facts.get("policy_profile")) and facts.get("repair_circle") and tuple(step) in (AUTOMATION, AUTOMATION_REVIEW, CLOSURE):  # the result is recorded and a repair was offered: the way out is the closing
-        state, verb, recovery = "closure", "finish", _RECOVERY["files_repair"]
+    elif facts.get("repair_circle") and facts.get("stop_reason") != "EVIDENCE_UNVERIFIED" and tuple(step) in (AUTOMATION, AUTOMATION_REVIEW, CLOSURE, DRIFT) and (
+            facts.get("repair_files") or (facts.get("drift") and stops_on_drift(facts.get("policy_profile")))):  # the result is recorded and a repair was offered: the way out is the closing
+        state, verb = "closure", "finish"  # the project that changed since, a test file that a person edited, the drift an ingest asked again found: the closing, never a new scan that would end the run
+        files = list(facts.get("repair_files") or ())
+        recovery = (_RECOVERY["files_repair_tests"].format(files=", ".join(files[:3]) + (f" и ещё {len(files) - 3}" if len(files) > 3 else "")) if files else _RECOVERY["files_repair"])
     elif facts.get("stop_reason") == "EVIDENCE_UNVERIFIED" or (facts.get("drift") and stops_on_drift(facts.get("policy_profile"))) or tuple(step) == DRIFT:
         state, verb, recovery = "drift", "scan", _RECOVERY[("files" if stops_on_drift(facts.get("policy_profile")) else "files_cases") if facts.get("drift") else "run"]
     elif facts.get("scan_cut"):

@@ -571,7 +571,7 @@ def _refuse_changed_files(project: Path, root: Path, attempt_id: str) -> None:
     changed = execution_gate.from_mode_b("repair_circle", "files_changed")[0](project, root, attempt_id)
     if changed:
         raise ValueError(f"REPAIR_FILES_CHANGED: файлы проекта или тестов не такие, как при запуске: {', '.join(changed)}; "
-                         "fix: finish закроет прогон по первому запуску; materialize --restore вернёт файлы, как их положил materialize, и тогда починку можно начать")
+                         "fix: finish закроет прогон по первому запуску, правка в файлах останется как есть; если правка не нужна — верни файлы сам, и тогда починку можно начать")
 
 
 def _refuse_unready(stage: str, step: Mapping[str, Any]) -> None:

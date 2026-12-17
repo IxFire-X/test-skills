@@ -723,6 +723,17 @@ def _left(root: Path) -> bool:
         return False
 
 
+def _status_repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> dict[str, Any]:
+    """The files of the tests or of the project that are no longer as the run left them, for an attempt a repair was offered at (its input is published): a person edited a test, the
+    project moved.  The repair would work on other bytes and prepare refuses it; status says the way out, the closing.  Nothing for any other run; nothing is written."""
+    from tools.run_receipts import publication_in  # only a run that was offered a repair is asked
+
+    if publication_in(state, str(attempt["attempt_id"]), "repair-input") is None:
+        return {}
+    changed = execution_gate.from_mode_b("repair_circle", "files_changed")[0](project, root, str(attempt["attempt_id"]))
+    return {"repair_files": changed} if changed else {}
+
+
 def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str, Any]:
     root, run, state = _read_run_coordinate(project, run_id, allow_moved=True)
     attempt = state["attempts"][-1] if state["attempts"] else None
@@ -731,6 +742,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     # in a moved project the baseline binds the folder name and path of the scan, so the comparison would report a
     # drift of no file at all; the PROJECT_MOVED note says that the check is not made here
     drift = _status_drift(project, root, run["manifest"], attempt) if open_run else {}
+    drift.update(_status_repair_files(project, root, state, attempt) if open_run else {})
     result = _durable_status(project, root, stage="status", **drift)  # next_action: only mode B stops on a drift of its own; a cases-only run stops on a file of its context
     if result["state"] == "drift" and "drift" in result and not stops_on_drift(result.get("policy_profile")):
         result["drift"] = _drift_report(project, run["manifest"], result["drift"]["changed"], stops="files")

@@ -17,7 +17,7 @@ import json
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import autotest_guard, quarantine
 
@@ -118,7 +118,7 @@ def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str],
         row = group["row"]
         message = _cut(_SPACE.sub(" ", mask_addresses(text_of(row.get("message")))).strip(), MAX_MESSAGE)
         entry: dict[str, Any] = {
-            "group": f"G{number}", "class": str(row.get("failure_class")), "count": len(group["tests"]), "tests": [visible(name) for name in group["tests"][:MAX_NAMES]],
+            "group": f"G{number}", "class": str(row.get("failure_class")), "count": len(group["tests"]), "tests": [_cut(visible(name), 300) for name in group["tests"][:MAX_NAMES]],
             "more": max(0, len(group["tests"]) - MAX_NAMES), "type": text_of(row.get("failure_type"))[:200], "message": message,
             "place": text_of(row.get("place"))[:200], "cases": sorted(group["cases"])[:MAX_CASES],
         }
@@ -128,7 +128,7 @@ def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str],
         while _size(entry) > MAX_GROUP and len(entry["message"]) > 40:
             entry["message"] = _cut(entry["message"], len(entry["message"]) // 2)
         built.append(entry)
-    selected = [visible(names.get(str(row.get("nodeid")), str(row.get("nodeid")))) for row in chosen]
+    selected = [_cut(visible(names.get(str(row.get("nodeid")), str(row.get("nodeid")))), 200) for row in chosen]
     notes = [_cut(text_of(text), MAX_REASON) for text in warnings]
 
     def warned(kept: int) -> list[str]:  # the first *kept* warnings and the count of the rest
@@ -251,7 +251,33 @@ def _plural(number: int, one: str, few: str, many: str) -> str:
     return one if number % 10 == 1 and number % 100 != 11 else few if 2 <= number % 10 <= 4 and not 12 <= number % 100 <= 14 else many
 
 
-def question(document: Mapping[str, Any], *, failed: int, total: int, repair: str, close: str) -> dict[str, Any]:
+REST_WORDS = (("check", "проверка не сошлась"), ("project", "исключение в коде проекта"), ("unclear", "по трассе не определить"),
+              ("stand", "стенд не ответил (нет соединения или таймаут)"), ("other", "падения другого вида"))  # the failures a repair does not touch, each kind in its own words
+
+
+def rest_kinds(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """The failures the repair does not touch, counted by the kind each one is: a check that did not hold, an exception of the project, one that cannot be told, a stand that did not
+    answer (the quarantine reads that), another kind.  A person is told each in its own words — «проверка не сошлась» is said of a check only."""
+    rows = list(rows)
+    chosen = {id(row) for row in selected_rows(rows)}
+    counts: dict[str, int] = {}
+    for row in rows:
+        if id(row) in chosen:
+            continue
+        silent = quarantine.stand_is_silent(str(row.get("failure_type") or "")) or answer_of_stand(str(row.get("failure_type") or ""), str(row.get("message") or "")) == "нет соединения"
+        kind = "stand" if silent else str(row.get("failure_class") or "other")
+        kind = kind if kind in dict(REST_WORDS) else "other"
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+def nested_tests(rows: Iterable[Mapping[str, Any]], names: Mapping[str, str]) -> int:
+    """How many of the tests a repair may touch are tests of a nested class (``@Nested``): the automation names such a test ``A$Create.ok``, the guard reads ``A.Create.ok`` — a
+    change of it is not tied to the test, so it is refused.  The circle does not mend them and says so."""
+    return sum(1 for row in selected_rows(rows) if "$" in names.get(str(row.get("nodeid")), ""))
+
+
+def question(document: Mapping[str, Any], *, failed: int, total: int, repair: str, close: str, rest: Mapping[str, int] | None = None, nested: int = 0) -> dict[str, Any]:
     """What the person is told after the first ``ingest`` of a run with failures that a repair may touch — one question, not a set of fields: how many failed, how many did not
     reach their check and why (three causes, the rest counted), that the other failures are checks and are left alone, who may be wrong, what the package offers, what it costs.
     ``text`` is the whole of it; ``causes`` are the lines of the groups."""
@@ -261,34 +287,39 @@ def question(document: Mapping[str, Any], *, failed: int, total: int, repair: st
                 else CAUSE_WORDS[group["class"]] + (f": {_cut(group['message'], 80)}" if group["message"] else ""))
         counted[said] = counted.get(said, 0) + group["count"]
     causes = [f"{said} ({count})" for said, count in sorted(counted.items(), key=lambda item: -item[1])[:MAX_CAUSES]]
-    if (more := len(counted) - MAX_CAUSES + document["groups_omitted"]) > 0:
-        causes.append(f"и ещё {more}")
     chosen = document["selected_count"]
-    others = failed - chosen
+    if (more := len(counted) - MAX_CAUSES) > 0:
+        causes.append(f"и ещё {more}")
+    if document["groups_omitted"] > 0 and (unseen := chosen - sum(group["count"] for group in document["groups"])) > 0:  # tests, not groups: the person counts the failures
+        causes.append(f"и ещё {unseen} {_plural(unseen, 'тест', 'теста', 'тестов')} в группах, которые не вошли во вход починки")
+    others = {"check": failed - chosen} if rest is None and failed > chosen else dict(rest or {})
     text = (f"{_plural(failed, 'Упал', 'Упало', 'Упало')} {failed} {_plural(failed, 'тест', 'теста', 'тестов')} из {total}. {chosen} — проверка кейса не выполнялась: {'; '.join(causes)}. "
-            + (f"{others} — проверка не сошлась, их починка не трогает. " if others > 0 else "")
+            + (f"{nested} из них — во вложенных классах (@Nested): охранник правок читает их имена иначе, и починка их не исправит. " if nested else "")
+            + "".join(f"{others[kind]} — {words}, их починка не трогает. " for kind, words in REST_WORDS if others.get(kind))
             + f"Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; {CALLS}. Да — {repair}; закрыть как есть — {close}.")
     return {"text": text, "causes": causes, "selected": chosen, "calls": CALLS, "repair": repair, "close": close, "how": list(HOW)}
 
 
 def automation_tables(automation: Mapping[str, Any]) -> dict[str, Any]:
     """From the artifact of the automation that the run executed: ``names`` (node id → ``Class.method``), ``cases`` (node id → the cases it implements) and ``setup`` (the
-    names of the methods that the relations of kind ``setup`` point at — the helpers that prepare the data of a case)."""
+    names of the methods that the relations of kind ``setup`` point at — the helpers that prepare the data of a case) and ``setup_cases`` (each of them → the cases it prepares)."""
     from tools.generated_delta import method_name  # the one reading of a locator that the reports and the quarantine use
 
     body = automation["artifacts"]
     names = {f"{row['file_id']}::{row['symbol_id']}": method_name(row["locator"]) for row in body["generated_symbols"]}
     cases: dict[str, list[str]] = {}
     setup: set[str] = set()
+    setup_cases: dict[str, set[str]] = {}
     for relation in body["implementation_relations"]:
         node = f"{relation['file_id']}::{relation['symbol_id']}"
         if node not in names:
             continue
         if relation["kind"] == "setup":
             setup.add(names[node])
+            setup_cases.setdefault(names[node], set()).add(str(relation.get("case_id")))
         elif relation["case_id"] not in cases.setdefault(node, []):
             cases[node].append(relation["case_id"])
-    return {"names": names, "cases": cases, "setup": frozenset(setup)}
+    return {"names": names, "cases": cases, "setup": frozenset(setup), "setup_cases": {name: frozenset(found) for name, found in setup_cases.items()}}
 
 
 def requirement_texts(document: Mapping[str, Any]) -> tuple[dict[str, list[str]], dict[str, str]]:
@@ -312,7 +343,7 @@ def requirement_texts(document: Mapping[str, Any]) -> tuple[dict[str, list[str]]
 
 def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]], artifacts: Mapping[str, Any], *, before: Mapping[str, tuple[str, str]],
                  requirements: Mapping[str, Sequence[str]], case_texts: Mapping[str, str], setup: frozenset[str], main_types: frozenset[str],
-                 stand_env: str | None) -> tuple[list[dict[str, str]], dict[str, Any]]:
+                 stand_env: str | None, setup_cases: Mapping[str, Collection[str]] | None = None) -> tuple[list[dict[str, str]], dict[str, Any]]:
     """The rows of refusal of the answer of the repairer and the report of the guard the reviewer reads.
 
     *document*: the input of the repair; *groups*: ``group_rows`` of the same failures; *artifacts*: the ``artifacts`` of the answer (``verdicts``, ``files``); *before*: path → (file id,
@@ -321,7 +352,9 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
     verdicts = artifacts.get("verdicts")
     rows = verdict_rows(document, verdicts, requirements, case_texts=case_texts)
     files = artifacts.get("files") if isinstance(artifacts.get("files"), list) else []
-    selected = selected_after_verdicts(groups, verdicts if isinstance(verdicts, list) else [], len(document.get("groups", ())))
+    shown = len(document.get("groups", ()))
+    selected = selected_after_verdicts(groups, verdicts if isinstance(verdicts, list) else [], shown)
+    setup = allowed_setup(setup, setup_cases, groups, verdicts if isinstance(verdicts, list) else [], shown)
     seen: set[str] = set()
     changed: dict[str, tuple[bytes, bytes]] = {}
     places: dict[str, int] = {}
@@ -333,6 +366,8 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
             rows.append(_row(f"{at}/path", "REPAIR_FILE_UNKNOWN", f"файл {path!r} не из автотестов, которые запускали: правка не добавляет, не удаляет и не переименовывает файлы"))
         elif path in seen:
             rows.append(_row(f"{at}/path", "REPAIR_FILE_TWICE", f"файл {path} назван дважды"))
+        elif text == known[1]:
+            rows.append(_row(f"{at}/content", "REPAIR_FILE_UNCHANGED", f"файл {path} тот же, что запускали: в files — только файлы, которые изменены"))
         elif len(text.encode("utf-8")) > MAX_FILE:
             rows.append(_row(f"{at}/content", "REPAIR_FILE_TOO_BIG", f"файл {path} длиннее {MAX_FILE // 1024} КБ: ревьюер его не прочтёт"))
         elif len(diff_of(known[1], text)) > MAX_DIFF:
@@ -343,6 +378,8 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
         seen.add(str(path))
     if selected and not any(a != b for a, b in changed.values()):
         rows.append(_row("/artifacts/files", "REPAIR_NO_FILES", f"отобрано тестов для правки: {len(selected)}, а файлов с изменением нет"))
+    if not selected and any(a != b for a, b in changed.values()):
+        rows.append(_row("/artifacts/files", "REPAIR_FILES_FOR_APPLICATION", "все группы названы приложением, а файлы с изменением есть: тесты таких групп не меняются, files — пустой список"))
     report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
     rows += [_guard_row(f"/artifacts/files/{places[path]}/content", path, rule, method, line, text) for path, rule, method, line, text in report["violations"]]
     return rows, {**report, "selected": selected}
@@ -392,7 +429,8 @@ def answer_rows(project: Path, root: Path, attempt_id: str, value: Mapping[str, 
     except (KeyError, StopIteration, OSError, TypeError, ValueError) as error:
         return [_row("/", "REPAIR_INPUT_UNREADABLE", f"вход починки или тесты, которые запускали, не читаются ({str(error)[:80]}): ответ не проверить")]
     rows, _report = check_answer(context["document"], context["groups"], value.get("artifacts") or {}, before=context["before"], requirements=context["requirements"],
-                                 case_texts=context["case_texts"], setup=context["tables"]["setup"], main_types=context["main_types"], stand_env=context["stand_env"])
+                                 case_texts=context["case_texts"], setup=context["tables"]["setup"], main_types=context["main_types"], stand_env=context["stand_env"],
+                                 setup_cases=context["tables"]["setup_cases"])
     return rows
 
 
@@ -400,21 +438,16 @@ def review_answer_rows(project: Path, root: Path, attempt_id: str, value: Mappin
     """The rows of refusal of the answer of the reviewer of the repair: one agreement per set-up group of the input (``review_rows``), and no ``ПРИНЯТЬ`` where the reviewer does not
     agree with a group the repairer called the test's — the repair would then change the set-up of a test whose failure may be the application's answer.  A group the repairer
     called the application's may be disagreed with: the report names it «спорная»."""
-    from tools.run_journal import derive_state  # the journal: the answer of the repairer that is reviewed
     from tools.run_receipts import read_attempt_receipt  # the input of the repair
-    from tools.model_inputs import read_model_stage_artifact  # the answer of the repairer, by the digest the journal holds
 
     review = (value.get("artifacts") or {}).get("repair_review") or {}
     try:
         document = read_attempt_receipt(root, attempt_id, "repair-input", "ARTIFACT_PUBLISHED")["record"]["payload"]
-        state = derive_state(root)
-        published = next(event for event in reversed(state["events"]) if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED"
-                         and event.get("stage_instance_id") == GENERATOR_STAGE)
-        verdicts = read_model_stage_artifact(root, attempt_id, GENERATOR_STAGE, str(published["artifact_digest"]))["artifact"]["artifacts"]["verdicts"]
+        verdicts = (answer_of(root, attempt_id) or {})["verdicts"]
     except (KeyError, StopIteration, OSError, TypeError, ValueError) as error:
         return [_row("/", "REPAIR_INPUT_UNREADABLE", f"вход починки или ответ правщика не читаются ({str(error)[:80]}): ответ ревьюера не проверить")]
     reviews = review.get("group_reviews")
-    rows = review_rows(document, reviews)
+    rows = review_rows(document, reviews, required={str(item.get("group")) for item in verdicts if isinstance(item, Mapping)})
     sides = {verdict.get("group"): verdict.get("side") for verdict in verdicts if isinstance(verdict, Mapping)}
     if review.get("verdict") == "ПРИНЯТЬ" and isinstance(reviews, list):
         disagreed = sorted(str(item.get("group")) for item in reviews if isinstance(item, Mapping) and item.get("agree") is False and sides.get(item.get("group")) == "test")
@@ -492,6 +525,21 @@ def diff_of(before: str, after: str) -> str:
     return "".join(line if line.endswith("\n") else line + "\n" for line in lines).replace("\r", "␍")
 
 
+def verdict_lines(document: Mapping[str, Any], verdicts: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """The part of the view of the reviewer that says who the repairer called wrong: every group of the input it gave a verdict on — a set-up group has one always, a group of the code
+    of a test when the repairer called it the application's — with the quotation and the reason; the reviewer agrees or not with each."""
+    lines = ["## Кто прав: тест или приложение"]
+    for group in document.get("groups", ()):
+        verdict = verdicts.get(group["group"])
+        if verdict is None:
+            continue
+        lines.append(f"- {group['group']} ({CAUSE_WORDS[group['class']]}{', ответ сервера ' + str(group['answer_code']) if group.get('answer_code') else ''}; тестов: {group['count']}): "
+                     f"правщик — {SIDE_WORDS.get(verdict.get('side'), '?')}; кейс {verdict.get('case_id')}; цитата «{verdict.get('quote')}»; причина: {verdict.get('reason')}")
+    if len(lines) == 1:
+        lines.append("- вердиктов нет")
+    return lines
+
+
 def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
     """What the reviewer of the repair reads of the change, built by the code from the journal: for each set-up group who is right by the repairer's word and the quotation of the
     requirement, then for each file the lines the guard shows (the replaced calls and the changed literals outside the checks, the helpers the change reaches) and the diff.  Data of the
@@ -502,25 +550,19 @@ def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
     verdicts = {item.get("group"): item for item in answer.get("verdicts") or [] if isinstance(item, Mapping)}
     lines = ["# Правка тестов: что решил правщик и что он изменил", "", STAND_DATA, "",
              "Проверь: правка не прячет ответ приложения (подготовка, запрос и адрес изменены, а проверка нет), не меняет то, что тестируется, и каждый вердикт «кто прав» опирается на цитату.", ""]
-    lines.append("## Кто прав: тест или приложение")
-    for group in setup_groups(document):
-        verdict = verdicts.get(group["group"]) or {}
-        lines.append(f"- {group['group']} ({CAUSE_WORDS[group['class']]}{', ответ сервера ' + str(group['answer_code']) if group.get('answer_code') else ''}; тестов: {group['count']}): "
-                     f"правщик — {SIDE_WORDS.get(verdict.get('side'), '?')}; кейс {verdict.get('case_id')}; цитата «{verdict.get('quote')}»; причина: {verdict.get('reason')}")
-    if not setup_groups(document):
-        lines.append("- групп подготовки нет")
+    lines += verdict_lines(document, verdicts)
     selected = selected_after_verdicts(groups, list(verdicts.values()), len(document["groups"]))
-    changed = {}
-    for item in answer.get("files") or []:
-        known = context["before"].get(item.get("path"))
-        if known is not None and isinstance(item.get("content"), str) and known[1] != item["content"]:
-            changed[item["path"]] = (known[1].encode("utf-8"), item["content"].encode("utf-8"))
-    report = checked_files(changed, selected=frozenset(selected), setup=context["tables"]["setup"], main_types=context["main_types"], stand_env=context["stand_env"])
+    changed = _changed_files(context, answer)
+    setup = allowed_setup(context["tables"]["setup"], context["tables"]["setup_cases"], groups, list(verdicts.values()), len(document["groups"]))
+    report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=context["main_types"], stand_env=context["stand_env"],
+                           setup_cases=context["tables"]["setup_cases"], chosen=chosen_cases(groups, list(verdicts.values()), len(document["groups"])))
     lines += ["", "## Что изменено (охранник пропустил: проверки, ожидаемые значения и аннотации не тронуты)"]
     for path in sorted(changed):
         lines += ["", f"### {path}"]
         lines += [f"- {kind} · {method}:{line} · {text}" for file, kind, method, line, text in report["shown"] if file == path]
         lines += [f"- помощник {helper}: затронуто тестов {tests}" for file, helper, tests in report["helpers"] if file == path]
+        lines += [f"- помощник {helper} готовит данные и кейсам, которые чинить не просили: {', '.join(cases[:5])}{' и ещё ' + str(len(cases) - 5) if len(cases) > 5 else ''} — они его тоже получат"
+                  for file, helper, cases in report["shared"] if file == path]
         lines += ["", "```diff", diff_of(changed[path][0].decode("utf-8"), changed[path][1].decode("utf-8")).rstrip("\n"), "```"]
     if not changed:
         lines.append("- файлов с изменением нет")
@@ -528,11 +570,12 @@ def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
 
 
 def _published(root: Path, attempt_id: str, stage: str) -> Mapping[str, Any] | None:
-    """The ``artifacts`` of the answer of a stage of the repair as the journal holds it, or None."""
+    """The ``artifacts`` of the answer of a stage of the repair as the journal holds it, or None — the one place the answers of both stages are read from: an answer that was taken
+    is ``MODEL_RESPONSE_RECEIVED`` (the reviewer's is no candidate), and what the report, ``status`` and the next command say of the repair is read from here."""
     from tools.model_inputs import read_model_stage_artifact  # the answer by the digest the journal holds
-    from tools.run_journal import derive_state  # the journal: the candidate that was published
+    from tools.run_journal import derive_state  # the journal: the answer that was taken
 
-    published = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == stage]
+    published = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage]
     if not published:
         return None
     try:
@@ -542,13 +585,16 @@ def _published(root: Path, attempt_id: str, stage: str) -> Mapping[str, Any] | N
 
 
 def repair_state(root: Path, attempt_id: str) -> dict[str, Any] | None:
-    """Where the repair of an attempt stands, from the journal: ``None`` where it never began; else ``{"generator", "reviewer", "files", "verdict"}`` — the words ``не просили``,
-    ``спросили``, ``ответил`` for each of the two stages, the number of files the repairer changed and the reviewer's verdict."""
+    """Where the repair of an attempt stands, from the journal: ``None`` where it never began; else ``{"generator", "reviewer", "files", "verdict", "disagree"}`` — the words
+    ``не просили``, ``спросили``, ``ответил`` for each of the two stages, the number of files the repairer changed, the reviewer's verdict and the groups it does not agree with."""
     from tools.run_journal import derive_state  # the journal: the requests and the answers of the two stages
 
-    events = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") in (GENERATOR_STAGE, REVIEWER_STAGE)]
+    every = derive_state(root)["events"]
+    events = [event for event in every if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") in (GENERATOR_STAGE, REVIEWER_STAGE)]
     if not events:
         return None
+    refused = {name: sum(1 for event in every if event["event_type"] == "COMMAND_REFUSED" and event.get("stage_instance_id") == stage)  # a refused answer names its stage, not its attempt
+               for name, stage in (("generator", GENERATOR_STAGE), ("reviewer", REVIEWER_STAGE))}
 
     def word(stage: str) -> str:
         kinds = {event["event_type"] for event in events if event["stage_instance_id"] == stage}
@@ -556,21 +602,28 @@ def repair_state(root: Path, attempt_id: str) -> dict[str, Any] | None:
 
     answer = _published(root, attempt_id, GENERATOR_STAGE) or {}
     review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
-    return {"generator": word(GENERATOR_STAGE), "reviewer": word(REVIEWER_STAGE), "files": len(answer.get("files") or []), "verdict": review.get("verdict")}
+    disagree = [str(item.get("group")) for item in review.get("group_reviews") or [] if isinstance(item, Mapping) and item.get("agree") is False]
+    return {"generator": word(GENERATOR_STAGE), "reviewer": word(REVIEWER_STAGE), "files": len(answer.get("files") or []), "verdict": review.get("verdict"), "disagree": disagree,
+            "refused": refused}
 
 
 def state_text(state: Mapping[str, Any]) -> str:
     """The state of a repair in a line for the person; nothing is written into the project in this step, and the line says so."""
     said = {"не просили": "ещё не запрошен", "спросили": "запрошен, ответа нет", "ответил": "ответил"}
-    review = f"ревьюер {said[state['reviewer']]}" + (f": {state['verdict']}" if state.get("verdict") else "")
-    return (f"Починка этой попытки уже начата: правщик {said[state['generator']]}" + (f" (файлов с правкой: {state['files']})" if state["generator"] == "ответил" else "")
+    refused = state.get("refused") or {}
+    said = {**said, **({"спросили": f"запрошен, ответа нет (ответов отклонено: {refused['reviewer']})"} if refused.get("reviewer") else {})}
+    review = (f"ревьюер {said[state['reviewer']]}" + (f": {state['verdict']}" if state.get("verdict") else "")
+              + (f"; не согласен с группами {', '.join(state['disagree'])}" if state.get("disagree") else ""))
+    asked = {**said, **({"спросили": f"запрошен, ответа нет (ответов отклонено: {refused['generator']})"} if refused.get("generator") else {})}
+    return (f"Починка этой попытки уже начата: правщик {asked[state['generator']]}" + (f" (файлов с правкой: {state['files']})" if state["generator"] == "ответил" else "")
             + (f", {review}" if state["reviewer"] != "не просили" else "") + ". В проект ничего не записано.")
 
 
 def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] | None:
     """What the report of a run says of its repair: ``None`` where there was none; else for each verdict of the repairer the group, the case, the quotation and whether it is a
-    quotation of the requirement or of the case (which the person is told), the files the repair changed, and the review — whether it was made in the same session (SELF) and the
-    verdict."""
+    quotation of the requirement or of the case (which the person is told), whether the files that hold the tests of the group are byte for byte what ran, and what the reviewer
+    said of the group; the files the repair changed, the helpers of the set-up it changed that other cases need too, and the review — the verdict, whether it was made in the same
+    session (SELF)."""
     state = repair_state(root, attempt_id)
     if state is None:
         return None
@@ -579,16 +632,54 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
     except (KeyError, StopIteration, OSError, TypeError, ValueError):
         return {"state": state}
     answer = _published(root, attempt_id, GENERATOR_STAGE) or {}
+    review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
+    said = {str(item.get("group")): item for item in review.get("group_reviews") or [] if isinstance(item, Mapping)}
     groups = {group["group"]: group for group in context["document"].get("groups", ())}
+    given = {str(item.get("path")): item.get("content") for item in answer.get("files") or [] if isinstance(item, Mapping)}
     found = []
     for verdict in answer.get("verdicts") or []:
         if not isinstance(verdict, Mapping) or verdict.get("group") not in groups:
             continue
         group = groups[verdict["group"]]
         own = [text for text in context["requirements"].get(str(verdict.get("case_id")), ()) if _norm(str(verdict.get("quote"))) in _norm(text)]
+        heard = said.get(str(verdict["group"]))
         found.append({"group": verdict["group"], "side": verdict.get("side"), "case_id": verdict.get("case_id"), "quote": verdict.get("quote"), "count": group["count"],
-                      "class": group["class"], "answer_code": group.get("answer_code"), "of": "requirement" if own else "case"})
-    return {"state": state, "verdicts": found, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "self": _self_review(root, attempt_id)}
+                      "class": group["class"], "answer_code": group.get("answer_code"), "of": "requirement" if own else "case",
+                      "unchanged": _group_untouched(context, int(str(verdict["group"]).removeprefix("G")) - 1, given),
+                      "reviewer": None if heard is None else {"agree": heard.get("agree"), "reason": str(heard.get("reason") or "")}})
+    shared = _shared_helpers(context, answer, given)
+    return {"state": state, "verdicts": found, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
+            "self": _self_review(root, attempt_id)}
+
+
+def _group_untouched(context: Mapping[str, Any], index: int, given: Mapping[str, Any]) -> bool:
+    """Whether every file that holds a test of the group the answer gives is byte for byte the file that ran (the report says «не менялись» only so)."""
+    try:
+        tests = set(context["groups"][index]["tests"])
+    except (IndexError, KeyError):
+        return False
+    held = {node.partition("::")[0] for node, name in context["tables"]["names"].items() if name in tests}
+    return not any(path in given and given[path] != known[1] for path, known in context["before"].items() if known[0] in held)
+
+
+def _changed_files(context: Mapping[str, Any], answer: Mapping[str, Any]) -> dict[str, tuple[bytes, bytes]]:
+    """path → (the bytes that ran, the bytes the repairer gives) of every file of the answer that differs."""
+    changed: dict[str, tuple[bytes, bytes]] = {}
+    for item in answer.get("files") or []:
+        known = context["before"].get(item.get("path")) if isinstance(item, Mapping) else None
+        if known is not None and isinstance(item.get("content"), str) and known[1] != item["content"]:
+            changed[item["path"]] = (known[1].encode("utf-8"), item["content"].encode("utf-8"))
+    return changed
+
+
+def _shared_helpers(context: Mapping[str, Any], answer: Mapping[str, Any], given: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The helpers of the set-up the repair changed that prepare cases it was not asked to repair: ``{path, helper, cases}`` — the report and the reviewer say it."""
+    verdicts = [item for item in answer.get("verdicts") or [] if isinstance(item, Mapping)]
+    shown = len(context["document"]["groups"])
+    chosen = chosen_cases(context["groups"], verdicts, shown)
+    report = checked_files(_changed_files(context, answer), selected=frozenset(), setup=frozenset(), main_types=context["main_types"], stand_env=context["stand_env"],
+                           setup_cases=context["tables"]["setup_cases"], chosen=chosen)
+    return [{"path": path, "helper": helper, "cases": cases} for path, helper, cases in report["shared"]]
 
 
 def _self_review(root: Path, attempt_id: str) -> bool | None:
@@ -667,9 +758,10 @@ def verdict_rows(document: Mapping[str, Any], verdicts: Any, requirements: Mappi
     return rows
 
 
-def review_rows(document: Mapping[str, Any], reviews: Any) -> list[dict[str, str]]:
-    """The rows of refusal of the reviewer's agreement: one ``{group, agree, reason}`` for each set-up group, none more, none twice."""
-    groups = {group["group"] for group in setup_groups(document)}
+def review_rows(document: Mapping[str, Any], reviews: Any, required: Collection[str] | None = None) -> list[dict[str, str]]:
+    """The rows of refusal of the reviewer's agreement: one ``{group, agree, reason}`` for each group the repairer gave a verdict on (*required*; the set-up groups where it is not
+    given), none more, none twice."""
+    groups = {group["group"] for group in setup_groups(document)} if required is None else set(required) & {group["group"] for group in document.get("groups", ())}
     if not isinstance(reviews, list):
         return [_row("/group_reviews", "REPAIR_REVIEW_MISSING", "нужен список group_reviews: по строке на каждую группу подготовки")] if groups else []
     rows: list[dict[str, str]] = []
@@ -689,6 +781,21 @@ def review_rows(document: Mapping[str, Any], reviews: Any) -> list[dict[str, str
     return rows
 
 
+def allowed_setup(setup: frozenset[str], setup_cases: Mapping[str, Collection[str]] | None, groups: Sequence[Mapping[str, Any]], verdicts: Sequence[Any], shown: int) -> frozenset[str]:
+    """The methods of the set-up the repair may change: those of the automation that prepare a case of a group the repairer calls the test's.  A helper of a case that was not
+    chosen (it passed, or its failure is a check, or the group is the application's) is not the repair's to change.  With no table of the cases of the set-up — all of them, as it was."""
+    if setup_cases is None:
+        return setup
+    chosen = chosen_cases(groups, verdicts, shown)
+    return frozenset(name for name in setup if set(setup_cases.get(name, ())) & chosen)
+
+
+def chosen_cases(groups: Sequence[Mapping[str, Any]], verdicts: Sequence[Any], shown: int) -> frozenset[str]:
+    """The cases of the groups the repair may change: those of the groups of the input less the groups the repairer calls the application's."""
+    application = {verdict.get("group") for verdict in verdicts if isinstance(verdict, Mapping) and verdict.get("side") == "application"}
+    return frozenset(case for number, group in enumerate(groups[:shown], 1) if f"G{number}" not in application for case in group["cases"])
+
+
 def selected_after_verdicts(groups: Sequence[Mapping[str, Any]], verdicts: Sequence[Mapping[str, Any]], shown: int) -> list[str]:
     """The tests the repair may change: those of the groups of the input (*groups* of ``group_rows``; *shown*: how many of them the input holds), less every set-up group the
     repairer calls the application's — a change in them is a change of a test that, by the repairer's own word, did not fail by its fault.  A set-up group the input does not hold
@@ -698,13 +805,13 @@ def selected_after_verdicts(groups: Sequence[Mapping[str, Any]], verdicts: Seque
 
 
 def checked_files(files: Mapping[str, tuple[bytes, bytes]], *, selected: frozenset[str], setup: frozenset[str], main_types: frozenset[str],
-                  stand_env: str | None) -> dict[str, Any]:
+                  stand_env: str | None, setup_cases: Mapping[str, Collection[str]] | None = None, chosen: Collection[str] = frozenset()) -> dict[str, Any]:
     """The guard over every file the repair changed: ``files`` is path → (the bytes before, the bytes after).
 
     ``{"violations": [(path, rule, method, line, text)], "shown": [(path, kind, method, line, text)], "helpers": [(path, helper, tests)]}``: what the guard refuses, what the
     person is to see, and the helpers the change reaches — and how many tests each reaches.  *selected* and *setup* are the names of the whole run (``Class.method``); each file is
     judged with the tests and the set-up methods of its own classes."""
-    out: dict[str, list[tuple[Any, ...]]] = {"violations": [], "shown": [], "helpers": []}
+    out: dict[str, list[tuple[Any, ...]]] = {"violations": [], "shown": [], "helpers": [], "shared": []}
     for path, (before, after) in sorted(files.items()):
         if before == after:
             continue
@@ -717,4 +824,8 @@ def checked_files(files: Mapping[str, tuple[bytes, bytes]], *, selected: frozens
             out["shown"].append((path, row.kind, row.method, row.line, row.text))
         for change in autotest_guard.helper_reach("java", before, after):
             out["helpers"].append((path, change.helper, change.tests))
+            outside = sorted({case for name, found in (setup_cases or {}).items() if name.rpartition(".")[0] in classes and name.rpartition(".")[2] == change.helper
+                              for case in found if case not in chosen})  # the cases this set-up prepares that the repair was not asked about
+            if outside:
+                out["shared"].append((path, change.helper, outside))
     return out

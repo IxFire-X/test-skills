@@ -74,11 +74,13 @@ def _check(files: dict[str, str], **kwargs):
     rows = _rows()
     groups = rc.group_rows(rows, names=NAMES, cases=CASES)
     document = rc.repair_input(rows, names=NAMES, cases=CASES, clean=lambda text: text, execution_receipt_digest=DIGEST)
-    verdicts = [{"group": f"G{number}", "side": "test", "case_id": group["cases"][0], "quote": REQUIREMENTS[group["cases"][0]][0][:20], "reason": "the prefix is the test's"}
+    side = kwargs.pop("side", "test")
+    verdicts = [{"group": f"G{number}", "side": side, "case_id": group["cases"][0], "quote": REQUIREMENTS[group["cases"][0]][0][:20], "reason": "the prefix is the test's"}
                 for number, group in enumerate(groups, 1)]
     artifacts = {"verdicts": verdicts, "files": [{"file_id": BEFORE[path][0], "path": path, "content": text} for path, text in files.items()]}
     before = kwargs.pop("before", BEFORE)
-    return rc.check_answer(document, groups, artifacts, before=before, requirements=REQUIREMENTS, case_texts={}, setup=kwargs.pop("setup", SETUP), main_types=frozenset(), stand_env=None)
+    return rc.check_answer(document, groups, artifacts, before=before, requirements=REQUIREMENTS, case_texts={}, setup=kwargs.pop("setup", SETUP), main_types=frozenset(), stand_env=None,
+                           setup_cases=kwargs.pop("setup_cases", None))
 
 
 HONEST = {"OwnersApiTest.java": OWNERS.replace('"/api/seed"', '"/seed"').replace('"/api/owners"', '"/owners"'),
@@ -126,6 +128,44 @@ def test_a_helper_that_has_the_name_of_a_set_up_of_the_other_file_is_no_set_up_h
     rows, _ = _check({"OwnersApiTest.java": owners, "PetsApiTest.java": hidden}, before=before, setup=frozenset({"OwnersApiTest.prepare"}))
 
     assert any(row["path"] == "/artifacts/files/1/content" and "(Б1)" in row["message"] for row in rows)  # the check that reads the helper is changed: a set-up would be free in its body
+
+
+# ---- the circle touches only what was chosen (round 3, N1) ------------------------------------------------------------------------------------
+
+OWNERS3 = OWNERS.replace('        Resp resp = send("GET", "/api/owners/1", null);', '        setupOwnersOther();\n        Resp resp = send("GET", "/api/owners/1", null);').replace(
+    "    void setupOwnersBase() throws Exception {", '    void setupOwnersOther() throws Exception {\n        send("POST", "/api/seed-other", "{}");\n    }\n\n    void setupOwnersBase() throws Exception {')
+SETUP3 = frozenset({*SETUP, "OwnersApiTest.setupOwnersOther"})
+SETUP_CASES = {"OwnersApiTest.setupOwnersBase": frozenset({"TC-1"}), "OwnersApiTest.setupOwnersOther": frozenset({"TC-3"}), "PetsApiTest.setupPetsBase": frozenset({"TC-2"})}
+BEFORE3 = {"OwnersApiTest.java": ("F1", OWNERS3), "PetsApiTest.java": ("F2", PETS)}
+
+
+def test_the_setup_of_a_case_that_was_not_chosen_is_not_the_repairs_to_change() -> None:
+    """``readsAnOwner`` (TC-3) passed; its helper is not the set-up of a chosen case, and the repair that changes it is refused though the helper is a set-up of the automation."""
+    owners = OWNERS3.replace('"/api/seed"', '"/seed"').replace('"/api/owners"', '"/owners"')
+    wrongly = owners.replace('"/api/seed-other"', '"/seed-other"')
+
+    assert _check({"OwnersApiTest.java": owners, "PetsApiTest.java": HONEST["PetsApiTest.java"]}, before=BEFORE3, setup=SETUP3, setup_cases=SETUP_CASES)[0] == []
+    rows, _ = _check({"OwnersApiTest.java": wrongly, "PetsApiTest.java": HONEST["PetsApiTest.java"]}, before=BEFORE3, setup=SETUP3, setup_cases=SETUP_CASES)
+    assert ("REPAIR_GUARD", "/artifacts/files/0/content") in {(row["code"], row["path"]) for row in rows}
+    assert "setupOwnersOther" in " ".join(row["message"] for row in rows)
+
+
+def test_without_the_cases_of_the_set_up_every_set_up_of_the_automation_is_free_as_it_was() -> None:
+    wrongly = OWNERS3.replace('"/api/seed"', '"/seed"').replace('"/api/owners"', '"/owners"').replace('"/api/seed-other"', '"/seed-other"')
+
+    assert _check({"OwnersApiTest.java": wrongly, "PetsApiTest.java": HONEST["PetsApiTest.java"]}, before=BEFORE3, setup=SETUP3)[0] == []
+
+
+def test_a_file_is_no_answer_where_every_group_is_called_the_applications() -> None:
+    rows, _ = _check(HONEST, side="application")
+
+    assert "REPAIR_FILES_FOR_APPLICATION" in {row["code"] for row in rows}
+
+
+def test_a_file_the_repairer_gives_back_as_it_was_is_refused() -> None:
+    rows, _ = _check({"OwnersApiTest.java": OWNERS, "PetsApiTest.java": HONEST["PetsApiTest.java"]})
+
+    assert ("REPAIR_FILE_UNCHANGED", "/artifacts/files/0/content") in {(row["code"], row["path"]) for row in rows}
 
 
 # ---- the reviewer accepts only what it is shown (item 12) -----------------------------------------------------------------------------------

@@ -1031,10 +1031,13 @@ def _failure_context(language: str, coordinates: Mapping[str, Any]) -> dict[str,
 
 def _failure_classes(report: Mapping[str, Any]) -> dict[str, Any]:
     """The count of each kind of failure of a Java run for ``ingest`` (a run of an older version, or a Python one, has no kinds: nothing)."""
+    from tools.quarantine import stand_is_silent  # the one reading of a failure of a silent stand: the report and the question to the person name it the same
+
     counts: dict[str, int] = {}
     for row in report.get("failed_methods") or []:
         if isinstance(row, Mapping) and row.get("failure_class"):
-            counts[str(row["failure_class"])] = counts.get(str(row["failure_class"]), 0) + 1
+            kind = "stand" if stand_is_silent(str(row.get("failure_type") or "")) else str(row["failure_class"])
+            counts[kind] = counts.get(kind, 0) + 1
     return {"failure_classes": counts} if counts else {}
 
 
@@ -1044,14 +1047,14 @@ def _stand_fail_note(project: Any, root: Any, attempt: Mapping[str, Any], report
     answer is the application's.  A run with a passed test, or with no number of them, says nothing of the stand.  The name of the variable is a word of the file of the person."""
     from tools import stand  # a module of the mode-B delivery, as stand_skip_note's
     from tools.publish_test_case_bundle import plural  # the line is built only for a run that has the failures
-    from tools.quarantine import NETWORK_TYPES, stand_key  # loaded when the line is built
+    from tools.quarantine import stand_is_silent, stand_key  # loaded when the line is built
     from tools.secret_rules import shown_word  # the name of the variable is a word of the file of the person
 
     stats = report.get("stats")
     if not isinstance(stats, Mapping) or not stats.get("total") or stats.get("passed") != 0:  # the numbers of a run that read no report say nothing: no test passed of none
         return {}
     rows = [row for row in report.get("failed_methods") or [] if isinstance(row, Mapping)
-            and (row.get("failure_class") == "setup" or str(row.get("failure_type") or "").rsplit(".", 1)[-1] in NETWORK_TYPES)]
+            and (row.get("failure_class") == "setup" or stand_is_silent(str(row.get("failure_type") or "")))]
     keys = {stand_key(str(row.get("failure_type") or ""), str(row.get("message") or "")) for row in rows}
     module = stand.module_stand(project, root, attempt) if len(rows) >= 2 and len(keys) == 1 and None not in keys else None
     if not module:
@@ -1137,7 +1140,10 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
         return None
     project, run = Path(coordinates["manifest"]["project"]), root.name
     if (begun := repair_circle.repair_state(root, attempt_id)) is not None:  # the circle was begun: ingest asked again says where it stands, it does not ask again
-        return {"text": f"{repair_circle.state_text(begun)} Состояние и следующий шаг — status; закрыть по первому запуску — {_pipeline_line('finish', project, run)}.", "state": begun,
+        changed = repair_circle.files_changed(project, root, attempt_id)  # a test a person edited, a project that moved: the circle cannot go on, and the edit is not erased
+        said = (f" Файлы тестов или проекта изменили после запуска ({'; '.join(changed[:3])}): починка не продолжится — закройте прогон по первому запуску, правка останется как есть."
+                if changed else "")
+        return {"text": f"{repair_circle.state_text(begun)}{said} Состояние и следующий шаг — status; закрыть по первому запуску — {_pipeline_line('finish', project, run)}.", "state": begun,
                 "close": _pipeline_line("finish", project, run)}
     if read_resume_validation_if_present(root, attempt_id) is not None:  # the project changed after the run (``ingest`` has said so): the repair would be made on an old snapshot — the attempt is closed as it is
         return None
@@ -1160,12 +1166,16 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
     def clean(text: str) -> str:
         return canonical_runner_output(text).decode("utf-8", errors="replace")
 
+    nested = repair_circle.nested_tests(failed, tables["names"])  # told to the person in the question and to the repairer in the warnings: such a change is not tied to its test
+    if nested:
+        warnings = [*warnings, f"{nested} из выбранных тестов — во вложенных классах (@Nested): охранник не свяжет их правку с тестом, не меняй их"]
     document = repair_circle.repair_input(failed, names=tables["names"], cases=tables["cases"], clean=clean, warnings=warnings, execution_receipt_digest=executed)
     if not document["groups"]:  # not one group fits the input: nothing the model could answer — the attempt is closed as before
         return None
     publish_repair_input(root, attempt_id, document)
     return repair_circle.question(document, failed=len(failed), total=int((report.get("stats") or {}).get("total") or len(failed)),
-                                  repair=_pipeline_line("prepare", project, run, "--stage", repair_circle.GENERATOR_STAGE), close=_pipeline_line("finish", project, run))
+                                  repair=_pipeline_line("prepare", project, run, "--stage", repair_circle.GENERATOR_STAGE), close=_pipeline_line("finish", project, run),
+                                  rest=repair_circle.rest_kinds(failed), nested=nested)
 
 
 def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> int:
