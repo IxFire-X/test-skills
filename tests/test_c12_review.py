@@ -13,7 +13,7 @@ import pytest
 from tests.helpers_project import _payload, csv_project, write
 from tests.helpers_run import api_with_capsys, csv_scan, submit_plan
 from tests.test_c12_pause import DOC, EDITED, EDITED_AGAIN, GAP, TEXT, _ask, _mark, _run, _scope
-from tools import api, context_marker_parts, marker_notes, pause_text, pilot_state, run_pipeline
+from tools import api, context_marker_parts, marker_notes, pause_text, pilot_state, run_pipeline, scope_pause
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.model_records import as_recorded
 
@@ -211,7 +211,9 @@ def test_a_status_of_a_thing_is_no_theme(topic: str, ask: str) -> None:
 
 
 @pytest.mark.parametrize(("topic", "ask"), [("документ не называет статус отказа", "какой статус вернуть при отказе?"), ("не назван статус ответа", "какой статус?"), ("не назван код ответа", "какой код?"),
-                                            ("нет HTTP-кода", "какой?"), ("не сказано, что вернуть", "какой статус вернуть?")])
+                                            ("нет HTTP-кода", "какой?"), ("не сказано, что вернуть", "какой статус вернуть?"),
+                                            ("не назван статус", "какой статус и какой текст ошибки считать верными?"), ("не назван статус", "нужен ли именно статус 400?"),
+                                            ("не назван статус", "ответ с каким статусом ожидается?")])
 def test_a_status_of_an_answer_is_the_theme(topic: str, ask: str) -> None:
     assert _theme(topic, ask) == "статус"
 
@@ -273,3 +275,41 @@ def test_the_header_row_of_a_table_is_in_the_block_too() -> None:
 def test_the_skill_names_the_line_of_its_own_after_a_block() -> None:
     skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
     assert "`after_block`" in skill and "a line of its own after `last_line`" in skill
+
+
+# ---- the chain of the rounds, the verdict of each run by its own record -----------------------------------------------------------------------------------
+
+def _chain(monkeypatch: pytest.MonkeyPatch, fixed: dict[str, bool | None], nearest: dict[str, str]) -> None:
+    monkeypatch.setattr(scope_pause, "_fixed", lambda path, read: fixed[path.name])
+    monkeypatch.setattr(scope_pause, "_nearest", lambda root, attempt_id, state: (Path(nearest[root.name]), ({}, "a", {})) if root.name in nearest else None)
+
+
+@pytest.mark.parametrize(("fixed", "nearest", "stopped"), [
+    ({"n0": True}, {}, True), ({"n0": False}, {}, False),
+    ({"n0": None}, {}, True),  # a reason holds and no round is before it: it stands on its pause
+    ({"n0": None, "n1": True}, {"n0": "n1"}, False),  # its round stopped: it was lifted, it did not stop
+    ({"n0": None, "n1": False}, {"n0": "n1"}, True),
+    ({"n0": None, "n1": None}, {"n0": "n1"}, False),
+    ({"n0": None, "n1": None, "n2": False}, {"n0": "n1", "n1": "n2"}, False),
+    ({"n0": None, "n1": None, "n2": None, "n3": True}, {"n0": "n1", "n1": "n2", "n2": "n3"}, False),
+    ({"n0": None, "n1": None, "n2": None, "n3": False}, {"n0": "n1", "n1": "n2", "n2": "n3"}, True),
+    ({"n0": None, "n1": True}, {"n0": "n1"}, False),
+])
+def test_a_run_that_stands_on_a_reason_stopped_only_where_its_round_did_not_lift_it(monkeypatch: pytest.MonkeyPatch, fixed: dict[str, bool | None], nearest: dict[str, str], stopped: bool) -> None:
+    _chain(monkeypatch, fixed, nearest)
+    assert scope_pause._stopped(Path("n0"), ({}, "a", {})) is stopped
+
+
+def test_a_chain_longer_than_the_rounds_read_is_no_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = [f"n{n}" for n in range(scope_pause.ROUNDS_READ + 2)]
+    _chain(monkeypatch, {**dict.fromkeys(names), names[-1]: False}, dict(zip(names, names[1:])))  # the end of it is a run of no stop: but it is too far
+    assert scope_pause._stopped(Path("n0"), ({}, "a", {})) is False
+
+
+def test_a_run_whose_start_is_not_known_has_no_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    a = _run(tmp_path, monkeypatch, capsys, [GAP])
+    b = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    attempt = str(scope_pause.derive_state(b)["attempts"][-1]["attempt_id"])
+    assert scope_pause.round_before(b, attempt) == a.name
+    monkeypatch.setattr(scope_pause, "_began", lambda path: None)
+    assert scope_pause.round_before(b, attempt) is None  # the order of the runs is not known: the stop stays
