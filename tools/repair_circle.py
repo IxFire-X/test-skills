@@ -69,6 +69,18 @@ def _size(group: Mapping[str, Any]) -> int:
     return len(json.dumps(group, ensure_ascii=False).encode("utf-8"))
 
 
+def group_rows(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str], cases: Mapping[str, Sequence[str]]) -> list[dict[str, Any]]:
+    """The failures that a repair may touch, in groups — ``{"row", "tests", "cases"}``: the first failure of the group, the names of all its tests, the cases they belong to.  The
+    groups of the most tests first, equal ones in the order of the names — the numbers ``G1``… of the input are the places in this list, and the code that checks the answer builds it again."""
+    groups: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for row in selected_rows(rows):
+        node = str(row.get("nodeid"))
+        group = groups.setdefault(group_key(row), {"row": row, "tests": [], "cases": []})
+        group["tests"].append(names.get(node, node))
+        group["cases"] += [case for case in cases.get(node, ()) if case not in group["cases"]]
+    return sorted(groups.values(), key=lambda g: (-len(g["tests"]), g["tests"][0]))
+
+
 def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str], cases: Mapping[str, Sequence[str]], clean: Callable[[str], str],
                  warnings: Sequence[str] = (), execution_receipt_digest: str = "") -> dict[str, Any]:
     """The document the repairing model reads, from the failed rows of the first run.
@@ -78,13 +90,7 @@ def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str],
     scan of the text of a run (a secret is replaced there, an address of a host too) — every text of the stand goes through it before it is in the document.  Groups of the most
     failures first; a group is at most ``MAX_GROUP`` bytes, the document at most ``MAX_INPUT``: the first groups keep their message, the others only their names."""
     chosen = selected_rows(rows)
-    groups: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    for row in chosen:
-        node = str(row.get("nodeid"))
-        group = groups.setdefault(group_key(row), {"row": row, "tests": [], "cases": []})
-        group["tests"].append(names.get(node, node))
-        group["cases"] += [case for case in cases.get(node, ()) if case not in group["cases"]]
-    ordered = sorted(groups.values(), key=lambda g: (-len(g["tests"]), g["tests"][0]))
+    ordered = group_rows(chosen, names=names, cases=cases)
     built: list[dict[str, Any]] = []
     for number, group in enumerate(ordered, 1):
         row = group["row"]
@@ -110,8 +116,9 @@ def repair_input(rows: Iterable[Mapping[str, Any]], *, names: Mapping[str, str],
                 document["groups"].append(fitted)
                 total += _size(fitted) + 2
                 break
-        else:
-            document["groups_omitted"] += 1
+        else:  # the groups shown are a head of the list: what does not fit and what follows it is only counted
+            document["groups_omitted"] = len(built) - len(document["groups"])
+            break
     return document
 
 
@@ -194,6 +201,59 @@ def automation_tables(automation: Mapping[str, Any]) -> dict[str, Any]:
         elif relation["case_id"] not in cases.setdefault(node, []):
             cases[node].append(relation["case_id"])
     return {"names": names, "cases": cases, "setup": frozenset(setup)}
+
+
+def requirement_texts(document: Mapping[str, Any]) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """``(requirements, case_texts)`` of the effective document: for each case the texts of the *source* requirements it stands on (the documents of the person, not the canon the
+    model wrote), and — for the case the source says nothing of — the text of the case itself, which the person is told of."""
+    canonical = {item["requirement_id"]: item for item in document.get("requirements") or []}
+    source = {item["source_requirement_id"]: str(item.get("text") or "") for item in document.get("source_requirements") or []}
+    by_canonical: dict[str, list[str]] = {}
+    for mapping in document.get("source_to_canonical_mappings") or []:
+        for requirement in mapping.get("canonical_requirement_ids") or []:
+            if mapping.get("source_requirement_id") in source:
+                by_canonical.setdefault(requirement, []).append(source[mapping["source_requirement_id"]])
+    requirements: dict[str, list[str]] = {}
+    case_texts: dict[str, str] = {}
+    for case in document.get("test_cases") or []:
+        requirements[case["case_id"]] = [text for requirement in case.get("requirement_ids") or [] for text in by_canonical.get(requirement, ())]
+        case_texts[case["case_id"]] = " ".join([str(case.get("title") or ""), str(case.get("objective") or ""), *(str(line) for line in case.get("preconditions") or []),
+                                                *(str(canonical.get(requirement, {}).get("text") or "") for requirement in case.get("requirement_ids") or [])])
+    return requirements, case_texts
+
+
+def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]], artifacts: Mapping[str, Any], *, before: Mapping[str, tuple[str, str]],
+                 requirements: Mapping[str, Sequence[str]], case_texts: Mapping[str, str], setup: frozenset[str], main_types: frozenset[str],
+                 stand_env: str | None) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    """The rows of refusal of the answer of the repairer and the report of the guard the reviewer reads.
+
+    *document*: the input of the repair; *groups*: ``group_rows`` of the same failures; *artifacts*: the ``artifacts`` of the answer (``verdicts``, ``files``); *before*: path → (file id,
+    text) of the files of the automation the run executed.  The rows: the verdicts (``verdict_rows``), the files (each is one of the automation, once; an answer with tests left to
+    repair has at least one) and the refusals of the guard on each file that changed (the tests the repair may change are those of ``selected_after_verdicts``)."""
+    verdicts = artifacts.get("verdicts")
+    rows = verdict_rows(document, verdicts, requirements, case_texts=case_texts)
+    files = artifacts.get("files") if isinstance(artifacts.get("files"), list) else []
+    selected = selected_after_verdicts(groups, verdicts if isinstance(verdicts, list) else [], len(document.get("groups", ())))
+    seen: set[str] = set()
+    changed: dict[str, tuple[bytes, bytes]] = {}
+    places: dict[str, int] = {}
+    for index, item in enumerate(files):
+        at = f"/artifacts/files/{index}"
+        path, text = (item.get("path"), item.get("content")) if isinstance(item, Mapping) else (None, None)
+        known = before.get(path) if isinstance(path, str) else None
+        if known is None or item.get("file_id") != known[0] or not isinstance(text, str):
+            rows.append(_row(f"{at}/path", "REPAIR_FILE_UNKNOWN", f"файл {path!r} не из автотестов, которые запускали: правка не добавляет, не удаляет и не переименовывает файлы"))
+        elif path in seen:
+            rows.append(_row(f"{at}/path", "REPAIR_FILE_TWICE", f"файл {path} назван дважды"))
+        else:
+            changed[path] = (known[1].encode("utf-8"), text.encode("utf-8"))
+            places[path] = index
+        seen.add(str(path))
+    if selected and not any(a != b for a, b in changed.values()):
+        rows.append(_row("/artifacts/files", "REPAIR_NO_FILES", f"отобрано тестов для правки: {len(selected)}, а файлов с изменением нет"))
+    report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
+    rows += [_row(f"/artifacts/files/{places[path]}/content", "REPAIR_GUARD", f"{path}: {rule} в {method}, строка {line}: {text}") for path, rule, method, line, text in report["violations"]]
+    return rows, {**report, "selected": selected}
 
 
 def digest_of(value: Any) -> str:
@@ -281,14 +341,12 @@ def review_rows(document: Mapping[str, Any], reviews: Any) -> list[dict[str, str
     return rows
 
 
-def selected_after_verdicts(document: Mapping[str, Any], verdicts: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The tests the repair may change: the selected tests of the input, less the tests of every group whose verdict says the application is right — a change in them is a test
-    that did not fail for the guard."""
-    application = {v.get("group") for v in verdicts if v.get("side") == "application"}
-    dropped = {name for group in setup_groups(document) if group["group"] in application for name in group.get("tests", ())}
-    if dropped and any(group.get("more") for group in setup_groups(document) if group["group"] in application):
-        dropped |= {name for name in document.get("selected", ()) if name not in {n for g in document.get("groups", ()) for n in g.get("tests", ())}}  # a group that shows only its first names: the rest of the list is not told apart
-    return [name for name in document.get("selected", ()) if name not in dropped]
+def selected_after_verdicts(groups: Sequence[Mapping[str, Any]], verdicts: Sequence[Mapping[str, Any]], shown: int) -> list[str]:
+    """The tests the repair may change: those of the groups of the input (*groups* of ``group_rows``; *shown*: how many of them the input holds), less every set-up group the
+    repairer calls the application's — a change in them is a change of a test that, by the repairer's own word, did not fail by its fault.  A set-up group the input does not hold
+    has no verdict and is not repaired."""
+    application = {verdict.get("group") for verdict in verdicts if isinstance(verdict, Mapping) and verdict.get("side") == "application"}
+    return [name for number, group in enumerate(groups[:shown], 1) if f"G{number}" not in application for name in group["tests"]]
 
 
 def checked_files(files: Mapping[str, tuple[bytes, bytes]], *, selected: frozenset[str], setup: frozenset[str], main_types: frozenset[str],

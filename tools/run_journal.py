@@ -51,8 +51,10 @@ from tools.run_store import (  # the files of a run, right below (П1 of the cut
 
 _MODEL_EVENT_TYPES = {"MODEL_REQUESTED", "MODEL_RESPONSE_RECEIVED", "CANDIDATE_PUBLISHED", "REVIEW_REQUESTED"}
 _MODEL_STAGE_INSTANCE = re.compile(
-    r"^(?:context-marker:(?:baseline|requirements|batch-[0-9]{3})|tc-generator:(?:BATCH-[a-z0-9-]+|rework-1)|assembly|tc-reviewer:(?:canonical|rework-1)|tc-to-autotest:r[12]|autotest-reviewer:r[12])$"
+    r"^(?:context-marker:(?:baseline|requirements|batch-[0-9]{3})|tc-generator:(?:BATCH-[a-z0-9-]+|rework-1)|assembly|tc-reviewer:(?:canonical|rework-1)|tc-to-autotest:(?:r[12]|repair)|autotest-reviewer:(?:r[12]|repair))$"
 )
+REPAIR_GENERATOR, REPAIR_REVIEWER = "tc-to-autotest:repair", "autotest-reviewer:repair"  # the two stages of the repair circle: the only model stages after the start of the execution
+REPAIR_STAGES = (REPAIR_GENERATOR, REPAIR_REVIEWER)
 REWORK_KIND = "rework-round"  # its publication says that the first review sent cases back and the code waits for the rework
 LEDGER_KIND = "reviewer-ledger"  # the one kind an attempt publishes again and again, a file a revision
 SELF_KIND, LEFT_KIND, DECISION_KIND = "self-review-accepted", "left-before-review", "scope-decision"  # the marks of a run
@@ -146,7 +148,9 @@ def _validate_event_transitions(events: list[dict[str, Any]]) -> None:
                 states[attempt_id] = "TERMINAL"
             elif event_type in _MODEL_EVENT_TYPES:
                 stage = event.get("stage_instance_id")
-                if not isinstance(stage, str) or attempt_id in execution_started:
+                # a model event is before the start of the execution, and the stages of the repair are after it, once the result is published (and the input of the repair with it)
+                if not isinstance(stage, str) or (attempt_id in execution_started) != (stage in REPAIR_STAGES) or (
+                        stage in REPAIR_STAGES and ((attempt_id, "execution-receipt") not in published or (stage == REPAIR_GENERATOR and event_type == "MODEL_REQUESTED" and (attempt_id, "repair-input") not in published))):
                     raise ValueError("invalid model event")
                 key = (attempt_id, stage)
                 if event_type == "MODEL_REQUESTED":
@@ -723,7 +727,7 @@ def append_event(run_root: Path, event_type: str, *, actor: str, attempt_id: str
     return _append_event(project, root, event_type, actor=actor, attempt_id=attempt_id, batch_id=batch_id, artifact_digest=artifact_digest, stage_instance_id=stage_instance_id, transport_attempts=transport_attempts, kind=kind)
 
 
-_REVIEW_STAGE = re.compile(r"^(?:tc-reviewer:(?:canonical|rework-1)|autotest-reviewer:r[12])$")
+_REVIEW_STAGE = re.compile(r"^(?:tc-reviewer:(?:canonical|rework-1)|autotest-reviewer:(?:r[12]|repair))$")
 _REWORK_REVIEW_STAGE = "tc-reviewer:rework-1"
 
 
@@ -735,7 +739,7 @@ def request_review(run_root: Path, attempt_id: str, stage_instance_id: str, cand
     tc-to-autotest:rN. The same digest again returns the recorded event; another digest is refused.
     """
     if not isinstance(stage_instance_id, str) or not _REVIEW_STAGE.fullmatch(stage_instance_id):
-        raise ValueError("REVIEW_STAGE_INVALID: review requests are for tc-reviewer:canonical and autotest-reviewer:r1|r2 only")
+        raise ValueError("REVIEW_STAGE_INVALID: review requests are for tc-reviewer:canonical and autotest-reviewer:r1|r2|repair only")
     if not isinstance(candidate_digest, str) or not _DIGEST.fullmatch(candidate_digest):
         raise ValueError("REVIEW_DIGEST_INVALID: the candidate digest must be sha256:<64 hex>")
     project, root = _run_root(run_root)

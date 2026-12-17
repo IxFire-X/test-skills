@@ -175,15 +175,29 @@ def test_a_verdict_that_is_no_object_is_refused() -> None:
     assert _codes(["test"]) == ["REPAIR_VERDICT_SHAPE", "REPAIR_VERDICT_MISSING"]
 
 
-def test_the_application_verdict_takes_the_tests_of_its_group_out_of_the_selected() -> None:
-    document = _input([_row("f::1"), _row("f::2", kind="test_code", message="boom", place="C.java:3")])
-    verdicts = [{**GOOD, "side": "application"}]
+def _groups():
+    return rc.group_rows([_row("f::1"), _row("f::2", kind="test_code", message="boom", place="C.java:3")], names=NAMES, cases=CASES)
 
-    assert rc.selected_after_verdicts(document, verdicts) == ["OwnersTest.t2"]
+
+def test_the_application_verdict_takes_the_tests_of_its_group_out_of_the_selected() -> None:
+    assert rc.selected_after_verdicts(_groups(), [{**GOOD, "side": "application"}], 2) == ["OwnersTest.t2"]
 
 
 def test_the_test_verdict_keeps_every_selected_test() -> None:
-    assert rc.selected_after_verdicts(DOCUMENT, [GOOD]) == ["OwnersTest.t1", "OwnersTest.t2"]
+    assert rc.selected_after_verdicts(_groups(), [GOOD], 2) == ["OwnersTest.t1", "OwnersTest.t2"]
+
+
+def test_a_group_the_input_does_not_hold_is_not_repaired() -> None:
+    assert rc.selected_after_verdicts(_groups(), [GOOD], 1) == ["OwnersTest.t1"]
+
+
+def test_the_groups_the_input_does_not_hold_are_the_tail_of_the_list() -> None:
+    rows = [_row(f"f::{n}", place=f"P{n}.java:1", message="m" * 400) for n in range(1, 400)]
+
+    document = _input(rows)
+
+    assert [group["group"] for group in document["groups"]] == [f"G{n}" for n in range(1, len(document["groups"]) + 1)]
+    assert len(rc.group_rows(rows, names=NAMES, cases=CASES)) == len(document["groups"]) + document["groups_omitted"]
 
 
 # the reviewer: one agreement per setup group
@@ -340,3 +354,79 @@ def test_the_hosts_of_addresses_in_a_message_are_masked_and_their_paths_stay() -
 
 def test_a_message_of_many_lines_is_one_line() -> None:
     assert _input([_row("f::1", message="a\n\n   b\tc")])["groups"][0]["message"] == "a b c"
+
+
+# the answer as a whole: the verdicts, the files, the guard
+
+JAVA = "class OwnersTest { @Test void t1() { client.post(\"/owners\", \"a\"); assertEquals(201, 201); } }"
+BEFORE = {"OwnersTest.java": ("FILE-1", JAVA)}
+ONE = [_row("f::1")]
+
+
+def _answer(files, verdicts=None, rows=ONE, **kwargs):
+    groups = rc.group_rows(rows, names=NAMES, cases=CASES)
+    document = _input(rows)
+    artifacts = {"verdicts": [GOOD] if verdicts is None else verdicts, "files": files}
+    return rc.check_answer(document, groups, artifacts, before=kwargs.pop("before", BEFORE), requirements=REQUIREMENTS, case_texts={}, setup=frozenset(),
+                           main_types=frozenset(), stand_env=None)
+
+
+def _file(text, path="OwnersTest.java", file_id="FILE-1"):
+    return {"file_id": file_id, "path": path, "content": text}
+
+
+def _answer_codes(*args, **kwargs) -> list[str]:
+    return [row["code"] for row in _answer(*args, **kwargs)[0]]
+
+
+def test_a_changed_request_of_the_selected_test_is_an_answer_without_rows() -> None:
+    assert _answer_codes([_file(JAVA.replace('"/owners"', '"/api/owners"'))]) == []
+
+
+def test_a_changed_check_is_refused_by_the_guard_at_the_place_of_the_file() -> None:
+    rows, report = _answer([_file(JAVA.replace("assertEquals(201, 201)", "assertEquals(201, 403)"))])
+
+    assert {row["code"] for row in rows} == {"REPAIR_GUARD"} and rows[0]["path"] == "/artifacts/files/0/content"
+    assert "OwnersTest.java" in rows[0]["message"] and report["violations"]
+
+
+def test_a_file_that_is_not_one_of_the_tests_that_ran_is_refused() -> None:
+    assert _answer_codes([_file(JAVA, path="Other.java", file_id="FILE-9")]) == ["REPAIR_FILE_UNKNOWN", "REPAIR_NO_FILES"]
+
+
+def test_a_file_with_the_id_of_another_file_is_refused() -> None:
+    assert "REPAIR_FILE_UNKNOWN" in _answer_codes([_file(JAVA, file_id="FILE-9")])
+
+
+def test_a_file_named_twice_is_refused() -> None:
+    changed = _file(JAVA.replace('"/owners"', '"/api/owners"'))
+
+    assert _answer_codes([changed, changed]) == ["REPAIR_FILE_TWICE"]
+
+
+def test_files_that_change_nothing_leave_the_selected_tests_without_a_repair() -> None:
+    assert _answer_codes([_file(JAVA)]) == ["REPAIR_NO_FILES"]
+    assert _answer_codes([]) == ["REPAIR_NO_FILES"]
+
+
+def test_the_application_verdict_of_every_group_needs_no_file() -> None:
+    assert _answer_codes([], verdicts=[{**GOOD, "side": "application"}]) == []
+
+
+def test_the_application_verdict_makes_a_change_of_its_tests_a_refusal_of_the_guard() -> None:
+    assert _answer_codes([_file(JAVA.replace('"/owners"', '"/api/owners"'))], verdicts=[{**GOOD, "side": "application"}]) == ["REPAIR_GUARD"]
+
+
+def test_the_verdict_refusals_come_with_those_of_the_files() -> None:
+    assert _answer_codes([_file(JAVA.replace('"/owners"', '"/api/owners"'))], verdicts=[]) == ["REPAIR_VERDICT_MISSING"]
+
+
+def test_the_texts_of_the_requirements_of_a_case_are_those_of_its_source_requirements() -> None:
+    document = {"requirements": [{"requirement_id": "CREQ-1", "text": "canon words"}], "source_requirements": [{"source_requirement_id": "SREQ-1", "text": "the visit date is required"}],
+                "source_to_canonical_mappings": [{"source_requirement_id": "SREQ-1", "canonical_requirement_ids": ["CREQ-1"]}],
+                "test_cases": [{"case_id": "TC-1", "requirement_ids": ["CREQ-1"], "title": "visit", "objective": "date", "preconditions": ["an owner"]}]}
+
+    requirements, case_texts = rc.requirement_texts(document)
+
+    assert requirements == {"TC-1": ["the visit date is required"]}
+    assert case_texts["TC-1"] == "visit date an owner canon words"
