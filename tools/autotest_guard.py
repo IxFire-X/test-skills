@@ -453,16 +453,15 @@ def _helper_roles(f: _File, name: str) -> list[str] | None:
     stmts = f.stmts(name)
     defs = _definitions(stmts)
     local = _var_roles(stmts, f)
-    first = lambda text: {h for x in text.split(" ") for h in _heads(x)[:1]}  # noqa: E731
     out = []
     for p in params:
         kinds: set[str] = set()
         for i, s in enumerate(stmts):
-            if p not in first(s.text):
+            if p not in _first(s.text):
                 continue
             if s.check:
                 a, e, _k = _split(s.text.split(" "), f)
-                kinds |= ({"E"} if p in first(" ".join(e)) else set()) | ({"A"} if p in first(" ".join(a)) else set())
+                kinds |= ({"E"} if p in _first(" ".join(e)) else set()) | ({"A"} if p in _first(" ".join(a)) else set())
             else:
                 w = next((w for w, d in defs.items() if d == i), None)
                 if w is not None and local.get(w):
@@ -595,11 +594,10 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
     """local → 'E' (frozen) | 'A' (only literals change) | None (free).  A local that only gives a value out (``int x = v.member(..)``) passes 'A', not 'E', to the
     variable it was taken from: the expectation is what the stand issued, the arguments of the set-up that issued it may be mended (the smoothing S-a)."""
     defs = _definitions(stmts)
-    first = lambda text: {h for x in text.split(" ") for h in _heads(x)[:1]}  # noqa: E731
     split = {i: _split(s.text.split(" "), f) for i, s in enumerate(stmts) if s.check}
     used_in: dict[str, list[int]] = {}
     for i, s in enumerate(stmts):
-        for h in first(s.text):
+        for h in _first(s.text):
             used_in.setdefault(h, []).append(i)
     uses = {v: [i for i in used_in.get(v, ()) if i != d] for v, d in defs.items()}
     owner = {d: w for w, d in defs.items()}
@@ -611,8 +609,8 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
         for i in uses[v]:
             if i in split:
                 a, e, _k = split[i]
-                pos |= {"A"} if v in first(" ".join(a)) else set()
-                pos |= {"E"} if v in first(" ".join(e)) else set()
+                pos |= {"A"} if v in _first(" ".join(a)) else set()
+                pos |= {"E"} if v in _first(" ".join(e)) else set()
             else:
                 pos.add(("def", i))
         role[v] = pos
@@ -641,6 +639,15 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
 def _roles_of_locals(stmts: list[St], f: _File) -> dict[str, str]:
     defs = _definitions(stmts)
     return {stmts[defs[v]].text: r for v, r in _var_roles(stmts, f).items() if r}
+
+
+def _first(text: str) -> set[str]:
+    """The first name of each word of a statement: the variables it uses."""
+    return {h for x in text.split(" ") for h in _heads(x)[:1]}
+
+
+def _refs(text: str) -> set[str]:
+    return {h for x in text.split(" ") for h in _heads(x)}
 
 
 def _shape(text: str) -> str:
@@ -674,7 +681,6 @@ def _closure(fb: _File, sb: dict[str, list[St]], rb: dict[str, dict[str, str]]) 
                 parts = a.split(" ")
                 if parts[0] in ("@MethodSource", "@FieldSource"):
                     exp |= {p.strip('"').split("#")[-1] for p in parts if p.startswith('"')} or {name}
-    refs = lambda text: {h for x in text.split(" ") for h in _heads(x)}  # noqa: E731
     closure, todo = set(), set(exp)
     while todo:
         r = todo.pop()
@@ -682,9 +688,9 @@ def _closure(fb: _File, sb: dict[str, list[St]], rb: dict[str, dict[str, str]]) 
             continue
         closure.add(r)
         if r in fb.ms and not fb.ms[r].test:
-            todo |= {x for s in sb[r] for x in refs(s.text)}
+            todo |= {x for s in sb[r] for x in _refs(s.text)}
         elif r in fb.nested:
-            todo |= refs(fb.nested[r])
+            todo |= _refs(fb.nested[r])
     closure |= {k for k in fb.ms if k.split("#")[0] in closure}
     act_seeds: set[str] = set()
     for name, st in sb.items():
@@ -693,7 +699,7 @@ def _closure(fb: _File, sb: dict[str, list[St]], rb: dict[str, dict[str, str]]) 
                 a, _e, _k = _split(s.text.split(" "), fb)
                 act_seeds |= {h for x in a for h in _heads(x)}
             elif rb[name].get(s.text) != "E":
-                act_seeds |= refs(s.text)
+                act_seeds |= _refs(s.text)
     act, todo = set(), set(act_seeds)
     while todo:  # what only the expected reaches is frozen: what the action shares (the transport of the requests, ``send``) is not
         r = todo.pop()
@@ -701,9 +707,9 @@ def _closure(fb: _File, sb: dict[str, list[St]], rb: dict[str, dict[str, str]]) 
             continue
         act.add(r)
         for k in [k for k in fb.ms if k.split("#")[0] == r and not fb.ms[k].test]:
-            todo |= {x for s in sb[k] for x in refs(s.text)}
+            todo |= {x for s in sb[k] for x in _refs(s.text)}
         if r in fb.nested:
-            todo |= refs(fb.nested[r])
+            todo |= _refs(fb.nested[r])
     return {r for r in closure if r.split("#")[0] not in act}, fields
 
 
@@ -782,7 +788,10 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
             continue
         m2, sa = fa.ms[name], fa.stmts(name)
         helper = not m.test and name.split("#")[0] in fb.helpers
-        rule = lambda r: "Б2" if helper else r  # noqa: E731  (a change inside a helper that checks weakens every caller of it)
+
+        def rule(r: str) -> str:  # a change inside a helper that checks weakens every caller of it
+            return "Б2" if helper else r
+
         if m.test and name not in selected and m.body != m2.body:
             add("П8", name, m.line, f"изменён тест {name}, который не падал")
         if m.test or helper:
@@ -882,10 +891,13 @@ def new_surface(language: str, before: bytes, after: bytes) -> list[Shown]:
         return []
 
 
+def _imports(f: _File) -> Counter:
+    return Counter(" ".join(f.t[i + 1:f.t.index(";", i)]) for i, x in enumerate(f.t) if x == "import" and ";" in f.t[i:])
+
+
 def _surface(fb: _File, fa: _File) -> list[Shown]:
     out: list[Shown] = []
-    imports = lambda f: Counter(" ".join(f.t[i + 1:f.t.index(";", i)]) for i, x in enumerate(f.t) if x == "import" and ";" in f.t[i:])  # noqa: E731
-    for text in sorted((imports(fa) - imports(fb)).elements()):
+    for text in sorted((_imports(fa) - _imports(fb)).elements()):
         kind = "net" if text.startswith("java.net") else ("file" if text.startswith("java.nio.file") else "import")
         out.append(Shown(kind, "", 0, text))
     for name, m in fa.ms.items():
