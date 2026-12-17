@@ -133,13 +133,14 @@ def test_what_the_marker_and_the_generator_ask_reaches_the_build_in_its_form(mon
                {"source_requirement_id": "SREQ-1", "source": "SREQ-1", "mark": "TBD", "text": "слова"}]
     generated = [{"requirement_ids": ["CREQ-1"], "question": "Сколько живёт токен?"}]
     pair = "SREQ-1: вход — по документу: отказ; по коду: пускает"
-    name, data, said = run_report._page(Path("."), {}, [pair, "SREQ-9: чужое — по документу: а; по коду: б"], "a", {"events": []}, unclear, generated)
+    question = "SREQ-1 вопрос (docs/a.md:3) — что неясно — какой статус?"
+    name, data, said = run_report._page(Path("."), {}, [pair, "SREQ-9: чужое — по документу: а; по коду: б", question], "a", {"events": []}, unclear, generated)
     notes, asked = seen["args"][4], seen["args"][5]
     assert (name, data, said) == (None, None, {"error": "NO_NUMBER"})
     assert asked == [{"source_requirement_id": "SREQ-1", "what": "что со статусом", "ask": "Какой статус?"},
                      {"source_requirement_id": "SREQ-1", "what": "в тексте требования отмечена неясность («TBD»)", "ask": "Какое поведение требуется?"},
                      {"requirement_ids": ["CREQ-1"], "what": "", "ask": "Сколько живёт токен?"}]
-    assert [(note["kind"], note["number"]) for note in notes] == [("pair", "SREQ-1"), ("pair", "SREQ-9")]  # every line of the marker is a note, in its order
+    assert [(note["kind"], note["number"]) for note in notes] == [("pair", "SREQ-1"), ("pair", "SREQ-9"), ("question", "SREQ-1")]  # every line of the marker is a note, in its order; a question is one of a known requirement
 
 
 def test_a_set_that_cannot_be_read_is_a_code_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -147,3 +148,27 @@ def test_a_set_that_cannot_be_read_is_a_code_of_its_own(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (None, True))
     assert run_report._page(Path("."), {}, [], "a", {"events": []}, [], [])[2] == {"error": "UNREADABLE"}
+
+
+def _built(monkeypatch: pytest.MonkeyPatch, report: dict) -> tuple:
+    from tools import orchestrate_test_case_revision as revision
+    from tools import pilot_state, pult, requirement_lines, run_report
+
+    seen: dict = {}
+    document = {"source_requirements": [{"source_requirement_id": "SREQ-1"}], "document_id": "TCDOC-x", "revision": 3}
+    monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (document, False))
+    monkeypatch.setattr(revision, "shown_numbers", lambda *_args: {})
+    monkeypatch.setattr(requirement_lines, "receipt_documents", lambda *_args: {})
+    monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: {"record": {"payload": {"receipt": 1}}})
+    monkeypatch.setattr(run_report, "automation_artifact", lambda *_args: {"automation": 1})
+    monkeypatch.setattr(pult, "build", lambda *args, **_given: seen.update(args=args) or {"data": None, "reason": "NO_NUMBER"})
+    run_report._page(Path("."), report, [], "a", {"events": []}, [], [])
+    return seen["args"][6:8]
+
+
+def test_the_receipt_and_the_automation_of_the_tests_reach_the_build_when_the_tests_ran(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _built(monkeypatch, {"execution_stats": {"total": 3}}) == ({"receipt": 1}, {"automation": 1})
+
+
+def test_no_receipt_is_read_for_a_run_without_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _built(monkeypatch, {"execution_stats": None}) == (None, None)
