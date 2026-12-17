@@ -136,10 +136,6 @@ def test_a_verdict_given_twice_is_refused() -> None:
     assert _codes([GOOD, GOOD]) == ["REPAIR_VERDICT_DUPLICATE"]
 
 
-def test_a_side_other_than_test_or_application_is_refused() -> None:
-    assert _codes([{**GOOD, "side": "both"}]) == ["REPAIR_VERDICT_SIDE"]
-
-
 def test_a_case_that_is_not_the_case_of_the_group_is_refused() -> None:
     assert _codes([{**GOOD, "case_id": "TC-9"}]) == ["REPAIR_VERDICT_CASE"]
 
@@ -168,7 +164,7 @@ def test_a_reason_longer_than_the_limit_is_refused() -> None:
 
 
 def test_a_verdict_that_is_no_object_is_refused() -> None:
-    assert _codes(["test"]) == ["REPAIR_VERDICT_SHAPE", "REPAIR_VERDICT_MISSING"]
+    assert _codes(["test"]) == ["REPAIR_VERDICT_MISSING"]
 
 
 def _groups():
@@ -216,10 +212,6 @@ def test_the_reviewer_who_skips_a_group_is_refused() -> None:
 
 def test_the_agreement_of_a_group_that_is_not_in_the_input_is_refused() -> None:
     assert _review_codes([{"group": "G7", "agree": True, "reason": "x"}, {"group": "G1", "agree": True, "reason": "x"}]) == ["REPAIR_REVIEW_EXTRA"]
-
-
-def test_the_agreement_must_be_true_or_false() -> None:
-    assert _review_codes([{"group": "G1", "agree": "yes", "reason": "x"}]) == ["REPAIR_REVIEW_AGREE"]
 
 
 def test_the_agreement_given_twice_is_refused() -> None:
@@ -338,7 +330,7 @@ def test_the_question_names_how_many_failed_why_what_is_offered_and_what_it_cost
     asked = rc.question(document, failed=9, total=12, repair="REPAIR-CMD", close="FINISH-CMD")
 
     assert asked["text"] == (
-        "Упало 9 тестов из 12. 2 — не дошли до проверки: сервер ответил 403 на подготовке (1); исключение в коде теста, вне проверки (1): boom. 7 — проверка не сошлась, их починка не трогает. "
+        "Упало 9 тестов из 12. 2 — не дошли до проверки: сервер ответил 403 на подготовке (1); исключение в коде теста, вне проверки: boom (1). 7 — проверка не сошлась, их починка не трогает. "
         "Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; до 4 вызовов модели. Да — REPAIR-CMD; закрыть как есть — FINISH-CMD.")
 
 

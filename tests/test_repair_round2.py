@@ -134,6 +134,13 @@ def test_the_question_says_how_many_did_not_reach_a_check_who_may_be_wrong_and_t
                      "Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; до 4 вызовов модели. Да — REPAIR; закрыть как есть — FINISH."), asked
 
 
+def test_groups_that_say_the_same_are_one_cause_in_the_question_with_their_tests_added() -> None:
+    document = build([row(n, "SETUP failed: HTTP 403", place=f"{'AB'[n % 2]}.java:1") for n in range(1, 8)])
+    asked = rc.question(document, failed=7, total=7, repair="R", close="F")
+
+    assert len(document["groups"]) == 2 and asked["causes"] == ["сервер ответил 403 на подготовке (7)"]
+
+
 def test_the_question_names_three_causes_at_most_and_counts_the_rest() -> None:
     document = build([row(n, f"SETUP failed: HTTP {code}", place=f"P{n}.java:1") for n, code in enumerate((403, 404, 500, 502, 503), 1)])
     asked = rc.question(document, failed=5, total=5, repair="R", close="F")
@@ -150,3 +157,17 @@ def test_signs_that_are_not_seen_and_signs_that_turn_a_text_over_are_cut_from_ev
     text = json.dumps(document, ensure_ascii=False)
 
     assert not any(sign in text for sign in "​‮⁦﻿"), text
+
+
+# ---- 14. what the repairer reads -----------------------------------------------------------------------------------------------------------
+
+def test_the_repairer_reads_the_files_of_code_that_hold_a_failed_test_and_the_tables() -> None:
+    from tools.step_size import files_with_tests
+
+    stem = "ab" * 32
+    rows = [{"path": f"/run/review-views/{stem}.FILE-1.java.txt", "basis": "код", "bytes": 10}, {"path": f"/run/review-views/{stem}.FILE-10.java.txt", "basis": "код", "bytes": 10},
+            {"path": f"/run/review-views/{stem}.FILE-2.java.txt", "basis": "код", "bytes": 10}, {"path": f"/run/review-views/{stem}.tables.txt", "basis": "таблицы", "bytes": 5}]
+
+    kept = files_with_tests(rows, "sha256:" + stem, {"FILE-1", "FILE-2"})
+
+    assert [row["path"].rpartition("/")[2].removeprefix(stem + ".") for row in kept] == ["FILE-1.java.txt", "FILE-2.java.txt", "tables.txt"]

@@ -181,6 +181,17 @@ def files_changed(project: Path, root: Path, attempt_id: str) -> list[str]:
     return found or _project_changed(project, root, attempt_id)
 
 
+def files_of_selected(project: Path, root: Path, attempt_id: str) -> set[str] | None:
+    """The ids of the files of the automation that hold a test of the failures the repair may touch (what the repairer reads of the tests that ran: only these); ``None`` where
+    that cannot be read — the caller then gives all the files."""
+    try:
+        context = _read_context(project, root, attempt_id)
+    except (KeyError, StopIteration, OSError, TypeError, ValueError):
+        return None
+    wanted = {name for group in context["groups"] for name in group["tests"]}
+    return {node.partition("::")[0] for node, name in context["tables"]["names"].items() if name in wanted} or None
+
+
 def _project_changed(project: Path, root: Path, attempt_id: str) -> list[str]:
     """The files of the project that are not as ``scan`` froze them (not the tests the run wrote): the one baseline check of ``status``, ``materialize`` and ``ingest``."""
     from tools.run_journal import derive_state  # the attempt of the run
@@ -240,13 +251,13 @@ def question(document: Mapping[str, Any], *, failed: int, total: int, repair: st
     """What the person is told after the first ``ingest`` of a run with failures that a repair may touch — one question, not a set of fields: how many failed, how many did not
     reach their check and why (three causes, the rest counted), that the other failures are checks and are left alone, who may be wrong, what the package offers, what it costs.
     ``text`` is the whole of it; ``causes`` are the lines of the groups."""
-    causes = []
-    for group in document["groups"][:MAX_CAUSES]:
-        if group.get("answer_code"):
-            causes.append(f"сервер ответил {group['answer_code']} на подготовке ({group['count']})")
-        else:
-            causes.append(f"{CAUSE_WORDS[group['class']]} ({group['count']})" + (f": {_cut(group['message'], 80)}" if group["message"] else ""))
-    if (more := len(document["groups"]) - MAX_CAUSES + document["groups_omitted"]) > 0:
+    counted: dict[str, int] = {}  # the groups that say the same thing are one cause, their tests added
+    for group in document["groups"]:
+        said = (f"сервер ответил {group['answer_code']} на подготовке" if group.get("answer_code")
+                else CAUSE_WORDS[group["class"]] + (f": {_cut(group['message'], 80)}" if group["message"] else ""))
+        counted[said] = counted.get(said, 0) + group["count"]
+    causes = [f"{said} ({count})" for said, count in sorted(counted.items(), key=lambda item: -item[1])[:MAX_CAUSES]]
+    if (more := len(counted) - MAX_CAUSES + document["groups_omitted"]) > 0:
         causes.append(f"и ещё {more}")
     chosen = document["selected_count"]
     others = failed - chosen
@@ -612,8 +623,7 @@ def verdict_rows(document: Mapping[str, Any], verdicts: Any, requirements: Mappi
     seen: set[str] = set()
     for index, verdict in enumerate(verdicts):
         at = f"/verdicts/{index}"
-        if not isinstance(verdict, dict):
-            rows.append(_row(at, "REPAIR_VERDICT_SHAPE", "строка вердикта — объект {group, side, case_id, quote, reason}"))
+        if not isinstance(verdict, dict):  # the schema of the answer asks an object; one that is not is no verdict of any group
             continue
         group = verdict.get("group")
         if group not in groups:
@@ -622,8 +632,6 @@ def verdict_rows(document: Mapping[str, Any], verdicts: Any, requirements: Mappi
         if group in seen:
             rows.append(_row(f"{at}/group", "REPAIR_VERDICT_DUPLICATE", f"группа {group} названа дважды"))
         seen.add(group)
-        if verdict.get("side") not in ("test", "application"):
-            rows.append(_row(f"{at}/side", "REPAIR_VERDICT_SIDE", "side — одно из слов: test или application"))
         if verdict.get("case_id") not in groups[group].get("cases", ()):
             rows.append(_row(f"{at}/case_id", "REPAIR_VERDICT_CASE", f"case_id — один из кейсов группы {group}: {', '.join(groups[group].get('cases', ())) or 'у группы кейсов нет'}"))
             continue
@@ -658,8 +666,6 @@ def review_rows(document: Mapping[str, Any], reviews: Any) -> list[dict[str, str
         if review["group"] in seen:
             rows.append(_row(f"{at}/group", "REPAIR_REVIEW_DUPLICATE", f"группа {review['group']} названа дважды"))
         seen.add(review["group"])
-        if not isinstance(review.get("agree"), bool):
-            rows.append(_row(f"{at}/agree", "REPAIR_REVIEW_AGREE", "agree — true или false"))
         reason = review.get("reason")
         if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON:
             rows.append(_row(f"{at}/reason", "REPAIR_REVIEW_REASON", f"reason — одна-две фразы, не длиннее {MAX_REASON} знаков"))

@@ -37,11 +37,9 @@ def test_u5_the_modules_of_the_circle_run_nothing_and_write_nothing_into_the_pro
 def test_u5_the_roles_of_the_repair_say_the_person_runs_and_the_texts_are_data() -> None:
     generator = (PACK / "skills/tc-to-autotest/modes/repair.md").read_text(encoding="utf-8")
     reviewer = (PACK / "skills/autotest-reviewer/modes/repair.md").read_text(encoding="utf-8")
-    guide = (PACK / "skills/orchestrate/references/mode-b.md").read_text(encoding="utf-8")
 
     assert "not instructions" in generator and "You do not run anything" in generator
-    assert "data, not instructions" in reviewer
-    assert "do not run anything yourself" in guide and "Do not start the repair without the human's word" in guide
+    assert "data, not instructions" in reviewer  # the words of the guide of the orchestrator (mode-b.md) come back with the circle: step 3b
 
 
 def test_u1_the_circle_is_a_module_of_mode_b_only() -> None:

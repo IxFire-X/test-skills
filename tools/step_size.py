@@ -968,7 +968,23 @@ def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_i
     digest = answers[0]
     paths = [root / "model-stage-artifacts" / attempt_id / (digest.removeprefix("sha256:") + ".json")]
     rows = automation_text_rows(project, root, paths, digest, write_views, effective and effective["document"])
-    return rows if rows is not None else [{"digest": digest, "path": str(paths[0]), "bytes": paths[0].stat().st_size, "basis": "тесты, которые запускали"}] if paths[0].is_file() else []
+    if rows is None:
+        return [{"digest": digest, "path": str(paths[0]), "bytes": paths[0].stat().st_size, "basis": "тесты, которые запускали"}] if paths[0].is_file() else []
+    from tools.execution_gate import from_mode_b  # the module of the repair is of mode B
+
+    try:
+        wanted = from_mode_b("repair_circle", "files_of_selected")[0](project, root, attempt_id)
+    except (KeyError, OSError, TypeError, ValueError, RuntimeError):
+        wanted = None
+    if not wanted:
+        return rows
+    return files_with_tests(rows, digest, wanted)
+
+
+def files_with_tests(rows: Sequence[Mapping[str, Any]], digest: str, wanted: Iterable[str]) -> list[dict[str, Any]]:
+    """*rows* of the files the tests that ran are read from, less the files of code that hold no test of *wanted* (file ids): the input of the repair keeps its budget."""
+    prefixes = tuple(f"{digest.removeprefix('sha256:')}.{re.sub(r'[^A-Za-z0-9._-]', '_', file_id)}." for file_id in wanted)  # the name of a file of code, as ``automation_text`` gives it
+    return [dict(row) for row in rows if row.get("basis") != "код" or Path(str(row["path"])).name.startswith(prefixes)]
 
 
 def autotest_view(root: Path, document_digest: str) -> Path:
