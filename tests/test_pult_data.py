@@ -613,7 +613,7 @@ def test_no_set_says_that_it_is_not_accepted() -> None:
     assert build(_report(), None, {}, {})["summary"]["trust"]["line"] == "Просмотрите кейсы перед загрузкой: набор не принят ревью."
 
 
-@pytest.mark.parametrize(("left", "word"), [(1, "кейс"), (2, "кейса"), (5, "кейсов"), (11, "кейсов"), (21, "кейс"), (24, "кейса")])
+@pytest.mark.parametrize(("left", "word"), [(1, "кейс"), (2, "кейса"), (5, "кейсов"), (11, "кейсов"), (12, "кейсов"), (14, "кейсов"), (21, "кейс"), (24, "кейса")])
 def test_the_number_of_the_cases_left_is_said_in_russian(left: int, word: str) -> None:
     report = _report(acceptance={"outcome": "PARTIAL", "generated": 30, "accepted": 30 - left, "removed": left, "coverage_gaps": [], "rework": None})
     assert _line(report=report).endswith(f"не вошло {left} {word}.")
@@ -647,6 +647,15 @@ def test_the_cause_of_a_fall_with_a_password_is_not_shown() -> None:
 
 
 def test_the_fingerprint_of_the_set_is_of_the_set_not_of_what_is_shown() -> None:
-    plain, secret = _document(FOUR), _document(FOUR)
-    secret["test_cases"][0]["steps"][0]["action"] = f"Войти, {SECRET}"
-    assert _data(document=plain)["set"] != _data(document=secret)["set"]
+    first, second = _document(FOUR), _document(FOUR)
+    first["test_cases"][0]["steps"][0]["action"] = f"Войти, {SECRET}"
+    second["test_cases"][0]["steps"][0]["action"] = "Войти, password: Qwertyuiop12345"
+    assert _data(document=first)["set"] != _data(document=second)["set"]
+
+
+def test_a_line_of_another_document_is_another_requirement() -> None:
+    document = _document(FOUR, lines={"SREQ-2": 4})
+    document["source_requirements"][1]["provenance"] = ["docs/other.md:4 — абзац"]
+    other = "# Другой\n\n## Раздел\nX01. Слова другого документа.\n".encode()
+    data = _data(document=document, sources={DOC: TEXT, "docs/other.md": other})
+    assert [row["code"] for row in data["requirements"]] == ["U01", "X01", "T01", "T02"]
