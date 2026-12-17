@@ -195,7 +195,7 @@ def files_of_selected(project: Path, root: Path, attempt_id: str) -> set[str] | 
 def _project_changed(project: Path, root: Path, attempt_id: str) -> list[str]:
     """The files of the project that are not as ``scan`` froze them (not the tests the run wrote): the one baseline check of ``status``, ``materialize`` and ``ingest``."""
     from tools.run_journal import derive_state  # the attempt of the run
-    from tools.run_scan import _baseline_check  # the one check of the baseline: the repair is held to the same drift as status
+    from tools.run_scan import baseline_check as _baseline_check  # the one check of the baseline: the repair is held to the same drift as status
 
     try:
         attempt = next(row for row in derive_state(root)["attempts"] if row["attempt_id"] == attempt_id)

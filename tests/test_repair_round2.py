@@ -115,6 +115,8 @@ def test_two_hundred_long_names_and_twenty_warnings_leave_the_room_for_the_group
     assert len(json.dumps(document, ensure_ascii=False).encode("utf-8")) <= rc.MAX_INPUT
     assert len(document["groups"]) == 1 and document["selected_count"] == 200
     assert rc.input_problem(document) is None
+    head = len(json.dumps({**document, "groups": []}, ensure_ascii=False).encode("utf-8"))
+    assert head <= rc.HEAD_BUDGET + 200 and len(document["selected"]) < 200  # the names of the selected tests gave room: the head of the input is no more than its share
 
 
 def test_a_group_the_input_holds_keeps_its_cases_whatever_it_is_squeezed_to() -> None:
@@ -157,6 +159,7 @@ def test_signs_that_are_not_seen_and_signs_that_turn_a_text_over_are_cut_from_ev
     text = json.dumps(document, ensure_ascii=False)
 
     assert not any(sign in text for sign in "​‮⁦﻿"), text
+    assert rc.visible("a\x01b\x1bc") == "a b c" and rc.visible("a\nb\tc") == "a\nb\tc"  # the other control signs are a space, a line and a tab stay
 
 
 # ---- 14. what the repairer reads -----------------------------------------------------------------------------------------------------------

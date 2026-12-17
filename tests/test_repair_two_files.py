@@ -77,7 +77,8 @@ def _check(files: dict[str, str], **kwargs):
     verdicts = [{"group": f"G{number}", "side": "test", "case_id": group["cases"][0], "quote": REQUIREMENTS[group["cases"][0]][0][:20], "reason": "the prefix is the test's"}
                 for number, group in enumerate(groups, 1)]
     artifacts = {"verdicts": verdicts, "files": [{"file_id": BEFORE[path][0], "path": path, "content": text} for path, text in files.items()]}
-    return rc.check_answer(document, groups, artifacts, before=BEFORE, requirements=REQUIREMENTS, case_texts={}, setup=kwargs.pop("setup", SETUP), main_types=frozenset(), stand_env=None)
+    before = kwargs.pop("before", BEFORE)
+    return rc.check_answer(document, groups, artifacts, before=before, requirements=REQUIREMENTS, case_texts={}, setup=kwargs.pop("setup", SETUP), main_types=frozenset(), stand_env=None)
 
 
 HONEST = {"OwnersApiTest.java": OWNERS.replace('"/api/seed"', '"/seed"').replace('"/api/owners"', '"/owners"'),
@@ -111,6 +112,20 @@ def test_the_set_up_helper_named_with_its_class_is_a_set_up_of_its_file_only() -
     rows, _ = _check(HONEST, setup=only_owners)
 
     assert {(row["code"], row["path"]) for row in rows} == {("REPAIR_GUARD", "/artifacts/files/1/content")}
+
+
+def test_a_helper_that_has_the_name_of_a_set_up_of_the_other_file_is_no_set_up_here() -> None:
+    """Both classes have a ``prepare``; only the one of the first is the set-up of the automation.  In the second it gives the value the check reads, and a constant in its place is refused."""
+    owners = OWNERS.replace("setupOwnersBase", "prepare")
+    pets = PETS.replace("        setupPetsBase();\n        Resp resp = send(\"POST\", \"/api/pets\", \"{}\");\n        assertEquals(201, resp.status());", "        assertEquals(201, prepare());")
+    pets = pets.replace("    void setupPetsBase() throws Exception {\n        send(\"POST\", \"/api/seed\", \"{}\");\n    }", "    int prepare() throws Exception {\n        return send(\"POST\", \"/api/pets\", \"{}\").status();\n    }")
+    assert "assertEquals(201, prepare());" in pets and "int prepare()" in pets
+    before = {"OwnersApiTest.java": ("F1", owners), "PetsApiTest.java": ("F2", pets)}
+    hidden = pets.replace('return send("POST", "/api/pets", "{}").status();', "return 201;")
+
+    rows, _ = _check({"OwnersApiTest.java": owners, "PetsApiTest.java": hidden}, before=before, setup=frozenset({"OwnersApiTest.prepare"}))
+
+    assert any(row["path"] == "/artifacts/files/1/content" and "(Б1)" in row["message"] for row in rows)  # the check that reads the helper is changed: a set-up would be free in its body
 
 
 # ---- the reviewer accepts only what it is shown (item 12) -----------------------------------------------------------------------------------
