@@ -372,13 +372,13 @@ chain = "class T { @Test void a() { m0(); } " + " ".join(f"void m{i}() {{ m{i + 
 many = "class T { @Test void a() { assertEquals(1, h0()); } " + " ".join(f"int h{i}() {{ return h{i + 1}(); }}" for i in range(2_000)) + " int h2000() { return 1; } }"
 def run():
     assert refuse(chain, chain.replace("m0(); }", "m0(); } int z;", 1))
-    assert not refuse(many, many.replace("return 1;", "return 2;"))
+    assert not refuse(many, many.replace("return 1;", "return 1; /* a comment */"))
 """, 1.0)
 
 
-def test_the_guard_compares_two_long_bodies_without_aligning_them() -> None:  # covers: _new_indexes, _body_rules; 480 equal statements of a helper changed one by one took 14 s with an alignment of the tokens
+def test_the_guard_compares_two_long_bodies_without_aligning_them() -> None:  # covers: _new_indexes, _body_rules; 480 equal statements of a helper changed one by one took 14 s with an alignment of the tokens (300 here: the helper is read like a test, whose limit is 400)
     _time(_GUARD + r"""
-before = "class T { @Test void a() { assertEquals(1, h()); } void h() { " + "x = f(); " * 480 + " } }"
+before = "class T { @Test void a() { assertEquals(1, h()); } void h() { " + "x = f(); " * 300 + " } }"
 def run():
     assert refuse(before, before.replace("x = f();", "y = g();")) == []
     assert refuse(before, before.replace("x = f();", "x = f(); x = f();"))[0].rule == "П10"
