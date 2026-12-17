@@ -249,6 +249,25 @@ def cases_only_path(tmp_path: Path, recorder: Recorder, monkeypatch: pytest.Monk
     return {".skillsrc": "skillsrc", "docs/requirements.md": "docs"}
 
 
+def repeat_path(tmp_path: Path, recorder: Recorder, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """A repeat of a run that carries two of its three cases and writes one anew (``tests/test_carry_flow.py``), up to the accepted review — set up by a recorder of its own: it counts for no command — and then
+    ``status``, ``finish`` and ``report`` of the repeat, which are the commands that name the earlier set (C16b: ``finish`` read the journal once more for its name)."""
+    from tests import test_carry_flow as carried
+    from tests import test_profile_flows as flows
+
+    setup = Recorder(recorder.counter)
+    monkeypatch.setattr(flows, "_cli", setup.cli)
+    monkeypatch.setattr(flows, "_scan", setup.scan)
+    source = flows._front(ROOT, tmp_path, "cases-only-v1", requirements=3)
+    flows._cases_to_effective(ROOT, source)
+    root, attempt_id = carried._answered(ROOT, source)
+    carried._accepted_by_review(ROOT, root, attempt_id)
+    for command in ("status", "finish", "report"):
+        code, answer = recorder.cli(ROOT, "tools.run_pipeline", command, "--project", str(source["project"]), "--run", root.name)
+        assert code in (0, 1), (command, answer)
+    return {".skillsrc": "skillsrc", "docs/requirements.md": "docs"}
+
+
 def inputs_path(tmp_path: Path, recorder: Recorder) -> dict[str, str]:
     """``ready`` and ``scan`` with ``--docs``, ``--reference`` and ``style.samples`` of ``.skillsrc``, then ``status``."""
     from tests.helpers_project import CSV, csv_project
@@ -292,6 +311,8 @@ def measure(which: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **optio
     with counter.patched(monkeypatch):
         if which == "cases-only":
             inputs = cases_only_path(tmp_path, recorder, monkeypatch)
+        elif which == "repeat":
+            inputs = repeat_path(tmp_path, recorder, monkeypatch)
         elif which == "inputs":
             inputs = inputs_path(tmp_path, recorder)
         else:
@@ -522,6 +543,41 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("status", "derive_state"): 23,  # callers derive the state instead of taking it; a hit reads the journal again
         ("status", "load_skillsrc"): 3,  # each owner parses and checks .skillsrc again
     },
+}
+
+
+# A repeat that carries two cases and writes one anew (``repeat_path``): the commands that name the earlier set.  ``finish`` takes the state of the journal once
+# for the line of the earlier set (``carry_state``): the number of the earlier run no longer reads it once more.
+READS_AT_MOST["repeat"] = {
+    ("finish", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+    ("finish", "inventory"): 2,  # each reader of a frozen inventory reads it again
+    ("finish", "journal"): 112,  # a confined read per derive_state (the key of the cache) and the two full reads (needed)
+    ("finish", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
+    ("finish", "skillsrc"): 4,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+    ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+    ("report", "inventory"): 6,  # each reader of a frozen inventory reads it again
+    ("report", "journal"): 106,  # a confined read per derive_state (the key of the cache) and the two full reads (needed)
+    ("report", "project file"): 1,  # each inventory build and each context check by bytes (scan: the window, needed)
+    ("report", "skillsrc"): 13,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+    ("status", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+    ("status", "inventory"): 3,  # each reader of a frozen inventory reads it again
+    ("status", "journal"): 50,  # a confined read per derive_state (the key of the cache) and the two full reads (needed)
+    ("status", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
+    ("status", "skillsrc"): 4,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+}
+CALLS_AT_MOST["repeat"] = {
+    ("finish", "_build_inventory"): 1,
+    ("finish", "_derive_state"): 4,  # a miss after each event the command appends
+    ("finish", "_events_full"): 2,  # the first and the final full read (needed)
+    ("finish", "derive_state"): 94,  # callers derive the state instead of taking it; a hit reads the journal again; finish takes the state once for the line of the earlier set (C16b)
+    ("report", "_derive_state"): 2,  # a miss after each event the command appends
+    ("report", "_events_full"): 4,  # the first and the final full read (needed)
+    ("report", "derive_state"): 94,  # callers derive the state instead of taking it; a hit reads the journal again
+    ("report", "load_skillsrc"): 8,  # each owner parses and checks .skillsrc again
+    ("status", "_build_inventory"): 1,
+    ("status", "_derive_state"): 1,  # a miss after each event the command appends
+    ("status", "_events_full"): 2,  # the first and the final full read (needed)
+    ("status", "derive_state"): 44,  # callers derive the state instead of taking it; a hit reads the journal again
 }
 
 
