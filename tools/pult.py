@@ -229,7 +229,7 @@ def _falls(report: Mapping[str, Any], document: Mapping[str, Any], labels: Mappi
 
 
 def _proven(document: Mapping[str, Any], own: Mapping[str, Sequence[str]], execution: Mapping[str, Any] | None, automation: Mapping[str, Any] | None) -> dict[str, int] | None:
-    """``{x, y}``: of y requirements of the document x have every test of their cases passed (a case without a test is the human's; a test that is not in the receipt did not pass);
+    """``{x, y}``: of y requirements of the document x have every test of their cases passed (a case without a test is the human's; a test that is not in the receipt did not pass; a setup helper is no test);
     a case of many requirements counts only for the requirements that have no other case."""
     try:
         relations = automation["artifacts"]["implementation_relations"] if automation else None  # type: ignore[index]
@@ -240,7 +240,8 @@ def _proven(document: Mapping[str, Any], own: Mapping[str, Sequence[str]], execu
     status = {(row["file_id"], row["symbol_id"]): row["status"] for row in execution.get("execution_evidence") or [] if isinstance(row, Mapping)}
     tests: dict[str, set[tuple[str, str]]] = {}
     for row in relations:
-        tests.setdefault(row["case_id"], set()).add((row["file_id"], row["symbol_id"]))
+        if row.get("kind") != "setup":  # the helper of a test is no test: the receipt has no status for it, its fall is the fall of the tests that call it
+            tests.setdefault(row["case_id"], set()).add((row["file_id"], row["symbol_id"]))
     held: dict[str, list[str]] = {}
     for case, sids in own.items():
         for sid in sids:
