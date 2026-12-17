@@ -1316,16 +1316,14 @@ def _reaches(f: _File, calls: Iterable[str], target: str) -> bool:
 
 
 def _definition_rules(key: str, old: St, new: St, kind: str, cone: _Cone, fa: _File, add: Add) -> None:
-    """The statement that sets a variable the value of a check depends on.  The variable a check looks at (*direct*): the same name, the same frame, a call on the
-    same receiver, never a literal or a new object, the arguments and the name of the call free.  A variable that only goes into such a call (a body, a header): free
+    """The statement that sets a variable the value of a check depends on.  The variable a check looks at (*direct*): a call on the
+    same receiver (or one that reaches the old call), never a literal or a new object, the arguments and the name of the call free.  A variable that only goes into such a call (a body, a header): free
     where the statement leaves, substitutes and assigns nothing a check reads."""
     tb, ta, own = old.text.split(" "), new.text.split(" "), fa.named
-    (_nb, eb), (_na, ea) = _target(tb) or ("", 0), _target(ta) or ("", 0)
+    eb, ea = (_target(tb) or ("", 0))[1], (_target(ta) or ("", 0))[1]  # the statements were paired by the name they set: both have a ``=``
     rhs, was = ta[ea + 1:], tb[eb + 1:]
     asks = _literal(was) and _call_tail(rhs) == "" and _first_call(rhs) in cone.setup  # a literal given up for a call of a set-up: the test now makes its own record
-    if not eb or not ea or _nb != _na or old.chain != new.chain or old.head != new.head:
-        add("П4", key, new.line, new.text)
-    elif kind and not (kind == "input" and _literal(was) and (_literal(rhs) or asks)) and (_call_tail(rhs) is None or not (_call_tail(was) == _call_tail(rhs) or (_roots(was) and _roots(was) <= _roots(rhs)) or _reaches(fa, [_first_call(rhs)], _first_call(was))) or _assigned(rhs)):
+    if kind and not (kind == "input" and _literal(was) and (_literal(rhs) or asks)) and (_call_tail(rhs) is None or not (_call_tail(was) == _call_tail(rhs) or (_roots(was) and _roots(was) <= _roots(rhs)) or _reaches(fa, [_first_call(rhs)], _first_call(was))) or _assigned(rhs)):
         add("П4", key, new.line, new.text)
     elif not kind and not (_literal(was) and (_literal(rhs) or asks)) and (_first_call(was) or "\0") not in rhs and not _reaches(fa, rhs, _first_call(was)):  # what only goes into a definition: the call it was made by stays
         add("П4", key, new.line, new.text)
