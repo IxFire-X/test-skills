@@ -18,6 +18,7 @@ from tools.run_journal import derive_state
 from tools.run_report import write_report
 
 DOC = "docs/requirements.md"
+DOC2 = "docs/second.md"
 TEXT = ("# Требования\n\nFR-01. Телефон владельца — 10 цифр.\nFR-02. Поиск по фамилии.\nFR-03. Список визитов — по 5 на странице.\nFR-04. Вход по паролю.\n")
 EDITED = TEXT.replace("FR-02. Поиск по фамилии.", "FR-02. Поиск по фамилии. Отказ — статус 400.")
 EDITED_AGAIN = EDITED.replace("FR-04. Вход по паролю.", "FR-04. Вход по паролю, три попытки.")
@@ -43,12 +44,16 @@ def _rows(text: str) -> list[dict]:
     return [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": lines[n + 1], "provenance": [f"{DOC}:{n + 2}"], "digest": digest} for n in range(1, 5)]
 
 
-def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], text: str, *, pause: bool = False) -> Path:
+def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], text: str, *, pause: bool = False, no_pause: bool = False,
+          second: str | None = None) -> Path:
     (project / "docs").mkdir(parents=True, exist_ok=True)
     (project / DOC).write_bytes(text.encode("utf-8"))
+    if second is not None:
+        (project / DOC2).write_bytes(second.encode("utf-8"))
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
-    args = SimpleNamespace(project=str(project), module=None, target=None, docs=[DOC], profile="cases-only-v1", new_run=True, cases=None, pause=pause)
+    args = SimpleNamespace(project=str(project), module=None, target=None, docs=[DOC] if second is None else [DOC, DOC2], profile="cases-only-v1", new_run=True, cases=None,
+                           pause=pause, no_pause=no_pause)
     assert run_pipeline.cmd_scan(args) == 0, payloads[-1]
     monkeypatch.undo()
     capsys.readouterr()
@@ -64,8 +69,9 @@ def _mark(capsys: pytest.CaptureFixture[str], root: Path, text: str, warnings: l
     assert code == 0, out
 
 
-def _run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], warnings: list[str], text: str = TEXT, *, pause: bool = False) -> Path:
-    root = _scan(project, monkeypatch, capsys, text, pause=pause)
+def _run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], warnings: list[str], text: str = TEXT, *, pause: bool = False,
+         no_pause: bool = False, second: str | None = None) -> Path:
+    root = _scan(project, monkeypatch, capsys, text, pause=pause, no_pause=no_pause, second=second)
     _mark(capsys, root, text, warnings)
     return root
 
@@ -134,7 +140,8 @@ def test_a_word_of_the_marker_wins_over_the_words_of_the_question() -> None:
 
 
 @pytest.mark.parametrize("text, said", [("код отвечает 500", True), ("ответ 503 на запрос", True), ("отдаёт 502 без тела", True), ("лимит 500 символов", False),
-                                        ("порт 587 включён", False), ("строки 565, 574", False), ("статус 400 вместо 404", False)])
+                                        ("порт 587 включён", False), ("строки 565, 574", False), ("статус 400 вместо 404", False), ("ответ не длиннее 500 символов", False), ("ответ 512 байт", False),
+                                        ("возвращает 503", True)])
 def test_what_says_that_the_code_answers_5xx(text: str, said: bool) -> None:
     assert marker_notes.says_5xx(text) is said
 
@@ -265,6 +272,32 @@ def test_an_earlier_run_that_does_not_read_keeps_the_stop(tmp_path: Path, monkey
     assert _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED))["pending"] is True
 
 
+def test_an_unreadable_run_ends_the_search_and_an_older_stop_does_not_decide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _run(tmp_path, monkeypatch, capsys, [GAP])
+    middle = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    (middle / "events.jsonl").write_bytes(b"\x00 not a journal\n")
+    scope = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED_AGAIN))
+    assert scope["pending"] is True and scope["round"] is None  # the run the human saw last cannot be read: the older stop is not asked in its place
+
+
+def test_a_document_among_several_that_changed_is_another_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _run(tmp_path, monkeypatch, capsys, [GAP], second="# Второй документ\n")
+    scope = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], second="# Второй документ, правка\n"))  # the first one is the same, the second is not
+    assert scope["pending"] is False and scope["round"] == first.name
+
+
+def test_a_stop_by_the_request_is_a_round_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _run(tmp_path, monkeypatch, capsys, [], pause=True)
+    scope = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED))
+    assert scope["pending"] is False and scope["round"] == first.name
+
+
+def test_a_run_without_the_pause_is_no_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _run(tmp_path, monkeypatch, capsys, [GAP], no_pause=True)
+    scope = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED))
+    assert scope["pending"] is True and scope["round"] is None
+
+
 def test_the_request_stands_after_a_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _run(tmp_path, monkeypatch, capsys, [GAP])
     scope = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED, pause=True))
@@ -295,11 +328,10 @@ def test_the_digests_of_the_documents_are_those_of_the_receipts(tmp_path: Path, 
 
 def test_a_later_run_is_no_round_before_an_earlier_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     first = _run(tmp_path, monkeypatch, capsys, [GAP])
-    second = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
-    assert _scope(second)["round"] == first.name
+    _run(tmp_path, monkeypatch, capsys, [GAP], EDITED, pause=True)  # a later run that stopped, by the request of the human
     with as_recorded(first):  # the document was edited since: the first run is read as it was recorded
-        again = _scope(first)  # read after the second one was made: it stops, the later run lifts nothing before it
-    assert again["pending"] is True and again["round"] is None
+        again = _scope(first)
+    assert again["pending"] is True and again["round"] is None  # it stops: a run made after it lifts nothing before it
 
 
 # ---- what the human is told ----------------------------------------------------------------------------------------------------------------------
