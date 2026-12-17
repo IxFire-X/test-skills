@@ -14,6 +14,10 @@ from tests.test_c12_pause_text import _lines, _many, _numbered, _prepare, _statu
 from tools import pause_text, scope_pause
 
 
+GAP_LATER = "после правки документа у требования появился пробел: нет наблюдаемого результата"  # the reason of a stop of a round: said as the human sees it, not as the marking
+TBD_LATER = "после правки документа в тексте требования появилась метка неясного (TBD и подобные)"
+
+
 def _gap(n: int) -> str:
     return f"SREQ-{n:04d} сценарий ({DOC}:{n + 2}) — нет наблюдаемого канала — блокирует проверку — как проверить?"
 
@@ -30,6 +34,7 @@ def test_a_gap_on_a_requirement_the_stop_did_not_hold_stops_again(tmp_path: Path
     _many(tmp_path, monkeypatch, capsys, lines, [_gap(3)])
     scope = _scope(_many(tmp_path, monkeypatch, capsys, _answered(lines), [_gap(3), _gap(4)]))
     assert scope["pending"] is True and scope["fresh"] == ["SREQ-0004"] and scope["round"] is None and _codes(scope) == ["gap"]
+    assert [row["text"] for row in scope["reasons"]] == [GAP_LATER]
 
 
 def test_the_same_reason_after_the_numbers_of_the_marking_moved_is_the_same_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -46,7 +51,7 @@ def test_a_mark_of_unset_that_the_answer_brought_stops_in_the_round(tmp_path: Pa
     contradicted = _answered(lines)
     contradicted[1] += " Требует уточнения."  # the marking found the answer against the next requirement and marked the line
     scope = _scope(_many(tmp_path, monkeypatch, capsys, contradicted, [_gap(3)]))
-    assert scope["pending"] is True and scope["fresh"] == ["SREQ-0002"] and _codes(scope) == ["tbd"]
+    assert scope["pending"] is True and scope["fresh"] == ["SREQ-0002"] and _codes(scope) == ["tbd"] and [row["text"] for row in scope["reasons"]] == [TBD_LATER]
 
 
 def test_a_mark_of_unset_that_was_there_before_stays_lifted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -57,11 +62,11 @@ def test_a_mark_of_unset_that_was_there_before_stays_lifted(tmp_path: Path, monk
     assert scope["pending"] is False and scope["round"] == first.name and scope["fresh"] == []  # no case before, no case now: the human saw it
 
 
-def test_a_question_of_the_theme_on_a_requirement_not_asked_before_stops_in_the_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_new_questions_of_the_theme_never_stop_a_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     lines = _lines(4)
-    _many(tmp_path, monkeypatch, capsys, lines, [STATUS_1, TEXT_3])
-    scope = _scope(_many(tmp_path, monkeypatch, capsys, _answered(lines), [STATUS_1, TEXT_3, _status(2)]))
-    assert scope["pending"] is True and scope["fresh"] == ["SREQ-0002"] and _codes(scope) == ["theme"]
+    first = _many(tmp_path, monkeypatch, capsys, lines, [STATUS_1, TEXT_3])
+    scope = _scope(_many(tmp_path, monkeypatch, capsys, _answered(lines), [STATUS_1, TEXT_3, _status(2), _status(4)]))  # the marking asks differently from run to run: two questions it did not ask before
+    assert scope["pending"] is False and scope["round"] == first.name and scope["fresh"] == [] and "theme" in _codes(scope)
 
 
 def test_another_reason_on_a_line_the_stop_held_for_a_reason_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -80,13 +85,14 @@ def test_the_questions_of_the_theme_the_human_saw_stay_lifted(tmp_path: Path, mo
     assert scope["pending"] is False and scope["round"] == first.name and scope["reasons"]
 
 
-def test_the_stop_of_a_round_shows_what_is_new_and_names_its_reason_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_stop_of_a_round_shows_what_is_new_and_names_its_reason_in_the_words_of_the_human(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     lines = _lines(4)
     _many(tmp_path, monkeypatch, capsys, lines, [_gap(3)])
-    root = _many(tmp_path, monkeypatch, capsys, _answered(lines), [_gap(3), STATUS_1, _status(2)])  # the gap is the human's old one; the two questions of the theme are new
+    root = _many(tmp_path, monkeypatch, capsys, _answered(lines), [_gap(3), _gap(4), STATUS_1, _status(2)])  # the gap of FR-03 is old, the gap of FR-04 is new, the two questions of the theme are lifted
     out = _prepare(capsys, root)
-    assert [item["requirement"] for item in out["pause_items"]] == ["SREQ-0001", "SREQ-0002"] and out["pause_reasons"] == ["документ не говорит, каким статусом или текстом отвечать"]
-    assert "FR-02. Операция номер 2" in out["pause_text"] and "FR-03" not in out["pause_text"] and "нет наблюдаемого канала" not in out["pause_text"]
+    assert [item["requirement"] for item in out["pause_items"]] == ["SREQ-0004"] and out["pause_reasons"] == [GAP_LATER]
+    assert out["pause_text"].splitlines()[1] == f"Остановка: {GAP_LATER}."
+    assert "FR-04. Операция номер 4" in out["pause_text"] and not any(word in out["pause_text"] for word in ("FR-01", "FR-02", "FR-03"))
 
 
 # ---- a section the human was shown empty ----------------------------------------------------------------------------------------------------
