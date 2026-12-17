@@ -188,7 +188,8 @@ def ingest_reports(request: Any, authorization_receipt: Mapping[str, Any], canon
         process_evidence = [row for row in process_evidence if row.get("kind") == "SOURCE_CHANGED"]
         process_evidence.append(_process_row("JUNIT_INVALID", outcome, run_id, source, target[1], duration_sec))
     failed_methods = (_failed_methods(dict(snapshots), compatibility, evidence, java=language == "java", project_classes=project_classes, test_classes=test_classes,
-                                      generated=generated_sources(compatibility, automation_artifact) if project_classes is not None else None)
+                                      generated=generated_sources(compatibility, automation_artifact) if project_classes is not None else None,
+                                      maven=request.adapter_id in {MAVEN, SYSTEM_MAVEN})
                       if classified == "FAIL" and authoritative else None)
     return _report(classified, project, language, source, automation_digest, review_digest, (), run_id, evidence, process_evidence, authoritative, None, target[0], request.executable, target[1], duration_sec, request.environment_labels, request=request, report_evidence=report_evidence, artifact_evidence=artifact_evidence, run_root=run_root, attempt_id=attempt_id, failed_methods=failed_methods, execution_source=execution_source, ran_at=ran_at, flaky_methods=_flaky_methods(evidence))
 

@@ -998,13 +998,15 @@ def _failure_kinds(rows: Sequence[Mapping[str, Any]], execution: Mapping[str, An
     return [{**row, **places.get((str(row.get("file")), str(row.get("method"))), {})} for row in rows], {"failure_kinds": counts}
 
 
-def _flaky(execution: Mapping[str, Any], automation: Any) -> dict[str, Any]:
-    """``{"flaky": {"count", "methods"}}`` of the tests that failed and passed on a rerun (a run with none: nothing)."""
+def _flaky(execution: Mapping[str, Any], automation: Any, root: Path) -> dict[str, Any]:
+    """``{"flaky": {"count", "methods", "fix"}}`` of the tests that failed and passed on a rerun (a run with none: nothing); *fix*: the command of a new run."""
     count = len(execution.get("flaky_methods") or [])
     if not count or not execution_gate.mode_b_available():
         return {}
+    from tools.model_inputs import new_run_fix  # the one phrase of the new run of this package; loaded for a run with flaky tests
+
     (flaky_names,) = execution_gate.from_mode_b("quarantine", "flaky_names")
-    return {"flaky": {"count": count, "methods": flaky_names(execution, automation)}}
+    return {"flaky": {"count": count, "methods": flaky_names(execution, automation), "fix": new_run_fix(root)}}
 
 
 def _flaky_lines(report: Mapping[str, Any]) -> list[str]:
@@ -1012,10 +1014,10 @@ def _flaky_lines(report: Mapping[str, Any]) -> list[str]:
     if not flaky:
         return []
     (flaky_line,) = execution_gate.from_mode_b("quarantine", "flaky_line")
-    return [flaky_line(flaky["methods"], flaky["count"]), ""]
+    return [flaky_line(flaky["methods"], flaky["count"], flaky["fix"], failed=(report.get("counts") or {}).get("execution") == "FAIL"), ""]
 
 
-_FINDING_KINDS = {"test_code": "ошибка кода теста", "check": "проверка", "unclear": "неясно"}  # the kind of a failure as a person reads it (the place of a project one follows)
+_FINDING_KINDS = {"test_code": "исключение в коде теста", "setup": "подготовка", "check": "проверка", "unclear": "неясно"}  # the kind of a failure as a person reads it (the place of a project one follows)
 
 
 def _finding_line(row: Mapping[str, Any]) -> str:
@@ -1459,7 +1461,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
         "execution_stats": execution.get("stats"),
         "quarantine": classed_rows,
         **kinds,
-        **_flaky(execution, automation),
+        **_flaky(execution, automation, root),
         **_failure_groups(status.get("quarantine") or [], execution, automation, document),
         "quarantine_unresolved": "QUARANTINE_UNRESOLVED" if status.get("quarantine_unresolved") else None,
         "zephyr_import": _zephyr_import(root),
@@ -1644,15 +1646,14 @@ def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason
 
 
 def _kinds_clause(kinds: Mapping[str, int]) -> str:
-    """`` (77 тестов сломались сами, до проверки; 16 нашли расхождение)``: the kinds of the failures of a Java run in the words of a person who reads them for the
-    first time (the terms are in the paragraph «Находки»); empty when the run did not class its failures."""
+    """`` (77 — не удалась подготовка; 16 нашли расхождение)``: the kinds of the failures of a Java run in the words of a person who reads them for the first time (the
+    terms are in the paragraph «Находки»); empty when the run did not class its failures.  No word says that a failure of the test is not a fault of the application."""
     from tools.publish_test_case_bundle import plural  # as _tests_clause, which calls this
 
-    words = (("test_code", ("тест сломался сам, до проверки", "теста сломались сами, до проверки", "тестов сломались сами, до проверки")),
-             ("check", ("нашёл расхождение", "нашли расхождение", "нашли расхождение")),
-             ("project", ("дошёл до кода проекта, и он бросил исключение", "дошли до кода проекта, и он бросил исключение", "дошли до кода проекта, и он бросил исключение")))
-    said = [f"{kinds[name]} {plural(kinds[name], *forms)}" for name, forms in words if kinds.get(name)]
-    said += [f"{kinds['unclear']} — по трассе не определить"] if kinds.get("unclear") else []
+    said = [f"{kinds['setup']} — не удалась подготовка"] if kinds.get("setup") else []
+    said += [f"{kinds['check']} {plural(kinds['check'], 'нашёл расхождение', 'нашли расхождение', 'нашли расхождение')}"] if kinds.get("check") else []
+    said += [f"{kinds[name]} — {words}" for name, words in (("test_code", "исключение в коде теста, вне проверки"), ("project", "исключение в коде проекта"),
+                                                           ("unclear", "по трассе не определить")) if kinds.get(name)]
     return f" ({'; '.join(said)})" if said else ""
 
 
@@ -1760,8 +1761,10 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
         lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}.", ""]
     lines += _flaky_lines(report)
     if report.get("quarantine"):
-        kinds_said = ("вид падения: «проверка» — не совпала проверка, возможный дефект приложения; «исключение в коде проекта» — тест дошёл до приложения, оно бросило исключение, "
-                      "место названо; «ошибка кода теста» — сломан сам тест (подготовка, запрос, помощник), это не дефект приложения; «неясно» — по трассе не определить"
+        kinds_said = ("вид падения: «проверка» — не совпала проверка, возможный дефект приложения; «подготовка» — проверка кейса не выполнялась: на подготовительный запрос пришёл "
+                      "не тот ответ; причина — данные, доступ, адрес стенда или само приложение, прочтите ответ в тексте падения; «исключение в коде проекта» — тест дошёл до приложения, "
+                      "оно бросило исключение, место названо; «исключение в коде теста» — тест упал вне проверки: чаще ошибка самого теста, но так же выглядит и неожиданный ответ "
+                      "приложения — прочтите текст падения; «неясно» — по трассе не определить"
                       if report.get("failure_kinds") else
                       "вид падения: assertion_failed — не совпала проверка, возможный дефект приложения; error — исключение при выполнении, чаще ошибка теста или окружения")
         lines += ["Находки: тесты упали при запуске, это расхождения кода с требованиями или ошибки самих тестов — разберите каждый (список — в разделе «Находки»; "

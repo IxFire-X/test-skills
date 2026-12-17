@@ -209,7 +209,7 @@ def at_a_stand(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _stand_note(rows: list[dict], passed: int | None = 0) -> dict:
-    return exec_commands._stand_fail_note(None, None, {}, {"failed_methods": rows, **({"stats": {"passed": passed}} if passed is not None else {})})
+    return exec_commands._stand_fail_note(None, None, {}, {"failed_methods": rows, **({"stats": {"passed": passed, "total": passed + len(rows)}} if passed is not None else {})})
 
 
 def _network(count: int, type_: str = "java.net.ConnectException", message: str = "<redacted>") -> list[dict]:
@@ -246,6 +246,7 @@ def test_a_run_with_a_passed_test_says_nothing_of_the_stand(at_a_stand: None) ->
 
 def test_a_run_whose_passed_tests_are_not_known_says_nothing_of_the_stand(at_a_stand: None) -> None:
     assert _stand_note(_methods(setup=3), passed=None) == {}
+    assert exec_commands._stand_fail_note(None, None, {}, {"failed_methods": _methods(setup=3), "stats": {"passed": 0, "total": 0}}) == {}  # numbers of a run that read no report
 
 
 def test_the_setups_of_two_answers_do_not_make_one_cause(at_a_stand: None) -> None:
@@ -297,11 +298,27 @@ def test_the_name_of_the_stand_variable_is_shown_by_the_rule_of_the_words(at_a_s
     assert "hunter2" not in _stand_note(_methods(setup=4)).get("stand_fail_note", "")
 
 
+def test_the_answer_on_a_closed_attempt_has_these_lines_for_ingest_and_for_no_other_stage(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+
+    monkeypatch.setattr(pilot_state, "read_terminal_result", lambda *_args: {"verification": "FAIL", "accepted": False})
+    monkeypatch.setattr(pilot_state, "exit_code", lambda _terminal: 1)
+    for name in ("_quarantine_summary", "_style_notes", "_report_mismatch", "_run_numbers", "_automation_split"):
+        monkeypatch.setattr(exec_commands, name, lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(exec_commands, "_late_lines", lambda _coordinates: {"failure_classes": {"setup": 3}})
+    printed: list[dict] = []
+    monkeypatch.setattr(exec_commands, "_print", printed.append)
+    coordinates = {"run_root": "run", "attempt": {"attempt_id": "A" * 32}, "manifest": {"run_id": "RUN-1", "project": "project"}}
+    exec_commands._terminal_answer(coordinates, "ingest")
+    exec_commands._terminal_answer(coordinates, "materialize")
+    assert ["failure_classes" in row for row in printed] == [True, False]
+
+
 def test_a_repeated_ingest_tells_the_lines_again(monkeypatch: pytest.MonkeyPatch, tmp_path, at_a_stand: None) -> None:
     from tools import model_inputs, pilot_state
 
     monkeypatch.setattr(model_inputs, "new_run_fix", lambda root: FIX)
-    payload = {"verdict": "FAIL", "stats": {"passed": 0}, "failed_methods": _methods(setup=3), "flaky_methods": [{"nodeid": "FILE-1::SYMBOL-1"}]}
+    payload = {"verdict": "FAIL", "stats": {"passed": 0, "total": 4}, "failed_methods": _methods(setup=3), "flaky_methods": [{"nodeid": "FILE-1::SYMBOL-1"}]}
     monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: {"record": {"payload": payload}})
     monkeypatch.setattr(exec_commands, "_method_names", lambda root: {"FILE-1::SYMBOL-1": "ApiTest.a"})
     lines = exec_commands._late_lines({"run_root": str(tmp_path), "attempt": {"attempt_id": "A" * 32}, "manifest": {"project": str(tmp_path)}})

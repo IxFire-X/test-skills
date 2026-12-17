@@ -365,7 +365,7 @@ def _terminal_answer(coordinates: Mapping[str, Any], stage: str) -> int | None:
         **_quarantine_summary(root, attempt_id),
         **_style_notes(Path(coordinates["manifest"]["project"]), root, attempt_id),
         **_report_mismatch(root, attempt_id), **_run_numbers(root, attempt_id),
-        **_automation_split(root, attempt_id),
+        **_automation_split(root, attempt_id), **(_late_lines(coordinates) if stage == "ingest" else {}),
     })
     return exit_code(terminal)
 
@@ -1039,31 +1039,53 @@ def _failure_classes(report: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _stand_fail_note(project: Any, root: Any, attempt: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, str]:
-    """The line of ``ingest`` for a module at a stand whose tests broke before any check, all alike: the same type and the same text — an address or an access
-    to the stand, not a fault of the tests.  At least two failures of the generated tests themselves (``test_code``); the checks and the exceptions of the
-    project are other failures and say nothing of the stand.  The name of the variable is a word of the file of the person."""
+    """The line of ``ingest`` for a module at a stand that none of the tests got through: no test passed, and at least two failures of the set-up (``setup``) or of the
+    network (``ConnectException``…) say the same — the same code of the answer or «нет соединения».  Then the address or the access comes first; if they are right, the
+    answer is the application's.  A run with a passed test, or with no number of them, says nothing of the stand.  The name of the variable is a word of the file of the person."""
     from tools import stand  # a module of the mode-B delivery, as stand_skip_note's
     from tools.publish_test_case_bundle import plural  # the line is built only for a run that has the failures
-    from tools.quarantine import NEW_RUN_ADVICE  # loaded when the line is built
+    from tools.quarantine import NETWORK_TYPES, stand_key  # loaded when the line is built
     from tools.secret_rules import shown_word  # the name of the variable is a word of the file of the person
 
-    setup = [row for row in report.get("failed_methods") or [] if isinstance(row, Mapping) and row.get("failure_class") == "test_code"]
-    if len(setup) < 2 or len({(row.get("failure_type"), row.get("message")) for row in setup}) != 1:
+    stats = report.get("stats")
+    if not isinstance(stats, Mapping) or not stats.get("total") or stats.get("passed") != 0:  # the numbers of a run that read no report say nothing: no test passed of none
         return {}
-    module = stand.module_stand(project, root, attempt)
+    rows = [row for row in report.get("failed_methods") or [] if isinstance(row, Mapping)
+            and (row.get("failure_class") == "setup" or str(row.get("failure_type") or "").rsplit(".", 1)[-1] in NETWORK_TYPES)]
+    keys = {stand_key(str(row.get("failure_type") or ""), str(row.get("message") or "")) for row in rows}
+    module = stand.module_stand(project, root, attempt) if len(rows) >= 2 and len(keys) == 1 and None not in keys else None
     if not module:
         return {}
     variable = shown_word(module["service_url_env"], ".skillsrc: service_url_env")
-    return {"stand_fail_note": f"Все {len(setup)} {plural(len(setup), 'падение', 'падения', 'падений')} подготовки одинаковы — похоже на адрес или доступ к стенду, а не на ошибку тестов: "
-                               f"проверьте адрес и доступ в {variable} и начните новый прогон — {NEW_RUN_ADVICE}."}
+    return {"stand_fail_note": f"Ни один тест не прошёл, и {len(rows)} {plural(len(rows), 'падение', 'падения', 'падений')} подготовки одинаковы ({keys.pop()}): "
+                               f"сначала проверьте адрес и доступ в {variable}. Если они верны — это ответ приложения: прочтите текст падения."}
 
 
-def _flaky_note(report: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, str]:
-    """The line of ``ingest`` for the tests that failed and passed on a rerun (*names*: node id → the name of the method)."""
+def _flaky_note(report: Mapping[str, Any], names: Mapping[str, str], root: Path) -> dict[str, str]:
+    """The line of ``ingest`` for the tests that failed and passed on a rerun (*names*: node id → the name of the method); beside a failed run it only counts them."""
+    from tools.model_inputs import new_run_fix  # the one phrase of the new run of this package; loaded when the line is built
     from tools.quarantine import flaky_line  # loaded when the line is built
 
     nodes = [str(row["nodeid"]) for row in report.get("flaky_methods") or [] if isinstance(row, Mapping) and row.get("nodeid")]
-    return {"flaky_note": flaky_line([names.get(node, node) for node in nodes], len(nodes))} if nodes else {}
+    failed = report.get("verdict") == "FAIL"
+    return {"flaky_note": flaky_line([names.get(node, node) for node in nodes], len(nodes), "" if failed else new_run_fix(root), failed=failed)} if nodes else {}
+
+
+def _failure_lines(project: Path, root: Path, attempt: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any]:
+    """The lines of ``ingest`` that name the failures of a run: the count of each class, the stand, the flaky tests."""
+    return {**_failure_classes(report), **_stand_fail_note(project, root, attempt, report), **_flaky_note(report, _method_names(root) if report.get("flaky_methods") else {}, root)}
+
+
+def _late_lines(coordinates: Mapping[str, Any]) -> dict[str, Any]:
+    """The same lines for ``ingest`` asked again on a closed attempt: from the execution receipt of the attempt; a receipt that does not read back gives nothing."""
+    from tools.pilot_state import read_attempt_receipt  # the receipt of the attempt, as run_numbers reads it
+
+    root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]
+    try:
+        payload = read_attempt_receipt(root, str(attempt["attempt_id"]), "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+        return _failure_lines(Path(str(coordinates["manifest"]["project"])), root, attempt, payload)
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):  # a line never fails the step
+        return {}
 
 
 def _method_names(root: Path) -> dict[str, str]:
@@ -1102,9 +1124,7 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
         **_report_mismatch(root, attempt_id), **_run_numbers(root, attempt_id),
         **_automation_split(root, attempt_id), **_report_next(Path(coordinates["manifest"]["project"]), root),
         **stand_skip_note(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report, result.get("verification")),
-        **_failure_classes(report),
-        **_stand_fail_note(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report),
-        **_flaky_note(report, _method_names(root) if report.get("flaky_methods") else {}),
+        **_failure_lines(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report),
     })
     return int(closed["exit_code"])
 

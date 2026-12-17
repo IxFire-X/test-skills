@@ -61,12 +61,12 @@ def test_the_engine_of_the_schemas_takes_the_refs_of_the_code(name: str) -> None
 
 @pytest.mark.parametrize("name", ["disposition-receipt.schema.json", "pre-finalization-trace.schema.json"])
 def test_the_ref_of_the_schema_is_the_form_of_the_code(name: str) -> None:
-    from tools.quarantine import _ASSERT_REF, _SETUP_REF
+    from tools.quarantine import _ASSERT_REF, SETUP_REF
 
     def form(compiled: re.Pattern[str]) -> str:
         return compiled.pattern.removeprefix("\\b")  # the schema pattern is anchored: no boundary
 
-    assert _ref_pattern(name).pattern == f"^(FAIL|{form(_ASSERT_REF)}|{form(_SETUP_REF)})$"
+    assert _ref_pattern(name).pattern == f"^(FAIL|{form(_ASSERT_REF)}|{form(SETUP_REF)})$"
 
 
 @pytest.mark.parametrize("text", ["SetupFailed: SETUP-batch-a-001-01: POST /products answered 500", "SetupFailed: SETUP-batch-a-001-01. POST /products answered 500"])

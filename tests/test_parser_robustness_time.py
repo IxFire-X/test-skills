@@ -312,3 +312,13 @@ text = ("class T { @Test void a() { " + body + " } }").encode()
 def run():
     guard("java", text, text + b" ", selected=frozenset({"a"}), main_types=frozenset(), stand_env=None)
 """, 2.0)
+
+
+def test_a_trace_of_many_causes_references_of_a_setup_and_names_of_a_test_helper() -> None:  # covers: _CAUSE_HEAD, _TRACE_FRAME, _TEST_NAME, SETUP_REF; 5 000 causes, 20 000 references with no end, a class name of 100 000 letters
+    _time(r"""
+from tools.run_tests import failure_class
+head = "java.lang.IllegalStateException: x\n\tat com.acme.shop.support." + "A" * 100_000 + "TestUtils.go(" + "a" * 50_000 + ".java:1)\n"
+text = head + "Caused by: a.B: c\n\tat com.acme.shop.support." + "B" * 100_000 + "IT.go(X.java:1)\n" * 4 + "Caused by: a.B: c\n" * 5_000 + "SETUP-" * 20_000 + "-"
+def run():
+    failure_class("java.lang.IllegalStateException", text, frozenset(), {}, namespaces=frozenset({"com.acme.shop"}))
+""", 0.5)

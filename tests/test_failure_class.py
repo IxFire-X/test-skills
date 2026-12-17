@@ -47,7 +47,7 @@ def test_an_assertion_type_is_a_check(type_: str) -> None:
 
 
 def test_a_type_that_only_looks_like_a_check_is_not_one() -> None:
-    assert _class("com.x.AssertionHelperFailed", SETUP_TEXT)[0] == "test_code"
+    assert _class("com.x.AssertionHelperFailed", _text("com.x.AssertionHelperFailed: x", f"{CLS}.a(GenTest.java:4)"))[0] == "test_code"
 
 
 def test_the_last_cause_decides() -> None:

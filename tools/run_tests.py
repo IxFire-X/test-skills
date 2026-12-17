@@ -915,7 +915,7 @@ class JUnitCase:
     file: str | None
     status: str
     message: str = field(default="", compare=False)
-    failure_type: str = field(default="", compare=False)  # the type and the text of a failed or flaky case: what ``failure_facts`` read, nothing else of the report
+    failure_type: str = field(default="", compare=False)  # the type and the text of a failed case: what ``failure_facts`` read, nothing else of the report
     failure_text: str = field(default="", compare=False, repr=False)
 
     @property
@@ -977,12 +977,14 @@ CHECK_TYPE_SUFFIXES = ("AssertionError", "AssertionFailedError", "MultipleFailur
 CHECK_TYPE_PACKAGES = ("org.assertj.core.error.", "org.mockito.exceptions.verification.")
 _TYPE_NAME = re.compile(r"[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*")
 # the strict frame of a stack trace: ``at [module[@version]/]*class.method(File.ext:N)`` and nothing after the bracket (a line of any other shape is not a frame)
-_TRACE_FRAME = re.compile(r"[ \t]*at (?:[\w.$-]*(?:@[\w.-]+)?/)*([\w.$]+)\.([\w$<>]+)\(([\w$.-]{1,120}\.(?:java|kt|groovy)):(\d{1,6})\)[ \t]*")
-_CAUSE_HEAD = re.compile(r"\n[ \t]*Caused by:")
+# the file of a frame is one identifier (ASCII, no dot, no hyphen): the name is written into the report, and a text that is not a name must not get there
+_TRACE_FRAME = re.compile(r"[ \t]*at (?:[\w.$-]*(?:@[\w.-]+)?/)*([\w.$]+)\.([\w$<>]+)\(([A-Za-z_$][A-Za-z0-9_$]{0,114}\.(?:java|kt|groovy)):(\d{1,6})\)[ \t]*")
+_CAUSE_HEAD = re.compile(r"\nCaused by:")  # of the top level, with no indent: a cause inside a ``Suppressed:`` block is indented and belongs to it
 _SUPPRESSED_HEAD = re.compile(r"\n[ \t]*Suppressed:")
 _CHECK_STATEMENT = re.compile(r"\b(assert\w*|fail|verify\w*|andExpect\w*|expect\w*)\s*\(")  # the line of a generated test that holds a check (Ш3а: autotest_guard.check_lines)
 _TRACE_LIMIT = 200_000  # characters of a trace read: a cut one is a trace without its frames
-FAILURE_CLASSES = ("test_code", "project", "check", "unclear")
+_TEST_NAME = re.compile(r"Test\w*|\w*Tests?|\w*TestUtils|\w*IT")  # a class of the namespace that is named so is a helper of the tests, not the code of the project
+FAILURE_RANK = {"test_code": 0, "unclear": 1, "setup": 2, "project": 3, "check": 4}  # a group of rows is the highest class of its rows
 
 
 class TraceFrame(NamedTuple):
@@ -993,10 +995,10 @@ class TraceFrame(NamedTuple):
 
 
 def failure_facts(item: ET.Element) -> tuple[str, str]:
-    """``(type, text)`` of the failure of a ``testcase`` element (``failure``, ``error``, else a flaky one): the attribute ``type`` and the text of the
+    """``(type, text)`` of the failure of a ``testcase`` element (``failure`` or ``error``): the attribute ``type`` and the text of the
     element or of its ``stackTrace`` child — the only place of the report this reads; ``system-out``, ``system-err``, ``properties``, ``hostname`` and
     ``timestamp`` never are."""
-    for tag in ("failure", "error", "flakyFailure", "flakyError"):
+    for tag in ("failure", "error"):
         found = item.find(tag)
         if found is not None:
             trace = found.find("stackTrace")
@@ -1004,16 +1006,24 @@ def failure_facts(item: ET.Element) -> tuple[str, str]:
     return "", ""
 
 
-def trace_frames(text: str) -> list[TraceFrame]:
-    """The frames of the last ``Caused by:`` block of a trace, in order; ``module/``, ``module@version/`` and ``app//`` are cut, a line that is not a frame by
-    the strict grammar is dropped (``... N more``, a message, a line a test printed)."""
-    block = _SUPPRESSED_HEAD.split(_CAUSE_HEAD.split(text[:_TRACE_LIMIT])[-1])[0]
+def _cause_blocks(text: str) -> list[str]:
+    """The blocks of a trace: the head, then each ``Caused by:`` of the top level; what a block says of its suppressed exceptions is cut."""
+    return [_SUPPRESSED_HEAD.split(block)[0] for block in _CAUSE_HEAD.split(text[:_TRACE_LIMIT])]
+
+
+def _frames_of(block: str) -> list[TraceFrame]:
     frames = []
     for line in block.splitlines():
         found = _TRACE_FRAME.fullmatch(line)
         if found:
             frames.append(TraceFrame(found.group(1), found.group(2), found.group(3), int(found.group(4))))
     return frames
+
+
+def trace_frames(text: str) -> list[TraceFrame]:
+    """The frames of the last ``Caused by:`` block of a trace, in order; ``module/``, ``module@version/`` and ``app//`` are cut, a line that is not a frame by
+    the strict grammar is dropped (``... N more``, a message, a line a test printed)."""
+    return _frames_of(_cause_blocks(text)[-1])
 
 
 def _plain(word: str) -> bool:
@@ -1030,33 +1040,72 @@ def is_check_type(type_: str) -> bool:
 
 
 def project_namespaces(classes: Iterable[str]) -> frozenset[str]:
-    """The first three segments of the package of each class that has at least three: a class of this namespace that the inventory of the module does not hold
-    is the code of a neighbouring module of the project, not a library (the inventory is that of one module).  A package of two segments (``ru.company``) gives no
-    namespace: it would take a library of the same company (``ru.company.lib``) for the project, and a failure of a class that is not known stays ``unclear``."""
-    return frozenset(".".join(name.split(".")[:-1][:3]) for name in classes if name.count(".") >= 3)
+    """The packages that a class of the module's inventory does not hold but that are the project's: of a package of three segments or more, its first three (a
+    class below them is the code of a neighbouring module, not a library — the inventory is that of one module); of a package of two segments (``ru.bank``), that
+    package itself — a prefix of two would take a library of the same company (``ru.bank.common.http``) for the project."""
+    found = set()
+    for name in classes:
+        package = name.split(".")[:-1]
+        if len(package) >= 2:
+            found.add(".".join(package[:3]))
+    return frozenset(found)
+
+
+def _cause_type(blocks: Sequence[str]) -> str:
+    """The type the last ``Caused by:`` names, or nothing (no cause, or a word that is no type)."""
+    word = (blocks[-1].split(None, 1) or [""])[0].rstrip(":") if len(blocks) > 1 else ""
+    return word if len(word) <= 200 and _TYPE_NAME.fullmatch(word) else ""
+
+
+def _frame_class(block: str, main_classes: AbstractSet[str], generated: Mapping[str, Sequence[str]], test_classes: AbstractSet[str], namespaces: AbstractSet[str],
+                 *, only_project: bool = False) -> tuple[str, str | None]:
+    """The class of the first frame of a block that is a class of the project or a generated one (see ``failure_class``); *only_project*: the frames of the
+    project only (an earlier cause says nothing of the test)."""
+    for frame in _frames_of(block):
+        outer = frame.cls.split("$", 1)[0]
+        place = f"{frame.file}:{frame.line}"
+        if outer in generated and not only_project:
+            lines = generated[outer]
+            return ("check", None) if 0 < frame.line <= len(lines) and _CHECK_STATEMENT.search(lines[frame.line - 1]) else ("test_code", place)
+        if outer in test_classes and not only_project:
+            return "unclear", None
+        package, _, name = outer.rpartition(".")
+        if outer in main_classes or any(package == one or (one.count(".") >= 2 and package.startswith(one + ".")) for one in namespaces):
+            if outer not in main_classes and _TEST_NAME.fullmatch(name):  # found by its package only and named like a test: the helper of the tests of a module
+                if only_project:
+                    continue
+                return "unclear", None
+            return "project", place
+    return "unclear", None
 
 
 def failure_class(type_: str, text: str, main_classes: AbstractSet[str], generated: Mapping[str, Sequence[str]], *, test_classes: AbstractSet[str] = frozenset(),
-                  namespaces: AbstractSet[str] = frozenset()) -> tuple[str, str | None]:
-    """``(class, place)`` of one failure — ``check`` (the type of a check), ``test_code`` (the first frame of the last cause that is the project's or
-    the generated is a generated class, on a line that is not a check statement), ``project`` (that frame is in the main code of the project; *place*
-    ``File.java:N``), ``unclear`` (no such frame, the frame is in a test class of the project, the type is none).  *generated*: class → the lines of
-    its source as the run wrote them.  *namespaces* (``project_namespaces``): a frame in such a package that is none of the classes given is of the project."""
+                  namespaces: AbstractSet[str] = frozenset(), by_tag: bool = False) -> tuple[str, str | None]:
+    """``(class, place)`` of one failure — ``check`` (the type of the failure or of its last cause is a check; *by_tag*: the report is Maven's and wrote it as a
+    ``failure``, which Surefire does for an ``AssertionError``), ``project`` (the first frame of the last cause that is the project's — or, with none in it, the first
+    of an earlier cause; *place* ``File.java:N``), ``setup`` (the set-up helper threw ``SetupFailed`` or the text names a ``SETUP-…``: the answer to its request was
+    not the expected one — the data, the access, the address or the application), ``test_code`` (the first frame is a generated class, on a line that is not a
+    check), ``unclear`` (no such frame, the frame is in a test class of the project, the type is none).  *generated*: class → the lines of its source as the run wrote
+    them.  *namespaces* (``project_namespaces``): a frame in such a package that is none of the classes given is of the project, unless it is named like a test."""
     if not type_ or len(type_) > 200 or not _TYPE_NAME.fullmatch(type_):
         return "unclear", None
     if is_check_type(type_):
         return "check", None
-    for frame in trace_frames(text):
-        outer = frame.cls.split("$", 1)[0]
-        place = f"{frame.file}:{frame.line}"
-        if outer in generated:
-            lines = generated[outer]
-            return ("check", None) if 0 < frame.line <= len(lines) and _CHECK_STATEMENT.search(lines[frame.line - 1]) else ("test_code", place)
-        if outer in test_classes:
-            return "unclear", None
-        if outer in main_classes or any(outer.startswith(prefix + ".") for prefix in namespaces):
-            return "project", place
-    return "unclear", None
+    blocks = _cause_blocks(text)
+    if is_check_type(_cause_type(blocks)):
+        return "check", None
+    found, place = _frame_class(blocks[-1], main_classes, generated, test_classes, namespaces)
+    if found == "unclear":  # a database or a client library ends the last cause: the code of the project stands in an earlier one
+        found, place = next((one for one in (_frame_class(block, main_classes, generated, test_classes, namespaces, only_project=True) for block in reversed(blocks[:-1]))
+                             if one[0] == "project"), (found, place))
+    if found in ("test_code", "unclear"):
+        from tools.quarantine import SETUP_REF  # one rule of the reference of a set-up: the quarantine's
+
+        if type_.rsplit(".", 1)[-1].rsplit("$", 1)[-1] == "SetupFailed" or SETUP_REF.search(text):
+            return "setup", place
+        if by_tag:
+            return "check", None
+    return found, place
 
 
 def parse_junit_element(root: ET.Element) -> JUnitParseResult:
@@ -1071,7 +1120,7 @@ def parse_junit_element(root: ET.Element) -> JUnitParseResult:
             continue
         classname = item.attrib.get("classname", "")
         status = _testcase_status(item)
-        facts = failure_facts(item) if status in {"FAILED", "ERROR", "FLAKY"} else ("", "")
+        facts = failure_facts(item) if status in {"FAILED", "ERROR"} else ("", "")
         row = JUnitCase(classname, name, _norm_junit_file(item.attrib.get("file")), status, _failure_message(item), *facts)
         identity = row.identity
         count = seen.get(identity, 0) + 1
@@ -1415,11 +1464,12 @@ def _records_from_snapshots(snapshots: Mapping[Path, bytes], compatibility: Runn
 
 def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompatibility, evidence: Sequence[Mapping[str, Any]], *, java: bool,
                     project_classes: AbstractSet[str] | None = None, test_classes: AbstractSet[str] = frozenset(),
-                    generated: Mapping[str, Sequence[str]] | None = None) -> list[dict[str, Any]]:
+                    generated: Mapping[str, Sequence[str]] | None = None, maven: bool = False) -> list[dict[str, Any]]:
     """One row per failed generated method of the authoritative evidence, with its framework message.  A Java row has its ``kind`` by the type of the
     failure (a check or an error: Gradle writes every failure as ``failure``), and, when the classes of the project and the generated sources are given,
-    its ``failure_class`` and ``place`` (``failure_class``, rule J) and the ``failure_type``."""
-    cases: dict[tuple[str, str], JUnitCase] = {}
+    its ``failure_class`` and ``place`` (``failure_class``, rule J) and the ``failure_type``; a group of rows has the highest class of its failed rows
+    (``FAILURE_RANK``).  *maven*: the reports are Surefire's, whose ``failure`` is an ``AssertionError``."""
+    cases: dict[tuple[str, str], list[JUnitCase]] = {}
     for content in snapshots.values():
         try:
             parsed = parse_junit_element(ET.fromstring(content))
@@ -1428,26 +1478,30 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
         for case in parsed.cases:
             if case.status not in {"FAILED", "ERROR"}:
                 continue
-            for pair, binding in compatibility.bindings.items():
-                if _case_matches_pair(case, binding, java):
-                    cases.setdefault(pair, case)
+            pairs = [pair for pair, binding in compatibility.bindings.items() if _case_matches_pair(case, binding, java)] or (_group_pair(case, compatibility.bindings) if java else [])
+            for pair in pairs:
+                cases.setdefault(pair, []).append(case)
     classify = java and project_classes is not None and generated is not None
     namespaces = project_namespaces([*(project_classes or ()), *(generated or ())])
+
+    def classed(case: JUnitCase) -> dict[str, Any]:
+        if not case.failure_type:
+            return {"failure_class": "unclear"}  # no type in the report: nothing to say of the kind
+        type_ = case.failure_type if len(case.failure_type) <= 200 and _TYPE_NAME.fullmatch(case.failure_type) and _plain(case.failure_type) else ""  # no name, no secret: no type
+        failure, place = failure_class(type_, case.failure_text, project_classes or frozenset(), generated or {}, test_classes=test_classes, namespaces=namespaces,
+                                       by_tag=maven and case.status == "FAILED")
+        return {"failure_class": failure, **({"failure_type": type_} if type_ else {}), **({"place": place} if place and _plain(place) else {})}
+
     rows: list[dict[str, Any]] = []
     for row in evidence:
         if row["status"] not in {"FAILED", "ERROR"}:
             continue
-        case = cases.get((row["file_id"], row["symbol_id"]))
+        group = cases.get((row["file_id"], row["symbol_id"])) or []
+        case = group[0] if group else None
         kind = "assertion_failed" if row["status"] == "FAILED" else "error"
-        found: dict[str, Any] = {}
         if java and case is not None and case.failure_type:
             kind = "assertion_failed" if is_check_type(case.failure_type) else "error"
-            if classify:
-                type_ = case.failure_type if _plain(case.failure_type) else ""  # a type the scanner reads as a secret is no type: the failure is unclear
-                failure, place = failure_class(type_, case.failure_text, project_classes or frozenset(), generated or {}, test_classes=test_classes, namespaces=namespaces)
-                found = {"failure_class": failure, **({"failure_type": type_} if type_ else {}), **({"place": place} if place and _plain(place) else {})}
-        elif classify and case is not None:
-            found = {"failure_class": "unclear"}  # no type in the report: nothing to say of the kind
+        found = max((classed(one) for one in group), key=lambda one: FAILURE_RANK[one["failure_class"]]) if classify and group else {}
         rows.append({"nodeid": f"{row['file_id']}::{row['symbol_id']}", "kind": kind, "message": case.message if case is not None else "", **found,
                      **({"failed_rows": [item["case_id"] for item in row["rows"] if item["status"] in {"FAILED", "ERROR"}]} if row.get("rows") else {})})
     return rows

@@ -67,7 +67,7 @@ def test_the_type_of_the_last_cause_decides_a_check() -> None:
 
 def test_the_last_cause_of_another_type_does_not() -> None:
     text = _text("org.awaitility.core.ConditionTimeoutException: x", GENERATED_LINE) + f"\nCaused by: {ISE}: y\n\tat {JDK}"
-    assert _class("org.awaitility.core.ConditionTimeoutException", text)[0] == "test_code"
+    assert _class("org.awaitility.core.ConditionTimeoutException", text) == ("unclear", None)  # the last cause has no frame of ours and is no check
 
 
 def test_a_failure_tag_of_maven_is_a_check_where_the_type_does_not_say() -> None:
@@ -113,6 +113,13 @@ def test_an_earlier_cause_gives_nothing_but_the_project() -> None:
     assert _class(ISE, text) == ("unclear", None)
 
 
+def test_an_earlier_cause_skips_the_generated_and_test_frames_before_the_project_one() -> None:
+    save = f"{OWNER}.save(OwnerService.java:40)"
+    library = ("java.sql.SQLException: z", ("com.mysql.cj.jdbc.Driver.go(Driver.java:1)",))
+    assert _class(ISE, _chain((f"{ISE}: x", (GENERATED_LINE, save)), library)) == ("project", "OwnerService.java:40")
+    assert _class(ISE, _chain((f"{ISE}: x", ("com.x.OwnerTest.helper(OwnerTest.java:10)", save)), library), test_classes=frozenset({"com.x.OwnerTest"})) == ("project", "OwnerService.java:40")
+
+
 def test_the_last_cause_with_a_known_frame_is_not_overruled_by_an_earlier_one() -> None:
     text = _chain((f"{ISE}: x", (f"{OWNER}.save(OwnerService.java:40)",)), (f"{NPE}: y", (GENERATED_LINE,)))
     assert _class(ISE, text) == ("test_code", "GenTest.java:4")
@@ -122,6 +129,12 @@ def test_a_cause_inside_a_suppressed_block_is_not_the_last_cause() -> None:
     text = (_text(f"{ISE}: defect", f"{OWNER}.find(OwnerService.java:88)", GENERATED_LINE)
             + "\n\tSuppressed: java.lang.RuntimeException: cleanup\n\t\tat com.x.Res.close(Res.java:3)\n\tCaused by: java.io.IOException: disk\n\t\tat java.base/sun.nio.ch.FileDispatcherImpl.write0(Native Method)")
     assert _class(ISE, text) == ("project", "OwnerService.java:88")
+
+
+def test_the_frames_of_a_suppressed_block_are_not_the_frames_of_the_failure() -> None:
+    text = (_text(f"{ISE}: x", GENERATED_LINE) + "\n\tSuppressed: java.lang.RuntimeException: cleanup\n\t\tat com.x.Res.close(Res.java:3)\n\tCaused by: java.io.IOException: disk\n"
+            f"\t\tat {OWNER}.save(OwnerService.java:40)")
+    assert _class(ISE, text) == ("test_code", "GenTest.java:4")
 
 
 # --- a parameter group: Gradle names its rows without the method, and the group has the highest class of its rows -----------------------------------

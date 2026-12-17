@@ -169,7 +169,7 @@ def _run_numbers(run_root: Path, attempt_id: str) -> dict[str, str]:
         more = f" и ещё {len(failed) - _FAILED_NAMED}" if len(failed) > _FAILED_NAMED else ""
         named = f"; упали: {', '.join(failed[:_FAILED_NAMED])}{more}" if failed else ""
         return {"for_human": f"По отчётам пакета: тестовых методов {stats['total']}, прошли {stats['passed']}, упали {stats['failed'] + stats['errors']}, "
-                             f"пропущены {stats['skipped']}{named}. Сверьте с выводом вашей сборки."}
+                             f"пропущены {stats['skipped']}{', нестабильных ' + str(stats['flaky']) if stats.get('flaky') else ''}{named}. Сверьте с выводом вашей сборки."}
     except (AttributeError, KeyError, OSError, TypeError, ValueError):  # a hint never fails the step
         return {}
 

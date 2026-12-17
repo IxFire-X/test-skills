@@ -28,7 +28,7 @@ _SAFE = re.compile(r"[^A-Za-z0-9 ._:/#@=+-]")
 
 
 _ASSERT_REF = re.compile(r"ASSERT-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # a ref ends on a letter, a digit or «_»: the «:» or «.» after the id is not its part
-_SETUP_REF = re.compile(r"\bSETUP-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # canonical 1.2.0: the setup helper throws SetupFailed with the id of its setup
+SETUP_REF = re.compile(r"\bSETUP-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # canonical 1.2.0: the setup helper throws SetupFailed with the id of its setup
 NOTE_LIMIT = 120
 _SEVERAL = re.compile(r"\(\d+ failures?\)$")  # the head of several failures: JUnit assertAll and AssertJ soft assertions end it with «(N failures)»
 _EXCEPTION_CLASS = re.compile(r"^[\w.$]+(?:Error|Exception): ")
@@ -88,7 +88,7 @@ def failure_note(message: str) -> tuple[str, str]:
     if match and match.start() == int(first.startswith("[")):  # AssertJ writes the label of ``as(…)`` in brackets
         # The mark already shows the ref, so the note does not repeat it.
         first = first[match.end():].lstrip(" :-]")
-    elif not match and (setup := _SETUP_REF.search(first)):  # a setup that did not succeed: no check of the case ran, the ref is the setup
+    elif not match and (setup := SETUP_REF.search(first)):  # a setup that did not succeed: no check of the case ran, the ref is the setup
         return setup.group(0), _SAFE.sub("_", first)[:NOTE_LIMIT].rstrip()
     return (match.group(0) if match else "FAIL"), _SAFE.sub("_", first)[:NOTE_LIMIT].rstrip()
 
@@ -150,17 +150,30 @@ def failure_cause(kind: str, text: str, whole: bool, reads_status: bool | None =
     return "text", re.sub(r"\d{4,}", "#", text)[:CAUSE_LIMIT].rstrip(), None
 
 
-NEW_RUN_ADVICE = "scan с теми же --module, --docs, --profile и флагом --new-run"  # a closed attempt gives no second run of the same command: the way on is a new run
 FLAKY_NAMED = 5  # the flaky tests the line names; the rest are counted
 
 
-def flaky_line(names: Sequence[str], count: int) -> str:
-    """The line about the tests that failed and passed on a rerun — for ``ingest`` and the report: a flaky test is no pass, the run has no result, and the
-    attempt is closed (its result is written once), so the way on is a new run."""
+def flaky_line(names: Sequence[str], count: int, fix: str, *, failed: bool = False) -> str:
+    """The line about the tests that failed and passed on a rerun — for ``ingest`` and the report.  Beside a failed run (*failed*) the run has its result, and the line
+    only counts them; without one the attempt is closed (its result is written once), and the way on is a new run: *fix*, the command of ``model_inputs.new_run_fix``."""
     shown = list(names)[:FLAKY_NAMED]
     more = f" и ещё {count - len(shown)}" if count > len(shown) else ""
+    if failed:
+        return f"Ещё нестабильных: {count} (упали, на повторе прошли): {', '.join(shown)}{more}. Нестабильный тест не считается прошедшим."
     return (f"Нестабильных тестов: {count} (упали, на повторе прошли): {', '.join(shown)}{more}. Нестабильный тест не считается прошедшим, поэтому результат запуска не определён. "
-            f"Результат этой попытки записан и не меняется: разберитесь с этими тестами и начните новый прогон — {NEW_RUN_ADVICE}.")
+            f"Результат этой попытки записан и не меняется: разберитесь с этими тестами, затем {fix}")
+
+
+NETWORK_TYPES = frozenset({"ConnectException", "UnknownHostException", "NoRouteToHostException", "HttpConnectTimeoutException", "ResourceAccessException"})  # the stand is not reached
+
+
+def stand_key(failure_type: str, message: str) -> str | None:
+    """What one failure of a set-up (or of the network) says of the stand — the code of the answer or «нет соединения»; None when it says nothing (no text, a masked
+    one, no code).  The id of the set-up and the time are no part of it."""
+    if failure_type.rsplit(".", 1)[-1].rsplit("$", 1)[-1] in NETWORK_TYPES:
+        return "нет соединения"
+    found = _CODE.search(SETUP_REF.sub("", message))  # a masked text or none has no code: it is no key
+    return f"ответ {found.group(0)}" if found else None
 
 
 def _method_index(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[str, tuple[str, str]]:
@@ -244,7 +257,7 @@ def failure_groups(rows: Sequence[Mapping[str, Any]], texts: Mapping[tuple[str, 
         whole = texts.get((str(row.get("file")), str(row.get("method"))))
         if str(row.get("ref")) in setups:
             # a setup that failed in the same words is one cause whatever its id: the id is cut out of the text; no text, no merge
-            text = _SETUP_REF.sub("", str(row.get("message") or "") if whole is None else whole)
+            text = SETUP_REF.sub("", str(row.get("message") or "") if whole is None else whole)
             rule, key, expected = failure_cause(str(row.get("kind") or ""), text, whole is not None)
             rule, key = ("setup", str(row.get("ref"))) if rule == "unknown" else ("setup", f"{rule}|{key}|{expected or ''}|{','.join(sorted(set(_CODE.findall(text))))}")
         else:
