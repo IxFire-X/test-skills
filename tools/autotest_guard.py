@@ -63,12 +63,12 @@ MOCKS = {"mock", "spy", "when", "doReturn", "doNothing", "doThrow", "doAnswer", 
 REFLECTION = {"setField", "setAccessible", "forName", "getDeclaredField", "getDeclaredMethod", "newInstance", "invoke", "ReflectionTestUtils", "ReflectionUtils", "Whitebox",
               "mockStatic", "mockConstruction", "MockedStatic"}  # a field or a class replaced behind the back of the test
 EXITS = {"return", "throw", "continue", "break", "yield"}
+SKIP_THROWS = ("Skip", "TestAborted", "AssumptionViolated", "Assum")  # an exception that skips a test is no failure of the set-up
 CONSTRUCTS = {"try", "catch", "finally", "if", "else", "for", "while", "do", "switch", "->"}
 NOT_METHOD = {"if", "for", "while", "switch", "catch", "synchronized", "return", "new", "throw", "else", "try", "do"}
 BEFORE_NAME = {".", "new", "=", "(", ",", "return", "->", ":", "?", "!", "+", "&&", "||", "record"}
 PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", "float", "Integer", "Long", "Short", "Byte", "Character", "Boolean", "Double", "Float", "UUID",
          "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
-CONTROL = {"if", "for", "while", "switch", "case", "else", "?"}  # taken out of a helper that brings the value a check looks at: the value is counted otherwise
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
 LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
@@ -277,6 +277,19 @@ def _classes(t: Sequence[str], pair: dict[int, int]) -> list[tuple[str, int, int
     return out
 
 
+def _params(t: Sequence[str], open_i: int, close: int) -> tuple[str, ...]:
+    """The names of the parameters of a method: the last word of each group of the list, cut at the commas outside ``()``, ``[]``, ``{}`` and ``<>`` (``Map<String, Object> m``)."""
+    groups: list[list[str]] = [[]]
+    depth = 0
+    for x in t[open_i + 1:close]:
+        depth += (x in ("(", "[", "{", "<")) - (x in (")", "]", "}", ">"))
+        if x == "," and depth == 0:
+            groups.append([])
+        else:
+            groups[-1].append(x)
+    return tuple(g[-1] for g in groups if g)
+
+
 def _methods(t: Sequence[str], at: Sequence[int], classes: Sequence[tuple[str, int, int, int]], pair: dict[int, int]) -> dict[str, M]:
     out: dict[str, M] = {}
     i = 0
@@ -299,7 +312,7 @@ def _methods(t: Sequence[str], at: Sequence[int], classes: Sequence[tuple[str, i
                 key = base
                 while key in out:  # the same name twice (an overload) keeps apart
                     key, n = f"{base}#{n}", n + 1
-                out[key] = M(t[i], cls, tuple(g[-1] for g in _call_args(t, i + 1)[0] if g), ann, tuple(t[k + 1:end]), k + 1, at[i], any(x[1:].split(" ")[0] in TESTS for x in ann), a + 1, end)
+                out[key] = M(t[i], cls, _params(t, i + 1, pair[i + 1]), ann, tuple(t[k + 1:end]), k + 1, at[i], any(x[1:].split(" ")[0] in TESTS for x in ann), a + 1, end)
                 i = end + 1
                 continue
         i += 1
@@ -416,7 +429,7 @@ class _File:
         self.skeleton: list[str] = []
         self.fields: dict[str, str] = {}
         self.roles: dict[str, list[str] | None] = {}
-        self._st: dict[tuple[str, frozenset[str]], list[St]] = {}
+        self._st: dict[tuple[str, frozenset[str], bool], list[St]] = {}
         self.obscured = java_obscured(text) is not None  # the text reads otherwise than javac reads it: the pieces are made, the guard does not judge such a file
         if not ok:
             self.bad = "литерал не закрыт"
@@ -447,11 +460,12 @@ class _File:
         """A segment of the skeleton that begins with a sign no member begins with (``= 1;``)."""
         return any(a < b and self.skeleton[a] not in ("{", "}", ";") and not (_name(self.skeleton[a]) or self.skeleton[a] in ("@", "<", "(", "[")) for a, b in _segments(self.skeleton))
 
-    def stmts(self, key: str) -> list[St]:
-        cache = (key, frozenset(self.helpers))
+    def stmts(self, key: str, ret: bool = False) -> list[St]:
+        """The statements of a method; with *ret* its ``return`` stands where a check stands (a helper that brings the value is read like a failing test)."""
+        cache = (key, frozenset(self.helpers), ret)
         if cache not in self._st:
             m = self.ms[key]
-            self._st[cache] = _statements(list(m.body), self.at[m.at:m.at + len(m.body)], self)
+            self._st[cache] = _statements(list(m.body), self.at[m.at:m.at + len(m.body)], self, ret)
         return self._st[cache]
 
 
@@ -589,6 +603,9 @@ def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
             if roles is None or len(roles) != len(a):
                 return [], toks, ""
             return toks[:i] + _flat([g for g, r in zip(a, roles) if r == "A"]), _flat([g for g, r in zip(a, roles) if r == "E"]) + toks[c + 1:], "exact"
+    if toks[:1] == ["return"]:  # a helper that brings the value: its ``return`` stands where a check stands; the arguments of the call it returns are free
+        a = toks[1:-1] if toks[-1:] == [";"] else toks[1:]
+        return a, ["return", ";"], "free" if a[1:2] == ["("] and a[0] != "new" and _name(a[0]) else "exact"
     return [], toks, ""
 
 
@@ -630,7 +647,7 @@ def _new_call(toks: Sequence[str], i: int) -> int | None:
     return _match(toks, j, "(", ")") if j < len(toks) and toks[j] == "(" else None
 
 
-def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
+def _statements(body: list[str], lines: list[int], f: _File, ret: bool = False) -> list[St]:
     """The statements of a body, each with the chain of the constructs around it (the header of an ``if``/``for``/``catch`` is part of the frame, so a changed
     condition is a changed chain) and the flag of a check; a block whose head is a direct check (``assertThrows(…, () -> {…})``) belongs to the check."""
     hs = f.helpers
@@ -663,7 +680,7 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
 
     def emit(head: bool = False) -> None:
         text = " ".join(cur)
-        out.append(St(text, tuple(x for x in chain if x), (bool(owned) and owned[-1]) or _check_in(cur, hs), lines[first_at[0]], lines[first_at[-1]], bool(owned) and owned[-1],
+        out.append(St(text, tuple(x for x in chain if x), (bool(owned) and owned[-1]) or _check_in(cur, hs) or (ret and cur[:1] == ["return"]), lines[first_at[0]], lines[first_at[-1]], bool(owned) and owned[-1],
                       first_at[0], first_at[-1], head))
         cur.clear()
         first_at.clear()
@@ -887,7 +904,9 @@ class _Cone:
     """What the checks of the selected tests read, found in the file before the repair: the names (locals and fields) a check reads and what they were taken
     from, the fields among them, and the methods of the file the value a check looks at leans on."""
 
-    def __init__(self, f: _File, keys: Iterable[str]) -> None:
+    def __init__(self, f: _File, keys: Iterable[str], ret: bool = False, setup: frozenset[str] = frozenset()) -> None:
+        self.setup = setup
+        self.calls: set[str] = set()  # the words a check calls (a method of the file named so would be called by it)
         self.names: set[str] = set()
         self.expected: set[str] = set()
         self.plain: set[str] = set()  # the names whose type cannot be changed by what they are passed to
@@ -896,11 +915,12 @@ class _Cone:
         self.roles: dict[str, dict[str, str]] = {}
         seeds: set[str] = set()
         for key in keys:
-            st = f.stmts(key)
+            st = f.stmts(key, ret)
             self.roles[key] = _roles_of_locals(st, f)
             for s in st:
                 if s.check:
                     a, e, kind = _split(s.text.split(" "), f)
+                    self.calls |= {_last(x) for i, x in enumerate(s.text.split(" ")[:-1]) if s.text.split(" ")[i + 1] == "(" and _name(x)}
                     self.names |= (_first(" ".join(a)) | _first(" ".join(e)) if kind else _first(s.text)) | _first(" ".join(s.chain))  # a message is no name a check reads
                     self.expected |= _first(" ".join(e))
                     whole, inputs = _reads(a)
@@ -929,7 +949,7 @@ class _Cone:
                 if v in self.expected:
                     self.expected |= _first(st[i].text)
         for key in keys:  # the methods a variable a check looks at is made by are the ones that bring the value
-            for s in f.stmts(key):
+            for s in f.stmts(key, ret):
                 found = _target(s.text.split(" "))
                 if found and found[0] in self.direct:
                     seeds |= {x for x in s.text.split(" ") if _name(x) and "." not in x}
@@ -1016,37 +1036,6 @@ def _bad_token(toks: Sequence[str], new: Iterable[int], own: Iterable[str], exit
     return None
 
 
-def _calls(toks: Sequence[str]) -> Counter:
-    return Counter(_last(x) for i, x in enumerate(toks[:-1]) if toks[i + 1] == "(" and _name(x) and x not in NOT_METHOD and x not in KEYWORDS)
-
-
-def _segment(toks: Sequence[str], i: int) -> Sequence[str]:
-    """The statement around the token *i*: from the sign that ends the one before it to the sign that ends this one."""
-    lo = max((j for j in range(i) if toks[j] in (";", "{", "}")), default=-1) + 1
-    hi = next((j for j in range(i, len(toks)) if toks[j] in (";", "{", "}")), len(toks) - 1)
-    return toks[lo:hi + 1]
-
-
-def _output_changed(before: Sequence[str], after: Sequence[str]) -> bool:
-    """A branch came in (or went out) among the tokens that changed together with what the helper returns, or a number came in a statement that reads what it returns
-    (a local made of the answer): the value the tests look at is counted otherwise.  What happens to the request before the answer is made is free."""
-    ret = before[max((i for i, x in enumerate(before) if x == "return"), default=len(before)):]
-    answers = {before[i - 1] for i, x in enumerate(before) if x == "=" and i and _name(before[i - 1]) and "." not in before[i - 1]} & {x.split(".")[0] for x in ret}
-    for toks, other in ((after, before), (before, after)):
-        changed = _new_indexes(other, toks)
-        names = {toks[i].split(".")[0] for i in changed}
-        if CONTROL & {toks[i] for i in changed} and (answers & names or any("return" in _segment(toks, i) for i in changed if toks[i] in CONTROL)):
-            return True
-        if any(toks[i][:1].isdigit() and answers & {x.split(".")[0] for x in _segment(toks, i)} for i in changed):
-            return True
-    return False
-
-
-def _value_returns(toks: Sequence[str]) -> int:
-    """How many ``return`` hand out a literal or a new object."""
-    return sum(1 for i, x in enumerate(toks[:-1]) if x == "return" and (toks[i + 1][:1] in "\"'0123456789" or toks[i + 1] in ("new", "true", "false", "null")))
-
-
 def _tail_return_only(toks: Sequence[str]) -> int | None:
     """The index of the one ``return`` that ends a body (``… return x;``), or None."""
     if not toks or toks[-1] != ";":
@@ -1081,7 +1070,7 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
     gone = frozenset(k for k in fb.ms if k not in fa.ms)
     for key in sorted(gone):
         add("Б5", key, fb.ms[key].line, f"нет метода {key.split('#')[0]}")
-    cone = _Cone(fb, keys | mended)
+    cone = _Cone(fb, keys | mended, False, setup)
     _imports_rules(fb, fa, cone, add)
     skeleton_before, at_before = _skeleton(fb, gone)
     skeleton_after, at_after = _skeleton(fa, new_keys)
@@ -1106,7 +1095,11 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
         elif any(a.startswith(("@Before", "@After")) for a in mb.ann):
             add("П3", key, mb.line, f"изменён метод жизненного цикла: {mb.name}")
         elif mb.name in setup or mb.name in cone.own_calls:
-            _body_rules(key, mb, ma, fa, cone, mb.name in cone.own_calls, add)
+            _body_rules(key, mb, ma, fb, fa, cone, add)
+            if mb.name not in setup:  # a method the automation names a set-up is free in its body; any other the value comes from is read like a failing test, its return where the check stands
+                reads = _Cone(fb, {key}, True, setup)
+                reads.names = set(reads.direct)  # what the call is given (the request) is free; what comes back is not
+                _test_rules(key, fb, fa, reads, add, True)
             _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
         else:
             add("П3", key, mb.line, f"изменён метод, не названный подготовкой и не приносящий фактическое: {mb.name}")
@@ -1171,22 +1164,41 @@ def _touches(toks: Sequence[str], names: Iterable[str], plain: Iterable[str] = (
     return heads + Counter(f"={h}" for h in _assigned(toks) if h in names)
 
 
-def _body_rules(key: str, mb: M, ma: M, fa: _File, cone: _Cone, brings: bool, add: Add) -> None:
-    """A method of the set-up and the helper that brings the value a check looks at: anything but what leaves, substitutes, checks, or touches a field a check reads;
-    the helper, besides, keeps every call it made and hands out no new literal."""
+def _exits(toks: Sequence[str], thrown: Iterable[str]) -> Counter:
+    """The ways out of a body that count against it: a bare ``return``, a ``return`` of a literal, a ``throw`` of anything the file did not throw before (or of what skips a
+    test), ``break``, ``continue``, ``yield``.  ``return created.id();`` and ``throw new SetupFailed(…)`` where the file threw ``SetupFailed`` before are no new way out."""
+    thrown = set(thrown)
+    out: Counter = Counter()
+    for i, x in enumerate(toks):
+        if x not in EXITS:
+            continue
+        if x == "return" and not (toks[i + 1:i + 2] == [";"] or (toks[i + 2:i + 3] == [";"] and (toks[i + 1][:1] in "\"'0123456789" or toks[i + 1] in ("true", "false", "null")))):
+            continue
+        if x == "throw" and toks[i + 1:i + 2] == ["new"] and _last(toks[i + 2]) in thrown and not _last(toks[i + 2]).startswith(SKIP_THROWS):
+            continue
+        out[x] += 1
+    return out
+
+
+def _body_rules(key: str, mb: M, ma: M, fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
+    """A method of the set-up, and the helper that brings the value (which is read, besides, like a test): anything but what leaves, substitutes, checks, or touches a field
+    a check reads."""
     tb, ta = list(mb.body), list(ma.body)
     if max(len(tb), len(ta)) > MAX_BODY:
         add("П10", key, mb.line, "тело метода слишком велико для сравнения")
         return
     new = _new_indexes(tb, ta)
-    if (found := _bad_token(ta, new, fa.named, exits=False)) is not None or any(ta.count(w) > tb.count(w) for w in EXITS if (found := ("П6", w))):
+    found = _bad_token(ta, new, fa.named, exits=False)
+    if found is None:
+        thrown = {_last(fb.t[i + 2]) for i, x in enumerate(fb.t) if x == "throw" and fb.t[i + 1:i + 2] == ["new"] and i + 2 < len(fb.t)}
+        before = _exits(tb, thrown)
+        found = next((("П6", w) for w, n in _exits(ta, thrown).items() if n > before[w]), None)
+    if found is not None:
         add(found[0], key, ma.line, f"{mb.name}: {found[1]}")
     if touched := _touches(ta, cone.fields) - _touches(tb, cone.fields):
         add("П12", key, ma.line, f"{mb.name}: {sorted(touched)[0]}")
     if ta.count("catch") > tb.count("catch") or ta.count("throw") < tb.count("throw"):
         add("П2", key, ma.line, f"{mb.name}: прибавился catch или снят throw")
-    if brings and (_value_returns(ta) > _value_returns(tb) or sum(_calls(ta).values()) < sum(_calls(tb).values()) or _output_changed(tb, ta)):
-        add("Б2", key, ma.line, f"{mb.name}: помощник отдаёт литерал, потерял вызов или считает ответ по-новому (ветвление, число)")
 
 
 def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
@@ -1194,7 +1206,7 @@ def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: Ad
     if "private" not in fa.t[m.hdr:m.at] or m.ann:
         add("П5", key, m.line, f"новый метод {m.name} не private или с аннотацией")
         return
-    if _is_check_word(m.name) or m.name in cone.names or m.name in fb.helpers:
+    if _is_check_word(m.name) or m.name in cone.calls or m.name in fb.helpers:
         add("Б2", key, m.line, f"в файле появился метод с именем, которое читает проверка: {m.name}")
         return
     body = list(m.body)
@@ -1214,9 +1226,10 @@ def _declared(s: St) -> str | None:
     return found[0] if found else None
 
 
-def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
-    """The statements of a failing test, aligned: what is equal stays; every difference has to be one of the allowed ones."""
-    sb, sa = fb.stmts(key), fa.stmts(key)
+def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool = False) -> None:
+    """The statements of a failing test, aligned: what is equal stays; every difference has to be one of the allowed ones.  With *ret* a helper that brings the value is read
+    so, its ``return`` where a check stands."""
+    sb, sa = fb.stmts(key, ret), fa.stmts(key, ret)
     m = fb.ms[key]
     if len(sa) > MAX_STATEMENTS:  # the file before was counted at the start
         add("П10", key, m.line, "в тесте слишком много операторов для сравнения")
@@ -1233,7 +1246,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
         if tag == "equal":
             for d, a in zip(range(i1, i2), range(j1, j2)):
                 if sb[d].check and not sb[d].inner:
-                    _request_rules(key, sb[d], sa[a], fb, fa, own, add)
+                    _request_rules(key, sb[d], sa[a], fb, fa, own, add, sa)
             continue
         deleted, inserted = list(range(i1, i2)), list(range(j1, j2))
         paired: set[int] = set()
@@ -1328,12 +1341,13 @@ def _definition_rules(key: str, old: St, new: St, kind: str, cone: _Cone, fa: _F
     where the statement leaves, substitutes and assigns nothing a check reads."""
     tb, ta, own = old.text.split(" "), new.text.split(" "), fa.named
     (_nb, eb), (_na, ea) = _target(tb) or ("", 0), _target(ta) or ("", 0)
-    rhs = ta[ea + 1:]
+    rhs, was = ta[ea + 1:], tb[eb + 1:]
+    asks = _literal(was) and _call_tail(rhs) == "" and _first_call(rhs) in cone.setup  # a literal given up for a call of a set-up: the test now makes its own record
     if not eb or not ea or _nb != _na or old.chain != new.chain or old.head != new.head:
         add("П4", key, new.line, new.text)
-    elif kind and not (kind == "input" and _literal(tb[eb + 1:]) and _literal(rhs)) and (_call_tail(rhs) is None or not (_call_tail(tb[eb + 1:]) == _call_tail(rhs) or (_roots(tb[eb + 1:]) and _roots(tb[eb + 1:]) <= _roots(rhs))) or "=" in rhs):
+    elif kind and not (kind == "input" and _literal(was) and (_literal(rhs) or asks)) and (_call_tail(rhs) is None or not (_call_tail(was) == _call_tail(rhs) or (_roots(was) and _roots(was) <= _roots(rhs)) or _reaches(fa, [_first_call(rhs)], _first_call(was))) or _assigned(rhs)):
         add("П4", key, new.line, new.text)
-    elif not kind and not (_literal(tb[eb + 1:]) and _literal(rhs)) and (_first_call(tb[eb + 1:]) or "\0") not in rhs and not _reaches(fa, rhs, _first_call(tb[eb + 1:])):  # what only goes into a definition: the call it was made by stays
+    elif not kind and not (_literal(was) and (_literal(rhs) or asks)) and (_first_call(was) or "\0") not in rhs and not _reaches(fa, rhs, _first_call(was)):  # what only goes into a definition: the call it was made by stays
         add("П4", key, new.line, new.text)
     elif (found := _bad_token(rhs, range(len(rhs)), own)) is not None:
         add(found[0], key, new.line, new.text)
@@ -1341,12 +1355,19 @@ def _definition_rules(key: str, old: St, new: St, kind: str, cone: _Cone, fa: _F
         add("П12", key, new.line, new.text)
 
 
-def _request_rules(key: str, old: St, new: St, fb: _File, fa: _File, own: Iterable[str], add: Add) -> None:
+def _made_of(stmts: Sequence[St], word: str, call: str) -> bool:
+    """*word* (``reply.status``) is a call on a local that a statement of the body sets from *call*: ``Reply reply = send(…); return reply.status();`` for ``return send(…).status();``"""
+    root = word.split(".")[0]
+    return any((found := _target(s.text.split(" "))) and found[0] == root and _first_call(s.text.split(" ")[found[1] + 1:]) == call for s in stmts)
+
+
+def _request_rules(key: str, old: St, new: St, fb: _File, fa: _File, own: Iterable[str], add: Add, after: Sequence[St] = ()) -> None:
     """The part of a check in a chain that stands before its first word of a check is a request: the same root, nothing that assigns, leaves or substitutes."""
     ab, aa = _split(old.text.split(" "), fb), _split(new.text.split(" "), fa)
     if ab[2] != "free" or aa[2] != "free" or ab[0] == aa[0]:
         return
-    if not ab[0] or not aa[0] or ab[0][0] != aa[0][0] or "=" in aa[0] or "{" in aa[0] or aa[0].count("!") > ab[0].count("!"):
+    moved = old.text.startswith("return ") and bool(ab[0] and aa[0]) and (_reaches(fa, [aa[0][0]], ab[0][0]) or _made_of(after, aa[0][0], ab[0][0]))  # the call moved into a method, or into a local
+    if not ab[0] or not aa[0] or (ab[0][0] != aa[0][0] and not moved) or _assigned(aa[0]) or "{" in aa[0] or aa[0].count("!") > ab[0].count("!"):
         add("П4", key, new.line, new.text)
     elif (found := _bad_token(aa[0], range(len(aa[0])), own)) is not None:
         add(found[0], key, new.line, new.text)
@@ -1486,10 +1507,12 @@ def _surface(fb: _File, fa: _File) -> list[Shown]:
         for k, (j, x) in enumerate(new):
             literals.append(Shown("literal", ma.name, fa.at[ma.at + j], f"{old[k]} → {x}" if k < len(old) else f"+ {x}"))
         literals += [Shown("literal", ma.name, ma.line, f"- {x}") for x in old[len(new):]]
-        called_before, called_after = _called(mb.body), _called(ma.body)  # the call a request is made by: ``post`` → ``get``
+        called_before, called_after = _called(mb.body), _called(ma.body)  # the call a request is made by: ``post`` → ``get``, a helper by another one
         gone, came = [called_before[i] for i in _new_indexes([x for _j, x in called_after], [x for _j, x in called_before])], [called_after[i] for i in _new_indexes([x for _j, x in called_before], [x for _j, x in called_after])]
-        calls += [Shown("call", ma.name, fa.at[ma.at + j], f"{gone[k][1]} → {x}" if k < len(gone) else f"+ {x}") for k, (j, x) in enumerate(came)]
-        calls += [Shown("call", ma.name, ma.line, f"- {x}") for _j, x in gone[len(came):]]
-    for kind, rows in (("literal", literals), ("call", calls)):
-        out += rows[:MAX_LITERALS] + ([Shown(kind, "", 0, f"и ещё {len(rows) - MAX_LITERALS}")] if len(rows) > MAX_LITERALS else [])
+        for k, (j, x) in enumerate(came):
+            note = " (другой помощник теста)" if x in fa.named and k < len(gone) else ""
+            calls.append(Shown("call", ma.name, fa.at[ma.at + j], f"вызов: {gone[k][1]}(…) → {x}(…){note}" if k < len(gone) else f"вызов: + {x}(…)"))
+        calls += [Shown("call", ma.name, ma.line, f"вызов: - {x}(…)") for _j, x in gone[len(came):]]
+    out += calls  # a call replaced is the thing a person has to see first: before the literals, outside their limit
+    out += literals[:MAX_LITERALS] + ([Shown("literal", "", 0, f"и ещё {len(literals) - MAX_LITERALS}")] if len(literals) > MAX_LITERALS else [])
     return [Shown(row.kind, row.method, row.line, row.text.replace("\u00a0", " ")[:120]) for row in out[:MAX_SHOWN]]

@@ -120,9 +120,10 @@ def test_junit_4_message_first_is_read_without_the_import_of_junit_4() -> None:
     assert pair("Order order = f(); " + old, "Order order = f(); order = other(); " + old, "Order order;")
 
 
-def test_b2_a_helper_that_does_not_check_may_change() -> None:
-    assert rules(src(a_test("int x = twice(2); assertEquals(4, x);"), "int twice(int n) { return n * 2; }"),
-                 src(a_test("int x = twice(2); assertEquals(4, x);"), "int twice(int n) { return n + n; }")) == []
+def test_b2_a_helper_that_does_not_check_may_change_what_it_is_given_not_what_it_returns() -> None:
+    test = a_test("int x = twice(2); assertEquals(4, x);")
+    assert rules(src(test, "int twice(int n) { return mult(n, 2); }"), src(test, "int twice(int n) { return mult(n, 1 + 1); }")) == []  # the arguments of the call it returns are free
+    assert rules(src(test, "int twice(int n) { return n * 2; }"), src(test, "int twice(int n) { return n + n; }"))  # a value it works out itself is not
 
 
 def test_b3_an_annotation_of_a_test_changed() -> None:
@@ -197,8 +198,10 @@ def test_p3_what_the_expected_value_leans_on_is_frozen() -> None:
     assert rules(src(a_test("assertEquals(expectedId(), f());"), old), src(a_test("assertEquals(expectedId(), f());"), "int expectedId() { return 6; }"))
 
 
-def test_p3_what_the_action_leans_on_may_change() -> None:
-    assert rules(src(a_test("assertEquals(5, send());"), "int send() { return 5; }"), src(a_test("assertEquals(5, send());"), "int send() { return 4 + 1; }")) == []
+def test_p3_what_the_action_leans_on_may_change_in_what_it_is_given_not_in_what_it_returns() -> None:
+    test = a_test("assertEquals(5, send());")
+    assert rules(src(test, "int send() { return 5; }"), src(test, "int send() { return 4 + 1; }"))
+    assert rules(src(test, "int send() { return base(5); }", "int base(int n) { return n; }"), src(test, "int send() { return base(4 + 1); }", "int base(int n) { return n; }")) == []
 
 
 def test_p3_a_field_of_a_check_is_frozen() -> None:
@@ -361,7 +364,7 @@ def test_a_changed_call_of_a_request_passes_and_is_shown() -> None:
     old = 'Result r = RestAssured.given().body("x").when().post("/u"); assertEquals(201, r.status());'
     new = old.replace(".post(", ".get(")
     assert pair(old, new) == []
-    assert [(row.kind, row.text) for row in new_surface("java", src(a_test(old)), src(a_test(new)))] == [("call", "post → get")]
+    assert [(row.kind, row.text) for row in new_surface("java", src(a_test(old)), src(a_test(new)))] == [("call", "вызов: post(…) → get(…)")]
 
 
 def test_the_changed_literals_are_shown_twelve_at_most_and_the_rest_is_counted() -> None:
@@ -534,8 +537,8 @@ def test_b4_a_domain_name_that_starts_with_assume_or_disabled_is_no_skip() -> No
 
 
 def test_p8_a_helper_that_does_not_check_may_change_with_the_tests_that_did_not_fail() -> None:
-    before = src(a_test("assertEquals(1, f());"), "@Test void b() { assertEquals(2, g()); }", "int f() { return 1; }")
-    after = src(a_test("assertEquals(1, f());"), "@Test void b() { assertEquals(2, g()); }", "int f() { return 1 + 0; }")
+    before = src(a_test("assertEquals(1, f());"), "@Test void b() { assertEquals(2, g()); }", "int f() { return base(1); }", "int base(int n) { return n; }")
+    after = src(a_test("assertEquals(1, f());"), "@Test void b() { assertEquals(2, g()); }", "int f() { return base(1 + 0); }", "int base(int n) { return n; }")
     assert rules(before, after, selected=A) == []
 
 
@@ -577,8 +580,8 @@ def test_b3_two_annotations_that_swap_their_places_are_a_change_of_the_header() 
     assert rules(before, src("@Tag(\"slow\") @Test void a() { assertEquals(1, f()); }"))
 
 
-def test_p3_what_the_expected_and_the_action_both_lean_on_may_change() -> None:
+def test_p3_what_the_expected_and_the_action_both_lean_on_is_frozen_where_it_returns_a_value_it_works_out() -> None:
     members = ("int expectedOf() { return base() + 1; }", "int send() { return base(); }", "int base() { return 4; }")
     old = src(a_test("assertEquals(expectedOf(), send());"), *members)
-    assert rules(old, old.replace(b"return 4;", b"return 3 + 1;")) == []
+    assert rules(old, old.replace(b"return 4;", b"return 3 + 1;"))
     assert rules(old, old.replace(b"return base() + 1;", b"return base() + 2;"))
