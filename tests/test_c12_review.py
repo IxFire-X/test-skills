@@ -165,9 +165,10 @@ def test_no_secret_of_the_marking_is_in_the_json_of_prepare_and_status(tmp_path:
     root = _secret_run(tmp_path, monkeypatch, capsys)
     _, prepared = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
     _, status = _cli(capsys, tmp_path, "status", "--run", root.name)
-    blob = json.dumps(prepared, ensure_ascii=False) + status
+    listed = json.loads(status)["scope_gaps"]  # the raw lines of the marker in «warnings» of the facts of status are of before C12: their own exit
+    blob = json.dumps(prepared, ensure_ascii=False) + json.dumps(listed, ensure_ascii=False)
     assert [needle for needle in SECRETS if needle in blob] == []
-    assert "scope_gaps" in prepared["result"] and "scope_gaps" in status  # the lists are there: the words are hidden, not the rows
+    assert len(listed) == 3 and len(prepared["result"]["scope_gaps"]) == 3  # the lists are there: the words are hidden, not the rows
 
 
 def test_no_secret_of_the_marking_is_in_the_draft_and_in_the_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -180,8 +181,8 @@ def test_no_secret_of_the_marking_is_in_the_draft_and_in_the_refusal(tmp_path: P
 
 
 def test_the_words_of_a_note_a_rule_reads_as_a_secret_are_hidden_the_others_stay() -> None:
-    assert marker_notes.shown_words("нет канала password: gapsecret99") == "(слова не показаны: в них похоже на секрет)"
-    assert marker_notes.shown_words("нет канала доступа") == "нет канала доступа"
+    assert pause_text.shown_words("нет канала password: gapsecret99") == "(слова не показаны: в них похоже на секрет)"
+    assert pause_text.shown_words("нет канала доступа") == "нет канала доступа"
 
 
 # ---- М2: «статус» is the status of an answer ------------------------------------------------------------------------------------------------------
@@ -201,7 +202,8 @@ def _theme(topic: str, ask: str) -> str:
     return marker_notes.question_theme(marker_notes.parse_note(_ask(1, topic, ask), {"SREQ-0001"}))
 
 
-@pytest.mark.parametrize(("topic", "ask"), [("не назван статус заказа", "какие статусы у заказа?"), ("не назван статус оплаты", "какой статус у платежа?"), ("статус пользователя не определён", "когда он активен?")])
+@pytest.mark.parametrize(("topic", "ask"), [("не назван статус заказа", "какие статусы у заказа?"), ("не назван статус оплаты", "какой статус у платежа?"), ("статус пользователя не определён", "когда он активен?"),
+                                          ("статус заказа: не более 500 позиций", "сколько?"), ("кто отвечает за статус заказа", "кто?")])
 def test_a_status_of_a_thing_is_no_theme(topic: str, ask: str) -> None:
     assert _theme(topic, ask) == ""
 

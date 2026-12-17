@@ -407,7 +407,7 @@ def run():
 def test_notes_of_the_marker_the_theme_and_the_5xx_of_a_question_are_read_in_a_pass() -> None:  # covers: marker_notes._STATUS, _TEXT, _FIVE (the words of a match are bounded, the line is cut at LINE_LIMIT), 400 000 characters of the shapes that make a word-chain regex quadratic
     _time(r"""
 from tools.marker_notes import question_theme, says_5xx
-words = ["отвеча" * 700, "статус " * 700, "точн" * 1000 + " ", "код" + "а" * 3900, "текст " * 700, "возвраща" * 500, "\n ".join(["—"] * 2000), "выда" + " " * 3900, "ответ a" * 500]
+words = ["отвеча" * 700, "статус " * 700, "ответ статус " * 700, "status 5 " * 700, "http " + "а " * 1500 + "500", "не более 500 " * 400, "5xx " * 900, "статус" + "а" * 3900, "точн" * 1000 + " ", "код" + "а" * 3900, "текст " * 700, "возвраща" * 500, "\n ".join(["—"] * 2000), "выда" + " " * 3900, "ответ a" * 500]
 big = " ".join(words) * 100
 note = {"kind": "question", "theme": "", "topic": big, "ask": big}
 def run():
@@ -420,7 +420,7 @@ def run():
 
 def test_the_words_of_the_pause_are_cut_and_read_in_a_pass() -> None:  # covers: pause_text._words, _tail, _start, environment, is_russian, label_of, place_words, questions_count, render (string operations, no expression of its own), 400 000 characters of a word, of a line and of the words of the marking
     _time(r"""
-from tools.pause_text import _start, _tail, _words, environment, is_russian, label_of, place_words, questions_count, render
+from tools.pause_text import _start, _tail, _words, environment, is_russian, label_of, place_words, questions_count, render, shown_words
 words = "SREQ-0001 слово, " * 25_000
 line = "я" * 400_000
 item = {"n": 1, "group": "статус", "line": 3, "path": "a.md", "quote": _start(words), "unclear": words, "ask": words, "last_line": 3, "insert_after": _tail(words), "phrase": "x"}
@@ -436,4 +436,6 @@ def run():
     label_of(" ".join(["-"] * 200_000) + words)
     place_words(line, 3, line, line)
     questions_count(400_000)
+    shown_words(words)
+    shown_words(line)
 """, 1.0)

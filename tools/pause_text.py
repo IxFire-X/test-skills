@@ -30,7 +30,6 @@ NOT_AS_IN_CODE = ("Ответ «как в коде» не принимаем: к
                   "если документ — копия из другой системы, внесите правку и там.")
 OR_EXCLUDE = "Если хотите не отвечать, а исключить требования или продолжить как есть — так и скажите."
 SECRET_LINE = "(строка не показана: в ней похоже на секрет)"
-SECRET_WORDS = "(слова не показаны: в них похоже на секрет)"
 NO_PLACE = "Место в документе не названо"
 GROUPS = (("gap", "Нет результата, который можно проверить"), ("tbd", "Помечено как неясное"), ("статус", "Каким статусом отвечать"), ("текст", "Каким текстом отвечать"), ("другое", "Другое"))
 PHRASES = {"статус": ("Статус ответа — {…}.", "The response status is {…}."), "текст": ("Текст ответа — «{…}».", "The response text is “{…}”.")}  # «ответа», not «отказа»: a repeated call may answer 200
@@ -74,6 +73,16 @@ def questions_count(count: int) -> str:
     return f"{count} " + ("вопрос" if last == 1 and tens != 11 else "вопроса" if 2 <= last <= 4 and not 12 <= tens <= 14 else "вопросов")
 
 
+SECRET_WORDS = "(слова не показаны: в них похоже на секрет)"
+
+
+def shown_words(text: Any) -> str:
+    """The words of a note of the marking as they leave it — the pause, the JSON of ``status`` and ``prepare``, the draft and the report of the questions: the one rule of the secrets
+    (``quoted_line_rule``) is asked of the words, and the words it reads as a secret are not shown."""
+    said = str(text)
+    return SECRET_WORDS if quoted_line_rule("", said) else said
+
+
 def _words(text: str, own: str, named: Callable[[str], str | None]) -> str:
     """The marking's words for a person: a number of ours in them becomes «это требование», the mark and the line of the other requirement (*named*; «другое требование» where its place is
     not known), «один из кейсов»; the words a rule reads as a secret are not shown."""
@@ -85,8 +94,7 @@ def _words(text: str, own: str, named: Callable[[str], str | None]) -> str:
         elif core.startswith(CASES):
             word = word.replace(core, "один из кейсов")
         said.append(word)
-    joined = " ".join(said)
-    return SECRET_WORDS if quoted_line_rule("", joined) else joined
+    return shown_words(" ".join(said))
 
 
 def _capital(text: str) -> str:

@@ -28,10 +28,19 @@ THEMES = ("статус", "текст", "поле", "границы", "прав�
 LINE_LIMIT = 4000  # characters of a pair taken apart
 PLACES_LIMIT = 8
 NUMBERS_LIMIT = 40  # requirements one note may name
-_STATUS = re.compile(r"статус|код\w{0,12} (?:ответа|отказа|ошибки)|HTTP-код|какой код|\bstatus\b|4xx|каким (?:ответом|кодом)", re.IGNORECASE)
+_ANSWER = (r"(?:ответ\w{0,8}|отказ\w{0,6}|ошибк\w{0,4}|http\w{0,6}|верн\w{1,8}|возвращ\w{1,8}|отда\w{1,8}|выда\w{1,8}|отвеча\w{1,8}|ожида\w{1,8}|тел(?:о|а|у|ом)\b"
+           r"|response|error|reject\w{0,6}|return\w{0,4}|answer\w{0,6}|body)")
+_BEFORE = _ANSWER.replace("|отвеча\\w{1,8}", "")  # «отвечает за статус заказа» is no answer of a status
+_THINGS = r"(?!\s*(?:символ|байт|мс|сек|раз|строк|штук|запис|пользовател|товар|заказ|элемент|клиент|объект|позици|страниц|вариант|items?|users?|orders?|records?))"
+_CODE = r"[45]\d\d(?![\w%.:/-])" + _THINGS
+_GAP = r"\W+(?:(?!(?:более|менее|свыше|около|до|из|за)\b)\w{1,20}\W+){0,4}?"  # not more than four words between; «не более 500», «за 500» is a count
+_STATUS = re.compile(r"\bстатус\w{0,6}(?:" + _GAP + _ANSWER + r"|\W+" + _CODE + r")|\b" + _BEFORE + _GAP + r"статус|\bstatus\b(?:" + _GAP + r"(?:code|" + _ANSWER + r")|\W+" + _CODE + r")"
+                     r"|\b" + _BEFORE + _GAP + r"status\b|код\w{0,12} (?:ответа|отказа|ошибки)|HTTP-код|какой код|4xx|каким (?:ответом|кодом)", re.IGNORECASE)
+# a status of an answer: the word «статус» stands by a word of an answer or by its number; a status of a thing («статус заказа») is no theme
 _TEXT = re.compile(r"(?:какой|какие|точн\w{1,20}|текст\w{0,20}) (?:\w{1,20} )?(?:текст|сообщени|формулиров)|текст\w{0,20} (?:ошибк|ответ|сообщ|отказ)|\bmessage\b|\bdetail\b|сообщени\w{0,12} об ошибк", re.IGNORECASE)
-_FIVE = re.compile(r"(?:отвеча\w{0,10}|возвраща\w{0,10}|даёт|дает|отда\w{0,8}|выда\w{0,8}|статус\w{0,8}|ответ\w{0,8}|status|ожидается|HTTP)\W+(?:[\w-]{1,30}\W+){0,3}?(5\d\d)"
-                   r"(?![\w%.:/-])(?!\s*(?:символ|байт|мс|сек|раз|строк|штук|запис))", re.IGNORECASE)
+_FIVE = re.compile(r"\b(?:отвеча\w{0,10}|возвраща\w{0,10}|даёт|дает|отда\w{0,8}|выда\w{0,8}|статус\w{0,8}|ответ\w{0,8}|status|ожидается|HTTP|код\w{0,10}|ошибк\w{0,4}|отказ\w{0,4})"
+                   + _GAP + r"(5\d\d|5xx)(?![\w%.:/-])" + _THINGS, re.IGNORECASE)
+# a status 5xx: the number stands by a word of an answer (a code, a status, an answer, an error, a refusal, a verb of answering), and counts no things («500 пользователей»)
 
 Note = dict[str, Any]
 

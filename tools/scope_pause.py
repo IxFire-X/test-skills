@@ -186,6 +186,13 @@ def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None
     return rows
 
 
+def _shown(text: Any) -> str:
+    """The words of a note as they leave the marking: the one rule of the secrets (``pause_text.shown_words``) — the key of a row (``warning``) is the note as it was written."""
+    from tools.pause_text import shown_words  # the words of the stop take this module: up the layers only inside a function
+
+    return shown_words(text)
+
+
 def gap_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The four-field gap warnings of the marker that stop the run, each with the source requirements it names.  A gap that names only the
     requirements the document marks unclear (or the marker asked about) is a question, no pause (``unclear_of``)."""
@@ -198,8 +205,8 @@ def gap_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
             owners = _owners(note["number"], requirements)
             if owners and set(owners) <= marked:
                 continue
-            rows.append({"requirement": note["number"], "source_requirement_ids": owners, "missing": note["topic"],
-                         "blocks": note["blocks"], "question": note["ask"], "warning": note["text"]})
+            rows.append({"requirement": note["number"], "source_requirement_ids": owners, "missing": _shown(note["topic"]),
+                         "blocks": _shown(note["blocks"]), "question": _shown(note["ask"]), "warning": note["text"]})
     return rows
 
 
@@ -213,8 +220,8 @@ def theme_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
     five = [note for note in asked if says_5xx(f"{note['topic']} {note['ask']}")]
     if len({note["number"] for note in themed}) < THEME_MIN and not five:
         return []
-    return [{"requirement": note["number"], "source_requirement_ids": [note["number"]], "missing": f"не назван статус или текст ответа — {note['topic']}",
-             "blocks": "кейс проверит только то, что документ называет", "question": note["ask"], "theme": True, "warning": note["text"]}
+    return [{"requirement": note["number"], "source_requirement_ids": [note["number"]], "missing": f"не назван статус или текст ответа — {_shown(note['topic'])}",
+             "blocks": "кейс проверит только то, что документ называет", "question": _shown(note["ask"]), "theme": True, "warning": note["text"]}
             for note in asked if note in themed or note in five]
 
 

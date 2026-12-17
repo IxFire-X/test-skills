@@ -22,6 +22,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 from tools import call_trace, carry, execution_gate, fixes, output_guard
 from tools.clock import parse_z
 from tools.marker_notes import parse_note
+from tools.pause_text import shown_words
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
@@ -139,11 +140,11 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
             continue
         note = parse_note(text)
         if note["kind"] == "gap":
-            groups.setdefault(note["number"], []).append([note["source"], note["topic"], note["blocks"], note["ask"]])
+            groups.setdefault(note["number"], []).append([note["source"], shown_words(note["topic"]), shown_words(note["blocks"]), shown_words(note["ask"])])
         elif note["kind"] == "pair":
             pairs.append(note)
         elif text and text not in asked and not _PART_NOTE.match(text):
-            loose.append(text)
+            loose.append(shown_words(text))
     checks = list((imported or {}).get("verdict_texts") or [])  # the cases an update of cases rewrote, made obsolete or doubts
     if not groups and not loose and not notes and not autotest_notes and not gap_rows and not outside and not checks and not unclear and not generated and not changed and not pairs:
         return NO_QUESTIONS
@@ -178,16 +179,16 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     if unclear:  # the document's own unclear places and the doubts of the marker: a question each, the run does not stop
         lines += ["## Неясности в требованиях", ""]
         for row in _merged_doubts(unclear):
-            lines += ([f"- {row['source_requirement_id']}: в тексте требования отмечена неясность («{row['mark']}»): {_one_line(row['text'])}", "  - Вопрос: какое поведение требуется?" + (" Кейс на это требование не написан." if row.get("no_case") else "")]
-                      if "mark" in row else [f"- Требование и источник: {row['source']}", f"  - Что неясно: {row['unclear']}", f"  - Вопрос: {row['question']}"])
+            lines += ([f"- {row['source_requirement_id']}: в тексте требования отмечена неясность («{row['mark']}»): {shown_words(_one_line(row['text']))}", "  - Вопрос: какое поведение требуется?" + (" Кейс на это требование не написан." if row.get("no_case") else "")]
+                      if "mark" in row else [f"- Требование и источник: {row['source']}", f"  - Что неясно: {shown_words(row['unclear'])}", f"  - Вопрос: {shown_words(row['question'])}"])
         lines.append("")
     if generated:
         lines += ["## Вопросы генератора", "", *(f"- {', '.join(row['requirement_ids'])}: {_one_line(row['question'])}" for row in generated), ""]
     if pairs:  # the code does one thing, the document says another: both halves of one subject, apart from the cause
         lines += ["## Расхождения кода и требований", ""]
         for note in pairs:
-            lines += [f"- {', '.join(note['numbers'])}: {note['topic']}", f"  - По документу: {note['doc']}", f"  - По коду: {note['code']}",
-                      *([f"  - Почему: {note['why']}"] if note["why"] else []), *([f"  - Места: {', '.join(note['places'])}"] if note["places"] else [])]
+            lines += [f"- {', '.join(note['numbers'])}: {shown_words(note['topic'])}", f"  - По документу: {shown_words(note['doc'])}", f"  - По коду: {shown_words(note['code'])}",
+                      *([f"  - Почему: {shown_words(note['why'])}"] if note["why"] else []), *([f"  - Места: {', '.join(note['places'])}"] if note["places"] else [])]
         lines.append("")
     if loose:
         lines += ["## Прочее", "", *(f"- {text}" for text in loose), ""]
