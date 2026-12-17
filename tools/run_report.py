@@ -186,7 +186,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     if pairs:  # the code does one thing, the document says another: both halves of one subject, apart from the cause
         lines += ["## Расхождения кода и требований", ""]
         for note in pairs:
-            lines += [f"- {note['number']}: {note['topic']}", f"  - По документу: {note['doc']}", f"  - По коду: {note['code']}",
+            lines += [f"- {', '.join(note['numbers'])}: {note['topic']}", f"  - По документу: {note['doc']}", f"  - По коду: {note['code']}",
                       *([f"  - Почему: {note['why']}"] if note["why"] else []), *([f"  - Места: {', '.join(note['places'])}"] if note["places"] else [])]
         lines.append("")
     if loose:

@@ -25,18 +25,24 @@ OLD_CODE = "код "
 THEMES = ("статус", "текст", "поле", "границы", "права")  # the word after «вопрос» that names what the question is about
 LINE_LIMIT = 4000  # characters of a pair taken apart
 PLACES_LIMIT = 8
+NUMBERS_LIMIT = 40  # requirements one note may name
 
 Note = dict[str, Any]
 
 
 def _blank(text: str) -> Note:
-    return {"kind": "sentence", "number": "", "topic": "", "doc": "", "code": "", "why": "", "places": [], "ask": "", "theme": "", "source": "", "blocks": "", "text": text}
+    return {"kind": "sentence", "number": "", "numbers": [], "topic": "", "doc": "", "code": "", "why": "", "places": [], "ask": "", "theme": "", "source": "", "blocks": "", "text": text}
 
 
-def _number(text: str) -> str:
-    """``SREQ-0003`` of a line that starts ``SREQ-0003:``, else nothing."""
-    first = text.split(" ", 1)[0]
-    return first[:-1] if first.endswith(":") and first.startswith("SREQ-") and first[5:-1].isdigit() else ""
+def _numbers(head: str, *, sreq: bool) -> list[str]:
+    """The requirements a note names before its colon: one, or several told by commas or by «и» (``SREQ-0013, SREQ-0021 и SREQ-0030``); none where a word is no number.
+    *sreq*: a number is ``SREQ-`` and digits (a sentence), else any word with a digit in it (a pair: ``REQ-1`` too)."""
+    tokens = [token.strip() for token in head.replace(" и ", ",").split(",")]
+    if not 0 < len(tokens) <= NUMBERS_LIMIT:
+        return []
+    if sreq:
+        return tokens if all(token.startswith("SREQ-") and token[5:].isdigit() for token in tokens) else []
+    return tokens if all(token and " " not in token and len(token) <= 60 and any(char.isdigit() for char in token) for token in tokens) else []
 
 
 def _place(token: str) -> bool:
@@ -53,7 +59,8 @@ def _pair(text: str) -> Note | None:
     if middle < 1:
         return None
     doc, tail = rest[:middle].strip(), rest[middle + len(CODE_LABEL):]
-    number, colon, topic = text[:at].partition(": ")
+    head, colon, topic = text[:at].partition(": ")
+    numbers = _numbers(head, sreq=False)
     code, why, places = tail, "", []
     cut = tail.rfind(WHY_LABEL)
     if cut > 0 and tail.endswith(")"):
@@ -62,16 +69,16 @@ def _pair(text: str) -> Note | None:
         tokens = [token.strip() for token in why[last + 2:].split(",")] if last >= 0 else [token.strip() for token in why.split(",")]
         if 0 < len(tokens) <= PLACES_LIMIT and all(_place(token) for token in tokens):
             places, why = tokens, why[:last] if last >= 0 else ""
-    if not (colon and number and " " not in number and topic.strip() and doc and code.strip()):
+    if not (colon and numbers and topic.strip() and doc and code.strip()):
         return None
-    return {"kind": "pair", "number": number, "topic": topic.strip(), "doc": doc, "code": code.strip(), "why": why.strip(), "places": places}
+    return {"kind": "pair", "number": numbers[0], "numbers": numbers, "topic": topic.strip(), "doc": doc, "code": code.strip(), "why": why.strip(), "places": places}
 
 
 def parse_note(line: Any, known: Collection[str] = ()) -> Note:
     """One note of the marker as a dict; every key is always there (``""`` and ``[]`` where it has nothing).  *known*: the numbers of the requirements of the
     marker — a three-field line is a question only for one of them.
 
-    ``kind`` gap | question | pair | sentence; ``number`` the requirement the line names; ``topic`` what it is about (a pair: the action of the human, a question: what is
+    ``kind`` gap | question | pair | sentence; ``number`` the requirement the line names (the first), ``numbers`` all of them (a note may be about several: «SREQ-0013, SREQ-0021 и SREQ-0030: …»); ``topic`` what it is about (a pair: the action of the human, a question: what is
     unclear, a gap: what is missing); ``doc``, ``code``, ``why``, ``places`` — of a pair, and ``doc``/``code`` of the old sentence «код … — требование ждёт …»; ``ask`` the question
     (a gap, a question); ``theme`` the word after «вопрос»; ``source`` the first field of a gap or a question as the file of questions shows it; ``blocks`` what a gap blocks;
     ``text`` the line, its blanks folded."""
@@ -83,7 +90,7 @@ def parse_note(line: Any, known: Collection[str] = ()) -> Note:
         return {**note, **pair}
     parts = [part.strip() for part in text.split(SEPARATOR)]
     if len(parts) == 4 and all(parts):
-        return {**note, "kind": "gap", "number": parts[0].split(" ", 1)[0], "source": parts[0], "topic": parts[1], "blocks": parts[2], "ask": parts[3]}
+        return {**note, "kind": "gap", "number": parts[0].split(" ", 1)[0], "numbers": [parts[0].split(" ", 1)[0]], "source": parts[0], "topic": parts[1], "blocks": parts[2], "ask": parts[3]}
     if len(parts) == 3 and all(parts) and parts[2].endswith("?"):
         token, _, rest = parts[0].partition(" ")
         if token in known and (rest == "вопрос" or rest.startswith("вопрос ")):
@@ -93,11 +100,14 @@ def parse_note(line: Any, known: Collection[str] = ()) -> Note:
                 said = after
             else:
                 theme = ""
-            return {**note, "kind": "question", "number": token, "source": f"{token} {said}".strip(), "topic": parts[1], "ask": parts[2], "theme": theme}
-    number = _number(text)
-    note["number"] = number
-    if number and len(parts) == 2 and parts[1].startswith(OLD_WAITS):
-        said = parts[0][len(number) + 1:].strip()
+            return {**note, "kind": "question", "number": token, "numbers": [token], "source": f"{token} {said}".strip(), "topic": parts[1], "ask": parts[2], "theme": theme}
+    head, colon, said = parts[0].partition(": ")
+    if not colon and head.endswith(":"):
+        head, said = head[:-1], ""
+    numbers = _numbers(head, sreq=True)
+    note["number"], note["numbers"] = (numbers[0] if numbers else ""), numbers
+    if numbers and len(parts) == 2 and parts[1].startswith(OLD_WAITS):
+        said = said.strip()
         note["code"] = said[len(OLD_CODE):] if said.startswith(OLD_CODE) else said
         note["doc"] = parts[1][len(OLD_WAITS):]
     return note
