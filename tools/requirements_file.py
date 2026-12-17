@@ -24,12 +24,15 @@ INTRO = "Строки ниже взяты кодом из ваших докум�
 COLUMNS = ("Код", "Строка документа", "Где", "Дальше")
 NEXT_GOING = "Что дальше: прогон не останавливается, по требованиям с пометкой «в кейсы» пишутся кейсы. Если взято не то или чего-то не хватает, остановите агента и попросите начать новый прогон."
 NEXT_PAUSE = "Что дальше: прогон ждёт вашего ответа — в части требований пробелы. Назовите агенту, какие исключить, или скажите «продолжай»."
+NEXT_PAUSE_THEME = "Что дальше: прогон ждёт вашего ответа — документ не говорит, каким статусом или текстом отвечать. Ответьте, что знаете, или скажите «продолжай»: кейс проверит только то, что документ называет."
+NEXT_PAUSE_REQUEST = "Что дальше: прогон ждёт вашего ответа — вы просили сначала показать разметку. Скажите «продолжай» или назовите, какие требования исключить."
 NEXT_PLANNED = "Что дальше: список зафиксирован, кейсы пишутся по нему; другой список — только новым прогоном. Что получилось по каждому требованию, скажет отчёт (report.md)."
 NEXT_STOPPED = "Что дальше: прогон остановлен, кейсы по этому списку дальше не пишутся; новый заход — новым прогоном."
 IN_CASES = "в кейсы"
 ASKED = "в кейсы, есть вопрос аналитику"
 WAITING = "ждёт вашего решения: пробел"
 WAITING_CUT = "ждёт вашего решения: ожидаемый результат помечен неясным"
+WAITING_THEME = "ждёт вашего ответа: не назван статус или текст ответа"
 EXCLUDED = "без кейса: исключено вами"
 UNCLEAR = "без кейса: ожидаемый результат помечен неясным"
 MISSING = {"no_line": "— (разметка не назвала строку документа)", "csv_line": "— (разметка сослалась на строку CSV с кейсами, её текст здесь не показываем)", "empty": "— (на названной строке нет текста)", "unreadable": "— (документ не читается или изменён после начала прогона)"}
@@ -105,15 +108,18 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
     else:
         scope = scope_pause.scope_state(root, attempt_id, state, marker)
         pending = scope["pending"]
-        head = NEXT_PAUSE if pending else NEXT_GOING
+        reasons = {row["code"] for row in scope["reasons"]}
+        head = NEXT_GOING if not pending else NEXT_PAUSE if reasons & {"gap", "tbd"} else NEXT_PAUSE_THEME if "theme" in reasons else NEXT_PAUSE_REQUEST
         excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
         cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, cases_import.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]))}
     gaps = {code for row in scope_pause.gap_rows(marker) for code in row["source_requirement_ids"]}
+    themed = {code for row in scope["gaps"] if row.get("theme") for code in row["source_requirement_ids"]} if published is None else set()
     asked = gaps | {str(row["source_requirement_id"]) for row in scope_pause.unclear_of(marker, texts)}
     status = {}
     for requirement in requirements:
         code = str(requirement["source_requirement_id"])
-        status[code] = (EXCLUDED if code in excluded else WAITING if pending and code in gaps else WAITING_CUT if pending and code in cut else UNCLEAR if code in cut
+        status[code] = (EXCLUDED if code in excluded else WAITING if pending and code in gaps else WAITING_THEME if pending and code in themed
+                        else WAITING_CUT if pending and code in cut else UNCLEAR if code in cut
                         else ASKED if code in asked else IN_CASES)
     return head, status
 

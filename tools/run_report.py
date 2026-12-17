@@ -1261,7 +1261,7 @@ def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict
     if not attempt_id:
         return None
     from tools.fixes import fix_for
-    from tools.scope_pause import ScopeRefused, published_scope, scope_state
+    from tools.scope_pause import ROUND_LINE, ScopeRefused, published_scope, scope_state
 
     # once the plan is published its out_of_scope is the scope; the decision file (no journal event) is only compared with it
     try:
@@ -1286,7 +1286,8 @@ def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict
         return None
     answer = "пауза не снималась: ответа человека нет" if scope["pending"] and published is None else (
         "решение не подтверждено журналом (файл без событий)" if published is not None and published.get("unbound") and decision is None and not excluded else (
-            ("без остановки (scan --no-pause)" if scope.get("no_pause") else "пауза не ставилась: план опубликован до обновления пакета") if decision is None and not excluded
+            ("без остановки (scan --no-pause)" if scope.get("no_pause") else ROUND_LINE.format(run=str(scope["round"])[:8]) if scope.get("round")
+             else "пауза не ставилась: план опубликован до обновления пакета") if decision is None and not excluded
             else ("исключены" if excluded else "продолжить как есть" + (f"; слово продукта, кейс нужен: {', '.join(decision['keep'])}" if decision and decision.get("keep") else ""))))
     result = {"gaps": len(scope["gaps"]), "answer": answer, "out_of_scope": excluded}
     if published is not None and published["mismatch"]:

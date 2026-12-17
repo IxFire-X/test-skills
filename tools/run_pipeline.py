@@ -784,8 +784,11 @@ def build_parser() -> JsonArgumentParser:
     scan_parser.add_argument("--cases", help="FaT-IMP: a Zephyr CSV of ready test cases inside the project; autotests from them, without --docs")
     scan_parser.add_argument("--accept-self-review", action="store_true",
                              help="FaT-4b: the human accepts a reviewer in the same session, without a fresh context (marked SELF).")
-    scan_parser.add_argument("--no-pause", action="store_true",
+    pause_flags = scan_parser.add_mutually_exclusive_group()
+    pause_flags.add_argument("--no-pause", action="store_true",
                              help="FaT-P3: no stop after the context marker for the human to exclude requirements with gaps (kept in the run manifest).")
+    pause_flags.add_argument("--pause", action="store_true",
+                             help="C12: stop after the context marker to show it, whatever it holds — once, for this run (kept in the run manifest, not in the next scan command).")
     scan_parser.add_argument("--reference", default=None,
                              help="FaT-REF: a Zephyr Scale CSV of reference cases — compared with the new cases as a review hint")
     scan_parser.add_argument("--new-run", action="store_true",

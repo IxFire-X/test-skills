@@ -19,13 +19,19 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools.fixes import fix_for
-from tools.marker_notes import parse_note
-from tools.run_journal import DECISION_KIND, refuse_left
+from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
+from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import project_of
 
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
 LISTED = 20  # the gaps `status` lists inline; the whole list is the draft questions-for-analyst.md
+ROUND_LINE = "без остановки: круг вопросов уже был в прогоне {run}, документ с тех пор правили"  # the line of the report where a round was before the run
+ROUNDS_READ = 5  # the earlier runs of the project `round_before` reads; past them the run stops as usual
+THEME_MIN = 2  # requirements whose question the marker put under the theme «статус» or «текст» that stop the run (or one that says the code answers 5xx)
+THEMES_STOPPING = ("статус", "текст")
+REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "в тексте требования стоит метка неясного (TBD и подобные)"),
+           ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
          "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах)")  # the three answers of the slot
 
@@ -197,6 +203,21 @@ def gap_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def theme_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The questions of the marker that say the document does not name the status or the text of an answer, as rows of the pause (``theme: True``, one per question, in the
+    order of the marker): none unless those of the theme «статус» or «текст» (``question_theme``) are about two requirements, or one question says the code answers with
+    5xx (``says_5xx``).  A pair never stops: the document answered there."""
+    known = {str(row["source_requirement_id"]) for row in requirements_of(marker)}
+    asked = [note for note in marker_notes(marker.get("warnings") or [], known) if note["kind"] == "question"]
+    themed = [note for note in asked if question_theme(note) in THEMES_STOPPING]
+    five = [note for note in asked if says_5xx(f"{note['topic']} {note['ask']}")]
+    if len({note["number"] for note in themed}) < THEME_MIN and not five:
+        return []
+    return [{"requirement": note["number"], "source_requirement_ids": [note["number"]], "missing": f"не назван статус или текст ответа — {note['topic']}",
+             "blocks": "кейс проверит только то, что документ называет", "question": note["ask"], "theme": True, "warning": note["text"]}
+            for note in asked if note in themed or note in five]
+
+
 def cut_marks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
     """``{requirement: the mark}`` the code found in the requirements of the marker of the attempt (``unset_marks``): the words the report gives for a requirement it left out; none before the marker."""
     marker = _marker(Path(root).resolve(), state, attempt_id)
@@ -327,30 +348,120 @@ def read_decision(root: Path, attempt_id: str, state: Mapping[str, Any] | None =
     return value
 
 
-def _no_pause(root: Path) -> bool:
+def _request(root: Path) -> dict[str, Any]:
     from tools import pilot_state
 
     try:
         request = pilot_state.read_run(root)["manifest"].get("scan_request") or {}
     except (OSError, KeyError, ValueError):
-        return False
-    return bool(request.get("no_pause"))
+        return {}
+    return request if isinstance(request, Mapping) else {}
 
 
-def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """``pending`` — the marker has gaps, the human has not answered and the run was not started with ``--no-pause``.  ``marker``: the caller's own
-    read of :data:`marker_of` over ``state``, not read a second time."""
+def reasons_of(rows: Sequence[Mapping[str, Any]], requested: bool) -> list[dict[str, str]]:
+    """The reasons of the stop that hold, in the order of ``REASONS``, each ``{"code", "text"}``: a gap of the marker, a mark of «unset» in a text the code cuts (``cut``), the questions
+    of the theme (``theme``), the request of the human."""
+    holds = {"gap": any(not row.get("cut") and not row.get("theme") for row in rows), "tbd": any(row.get("cut") for row in rows),
+             "theme": any(row.get("theme") for row in rows), "request": requested}
+    return [{"code": code, "text": text} for code, text in REASONS if holds[code]]
+
+
+def reason_texts(reasons: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The words of the reasons of the stop for the human (``reasons`` of ``scope_state``)."""
+    return [str(row["text"]) for row in reasons]
+
+
+def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, raw: bool = False) -> dict[str, Any]:
+    """``pending`` — a reason to stop holds (``reasons``), the human has not answered and the run was not started with ``--no-pause``.  ``marker``: the caller's own
+    read of :data:`marker_of` over ``state``, not read a second time.  ``round`` — the earlier run whose stop this run goes on after (``round_before``): the reasons of the
+    marker stay named in ``reasons`` and ``gaps``, they do not stop; the request of the human always does.  *raw*: as the run stood before any answer and any round — for
+    ``round_before`` to ask an earlier run whether it stopped."""
     from tools import pilot_state
 
     root = Path(run_root).resolve()
     state = state if state is not None else pilot_state.derive_state(root)
     marker = marker if marker is not None else _marker(root, state, attempt_id)
-    decision = read_decision(root, attempt_id, state)
-    gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)}, kept_of(decision))] if marker is not None else []
-    no_pause = _no_pause(root)
-    held = bool(gaps) and decision is None and not no_pause
-    return {"pending": held and plan_of(root, attempt_id, state) is None, "gaps": gaps, "decision": decision, "no_pause": no_pause,  # the plan that is published closes the question: a run begun before the update has it and no answer, and none can be given to it
-            "known": marker is not None}
+    decision = None if raw else read_decision(root, attempt_id, state)
+    left = {row["source_requirement_id"] for row in out_of_scope(decision)}
+    gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, left, kept_of(decision)), *theme_rows(marker)] if marker is not None else []
+    request = _request(root)  # one read of the manifest: the human's two flags
+    no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
+    reasons = reasons_of(gaps, requested)
+    marked = bool(gaps)  # a reason of the marker (1–3) holds
+    lifted = None
+    if marked and not requested and not no_pause and decision is None and not raw:
+        lifted = round_before(root, attempt_id, state)  # asked only where it can change the stop: a run with no reason reads no earlier run
+    held = (marked and lifted is None or requested) and decision is None and not no_pause
+    return {"pending": held and not raw and plan_of(root, attempt_id, state) is None, "gaps": gaps, "decision": decision, "no_pause": no_pause,  # the plan that is published closes the question: a run begun before the update has it and no answer, and none can be given to it
+            "known": marker is not None, "reasons": reasons, "round": lifted, "requested": requested}
+
+
+def _earlier(path: Path) -> tuple[Mapping[str, Any], str, Mapping[str, Any]] | None:
+    """``(state, attempt, marker)`` of the last attempt of an earlier run; None where the run has no finished marker.  A run that cannot be read raises."""
+    state = derive_state(path)
+    attempts = state.get("attempts") or []
+    if not attempts:
+        return None
+    attempt_id = str(attempts[-1]["attempt_id"])
+    marker = _marker(path, state, attempt_id)
+    return None if marker is None else (state, attempt_id, marker)
+
+
+def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]], runs: Sequence[Path], depth: int, memo: dict[str, bool]) -> bool:
+    """Whether the earlier run *path* stopped (or stands stopped): the request of the human did, or a reason of the marker did and the run was not itself let go on by a round before it."""
+    if path.name in memo:
+        return memo[path.name]
+    state, attempt_id, marker = read
+    seen = scope_state(path, attempt_id, state, marker, raw=True)
+    if seen["no_pause"]:
+        answer = False
+    elif seen["requested"]:
+        answer = True
+    elif not seen["gaps"]:
+        answer = False
+    else:
+        answer = depth < ROUNDS_READ and _decider(path, attempt_id, state, runs, depth + 1, memo) is None
+    memo[path.name] = answer
+    return answer
+
+
+def _decider(root: Path, attempt_id: str, state: Mapping[str, Any], runs: Sequence[Path], depth: int, memo: dict[str, bool]) -> str | None:
+    """The run id of the nearest earlier run with other bytes of the documents if it stopped, else None.  The runs *runs* (newest first, those before *root* only) are read at most
+    ``ROUNDS_READ``: a run without a finished marker is skipped, a run of the same bytes is the same round, a run that does not read ends the search."""
+    from tools import requirement_lines  # it reads the receipts of the journal, which takes this module: up the layers only inside a function
+    from tools.model_records import as_recorded  # the owner of the name, read the same way
+
+    mine = requirement_lines.document_digests(root, attempt_id, state)
+    for path in runs[:ROUNDS_READ]:
+        try:
+            with as_recorded(path):  # its documents were edited since: the run is read as it was recorded, its receipts are not compared with the files again
+                read = _earlier(path)
+                if read is None:
+                    continue
+                theirs = requirement_lines.document_digests(path, read[1], read[0])
+                common = mine.keys() & theirs.keys()
+                if not common or all(mine[name] == theirs[name] for name in common):
+                    continue  # the same document, or none of the same: not another round
+                return path.name if _stopped(path, read, runs[runs.index(path) + 1:], depth, memo) else None
+        except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
+            return None  # a run that does not read: the stop stays
+    return None
+
+
+def round_before(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> str | None:
+    """The run id of the earlier run of the project this one goes on after, or None: not more than one round in a row.  The earlier runs (``ROUNDS_READ``) are read from the newest; a run of
+    the same bytes of the documents is the same round and passes; the first with other bytes decides — if it stopped (the human's answer is in it or the stop stands), this run does not stop
+    for a reason of the marker; if it did not (nothing was asked, or it went on after a round of its own), this one stops as usual."""
+    from tools import carry  # the carry takes the journal and this module: up the layers only inside a function
+
+    root = Path(root).resolve()
+    state = state if state is not None else derive_state(root)
+    try:
+        runs = carry.earlier_runs(project_of(root), root.parent / "-")  # every run of the project, the newest first, by the last write of its journal as ``scan`` and ``next`` order them
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    names = [path.name for path in runs]
+    return _decider(root, attempt_id, state, runs[names.index(root.name) + 1:] if root.name in names else runs, 0, {})  # the runs after this one in that order: a later run is no round before it
 
 
 def pending_fix() -> str:
@@ -377,7 +488,7 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any]) -> dict[str, Any]:
         return recorded(step["decision"], answered=True)
     _refuse_after_plan(root, attempt_id)
     draft = write_draft(root, attempt_id, gaps=step["gaps"])  # the gaps the step has worked out: the documents are not read a second time for the draft
-    return {**({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
+    return {"pause_reasons": reason_texts(step["reasons"]), **({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
 
 
 def take(root: Path, attempt_id: str, answer: Any, dry_run: bool) -> dict[str, Any]:
@@ -395,15 +506,18 @@ def gap_summary(gaps: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {"scope_gaps": rows, **({"scope_gaps_not_listed": len(gaps) - len(rows)} if len(gaps) > len(rows) else {})}
 
 
-def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any]]) -> str:
+def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any]], reasons: Sequence[Mapping[str, Any]] = ()) -> str:
     named = [f"{', '.join(row['source_requirement_ids']) or row['requirement']}: {row['missing']}" for row in gaps[:LISTED]]
     unbound = (f" (файл {DECISION_NAME} лежит в прогоне без событий журнала — решением не считается)" if decision_file_unbound(root, attempt_id) else "")
     more = f" (и ещё {len(gaps) - LISTED})" if len(gaps) > LISTED else ""
-    cut = sum(1 for row in gaps if row.get("cut"))
-    said = [*([f"разметка оставила {len(gaps) - cut} требований без наблюдаемого канала или другого пробела"] if len(gaps) > cut else []),
-            *([f"код вынес из плана требований: {cut} (ожидаемый результат не задан)"] if cut else [])]
-    return (f"SCOPE_PENDING: {' и '.join(said)}; "
-            f"человек ещё не решил, исключать ли их — {'; '.join(named)}{more}{unbound}; fix: {pending_fix()}")
+    cut, theme = sum(1 for row in gaps if row.get("cut")), sum(1 for row in gaps if row.get("theme"))
+    plain = len(gaps) - cut - theme
+    said = [*([f"разметка оставила {plain} требований без наблюдаемого канала или другого пробела"] if plain else []),
+            *([f"код вынес из плана требований: {cut} (ожидаемый результат не задан)"] if cut else []),
+            *([f"разметка спросила о статусе или тексте ответа у {theme} требований"] if theme else [])]
+    why = f"остановка: {'; '.join(str(row['text']) for row in reasons)}. " if reasons else ""
+    ask = f"человек ещё не решил, исключать ли их — {'; '.join(named)}{more}" if named else "человек ещё не ответил, продолжать ли как есть или исключить требования"
+    return f"SCOPE_PENDING: {why}{' и '.join(said)}{'; ' if said else ''}{ask}{unbound}; fix: {pending_fix()}"
 
 
 def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, gaps: Sequence[Mapping[str, Any]] | None = None) -> Path | None:
@@ -494,7 +608,7 @@ def check_plan(run_root: Path, attempt_id: str, plan: Mapping[str, Any], state: 
     refuse_left(scope_state_source(root, state)["events"], attempt_id)  # before the header, the plan or the skeletons are written
     scope = scope_state(root, attempt_id, state)
     if scope["pending"]:
-        raise ScopePending(pending_message(root, attempt_id, scope["gaps"]))
+        raise ScopePending(pending_message(root, attempt_id, scope["gaps"], scope["reasons"]))
     marker = _marker(root, scope_state_source(root, state), attempt_id)
     listed_sources = plan.get("source_requirements") if isinstance(plan, Mapping) else None
     if marker is not None and isinstance(listed_sources, list):

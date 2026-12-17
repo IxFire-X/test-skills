@@ -9,11 +9,13 @@ One note is one line, and the marker writes four kinds of it:
   a dash inside a half is the model's own, and it must not make a gap of a pair.
 - ``sentence`` — any other line, and the old disagreement ``SREQ-0003: код отвечает 200 — требование ждёт 201`` (its two halves are read, nothing else).
 
-A line of no known form is shown as it is — there is no refusal here.  The model writes these lines, so the reading is linear (no regular expression) and a pair longer than
+A line of no known form is shown as it is — there is no refusal here.  The model writes these lines, so the reading is linear (the notes are taken apart by string operations; only the
+theme of a question without the word of the marker is read by three expressions of bounded words, over not more than ``LINE_LIMIT`` characters) and a pair longer than
 ``LINE_LIMIT`` or with more than ``PLACES_LIMIT`` places is not taken apart.  Pure: no journal, no file.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Collection, Iterable
 
 SEPARATOR = " — "
@@ -26,6 +28,10 @@ THEMES = ("статус", "текст", "поле", "границы", "прав�
 LINE_LIMIT = 4000  # characters of a pair taken apart
 PLACES_LIMIT = 8
 NUMBERS_LIMIT = 40  # requirements one note may name
+_STATUS = re.compile(r"статус|код\w{0,12} (?:ответа|отказа|ошибки)|HTTP-код|какой код|\bstatus\b|4xx|каким (?:ответом|кодом)", re.IGNORECASE)
+_TEXT = re.compile(r"(?:какой|какие|точн\w{1,20}|текст\w{0,20}) (?:\w{1,20} )?(?:текст|сообщени|формулиров)|текст\w{0,20} (?:ошибк|ответ|сообщ|отказ)|\bmessage\b|\bdetail\b|сообщени\w{0,12} об ошибк", re.IGNORECASE)
+_FIVE = re.compile(r"(?:отвеча\w{0,10}|возвраща\w{0,10}|даёт|дает|отда\w{0,8}|выда\w{0,8}|статус\w{0,8}|ответ\w{0,8}|status|ожидается|HTTP)\W+(?:[\w-]{1,30}\W+){0,3}?(5\d\d)"
+                   r"(?![\w%.:/-])(?!\s*(?:символ|байт|мс|сек|раз|строк|штук|запис))", re.IGNORECASE)
 
 Note = dict[str, Any]
 
@@ -116,3 +122,19 @@ def parse_note(line: Any, known: Collection[str] = ()) -> Note:
 def marker_notes(warnings: Iterable[Any], known: Collection[str] = ()) -> list[Note]:
     """``parse_note`` of every line of *warnings*, in their order; an empty line has no note."""
     return [parse_note(warning, known) for warning in warnings if str(warning).strip()]
+
+
+def question_theme(note: Note) -> str:
+    """What a question of the marker is about: the word of the marker after «вопрос» (``THEMES``); without the word, «статус» or «текст» where the words of the question say
+    which status or text an answer has, else ``""``.  Another kind of note has none."""
+    if note.get("kind") != "question":
+        return ""
+    if note["theme"]:
+        return str(note["theme"])
+    said = f"{note['topic']} {note['ask']}"[:LINE_LIMIT]
+    return "статус" if _STATUS.search(said) else "текст" if _TEXT.search(said) else ""
+
+
+def says_5xx(text: Any) -> bool:
+    """Whether *text* says that the code answers with a status 5xx (a status word or a verb of answering, then a number 5xx: «код отвечает 500»; «лимит 500 символов» is not)."""
+    return _FIVE.search(str(text)[:LINE_LIMIT]) is not None

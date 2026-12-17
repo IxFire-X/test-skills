@@ -210,7 +210,7 @@ def _scope_pause(run_root: Path, attempt_id: str) -> dict[str, Any] | None:
         return None
     from tools.stage_steps import slot
 
-    return {**scope_pause.gap_summary(scope["gaps"]), "answer_slot": str(slot(run_root, "scope"))}
+    return {"pause_reasons": scope_pause.reason_texts(scope["reasons"]), **scope_pause.gap_summary(scope["gaps"]), "answer_slot": str(slot(run_root, "scope"))}
 
 
 def _read_skillsrc_binding(path: Path) -> tuple[dict[str, Any], str]:
@@ -822,6 +822,7 @@ def _scan_request(args: Any) -> dict[str, Any]:
         "accept_self_review": bool(getattr(args, "accept_self_review", False)),
         "disposition_policy": getattr(args, "disposition_policy", None),
         **({"no_pause": True} if getattr(args, "no_pause", False) else {}),  # a run without the pause after the marker
+        **({"pause": True} if getattr(args, "pause", False) else {}),  # the human's own request of the pause after the marker: of this run only, the scan command does not repeat it
         **({"reference": str(args.reference)} if getattr(args, "reference", None) else {}),
         **({"cases": str(cases)} if cases else {}), **({"cases_sha256": args.cases_sha256} if getattr(args, "cases_sha256", None) else {}),
     }
