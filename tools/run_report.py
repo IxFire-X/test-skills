@@ -1740,7 +1740,7 @@ def _tests_clause(report: Mapping[str, Any]) -> str:
     """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
     words, accepted = _tests_said(report)
     if accepted is None:
-        return ""
+        return f"Автотесты: {words}." if words else ""
     return (f"Автотесты: {words}. " if words else "") + f"Прогон {'принят' if accepted else 'не принят'}."
 
 
@@ -1749,7 +1749,7 @@ def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
     says nothing of the run.  The first line and the page of the acceptance take the state of the run from here (``run_state``)."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
     if counts.get("execution") == "FAIL" and stats.get("total") and counts.get("accepted") is None and not counts.get("automation") and report.get("policy_profile") not in (None, execution_gate.CASES_ONLY):
-        return f"Автотесты: упали {stats.get('failed', 0) + stats.get('errors', 0)} из {stats['total']}; попытка не закрыта."  # the first run failed and the attempt stays open (the repair is asked): the failures are said
+        return f"упали {stats.get('failed', 0) + stats.get('errors', 0)} из {stats['total']}; попытка не закрыта", None  # the first run failed and the attempt stays open (the repair is asked): the failures are said
     invalid = counts.get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"  # a closing that does not read back accepts nothing, in either profile
     if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
         if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return "", False if invalid else None
