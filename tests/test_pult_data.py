@@ -224,7 +224,7 @@ def test_tests_that_could_not_run_are_not_tests_that_were_not_written() -> None:
 
 
 def test_tests_written_and_not_run_yet_are_a_state_of_their_own() -> None:
-    report = _report(policy_profile=PROFILE_LOCAL_PILOT, counts={"review_verdict": "ACCEPTED", "execution": None, "automation": None, "accepted": None}, autotest_assertions={"x": 1})
+    report = _report(policy_profile=PROFILE_LOCAL_PILOT, counts={"review_verdict": None, "execution": None, "automation": None, "accepted": None, "completion": None}, autotest_assertions={"x": 1})  # an open run has no verdict yet
     data = _data(report=report)
     assert (data["tests_state"], data["norun"], data["tests"]) == ("pending", False, None)
 
@@ -235,7 +235,7 @@ def test_tests_written_by_a_run_that_is_over_and_never_ran_are_tests_that_did_no
 
 
 def test_tests_of_a_run_that_has_them_and_were_never_written_are_unwritten() -> None:
-    report = _report(policy_profile=PROFILE_LOCAL_PILOT, counts={"review_verdict": "ACCEPTED", "execution": None, "automation": False, "accepted": False})
+    report = _report(policy_profile=PROFILE_LOCAL_PILOT, counts={"review_verdict": "ACCEPTED", "execution": None, "automation": False, "accepted": False, "completion": "COMPLETE"})
     data = _data(report=report)
     assert (data["tests_state"], data["norun"], data["tests"]) == ("unwritten", False, None)
 
