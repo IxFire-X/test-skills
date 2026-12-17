@@ -19,13 +19,13 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools.fixes import fix_for
+from tools.marker_notes import parse_note
 from tools.run_journal import DECISION_KIND, refuse_left
 from tools.run_store import project_of
 
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
 LISTED = 20  # the gaps `status` lists inline; the whole list is the draft questions-for-analyst.md
-_SEPARATOR = " — "
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
          "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах)")  # the three answers of the slot
 
@@ -150,16 +150,12 @@ def cut_rows(requirements: Sequence[Mapping[str, Any]], left: set[str], imported
 
 
 def question_row(warning: Any, known: Sequence[str] | set[str]) -> dict[str, str] | None:
-    """The three-field question of the marker, ``SREQ-0007 вопрос (path:line) — что неясно — вопрос аналитику?``: the requirement is one of
+    """The three-field question of the marker, ``SREQ-0007 вопрос (path:line) — что неясно — вопрос аналитику?`` (``marker_notes``): the requirement is one of
     ``known``, the word «вопрос» follows it, the question ends with «?».  Anything else is no question (it stays in «Прочее»)."""
-    text = " ".join(str(warning).split())
-    parts = [part.strip() for part in text.split(_SEPARATOR)]
-    if len(parts) != 3 or not all(parts) or not parts[2].endswith("?"):
+    note = parse_note(warning, known)
+    if note["kind"] != "question":
         return None
-    token, _, rest = parts[0].partition(" ")
-    if token not in known or not (rest == "вопрос" or rest.startswith("вопрос ")):
-        return None
-    return {"source_requirement_id": token, "source": f"{token} {rest[len('вопрос'):].strip()}".strip(), "unclear": parts[1], "question": parts[2], "warning": text}
+    return {"source_requirement_id": note["number"], "source": note["source"], "unclear": note["topic"], "question": note["ask"], "warning": note["text"]}
 
 
 def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
@@ -191,15 +187,13 @@ def gap_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
     marked = {row["source_requirement_id"] for row in unclear_of(marker)}
     rows = []
     for warning in marker.get("warnings") or []:
-        text = " ".join(str(warning).split())
-        parts = [part.strip() for part in text.split(_SEPARATOR)]
-        if len(parts) == 4 and all(parts):
-            token = parts[0].split(" ", 1)[0]
-            owners = _owners(token, requirements)
+        note = parse_note(warning)
+        if note["kind"] == "gap":
+            owners = _owners(note["number"], requirements)
             if owners and set(owners) <= marked:
                 continue
-            rows.append({"requirement": token, "source_requirement_ids": owners, "missing": parts[1],
-                         "blocks": parts[2], "question": parts[3], "warning": text})
+            rows.append({"requirement": note["number"], "source_requirement_ids": owners, "missing": note["topic"],
+                         "blocks": note["blocks"], "question": note["ask"], "warning": note["text"]})
     return rows
 
 

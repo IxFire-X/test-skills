@@ -21,6 +21,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, carry, execution_gate, fixes, output_guard
 from tools.clock import parse_z
+from tools.marker_notes import parse_note
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
@@ -35,7 +36,6 @@ GUARANTEE = ("без кода, текста спеки и ответов мод�
 CLOCK_NOTE = "время по часам машины, не проверяется"
 HUMAN_RESULT_NOTE = "результат запуска предоставлен человеком, пакет его не воспроизводил"
 NO_QUESTIONS = "вопросов нет\n"
-SEPARATOR = " — "
 # the review kind → its stage prefix, the report key inside the answer and the analyst-questions title
 _REVIEWS = {"cases": ("tc-reviewer:", "validation_report", "Замечания ревью", "Ревью приняло кейсы; это мелочи, кейсы код не менял."),
             "autotests": ("autotest-reviewer:", "autotest_review", "Замечания ревью автотестов",
@@ -127,6 +127,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     outside = list((imported or {}).get("outside") or [])
     groups: dict[str, list[list[str]]] = {}
     loose: list[str] = []
+    pairs: list[Mapping[str, Any]] = []  # the disagreements of the code and the document in the form of a pair (marker_notes)
     asked = {row["warning"] for row in unclear if "warning" in row}  # the questions of the marker have their own section
     changed: list[str] = []  # a run of the change only: what did not apply, and an ADDED beside it (texts of 25.11)
     for warning in warnings:
@@ -136,13 +137,15 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
             continue
         if warning in code and text.startswith(SCOPE_HEADS):  # the scope itself is a line of the report, no question; a line of that look from elsewhere is a remark
             continue
-        parts = [part.strip() for part in text.split(SEPARATOR)]
-        if len(parts) == 4 and all(parts):
-            groups.setdefault(parts[0].split(" ", 1)[0], []).append(parts)
+        note = parse_note(text)
+        if note["kind"] == "gap":
+            groups.setdefault(note["number"], []).append([note["source"], note["topic"], note["blocks"], note["ask"]])
+        elif note["kind"] == "pair":
+            pairs.append(note)
         elif text and text not in asked and not _PART_NOTE.match(text):
             loose.append(text)
     checks = list((imported or {}).get("verdict_texts") or [])  # the cases an update of cases rewrote, made obsolete or doubts
-    if not groups and not loose and not notes and not autotest_notes and not gap_rows and not outside and not checks and not unclear and not generated and not changed:
+    if not groups and not loose and not notes and not autotest_notes and not gap_rows and not outside and not checks and not unclear and not generated and not changed and not pairs:
         return NO_QUESTIONS
     lines = ["# Вопросы аналитику", ""]
     if changed:
@@ -180,6 +183,12 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         lines.append("")
     if generated:
         lines += ["## Вопросы генератора", "", *(f"- {', '.join(row['requirement_ids'])}: {_one_line(row['question'])}" for row in generated), ""]
+    if pairs:  # the code does one thing, the document says another: both halves of one subject, apart from the cause
+        lines += ["## Расхождения кода и требований", ""]
+        for note in pairs:
+            lines += [f"- {note['number']}: {note['topic']}", f"  - По документу: {note['doc']}", f"  - По коду: {note['code']}",
+                      *([f"  - Почему: {note['why']}"] if note["why"] else []), *([f"  - Места: {', '.join(note['places'])}"] if note["places"] else [])]
+        lines.append("")
     if loose:
         lines += ["## Прочее", "", *(f"- {text}" for text in loose), ""]
     for kind, rows in (("cases", notes), ("autotests", autotest_notes)):

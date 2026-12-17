@@ -71,10 +71,12 @@ what is missing; which checks it blocks; the concrete question requiring resolut
 Write them in this order joined by ` — `, the requirement ID first
 (`REQ-x сценарий (path#anchor) — чего нет — что блокирует — вопрос?`): `questions-for-analyst.md`
 groups them by that ID. Four fields are a gap: they become a question to the analyst and the pause of the scope.
-A disagreement of the code and a requirement is no gap: one free sentence with a single ` — `
-(`SREQ-0003: код отвечает 200 — требование ждёт 201`); it goes to «Прочее» of `questions-for-analyst.md`, no pause.
+A disagreement of the code and a requirement is no gap: one pair, one outcome (a second outcome is a line of its own), one sentence with a single ` — `:
+`SREQ-0024: <what the person does> — по документу: <what he sees by the document>; по коду: <what he sees by the code> (почему: <cause with names>; path:line, path:line)`.
+Both halves are about one subject in one word order; cause and places stand apart, in the brackets (none: no brackets); a blank inside a value is the word «пробел».
+It goes to «Расхождения кода и требований» of `questions-for-analyst.md`, no pause; another form (`SREQ-0003: код отвечает 200 — требование ждёт 201`) goes to «Прочее».
 A place the document itself marks unclear (TBD, «неподтверждённое условие», «контракт не задаёт…», «уточнить»), or a doubt of yours, is a question, no gap, no pause:
-three fields, `SREQ-0007 вопрос (path:line) — что неясно — вопрос аналитику?` (SREQ from this answer, ends with `?`). Keep the gap for a result nothing observes.
+three fields, `SREQ-0007 вопрос (path:line) — что неясно — вопрос аналитику?` (SREQ from this answer, ends with `?`); one word after «вопрос» names its theme: статус, текст, поле, границы, права. Keep the gap for a result nothing observes.
 A requirement of the answer: `{"source_requirement_id": "SREQ-0001", "display_order": 1, "text": "<текст>", "provenance": ["docs/req.md:12"], "digest": "sha256:<64 hex источника>"}`.
 Requirement-without-scenario warnings preserve the requirement. Unsupported schema,
 unmatched names or missing baseline require clarification; they never authorize invented

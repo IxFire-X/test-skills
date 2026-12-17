@@ -1,0 +1,108 @@
+"""The notes of the context marker, read one way (``warnings`` of ``context-marker``; the forms are in ``context-artifact-contract.md``).
+
+One note is one line, and the marker writes four kinds of it:
+
+- ``gap`` — four fields joined by « — »: ``REQ-x сценарий (path#anchor) — чего нет — что блокирует — вопрос?``.  A result nothing observes: it stops the run.
+- ``question`` — three fields, the last ends with «?», the first is ``SREQ-0007 вопрос[ тема] (path:line)``: a place the document leaves open.  No stop.
+- ``pair`` — a disagreement of the code and the document, both halves about one subject:
+  ``SREQ-0024: о чём — по документу: …; по коду: … (почему: причина; path:line, path:line)``.  The parts are told by their labels, not by the dashes:
+  a dash inside a half is the model's own, and it must not make a gap of a pair.
+- ``sentence`` — any other line, and the old disagreement ``SREQ-0003: код отвечает 200 — требование ждёт 201`` (its two halves are read, nothing else).
+
+A line of no known form is shown as it is — there is no refusal here.  The model writes these lines, so the reading is linear (no regular expression) and a pair longer than
+``LINE_LIMIT`` or with more than ``PLACES_LIMIT`` places is not taken apart.  Pure: no journal, no file.
+"""
+from __future__ import annotations
+
+from typing import Any, Collection, Iterable
+
+SEPARATOR = " — "
+DOC_LABEL = " — по документу: "
+CODE_LABEL = "; по коду: "
+WHY_LABEL = " (почему: "
+OLD_WAITS = "требование ждёт "
+OLD_CODE = "код "
+THEMES = ("статус", "текст", "поле", "границы", "права")  # the word after «вопрос» that names what the question is about
+LINE_LIMIT = 4000  # characters of a pair taken apart
+PLACES_LIMIT = 8
+
+Note = dict[str, Any]
+
+
+def _blank(text: str) -> Note:
+    return {"kind": "sentence", "number": "", "topic": "", "doc": "", "code": "", "why": "", "places": [], "ask": "", "theme": "", "source": "", "blocks": "", "text": text}
+
+
+def _number(text: str) -> str:
+    """``SREQ-0003`` of a line that starts ``SREQ-0003:``, else nothing."""
+    first = text.split(" ", 1)[0]
+    return first[:-1] if first.endswith(":") and first.startswith("SREQ-") and first[5:-1].isdigit() else ""
+
+
+def _place(token: str) -> bool:
+    path, _, line = token.rpartition(":")
+    return bool(path) and not any(char.isspace() for char in token) and line.replace("-", "").isdigit()
+
+
+def _pair(text: str) -> Note | None:
+    at = text.find(DOC_LABEL)
+    if at < 1 or len(text) > LINE_LIMIT:
+        return None
+    rest = text[at + len(DOC_LABEL):]
+    middle = rest.find(CODE_LABEL)
+    if middle < 1:
+        return None
+    doc, tail = rest[:middle].strip(), rest[middle + len(CODE_LABEL):]
+    number, colon, topic = text[:at].partition(": ")
+    code, why, places = tail, "", []
+    cut = tail.rfind(WHY_LABEL)
+    if cut > 0 and tail.endswith(")"):
+        code, why = tail[:cut], tail[cut + len(WHY_LABEL):-1]
+        last = why.rfind("; ")
+        tokens = [token.strip() for token in why[last + 2:].split(",")] if last >= 0 else [token.strip() for token in why.split(",")]
+        if 0 < len(tokens) <= PLACES_LIMIT and all(_place(token) for token in tokens):
+            places, why = tokens, why[:last] if last >= 0 else ""
+    if not (colon and number and " " not in number and topic.strip() and doc and code.strip()):
+        return None
+    return {"kind": "pair", "number": number, "topic": topic.strip(), "doc": doc, "code": code.strip(), "why": why.strip(), "places": places}
+
+
+def parse_note(line: Any, known: Collection[str] = ()) -> Note:
+    """One note of the marker as a dict; every key is always there (``""`` and ``[]`` where it has nothing).  *known*: the numbers of the requirements of the
+    marker — a three-field line is a question only for one of them.
+
+    ``kind`` gap | question | pair | sentence; ``number`` the requirement the line names; ``topic`` what it is about (a pair: the action of the human, a question: what is
+    unclear, a gap: what is missing); ``doc``, ``code``, ``why``, ``places`` — of a pair, and ``doc``/``code`` of the old sentence «код … — требование ждёт …»; ``ask`` the question
+    (a gap, a question); ``theme`` the word after «вопрос»; ``source`` the first field of a gap or a question as the file of questions shows it; ``blocks`` what a gap blocks;
+    ``text`` the line, its blanks folded."""
+    text = " ".join(str(line).split())
+    note = _blank(text)
+    if not text:
+        return note
+    if (pair := _pair(text)) is not None:
+        return {**note, **pair}
+    parts = [part.strip() for part in text.split(SEPARATOR)]
+    if len(parts) == 4 and all(parts):
+        return {**note, "kind": "gap", "number": parts[0].split(" ", 1)[0], "source": parts[0], "topic": parts[1], "blocks": parts[2], "ask": parts[3]}
+    if len(parts) == 3 and all(parts) and parts[2].endswith("?"):
+        token, _, rest = parts[0].partition(" ")
+        if token in known and (rest == "вопрос" or rest.startswith("вопрос ")):
+            said = rest[len("вопрос"):].strip()
+            theme, _, after = said.partition(" ")
+            if theme in THEMES and (not after or after.startswith("(")):
+                said = after
+            else:
+                theme = ""
+            return {**note, "kind": "question", "number": token, "source": f"{token} {said}".strip(), "topic": parts[1], "ask": parts[2], "theme": theme}
+    number = _number(text)
+    note["number"] = number
+    if number and len(parts) == 2 and parts[1].startswith(OLD_WAITS):
+        said = parts[0][len(number) + 1:].strip()
+        note["code"] = said[len(OLD_CODE):] if said.startswith(OLD_CODE) else said
+        note["doc"] = parts[1][len(OLD_WAITS):]
+    return note
+
+
+def marker_notes(warnings: Iterable[Any], known: Collection[str] = ()) -> list[Note]:
+    """``parse_note`` of every line of *warnings*, in their order; an empty line has no note."""
+    return [parse_note(warning, known) for warning in warnings if str(warning).strip()]
