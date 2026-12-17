@@ -1178,8 +1178,21 @@ def finish_refusal(run_root: Path, attempt_id: str, abandon: str | None = None) 
         raise FinalizationError("FINISH_FACT_UNDETERMINED: доработка кейсов не закончена, автоматизация не начиналась", fix=_REWORK_FIX) from error
 
 
+def _result_recorded(run_root: Path, attempt_id: str) -> bool:
+    """The attempt is open, and the journal binds the receipt of its result: ``finish`` closes it by that result (it does not read the state of the automation then)."""
+    try:
+        row = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)
+        pilot_state.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")
+    except (KeyError, StopIteration, TypeError, ValueError, OSError):
+        return False
+    return row["state"] != "TERMINAL"
+
+
 def finish_closes(run_root: Path, attempt_id: str) -> bool:
-    """Would ``finish`` close this attempt now — the same reading as finish (``finish_refusal``), without writing."""
+    """Would ``finish`` close this attempt now — the same reading as finish (``finish_refusal``), without writing.  An attempt whose result is recorded and not closed (an
+    ``ingest`` that was cut, or that left the attempt open for the repair) is closed by ``finish`` by the result."""
+    if _result_recorded(run_root, attempt_id):
+        return True
     try:
         finish_refusal(run_root, attempt_id)
         if not _rework_waits(run_root, attempt_id):
