@@ -92,9 +92,9 @@ def test_two_requirements_of_one_number_both_get_their_place_by_order() -> None:
 
 
 def test_a_first_thought_ends_at_a_colon_or_a_full_stop_and_is_not_cut_inside_a_code_span() -> None:
-    words = "Создание записи через `POST /a.b: c` с телом. Остальной текст идёт дальше."
+    words = "Создание записи через `POST /ab: c` с телом. Остальной текст идёт дальше."
     document = _document(FOUR[:1], texts={"SREQ-1": words})
-    data = _data(cases=FOUR[:1], document=document, sources={DOC: f"# Д\n\n## Р\n\nU01. {words}\n".encode()}, report=_report())
+    data = _data(cases=FOUR[:1], document=document, sources={DOC: f"# Д\n\n## Р\nU01. {words}\n".encode()}, report=_report())
     assert _requirement(data, "U01")["lead"].endswith("с телом.")
 
 
@@ -126,6 +126,13 @@ def _parts_of(parts: list[tuple[str, list[str]]]) -> list[str]:
 
 def test_a_single_requirement_of_another_section_between_two_of_one_joins_them() -> None:
     assert _parts_of([("А", ["U01", "U02"]), ("Б", ["T01"]), ("А", ["T02"])]) == ["А"] * 4
+
+
+def test_the_section_is_the_one_of_the_top_headings_not_a_lower_heading_between() -> None:
+    text = "# Д\n\n## Статьи\n### Подраздел\nU01. Первое требование словами.\nU02. Второе требование словами.\n".encode()
+    cases = [("TC-1", ["SREQ-1"], ["positive"], "MEDIUM"), ("TC-2", ["SREQ-2"], ["positive"], "MEDIUM")]
+    data = _data(cases=cases, sources={DOC: text}, document=_document(cases, lines={"SREQ-1": 5, "SREQ-2": 6}))
+    assert [row["part"] for row in data["requirements"]] == ["Статьи", "Статьи"]
 
 
 def test_sections_that_are_almost_all_different_are_no_sections() -> None:
@@ -220,6 +227,11 @@ def test_tests_written_and_not_run_yet_are_a_state_of_their_own() -> None:
     report = _report(policy_profile=PROFILE_LOCAL_PILOT, counts={"review_verdict": "ACCEPTED", "execution": None, "automation": None, "accepted": None}, autotest_assertions={"x": 1})
     data = _data(report=report)
     assert (data["tests_state"], data["norun"], data["tests"]) == ("pending", False, None)
+
+
+def test_tests_written_by_a_run_that_is_over_and_never_ran_are_tests_that_did_not_run() -> None:
+    report = _report(policy_profile=PROFILE_LOCAL_PILOT, counts={"review_verdict": "ACCEPTED", "execution": None, "automation": True, "accepted": False, "completion": "COMPLETE"}, autotest_assertions={"x": 1})
+    assert _data(report=report)["tests_state"] == "norun"
 
 
 def test_tests_of_a_run_that_has_them_and_were_never_written_are_unwritten() -> None:
