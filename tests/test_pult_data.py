@@ -583,7 +583,10 @@ def test_a_set_accepted_in_part_says_how_many_are_left() -> None:
 
 def test_the_line_names_two_reasons_at_most() -> None:
     report = _report(reviewer_isolation_state="x", review_canaries={"seeded": 10, "caught": 3, "status": "WEAK"})
-    assert _line(report=report) == "Просмотрите кейсы перед загрузкой: их проверяла та же сессия, что писала; ревьюер нашёл только 3 из 10 нарочно подложенных ошибок."
+    document = _document(FOUR + [("TC-9", ["SREQ-5"], ["positive"], "HIGH")], lines={"SREQ-5": 11})
+    document["test_cases"] = document["test_cases"][:4]
+    assert _line(report=report, document=document, numbers={f"TC-{n}": n for n in range(1, 5)}) == (
+        "Просмотрите кейсы перед загрузкой: их проверяла та же сессия, что писала; ревьюер нашёл только 3 из 10 нарочно подложенных ошибок.")
 
 
 def test_the_line_has_none_of_the_inside_words() -> None:
@@ -608,3 +611,42 @@ def test_the_head_and_the_why_of_a_set_to_look_at() -> None:
 
 def test_no_set_says_that_it_is_not_accepted() -> None:
     assert build(_report(), None, {}, {})["summary"]["trust"]["line"] == "Просмотрите кейсы перед загрузкой: набор не принят ревью."
+
+
+@pytest.mark.parametrize(("left", "word"), [(1, "кейс"), (2, "кейса"), (5, "кейсов"), (11, "кейсов"), (21, "кейс"), (24, "кейса")])
+def test_the_number_of_the_cases_left_is_said_in_russian(left: int, word: str) -> None:
+    report = _report(acceptance={"outcome": "PARTIAL", "generated": 30, "accepted": 30 - left, "removed": left, "coverage_gaps": [], "rework": None})
+    assert _line(report=report).endswith(f"не вошло {left} {word}.")
+
+
+def test_many_requirements_without_a_case_are_named_five_and_counted() -> None:
+    cases = [(f"TC-{n}", [f"SREQ-{n}"], ["positive"], "HIGH") for n in range(1, 9)]
+    document = _document(cases, lines={f"SREQ-{n}": 20 + n for n in range(1, 9)})
+    document["test_cases"] = document["test_cases"][:1]
+    assert _line(document=document, numbers={"TC-1": 1}).endswith("без кейса остались требования 2, 3, 4, 5, 6 и ещё 2.")
+
+
+# the words of the other texts of the page go by the same rule
+def test_the_title_the_aim_and_the_preconditions_of_a_case_with_a_password_are_not_shown() -> None:
+    document = _document(FOUR)
+    case = document["test_cases"][0]
+    case["title"], case["objective"], case["preconditions"] = f"Вход, {SECRET}", f"Цель, {SECRET}", [f"Есть {SECRET}", "Чистое условие"]
+    row = _case(_data(document=document), "ТК-1")
+    assert (row["title"], row["aim"], row["pre"]) == (HIDDEN, HIDDEN, [HIDDEN, "Чистое условие"])
+
+
+def test_the_name_of_the_subject_with_a_password_is_not_shown() -> None:
+    document = _document(FOUR)
+    document["metadata"]["subject"]["name"] = f"Сервис {SECRET}"
+    assert _data(document=document)["title"] == HIDDEN
+
+
+def test_the_cause_of_a_fall_with_a_password_is_not_shown() -> None:
+    groups = [{"cause": f"ответ {SECRET} вместо ожидаемого 200 (1)", "count": 1, "rule": "status", "methods": ["a.m1"]}]
+    assert _data(report=_ran([_row("a.m1", "ASSERT-TC-1")], groups))["fallen"][0]["why"] == HIDDEN
+
+
+def test_the_fingerprint_of_the_set_is_of_the_set_not_of_what_is_shown() -> None:
+    plain, secret = _document(FOUR), _document(FOUR)
+    secret["test_cases"][0]["steps"][0]["action"] = f"Войти, {SECRET}"
+    assert _data(document=plain)["set"] != _data(document=secret)["set"]
