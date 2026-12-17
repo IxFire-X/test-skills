@@ -94,6 +94,36 @@ def test_an_answer_of_the_application_says_that_the_second_model_did_not_check_i
     assert durable_status(run_root)["repair_note"] == repair_circle.EMPTY_REPAIR_NOTE
 
 
+def _written(project: Path, run_root: Path, attempt_id: str) -> Path:
+    """The file of the generated test as materialize wrote it into the project."""
+    return next(path for path in project.rglob(Path(_generated(run_root, attempt_id)["path"]).name) if ".pilot-runs" not in path.parts)
+
+
+def _model_requests(run_root: Path) -> int:
+    return sum(1 for event in pilot_state.derive_state(run_root)["events"] if event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).endswith(":repair"))
+
+
+def test_a_test_file_edited_after_the_run_is_named_and_the_model_is_not_asked(offered) -> None:
+    project, run_root, attempt_id = offered
+    path = _written(project, run_root, attempt_id)
+    path.write_text(path.read_text(encoding="utf-8") + "\n# edited by hand\n", encoding="utf-8")
+
+    code, output = prepare_stage(run_root, "tc-to-autotest:repair")
+
+    assert code != 0 and "REPAIR_FILES_CHANGED" in str(output) and f"{path.name} (изменён)" in str(output) and "materialize --restore" in str(output)
+    assert _model_requests(run_root) == 0
+
+
+def test_a_test_file_deleted_after_the_run_is_named_and_the_model_is_not_asked(offered) -> None:
+    project, run_root, attempt_id = offered
+    path = _written(project, run_root, attempt_id)
+    path.unlink()
+
+    code, output = prepare_stage(run_root, "tc-to-autotest:repair")
+
+    assert code != 0 and f"{path.name} (удалён)" in str(output) and _model_requests(run_root) == 0
+
+
 def test_the_stages_are_unknown_while_the_circle_is_off(offered, monkeypatch: pytest.MonkeyPatch) -> None:
     _project_dir, run_root, _attempt_id = offered
     monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", False)

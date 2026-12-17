@@ -564,6 +564,15 @@ def _refuse_terminal(state: Mapping[str, Any], attempt_id: str) -> None:
     pilot_state.refuse_left(state["events"], attempt_id)
 
 
+def _refuse_changed_files(project: Path, root: Path, attempt_id: str) -> None:
+    from tools import execution_gate  # the gate: the module of the repair is of mode B
+
+    changed = execution_gate.from_mode_b("repair_circle", "files_changed")[0](project, root, attempt_id)
+    if changed:
+        raise ValueError(f"REPAIR_FILES_CHANGED: файлы тестов в проекте не такие, как их оставил materialize: {', '.join(changed)}; "
+                         "fix: finish закроет прогон по первому запуску; materialize --restore вернёт файлы, как их положил materialize, и тогда починку можно начать")
+
+
 def _refuse_unready(stage: str, step: Mapping[str, Any]) -> None:
     if "waits" in step:
         raise ValueError(f"STAGE_WAITS: {stage}: {step['waits']}; fix: сначала prepare и submit этой стадии")
@@ -698,6 +707,8 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         return {"stage": stage, "answered": True}
     _refuse_terminal(state, attempt_id)
     _refuse_unready(stage, step)
+    if stage == REPAIR_GENERATOR:  # the repair works on the bytes the run was made on: before the model is asked, the files of the delta are what materialize left
+        _refuse_changed_files(project, root, attempt_id)
     if reuse_from is None:
         _refuse_linked_inbox(root)
     else:  # every condition on the source, before anything is written; the label and the statement of the session are the source's

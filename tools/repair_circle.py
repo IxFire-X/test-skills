@@ -132,6 +132,20 @@ def _texts(value: Any, limit: int) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) and len(item) <= limit for item in value)
 
 
+def files_changed(project: Path, root: Path, attempt_id: str) -> list[str]:
+    """The files the materialization wrote that are no longer as it left them — «<path> (удалён)» or «<path> (изменён)» — read by the reader the closing uses
+    (``inspect_attempt_delta``); the repair works on the bytes the run was made on, so the first step of it asks for them unchanged.  Nothing is written."""
+    from tools import generated_delta  # the reader of the delta: a module of mode B, as this one is
+    from tools.run_receipts import read_attempt_receipt  # the delta is a receipt of the attempt
+
+    try:
+        delta = read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]
+        rows = generated_delta.inspect_attempt_delta(project, delta, run_root=root, attempt_id=attempt_id)["files"]
+    except (KeyError, TypeError, ValueError, OSError) as error:  # the delta or a file cannot be read: the files are not known to be as left
+        return [f"файлы теста не читаются ({str(error)[:80]})"]
+    return [f"{row['path']} ({'удалён' if row.get('reason_code') == 'FILE_MISSING' else 'изменён'})" for row in rows if row.get("state") in ("OWNERSHIP_CONFLICT", "CONTENT_DRIFT")]
+
+
 def input_problem(document: Any, *, failed: Sequence[Mapping[str, Any]] | None = None) -> str | None:
     """Why *document* is no input of the repair — its shape, its limits, what it is bound to; ``None`` when it is one.  *failed*: the ``failed_methods`` of the receipt of the first
     run, when the caller has them — the number of the selected tests is then theirs (an input that selects more or fewer than the run failed is not the run's)."""
