@@ -304,3 +304,19 @@ def test_a_head_that_fits_shares_its_part_with_the_first_cases(monkeypatch: pyte
     monkeypatch.setattr(automation_text, "PART_BYTES", 200_000)
     first = _view_files(automation_text.render(_answer(document), DIGEST, document))[0]
     assert "## Требования" in first and "\n### TC-B1-001 " in first and len(first.encode("utf-8")) <= 200_000
+
+
+def test_the_files_of_the_repair_hold_the_cases_asked_for_under_names_of_their_own() -> None:
+    document = _example()
+    ids = [case["case_id"] for case in document["test_cases"]]
+    assert len(ids) >= 2
+    stem = DIGEST.removeprefix("sha256:")
+
+    whole = render(_answer(document), DIGEST, document)
+    parts = render(_answer(document), DIGEST, document, only={ids[0]}, tag=".repair")
+
+    assert all(name.startswith(f"{stem}.repair.") for name, _basis, _data in parts) and not {name for name, _b, _d in parts} & {name for name, _b, _d in whole}
+    view, everything = "\n".join(_view_files(parts)), "\n".join(_view_files(whole))
+    assert f"### {ids[0]} " in view and all(f"### {other} " not in view for other in ids[1:])
+    assert all(f"### {case} " in everything for case in ids) and len(view) < len(everything)
+    assert render(_answer(document), DIGEST, document, only=None, tag="") == whole  # nothing asked for: what the reviews read, as it was

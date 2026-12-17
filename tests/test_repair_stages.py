@@ -526,3 +526,16 @@ def test_the_verdict_of_the_application_stays_in_the_report_after_the_finish(off
 
     assert pilot_state.derive_state(run_root)["attempts"][-1]["state"] == "TERMINAL"
     assert [row["side"] for row in report["repair"]["verdicts"]] == ["application"] and report["repair"]["files"] == []
+
+
+def test_the_repairer_reads_the_cases_of_its_groups_in_files_of_its_own_and_the_files_of_a_review_keep_their_names(offered) -> None:
+    import json
+
+    _project_dir, run_root, _attempt_id = offered
+
+    code, output = prepare_stage(run_root, "tc-to-autotest:repair")
+
+    assert code == 0, output
+    rows = json.loads(Path(output["result"]["read"]["list_path"]).read_text(encoding="utf-8"))["files"]
+    views = [Path(row["path"]).name for row in rows if row.get("basis") in ("вид кейсов", "таблицы", "код")]
+    assert views and all(".repair." in name for name in views), views

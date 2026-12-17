@@ -240,6 +240,10 @@ def input_problem(document: Any, *, failed: Sequence[Mapping[str, Any]] | None =
 
 CAUSE_WORDS = {"setup": "подготовка не удалась", "test_code": "исключение в коде теста, вне проверки"}
 CALLS = "до 4 вызовов модели"
+HOW = ("Показать человеку: `text` как есть, слово в слово; выбор его — «да» или «закрыть как есть», за него не отвечать.",
+       "Запускать: после «да» — `repair`, дальше шаги по `status` (правщик, затем ревьюер другой сессией: `--fresh-context yes --invocation-id <метка>`; каждый отвечает один раз и получает один повтор); "
+       "после «закрыть» — `close`.",
+       "Не делать: не править тесты и проект самому, не просить второй запуск тестов — починка ничего не записывает в проект, её итог — строки отчёта.")  # what the agent does with the question: the guide holds one line, the rest is here
 EMPTY_REPAIR_NOTE = "модель считает неправым приложение; второй моделью не проверено"  # the answer of the repairer in which every group of the set-up is the application's: no file, no reviewer
 
 
@@ -264,7 +268,7 @@ def question(document: Mapping[str, Any], *, failed: int, total: int, repair: st
     text = (f"{_plural(failed, 'Упал', 'Упало', 'Упало')} {failed} {_plural(failed, 'тест', 'теста', 'тестов')} из {total}. {chosen} — проверка кейса не выполнялась: {'; '.join(causes)}. "
             + (f"{others} — проверка не сошлась, их починка не трогает. " if others > 0 else "")
             + f"Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; {CALLS}. Да — {repair}; закрыть как есть — {close}.")
-    return {"text": text, "causes": causes, "selected": chosen, "calls": CALLS, "repair": repair, "close": close}
+    return {"text": text, "causes": causes, "selected": chosen, "calls": CALLS, "repair": repair, "close": close, "how": list(HOW)}
 
 
 def automation_tables(automation: Mapping[str, Any]) -> dict[str, Any]:
@@ -342,6 +346,17 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
     report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
     rows += [_guard_row(f"/artifacts/files/{places[path]}/content", path, rule, method, line, text) for path, rule, method, line, text in report["violations"]]
     return rows, {**report, "selected": selected}
+
+
+def cases_of_input(root: Path, attempt_id: str) -> set[str] | None:
+    """The cases the groups of the input name (what the repairer reads of the cases: these, with the requirements); ``None`` where the input does not read — the caller then gives them all."""
+    from tools.run_receipts import read_attempt_receipt  # the receipt of the input
+
+    try:
+        document = read_attempt_receipt(root, attempt_id, "repair-input", "ARTIFACT_PUBLISHED")["record"]["payload"]
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+    return {str(case) for group in document.get("groups") or [] if isinstance(group, Mapping) for case in group.get("cases") or []} or None
 
 
 def _read_context(project: Path, root: Path, attempt_id: str) -> dict[str, Any]:
@@ -429,7 +444,8 @@ def generator_labels(root: Path, attempt_id: str) -> set[str]:
 def open_review(root: Path, attempt_id: str, model_id: str | None, invocation_id: str | None, fresh_context: bool | None) -> dict[str, Any]:
     """``prepare autotest-reviewer:repair``: ``REVIEW_REQUESTED`` on the answer of the repairing model and the request of its reviewer.  The session of the reviewer is another one
     than every session that wrote tests of the attempt, by the label the host names; a review that is not fresh (the run admitted SELF) gets the label of the code, whatever the host
-    named, and the report says SELF.  There is no boundary of the review here: the repair writes nothing in step 3a, and the person sees the change before it is written."""
+    named, and the report says SELF.  There is no boundary of the review here: the repair writes nothing in step 3a, and the person sees the change before it is written.
+    ``stage_steps._open_automation_review`` is the review of the automation that this one copies — kept apart, as the repair has no boundary and compares the label with every session of the attempt."""
     from tools.model_steps import publish_model_request, read_model_request  # the request of the reviewer and the request of the repairer (its label)
     from tools.orchestrate_test_case_revision import ReviewRefused  # the refusals of every review
     from tools.review_ledger import IndependenceUnverified, require_fresh_context_statement, self_review_accepted  # the statement of the session, as every review has it

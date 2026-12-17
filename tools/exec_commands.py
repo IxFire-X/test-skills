@@ -1098,6 +1098,13 @@ def _method_names(root: Path) -> dict[str, str]:
         return {}
 
 
+def _java_adapters() -> frozenset[str]:
+    """The builds of a Java project: the guard of the repair knows only Java, so only these runs are offered a repair (a pytest run is told so in the report, without a question)."""
+    from tools.execution_adapters import GRADLE, MAVEN, SYSTEM_MAVEN  # the three builds of Java, from the file that owns them
+
+    return frozenset({GRADLE, MAVEN, SYSTEM_MAVEN})
+
+
 def _circle_open(root: Path, attempt_id: str) -> bool:
     """The attempt is open and the input of a repair was published for it: ``finish`` closes it by the result that is recorded."""
     from tools.run_receipts import publication_in  # the receipts the journal publishes, from the file that owns them
@@ -1115,6 +1122,7 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
     from tools.automation_validation import automation_sha256  # the same tie of a report to its automation as the quarantine's
     from tools.execution_journal import canonical_runner_output, publish_repair_input  # the scan of the text of a run (a secret is replaced, not refused) and the publisher of the receipt of the repair
     from tools.run_journal import derive_state  # the journal is read for the state of the attempt
+    from tools.project_inventory import read_execution_baseline  # the build of the attempt: the repair is offered to a Java build only
     from tools.run_receipts import read_attempt_receipt, read_resume_validation_if_present  # and the receipt of the run, from the files that own them
     from tools.run_report import automation_artifact, review_notes  # the automation the run executed and the warnings of its review
 
@@ -1134,6 +1142,9 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
     if read_resume_validation_if_present(root, attempt_id) is not None:  # the project changed after the run (``ingest`` has said so): the repair would be made on an old snapshot — the attempt is closed as it is
         return None
     try:
+        baseline = read_execution_baseline(project, root, root / "baselines" / (str(coordinates["attempt"]["baseline_digest"]).removeprefix("sha256:") + ".json"))
+        if baseline["adapter_id"] not in _java_adapters():  # the guard of the repair judges Java only
+            return None
         automation = automation_artifact(root, state["events"])
         if automation_sha256(automation) != report.get("automation_sha256"):
             return None

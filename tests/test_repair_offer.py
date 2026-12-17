@@ -7,7 +7,8 @@ import pytest
 
 from tests.p4_flow import ingest, junit, materialize, word, write_report
 from tests.test_exec_prepares import _project
-from tools import exec_runner, pilot_state, repair_circle
+from tools import exec_commands, exec_runner, pilot_state, repair_circle
+from tools.execution_adapters import PYTEST
 
 REPORT = "test-results/pytest.xml"
 
@@ -18,8 +19,11 @@ def _failing(suite: str, *, message: str = "expected 201 but was 403") -> str:
             f'<failure type="SetupFailed" message="{message}">{message}</failure></testcase></testsuite></testsuites>')
 
 
-def _as_setup(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The fixture project is Python, whose failures have no class yet (rule J is Java's): the rows are given the class of a failed set-up."""
+def _as_setup(monkeypatch: pytest.MonkeyPatch, *, java: bool = True) -> None:
+    """The fixture project is Python, whose failures have no class yet (rule J is Java's): the rows are given the class of a failed set-up, and (``java``) its build is taken for a Java one."""
+    if java:
+        builds = exec_commands._java_adapters()
+        monkeypatch.setattr(exec_commands, "_java_adapters", lambda: frozenset({*builds, PYTEST}))
     real = exec_runner._failed_methods
     monkeypatch.setattr(exec_runner, "_failed_methods", lambda *args, **kwargs: [{**row, "failure_class": "setup", "failure_type": "SetupFailed", "place": "Owners.java:12"}
                                                                                     for row in real(*args, **kwargs) or []])
@@ -141,3 +145,32 @@ def test_other_reports_after_the_offer_are_refused_with_the_way_to_close_by_the_
     code, output = ingest(project, run_root, capsys)
 
     assert code != 0 and "INGEST_REPORT_CHANGED" in str(output) and "закрыть эту попытку по записанному результату" in str(output) and "finish" in str(output)
+
+
+def test_a_pytest_run_is_no_offer_and_the_attempt_closes_as_it_did(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch, java=False)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert code == 1 and output["finalization"] == "complete" and "repair" not in output and _state(run_root, attempt_id) == "TERMINAL"
+    assert pilot_state.publication_in(pilot_state.derive_state(run_root), attempt_id, "repair-input") is None
+
+
+def test_the_builds_of_java_are_the_ones_a_repair_is_offered_to_and_pytest_is_not_one() -> None:
+    from tools.execution_adapters import GRADLE, MAVEN, SYSTEM_MAVEN
+
+    assert exec_commands._java_adapters() == {GRADLE, MAVEN, SYSTEM_MAVEN} and PYTEST not in exec_commands._java_adapters()
+
+
+def test_the_question_carries_what_the_agent_shows_runs_and_leaves_alone(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+
+    code, output = ingest(project, run_root, capsys)
+
+    how = output["repair"]["how"]
+    assert [line.partition(":")[0] for line in how] == ["Показать человеку", "Запускать", "Не делать"]
+    assert "`text`" in how[0] and "`repair`" in how[1] and "`close`" in how[1] and "не править тесты и проект самому" in how[2]

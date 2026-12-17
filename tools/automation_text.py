@@ -8,7 +8,7 @@ import json
 import re
 from functools import partial
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, Sequence
 
 from tools import review_view
 
@@ -256,11 +256,13 @@ def unchanged_plan(artifact: Mapping[str, Any], predecessor: Mapping[str, Any], 
     return shown, cases
 
 
-def render(artifact: Mapping[str, Any], digest: str, document: Mapping[str, Any] | None = None, predecessor: Mapping[str, Any] | None = None, review: Any = None) -> list[tuple[str, str, bytes]] | None:
+def render(artifact: Mapping[str, Any], digest: str, document: Mapping[str, Any] | None = None, predecessor: Mapping[str, Any] | None = None, review: Any = None,
+           only: Collection[str] | None = None, tag: str = "") -> list[tuple[str, str, bytes]] | None:
     """``(file name, basis, bytes)`` of the files the reviewer reads instead of the JSON of the answer ``digest``; None leaves it whole.
     With the effective *document* the files hold its view of the cases in the short form too (the generator's view is not changed).
-    With the first revision (*predecessor*) and the review of it the second review reads what changed (``unchanged_plan``); the rest is named by its digest."""
-    stem, body, files = digest.removeprefix("sha256:"), artifact["artifacts"], artifact["artifacts"]["generated_files"]
+    With the first revision (*predecessor*) and the review of it the second review reads what changed (``unchanged_plan``); the rest is named by its digest.
+    *only*: the cases the files hold (the repair reads the cases of its failures, not the whole run); *tag* is put after the digest in every name, so that such files are not the ones a review reads."""
+    stem, body, files = digest.removeprefix("sha256:") + tag, artifact["artifacts"], artifact["artifacts"]["generated_files"]
     if (names := _file_names(stem, files)) is None:
         return None
     rest = {**artifact, "artifacts": {**{key: item for key, item in body.items() if key not in ("generated_symbols", "implementation_relations")},
@@ -271,7 +273,7 @@ def render(artifact: Mapping[str, Any], digest: str, document: Mapping[str, Any]
             plan = unchanged_plan(artifact, predecessor, review, document)
         except (KeyError, TypeError, ValueError, AttributeError):  # a shape the plan does not know is read whole
             plan = None
-    shown_files, shown_cases = plan if plan is not None else ({row["file_id"] for row in files}, None)
+    shown_files, shown_cases = plan if plan is not None else ({row["file_id"] for row in files}, None if only is None else set(only))
     relation_rows = body["implementation_relations"] if shown_cases is None else [row for row in body["implementation_relations"] if row["case_id"] in shown_cases]
     facts = {} if document is None else review_view.autotest_facts(document)
     relations = _relations(relation_rows, facts)

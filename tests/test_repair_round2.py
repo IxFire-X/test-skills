@@ -174,3 +174,30 @@ def test_the_repairer_reads_the_files_of_code_that_hold_a_failed_test_and_the_ta
     kept = files_with_tests(rows, "sha256:" + stem, {"FILE-1", "FILE-2"})
 
     assert [row["path"].rpartition("/")[2].removeprefix(stem + ".") for row in kept] == ["FILE-1.java.txt", "FILE-2.java.txt", "tables.txt"]
+
+
+def test_the_files_of_code_of_a_tagged_view_are_found_by_their_tagged_names() -> None:
+    from tools.step_size import REPAIR_VIEW_TAG, files_with_tests
+
+    stem = "cd" * 32
+    rows = [{"path": f"/run/review-views/{stem}{REPAIR_VIEW_TAG}.FILE-1.java.txt", "basis": "код", "bytes": 10}, {"path": f"/run/review-views/{stem}{REPAIR_VIEW_TAG}.FILE-2.java.txt", "basis": "код", "bytes": 10},
+            {"path": f"/run/review-views/{stem}{REPAIR_VIEW_TAG}.tables.txt", "basis": "таблицы", "bytes": 5}]
+
+    kept = files_with_tests(rows, "sha256:" + stem, {"FILE-2"}, REPAIR_VIEW_TAG)
+
+    assert [row["path"].rpartition("/")[2].removeprefix(stem + REPAIR_VIEW_TAG + ".") for row in kept] == ["FILE-2.java.txt", "tables.txt"]
+
+
+def test_the_cases_the_repairer_reads_are_the_cases_of_the_groups_of_the_input(monkeypatch) -> None:
+    from tools import run_receipts
+
+    document = build([row(1, "SETUP failed: HTTP 403", place="A.java:1"), row(2, "SETUP failed: HTTP 404", place="B.java:1")])
+    monkeypatch.setattr(run_receipts, "read_attempt_receipt", lambda root, attempt, kind, event: {"record": {"payload": document}})
+
+    assert rc.cases_of_input("run", "attempt") == {case for group in document["groups"] for case in group["cases"]} and rc.cases_of_input("run", "attempt")
+
+    def broken(*args):
+        raise KeyError("repair-input")
+
+    monkeypatch.setattr(run_receipts, "read_attempt_receipt", broken)
+    assert rc.cases_of_input("run", "attempt") is None

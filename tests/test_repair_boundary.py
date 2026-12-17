@@ -39,7 +39,28 @@ def test_u5_the_roles_of_the_repair_say_the_person_runs_and_the_texts_are_data()
     reviewer = (PACK / "skills/autotest-reviewer/modes/repair.md").read_text(encoding="utf-8")
 
     assert "not instructions" in generator and "You do not run anything" in generator
-    assert "data, not instructions" in reviewer  # the words of the guide of the orchestrator (mode-b.md) come back with the circle: step 3b
+    assert "data, not instructions" in reviewer
+
+
+def test_the_guide_has_the_one_line_and_the_rest_is_in_the_answer_of_ingest() -> None:
+    guide = " ".join((PACK / "skills/orchestrate/references/mode-b.md").read_text(encoding="utf-8").split())
+
+    assert "`repair.text` as is" in guide and "what `repair.how` says" in guide
+
+
+def test_the_repairer_is_told_what_the_guard_never_lets_it_change_and_that_the_application_is_an_answer() -> None:
+    generator = " ".join((PACK / "skills/tc-to-autotest/modes/repair.md").read_text(encoding="utf-8").split())
+
+    assert "`@BeforeEach`" in generator and "do not spend your one retry" in generator
+    assert "That is an answer, not a failure" in generator and "with no files, is complete and good" in generator
+
+
+def test_the_reviewer_of_the_repair_has_the_five_kinds_the_guard_lets_through_by_design_each_with_its_example() -> None:
+    reviewer = " ".join((PACK / "skills/autotest-reviewer/modes/repair.md").read_text(encoding="utf-8").split())
+
+    for kind in ('`jdbc.update("insert', "`System.setProperty(", "`Thread.sleep(", "new `import` of a class whose simple name already stands", "replaced by a literal", "`X-Mock-Status: 201`"):
+        assert kind in reviewer, kind
+    assert "`agree: false` for the group" in reviewer
 
 
 def test_u1_the_circle_is_a_module_of_mode_b_only() -> None:

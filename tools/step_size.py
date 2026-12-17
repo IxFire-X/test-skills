@@ -24,7 +24,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 # by the attribute: a test that replaces stand.module_stand reaches step_modes and with_test_env
 from tools import stand as stand_rules
@@ -893,7 +893,8 @@ def _first_revision(project: Path, root: Path, journal: Any, state: Mapping[str,
     return found[0], found[1]
 
 
-def automation_text_rows(project: Path, root: Path, paths: Iterable[Path], digest: str, write: bool, document: Any = None, predecessor: Any = None, review: Any = None) -> list[dict[str, Any]] | None:
+def automation_text_rows(project: Path, root: Path, paths: Iterable[Path], digest: str, write: bool, document: Any = None, predecessor: Any = None, review: Any = None,
+                         only: Collection[str] | None = None, tag: str = "") -> list[dict[str, Any]] | None:
     """The rows of ``tools.automation_text`` for the answer ``digest`` (and the effective *document*, whose view of the cases they hold), written like the other views;
     None: its JSON stays (not one file, bytes not its digest, no render).  *predecessor* and *review*: the first revision and its review, for the second review (it reads what changed)."""
     paths = list(paths)
@@ -903,7 +904,7 @@ def automation_text_rows(project: Path, root: Path, paths: Iterable[Path], diges
         from tools.confined_output import read_confined_bytes
 
         raw = (read_confined_bytes(project, root, paths[0]) or b"") if len(paths) == 1 else b""  # a file of the run is read through the core
-        parts = render(json.loads(raw), digest, document, predecessor, review) if "sha256:" + hashlib.sha256(raw).hexdigest() == digest else None
+        parts = render(json.loads(raw), digest, document, predecessor, review, only, tag) if "sha256:" + hashlib.sha256(raw).hexdigest() == digest else None
     except (RuntimeError, OSError, ValueError):  # RuntimeError: a delivery without mode B; OSError: unreadable; ValueError: not JSON, or the core refused the path
         return None
     for name, _basis, data in parts or []:
@@ -967,23 +968,26 @@ def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_i
         return []
     digest = answers[0]
     paths = [root / "model-stage-artifacts" / attempt_id / (digest.removeprefix("sha256:") + ".json")]
-    rows = automation_text_rows(project, root, paths, digest, write_views, effective and effective["document"])
-    if rows is None:
-        return [{"digest": digest, "path": str(paths[0]), "bytes": paths[0].stat().st_size, "basis": "тесты, которые запускали"}] if paths[0].is_file() else []
     from tools.execution_gate import from_mode_b  # the module of the repair is of mode B
 
     try:
-        wanted = from_mode_b("repair_circle", "files_of_selected")[0](project, root, attempt_id)
+        wanted = from_mode_b("repair_circle", "files_of_selected")[0](project, root, attempt_id)  # the files that hold a failed test and the cases of the groups: what the repair reads
+        only = from_mode_b("repair_circle", "cases_of_input")[0](root, attempt_id)
     except (KeyError, OSError, TypeError, ValueError, RuntimeError):
-        wanted = None
-    if not wanted:
-        return rows
-    return files_with_tests(rows, digest, wanted)
+        wanted = only = None
+    tag = REPAIR_VIEW_TAG if only else ""
+    rows = automation_text_rows(project, root, paths, digest, write_views, effective and effective["document"], only=only or None, tag=tag)
+    if rows is None:
+        return [{"digest": digest, "path": str(paths[0]), "bytes": paths[0].stat().st_size, "basis": "тесты, которые запускали"}] if paths[0].is_file() else []
+    return files_with_tests(rows, digest, wanted, tag) if wanted else rows
 
 
-def files_with_tests(rows: Sequence[Mapping[str, Any]], digest: str, wanted: Iterable[str]) -> list[dict[str, Any]]:
+REPAIR_VIEW_TAG = ".repair"  # after the digest in the names of the files the repair reads: the files of a review of the same answer keep their bytes
+
+
+def files_with_tests(rows: Sequence[Mapping[str, Any]], digest: str, wanted: Iterable[str], tag: str = "") -> list[dict[str, Any]]:
     """*rows* of the files the tests that ran are read from, less the files of code that hold no test of *wanted* (file ids): the input of the repair keeps its budget."""
-    prefixes = tuple(f"{digest.removeprefix('sha256:')}.{re.sub(r'[^A-Za-z0-9._-]', '_', file_id)}." for file_id in wanted)  # the name of a file of code, as ``automation_text`` gives it
+    prefixes = tuple(f"{digest.removeprefix('sha256:')}{tag}.{re.sub(r'[^A-Za-z0-9._-]', '_', file_id)}." for file_id in wanted)  # the name of a file of code, as ``automation_text`` gives it
     return [dict(row) for row in rows if row.get("basis") != "код" or Path(str(row["path"])).name.startswith(prefixes)]
 
 

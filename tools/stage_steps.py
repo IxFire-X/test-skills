@@ -345,7 +345,8 @@ def boundary_of_revision(root: Path, attempt_id: str, revision: int) -> dict[str
 def _open_automation_review(root: Path, attempt_id: str, revision: int, model_id: str | None, invocation_id: str | None, fresh_context: bool | None) -> dict[str, Any]:
     """``prepare autotest-reviewer:rN``: the boundary (read back, or made from the journal), ``REVIEW_REQUESTED`` and the request of the reviewer — what five commands did.
     The label of the boundary is decided before it is read, by the statement and the labels alone, so the same call again is the same call.  A session that is not
-    fresh (SELF: the run admitted it) gets the label the host named when it is no one else's, else the code's, and its boundary says ``distinct_invocations: false``."""
+    fresh (SELF: the run admitted it) gets the label the host named when it is no one else's, else the code's, and its boundary says ``distinct_invocations: false``.
+    ``repair_circle.open_review`` is the copy of this for the review of a repair — kept apart: there is no boundary, the label is compared with every session that wrote tests of the attempt, and a SELF review has the label of the code."""
     from tools.orchestrate_test_case_revision import ReviewRefused
 
     if fresh_context is None and not pilot_state.self_review_accepted(root):  # a run that admitted SELF needs no statement: the session is the same
