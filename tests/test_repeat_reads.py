@@ -359,7 +359,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare plan", "skillsrc"): 1,
         ("prepare scope", "docs"): 2,  # the receipt binding of the marker (drift: needed) + the line of the document each requirement was taken from: the code finds a TBD there when the marker worded it away
         ("prepare scope", "inventory"): 1,
-        ("prepare scope", "journal"): 11,  # a confined read per derive_state (x7: the key of the cache) and the two full reads (needed)
+        ("prepare scope", "journal"): 10,  # a confined read per derive_state (x6: the key of the cache) and the two full reads (needed)
         ("prepare scope", "project file"): 1,
         ("prepare scope", "skillsrc"): 1,
         ("prepare tc-generator", "docs"): 1,
@@ -476,7 +476,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare plan", "derive_state"): 27,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare scope", "_derive_state"): 1,
         ("prepare scope", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare scope", "derive_state"): 7,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("prepare scope", "derive_state"): 6,  # callers derive the state instead of taking it; a hit reads the journal again (C12: the draft of the questions takes the state of the step)
         ("prepare tc-generator", "_derive_state"): 3,  # a miss after each event the command appends
         ("prepare tc-generator", "_events_full"): 2,  # the first and the final full read (needed)
         ("prepare tc-generator", "derive_state"): 29,  # callers derive the state instead of taking it; a hit reads the journal again
