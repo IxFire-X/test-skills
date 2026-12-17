@@ -371,30 +371,23 @@ def reason_texts(reasons: Sequence[Mapping[str, Any]]) -> list[str]:
     return [str(row["text"]) for row in reasons]
 
 
-def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, raw: bool = False,
-                round_after_plan: bool = False) -> dict[str, Any]:
+def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, round_after_plan: bool = False) -> dict[str, Any]:
     """``pending`` — a reason to stop holds (``reasons``), the human has not answered and the run was not started with ``--no-pause``.  ``marker``: the caller's own
     read of :data:`marker_of` over ``state``, not read a second time.  ``round`` — the earlier run whose stop this run goes on after (``round_before``): the reasons of the
-    marker stay named in ``reasons`` and ``gaps``, they do not stop; the request of the human always does.  *raw*: as the run stood before any answer and any round — for
-    ``round_before`` to ask an earlier run whether it stopped.  The round is asked while the plan is not published (after it nothing is left to stop, and every later command would pay for the
-    read of the earlier runs); *round_after_plan*: the report asks it for its line anyway."""
+    marker stay named in ``reasons`` and ``gaps``, they do not stop; the request of the human always does.  The round is asked while the plan is not published (after it
+    nothing is left to stop, and every later command would pay for the read of the earlier runs); *round_after_plan*: the report asks it for its line anyway."""
     from tools import pilot_state
 
     root = Path(run_root).resolve()
     state = state if state is not None else pilot_state.derive_state(root)
     marker = marker if marker is not None else _marker(root, state, attempt_id)
-    decision = None if raw else read_decision(root, attempt_id, state)
-    left = {row["source_requirement_id"] for row in out_of_scope(decision)}
-    gaps: list[dict[str, Any]] = []
-    if marker is not None:
-        plain, themed = gap_rows(marker), theme_rows(marker)
-        cut = [] if raw and (plain or themed) else cut_gaps(marker, root, attempt_id, state, left, kept_of(decision))  # asked only whether a reason holds (raw): a gap or a theme says so, the documents are not read for the marks
-        gaps = [*plain, *cut, *themed]
+    decision = read_decision(root, attempt_id, state)
+    gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)}, kept_of(decision)), *theme_rows(marker)] if marker is not None else []
     request = _request(root)  # one read of the manifest: the human's two flags
     no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
     reasons = reasons_of(gaps, requested)
     marked = bool(gaps)  # a reason of the marker (1–3) holds
-    open_ = (marked or requested) and decision is None and not no_pause and not raw  # nothing answered, nothing lifted by the human
+    open_ = (marked or requested) and decision is None and not no_pause  # nothing answered, nothing lifted by the human
     published = plan_of(root, attempt_id, state) if open_ else None  # the plan that is published closes the question: a run begun before the update has it and no answer, and none can be given to it
     lifted = None
     if open_ and marked and not requested and (published is None or round_after_plan):
@@ -414,32 +407,37 @@ def _earlier(path: Path) -> tuple[Mapping[str, Any], str, Mapping[str, Any]] | N
     return None if marker is None else (state, attempt_id, marker)
 
 
-def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]], runs: Sequence[Path], depth: int, memo: dict[str, bool]) -> bool:
-    """Whether the earlier run *path* stopped (or stands stopped): the request of the human did, or a reason of the marker did and the run was not itself let go on by a round before it."""
-    if path.name in memo:
-        return memo[path.name]
+def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool:
+    """Whether the earlier run *path* stopped — by its own record, not by a count of today's rules over its marking: the human's decision is in it, yes; a plan is published and no decision,
+    no (a package that had no such reason, ``--no-pause``, a run let go on by a round); neither: it stands on its pause — the human's request, or a reason of the marker holds."""
     state, attempt_id, marker = read
-    seen = scope_state(path, attempt_id, state, marker, raw=True)
-    if seen["no_pause"]:
-        answer = False
-    elif seen["requested"]:
-        answer = True
-    elif not seen["gaps"]:
-        answer = False
-    else:
-        answer = depth < ROUNDS_READ and _decider(path, attempt_id, state, runs, depth + 1, memo) is None
-    memo[path.name] = answer
-    return answer
+    if read_decision(path, attempt_id, state) is not None:
+        return True
+    if plan_of(path, attempt_id, state) is not None:
+        return False
+    request = _request(path)
+    if request.get("no_pause"):
+        return False
+    return bool(request.get("pause")) or bool(gap_rows(marker) or theme_rows(marker) or cut_gaps(marker, path, attempt_id, state, set(), frozenset()))
 
 
-def _decider(root: Path, attempt_id: str, state: Mapping[str, Any], runs: Sequence[Path], depth: int, memo: dict[str, bool]) -> str | None:
-    """The run id of the nearest earlier run with other bytes of the documents if it stopped, else None.  The runs *runs* (newest first, those before *root* only) are read at most
-    ``ROUNDS_READ``: a run without a finished marker is skipped, a run of the same bytes is the same round, a run that does not read ends the search."""
-    from tools import requirement_lines  # it reads the receipts of the journal, which takes this module: up the layers only inside a function
-    from tools.model_records import as_recorded  # the owner of the name, read the same way
+def round_before(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> str | None:
+    """The run id of the earlier run of the project this one goes on after, or None: not more than one round in a row.  The earlier runs after this one in the order of the
+    last write of their journals, ``ROUNDS_READ`` of them, are read from the newest: a run without a finished marker is skipped, a run of the same bytes of the documents is the same
+    round and passes, a run that does not read ends the search (the stop stays); the first with other bytes decides — it stopped (``_stopped``), this run does not stop for a reason of
+    the marker; it did not, this one stops as usual."""
+    from tools import carry, requirement_lines  # the carry and the receipts take the journal and this module: up the layers only inside a function
+    from tools.model_records import as_recorded  # the owner of the name
 
+    root = Path(root).resolve()
+    state = state if state is not None else derive_state(root)
+    try:
+        runs = carry.earlier_runs(project_of(root), root.parent / "-")  # every run of the project, the newest first, by the last write of its journal as ``scan`` and ``next`` order them
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    names = [path.name for path in runs]
     mine: dict[str, str] | None = None  # read at the first earlier run that has a marking: a project without one costs nothing
-    for path in runs[:ROUNDS_READ]:
+    for path in (runs[names.index(root.name) + 1:] if root.name in names else runs)[:ROUNDS_READ]:  # the runs after this one: a later run is no round before it
         try:
             with as_recorded(path):  # its documents were edited since: the run is read as it was recorded, its receipts are not compared with the files again
                 read = _earlier(path)
@@ -450,26 +448,10 @@ def _decider(root: Path, attempt_id: str, state: Mapping[str, Any], runs: Sequen
                 common = mine.keys() & theirs.keys()
                 if not common or all(mine[name] == theirs[name] for name in common):
                     continue  # the same document, or none of the same: not another round
-                return path.name if _stopped(path, read, runs[runs.index(path) + 1:], depth, memo) else None
+                return path.name if _stopped(path, read) else None
         except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
             return None  # a run that does not read: the stop stays
     return None
-
-
-def round_before(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> str | None:
-    """The run id of the earlier run of the project this one goes on after, or None: not more than one round in a row.  The earlier runs (``ROUNDS_READ``) are read from the newest; a run of
-    the same bytes of the documents is the same round and passes; the first with other bytes decides — if it stopped (the human's answer is in it or the stop stands), this run does not stop
-    for a reason of the marker; if it did not (nothing was asked, or it went on after a round of its own), this one stops as usual."""
-    from tools import carry  # the carry takes the journal and this module: up the layers only inside a function
-
-    root = Path(root).resolve()
-    state = state if state is not None else derive_state(root)
-    try:
-        runs = carry.earlier_runs(project_of(root), root.parent / "-")  # every run of the project, the newest first, by the last write of its journal as ``scan`` and ``next`` order them
-    except (OSError, KeyError, TypeError, ValueError):
-        return None
-    names = [path.name for path in runs]
-    return _decider(root, attempt_id, state, runs[names.index(root.name) + 1:] if root.name in names else runs, 0, {})  # the runs after this one in that order: a later run is no round before it
 
 
 def pending_fix() -> str:
