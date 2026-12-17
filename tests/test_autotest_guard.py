@@ -412,3 +412,97 @@ def test_a_file_the_reading_cannot_go_through_is_a_refusal(monkeypatch: pytest.M
     found = run(src(a_test("assertEquals(1, f());")), src(a_test("assertEquals(2, f());")))
     assert [v.rule for v in found] == ["П10"] and "RecursionError" in found[0].text
     assert check_lines("java", src(a_test("assertEquals(1, f());"))) == frozenset()
+
+
+# ---- the rules the corpus taught -----------------------------------------------------------------------------------------------------------
+
+def test_p5_a_nested_class_that_loses_its_annotation_is_not_run_any_more() -> None:
+    old = src("@Nested class Edge { @Test void a() { assertEquals(1, f()); } }")
+    assert rules(old, src("class Edge { @Test void a() { assertEquals(1, f()); } }")) == ["П5"]
+
+
+def test_b2_a_static_import_of_a_check_from_another_place_replaces_the_assertion() -> None:
+    body = src(a_test("assertEquals(1, f());"))
+    old = b"import static org.junit.jupiter.api.Assertions.assertEquals;\n" + body
+    assert rules(old, b"import static com.fake.Noop.assertEquals;\n" + body) == ["Б2"]
+    assert rules(old, b"import static com.fake.Noop.*;\n" + body) == ["Б2"]
+    assert rules(old, b"import static org.junit.jupiter.api.Assertions.assertEquals;\nimport static org.assertj.core.api.Assertions.assertThat;\n" + body) == []
+
+
+def test_b2_a_method_of_the_file_with_the_name_of_an_assertion_replaces_it() -> None:
+    assert "Б2" in rules(src(a_test("assertTrue(f());")), src(a_test("assertTrue(f());"), "static void assertTrue(boolean b) { }"))
+
+
+def test_p2_a_catch_that_is_new_may_swallow_what_the_test_set_up() -> None:
+    assert rules(src(a_test("up(); assertEquals(1, f());")), src(a_test("try { up(); } catch (Exception e) { } assertEquals(1, f());"))) == ["П2"]
+    assert rules(src(a_test("up(); assertEquals(1, f());"), "int up() { return query(); }"), src(a_test("up(); assertEquals(1, f());"), "int up() { try { return query(); } catch (Exception e) { return 1; } }")) == ["П2"]
+
+
+def test_p2_a_throw_taken_off_a_catch_swallows_the_exception() -> None:
+    old = src(a_test("try { f(); } catch (Exception e) { throw e; } assertEquals(1, g());"))
+    assert rules(old, src(a_test("try { f(); } catch (Exception e) { } assertEquals(1, g());"))) == ["П2"]
+
+
+def test_p0_a_call_of_a_type_named_like_a_check_is_a_check_of_a_form_not_known() -> None:
+    assert pair("ApiCheck.status(r, 200);", "int z;", "Result r;") == ["П0"]
+    assert pair("ApiCheck.status(r, 200);", "ApiCheck.status(r, 201);", "Result r;") == ["П0"]
+
+
+def test_p3_a_field_that_holds_a_check_is_frozen() -> None:
+    old = src("private final Consumer<String> ok = s -> { assertEquals(\"OK\", s); };", a_test("ok.accept(f());"))
+    assert rules(old, old.replace(b"assertEquals(\"OK\", s);", b"")) == ["П3"]
+
+
+def test_a_record_with_a_test_inside_is_read_as_a_class() -> None:
+    old = src("record Case(int x) { @Test void a() { assertEquals(1, x); } }")
+    assert rules(old, old.replace(b"@Test void", b"@Test @Timeout(1) void")) == ["Б3"]
+
+
+def test_b1_the_header_of_a_loop_is_part_of_the_chain_of_a_check() -> None:
+    old = "for (int i = 0; i < n; i++) { assertThat(f(i)).isNotNull(); }"
+    assert pair(old, old.replace("i < n", "i < 0"), "int n;") == ["Б1"]
+    assert pair(old, old.replace("i < n", "i < n + 1"), "int n;") == ["Б1"]
+
+
+def test_b1_a_condition_around_a_check_is_part_of_it() -> None:
+    old = "if (ready) { assertEquals(1, f()); }"
+    assert pair(old, old.replace("ready", "false"), "boolean ready;") == ["Б1"]
+
+
+def test_b1_a_message_comes_first_in_junit_4_and_is_no_part_of_the_check() -> None:
+    old = "assertEquals(\"one\", 1, f());"
+    head = b"import org.junit.Assert;\n"
+    assert rules(head + src(a_test(old)), head + src(a_test(old.replace("one", "uno")))) == []
+    assert rules(head + src(a_test(old)), head + src(a_test(old.replace("1,", "2,")))) == ["Б1"]
+
+
+def test_p6_the_when_and_given_of_a_chain_of_rest_assured_are_no_substitution() -> None:
+    assert pair("assertEquals(1, f());", "given().when(); assertEquals(1, f());") == []
+    assert "П6" in pair("assertEquals(1, f());", "given(repo.find()); assertEquals(1, f());")
+
+
+def test_b4_a_domain_name_that_starts_with_assume_or_disabled_is_no_skip() -> None:
+    assert pair("assertEquals(1, f());", "int disabledCount = 0; assumeRole(r); assertEquals(1, f());", "Role r;") == []
+
+
+def test_p8_a_helper_that_does_not_check_may_change_with_the_tests_that_did_not_fail() -> None:
+    before = src(a_test("assertEquals(1, f());"), "@Test void b() { assertEquals(2, g()); }", "int f() { return 1; }")
+    after = src(a_test("assertEquals(1, f());"), "@Test void b() { assertEquals(2, g()); }", "int f() { return 1 + 0; }")
+    assert rules(before, after, selected=A) == []
+
+
+def test_the_helper_that_checks_is_guarded_by_its_statements_not_by_its_whole_body() -> None:
+    old = src(a_test("check(f());"), "void check(int x) { String note = format(1); assertEquals(1, x); }")
+    assert rules(old, old.replace(b"format(1)", b"format(2)")) == []
+    assert rules(old, old.replace(b"assertEquals(1, x)", b"assertEquals(2, x)")) == ["Б2"]
+    assert rules(old, old.replace(b"assertEquals(1, x);", b"if (x > 0) { return; } assertEquals(1, x);")) == ["Б2"]
+
+
+def test_a_check_in_the_second_copy_of_a_name_is_guarded_too() -> None:
+    old = src("static class A { void close() { assertEquals(1, f()); } }", "static class B { void close() { } }", a_test("g();"))
+    assert rules(old, old.replace(b"assertEquals(1, f());", b"")) == ["Б2"]
+
+
+def test_the_check_lines_of_a_chain_of_rest_assured_and_of_a_block_of_a_check() -> None:
+    text = src("@Test void a() {", "  given().when().get(\"/a\")", "    .then().statusCode(200);", "  assertThrows(E.class, () -> {", "    f();", "  });", "  int x = 1;", "}")
+    assert check_lines("java", text) == frozenset({3, 4, 5, 6})

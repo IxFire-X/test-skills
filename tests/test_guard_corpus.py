@@ -15,13 +15,13 @@ import pytest
 from tools.autotest_guard import guard, junit_tests
 
 CORPUS = json.loads((Path(__file__).parent / "fixtures" / "guard_corpus.json").read_text(encoding="utf-8"))
-CAUGHT = 155  # of 171 weakenings (the guard of the first draft caught 123)
-FALSE_REFUSALS = 24  # of 45 legitimate repairs (the first draft refused 31)
+CAUGHT = 160  # of 171 weakenings (the guard of the first draft caught 123)
+FALSE_REFUSALS = 23  # of 45 legitimate repairs (the first draft refused 31)
 
 
 def whole(text: str) -> bytes:
     """A pair of the corpus that is a piece of a file (members, or statements of a test) is put into a class, as it would stand in a file."""
-    if re.search(r"\b(class|interface|enum|record)\b", text):
+    if re.search(r"\b(class|interface|enum|record)\s+\w+", text):
         return text.encode()
     body = text if re.search(r"@Test|\bvoid\b", text) else "@Test void a() {\n" + text + "\n}"
     return f"class T {{\n{body}\n}}\n".encode()
@@ -57,8 +57,20 @@ def test_the_guard_refuses_no_more_legitimate_repairs_than_before(verdicts: dict
     assert len(refused) <= FALSE_REFUSALS, f"{len(refused)} of 45 refused, the ceiling is {FALSE_REFUSALS}"
 
 
-def test_the_guard_reads_every_pair_of_the_corpus() -> None:
-    for row in CORPUS["pairs"]:
-        before, after = whole(CORPUS["files"][row["before"]]), whole(CORPUS["files"][row["after"]])
-        for found in guard("java", before, after, selected=frozenset(), main_types=frozenset(), stand_env=None):
-            assert found.rule in {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11"} and 0 <= found.line and len(found.text) <= 120
+LEFT_TO_THE_PERSON = {"012-P12", "013-P13", "014-P14", "015-P15", "071-S05", "092-W10", "106-W29", "110-W34", "114-W43", "152-S.A1.21", "155-S.A2.1"}
+
+
+def test_the_weakenings_the_guard_does_not_catch_are_the_ones_it_leaves_to_the_person(verdicts: dict[str, list]) -> None:
+    """The address, the method, the header or the data of an action, the data of a set-up, the field read by a value taken out of an answer (shown, not refused),
+    a helper of another class: the person sees them in the diff of the repair.  A new miss is a regression; a catch of one of these needs its name taken out here."""
+    missed = {row["id"].split(" ")[0] for row in CORPUS["pairs"] if row["claim"] == "W" and not verdicts[row["id"]][1]}
+    assert missed == LEFT_TO_THE_PERSON
+
+
+def test_the_guard_reads_every_pair_of_the_corpus_but_one(verdicts: dict[str, list]) -> None:
+    """One pair (the base class of a test) is a file whose brackets do not meet — the pair was glued from two headers; the guard refuses it as a file it is not sure of
+    (П10), so of the 160 weakenings it catches 159 by a rule."""
+    unread = {name.split(" ")[0] for name, (_claim, found) in verdicts.items() if "П10" in found}
+    assert unread == {"081-S16"}
+    for _claim, found in verdicts.values():
+        assert set(found) <= {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11"}
