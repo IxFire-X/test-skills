@@ -279,7 +279,7 @@ def test_next_says_why_the_plan_is_written_anew_where_the_groups_do_not_carry(pa
     root = _repeat(pack, alone, _lines(1, 2))[0]
     status = flows._status(pack, alone["project"], root.name, "generator", "prepare")
     assert "--reuse-from" not in status["next_command"]
-    assert status["carry_reason"] == ("изменено или удалено требований: 2 из 3; кейсов прошлого прогона 3, переносится 1 — "
+    assert status["carry_reason"] == ("изменено или удалено требований: 2 из 3; кейсов прошлого прогона 3, могло бы перенестись 1 — "
                                       "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
 
 
@@ -298,7 +298,7 @@ def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path,
 def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: dict) -> None:
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")  # as the repeat read it: later tests changed it
     report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
-    line = (f"- Перенесено без переписывания: 2 из 3 кейсов — их требования и относящиеся к ним строки документов не изменились (прогон {source['run_root'].name[:8]}, "
+    line = (f"- Перенесено без переписывания: 2 из 3 кейсов — их требования и строки документов, по которым написаны проверки, не изменились (прогон {source['run_root'].name[:8]}, "
             "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")
     lines = run_report.render_markdown(report).splitlines()
     assert line in lines

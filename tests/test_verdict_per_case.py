@@ -181,18 +181,41 @@ def _random_source(rng: random.Random) -> dict[str, Any]:
     return source
 
 
-def test_what_the_old_rule_carried_the_new_one_carries() -> None:
-    rng, carried_before = random.Random(10), 0
+def _citing(source: dict[str, Any]) -> dict[str, set[str]]:
+    """Every requirement on its own line (the third, sixth …), some canonical requirements said to rest on the line of another one: ``{canonical id: the requirements whose
+    line it cites}``."""
+    count = len(source["source_requirements"])
+    rng = random.Random(count * 31 + len(source["test_cases"]))  # of the source alone: the draw of the sources is the same as before
+    cites: dict[str, set[str]] = {}
+    for row in source["requirements"]:
+        at = rng.randint(1, count) if rng.random() < 0.3 else 0
+        row["provenance"] = [f"docs/spec.md:{3 * at} — как у другого"] if at else []
+        cites[row["requirement_id"]] = {f"SREQ-{at:04}"} if at else set()
+    for number, row in enumerate(source["source_requirements"], start=1):
+        row["provenance"] = [f"docs/spec.md:{3 * number} — строка"]
+    return cites
+
+
+def test_what_the_old_rule_carried_the_new_one_carries_unless_a_case_rests_on_a_changed_line() -> None:
+    """The property holds for every draw whose cases rest on no changed line; the cases that do (a canonical requirement written from a line of a changed requirement)
+    are never carried: of the old rule they are the one thing the new one does not take."""
+    rng, carried_before, stale = random.Random(10), 0, 0
     for _ in range(400):
         source = _random_source(rng)
+        cites = _citing(source)
         texts = [row["text"] + (" иначе" if rng.random() < 0.25 else "") for row in source["source_requirements"] if rng.random() > 0.1]
         texts.insert(rng.randint(0, len(texts)), "новое")
-        rows = [_requirement(number, text) for number, text in enumerate(texts, start=1)]
+        rows = [_requirement(number, text, f"docs/spec.md:{3 * number} — x") for number, text in enumerate(texts, start=1)]
+        changed = {row["source_requirement_id"] for row in source["source_requirements"]} - carry._found_again(source["source_requirements"], rows).keys()
+        rests = {case["case_id"] for case in source["test_cases"] if any(cites[name] & changed for name in case["requirement_ids"])}
         old_cases, old_affected = _old_rule(source, rows)
         plan = carry_plan(source, rows)
-        assert old_cases <= set(_carried(plan)) and set(plan["affected"]) <= old_affected, (source, texts)
+        assert not rests & set(_carried(plan)), (source, texts)
+        if not rests:
+            assert old_cases <= set(_carried(plan)) and set(plan["affected"]) <= old_affected, (source, texts)
         carried_before += bool(old_cases)
-    assert carried_before > 50  # the draw carries, so the property is about something
+        stale += bool(rests & old_cases)
+    assert carried_before > 50 and stale > 10  # the draw carries and the draw rests on changed lines, so the property is about something
 
 
 # ---- a run with autotests -----------------------------------------------------------------------------------------------------------------------
@@ -218,7 +241,7 @@ def test_no_reason_says_the_cases_of_a_run_with_autotests_are_not_carried() -> N
 @pytest.mark.parametrize(("code", "said"), [
     ("CASE_REQ_CHANGED", "изменено или удалено требование кейса"),
     ("CASE_STALE_LINE", "проверка или данные кейса опираются на строку изменённого требования"),
-    ("CASE_NAMED_ID", "в тексте назван номер требования, который в новом прогоне другой"),
+    ("CASE_NAMED_ID", "в тексте назван номер требования, которое изменено или получило другой номер"),
     ("CASE_VARIANT", "вариант группы параметров идёт только вместе с остальными"),
     ("CASE_NO_COVER", "у требования нет кейса, который можно перенести"),
 ])

@@ -271,7 +271,7 @@ def test_a_cut_takes_what_belongs_to_its_requirements_under_their_new_numbers() 
     assert cut["source_to_canonical_mappings"] == [{"source_requirement_id": "SREQ-0007", "canonical_requirement_ids": ["CREQ-0002"]}]
     assert [(case["case_id"], case["display_order"]) for case in cut["test_cases"]] == [("TC-2", 1)]
     assert [row["capability_id"] for row in cut["operation_capabilities"]] == ["CAP-b", "CAP-idle"]  # «idle»: declared by the batch, called by no case
-    assert cut["analyst_questions"] == [{"question": "оба?", "requirement_ids": ["CREQ-0002"]}]
+    assert "analyst_questions" not in cut  # a question that names a requirement left out is not carried, whole or cut: the generator of the batch is given it
 
 
 def test_a_diagnostic_of_the_source_goes_unless_it_names_only_what_is_left_out() -> None:
@@ -356,7 +356,7 @@ def test_where_no_case_has_its_lines_confirmed_the_reason_says_so() -> None:
 
 def test_with_over_half_of_the_requirements_affected_the_reason_says_so() -> None:
     changed = TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11").replace("по фамилии", "по имени")
-    assert _chosen(changed)["reason"] == ("изменено или удалено требований: 2 из 3; кейсов прошлого прогона 3, переносится 1 — "
+    assert _chosen(changed)["reason"] == ("изменено или удалено требований: 2 из 3; кейсов прошлого прогона 3, могло бы перенестись 1 — "
                                           "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
 
 
@@ -364,7 +364,7 @@ def test_the_reason_counts_the_cases_a_changed_requirement_takes_with_it() -> No
     rows, blocks = _read(TEXT_OF_PAGE)
     source = {**_document(["", "", ""], [(1, 2, 3)]), "source_requirements": rows}  # one case checks all three
     chosen = carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11")))
-    assert chosen["reason"] == ("изменено или удалено требований: 1 из 3; кейсов прошлого прогона 1, переносится 0 — "
+    assert chosen["reason"] == ("изменено или удалено требований: 1 из 3; кейсов прошлого прогона 1, могло бы перенестись 0 — "
                                 "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
 
 
@@ -389,7 +389,7 @@ def test_the_reason_of_a_document_with_common_rules_says_how_many_cases_stay() -
     rows, blocks = _wide()
     source = {**_document([""] * 10, [tuple(range(1, 9)), (9,), (10,)]), "source_requirements": rows}
     text = "# Документ\n\n" + "".join(f"FR-{n}. Правило {n}{' и ещё' if n in (1, 9, 10) else ''}.\n\n" for n in range(1, 11))
-    assert carry_choice(source, blocks, *_read(text))["reason"] == ("изменено или удалено требований: 3 из 10; кейсов прошлого прогона 3, переносится 0 — "
+    assert carry_choice(source, blocks, *_read(text))["reason"] == ("изменено или удалено требований: 3 из 10; кейсов прошлого прогона 3, могло бы перенестись 0 — "
                                                                     "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
 
 
@@ -696,7 +696,7 @@ def test_a_removed_requirement_is_no_change_of_none() -> None:
     rows, blocks = _read(text)
     source = {**_document([""] * 10, [tuple(range(1, 11))]), "source_requirements": rows}  # one case checks all ten
     reason = carry_choice(source, blocks, *_read(text.replace("FR-1. Правило 1.\n\n", "")))["reason"]
-    assert reason.startswith("изменено или удалено требований: 1 из 9; кейсов прошлого прогона 1, переносится 0"), reason
+    assert reason.startswith("изменено или удалено требований: 1 из 9; кейсов прошлого прогона 1, могло бы перенестись 0"), reason
 
 
 def test_a_package_that_changed_is_said_in_a_short_phrase_without_the_fingerprints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
