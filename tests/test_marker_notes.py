@@ -43,6 +43,14 @@ def test_stray_dash_keeps_a_pair_a_pair() -> None:
     assert scope_pause.gap_rows(_marker([line])) == []
 
 
+def test_a_pair_that_splits_into_four_parts_is_no_gap_and_no_block() -> None:
+    line = "SREQ-0002: вход — неверный — по документу: ответ 400 — с текстом; по коду: ответ 401"
+    assert len(line.split(" — ")) == 4 and parse_note(line)["kind"] == "pair"
+    assert scope_pause.gap_rows(_marker([line])) == []
+    text = analyst_questions([line])
+    assert "## SREQ-0002" not in text and "## Расхождения кода и требований" in text
+
+
 def test_a_pair_with_an_empty_half_is_shown_as_it_is() -> None:
     note = parse_note("SREQ-0001: вход — по документу: ; по коду: вход открыт")
     assert (note["kind"], note["doc"], note["code"]) == ("sentence", "", "")
