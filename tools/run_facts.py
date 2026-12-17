@@ -226,7 +226,7 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
     """``human_summary`` of a run of cases only, from the same outcome the report draws; nothing before the verdict of the review."""
     if manifest.get("policy_profile") != PROFILE_CASES_ONLY:
         return {}
-    from tools.carry import earlier_run_said  # the carry is above this module: up the layers only inside a function
+    from tools.carry import carry_state, earlier_run_said  # the carry is above this module: up the layers only inside a function
     from tools.openspec_scope import summary_tail
     from tools.orchestrate_test_case_revision import acceptance_summary
     from tools.pilot_state import openspec_code_lines, read_effective_canonical_if_present
@@ -245,6 +245,7 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
         shown = None if csv is None else csv.relative_to(Path(project).resolve()).as_posix()
     except ValueError:
         shown = str(csv)
+    state = carry_state(root, attempt_id, state)  # a repeat reads its journal once for what the line says of the earlier set; a run that carries nothing reads none for it
     new_only = _new_only(project, root, attempt_id, document, state)
     previous = None if not new_only or new_only[0] is None else earlier_run_said(root, attempt_id, state)  # the earlier set is named where the second file is told of
     return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file(), new_only, previous), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only

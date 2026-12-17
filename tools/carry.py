@@ -2080,6 +2080,23 @@ def carries(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None)
     return publication_in(state if state is not None else derive_state(Path(root)), attempt_id, CARRIED_KIND) is not None
 
 
+def carry_state(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Any] | None:
+    """The state of the run for what asks of the carry after: *state* where given; else, where the receipt ``carried-cases`` of the attempt is on the disk, the state of the run, read
+    once — so that :func:`carries` and :func:`earlier_run_said` do not read the journal each for itself; None where the run carries nothing (its journal is not read for it)."""
+    from tools.pilot_state import receipt_target  # the one name of the place of a receipt: the facade holds it
+
+    if state is not None:
+        return state
+    try:
+        if not receipt_target(Path(root), attempt_id, CARRIED_KIND).is_file():
+            return None
+    except (OSError, ValueError):
+        return None
+    from tools.run_journal import derive_state  # the journal of a run is above this module: up the layers only inside a function
+
+    return derive_state(Path(root))
+
+
 def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> Path | None:
     """The second CSV of a repeat that carries, beside the CSV of the set: only the cases of *effective* written anew (by the id and digest the receipt ``carried-cases`` names), in the
     folder of the set, created once — the same bytes again are the file that is there.  None where the run carries nothing or nothing was written anew; the path where it is."""
