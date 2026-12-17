@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import stat
+import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -17,6 +18,7 @@ from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, spent_stages
 from tools.model_inputs import ModelReuseMismatch
+from tools.model_steps import read_model_request
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
@@ -579,6 +581,27 @@ def _refuse_unready(stage: str, step: Mapping[str, Any]) -> None:
         raise ValueError(f"STAGE_WAITS: {stage}: {step['waits']}; fix: сначала prepare и submit этой стадии")
 
 
+CLAIMED = ("context-marker:", "tc-generator:BATCH-")  # the stages that can go to several hands at once: a part of the marker, a batch of the generator
+
+
+def _refuse_claimed(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, step: Mapping[str, Any], invocation_id: str | None) -> None:
+    """A part or a batch has one owner — the label of the call that wrote its request — and one slot and one retry, which a second hand spoils.  A label
+    that is not the owner's, on a stage that is open, is refused with the command that goes on under the owner's.  Not a claim: no label, a label the code
+    gave (a first call without one), a stage with its answer (``prepare`` answered it before)."""
+    asked = _events(state, attempt_id, stage, "MODEL_REQUESTED")
+    if invocation_id is None or not asked or not stage.startswith(CLAIMED):
+        return
+    owner = str(read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"]))["invocation_id"])
+    if invocation_id == owner or owner == (step.get("invocation") or stage.replace(":", "-")):
+        return
+    from tools.run_scan import printed_or  # up the layers: run_scan reads the steps
+
+    command = (f"{printed_or(sys.executable, '<python>')} -m tools.api prepare --run-root {printed_or(root, '<прогон>')} --stage {printed_or(stage, '<стадия>')} "
+               f"--invocation-id {printed_or(owner, '<метка владельца>')}")
+    raise ValueError(f"STAGE_CLAIMED: {stage}: стадию открыла метка {owner}, метка {invocation_id} её не берёт — у стадии один слот и один повтор, второй вызов их портит; "
+                     f"fix: продолжай под меткой владельца, `{command}` даст тот же запрос и тот же слот")
+
+
 LOST_WORD_MARK = "codeword-lost-"  # + the stage as its slot is named (``:`` → ``-``): one file for each, created once and never changed
 
 
@@ -712,6 +735,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     if stage == REPAIR_GENERATOR:  # the repair works on the bytes the run was made on: before the model is asked, the files of the delta are what materialize left
         _refuse_changed_files(project, root, attempt_id)
     if reuse_from is None:
+        _refuse_claimed(root, state, attempt_id, stage, step, invocation_id)
         _refuse_linked_inbox(root)
     else:  # every condition on the source, before anything is written; the label and the statement of the session are the source's
         try:
