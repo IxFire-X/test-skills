@@ -10,4 +10,4 @@ The guard has already refused any change of a check, an expected value, an annot
    - a new `import` of a class whose simple name already stands in the file (a client that came with `*` is replaced by another of the same name);
    - the address of the request in a shared helper replaced by a literal: it touches every test of the file, not only the failed ones;
    - a header that looks like a switch (`X-Mock-Status: 201`, `X-Test-Mode: on`): it asks the stand for the answer instead of the application.
-4. Do not mend the change yourself; do not read the project beyond the files you were given. The form is `schemas/autotest-reviewer-repair-output.schema.json`; `repair_digest` is put by `submit`.
+4. Do not mend the change yourself; do not read the project beyond the files you were given. The form is `schemas/autotest-reviewer-repair-output.schema.json` — it is among the files you read: open it before you answer. The `reason` of a group is at most 300 signs, the `reason` of the verdict at most 600, a warning at most 600; `repair_digest` is put by `submit`.

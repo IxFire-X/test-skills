@@ -225,13 +225,18 @@ def output_warning(project: Path, byte_count: int, limits: Mapping[str, Any] | N
     return OUTPUT_LARGE if byte_count > limit else None
 
 
+ANSWER_SCHEMAS = frozenset({("autotest-reviewer", "repair")})  # the role and the mode whose answer has its form among the files it reads: a reviewer that was not told to read it answered in another form
+
+
 def role_files(role: str, modes: tuple[str, ...] = ()) -> list[Path]:
-    """The files of a role; ``modes`` adds the insert of a rare mode (``modes/<mode>.md``, W3.2), read only by a run in that mode."""
+    """The files of a role; ``modes`` adds the insert of a rare mode (``modes/<mode>.md``, W3.2), read only by a run in that mode — and, for the mode of ``ANSWER_SCHEMAS``, the schema of
+    its answer before the inserts (the insert of the mode stays the last file)."""
     base = PACK / "skills" / role
     if not (base / "SKILL.md").is_file():
         raise ValueError(f"unknown role: {role}")
     # tc-to-autotest also reads assets/ (the Java/Python conventions)
     return [base / "SKILL.md", *sorted(path for folder in ("references", "assets") for path in (base / folder).rglob("*") if path.is_file()),
+            *(schema for mode in modes if (role, mode) in ANSWER_SCHEMAS and (schema := PACK / "schemas" / f"{role}-{mode}-output.schema.json").is_file()),
             *(insert for mode in modes if (insert := base / "modes" / f"{mode}.md").is_file())]
 
 

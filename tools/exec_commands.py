@@ -646,6 +646,11 @@ def _pipeline_line(subcommand: str, project: Any, run_id: str, *tail: str) -> st
     return command_text([sys.executable, "-m", "tools.run_pipeline", subcommand, "--project", str(project), "--run", run_id, *tail])
 
 
+def _api_line(subcommand: str, root: Any, *tail: str) -> str:
+    """``python -m tools.api <subcommand> --run-root <run> …`` for a person: ``prepare`` and ``submit`` are the commands of ``tools.api``, ``run_pipeline`` has neither."""
+    return command_text([sys.executable, "-m", "tools.api", subcommand, "--run-root", str(root), *tail])
+
+
 def _command_line(tokens: Sequence[str]) -> str:
     """The command for a refusal's fix: its text, or the note that it cannot be printed."""
     try:
@@ -1213,7 +1218,7 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
         return None
     publish_repair_input(root, attempt_id, document)
     return repair_circle.question(document, failed=len(failed), total=int((report.get("stats") or {}).get("total") or len(failed)),
-                                  repair=_pipeline_line("prepare", project, run, "--stage", repair_circle.GENERATOR_STAGE), close=_pipeline_line("finish", project, run),
+                                  repair=_api_line("prepare", root, "--stage", repair_circle.GENERATOR_STAGE), close=_pipeline_line("finish", project, run),
                                   rest=repair_circle.rest_kinds(failed), nested=nested)
 
 

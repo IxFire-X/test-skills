@@ -679,3 +679,14 @@ def test_a_project_that_moved_is_answered_by_the_closing_after_every_step_of_the
 
     assert (status["state"], status["next"]["verb"], status["waiting_for"]) == ("closure", "finish", "human")
     assert "--new-run" not in str(status.get("recovery")) and set(status.get("drift") or {}) <= {"changed"} and "--new-run" not in status.get("next_command", "")
+
+
+def test_the_prepare_of_the_reviewer_of_the_repair_lists_the_schema_of_its_answer_among_the_files_it_reads(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    code, output = prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
+
+    names = [Path(path).name for path in output["result"]["read"]["role_files"]]
+    assert code == 0 and names[-2:] == ["autotest-reviewer-repair-output.schema.json", "repair.md"], names
