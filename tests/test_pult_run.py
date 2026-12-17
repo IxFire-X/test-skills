@@ -117,3 +117,33 @@ def test_an_old_page_is_not_left_behind_a_page_that_failed(tmp_path: Path, monke
     monkeypatch.setattr(pult, "build", broken)
     write_report(run["project"], run["run_root"].name)
     assert _pages(run) == []
+
+
+def test_what_the_marker_and_the_generator_ask_reaches_the_build_in_its_form(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import orchestrate_test_case_revision as revision
+    from tools import pult, requirement_lines, run_report
+
+    document = {"source_requirements": [{"source_requirement_id": "SREQ-1"}], "document_id": "TCDOC-x", "revision": 3}
+    seen: dict = {}
+    monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (document, False))
+    monkeypatch.setattr(revision, "shown_numbers", lambda *_args: {})
+    monkeypatch.setattr(requirement_lines, "receipt_documents", lambda *_args: {})
+    monkeypatch.setattr(pult, "build", lambda *args, **_given: seen.update(args=args) or {"data": None, "reason": "NO_NUMBER"})
+    unclear = [{"source_requirement_id": "SREQ-1", "source": "SREQ-1 вопрос", "unclear": "что со статусом", "question": "Какой статус?", "warning": "w"},
+               {"source_requirement_id": "SREQ-1", "source": "SREQ-1", "mark": "TBD", "text": "слова"}]
+    generated = [{"requirement_ids": ["CREQ-1"], "question": "Сколько живёт токен?"}]
+    pair = "SREQ-1: вход — по документу: отказ; по коду: пускает"
+    name, data, said = run_report._page(Path("."), {}, [pair, "SREQ-9: чужое — по документу: а; по коду: б"], "a", {"events": []}, unclear, generated)
+    notes, asked = seen["args"][4], seen["args"][5]
+    assert (name, data, said) == (None, None, {"error": "NO_NUMBER"})
+    assert asked == [{"source_requirement_id": "SREQ-1", "what": "что со статусом", "ask": "Какой статус?"},
+                     {"source_requirement_id": "SREQ-1", "what": "в тексте требования отмечена неясность («TBD»)", "ask": "Какое поведение требуется?"},
+                     {"requirement_ids": ["CREQ-1"], "what": "", "ask": "Сколько живёт токен?"}]
+    assert [(note["kind"], note["number"]) for note in notes] == [("pair", "SREQ-1"), ("pair", "SREQ-9")]  # every line of the marker is a note, in its order
+
+
+def test_a_set_that_cannot_be_read_is_a_code_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_report
+
+    monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (None, True))
+    assert run_report._page(Path("."), {}, [], "a", {"events": []}, [], [])[2] == {"error": "UNREADABLE"}

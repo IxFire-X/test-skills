@@ -2100,11 +2100,20 @@ def _largest_step_lines(totals: Mapping[str, Any]) -> list[str]:
     return [f"Самый крупный шаг модели — {round(100 * size / window)} % окна ({totals['largest_step_stage']}, вход с ролью {size // 1000} КБ из {window // 1000} КБ). {LARGEST_STEP_NOTE}", ""]
 
 
+def _page_lines(report: Mapping[str, Any]) -> list[str]:
+    page = report.get("page") or {}
+    if "file" in page:
+        return [f"Страница приёмки: {page['file']} — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте."]
+    if "error" in page:
+        return [f"Страница приёмки не собрана: {page['error']}."]
+    return ["Страницы приёмки нет: набор не принят."] if "none" in page else []
+
+
 def render_markdown(report: Mapping[str, Any]) -> str:
     counts = report["counts"]
     totals = report.get("model_totals") or model_totals(report["model_calls"])
     lines = [
-        f"# Отчёт прогона {report['run_id']}", "", *_acceptance_lines(report), f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", "",
+        f"# Отчёт прогона {report['run_id']}", "", *_acceptance_lines(report), f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *_page_lines(report), "",
         *(_carried_part(report) if report.get("carried_cases") else []),
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
@@ -2233,17 +2242,64 @@ def _write_report(project: Path, run_id: str) -> list[str]:
         imported = {**imported, "verdict_texts": _verdict_texts(root, kept)}  # so do the texts of the cases and of the verdicts
     state = pilot_state.derive_state(root)  # one journal for both lists of questions below
     last = str(state["attempts"][-1]["attempt_id"]) if state["attempts"] else None
-    questions = analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=_unclear_texts(root), generated=_generator_questions(root, last), code=pilot_state.openspec_code_lines(root, last, state))
+    unclear, generated = _unclear_texts(root), _generator_questions(root, last)
+    questions = analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state))
+    page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated)
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
-        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "analyst_other": other_questions(questions)}).encode("utf-8"),  # the count is for the text only
+        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "analyst_other": other_questions(questions), "page": page}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
+        **({page_name: page_data} if page_name and page_data else {}),
     }
     written = []
     for name, data in outputs.items():
         atomic_write_confined_bytes_at_root(project, root, root / name, data)
         written.append(str(root / name))
+    if not page_name:
+        _drop_pages(project, root)  # a page of an earlier report is no page of this one
     return written
+
+
+def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],
+          generated: Sequence[Mapping[str, Any]]) -> tuple[str | None, bytes | None, dict[str, str]]:
+    """``(name, bytes, what the report says)`` of the page of the acceptance of the accepted set, built from ``pult.build`` (the numbers of the first lines of the report are its numbers too).
+    No accepted set: no page; a page that cannot be built is a code (the report is written whatever)."""
+    from tools import orchestrate_test_case_revision, pilot_state, pult, pult_page
+    from tools.marker_notes import marker_notes
+    from tools.requirement_lines import receipt_documents
+
+    document, unreadable = _effective_document(root, attempt_id)
+    if document is None:
+        return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET"}
+    try:
+        asked = [{"source_requirement_id": row["source_requirement_id"], "what": f"в тексте требования отмечена неясность («{row['mark']}»)", "ask": "Какое поведение требуется?"} if "mark" in row
+                 else {"source_requirement_id": row["source_requirement_id"], "what": row["unclear"], "ask": row["question"]} for row in unclear]
+        asked += [{"requirement_ids": row["requirement_ids"], "what": "", "ask": row["question"]} for row in generated]
+        execution = automation = None
+        if report.get("execution_stats"):
+            try:
+                execution = pilot_state.read_attempt_receipt(root, str(attempt_id), "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+                automation = automation_artifact(root, list(state["events"]))
+            except (KeyError, OSError, TypeError, ValueError):
+                execution = automation = None  # no proof by the tests: the page says nothing of it
+        known = {str(row["source_requirement_id"]) for row in document["source_requirements"]}
+        facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), orchestrate_test_case_revision.shown_numbers(root, str(attempt_id), document),
+                           marker_notes(warnings, known), asked, execution, automation)
+        if facts["data"] is None:
+            return None, None, {"error": facts["reason"]}
+        name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"
+        return name, pult_page.page(facts["data"]), {"file": name}
+    except (KeyError, OSError, TypeError, ValueError, IndexError, AttributeError):
+        return None, None, {"error": "BUILD_ERROR"}
+
+
+def _drop_pages(project: Path, root: Path) -> None:
+    from tools.confined_output import read_confined_bytes, remove_confined_bytes_if_equal
+
+    for path in sorted((root / "published").glob("*.priemka.html")) if (root / "published").is_dir() else []:
+        data = read_confined_bytes(project, root, path)
+        if data is not None:
+            remove_confined_bytes_if_equal(project, root, path, data)
 
 
 def _unclear_texts(root: Path) -> list[dict[str, str]]:
