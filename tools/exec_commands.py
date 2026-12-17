@@ -1100,7 +1100,7 @@ def _method_names(root: Path) -> dict[str, str]:
 
 def _circle_open(root: Path, attempt_id: str) -> bool:
     """The attempt is open and the input of a repair was published for it: ``finish`` closes it by the result that is recorded."""
-    from tools.pilot_state import publication_in  # the receipts the journal publishes
+    from tools.run_receipts import publication_in  # the receipts the journal publishes, from the file that owns them
     from tools.run_journal import derive_state  # the journal: the attempt and its publications
 
     state = derive_state(root)

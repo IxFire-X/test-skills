@@ -1026,8 +1026,8 @@ def _repair_facts(project: Path, root: Path, attempt_id: str | None, events: Seq
 def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     """The lines of the repair in the report: what the model decided is told as its word — who it called wrong with the quotation it gave and whether the quotation is of the
     requirement or of the case — and how the change was reviewed."""
-    from tools.case_projections import escape_inline
-    from tools.publish_test_case_bundle import plural
+    from tools.case_projections import escape_inline  # a quotation of the model goes into the report as plain text
+    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it
 
     found = report.get("repair")
     if not found:

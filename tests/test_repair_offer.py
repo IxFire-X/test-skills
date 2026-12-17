@@ -55,7 +55,7 @@ def test_with_the_circle_on_a_failed_set_up_leaves_the_attempt_open_and_asks_one
 
     assert code == 0 and output["finalization"] == "open" and output["accepted"] is False and _state(run_root, attempt_id) != "TERMINAL"
     text = output["repair"]["text"]
-    assert text.startswith("Упал 1 тест из 1. 1 — не дошёл до проверки: сервер ответил 403 на подготовке (1). Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; ")
+    assert text.startswith("Упал 1 тест из 1. 1 — проверка кейса не выполнялась: сервер ответил 403 на подготовке (1). Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; ")
     assert "prepare" in output["repair"]["repair"] and "tc-to-autotest:repair" in output["repair"]["repair"] and "finish" in output["repair"]["close"]
     assert text.endswith("до 4 вызовов модели. Да — " + output["repair"]["repair"] + "; закрыть как есть — " + output["repair"]["close"] + ".")
 

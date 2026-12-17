@@ -261,7 +261,7 @@ def question(document: Mapping[str, Any], *, failed: int, total: int, repair: st
         causes.append(f"и ещё {more}")
     chosen = document["selected_count"]
     others = failed - chosen
-    text = (f"{_plural(failed, 'Упал', 'Упало', 'Упало')} {failed} {_plural(failed, 'тест', 'теста', 'тестов')} из {total}. {chosen} — {_plural(chosen, 'не дошёл', 'не дошли', 'не дошли')} до проверки: {'; '.join(causes)}. "
+    text = (f"{_plural(failed, 'Упал', 'Упало', 'Упало')} {failed} {_plural(failed, 'тест', 'теста', 'тестов')} из {total}. {chosen} — проверка кейса не выполнялась: {'; '.join(causes)}. "
             + (f"{others} — проверка не сошлась, их починка не трогает. " if others > 0 else "")
             + f"Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; {CALLS}. Да — {repair}; закрыть как есть — {close}.")
     return {"text": text, "causes": causes, "selected": chosen, "calls": CALLS, "repair": repair, "close": close}
