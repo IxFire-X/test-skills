@@ -249,3 +249,25 @@ def test_a_row_of_a_table_gets_no_place_in_the_row() -> None:
 def test_a_line_of_text_keeps_the_end_of_the_line() -> None:
     item = _compose(FENCED, 3)
     assert item["insert_after"] == "FR-01. Ответ сервиса такой:" and item["after_block"] is False and item["last_line"] == 3
+
+
+UNCLOSED = "# T\n\nFR-01. Пример:\n~~~\nкод\nещё код\n"
+
+
+def test_a_block_of_code_that_is_not_closed_goes_to_the_end_of_the_document() -> None:
+    item = _compose(UNCLOSED, 5)
+    assert item["insert_after"] is None and item["after_block"] is True and item["last_line"] == 6
+
+
+def test_a_requirement_before_the_block_and_the_line_after_it_keep_the_end_of_the_line() -> None:
+    assert [_compose(FENCED, line)["after_block"] for line in (3, 10)] == [False, False]  # the line of the text above the block, the text below it
+
+
+def test_the_header_row_of_a_table_is_in_the_block_too() -> None:
+    item = _compose(TABLE, 5)
+    assert item["after_block"] is True and item["last_line"] == 8 and item["insert_after"] is None
+
+
+def test_the_skill_names_the_line_of_its_own_after_a_block() -> None:
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
+    assert "`after_block`" in skill and "a line of its own after `last_line`" in skill

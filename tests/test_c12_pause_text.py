@@ -255,7 +255,7 @@ def test_the_first_seven_are_the_gaps_and_the_marks_then_5xx_then_the_order_of_t
 def test_the_items_for_the_agent_hold_the_requirement_the_place_and_the_phrase(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     item = _prepare(capsys, _run(tmp_path, monkeypatch, capsys, [STATUS_1, TEXT_3]))["pause_items"][0]
     assert item == {"n": 1, "kind": "question", "group": "статус", "requirement": "SREQ-0001", "path": DOC, "line": 3, "last_line": 3, "quote": "FR-01. Телефон владельца — 10 цифр.",
-                    "unclear": "документ не называет статус отказа", "ask": "какой статус вернуть при отказе?", "insert_after": "FR-01. Телефон владельца — 10 цифр.", "phrase": "Статус ответа — {…}."}
+                    "unclear": "документ не называет статус отказа", "ask": "какой статус вернуть при отказе?", "insert_after": "FR-01. Телефон владельца — 10 цифр.", "after_block": False, "phrase": "Статус ответа — {…}."}
 
 
 # ---- a request alone, and the other stops -------------------------------------------------------------------------------------------------------------

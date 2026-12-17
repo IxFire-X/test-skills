@@ -155,7 +155,7 @@ def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     here = str(source["path"]) if source is not None and source["path"] else ""
     unclear, ask = (_words(row[key], row["requirement"], lambda code: named(code, here)) for key in ("unclear", "ask"))
     item: dict[str, Any] = {"n": at, "kind": row["kind"], "group": row["group"], "requirement": row["requirement"], "path": None, "line": None, "last_line": None, "quote": None,
-                            "unclear": unclear, "ask": ask, "insert_after": None, "phrase": ""}
+                            "unclear": unclear, "ask": ask, "insert_after": None, "after_block": False, "phrase": ""}
     if not _located(source, documents):
         return item
     path, (first, last) = source["path"], source["lines"]
@@ -164,9 +164,37 @@ def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     item.update(path=path, line=first, last_line=last)
     if shown_line(path, str(source["text"])) is not None and shown_line(path, start) is not None and shown_line(path, end) is not None:  # the whole block is judged, not the part shown
         item.update(quote=_start(start), insert_after=_tail(end))
+    block = _block_end(lines, first, last)
+    if block is not None:  # the end of a row of a table, of a line of a block of code is no place for a phrase: a line of its own after the block, the words of the line are not quoted
+        item.update(last_line=block, insert_after=None, after_block=True)
     if row["group"] in PHRASES:  # a gap, a mark and any other question have no phrase: an answer «да» would go into the document as the word «да.»
-        item["phrase"] = PHRASES[row["group"]][0 if is_russian(end) else 1]
+        item["phrase"] = PHRASES[row["group"]][0 if is_russian(" ".join(lines[max(0, first - 6):last]) if block is not None else end) else 1]  # a line of code has no language of its own: the lines above it
     return item
+
+
+def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
+    """The last line of the block of code (between two fences) or of the table (rows that begin with ``|``) that the lines *first*–*last* touch; None for a line of plain text.  One pass
+    over the lines up to *last*; a block of code that is not closed goes to the end of the document."""
+    fence: tuple[str, int] | None = None
+    for number, line in enumerate(lines, start=1):
+        if fence is None and number > last:
+            break
+        word = line.strip()
+        if fence is None:
+            if word[:3] in ("```", "~~~"):
+                fence = (word[0], len(word) - len(word.lstrip(word[0])))
+        elif word.startswith(fence[0] * fence[1]) and not word.strip(fence[0]):
+            if number >= first:  # the fence was opened at *last* or before: the block is touched
+                return number
+            fence = None
+    if fence is not None:
+        return len(lines)
+    end = last
+    if lines[end - 1].lstrip().startswith("|"):
+        while end < len(lines) and lines[end].lstrip().startswith("|"):
+            end += 1
+        return end
+    return None
 
 
 def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True) -> str:
