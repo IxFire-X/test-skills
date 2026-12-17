@@ -12,7 +12,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping, Sequence
 
 from tools import call_trace
 from tools.clock import utc_now_z
@@ -253,12 +253,13 @@ def _of_attempt(row: object, attempt: str | None) -> bool:
     return isinstance(row, dict) and (attempt is None or row.get("attempt") in (None, attempt))
 
 
-def _refused_answers(run_root: object, attempt: str | None) -> list[tuple[str, int]]:
-    """``(stage, call)`` of the refused answers the journal holds; with ``attempt``, of the events from its ``ATTEMPT_CREATED`` to the next one."""
+def _refused_answers(run_root: object, attempt: str | None, events: Sequence[Mapping[str, Any]] | None = None) -> list[tuple[str, int]]:
+    """``(stage, call)`` of the refused answers the journal holds; with ``attempt``, of the events from its ``ATTEMPT_CREATED`` to the next one.  *events*: the journal as a
+    command that has derived it already reads it (no second derivation)."""
     from tools import pilot_state
 
     current, found = None, []
-    for event in pilot_state.derive_state(Path(str(run_root)))["events"]:
+    for event in events if events is not None else pilot_state.derive_state(Path(str(run_root)))["events"]:
         if event["event_type"] == "ATTEMPT_CREATED":
             current = event["attempt_id"]
         elif event["event_type"] == "COMMAND_REFUSED" and "stage_instance_id" in event and attempt in (None, current):
@@ -266,12 +267,12 @@ def _refused_answers(run_root: object, attempt: str | None) -> list[tuple[str, i
     return found
 
 
-def stage_refused(run_root: object, stage: str, attempt: str | None = None, checks: bool = True) -> bool:
+def stage_refused(run_root: object, stage: str, attempt: str | None = None, checks: bool = True, events: Sequence[Mapping[str, Any]] | None = None) -> bool:
     """Whether an answer of the stage was refused already, in ``attempt`` when it is given — by the journal, or, with ``checks``, by a check (a line
     of ``DRY_RUN_REFUSALS``, which has no event: it can only make the next refusal spend the retry): a refusal of an earlier attempt of the run is no
     refusal of this one.  The one retry of a stage is spent by the refusal of the answer that follows such a refusal; a first answer given with the
     flag is a first answer."""
-    return (any(found == stage for found, _call in _refused_answers(run_root, attempt))
+    return (any(found == stage for found, _call in _refused_answers(run_root, attempt, events))
             or checks and any(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage
                               for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS)))
 

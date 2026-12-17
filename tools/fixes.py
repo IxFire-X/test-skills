@@ -58,6 +58,8 @@ FIXES: dict[str, str] = {
     "REVIEW_SUCCESSOR_DOCUMENT": "в этом ревью целый документ (successor_document) не принимается — только правки: дай исправления правками "
                                  "artifacts.successor_edits (SKILL tc-reviewer, AUTO_FIX), целый документ убери; отдай ответ единственным "
                                  "повтором стадии (--transport-attempts 2)",
+    "REVIEW_BLOCKING_NO_CASE": "BLOCKING-замечание не называет кейсов, и пакет отклонил бы весь набор: о части кейсов — назови их в related_ids; общее пожелание — "
+                               "severity WARNING; негоден весь набор — подай тот же ответ ещё раз единственным повтором стадии (--transport-attempts 2)",
     "REVIEW_CODEWORD_NAMED": "ревьюер назвал контрольное слово генератора — он видел задачу генератора: проведи ревью в новой сессии "
                              "(/clear или новое окно: «проведи ревью test-skills <run_id>») и подай её ответ; ревью в той же сессии — "
                              "только если человек согласен: prepare с --fresh-context no --accept-self-review",
@@ -610,7 +612,7 @@ _FAMILY_CODES = {
     "FIX_ANSWER": """ANSWER_FILE_UNREADABLE ANSWER_JSON_INVALID MODEL_OUTPUT_TRUNCATED MODEL_STAGE_ARTIFACT_INVALID MODEL_RESPONSE_DIGEST_MISMATCH BATCH_ID_CONFLICT
         BATCH_PARTITION_CONFLICT BATCH_SEMANTIC_CONFLICT BATCH_CAPABILITY_CONFLICT BATCH_UNCOVERED_REQUIREMENT IMPORT_CASE_LINKS IMPORT_HUMAN_FIELD_CHANGED
         IMPORT_TRACE_CHANGED CONTEXT_MARKER_OPENSPEC CONTEXT_MARKER_REQUIREMENT_LABELS CONTEXT_MARKER_REQUIREMENT_OUTSIDE_SECTION SOURCE_REQUIREMENT_ORDER
-        PLAN_ANSWER_INVALID SCOPE_ANSWER_INVALID SCOPE_UNKNOWN_REQUIREMENT STAND_URL_NAME ORCHESTRATION_SELECTION REVIEW_DECISION_INVALID REVIEW_EVIDENCE_INVALID
+        PLAN_ANSWER_INVALID SCOPE_ANSWER_INVALID SCOPE_UNKNOWN_REQUIREMENT STAND_URL_NAME ORCHESTRATION_SELECTION REVIEW_BLOCKING_NO_CASE REVIEW_DECISION_INVALID REVIEW_EVIDENCE_INVALID
         REVIEW_SUCCESSOR_DOCUMENT REVIEWER_EVIDENCE_DUPLICATE REVIEWER_EVIDENCE_PATH_UNKNOWN REWORK_ANSWER_FORM REWORK_CASE_IDENTITY REWORK_CASE_SET
         REWORK_FOREIGN_CASE_CHANGED REWORK_INVALID REWORK_REVIEW_FIX REWORK_REVIEW_CASES
         REWORK_REVIEW_CANDIDATE REWORK_FINAL_INVALID SETUP_PRECONDITION_UNKNOWN AUTOMATION_MISSING_SETUP_COVERAGE AUTOMATION_ORPHAN_FILE

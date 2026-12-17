@@ -469,10 +469,11 @@ _RETRY_EXHAUSTED_FIX = ("fix: python -m tools.run_pipeline finish --project <pro
                         "для стадии автоматизации finish --abandon STAGE_RETRY_EXHAUSTED, до ревью кейсов — scan --new-run")
 
 
-def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: str, value: Mapping[str, Any]) -> None:
+def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: str, value: Mapping[str, Any], transport_attempts: int = 1) -> None:
     """The reviewer's decision against the requested candidate before the answer is written — select would refuse
     it after the ledger is closed, with no way out; here the stage keeps its one retry.  A run whose candidate the journal
-    cannot assemble (in a run of an earlier version) is left to select as before."""
+    cannot assemble (in a run of an earlier version) is left to select as before.  A blocking finding that names no case beside ones that do is asked about once, at
+    the first answer of the stage: the same answer again (the retry, or after any refusal of the stage) is taken as it is, the last word is the reviewer's."""
     from tools.canonical_document import document_sha256
     from tools.orchestrate_test_case_revision import OrchestrationError, _run_imported, journal_assembly, review_decision
 
@@ -499,6 +500,15 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
         rows = "; ".join(f"{row.get('path') or '/'} {row.get('code')}" for row in error.diagnostics[:8])
         raise ValueError(f"REVIEW_DECISION_INVALID: {rows}; fix: это ошибка ответа ревьюера — исправь решение и отдай его "
                          "единственным повтором стадии (--transport-attempts 2), ничего не записано") from None
+    from tools.json_cli import stage_refused  # the journal of the refusals: read here only, as the check that spends the retry
+    from tools.revision_selection import blocking_without_case  # the selection is above this module: up the layers only inside a function
+
+    report = value["artifacts"]["validation_report"]
+    first = transport_attempts != 2 and not stage_refused(root, "tc-reviewer:canonical", attempt_id, events=state["events"])  # the one question: before the retry and before any refusal of the stage
+    if first and report.get("verdict") == "ТРЕБУЕТ ДОРАБОТКИ" and (lone := blocking_without_case(candidate, report, canaries)):
+        raise ValueError(f"REVIEW_BLOCKING_NO_CASE: замечание {lone[0].get('code')}{f' (и ещё {len(lone) - 1})' if len(lone) > 1 else ''} не называет кейсов — так пакет отклонит "
+                         f"весь набор (кейсов: {len(candidate['test_cases'])}); fix: о части кейсов — назови их в related_ids; общее пожелание — severity WARNING; негоден весь набор — "
+                         "подай тот же ответ ещё раз единственным повтором стадии (--transport-attempts 2), ничего не записано")
 
 
 def _spent_fix(run_root: Path, stage_instance_id: str) -> str:
@@ -768,7 +778,7 @@ def _publish_model_stage_artifact(
             _context_marker_snapshots(project, root, state, attempt, stage_instance_id, request["input_digests"],
                                       _published_context_receipts(state, attempt_id, stage_instance_id)), _named_docs(project, root)))
     if stage_instance_id == "tc-reviewer:canonical":
-        _validate_review_decision(root, state, attempt_id, value)
+        _validate_review_decision(root, state, attempt_id, value, transport_attempts)
     if stage_instance_id == _REWORK_REVIEW_STAGE:
         from tools.orchestrate_test_case_revision import check_rework_review
 

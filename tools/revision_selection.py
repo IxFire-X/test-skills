@@ -381,20 +381,35 @@ def case_owners(document: dict[str, Any]) -> dict[str, str]:
     return owners
 
 
-def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any]) -> tuple[str | None, list[str], list[str], dict[str, list[Any]]]:
-    """``(reason, rejected, with_group, said)`` without the share (``said``: the blocking findings of each rejected case): ``NO_BLOCKING`` - nothing blocks; ``NO_CASES`` - a blocking finding names no case (the whole set); else the cases the
-    blocking findings name, canary findings excepted, and the cases of a group that is left with one variant."""
+def _blocking_named(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any]) -> list[tuple[dict[str, Any], set[str]]]:
+    """Every blocking finding that counts with the cases it names (none: a requirement or a step of no case) — a finding on a control error is no one's."""
     from tools.review_canaries import FOR_REFUSAL, canary_finding, named_cases
 
-    owners, rejected, said = case_owners(candidate), set(), {}
-    if not any(item.get("severity") == "BLOCKING" for item in report.get("findings") or []):
-        return "NO_BLOCKING", [], [], {}  # sent back with nothing that blocks: the schema forbids it, and the code does not lean on that
+    owners, found = case_owners(candidate), []
     for finding in report.get("findings") or []:
         if finding.get("severity") != "BLOCKING":
             continue
         named = {owners[item] for item in finding.get("related_ids") or [] if item in owners}
-        if canary_finding(canaries, finding, named_cases(finding, owners, FOR_REFUSAL)):  # a TC- the document does not know is named too: a doubt is no control error's
-            continue
+        if not canary_finding(canaries, finding, named_cases(finding, owners, FOR_REFUSAL)):  # a TC- the document does not know is named too: a doubt is no control error's
+            found.append((finding, named))
+    return found
+
+
+def blocking_without_case(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any] = ()) -> list[dict[str, Any]]:
+    """The blocking findings that name no case where others name one: what the reviewer is asked about once before the whole set goes back for them.  None where every blocking
+    finding lacks a case (the set is refused on purpose) or none does."""
+    found = _blocking_named(candidate, report, canaries)
+    lone = [finding for finding, named in found if not named]
+    return lone if len(lone) < len(found) else []
+
+
+def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any]) -> tuple[str | None, list[str], list[str], dict[str, list[Any]]]:
+    """``(reason, rejected, with_group, said)`` without the share (``said``: the blocking findings of each rejected case): ``NO_BLOCKING`` - nothing blocks; ``NO_CASES`` - a blocking finding names no case (the whole set); else the cases the
+    blocking findings name, canary findings excepted, and the cases of a group that is left with one variant."""
+    rejected, said = set(), {}
+    if not any(item.get("severity") == "BLOCKING" for item in report.get("findings") or []):
+        return "NO_BLOCKING", [], [], {}  # sent back with nothing that blocks: the schema forbids it, and the code does not lean on that
+    for finding, named in _blocking_named(candidate, report, canaries):
         if not named:
             return "NO_CASES", [], [], {}
         rejected |= named
