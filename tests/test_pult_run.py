@@ -207,3 +207,16 @@ def test_a_candidate_the_review_has_not_accepted_is_no_set_for_the_page(tmp_path
     assert build_report(run["project"], run["run_root"].name, None, handed)[0]["counts"]["canon_basis"] and handed["document"] is None
     write_report(run["project"], run["run_root"].name)
     assert (_pages(run), "Страницы приёмки нет: набор не принят." in _markdown(run)) == ([], True)
+
+
+def test_an_effective_file_that_cannot_be_read_is_handed_as_unreadable(tmp_path: Path) -> None:
+    from tests.helpers_review import opened_review
+    from tools.run_report import build_report
+
+    run = opened_review(tmp_path)
+    planted = Path(run["run_root"]) / "receipts" / f"{run['attempt_id']}.effective-canonical.json"
+    planted.parent.mkdir(exist_ok=True)
+    planted.write_text("{не json", encoding="utf-8")
+    handed: dict = {}
+    build_report(run["project"], run["run_root"].name, None, handed)
+    assert (handed["document"], handed["unreadable"]) == (None, True)
