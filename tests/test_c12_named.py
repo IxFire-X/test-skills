@@ -43,7 +43,7 @@ def _rows(text: str, lines: tuple[int, ...]) -> list[dict]:
 
 
 def _run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], docs: list[str], text: str = TEXT, lines: tuple[int, ...] = LINES, *, pause: bool = False,
-         no_pause: bool = False, second: str | None = None) -> Path:
+         no_pause: bool = False, second: str | None = None, warnings: tuple[str, ...] = ()) -> Path:
     (project / "docs").mkdir(parents=True, exist_ok=True)
     (project / DOC).write_bytes(text.encode("utf-8"))
     if second is not None:
@@ -57,7 +57,7 @@ def _run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
     root = Path(payloads[-1]["run_root"])
     code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "context-marker:baseline"])
     assert code == 0, out
-    Path(out["result"]["answer_slot"]).write_text(json.dumps({"schema_version": "5.0.0", "stage": "context-marker", "warnings": [], "artifacts": {
+    Path(out["result"]["answer_slot"]).write_text(json.dumps({"schema_version": "5.0.0", "stage": "context-marker", "warnings": list(warnings), "artifacts": {
         "analytics_documentation": {"requirements": _rows(text, lines)}, "source_code_and_diff": {"sources": ["(none) — no authorized source files"]}}}, ensure_ascii=False), encoding="utf-8")
     code, out = api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", "context-marker:baseline"])
     assert code == 0, out
@@ -189,6 +189,14 @@ def test_a_run_after_an_edit_that_left_the_section_empty_stops_again(tmp_path: P
     assert _scope(first)["pending"] is True
     again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, TEXT.replace("Список визитов — по 5", "Список визитов — по 10")))
     assert again["pending"] is True and again["round"] is None and _named(again) == [("Пустой", True)]  # the edit did not fill the section: the human is told again (no round lifts this reason)
+
+
+def test_a_round_that_lifts_a_gap_does_not_say_it_lifted_the_stop_a_named_section_keeps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    gap = f"SREQ-0003 сценарий ({DOC}:11) — нет наблюдаемого канала — блокирует проверку — как проверить?"
+    first = _run(tmp_path, monkeypatch, capsys, SECTIONS, warnings=(gap,))
+    assert [row["code"] for row in _scope(first)["reasons"]] == ["gap", "named"]
+    again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, TEXT.replace("Список визитов — по 5", "Список визитов — по 10"), warnings=(gap,)))
+    assert again["pending"] is True and again["round"] is None  # the report says «круг снял остановку» of a run whose round is set: here the stop stands on the section
 
 
 def test_a_run_after_an_edit_that_filled_the_section_does_not_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
