@@ -104,6 +104,18 @@ def test_the_cases_that_were_replaced_are_for_the_human_to_check() -> None:
     assert "- Проверьте: ТК-1, ТК-3 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines
 
 
+def test_where_nothing_is_new_the_cases_that_do_not_stand_are_not_said_to_be_replaced() -> None:
+    """Nothing was written anew: «вместо них написаны новые» would say what the code did not count; what is true is that the cases are not in the new set."""
+    text = _text(run_report._zephyr_lines(_facts(replaced=["ТК-1", "ТК-3"], new_file=None, new_cases=0)))
+    assert "- Проверьте: ТК-1, ТК-3 прошлого набора — в новом наборе их нет. Лишние уберите в архив." in text and "вместо них" not in text
+
+
+def test_where_the_file_of_the_earlier_set_is_not_there_the_numbers_are_of_its_document() -> None:
+    lines = run_report._zephyr_lines(_facts(replaced=["ТК-1"], previous_file=None))
+    assert "Номера прошлого набора — по документу кейсов прошлого прогона. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+    assert "None" not in _text(lines)
+
+
 def test_the_earlier_file_is_named_where_a_number_of_it_is() -> None:
     lines = run_report._zephyr_lines(_facts(replaced=["ТК-1"]))
     assert "Номера прошлого набора — по файлу TCDOC-d.r1.html. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines

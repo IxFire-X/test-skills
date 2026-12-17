@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -330,6 +331,36 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     assert not [row for row in lines if row.startswith(("- CSV — весь набор", "- Переписаны кейсы требований"))]
     assert "TC-B" not in "\n".join(lines) and report["carried_cases"]["anew"] == ["TC-B1-0002"]  # the ids of the package stay in the record, not in the text for the person
     assert not [row for row in lines if row.startswith("- Повтор: из прогона")]  # the run carries by groups: the line above says it
+
+
+def _hidden(*paths: Path) -> Any:
+    """The files *paths* are not in their folder while the block runs: the report says only what lies there."""
+    class Hidden:
+        def __enter__(self) -> None:
+            for path in paths:
+                path.rename(path.with_name(path.name + ".hidden"))
+
+        def __exit__(self, *_exc: object) -> None:
+            for path in paths:
+                path.with_name(path.name + ".hidden").rename(path)
+
+    return Hidden()
+
+
+def test_a_file_of_the_earlier_set_that_is_not_in_its_folder_is_not_named(source: dict, repeated: dict) -> None:
+    (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
+    earlier = [*(source["run_root"] / "published").glob("*.html"), *(source["run_root"] / "published").glob("*.md"), *(source["run_root"] / "published").glob("*.zephyr-scale.csv")]
+    with _hidden(*earlier):
+        lines = run_report.render_markdown(run_report.build_report(repeated["project"], repeated["run_root"].name)[0]).splitlines()
+    assert any(row.startswith("- Прошлый набор уже загружен — загрузите только новое: ") for row in lines) and any(row.startswith("- Прошлый набор не загружали — загрузите всё: ") for row in lines)
+    assert "Номера прошлого набора — по документу кейсов прошлого прогона. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+
+
+def test_without_the_csv_of_the_set_the_report_does_not_send_to_zephyr(source: dict, repeated: dict) -> None:
+    (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
+    with _hidden(*(repeated["run_root"] / "published").glob("*.zephyr-scale*.csv")):
+        lines = run_report.render_markdown(run_report.build_report(repeated["project"], repeated["run_root"].name)[0]).splitlines()
+    assert "## Что делать в Zephyr" not in lines and not [row for row in lines if "загрузите" in row]
 
 
 def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: Path, source: dict) -> None:
