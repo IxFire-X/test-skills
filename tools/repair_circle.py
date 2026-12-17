@@ -175,7 +175,7 @@ def input_problem(document: Any, *, failed: Sequence[Mapping[str, Any]] | None =
     return None
 
 
-CAUSE_WORDS = {"setup": "подготовка не удалась", "test_code": "ошибка в коде теста до проверки"}
+CAUSE_WORDS = {"setup": "подготовка не удалась", "test_code": "исключение в коде теста, вне проверки"}
 CALLS = "до 4 вызовов модели"
 EMPTY_REPAIR_NOTE = "модель считает неправым приложение; второй моделью не проверено"  # the answer of the repairer in which every group of the set-up is the application's: no file, no reviewer
 

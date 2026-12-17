@@ -361,3 +361,35 @@ def test_the_report_after_the_circle_counts_the_two_calls_and_keeps_the_first_ru
     assert [row["stage"] for row in after["model_calls"]][-2:] == ["tc-to-autotest:repair", "autotest-reviewer:repair"] and after["model_totals"]["calls"] == before["model_totals"]["calls"] + 2
     assert all(after[key] == before[key] for key in ("autotest_review_notes", "review_notes", "autotest_assertions", "execution_stats"))
     assert after["counts"]["execution"] == before["counts"]["execution"] == "FAIL" and after["counts"]["model_calls"] == before["counts"]["model_calls"] + 2
+
+
+def test_the_reviewer_of_the_repair_is_asked_for_the_statement_of_its_session(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    code, output = prepare_stage(run_root, "autotest-reviewer:repair")
+
+    assert code != 0 and "FRESH_CONTEXT_REQUIRED" in str(output)
+
+
+def test_a_dry_run_of_a_good_answer_records_nothing(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+
+    code, output = submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id), "--dry-run")
+
+    assert code == 0, output
+    assert not [event for event in _events(run_root, "MODEL_RESPONSE_RECEIVED") if event["stage_instance_id"] == "tc-to-autotest:repair"]
+
+
+def test_a_dry_run_of_a_bad_answer_is_refused_and_records_nothing(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    answer = _answer(run_root, attempt_id)
+    answer["artifacts"]["verdicts"] = []
+
+    code, output = submit_stage(run_root, "tc-to-autotest:repair", answer, "--dry-run")
+
+    assert code != 0 and "REPAIR_VERDICT_MISSING" in str(output)
+    assert not [event for event in _events(run_root, "MODEL_RESPONSE_RECEIVED") if event["stage_instance_id"] == "tc-to-autotest:repair"]
