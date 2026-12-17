@@ -383,7 +383,11 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     marker = marker if marker is not None else _marker(root, state, attempt_id)
     decision = None if raw else read_decision(root, attempt_id, state)
     left = {row["source_requirement_id"] for row in out_of_scope(decision)}
-    gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, left, kept_of(decision)), *theme_rows(marker)] if marker is not None else []
+    gaps: list[dict[str, Any]] = []
+    if marker is not None:
+        plain, themed = gap_rows(marker), theme_rows(marker)
+        cut = [] if raw and (plain or themed) else cut_gaps(marker, root, attempt_id, state, left, kept_of(decision))  # asked only whether a reason holds (raw): a gap or a theme says so, the documents are not read for the marks
+        gaps = [*plain, *cut, *themed]
     request = _request(root)  # one read of the manifest: the human's two flags
     no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
     reasons = reasons_of(gaps, requested)
