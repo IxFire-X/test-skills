@@ -910,8 +910,9 @@ class _Cone:
             self.roles[key] = _roles_of_locals(st, f)
             for s in st:
                 if s.check:
-                    a, e, kind = _split(s.text.split(" "), f)
-                    self.calls |= {_last(x) for i, x in enumerate(s.text.split(" ")[:-1]) if s.text.split(" ")[i + 1] == "(" and _name(x)}
+                    toks = s.text.split(" ")
+                    a, e, kind = _split(toks, f)
+                    self.calls |= {_last(x) for x, after in zip(toks, toks[1:]) if after == "(" and _name(x)}
                     self.names |= (_first(" ".join(a)) | _first(" ".join(e)) if kind else _first(s.text)) | _first(" ".join(s.chain))  # a message is no name a check reads
                     self.expected |= _first(" ".join(e))
                     whole, inputs = _reads(a)

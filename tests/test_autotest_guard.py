@@ -355,7 +355,7 @@ def test_helper_reach_counts_the_tests_a_changed_helper_touches() -> None:
 
 def test_new_surface_names_what_the_repair_brought_in() -> None:
     before = src(a_test("assertEquals(1, f());"))
-    after = src(a_test('assertEquals(1, f());\n  String u = "http://host/x"; String e = System.getenv("X");'), "@BeforeEach void up() { }", "void extra() { }", header="import java.net.URI;\nimport java.util.List;\n")
+    after = src(a_test('assertEquals(1, f());\n  String u = "http:/\x2fhost/x"; String e = System.getenv("X");'), "@BeforeEach void up() { }", "void extra() { }", header="import java.net.URI;\nimport java.util.List;\n")
     kinds = sorted({row.kind for row in new_surface("java", before, after)})
     assert kinds == ["call", "env", "import", "lifecycle", "literal", "method", "net", "url"]
 

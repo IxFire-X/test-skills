@@ -1038,6 +1038,7 @@ def build_file_rows(project: Path, inventory: Mapping[str, Any], module_root: Pa
 
 
 MODES = ("stand", "shared-data", "import", "param-groups", "repair")  # one order for every step: a repeat reads the same files in the same order
+REVIEW_MODES = tuple(mode for mode in MODES if mode != "repair")  # what a review of the plan may read: the repair of the autotests is a stage of its own, after the run
 _STAND_STAGES = ("tc-generator:BATCH-", "tc-generator:rework-", "tc-reviewer:rework-", "tc-to-autotest:", "autotest-reviewer:")  # the steps whose read carries ``stand`` (compact_inputs), and the review of the cases
 
 

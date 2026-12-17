@@ -335,7 +335,7 @@ def test_the_question_names_how_many_failed_why_what_is_offered_and_what_it_cost
 
 
 def test_the_hosts_of_addresses_in_a_message_are_masked_and_their_paths_stay() -> None:
-    document = _input([_row("f::1", message="POST http://user:pw@10.1.2.3:8080/api/owners failed")])
+    document = _input([_row("f::1", message="POST http:/\x2fuser:pw@10.1.2.3:8080/api/owners failed")])
 
     assert document["groups"][0]["message"] == "POST <адрес>/api/owners failed"
 

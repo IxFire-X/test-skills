@@ -72,11 +72,11 @@ def test_a_marker_of_62_rows_at_35_numbers_is_no_refusal(tmp_path: Path, monkeyp
 
 def test_csv_import_warns_only_above_the_budget(tmp_path: Path) -> None:
     from tools.build_context import IMPORT_PER_CASE, csv_import_size
-    from tools.step_size import MODES, role_files, step_budget
+    from tools.step_size import REVIEW_MODES, role_files, step_budget
 
     project = tmp_path / "project"
     project.mkdir()
-    room = step_budget(project) - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
+    room = step_budget(project) - sum(item.stat().st_size for item in role_files("tc-reviewer", REVIEW_MODES))
     assert csv_import_size(project, room // IMPORT_PER_CASE) is None
     found = csv_import_size(project, room // IMPORT_PER_CASE + 1)
     assert found and found[0] is False and f"до {room // IMPORT_PER_CASE} на прогон" in found[2] and "прогон идёт дальше" in found[1]
@@ -193,9 +193,9 @@ def test_the_question_of_the_plan_for_autotests_is_asked_by_the_measure_of_the_l
 
 def test_the_question_for_the_autotests_of_java_begins_where_13_000_a_number_do_not_fit_the_window(tmp_path: Path) -> None:
     from tools.build_context import AUTOTEST_PER_NUMBER, large_document
-    from tools.step_size import MODES, REVIEW_ANSWER_BYTES, role_files
+    from tools.step_size import REVIEW_MODES, REVIEW_ANSWER_BYTES, role_files
 
-    room = int(1_000_000 * 0.85) - sum(item.stat().st_size for item in role_files("autotest-reviewer", MODES)) - REVIEW_ANSWER_BYTES["autotest-reviewer"]
+    room = int(1_000_000 * 0.85) - sum(item.stat().st_size for item in role_files("autotest-reviewer", REVIEW_MODES)) - REVIEW_ANSWER_BYTES["autotest-reviewer"]
     fits = room // AUTOTEST_PER_NUMBER
     project = _project(tmp_path, "# Т\n")
     for numbers, asks in ((fits, False), (fits + 1, True)):
@@ -210,14 +210,14 @@ def _with_limits(tmp_path: Path, **limits: int) -> Path:
 
 
 def _room(role: str, window: int, answer: int) -> int:
-    from tools.step_size import MODES, role_files
+    from tools.step_size import REVIEW_MODES, role_files
 
-    return int(window * 0.85) - sum(item.stat().st_size for item in role_files(role, MODES)) - answer
+    return int(window * 0.85) - sum(item.stat().st_size for item in role_files(role, REVIEW_MODES)) - answer
 
 
 def test_the_cap_of_an_advice_is_the_lower_of_the_budget_and_the_window(tmp_path: Path) -> None:
     from tools.build_context import AUTOTEST_PER_NUMBER, REVIEW_PER_NUMBER, review_cap
-    from tools.step_size import MODES, role_files
+    from tools.step_size import REVIEW_MODES, role_files
 
     big = _with_limits(tmp_path / "a", step_input_bytes=5_000_000)  # a budget the default window does not hold: 622 of the budget, 98 of the window
     assert review_cap(big) == _room("tc-reviewer", 1_000_000, 40_000) // REVIEW_PER_NUMBER
@@ -225,7 +225,7 @@ def test_the_cap_of_an_advice_is_the_lower_of_the_budget_and_the_window(tmp_path
     assert review_cap(narrow) == _room("tc-reviewer", 300_000, 40_000) // REVIEW_PER_NUMBER
     assert review_cap(narrow, True, "java") == _room("autotest-reviewer", 300_000, 70_000) // AUTOTEST_PER_NUMBER  # the question's measure of Java
     off = _with_limits(tmp_path / "c", step_input_bytes=5_000_000, step_window_bytes=0)  # no window: the budget alone
-    assert review_cap(off) == (5_000_000 - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))) // REVIEW_PER_NUMBER
+    assert review_cap(off) == (5_000_000 - sum(item.stat().st_size for item in role_files("tc-reviewer", REVIEW_MODES))) // REVIEW_PER_NUMBER
 
 
 def test_the_advice_of_the_plan_does_not_name_a_number_the_window_does_not_hold(tmp_path: Path) -> None:
@@ -343,10 +343,10 @@ def test_a_big_budget_does_not_silence_the_window_state(tmp_path: Path) -> None:
 
 def test_the_expected_answer_is_part_of_the_estimate_against_the_window(tmp_path: Path) -> None:
     from tools.build_context import REVIEW_PER_NUMBER, large_document
-    from tools.step_size import MODES, REVIEW_ANSWER_BYTES, role_files
+    from tools.step_size import REVIEW_MODES, REVIEW_ANSWER_BYTES, role_files
 
     project = _project(tmp_path, "# Т\n")
-    role = sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
+    role = sum(item.stat().st_size for item in role_files("tc-reviewer", REVIEW_MODES))
     fits = (850_000 - role - REVIEW_ANSWER_BYTES["tc-reviewer"]) // REVIEW_PER_NUMBER  # the last count the review holds with its role and its answer
     assert "не поместится" not in large_document(project, {}, {}, False, fits)[1]
     assert "не поместится" in large_document(project, {}, {}, False, fits + 1)[1]  # one number more, and without the answer in the sum it would still fit
