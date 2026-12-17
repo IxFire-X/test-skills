@@ -571,7 +571,10 @@ def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
             return [], toks[:i + 1] + toks[c + 1:], "exact"
         if w in ("andExpect", "andExpectAll", "until", "untilAsserted", "untilTrue", "untilFalse", "untilNotNull", "untilNull", "untilCall"):
             head = x.rpartition(".")[0]  # ``result.andExpect(…)``: the value the test looks at is ``result``
-            return (toks[:i] + [head], [".", w] + toks[i + 1:], "free") if head else (toks[:i], toks[i:], "free")
+            if head:
+                return toks[:i] + [head], [".", w] + toks[i + 1:], "free"
+            at = i - 1 if toks[i - 1:i] == ["."] else i  # the dot that joins the check to the request is part of the check
+            return toks[:at], toks[at:], "free"
         if w == "then" and toks[i + 2:i + 3] == [")"]:  # RestAssured: the response is what the test demands
             return toks[:i + 3], toks[i + 3:], "free"
         if w == "then" and should >= i + 3:  # BDDMockito
@@ -1343,7 +1346,7 @@ def _request_rules(key: str, old: St, new: St, fb: _File, fa: _File, own: Iterab
     ab, aa = _split(old.text.split(" "), fb), _split(new.text.split(" "), fa)
     if ab[2] != "free" or aa[2] != "free" or ab[0] == aa[0]:
         return
-    if not ab[0] or not aa[0] or ab[0][0] != aa[0][0] or "=" in aa[0] or "{" in aa[0]:
+    if not ab[0] or not aa[0] or ab[0][0] != aa[0][0] or "=" in aa[0] or "{" in aa[0] or aa[0].count("!") > ab[0].count("!"):
         add("П4", key, new.line, new.text)
     elif (found := _bad_token(aa[0], range(len(aa[0])), own)) is not None:
         add(found[0], key, new.line, new.text)

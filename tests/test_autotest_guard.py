@@ -99,6 +99,17 @@ def test_b2_a_changed_helper_that_checks() -> None:
     assert rules(src(a_test("same(f());"), helper), src(a_test("same(f());"), changed))
 
 
+def test_the_dot_that_joins_a_check_to_its_request_belongs_to_the_check() -> None:
+    old = 'mvc.perform(get("/a")).andExpect(status().isOk());'
+    assert pair(old, old.replace(")).andExpect", "))andExpect"))
+    assert pair(old, old.replace(")).andExpect", ")).!andExpect"))
+
+
+def test_a_negation_put_at_the_end_of_a_request_is_refused() -> None:
+    old = 'mvc.perform(get("/a")).andExpect(status().isOk());'
+    assert pair(old, old.replace(")).andExpect", "))!.andExpect"))
+
+
 def test_b1_a_message_that_was_taken_out_leaves_a_hole_and_that_is_a_change() -> None:
     assert pair('assertThat(x).as("one").isEqualTo(1);', 'assertThat(x).as().isEqualTo(1);', "int x;")
     assert pair('assertEquals(1, x, "one");', 'assertEquals(1, x, );', "int x;")
