@@ -10,6 +10,7 @@ import hashlib
 import json
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from tools.build_context import counted_labels
@@ -17,10 +18,12 @@ from tools.design_hints import technique_name
 from tools.doc_sections import headings
 from tools.names import PROFILE_CASES_ONLY
 from tools.requirement_lines import requirement_source
+from tools.secret_rules import quoted_line_rule
 
 WIDE = 6  # a case that touches this many requirements or more is a through one: it proves no requirement alone
 THROUGH = "E2E"
 NO_PART = "Требования документа"
+HIDDEN = "не показано"  # the word of a line of somebody's text that the rule of requirements.md reads as a password or a token
 TOP = 5  # the main questions of the summary; where all weigh the same, only the first TOP_FLAT
 TOP_FLAT = 3
 _WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
@@ -102,6 +105,12 @@ def _openspec(text: str) -> tuple[str, str, list[list[Any]]]:
     return name, "\n".join(intro).strip().removeprefix("Система SHALL соблюдать:").strip(), scenes
 
 
+def _shown(text: Any, suffix: str = ".md") -> str:
+    """A line of somebody's text on the page: the text, or ``HIDDEN`` where the whole of it is read as a secret (the rule and the whole-text judgement of ``requirements_file._cell``)."""
+    line = str(text)
+    return HIDDEN if quoted_line_rule(suffix, line) else line
+
+
 def _without_label(text: str, label: str | None) -> str:
     """The words of a requirement without the number the document put before them («T01. Создание…» → «Создание…»)."""
     if label and (at := text.find(label)) in range(0, 6):
@@ -150,24 +159,40 @@ def _text_of(path: str, data: bytes | None) -> str:
 
 
 def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes]) -> list[dict[str, Any]]:
-    """The requirements of the document in its order: the number the document gives, the line and the section it stands under, its own words (the marker's where the document changed since)."""
+    """The requirements of the document in its order, one for a line of it (the marker may split a line in two: they are one requirement of the page): the number the document gives,
+    the line and the section it stands under, its own words (the marker's where the document changed since) — ``HIDDEN`` where the whole text is read as a secret."""
     labels = {path: dict(counted_labels(_text_of(path, data))) for path, data in sources.items()}
     heads = {path: headings(_text_of(path, data)) for path, data in sources.items()}
-    rows = []
+    groups: list[dict[str, Any]] = []
+    on_line: dict[tuple[str, int], dict[str, Any]] = {}
     for row in sorted(document["source_requirements"], key=lambda item: item.get("display_order", 0)):
         source = requirement_source(row, sources)
         line = source["lines"][0] if source["lines"] else None
+        key = (str(source["path"]), line) if line and source["path"] else None
+        if key in on_line:
+            on_line[key]["sids"].append(row["source_requirement_id"])
+            on_line[key]["words"].append(str(row["text"]).strip())
+            continue
+        groups.append({"sids": [row["source_requirement_id"]], "source": source, "line": line, "words": [str(row["text"]).strip()]})
+        if key:
+            on_line[key] = groups[-1]
+    rows = []
+    for group in groups:
+        source, line = group["source"], group["line"]
         label = labels.get(source["path"], {}).get(line) if line else None
-        words = str(row["text"]).strip()
+        words = " ".join(dict.fromkeys(group["words"]))
         name, scenes = "", []
-        if words.startswith("### "):
-            name, words, scenes = _openspec(words)
+        if quoted_line_rule(Path(str(source["path"] or "")).suffix or ".md", words if words.startswith("### ") else source["text"] or words):
+            lead, rest = HIDDEN, ""
         else:
-            words = _without_label(source["text"] or words, label)
-        lead, rest = _thought(words)
+            if words.startswith("### "):
+                name, words, scenes = _openspec(words)
+            else:
+                words = _without_label(source["text"] or words, label)
+            lead, rest = _thought(words)
         levels = sorted({level for _line, level, _title in heads.get(source["path"], []) if level > 1})
         part = next((_unnumber(title) for at, level, title in reversed(heads.get(source["path"], [])) if levels and level == levels[0] and line and at <= line), "")
-        rows.append({"sid": row["source_requirement_id"], "label": label, "name": name, "lead": lead, "rest": rest, "scenes": scenes, "line": line, "part": part})
+        rows.append({"sids": group["sids"], "label": label, "name": name, "lead": lead, "rest": rest, "scenes": scenes, "line": line, "part": part})
     counted = Counter(row["label"] for row in rows if row["label"])
     parts = _tidy([row["part"] for row in rows])
     for number, (row, part) in enumerate(zip(rows, parts), 1):
@@ -223,14 +248,14 @@ def _falls(report: Mapping[str, Any], document: Mapping[str, Any], labels: Mappi
         named |= {str(item) for item in row.get("failed_rows") or [] if str(item) in order}
         method = str(row.get("method") or "")
         setup = row["failure_class"] == "setup" if row.get("failure_class") else method in setups
-        rows.append({"name": method.rsplit(".", 1)[-1], "file": str(row.get("file") or ""), "why": "" if setup else causes.get(method, ""),
+        rows.append({"name": method.rsplit(".", 1)[-1], "file": str(row.get("file") or ""), "why": "" if setup else _shown(causes.get(method, "")),
                      "cases": [labels[case] for case in sorted(named, key=order.__getitem__)], "setup": setup})
     return rows
 
 
-def _proven(document: Mapping[str, Any], own: Mapping[str, Sequence[str]], execution: Mapping[str, Any] | None, automation: Mapping[str, Any] | None) -> dict[str, int] | None:
-    """``{x, y}``: of y requirements of the document x have every test of their cases passed (a case without a test is the human's; a test that is not in the receipt did not pass; a setup helper is no test);
-    a case of many requirements counts only for the requirements that have no other case."""
+def _proven(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]], execution: Mapping[str, Any] | None, automation: Mapping[str, Any] | None) -> dict[str, int] | None:
+    """``{x, y}``: of y requirements of the page x have every test of their cases passed (a case without a test is the human's; a test that is not in the receipt did not pass; a setup helper is no test);
+    a case of many requirements counts only for the requirements that have no other case.  ``own``: case → the numbers of its requirements."""
     try:
         relations = automation["artifacts"]["implementation_relations"] if automation else None  # type: ignore[index]
     except (KeyError, TypeError):
@@ -243,15 +268,15 @@ def _proven(document: Mapping[str, Any], own: Mapping[str, Sequence[str]], execu
         if row.get("kind") != "setup":  # the helper of a test is no test: the receipt has no status for it, its fall is the fall of the tests that call it
             tests.setdefault(row["case_id"], set()).add((row["file_id"], row["symbol_id"]))
     held: dict[str, list[str]] = {}
-    for case, sids in own.items():
-        for sid in sids:
-            held.setdefault(sid, []).append(case)
+    for case, codes in own.items():
+        for code in codes:
+            held.setdefault(code, []).append(case)
     proven = 0
-    for row in document["source_requirements"]:
-        cases = [case for case in held.get(row["source_requirement_id"], []) if len(own[case]) < WIDE] or held.get(row["source_requirement_id"], [])
+    for row in rows:
+        cases = [case for case in held.get(row["code"], []) if len(own[case]) < WIDE] or held.get(row["code"], [])
         found = [tests[case] for case in cases if case in tests]
         proven += bool(found) and all(status.get(key) == "PASSED" for keys in found for key in keys)
-    return {"x": proven, "y": len(document["source_requirements"])}
+    return {"x": proven, "y": len(rows)}
 
 
 def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources: Mapping[str, bytes], numbers: Mapping[str, Any], notes: Sequence[Mapping[str, Any]] = (),
@@ -266,25 +291,27 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     if document is None:
         return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED"}]}, "tests_state": _tests_state(report)}}
     rows = _requirements(document, sources)
-    code_of = {row["sid"]: row["code"] for row in rows}
+    code_of = {sid: row["code"] for row in rows for sid in row["sids"]}
     by_canon: dict[str, list[str]] = {}
     for mapping in document["source_to_canonical_mappings"]:
         for creq in mapping["canonical_requirement_ids"]:
             by_canon.setdefault(creq, []).append(mapping["source_requirement_id"])
-    labels = {case["case_id"]: f"ТК-{numbers.get(case['case_id'], case.get('display_order'))}" for case in document["test_cases"]}
-    own = {case["case_id"]: list(dict.fromkeys(sid for creq in case["requirement_ids"] for sid in by_canon.get(creq, ()))) for case in document["test_cases"]}
-    refs = Counter(sid for sids in own.values() if len(sids) < WIDE for sid in sids)
-    home = {case: THROUGH if not sids or len(sids) >= WIDE else code_of[min(sids, key=lambda sid: refs[sid])] for case, sids in own.items()}
-    cases = [{"id": labels[case["case_id"]], "home": home[case["case_id"]], "reqs": [code_of[sid] for sid in own[case["case_id"]]], "kinds": _kinds(case["categories"]),
-              "high": case["priority"] == "HIGH", "title": case["title"], "aim": case["objective"], "pre": list(case["preconditions"]),
-              "steps": [[step["action"], step.get("test_data") or "", " ".join(item["text"] for item in step["expectations"])] for step in case["steps"]],
+    missing = [case["case_id"] for case in document["test_cases"] if case["case_id"] not in numbers]  # the number is the document's: a guess of the order is the wrong number
+    labels = {case["case_id"]: f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "" for case in document["test_cases"]}
+    own = {case["case_id"]: list(dict.fromkeys(code_of[sid] for creq in case["requirement_ids"] for sid in by_canon.get(creq, ()))) for case in document["test_cases"]}
+    refs = Counter(code for codes in own.values() if len(codes) < WIDE for code in codes)
+    home = {case: THROUGH if not codes or len(codes) >= WIDE else min(codes, key=lambda code: refs[code]) for case, codes in own.items()}
+    cases = [{"id": labels[case["case_id"]], "home": home[case["case_id"]], "reqs": own[case["case_id"]], "kinds": _kinds(case["categories"]),
+              "high": case["priority"] == "HIGH", "title": _shown(case["title"]), "aim": _shown(case["objective"]), "pre": [_shown(item) for item in case["preconditions"]],
+              "steps": [[_shown(step["action"]), _shown(step.get("test_data") or ""), " ".join(_shown(item["text"]) for item in step["expectations"])] for step in case["steps"]],
               "tech": technique_name(case["technique"]) if case.get("technique", "OTHER") != "OTHER" else ""} for case in document["test_cases"]]
-    said = {"SREQ-": {sid: code for sid, code in code_of.items()}, "CREQ-": {creq: ", ".join(dict.fromkeys(code_of[sid] for sid in sids)) for creq, sids in by_canon.items()}, "TC-": labels}
+    said = {"SREQ-": code_of, "CREQ-": {creq: ", ".join(dict.fromkeys(code_of[sid] for sid in sids)) for creq, sids in by_canon.items()}, "TC-": labels}
 
-    def plain(text: Any) -> str:
-        return _swap(_swap(_swap(str(text), "SREQ-", said["SREQ-"]), "CREQ-", said["CREQ-"]), "TC-", said["TC-"])
+    def plain(text: Any) -> str:  # the ids of the package are the numbers of the document; the line of the note goes by the rule of the file of requirements
+        return _shown(_swap(_swap(_swap(str(text), "SREQ-", said["SREQ-"]), "CREQ-", said["CREQ-"]), "TC-", said["TC-"]))
 
     divergences: dict[str, list[dict[str, Any]]] = {}
+    read_notes: dict[str, list[dict[str, Any]]] = {}  # a phrase read in no way: said under the requirement, no count, no red
     questions: dict[str, list[dict[str, str]]] = {}
     seen: set[tuple[str, str]] = set()
     loose = 0
@@ -305,30 +332,31 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
             ask(sid, note.get("topic") or "", note.get("ask") or "")
         elif note.get("doc") and note.get("code"):  # an old phrase read in both halves: no topic
             divergences.setdefault(code_of[sid], []).append({"doc": plain(note["doc"]), "code": plain(note["code"]), "at": list(note.get("places") or [])})
-        else:  # an old phrase read in no way: one phrase, no empty half
-            divergences.setdefault(code_of[sid], []).append({"text": plain(note.get("text") or ""), "at": list(note.get("places") or [])})
+        else:  # an old phrase read in no way: one phrase, no empty half, no divergence
+            read_notes.setdefault(code_of[sid], []).append({"text": plain(note.get("text") or ""), "at": list(note.get("places") or [])})
     for row in asked:
         for sid in dict.fromkeys([row["source_requirement_id"]] if "source_requirement_id" in row else [sid for creq in row["requirement_ids"] for sid in by_canon.get(creq, ())]):
             if sid in code_of:
                 ask(sid, row.get("what") or "", row["ask"])
     for row in rows:
-        row["div"], row["ask"] = divergences.get(row["code"], []), questions.get(row["code"], [])
-        del row["sid"]
+        row["div"], row["note"], row["ask"] = divergences.get(row["code"], []), read_notes.get(row["code"], []), questions.get(row["code"], [])
+        del row["sids"]
 
     state, stats = _tests_state(report), report.get("execution_stats") or {}
     tests = {"total": stats["total"], "passed": stats.get("passed", 0), "failed": stats.get("failed", 0) + stats.get("errors", 0)} if state == "ran" else None
     fallen = _falls(report, document, labels) if state == "ran" else []
     generated, accepted = acceptance.get("generated"), acceptance.get("accepted")
     left = generated - accepted if acceptance.get("outcome") == "PARTIAL" and isinstance(generated, int) and isinstance(accepted, int) else 0
-    mark = json.dumps([[case["id"], case["title"], case["steps"]] for case in cases], ensure_ascii=False).encode("utf-8")
+    mark = json.dumps([[labels[case["case_id"]], case["title"], [[step["action"], step.get("test_data") or "", " ".join(item["text"] for item in step["expectations"])] for step in case["steps"]]]
+                       for case in document["test_cases"]], ensure_ascii=False).encode("utf-8")  # of the set itself, not of what is shown
     metadata = document.get("metadata") or {}
-    data = {"mode": "review", "run": str(report["run_id"])[:8], "set": hashlib.sha256(mark).hexdigest()[:4], "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
+    data = {"mode": "review", "run": str(report["run_id"])[:8], "set": hashlib.sha256(mark).hexdigest()[:4], "date": _date(document, report), "title": _shown((metadata.get("subject") or {}).get("name") or ""),
             "doc": (metadata.get("documentation") or [""])[0], "written": generated, "accepted": accepted, "left": left, "verdict": counts.get("review_verdict") == "ACCEPTED",
             "gaps": len(acceptance.get("coverage_gaps") or []), "sown": canaries.get("seeded"), "caught": canaries.get("caught"), "trust": canaries.get("status") or "",
             "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "requirements": rows, "cases": cases}
 
-    cited = {sid for sids in own.values() for sid in sids}
-    without = [code_of[row["source_requirement_id"]] for row in document["source_requirements"] if row["source_requirement_id"] not in cited]
+    cited = {code for codes in own.values() for code in codes}
+    without = [row["code"] for row in rows if row["code"] not in cited]
     rework = acceptance.get("rework") or {}
     reasons: list[dict[str, Any]] = []
     if not acceptance or counts.get("review_verdict") != "ACCEPTED":
@@ -349,7 +377,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     flat = len({weight[code] for code in asked_codes}) == 1
     summary = {"trust": {"ok": not reasons, "reasons": reasons}, "tests_state": state,
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["setup"]),
-                        "tests": tests, "proven": _proven(document, own, execution, automation) if state == "ran" else None},
+                        "tests": tests, "proven": _proven(rows, own, execution, automation) if state == "ran" else None},
                "questions": {"top": ranked[:TOP_FLAT if flat else TOP], "requirements": len(asked_codes), "total": sum(len(row["ask"]) for row in rows)},
                "numbers": {"requirements": len(rows), "cases": len(cases), "written": generated, "accepted": accepted, "left": left, "without_case": len(without)}, "loose": loose}
-    return {"data": data, "summary": summary, "reason": None}
+    return {"data": None if missing else data, "summary": summary, "reason": "NO_NUMBER" if missing else None, **({"missing": missing} if missing else {})}
