@@ -320,10 +320,6 @@ class _File:
         self.roles: dict[str, list[str] | None] = {}
         self._st: dict[tuple[str, frozenset[str]], list[St]] = {}
 
-    def extend(self, other: _File) -> None:
-        """A helper that the *other* file calls and this one does not know yet (the file after the repair knows the helpers of both)."""
-        self.helpers = self.helpers | other.helpers
-
     def stmts(self, name: str) -> list[St]:
         key = (name, frozenset(self.helpers))
         if key not in self._st:
@@ -711,10 +707,6 @@ def _closure(fb: _File, sb: dict[str, list[St]], rb: dict[str, dict[str, str]]) 
     return {r for r in closure if r.split("#")[0] not in act}, fields
 
 
-def _count(toks: list[str], words: set[str]) -> int:
-    return sum(1 for x in toks if _last(x) in words)
-
-
 def _skips(t: list[str]) -> int:
     return sum(1 for i, x in enumerate(t) if (_last(x) in SKIPS and t[i + 1:i + 2] == ["("]) or (i and t[i - 1] == "@" and _last(x).startswith(("Disabled", "Enabled", "Ignore"))))
 
@@ -760,8 +752,7 @@ def guard(language: str, before: bytes, after: bytes, *, selected: frozenset[str
 
 
 def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None) -> list[Violation]:
-    fa.helpers = fa.helpers | fb.helpers
-    fb.helpers = fb.helpers | _helpers(fb.ms)
+    fa.helpers = fa.helpers | fb.helpers  # a check that the file after the repair calls through a helper of the file before is still a check
     out: list[Violation] = []
 
     def add(rule: str, name: str, line: int, text: str) -> None:

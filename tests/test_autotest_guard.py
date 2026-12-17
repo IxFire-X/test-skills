@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tools import autotest_guard as guard_module
-from tools.autotest_guard import check_lines, guard, helper_reach, new_surface, junit_tests
+from tools.autotest_guard import check_lines, guard, helper_reach, junit_tests, new_surface
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 A = frozenset({"a"})
@@ -506,3 +506,14 @@ def test_a_check_in_the_second_copy_of_a_name_is_guarded_too() -> None:
 def test_the_check_lines_of_a_chain_of_rest_assured_and_of_a_block_of_a_check() -> None:
     text = src("@Test void a() {", "  given().when().get(\"/a\")", "    .then().statusCode(200);", "  assertThrows(E.class, () -> {", "    f();", "  });", "  int x = 1;", "}")
     assert check_lines("java", text) == frozenset({3, 4, 5, 6})
+
+
+def test_b1_an_array_of_the_expected_value_is_part_of_the_check() -> None:
+    assert pair("assertArrayEquals(new int[] {1, 2}, f());", "assertArrayEquals(new int[] {1, 3}, f());") == ["Б1"]
+    assert pair("int[] e = {1, 2}; assertArrayEquals(e, f());", "int[] e = {1, 3}; assertArrayEquals(e, f());") == ["П4"]
+
+
+def test_p10_a_file_of_too_many_tokens_is_not_read() -> None:
+    big = src(a_test("assertEquals(1, f());" + " x;" * guard_module.MAX_TOKENS))
+    assert [v.rule for v in run(big, big)] == ["П10"]
+    assert junit_tests("java", big) == frozenset()
