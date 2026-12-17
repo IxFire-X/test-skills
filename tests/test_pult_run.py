@@ -1,0 +1,119 @@
+"""The page of the acceptance beside the document of cases (C22): ``report`` writes it from the one structure of the run, and the report says where it is, or why it is not."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests import test_profile_flows as flows
+from tests.test_pack_profile import copy_profile
+
+pytestmark = pytest.mark.contract
+PAGE = "Страница приёмки: published/{stem}.priemka.html — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте."
+
+
+def _finished(tmp_path: Path) -> tuple[Path, dict, tuple[str, ...]]:
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = flows._front(pack, tmp_path, "cases-only-v1")
+    flows._cases_to_effective(pack, run)
+    coordinates = ("--project", str(run["project"]), "--run", run["run_root"].name)
+    code, finished = flows._cli(pack, "tools.run_pipeline", "finish", *coordinates)
+    assert code in (0, 1), finished
+    return pack, run, coordinates
+
+
+def _report(pack: Path, coordinates: tuple[str, ...]) -> None:
+    code, reported = flows._cli(pack, "tools.run_pipeline", "report", *coordinates)
+    assert code == 0, reported
+
+
+def _pages(run: dict) -> list[Path]:
+    return sorted((run["run_root"] / "published").glob("*.priemka.html"))
+
+
+def _data(page: Path) -> dict:
+    text = page.read_text(encoding="utf-8")
+    return json.loads(text.split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
+
+
+def _markdown(run: dict) -> list[str]:
+    return (run["run_root"] / "report.md").read_text(encoding="utf-8").splitlines()
+
+
+def test_the_report_of_a_finished_run_writes_the_page_beside_the_cases(tmp_path: Path) -> None:
+    pack, run, coordinates = _finished(tmp_path)
+    _report(pack, coordinates)
+    [page] = _pages(run)
+    [document] = (run["run_root"] / "published").glob("*.r*.json")
+    assert page.name == document.name.removesuffix(".json") + ".priemka.html" and _data(page)["run"] == run["run_root"].name[:8]
+
+
+def test_the_report_leads_to_the_page(tmp_path: Path) -> None:
+    pack, run, coordinates = _finished(tmp_path)
+    _report(pack, coordinates)
+    [page] = _pages(run)
+    assert PAGE.format(stem=page.name.removesuffix(".priemka.html")) in _markdown(run)
+
+
+def test_a_second_report_writes_the_same_page(tmp_path: Path) -> None:
+    pack, run, coordinates = _finished(tmp_path)
+    _report(pack, coordinates)
+    [page] = _pages(run)
+    first = page.read_bytes()
+    _report(pack, coordinates)
+    assert page.read_bytes() == first
+
+
+def test_the_page_has_the_requirements_and_the_cases_of_the_document(tmp_path: Path) -> None:
+    pack, run, coordinates = _finished(tmp_path)
+    _report(pack, coordinates)
+    [page] = _pages(run)
+    data = _data(page)
+    assert data["requirements"] and data["cases"] and all(case["id"].startswith("ТК-") for case in data["cases"])
+
+
+def test_a_run_with_no_accepted_set_has_no_page_and_says_so(tmp_path: Path) -> None:
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = flows._front(pack, tmp_path, "cases-only-v1")
+    _report(pack, ("--project", str(run["project"]), "--run", run["run_root"].name))
+    assert (_pages(run), "Страницы приёмки нет: набор не принят." in _markdown(run)) == ([], True)
+
+
+def test_a_page_that_cannot_be_built_is_one_line_and_the_report_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import orchestrate_test_case_revision as revision
+    from tools.run_report import write_report
+
+    pack, run, coordinates = _finished(tmp_path)
+    monkeypatch.setattr(revision, "shown_numbers", lambda *_args: {})
+    write_report(run["project"], run["run_root"].name)
+    assert (_pages(run), "Страница приёмки не собрана: NO_NUMBER." in _markdown(run), (run["run_root"] / "report.json").is_file()) == ([], True, True)
+
+
+def test_a_failure_of_the_build_is_a_code_and_not_a_traceback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pult
+    from tools.run_report import write_report
+
+    pack, run, coordinates = _finished(tmp_path)
+
+    def broken(*_args, **_given):
+        raise KeyError("x")
+
+    monkeypatch.setattr(pult, "build", broken)
+    write_report(run["project"], run["run_root"].name)
+    assert "Страница приёмки не собрана: BUILD_ERROR." in _markdown(run)
+
+
+def test_an_old_page_is_not_left_behind_a_page_that_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pult
+    from tools.run_report import write_report
+
+    pack, run, coordinates = _finished(tmp_path)
+    _report(pack, coordinates)
+
+    def broken(*_args, **_given):
+        raise KeyError("x")
+
+    monkeypatch.setattr(pult, "build", broken)
+    write_report(run["project"], run["run_root"].name)
+    assert _pages(run) == []
