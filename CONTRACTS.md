@@ -111,6 +111,8 @@ Generated from `contracts/pipeline.json`. Do not edit manually.
 | `reviewer-session.schema.json` | `4` | `IMPLEMENTED` | `1.0.0` | `True` | `-` |
 | `tc-to-autotest-output.schema.json` | `5` | `IMPLEMENTED` | `5.0.0` | `True` | `-` |
 | `autotest-reviewer-output.schema.json` | `5` | `IMPLEMENTED` | `5.0.0` | `True` | `-` |
+| `tc-to-autotest-repair-output.schema.json` | `5` | `IMPLEMENTED` | `5.0.0` | `True` | `-` |
+| `autotest-reviewer-repair-output.schema.json` | `5` | `IMPLEMENTED` | `5.0.0` | `True` | `-` |
 | `execution-inputs-receipt.schema.json` | `5` | `IMPLEMENTED` | `1.0.0` | `True` | `-` |
 | `generated-delta.schema.json` | `5` | `IMPLEMENTED` | `1.0.0` | `True` | `-` |
 | `materialization-receipt.schema.json` | `5` | `IMPLEMENTED` | `1.0.0` | `True` | `-` |

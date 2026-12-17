@@ -25,7 +25,7 @@ SCHEMA_ROWS = [
     ("candidate-fragment.schema.json", 3, "IMPLEMENTED", "1.0.0"), ("assembly-receipt.schema.json", 3, "IMPLEMENTED", "1.0.0"),
     ("tc-reviewer-output.schema.json", 4, "IMPLEMENTED", "5.0.0"), ("orchestrator-output.schema.json", 4, "IMPLEMENTED", "5.0.0"),
     ("reviewer-session.schema.json", 4, "IMPLEMENTED", "1.0.0"), ("tc-to-autotest-output.schema.json", 5, "IMPLEMENTED", "5.0.0"),
-    ("autotest-reviewer-output.schema.json", 5, "IMPLEMENTED", "5.0.0"), ("execution-inputs-receipt.schema.json", 5, "IMPLEMENTED", "1.0.0"), ("generated-delta.schema.json", 5, "IMPLEMENTED", "1.0.0"),
+    ("autotest-reviewer-output.schema.json", 5, "IMPLEMENTED", "5.0.0"), ("tc-to-autotest-repair-output.schema.json", 5, "IMPLEMENTED", "5.0.0"), ("autotest-reviewer-repair-output.schema.json", 5, "IMPLEMENTED", "5.0.0"), ("execution-inputs-receipt.schema.json", 5, "IMPLEMENTED", "1.0.0"), ("generated-delta.schema.json", 5, "IMPLEMENTED", "1.0.0"),
     ("materialization-receipt.schema.json", 5, "IMPLEMENTED", "1.0.0"), ("materialization-command-receipt.schema.json", 5, "IMPLEMENTED", "1.0.0"),
     ("disposition-receipt.schema.json", 5, "IMPLEMENTED", "1.0.0"),
     ("run-tests-output.schema.json", 6, "IMPLEMENTED", "5.0.0"), ("resume-validation-receipt.schema.json", 7, "IMPLEMENTED", "1.0.0"), ("trace-document.schema.json", 7, "IMPLEMENTED", "5.0.0"),

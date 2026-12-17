@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from tools import autotest_guard
@@ -254,6 +255,43 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
     report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
     rows += [_row(f"/artifacts/files/{places[path]}/content", "REPAIR_GUARD", f"{path}: {rule} в {method}, строка {line}: {text}") for path, rule, method, line, text in report["violations"]]
     return rows, {**report, "selected": selected}
+
+
+def _read_context(project: Path, root: Path, attempt_id: str) -> dict[str, Any]:
+    """What the answer of the repair is held against, from the journal and the receipts of the attempt: the input of the repair, the failures of the first run in groups again, the
+    files of the automation that ran, the effective document, the classes of the project and the variable of the stand.  A piece that does not read is an error, never an empty set."""
+    from tools.effective_canonical import read_effective_canonical  # the document the cases are
+    from tools.project_inventory import java_classes, read_execution_baseline, read_inventory_receipt  # the main classes of the project, as the frozen inventory has them
+    from tools.run_journal import derive_state  # the journal: the attempt and the automation that ran
+    from tools.run_receipts import read_attempt_receipt  # the receipts of the input and of the first run
+    from tools.run_report import automation_artifact  # the answer of the generator that the run executed
+    from tools import stand  # the name of the variable of the address of the stand
+
+    state = derive_state(root)
+    attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
+    document = read_attempt_receipt(root, attempt_id, "repair-input", "ARTIFACT_PUBLISHED")["record"]["payload"]
+    executed = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
+    automation = automation_artifact(root, state["events"])
+    tables = automation_tables(automation)
+    groups = group_rows([row for row in executed["payload"].get("failed_methods") or [] if isinstance(row, Mapping)], names=tables["names"], cases=tables["cases"])
+    baseline = read_execution_baseline(project, root, root / "baselines" / (str(attempt["baseline_digest"]).removeprefix("sha256:") + ".json"))
+    inventory = read_inventory_receipt(project, root, root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
+    requirements, case_texts = requirement_texts(read_effective_canonical(root, attempt_id)["document"])
+    module = stand.module_stand(project, root, attempt)
+    return {"document": document, "groups": groups, "tables": tables, "requirements": requirements, "case_texts": case_texts, "main_types": java_classes(inventory)[0],
+            "stand_env": module["service_url_env"] if module else None,
+            "before": {row["path"]: (row["file_id"], row["content"]) for row in automation["artifacts"]["generated_files"]}}
+
+
+def answer_rows(project: Path, root: Path, attempt_id: str, value: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The rows of refusal of an answer of the stage of the repairing model, held against the journal (``check_answer``)."""
+    try:
+        context = _read_context(project, root, attempt_id)
+    except (KeyError, StopIteration, OSError, TypeError, ValueError) as error:
+        return [_row("/", "REPAIR_INPUT_UNREADABLE", f"вход починки или тесты, которые запускали, не читаются ({str(error)[:80]}): ответ не проверить")]
+    rows, _report = check_answer(context["document"], context["groups"], value.get("artifacts") or {}, before=context["before"], requirements=context["requirements"],
+                                 case_texts=context["case_texts"], setup=context["tables"]["setup"], main_types=context["main_types"], stand_env=context["stand_env"])
+    return rows
 
 
 def digest_of(value: Any) -> str:
