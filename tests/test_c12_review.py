@@ -313,3 +313,15 @@ def test_a_run_whose_start_is_not_known_has_no_round(tmp_path: Path, monkeypatch
     assert scope_pause.round_before(b, attempt) == a.name
     monkeypatch.setattr(scope_pause, "_began", lambda path: None)
     assert scope_pause.round_before(b, attempt) is None  # the order of the runs is not known: the stop stays
+
+
+def _snapshot(root: Path) -> list[tuple[str, int, int]]:
+    return sorted((item.relative_to(root).as_posix(), item.stat().st_size, item.stat().st_mtime_ns) for item in root.rglob("*") if item.is_file())
+
+
+def test_the_read_of_the_earlier_runs_writes_nothing_and_leaves_no_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    a = _run(tmp_path, monkeypatch, capsys, [GAP])
+    b = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    before = _snapshot(a)
+    scope = _scope(b)
+    assert scope["round"] == a.name and _snapshot(a) == before  # no file of the earlier run is written, made or touched
