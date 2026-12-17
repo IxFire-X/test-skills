@@ -263,7 +263,7 @@ def test_the_items_for_the_agent_hold_the_requirement_the_place_and_the_phrase(t
 def test_a_request_without_questions_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _run(tmp_path, monkeypatch, capsys, [], pause=True)
     result = _prepare(capsys, root)
-    assert result["pause_items"] == [] and result["pause_text"].splitlines()[0] == FIRST
+    assert result["pause_items"] == [] and result["pause_text"].splitlines()[0] == "Разметка готова: посмотрите, что взято в требования."  # no question: the first line does not say there are
     assert "Остановка: вы попросили сначала показать разметку." in result["pause_text"] and "Вопросов к документу нет" in result["pause_text"]
     assert f"Что взято в требования — {root.resolve().relative_to(tmp_path.resolve()).as_posix()}/requirements.md." in result["pause_text"]
 
