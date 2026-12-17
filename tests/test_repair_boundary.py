@@ -47,3 +47,10 @@ def test_u5_the_roles_of_the_repair_say_the_person_runs_and_the_texts_are_data()
 def test_u1_the_circle_is_a_module_of_mode_b_only() -> None:
     assert "repair_circle" in execution_gate.MODE_B_MODULES and "autotest_guard" in execution_gate.MODE_B_MODULES
     assert {"tools/repair_circle.py", "tools/autotest_guard.py"} <= set(pack_registry.CASES_ONLY_EXCLUDED_FILES)
+
+
+def test_u11_the_circle_walks_no_disk_the_classes_of_the_project_come_from_the_frozen_inventory() -> None:
+    for name in MODULES:
+        methods = {node.func.attr for node in ast.walk(_tree(name)) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
+        assert not methods & {"walk", "rglob", "glob", "iterdir", "scandir", "listdir"}, (name, sorted(methods))
+    assert "java_classes(inventory)" in (PACK / "tools/repair_circle.py").read_text(encoding="utf-8")
