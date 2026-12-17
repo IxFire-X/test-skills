@@ -172,3 +172,30 @@ def test_the_receipt_and_the_automation_of_the_tests_reach_the_build_when_the_te
 
 def test_no_receipt_is_read_for_a_run_without_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _built(monkeypatch, {"execution_stats": None}) == (None, None)
+
+
+def test_the_report_hands_the_set_and_the_answer_of_the_review_to_the_page_instead_of_reading_them_again(tmp_path: Path) -> None:
+    from tools.run_report import build_report
+
+    pack, run, coordinates = _finished(tmp_path)
+    handed: dict = {}
+    build_report(run["project"], run["run_root"].name, None, handed)
+    assert handed["document"]["document_id"].startswith("TCDOC-") and handed["unreadable"] is False and handed["answer"]["artifacts"]["validation_report"]
+
+
+def test_a_run_with_no_accepted_set_hands_no_set(tmp_path: Path) -> None:
+    from tools.run_report import build_report
+
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = flows._front(pack, tmp_path, "cases-only-v1")
+    handed: dict = {}
+    build_report(run["project"], run["run_root"].name, None, handed)
+    assert (handed["document"], handed["unreadable"]) == (None, False)
+
+
+def test_the_numbers_of_the_cases_take_the_answer_of_the_review_that_the_caller_has(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import review_canaries
+    from tools.orchestrate_test_case_revision import shown_numbers
+
+    monkeypatch.setattr(review_canaries, "recorded_answer", lambda *_args: pytest.fail("the answer is read again"))
+    assert shown_numbers(Path("."), "a", {"test_cases": []}, {"artifacts": {}}) == {}
