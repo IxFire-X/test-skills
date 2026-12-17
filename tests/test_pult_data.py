@@ -593,7 +593,17 @@ def test_the_line_has_none_of_the_inside_words() -> None:
 
 def test_the_page_says_the_same_line_as_the_summary() -> None:
     facts = _facts(report=_report(reviewer_isolation_state="x"))
-    assert facts["data"]["says"] == {"ok": False, "line": facts["summary"]["trust"]["line"]}
+    assert facts["data"]["says"]["line"] == facts["summary"]["trust"]["line"]
+
+
+def test_the_page_says_the_head_and_the_why_apart() -> None:
+    says = _facts()["data"]["says"]
+    assert (says["ok"], says["head"], says["why"]) == (True, "Кейсам можно верить", "ревьюер нашёл 9 из 10 нарочно подложенных ошибок, у каждого требования есть кейс")
+
+
+def test_the_head_and_the_why_of_a_set_to_look_at() -> None:
+    says = _facts(report=_report(reviewer_isolation_state="x"))["data"]["says"]
+    assert (says["ok"], says["head"], says["why"]) == (False, "Просмотрите кейсы перед загрузкой", "их проверяла та же сессия, что писала")
 
 
 def test_no_set_says_that_it_is_not_accepted() -> None:
