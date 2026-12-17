@@ -13,6 +13,7 @@ from typing import Any, Callable, Mapping, Sequence
 from tools import cases_import
 from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
+from tools.requirements_file import named_line
 from tools.run_store import project_of
 from tools.scope_pause import gap_rows, requirements_of, unclear_of
 from tools.secret_rules import quoted_line_rule
@@ -24,6 +25,7 @@ TAIL_LIMIT = 60  # characters of the end of a line the phrase goes after
 FIRST = "Прежде чем писать кейсы, есть вопросы к документу."
 FIRST_NONE = "Разметка готова: посмотрите, что взято в требования."  # a pause with no question does not open with «есть вопросы»
 NO_STOP = "Остановки нет: дальше — план."
+NAMED_DO = "Добавьте требования в раздел или скажите «продолжай»."  # a stop with no question: what to do is said in a line
 HOW = "Ответьте на то, что знаете, — парой слов. «Не знаю» — пропуск: кейс проверит только то, что документ называет."
 BY_NUMBERS = "Можно по номерам: „1 — 409, 2 — не знаю“."
 FILE = "questions-for-analyst.md"
@@ -199,13 +201,16 @@ def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
     return None
 
 
-def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True) -> str:
+def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True,
+           named: Sequence[str] = ()) -> str:
     """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest."""
     lines = [FIRST if items else FIRST_NONE, *([f"Остановка: {'; '.join(reasons)}."] if reasons else [])]
     if requirements_file is not None:
         lines.append(f"Что взято в требования — {requirements_file}.")
+    if named:  # the sections the human named and nothing was taken from: a line each, and what to do about it
+        lines += [*named, NAMED_DO]
     if not items:
-        return "\n".join([*lines, NO_QUESTIONS])
+        return "\n".join(lines if named else [*lines, NO_QUESTIONS])
     lines += [HOW, BY_NUMBERS]
     title = {code: name for code, name in GROUPS}
     shown = None
@@ -228,7 +233,8 @@ def no_stop(drafted: bool) -> str:
     return NO_STOP + (f" Вопросы к документу — в {FILE}." if drafted else "")
 
 
-def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False) -> dict[str, Any]:
+def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False,
+          empty: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """The words of the stop of the run in *root*: its documents as the receipts of the run hold them (``run_documents``), then ``compose``.  *drafted*: ``questions-for-analyst.md`` was
     written; the texts name it where it holds what they leave out."""
     found = run_documents(root, attempt_id, state, live=True)  # the receipt the step has just read: the read of the command is kept, no second one
@@ -238,11 +244,11 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
         shown = file.relative_to(Path(project_of(root)).resolve()).as_posix() if file.is_file() else None  # from the root of the project: no path of the machine
     except ValueError:
         shown = file.name if file.is_file() else None
-    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted)
+    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty)
 
 
 def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
-            drafted: bool = False) -> dict[str, Any]:
+            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
     its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
     requirements = sorted(requirements_of(marker), key=lambda row: row.get("display_order") or 0)
@@ -271,7 +277,8 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
     def in_file(left: Sequence[Mapping[str, Any]]) -> bool:
         return drafted and all(row["requirement"] in listed for row in left)
 
-    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:])), "pause_items": items}
+    lines = [named_line(row) for row in empty if row["section"]]  # the sections named and nothing taken from
+    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines), "pause_items": items}
     if len(pool) > AT_ONCE:
-        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]))
+        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines)
     return view

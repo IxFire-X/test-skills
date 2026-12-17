@@ -27,7 +27,7 @@ from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.requirement_lines import changed_document_lines, changed_documents, receipt_documents
-from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE
+from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_store import project_of
 from tools.stages import ROLES
@@ -2145,6 +2145,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
         f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
+        *(f"- {line}" for line in report.get("named_empty") or ()),
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
         *([] if report.get("carried_cases") else _repeat_lines(report)),
         *([_own_tests_line(report["own_tests_of_earlier_runs"])] if report.get("own_tests_of_earlier_runs") else []),
@@ -2303,7 +2304,8 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed)
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
-        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "analyst_other": other_questions(questions), "page": page}).encode("utf-8"),  # the count is for the text only
+        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state),
+                                      "analyst_other": other_questions(questions), "page": page}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     return outputs, page_name, page_data

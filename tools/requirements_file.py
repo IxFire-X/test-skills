@@ -26,6 +26,7 @@ NEXT_GOING = "Что дальше: прогон не останавливает�
 NEXT_PAUSE = "Что дальше: прогон ждёт вашего ответа — в части требований пробелы. Назовите агенту, какие исключить, или скажите «продолжай»."
 NEXT_PAUSE_THEME = "Что дальше: прогон ждёт вашего ответа — документ не говорит, каким статусом или текстом отвечать. Ответьте, что знаете, или скажите «продолжай»: кейс проверит только то, что документ называет."
 NEXT_PAUSE_REQUEST = "Что дальше: прогон ждёт вашего ответа — вы просили сначала показать разметку. Скажите «продолжай» или назовите, какие требования исключить."
+NEXT_PAUSE_NAMED = "Что дальше: прогон ждёт вашего ответа — из названного раздела не взято ни одного требования. Добавьте требования в раздел и начните новым прогоном или скажите «продолжай»."
 NEXT_PLANNED = "Что дальше: список зафиксирован, кейсы пишутся по нему; другой список — только новым прогоном. Что получилось по каждому требованию, скажет отчёт (report.md)."
 NEXT_STOPPED = "Что дальше: прогон остановлен, кейсы по этому списку дальше не пишутся; новый заход — новым прогоном."
 IN_CASES = "в кейсы"
@@ -88,6 +89,8 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
             other_words.append(code)
         rows.append(_row((escape_human(code, cell=True), _cell(source), _where(source), status[code])))
     lines = [f"# {TITLE}", "", INTRO, "", NEXT_STOPPED if stopped else head, "", _row(COLUMNS), "|---|---|---|---|", *rows]
+    if empty := scope_pause.named_of(root, attempt_id, state, marker):  # what the human named and the marking took nothing from
+        lines += ["", *(named_line(row) for row in empty)]
     if other_words:
         named = ", ".join(other_words[:NAMED_CODES]) + ("" if len(other_words) <= NAMED_CODES else " " + AND_MORE.format(count=len(other_words) - NAMED_CODES))
         lines += ["", OTHER_WORDS.format(codes=escape_human(named))]
@@ -109,7 +112,8 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
         scope = scope_pause.scope_state(root, attempt_id, state, marker)
         pending = scope["pending"]
         reasons = {row["code"] for row in scope["reasons"]}
-        head = NEXT_GOING if not pending else NEXT_PAUSE if reasons & {"gap", "tbd"} else NEXT_PAUSE_THEME if "theme" in reasons else NEXT_PAUSE_REQUEST
+        head = (NEXT_GOING if not pending else NEXT_PAUSE if reasons & {"gap", "tbd"} else NEXT_PAUSE_THEME if "theme" in reasons else NEXT_PAUSE_NAMED if "named" in reasons
+                else NEXT_PAUSE_REQUEST)
         excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
         cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, cases_import.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]))}
     gaps = {code for row in scope_pause.gap_rows(marker) for code in row["source_requirement_ids"]}
@@ -129,6 +133,23 @@ def _as_recorded(text: str, source: Mapping[str, Any], documents: Mapping[str, b
     if source["record"] is not None:
         return recorded_from_line(text, [source["text"]], 1)
     return recorded_from_line(text, document_lines(documents[source["path"]]), source["lines"][0])
+
+
+def named_line(row: Mapping[str, Any]) -> str:
+    """«From the section (the file) … no requirement was taken»; a name of a section the rules read as a secret is not shown."""
+    if not row["section"]:
+        return f"Из файла {row['path']} не взято ни одного требования."
+    title = "названного раздела" if quoted_line_rule(Path(str(row["path"])).suffix, str(row["heading"])) else f"раздела «{row['heading']}»"
+    return f"Из {title} файла {row['path']} не взято ни одного требования."
+
+
+def named_report_lines(root: Path, state: Mapping[str, Any]) -> list[str]:
+    """The lines of ``named_line`` for the report of the run; none where there is nothing to tell or the run cannot be read."""
+    try:
+        attempt_id = str(state["attempts"][-1]["attempt_id"])
+        return [named_line(row) for row in scope_pause.named_of(root, attempt_id, state, scope_pause.marker_of(root, state, attempt_id))]
+    except (KeyError, IndexError, OSError, TypeError, ValueError, scope_pause.ScopeRefused):
+        return []
 
 
 def _row(cells: Sequence[str]) -> str:

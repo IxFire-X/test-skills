@@ -14,10 +14,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from bisect import bisect_left
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from tools.doc_sections import SectionMissing, find_section, resolve_spec
 from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
@@ -31,7 +33,8 @@ ROUNDS_READ = 5  # the earlier runs of the project `round_before` reads; past th
 THEME_MIN = 2  # requirements whose question the marker put under the theme «статус» or «текст» that stop the run (or one that says the code answers 5xx)
 THEMES_STOPPING = ("статус", "текст")
 REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "в тексте требования стоит метка неясного (TBD и подобные)"),
-           ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
+           ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
+           ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
          "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах)")  # the three answers of the slot
 
@@ -365,11 +368,51 @@ def _request(root: Path) -> dict[str, Any]:
     return request if isinstance(request, Mapping) else {}
 
 
-def reasons_of(rows: Sequence[Mapping[str, Any]], requested: bool) -> list[dict[str, str]]:
+def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Sequence[str], project: Path) -> list[dict[str, Any]]:
+    """What ``--docs`` named — a file, or ``file#section`` — and the marking took no requirement from: no mark of a requirement stands in its lines (``mark_lines``; a requirement the
+    human left out later was taken all the same; one on the border of two named sections is taken from both).  OpenSpec files are no such case (their requirements stand in ``openspec/specs``);
+    a file the receipts do not hold, or a section the file has not, is not told — nor is anything where a mark cites a view of a section that no named one explains.
+    Rows ``{path, heading, section}`` in the order of *docs*, each once."""
+    from tools.doc_sections import view_name
+    from tools.requirement_lines import mark_lines  # it takes cases_import, which takes this module back: a cycle at the top
+    from tools.run_scan import relative_to_project  # the commands take this module: up the layers only inside a function
+
+    specs: dict[str, list[str]] = {}
+    for raw in docs:
+        path, heading = resolve_spec(project, raw)
+        heads = specs.setdefault(relative_to_project(Path(project).resolve(), path), [])
+        if heading is not None and heading not in heads:
+            heads.append(heading)
+    views = {view_name(path, heads): path for path, heads in specs.items() if heads}  # the file name of the view of each file's named sections
+    marks, loose = mark_lines(requirements_of(marker), texts, views)
+    found: list[dict[str, Any]] = []
+    for raw in docs:
+        path, heading = resolve_spec(project, raw)
+        path = relative_to_project(Path(project).resolve(), path)
+        if loose or path.startswith("openspec/") or path not in texts:
+            continue
+        try:
+            first, last = (1, len(texts[path].splitlines())) if heading is None else find_section(texts[path], heading, path)[2:]
+        except SectionMissing:
+            continue
+        row = {"path": path, "heading": heading, "section": heading is not None}
+        at = bisect_left(marks.get(path, ()), first)  # the first mark at or after the first line of the section
+        if row not in found and not (at < len(marks.get(path, ())) and marks[path][at] <= last):
+            found.append(row)
+    return found
+
+
+def named_of(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any] | None, request: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """``named_empty`` of a run: its request's ``--docs``, its documents as the receipts hold them; none where it has no marking or no ``--docs``."""
+    docs = (request if request is not None else _request(root)).get("docs") or []
+    return named_empty(marker, document_texts(root, attempt_id, state), docs, project_of(root)) if docs and marker is not None else []
+
+
+def reasons_of(rows: Sequence[Mapping[str, Any]], requested: bool, named: bool = False) -> list[dict[str, str]]:
     """The reasons of the stop that hold, in the order of ``REASONS``, each ``{"code", "text"}``: a gap of the marker, a mark of «unset» in a text the code cuts (``cut``), the questions
     of the theme (``theme``), the request of the human."""
     holds = {"gap": any(not row.get("cut") and not row.get("theme") for row in rows), "tbd": any(row.get("cut") for row in rows),
-             "theme": any(row.get("theme") for row in rows), "request": requested}
+             "theme": any(row.get("theme") for row in rows), "named": named, "request": requested}
     return [{"code": code, "text": text} for code, text in REASONS if holds[code]]
 
 
@@ -392,15 +435,17 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)}, kept_of(decision)), *theme_rows(marker)] if marker is not None else []
     request = _request(root)  # one read of the manifest: the human's two flags
     no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
-    reasons = reasons_of(gaps, requested)
-    marked = bool(gaps)  # a reason of the marker (1–3) holds
-    open_ = (marked or requested) and decision is None and not no_pause  # nothing answered, nothing lifted by the human
+    named = named_of(root, attempt_id, state, marker, request)
+    sections = any(row["section"] for row in named)  # a section the human named and the marking took nothing from stops; a file with nothing is a line only
+    reasons = reasons_of(gaps, requested, sections)
+    marked = bool(gaps)  # a reason of the marking (1–3) holds: the round may lift it
+    open_ = (marked or sections or requested) and decision is None and not no_pause  # nothing answered, nothing lifted by the human
     published = plan_of(root, attempt_id, state) if open_ else None  # the plan that is published closes the question: a run begun before the update has it and no answer, and none can be given to it
     lifted = None
-    if open_ and marked and not requested and (published is None or round_after_plan):
-        lifted = round_before(root, attempt_id, state)  # asked only where it can change the stop: a run with no reason reads no earlier run
-    return {"pending": open_ and (marked and lifted is None or requested) and published is None, "gaps": gaps, "decision": decision, "no_pause": no_pause,
-            "known": marker is not None, "reasons": reasons, "round": lifted, "requested": requested}
+    if open_ and marked and not (requested or sections) and (published is None or round_after_plan):
+        lifted = round_before(root, attempt_id, state)  # asked only where it can change the stop: a run with no reason reads no earlier run, one that stops anyway needs none
+    return {"pending": open_ and (marked and lifted is None or sections or requested) and published is None, "gaps": gaps, "decision": decision, "no_pause": no_pause,
+            "known": marker is not None, "reasons": reasons, "round": lifted, "requested": requested, "named": named}
 
 
 def _earlier(path: Path) -> tuple[Mapping[str, Any], str, Mapping[str, Any]] | None:
@@ -428,7 +473,7 @@ def _fixed(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -
         return False
     if request.get("pause"):
         return True  # the request of the human is never lifted by a round
-    return None if gap_rows(marker) or theme_rows(marker) or cut_gaps(marker, path, attempt_id, state, set(), frozenset()) else False
+    return None if gap_rows(marker) or theme_rows(marker) or cut_gaps(marker, path, attempt_id, state, set(), frozenset()) else False  # a section named and left empty is no reason of the round: see ``scope_state``
 
 
 def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool:
@@ -537,7 +582,7 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str
                 **gap_summary(step["gaps"]), "answers": FORMS}
     draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True)  # the gaps the step has worked out: the documents are not read a second time for the draft
     reasons = reason_texts(step["reasons"])
-    view = pause_text.build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"], draft is not None) if marker is not None else {}
+    view = pause_text.build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"], draft is not None, step["named"]) if marker is not None else {}
     return {"pause_reasons": reasons, **view, **({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
 
 

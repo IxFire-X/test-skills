@@ -11,6 +11,7 @@ import pytest
 
 from tests.helpers_run import api_with_capsys
 from tools import requirements_file, run_pipeline, run_report, scope_pause
+from tools.doc_sections import view_name
 from tools.requirements_file import FILE_NAME
 from tools.run_journal import derive_state
 
@@ -110,6 +111,22 @@ def test_an_openspec_file_is_no_case() -> None:
     assert scope_pause.named_empty(marker, texts, [DOC, "openspec/changes/x/proposal.md"], Path(".")) == []
 
 
+def _marker(provenance: list[str]) -> dict:
+    return {"artifacts": {"analytics_documentation": {"requirements": [{"source_requirement_id": "SREQ-0001", "display_order": 1, "text": "x", "provenance": provenance}]}}}
+
+
+def test_a_mark_of_the_view_of_a_section_counts_for_its_file() -> None:
+    view = view_name(DOC, ["Первый", "Пустой", "Третий"])  # one view of the file for all the sections named of it
+    docs = [f"{DOC}#Первый", f"{DOC}#Пустой", f"{DOC}#Третий"]
+    marker = _marker([f".pilot-runs/r/doc-sections/{view}:4", f".pilot-runs/r/doc-sections/{view}:11"])  # the lines are the source's: the view keeps them
+    assert [row["heading"] for row in scope_pause.named_empty(marker, {DOC: TEXT}, docs, Path("."))] == ["Пустой"]
+
+
+def test_a_mark_of_a_view_no_named_section_explains_says_nothing() -> None:
+    marker = _marker([".pilot-runs/r/doc-sections/0123456789abcdef.md:4"])
+    assert scope_pause.named_empty(marker, {DOC: TEXT}, [f"{DOC}#Пустой"], Path(".")) == []  # what it is taken from is not known: no word about the sections
+
+
 def test_requirements_the_human_left_out_do_not_empty_the_section(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _run(tmp_path, monkeypatch, capsys, [SECTIONS[0], SECTIONS[2]])
     slot = root / "incoming" / "scope.json"
@@ -166,8 +183,15 @@ def test_the_answer_continue_lets_the_run_go_on(tmp_path: Path, monkeypatch: pyt
     assert _scope(root)["pending"] is False
 
 
-def test_a_run_after_an_edit_that_left_the_section_empty_does_not_stop_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_run_after_an_edit_that_left_the_section_empty_stops_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     first = _run(tmp_path, monkeypatch, capsys, SECTIONS)
     assert _scope(first)["pending"] is True
     again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, TEXT.replace("Список визитов — по 5", "Список визитов — по 10")))
-    assert again["pending"] is False and again["round"] == first.name and _named(again) == [("Пустой", True)]  # the reason is named and the round lifts it, as for any reason of the marking
+    assert again["pending"] is True and again["round"] is None and _named(again) == [("Пустой", True)]  # the edit did not fill the section: the human is told again (no round lifts this reason)
+
+
+def test_a_run_after_an_edit_that_filled_the_section_does_not_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _run(tmp_path, monkeypatch, capsys, SECTIONS)
+    filled = TEXT.replace("<div class=\"page\">Только разметка</div>", "FR-05. Страница входа показывает форму.")
+    scope = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, filled, (4, 5, 8, 11, 14)))
+    assert scope["named"] == [] and scope["pending"] is False

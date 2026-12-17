@@ -139,6 +139,24 @@ def requirement_marks(requirement: Mapping[str, Any], documents: Collection[str]
     return list(dict.fromkeys((path, line) for path, line in places if line is not None and path in documents))
 
 
+def mark_lines(requirements: Sequence[Mapping[str, Any]], documents: Collection[str], views: Mapping[str, str] | None = None) -> tuple[dict[str, list[int]], bool]:
+    """``(path -> the lines (sorted, each once) the marks of the requirements cite in the documents, loose)``: the places the markup took something from.  A mark of the view of a
+    named section (``<run>/doc-sections/<name>``, the lines are the source's) counts for its file: *views* is file name -> path.  ``loose``: a mark cites a line of a view
+    that is none of *views* — what it is taken from is not known.  A pass over the marks, no document is read."""
+    lines: dict[str, set[int]] = {}
+    loose = False
+    for requirement in requirements:
+        for path, line in map(mark_place, requirement.get("provenance") or []):
+            if line is None:
+                continue
+            if path not in documents and "/doc-sections/" in path:
+                found = (views or {}).get(path.rsplit("/", 1)[1])
+                loose, path = loose or found is None, found or path
+            if path in documents:
+                lines.setdefault(path, set()).add(line)
+    return {path: sorted(found) for path, found in lines.items()}, loose
+
+
 def _plain(text: str) -> str:
     return " ".join(re.sub(r"[*`]", "", unicodedata.normalize("NFC", text)).split())
 
