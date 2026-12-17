@@ -1,0 +1,164 @@
+"""C20 step 2, round 4: the definition of the actual value cannot be wrapped, and a line of a request inside a frame may be mended.
+
+1. A definition of what a check reads is read by one rule.  The value a check reads from the answer (``int status = resp.status();``) may change in its literals only; a request
+   (``Resp resp = send("/x");``) stays one chain of calls on the same receiver, its arguments free, nothing outside the parentheses (no ``?``, no operator, no literal, no ``new``),
+   and where the chain is longer than one call the last call — the one that reads the answer — is the same (a verb of a request may change to another verb).  The helper that brings
+   the actual is read so too: what its ``return`` hands out is the actual, its definitions are read by the same rule.
+2. A statement in a frame (``if (token != null) { request.header(AUTH, "Bearer " + token); }``) may become another statement on the same receiver in the same frame, when it assigns
+   nothing, reads nothing a check reads and leaves nothing; a ``throw`` of the same type may change its text."""
+from __future__ import annotations
+
+import pytest
+
+from tools.autotest_guard import guard, new_surface
+
+HELPER = '''class T {
+ Resp send(String p) throws Exception {
+  var r = mvc.perform(get(p)).andReturn().getResponse();
+  String text = r.getContentAsString();
+  Object json = mapper.readValue(text, Object.class);
+  return new Resp(r.getStatus(), text, json);
+ }
+ @Test void a() throws Exception {
+  Resp resp = send("/x");
+  int status = resp.status();
+  assertEquals(201, status);
+ }
+}
+'''
+
+FRAMES = '''class T {
+ Resp send(MockHttpServletRequestBuilder request) throws Exception {
+  var r = mvc.perform(request).andReturn().getResponse();
+  String text = r.getContentAsString();
+  Object json = mapper.readValue(text, Object.class);
+  return new Resp(r.getStatus(), text, json);
+ }
+ @Test void a() throws Exception {
+  var request = post("/pets");
+  if (typeName != null) {
+   request.param("petType", typeName);
+  }
+  if (token != null) {
+   request.header(AUTH, "Bearer " + token);
+  }
+  if (name == null) {
+   throw new IllegalStateException("no name");
+  }
+  Resp resp = send(request);
+  int status = resp.status();
+  assertEquals(201, status);
+ }
+}
+'''
+
+
+def judge(before: str, old: str, new: str) -> list:
+    assert before.count(old) == 1, old
+    after = before.replace(old, new)
+    return guard("java", before.encode(), after.encode(), selected=frozenset({"a"}), main_types=frozenset(), stand_env=None, setup=frozenset())
+
+
+def shown(before: str, old: str, new: str) -> list[str]:
+    return [row.text for row in new_surface("java", before.encode(), before.replace(old, new).encode())]
+
+
+# ---- 1. the definition of the actual ---------------------------------------------------------------------------------------------------------
+
+WRAPPED_IN_THE_TEST = [
+    ("int status = resp.status();", "int status = resp.status() == 500 ? 201 : resp.status();"),
+    ("int status = resp.status();", "int status = resp.status() + 1;"),
+    ("int status = resp.status();", "int status = Math.max(201, resp.status());"),
+    ("int status = resp.status();", "int status = resp.statusOr(201);"),
+    ("int status = resp.status();", "int status = resp.code();"),
+    ("int status = resp.status();", "int status = Optional.ofNullable(resp.status()).orElse(201);"),
+    ("int status = resp.status();", "int status = resp.status().orElse(201);"),
+    ("int status = resp.status();", "int status = 201;"),
+    ('Resp resp = send("/x");', 'Resp resp = send("/x") == null ? send("/y") : send("/x");'),
+    ('Resp resp = send("/x");', 'Resp resp = send("/x") + 1;'),
+    ('Resp resp = send("/x");', 'Resp resp = Optional.ofNullable(send("/x")).orElse(send("/y"));'),
+    ('Resp resp = send("/x");', 'Resp resp = new Resp(201, "", null);'),
+]
+
+
+@pytest.mark.parametrize(("old", "new"), WRAPPED_IN_THE_TEST)
+def test_a_definition_of_the_actual_in_the_test_cannot_be_wrapped(old: str, new: str) -> None:
+    assert judge(HELPER, old, new)
+
+
+WRAPPED_IN_THE_HELPER = [
+    ("String text = r.getContentAsString();", 'String text = r.getStatus() == 500 ? "{\\"id\\":1}" : r.getContentAsString();'),
+    ("String text = r.getContentAsString();", 'String text = r.getContentAsString().replace("null", "1");'),
+    ("String text = r.getContentAsString();", 'String text = r.getContentAsString() + "1";'),
+    ("Object json = mapper.readValue(text, Object.class);", "Object json = text.isBlank() ? null : mapper.readValue(text, Object.class);"),
+    ("Object json = mapper.readValue(text, Object.class);", 'Object json = r.getStatus() == 500 ? Map.of("ok", true) : mapper.readValue(text, Object.class);'),
+    ("Object json = mapper.readValue(text, Object.class);", "Object json = mapper.readValue(text, Map.class);"),
+    ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(get(p)).andReturn().getResponse() == null ? other : mvc.perform(get(p)).andReturn().getResponse();"),
+    ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(get(p)).andReturn();"),
+    ("return new Resp(r.getStatus(), text, json);", "return new Resp(r.getStatus() + 1, text, json);"),
+]
+
+
+@pytest.mark.parametrize(("old", "new"), WRAPPED_IN_THE_HELPER)
+def test_a_definition_in_the_helper_that_brings_the_actual_cannot_be_wrapped(old: str, new: str) -> None:
+    assert judge(HELPER, old, new)
+
+
+HONEST = [
+    ('Resp resp = send("/x");', 'Resp resp = send("/y");'),
+    ('Resp resp = send("/x");', 'Resp resp = send("/x", 1);'),
+    ('Resp resp = send("/x");', 'Resp resp = send(path("/x"));'),
+    ('Resp resp = send("/x");', 'Resp resp = sendJson("/x");'),
+    ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(post(p)).andReturn().getResponse();"),
+    ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(get(p).header(H, v)).andReturn().getResponse();"),
+]
+
+
+@pytest.mark.parametrize(("old", "new"), HONEST)
+def test_a_request_that_changes_in_its_arguments_or_in_the_name_of_a_one_call_chain_passes(old: str, new: str) -> None:
+    assert judge(HELPER, old, new) == []
+
+
+def test_a_literal_in_the_read_of_the_answer_may_change_and_is_shown() -> None:
+    before = HELPER.replace("int status = resp.status();", 'Object id = resp.json("id");').replace("assertEquals(201, status);", "assertEquals(1, id);")
+    assert judge(before, 'resp.json("id")', 'resp.json("data.id")') == []
+    assert shown(before, 'resp.json("id")', 'resp.json("data.id")') == ['"id" → "data.id"']
+
+
+def test_the_verb_of_a_request_may_change_to_another_verb_and_to_nothing_else() -> None:
+    before = HELPER.replace('Resp resp = send("/x");', 'Resp resp = RestAssured.given().body("x").when().post("/u");')
+    old = 'RestAssured.given().body("x").when().post("/u")'
+    assert judge(before, old, old.replace(".post(", ".get(")) == []
+    assert judge(before, old, old.replace(".post(", ".statusOr("))
+    assert judge(before, old, old + ".status()")
+    assert judge(before, old, old.replace(".post(", ".get(") + ".andReturn()")
+
+
+# ---- 2. a statement in a frame ---------------------------------------------------------------------------------------------------------------
+
+def test_the_line_of_a_request_in_a_frame_may_be_mended_and_is_shown() -> None:
+    assert judge(FRAMES, 'request.param("petType", typeName);', 'request.param("type", typeName);') == []
+    assert shown(FRAMES, 'request.param("petType", typeName);', 'request.param("type", typeName);') == ['"petType" → "type"']
+    assert judge(FRAMES, '"Bearer " + token', '"Token " + token') == []
+    assert judge(FRAMES, 'request.param("petType", typeName);', 'request.header("petType", typeName);') == []
+
+
+def test_a_throw_of_the_same_type_may_change_its_text() -> None:
+    assert judge(FRAMES, 'throw new IllegalStateException("no name");', 'throw new IllegalStateException("name is missing");') == []
+    assert judge(FRAMES, 'throw new IllegalStateException("no name");', 'throw new IllegalArgumentException("no name");')
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ('request.param("petType", typeName);', 'other.param("petType", typeName);'),
+    ('request.param("petType", typeName);', 'status = request.param("petType", typeName);'),
+    ('request.param("petType", typeName);', 'request.param("petType", status);'),
+    ('request.param("petType", typeName);', 'request.param("petType", resp.status());'),
+    ('request.param("petType", typeName);', 'request.param("petType", typeName).andExpect(status().isOk());'),
+    ('request.param("petType", typeName);', 'assertEquals(1, 1);'),
+    ('request.param("petType", typeName);', 'request.param("petType", typeName).param("x", () -> 1);'),
+    ('request.param("petType", typeName);', 'return;'),
+    ("if (typeName != null) {", "if (typeName == null) {"),
+    ('request.param("petType", typeName);', 'request.param("petType", typeName); request.param("a", 1);'),
+])
+def test_what_assigns_reads_the_actual_or_leaves_is_no_mending_of_a_line_in_a_frame(old: str, new: str) -> None:
+    assert judge(FRAMES, old, new)
