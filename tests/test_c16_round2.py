@@ -278,3 +278,23 @@ def test_the_question_that_did_not_go_is_in_the_file_of_ready_cases() -> None:
 
 def test_the_file_of_ready_cases_without_such_a_question_keeps_its_keys() -> None:
     assert "questions" not in carry.ready_view(_second_of_two(), [], [], {"case": 1, "requirement": 1})
+
+
+# ---- 4: a case the code does not carry is its generator's to write, whatever its requirement says ---------------------------------------------
+
+def _entry(monkeypatch: Any, *, dropped: list[dict[str, str]]) -> dict[str, Any]:
+    requirement = {"source_requirement_id": "SREQ-0001", "text": "t", "provenance": ["docs/a.md:1"]}
+    row = {"fragment": {}, "pairs": {"SREQ-0001": "SREQ-0001"}, "case_ids": [], "needs": [], "dropped": dropped, "origin": {"run_id": "r" * 32, "model": "m", "labels": [], "nonces": []}}
+    batch = {"batch_id": "BATCH-1", "namespace": "B1", "owned_source_requirement_ids": ["SREQ-0001"], "context_receipt_digest": "sha256:" + "a" * 64}
+    monkeypatch.setattr(carry, "_cut", lambda *_rest: {"test_cases": []})
+    monkeypatch.setattr(carry, "_taken", lambda *_rest: {"cases": [], "operations": []})
+    return carry._carried_entry({"effective": {"document": {"source_requirements": [requirement]}}}, {}, [row], row, batch)
+
+
+def test_a_batch_that_keeps_every_requirement_but_loses_a_case_is_a_mixed_one(monkeypatch: Any) -> None:
+    entry = _entry(monkeypatch, dropped=[{"case_id": "TC-B1-0002", "code": "CASE_STALE_LINE"}])
+    assert (entry["kind"], entry["fresh"], entry["dropped"]) == ("mixed", [], [{"case_id": "TC-B1-0002", "code": "CASE_STALE_LINE"}])
+
+
+def test_a_batch_that_loses_nothing_is_a_whole_one(monkeypatch: Any) -> None:
+    assert "kind" not in _entry(monkeypatch, dropped=[])
