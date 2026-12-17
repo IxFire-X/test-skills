@@ -26,14 +26,14 @@ _UNREAD = (KeyError, OSError, RuntimeError, StopIteration, TypeError, ValueError
 CHANGED_LINE = "Документ {path} изменён после начала прогона или не читается: номера требований и пометки о неясном в его строках не сверены."  # approved by the user on 05.12
 
 
-def _selected(root: Path, project: Path, named: Collection[str], attempt_id: str, state: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+def _selected(root: Path, project: Path, named: Collection[str], attempt_id: str, state: Mapping[str, Any], live: bool = False) -> dict[str, Mapping[str, Any]]:
     """Path -> the row of the context receipt of the attempt for each document of the run (the files ``--docs`` names; under ``openspec/``, or, of a run without
     ``--docs``, every file that is no source code); the first receipt that holds a path keeps it."""
     found: dict[str, Mapping[str, Any]] = {}
     for digest in dict.fromkeys(str(event["artifact_digest"]) for event in state["events"]
                                 if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"):
         try:  # as recorded: the event, the digest and the frozen inventory bind the receipt; each file is compared on its own by the caller
-            rows = read_context_selection(root, attempt_id, digest, live=False)["files"]
+            rows = read_context_selection(root, attempt_id, digest, live=live)["files"]
         except _UNREAD:
             continue
         for row in rows:
@@ -43,11 +43,12 @@ def _selected(root: Path, project: Path, named: Collection[str], attempt_id: str
     return found
 
 
-def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, bytes | None]:
+def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any], *, live: bool = False) -> dict[str, bytes | None]:
     """Path from the project root (forward slashes) -> the bytes of each document of the run: the files ``--docs`` names, the files under ``openspec/`` of the
     context receipts — of a run without ``--docs`` (the documents of ``to_do`` go to the model) every file of them that is no source code — and the CSV of
     ``--cases`` (a value read as a password hidden in it: its lines are quoted); ``None`` for one that changed or is gone since the run started.  No file of the disk makes it raise; ``state`` is the journal's own
-    (``derive_state``)."""
+    (``derive_state``).  *live*: the receipt is read as the command that has just checked it read it (its read of the same command is kept): a step that checked the receipt takes it
+    without the second read of the journal and the inventory; a report of a run that was edited since reads it as recorded (the default)."""
     found: dict[str, bytes | None] = {}
     try:
         root = Path(root).resolve()
@@ -55,7 +56,7 @@ def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict
         named, csv = set(named_docs(project, root)), cases_path(root)
     except _UNREAD:
         return found
-    for path, row in _selected(root, project, named, attempt_id, state).items():
+    for path, row in _selected(root, project, named, attempt_id, state, live).items():
         found[path] = _bound(project, path, str(row["content_digest"]))
     if csv is not None:
         try:

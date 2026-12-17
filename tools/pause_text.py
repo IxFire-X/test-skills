@@ -153,7 +153,7 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
     and its place, as many as the longer text shows)."""
     requirements = sorted(requirements_of(marker), key=lambda row: row.get("display_order") or 0)
     order = {str(row["source_requirement_id"]): at for at, row in enumerate(requirements)}
-    found = run_documents(root, attempt_id, state)
+    found = run_documents(root, attempt_id, state, live=True)  # the receipt the step has just read: the read of the command is kept, no second one
     documents = {path: data for path, data in found.items() if data is not None}
     unread = [path for path, data in found.items() if data is None]
     csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
