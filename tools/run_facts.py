@@ -112,6 +112,13 @@ def _style_notes(project: Path, run_root: Path, attempt_id: str) -> dict[str, st
         return {}
 
 
+def execution_payload(run_root: Path, attempt_id: str) -> Any:
+    """The payload of the execution receipt of an attempt (a receipt that is not there raises, as ``read_attempt_receipt`` does): the one reading of it for the hints."""
+    from tools import pilot_state as pilot
+
+    return pilot.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+
+
 def _report_mismatch(run_root: Path, attempt_id: str) -> dict[str, str]:
     """Why an UNKNOWN run could not match its JUnit report, and the fix — never the report text.
 
@@ -119,12 +126,10 @@ def _report_mismatch(run_root: Path, attempt_id: str) -> dict[str, str]:
     display name does (Surefire writes it as the classname); the hint names the selected classes only."""
     if not execution_gate.mode_b_available():
         return {}  # a delivery of cases has no test report to match
-    from tools import pilot_state as pilot
-
     parse_junit_bytes, selected_classes_renamed = execution_gate.from_mode_b("run_tests", "parse_junit_bytes", "selected_classes_renamed")
 
     try:
-        payload = pilot.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+        payload = execution_payload(run_root, attempt_id)
         if payload.get("verdict") != "UNKNOWN" or not any(row.get("kind") == "JUNIT_INVALID" for row in payload.get("process_evidence", [])):
             return {}
         execution = payload["execution"]
@@ -159,7 +164,7 @@ def _run_numbers(run_root: Path, attempt_id: str) -> dict[str, str]:
 
     method_name = execution_gate.from_mode_b("generated_delta", "method_name")[0]
     try:
-        payload = pilot.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+        payload = execution_payload(run_root, attempt_id)
         if payload["verdict"] not in ("PASS", "FAIL") or payload["execution_source"]["statement"] != "reports":
             return {}
         stats = payload["stats"]

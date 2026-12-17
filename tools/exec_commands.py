@@ -30,7 +30,7 @@ from tools.run_tests import (
     runner_report as _core_report,
 )
 from tools.pilot_state import ReceiptFileUnbound, canonical_digest as _canonical_digest, publish_bound as _publish_bound, published_ns as _published_ns
-from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, run_numbers as _run_numbers, style_notes as _style_notes
+from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, run_numbers as _run_numbers, style_notes as _style_notes, execution_payload as _execution_payload
 from tools.run_pipeline import (
     automation_split_fields as _automation_split,
     drift_report as _drift_report,
@@ -1078,12 +1078,9 @@ def _failure_lines(project: Path, root: Path, attempt: Mapping[str, Any], report
 
 def _late_lines(coordinates: Mapping[str, Any]) -> dict[str, Any]:
     """The same lines for ``ingest`` asked again on a closed attempt: from the execution receipt of the attempt; a receipt that does not read back gives nothing."""
-    from tools.pilot_state import read_attempt_receipt  # the receipt of the attempt, as run_numbers reads it
-
     root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]
     try:
-        payload = read_attempt_receipt(root, str(attempt["attempt_id"]), "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
-        return _failure_lines(Path(str(coordinates["manifest"]["project"])), root, attempt, payload)
+        return _failure_lines(Path(str(coordinates["manifest"]["project"])), root, attempt, _execution_payload(root, str(attempt["attempt_id"])))
     except (AttributeError, KeyError, OSError, TypeError, ValueError):  # a line never fails the step
         return {}
 

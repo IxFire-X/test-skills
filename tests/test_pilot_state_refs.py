@@ -39,7 +39,7 @@ KNOWN: dict[str, int] = {
     "review_canaries.py": 20,
     "review_view.py": 18,
     "run_closure.py": 20,
-    "run_facts.py": 51,
+    "run_facts.py": 50,
     "run_pipeline.py": 30,
     "run_report.py": 51,
     "run_scan.py": 21,
