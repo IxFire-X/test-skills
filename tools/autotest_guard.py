@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Iterable, NamedTuple, Sequence
 
-from tools.java_text import java_obscured, java_spans
+from tools.java_text import java_obscured, java_spans, mask_java_comments
 
 REASONS = {
     "Б1": "проверка удалена, изменена, обёрнута или прибавлена", "Б2": "изменено тело помощника, который проверяет, или помощник, который приносит фактическое, потерял вызов", "Б3": "изменены аннотации теста",
@@ -58,10 +58,15 @@ MESSAGES = {"as", "describedAs", "withFailMessage", "overridingErrorMessage"}
 SKIPS = {"assumeTrue", "assumeFalse", "assumeThat", "assumeNotNull", "assumingThat", "assumeNoException", "abort", "Assumptions", "Assume"}
 MOCKS = {"mock", "spy", "when", "doReturn", "doNothing", "doThrow", "doAnswer", "thenReturn", "thenAnswer", "thenThrow", "MockBean", "MockitoBean", "SpyBean",
          "MockitoSpyBean", "Mock", "Spy", "InjectMocks", "given"}
+REFLECTION = {"setField", "setAccessible", "forName", "getDeclaredField", "getDeclaredMethod", "newInstance", "invoke", "ReflectionTestUtils", "ReflectionUtils", "Whitebox",
+              "mockStatic", "mockConstruction", "MockedStatic"}  # a field or a class replaced behind the back of the test
 EXITS = {"return", "throw", "continue", "break", "yield"}
 CONSTRUCTS = {"try", "catch", "finally", "if", "else", "for", "while", "do", "switch", "->"}
 NOT_METHOD = {"if", "for", "while", "switch", "catch", "synchronized", "return", "new", "throw", "else", "try", "do"}
 BEFORE_NAME = {".", "new", "=", "(", ",", "return", "->", ":", "?", "!", "+", "&&", "||", "record"}
+PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", "float", "Integer", "Long", "Short", "Byte", "Character", "Boolean", "Double", "Float", "UUID",
+         "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
+CONTROL = {"if", "for", "while", "switch", "case", "else", "?"}  # taken out of a helper that brings the value a check looks at: the value is counted otherwise
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
 CHECK_TYPE = re.compile(r"(?:^|\.)[A-Z]\w*(?:Check|Checks|Assert|Asserts|Assertion|Assertions|Verify|Verifier|Validator|Verification)\.\w+$")  # ``ApiCheck.status(r, 200)``: a call that is no word of a check
@@ -113,6 +118,7 @@ class St(NamedTuple):
     inner: bool  # a statement of a block that belongs to a check (the lambda of ``assertThrows``)
     lo: int  # the first and the last token of the statement in the body of its method
     hi: int
+    head: bool = False  # the head of a block (``if (…)``, ``try (…)``, ``for (…)``): it stands before a ``{``
 
 
 class M(NamedTuple):
@@ -143,11 +149,12 @@ def _lex(src: str) -> tuple[list[str], list[int], bool]:
         at.append(state[0])
 
     ok, pos = True, 0
-    for kind, start, end, _opening, closing in [*java_spans(src), ("end", len(src), len(src), 0, 0)]:
-        _code(src, pos, start, put, out)
+    code = mask_java_comments(src)  # a comment inside a chain (``reply // why`` + ``.status()``) is a space: the name is one token with or without it
+    for kind, start, end, _opening, closing in [*(span for span in java_spans(src) if span[0] != "comment"), ("end", len(src), len(src), 0, 0)]:
+        _code(code, pos, start, put, out)
         if kind in ("string", "char", "text"):
             ok = ok and bool(closing)
-            put(_ONE.sub(" ", src[start:end]), start)  # the signs of white space inside a literal are one sign: the text is joined and split by spaces later
+            put(_ONE.sub("\u00a0", src[start:end]), start)  # the signs of white space inside a literal are one sign: the text is joined and split by spaces later
         elif kind == "name":
             ok = False  # a name in backticks is not Java
         pos = end
@@ -371,21 +378,23 @@ def _segments(t: Sequence[str]) -> list[tuple[int, int]]:
     return out + ([(start, len(t))] if start < len(t) else [])
 
 
-def _fields(skeleton: Sequence[str]) -> frozenset[str]:
-    """The names of the fields: a segment of the skeleton that ends at ``;`` — the name before ``=``, or the last one."""
-    out = set()
+def _fields(skeleton: Sequence[str]) -> dict[str, str]:
+    """The fields: a segment of the skeleton that ends at ``;`` — the name before ``=`` (or the last one) and the token before it (its type, ``String`` of ``List<String>``'s
+    ``>`` is not a type the guard knows)."""
+    out: dict[str, str] = {}
     for a, b in _segments(skeleton):
         if b < len(skeleton) and skeleton[b] == ";":
-            depth, name = 0, ""
+            depth, name, kind = 0, "", ""
             for y in skeleton[a:b]:
                 depth += (y == "(") - (y == ")")
                 if y == "=" and depth == 0:
                     break
                 if _name(y) and depth == 0 and y not in KEYWORDS and "." not in y:
-                    name = y
-            out.add(name)
-    out.discard("")
-    return frozenset(out)
+                    name, kind = y, kind if not name else name
+            tokens = skeleton[a:b]
+            out[name] = tokens[tokens.index(name) - 1] if name and tokens.index(name) else ""
+    out.pop("", None)
+    return out
 
 
 class _File:
@@ -399,7 +408,7 @@ class _File:
         self.ms: dict[str, M] = {}
         self.leaves: list[Piece] = []
         self.skeleton: list[str] = []
-        self.fields: frozenset[str] = frozenset()
+        self.fields: dict[str, str] = {}
         self.roles: dict[str, list[str] | None] = {}
         self._st: dict[tuple[str, frozenset[str]], list[St]] = {}
         self.obscured = java_obscured(text) is not None  # the text reads otherwise than javac reads it: the pieces are made, the guard does not judge such a file
@@ -537,7 +546,8 @@ def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
             _a, c = _call_args(toks, i + 1)
             return [], toks[:i + 1] + toks[c + 1:], "exact"
         if w in ("andExpect", "andExpectAll", "until", "untilAsserted", "untilTrue", "untilFalse", "untilNotNull", "untilNull", "untilCall"):
-            return toks[:i], toks[i:], "free"
+            head = x.rpartition(".")[0]  # ``result.andExpect(…)``: the value the test looks at is ``result``
+            return (toks[:i] + [head], [".", w] + toks[i + 1:], "free") if head else (toks[:i], toks[i:], "free")
         if w == "then" and toks[i + 2:i + 3] == [")"]:  # RestAssured: the response is what the test demands
             return toks[:i + 3], toks[i + 3:], "free"
         if w == "then" and any(y.startswith("should") for y in toks[i + 3:]):  # BDDMockito
@@ -585,6 +595,14 @@ def _helper_roles(f: _File, name: str) -> list[str] | None:
     return out
 
 
+def _new_call(toks: Sequence[str], i: int) -> int | None:
+    """The index of the ``)`` that closes ``new T<…>(…`` at the token *i*, or None."""
+    j = i + 1
+    while j < len(toks) and toks[j] != "(" and (_name(toks[j]) or toks[j] in ("<", ">", ",", "?")):
+        j += 1
+    return _match(toks, j, "(", ")") if j < len(toks) and toks[j] == "(" else None
+
+
 def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
     """The statements of a body, each with the chain of the constructs around it (the header of an ``if``/``for``/``catch`` is part of the frame, so a changed
     condition is a changed chain) and the flag of a check; a block whose head is a direct check (``assertThrows(…, () -> {…})``) belongs to the check."""
@@ -626,10 +644,10 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
     pending = ""
     i = 0
 
-    def emit() -> None:
+    def emit(head: bool = False) -> None:
         text = " ".join(cur)
         out.append(St(text, tuple(x for x in chain if x), (bool(owned) and owned[-1]) or _check_in(cur, hs), lines[first_at[0]], lines[first_at[-1]], bool(owned) and owned[-1],
-                      first_at[0], first_at[-1]))
+                      first_at[0], first_at[-1], head))
         cur.clear()
         first_at.clear()
 
@@ -643,7 +661,7 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
             first_at.extend(range(i, close + 1))
             i = close + 1
             continue
-        if tok == "{" and cur and cur[-1] in ("]", "=", ","):  # an array initializer is a part of the statement
+        if tok == "{" and cur and (cur[-1] in ("]", "=", ",") or (cur[-1] == ")" and "new" in cur and _new_call(cur, max(i for i, x in enumerate(cur) if x == "new")) == len(cur) - 1)):  # an array initializer, a class made on the spot
             close = pair[i]
             cur.extend(body[i:close + 1])
             first_at.extend(range(i, close + 1))
@@ -653,7 +671,7 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
             head_check = bool(cur) and direct(cur)
             header = " ".join(cur) if pending in ("if", "for", "while", "switch", "catch") else ""
             if cur:
-                emit()
+                emit(True)
             frame = header or pending or "block"
             if pending == "try":
                 frame = trycatch.get(i, "")
@@ -684,15 +702,23 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
 
 # ---- the roles of the locals: what the test expects, what it only looks at ----------------------------------------------------------------
 
+def _target(toks: Sequence[str]) -> tuple[str, int] | None:
+    """``(name, the index of =)`` of ``<type> name = …`` or ``name = …`` at the start of a statement; None for a compare, a compound assignment, a field of something."""
+    if "=" not in toks:
+        return None
+    e = toks.index("=")
+    name = toks[e - 1] if e else ""
+    if not e or toks[e + 1:e + 2] == ["="] or not _name(name) or "." in name or name in KEYWORDS or toks[0] in KEYWORDS:
+        return None
+    return (name, e) if e == 1 or _name(toks[e - 2]) or toks[e - 2] in (">", "]") else None
+
+
 def _definitions(stmts: list[St]) -> dict[str, int]:
-    """local → the index of its definition (the first ``<type> name =`` or ``var name =``; a simple type is a type too)."""
+    """local → the index of its first ``<type> name =`` or ``name =`` (a simple type is a type too)."""
     out: dict[str, int] = {}
     for idx, s in enumerate(stmts):
-        toks = s.text.split(" ")
-        if "=" in toks:
-            e = toks.index("=")
-            if e >= 2 and _name(toks[e - 1]) and "." not in toks[e - 1] and toks[0] not in KEYWORDS and (_name(toks[e - 2]) or toks[e - 2] in (">", "]")) and toks[e - 1] not in out:
-                out[toks[e - 1]] = idx
+        if (found := _target(s.text.split(" "))) and found[0] not in out:
+            out[found[0]] = idx
     return out
 
 
@@ -705,9 +731,21 @@ def _extraction(text: str, v: str) -> bool:
     return bool(rhs) and "." in rhs[0] and rhs[0].split(".")[0] == v
 
 
+def _loops(stmts: list[St]) -> list[St]:
+    """The variable of each ``for (T x : source)`` around the statements is a local taken from its source: ``Object x = source ;``, so the source takes the role of ``x``."""
+    heads = {frame for s in stmts for frame in s.chain if frame.startswith("for (") and " : " in frame}
+    out = []
+    for head in sorted(heads):
+        toks = head.split(" ")
+        colon = toks.index(":")
+        out.append(St(f"Object {toks[colon - 1]} = {' '.join(toks[colon + 1:-1])} ;", (), False, 0, 0, False, 0, 0))
+    return out
+
+
 def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
     """local → 'E' (frozen) | 'A' (the value a check looks at) | None.  A local that only gives a value out (``int x = v.member(..)``) passes 'A', not 'E', to the
     variable it was taken from: the expectation is what the stand issued, the arguments of the set-up that issued it may be mended."""
+    stmts = stmts + _loops(stmts)
     defs = _definitions(stmts)
     split = {i: _split(s.text.split(" "), f) for i, s in enumerate(stmts) if s.check}
     used_in: dict[str, list[int]] = {}
@@ -726,9 +764,10 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
                 a, e, _k = split[i]
                 pos |= {"A"} if v in _first(" ".join(a)) else set()
                 pos |= {"E"} if v in _first(" ".join(e)) else set()
-            else:
+            elif i in owner:
                 pos.add(("def", i))
-        role[v] = pos
+        if pos:
+            role[v] = pos
     out: dict[str, str | None] = {v: None for v in role}
     changed = True
     while changed:  # a fixed point: a definition that is itself frozen or the value a check looks at passes its role on
@@ -752,13 +791,16 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
 
 
 def _roles_of_locals(stmts: list[St], f: _File) -> dict[str, str]:
-    defs = _definitions(stmts)
-    return {stmts[defs[v]].text: r for v, r in _var_roles(stmts, f).items() if r}
+    """statement text → the role of the variable it sets (every statement that sets it, not only the first)."""
+    roles = _var_roles(stmts, f)
+    return {s.text: roles[found[0]] for s in stmts if (found := _target(s.text.split(" "))) and roles.get(found[0])}
 
 
 def _first(text: str) -> set[str]:
-    """The first name of each word of a statement: the variables it uses."""
-    return {h for x in text.split(" ") for h in _heads(x)[:1] if _name(h)}
+    """The variables a statement uses: the first name of each word that is no call of a method, no keyword and no class (``Assertions.assertEquals``)."""
+    toks = text.split(" ")
+    return {h for i, x in enumerate(toks) for h in _heads(x)[:1]
+            if _name(h) and h not in KEYWORDS and not (h == x and toks[i + 1:i + 2] == ["("]) and not (h != x and h[:1].isupper() and not h.isupper())}
 
 
 def _skey(s: St, f: _File) -> tuple:
@@ -780,6 +822,8 @@ class _Cone:
     def __init__(self, f: _File, keys: Iterable[str]) -> None:
         self.names: set[str] = set()
         self.expected: set[str] = set()
+        self.plain: set[str] = set()  # the names whose type cannot be changed by what they are passed to
+        self.direct: set[str] = set()  # the variables a check looks at itself: the left part of the check, not what only goes into their definition
         self.roles: dict[str, dict[str, str]] = {}
         seeds: set[str] = set()
         for key in keys:
@@ -787,11 +831,17 @@ class _Cone:
             self.roles[key] = _roles_of_locals(st, f)
             for s in st:
                 if s.check:
-                    self.names |= _first(s.text)
+                    self.names |= _first(s.text) | _first(" ".join(s.chain))
                     a, e, _k = _split(s.text.split(" "), f)
                     self.expected |= _first(" ".join(e))
+                    self.direct |= _first(" ".join(a))
                     seeds |= {_last(x) for x in a if "." not in x}
             defs = _definitions(st)
+            for v, i in defs.items():
+                toks = st[i].text.split(" ")
+                if toks[toks.index("=") - 2] in PLAIN:
+                    self.plain.add(v)
+            self._receivers(st, defs)
             for text, role in self.roles[key].items():
                 if role == "A":
                     seeds |= {x for x in text.split(" ") if "." not in x}
@@ -807,7 +857,13 @@ class _Cone:
             for v, i in defs.items():
                 if v in self.expected:
                     self.expected |= _first(st[i].text)
-        self.fields = f.fields & (self.names | self.expected)
+        for key in keys:  # the methods a variable a check looks at is made by are the ones that bring the value
+            for s in f.stmts(key):
+                found = _target(s.text.split(" "))
+                if found and found[0] in self.direct:
+                    seeds |= {x for x in s.text.split(" ") if _name(x) and "." not in x}
+        self.fields = {n for n in f.fields if n in self.names | self.expected}
+        self.plain |= {n for n in self.names | self.expected if f.fields.get(n) in PLAIN}
         self.own_calls: set[str] = set()
         todo = {x for x in seeds if x in f.named}
         while todo:
@@ -817,6 +873,31 @@ class _Cone:
             self.own_calls.add(name)
             body = f.ms[f.named[name]].body
             todo |= {x for i, x in enumerate(body[:-1]) if body[i + 1] == "(" and x in f.named and x not in self.own_calls}
+
+
+    def _receivers(self, st: list[St], defs: dict[str, int]) -> None:
+        """The variables the value a check looks at is made of: what a *direct* variable is taken from — the receiver of its call, the source of its loop — is direct too;
+        what only goes into the call as an argument (a body, a header) is not."""
+        loops = {}
+        for pseudo in _loops(st):
+            toks = pseudo.text.split(" ")
+            loops[toks[1]] = _first(" ".join(toks[3:-1]))
+        grew = True
+        while grew:
+            grew = False
+            for s in st:
+                found = _target(s.text.split(" "))
+                if found and found[0] in self.direct:
+                    toks = s.text.split(" ")
+                    for x in toks[found[1] + 1:]:
+                        head = x.split(".")[0]
+                        if "." in x and head in defs and head not in self.direct:
+                            self.direct.add(head)
+                            grew = True
+            for v, source in loops.items():
+                if v in self.direct and not source <= self.direct:
+                    self.direct |= source
+                    grew = True
 
 
 # ---- the table: what a repair may change ------------------------------------------------------------------------------------------------
@@ -840,21 +921,19 @@ def _new_indexes(before: Sequence[str], after: Sequence[str]) -> list[int]:
 
 
 def _anonymous(toks: Sequence[str], i: int) -> bool:
-    """``new T(…) {`` at the token *i*: a class with a body made on the spot."""
-    if toks[i] != "new" or i + 2 >= len(toks) or toks[i + 2] != "(":
-        return False
-    close = _match(toks, i + 2, "(", ")")
-    return toks[close + 1:close + 2] == ["{"]
+    """``new T<…>(…) {`` with a body: a class made on the spot (an empty body, ``{ }``, is a type and no behaviour)."""
+    close = _new_call(toks, i) if toks[i] == "new" else None
+    return close is not None and toks[close + 1:close + 2] == ["{"] and toks[close + 2:close + 3] != ["}"]
 
 
-def _bad_token(toks: Sequence[str], new: Iterable[int], own: Iterable[str]) -> tuple[str, str] | None:
+def _bad_token(toks: Sequence[str], new: Iterable[int], own: Iterable[str], exits: bool = True) -> tuple[str, str] | None:
     """The first new token that leaves the test, substitutes the code under test, puts behaviour in a lambda or an anonymous class, or is a check: ``(rule, token)``."""
     for i in new:
         x = toks[i]
         w = _last(x)
-        if x in EXITS or (w in ("exit", "halt") and "." in x):
+        if (exits and x in EXITS) or (w in ("exit", "halt") and "." in x):
             return "П6", x
-        if x in ("->", "::") or _anonymous(toks, i):
+        if x in ("->", "::") or _anonymous(toks, i) or w in REFLECTION or REFLECTION & set(x.split(".")):
             return "П6", x
         if w in MOCKS and w not in own and not (w in ("when", "given") and toks[i + 1:i + 3] == ["(", ")"]):
             return "П6", x
@@ -865,6 +944,12 @@ def _bad_token(toks: Sequence[str], new: Iterable[int], own: Iterable[str]) -> t
 
 def _calls(toks: Sequence[str]) -> Counter:
     return Counter(_last(x) for i, x in enumerate(toks[:-1]) if toks[i + 1] == "(" and _name(x) and x not in NOT_METHOD and x not in KEYWORDS)
+
+
+def _last_return(toks: Sequence[str]) -> Sequence[str]:
+    """The tokens of the last ``return`` statement of a body, without the ``return``; empty when there is none."""
+    at = max((i for i, x in enumerate(toks) if x == "return"), default=-1)
+    return toks[at + 1:toks.index(";", at)] if at >= 0 and ";" in toks[at:] else []
 
 
 def _value_returns(toks: Sequence[str]) -> int:
@@ -951,18 +1036,39 @@ def _imports_rules(fb: _File, fa: _File, cone: _Cone, add: object) -> None:
         name = _last(text.split(" ")[-1])
         if text.startswith("static ") and (name == "*" or _is_check_word(name) or name in read or name in cone.names):
             add("Б2", "", 0, f"проверка подменена статическим импортом: {text}")  # type: ignore[operator]
+    old_names = {_last(x.split(" ")[-1]): x for x in _imports(fb) if not x.endswith("*")}
+    for text in sorted((_imports(fa) - _imports(fb)).elements()):
+        name = _last(text.split(" ")[-1])
+        if name in old_names and old_names[name] != text and not text.endswith("*"):
+            add("Б2", "", 0, f"имя {name} теперь из другого пакета: {old_names[name]} → {text}")  # type: ignore[operator]
     for text in sorted((_imports(fb) - _imports(fa)).elements()):
         name = _last(text.split(" ")[-1])
         if text.startswith("static ") and (name == "*" or name in read or _is_check_word(name)):
             add("Б2", "", 0, f"убран статический импорт, на который опирается проверка: {text}")  # type: ignore[operator]
 
 
-def _fields_touched(toks: Sequence[str], new: Iterable[int], fields: set[str]) -> str | None:
-    for i in new:
-        head = toks[i].removeprefix("this.").split(".")[0]
-        if head in fields:
-            return toks[i]
-    return None
+def _assigned(toks: Sequence[str]) -> list[str]:
+    """The names a statement changes: the left of ``=`` and of ``+=``, ``-=`` …, the operand of ``++`` and ``--`` (``this.x`` is ``x``; of ``a.b = 1`` it is ``a``)."""
+    out: list[str] = []
+    for i, x in enumerate(toks):
+        target = ""
+        if x == "=" and i and toks[i - 1] not in ("=", "!", "<", ">") and toks[i + 1:i + 2] != ["="]:
+            j = i - 2 if toks[i - 1] in ("+", "-", "*", "/", "%", "&", "|", "^") and i > 1 else i - 1
+            while j > 0 and toks[j] == "]":  # ``a[i] = …``: the array
+                j = max(k for k in range(j) if toks[k] == "[") - 1
+            target = toks[j] if j >= 0 else ""
+        elif x in ("+", "-") and toks[i + 1:i + 2] == [x]:
+            target = toks[i - 1] if i and _name(toks[i - 1]) else (toks[i + 2] if _name((toks[i + 2:i + 3] or [""])[0]) else "")
+        if target and _name(target):
+            out.append(target.removeprefix("this.").split(".")[0])
+    return out
+
+
+def _touches(toks: Sequence[str], names: Iterable[str], plain: Iterable[str] = ()) -> Counter:
+    """How often each of *names* is met in the tokens: every use of one that may be changed by what it is passed to, and every assignment to any."""
+    names, plain = set(names), set(plain)
+    heads = Counter(h for h in (x.removeprefix("this.").split(".")[0] for x in toks) if h in names and h not in plain)
+    return heads + Counter(f"={h}" for h in _assigned(toks) if h in names)
 
 
 def _body_rules(key: str, mb: M, ma: M, fa: _File, cone: _Cone, brings: bool, add: object) -> None:
@@ -973,14 +1079,20 @@ def _body_rules(key: str, mb: M, ma: M, fa: _File, cone: _Cone, brings: bool, ad
         add("П10", key, mb.line, "тело метода слишком велико для сравнения")  # type: ignore[operator]
         return
     new = _new_indexes(tb, ta)
-    if (found := _bad_token(ta, new, fa.named)) is not None:
+    if (found := _bad_token(ta, new, fa.named, exits=False)) is not None or any(ta.count(w) > tb.count(w) for w in EXITS if (found := ("П6", w))):
         add(found[0], key, ma.line, f"{mb.name}: {found[1]}")  # type: ignore[operator]
-    if (touched := _fields_touched(ta, new, cone.fields)) is not None:
-        add("П12", key, ma.line, f"{mb.name}: {touched}")  # type: ignore[operator]
-    if ta.count("catch") > tb.count("catch"):
-        add("П2", key, ma.line, f"{mb.name}: прибавился catch")  # type: ignore[operator]
-    if brings and (_value_returns(ta) > _value_returns(tb) or _calls(tb) - _calls(ta)):
-        add("Б2", key, ma.line, f"{mb.name}: помощник отдаёт литерал или потерял вызов")  # type: ignore[operator]
+    if touched := _touches(ta, cone.fields) - _touches(tb, cone.fields):
+        add("П12", key, ma.line, f"{mb.name}: {sorted(touched)[0]}")  # type: ignore[operator]
+    if ta.count("catch") > tb.count("catch") or ta.count("throw") < tb.count("throw"):
+        add("П2", key, ma.line, f"{mb.name}: прибавился catch или снят throw")  # type: ignore[operator]
+    if brings and (_value_returns(ta) > _value_returns(tb) or sum(_calls(ta).values()) < sum(_calls(tb).values()) or _numbers(ta) - _numbers(tb)):
+        add("Б2", key, ma.line, f"{mb.name}: помощник отдаёт литерал, потерял вызов или считает по-новому")  # type: ignore[operator]
+    elif brings and CONTROL & set(Counter(tb) - Counter(ta)):
+        add("Б2", key, ma.line, f"{mb.name}: из помощника, который приносит фактическое, убрано ветвление или счёт")  # type: ignore[operator]
+
+
+def _numbers(toks: Sequence[str]) -> Counter:
+    return Counter(x for x in toks if x[:1].isdigit())
 
 
 def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: object) -> None:
@@ -996,16 +1108,16 @@ def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: ob
     new = [i for i in range(len(body)) if i != tail]
     if (found := _bad_token(body, new, fa.named)) is not None:
         add(found[0], key, m.line, f"{m.name}: {found[1]}")  # type: ignore[operator]
-    if (touched := _fields_touched(body, range(len(body)), cone.fields)) is not None:
-        add("П12", key, m.line, f"{m.name}: {touched}")  # type: ignore[operator]
+    if touched := _touches(body, cone.fields):
+        add("П12", key, m.line, f"{m.name}: {sorted(touched)[0]}")  # type: ignore[operator]
     if "catch" in body:
         add("П2", key, m.line, f"{m.name}: catch")  # type: ignore[operator]
 
 
 def _declared(s: St) -> str | None:
-    """The name a statement declares (``<type> name = …``), or None."""
-    defs = _definitions([s])
-    return next(iter(defs), None)
+    """The name a statement sets (``<type> name = …`` or ``name = …``), or None."""
+    found = _target(s.text.split(" "))
+    return found[0] if found else None
 
 
 def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: object) -> None:
@@ -1045,8 +1157,8 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: object) -> Non
                     add("П4", key, s.line, s.text)  # type: ignore[operator]
                 else:
                     paired.add(mate)
-                    _definition_rules(key, s, sa[mate], own, add)
-            elif s.chain or d > first_before:
+                    _definition_rules(key, s, sa[mate], name in cone.direct, cone, own, add)
+            elif s.chain or s.head or d > first_before:
                 add("П13", key, s.line, s.text)  # type: ignore[operator]
         for a in inserted:
             if a in paired:
@@ -1054,46 +1166,54 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: object) -> Non
             s = sa[a]
             if s.check:
                 add("Б1", key, s.line, s.text)  # type: ignore[operator]
-            elif s.chain or a > first_after:
+            elif s.chain or s.head or a > first_after:
                 add("П13", key, s.line, s.text)  # type: ignore[operator]
             else:
                 _free_rules(key, s, cone, sb, own, add)
 
 
 def _free_rules(key: str, s: St, cone: _Cone, before: list[St], own: Iterable[str], add: object) -> None:
+    """A new statement before the first check, outside every frame: it leaves nothing, substitutes nothing and changes nothing a check reads; what a check reads it may only
+    read — on the right of a new declaration (``int id = created.id();``), or as a value that cannot be changed (a string, a number)."""
     toks = s.text.split(" ")
     if (found := _bad_token(toks, range(len(toks)), own)) is not None:
         add(found[0], key, s.line, s.text)  # type: ignore[operator]
         return
-    touched = _first(s.text) & cone.names
-    if touched:  # the value a check reads may be read on the right of a new declaration, and only there
-        name = _declared(s)
-        if name is None or name in cone.names or name in {n for b in before for n in [_declared(b)] if n} or toks.count("=") != 1 or toks.index("=") < 2:
-            add("П12", key, s.line, s.text)  # type: ignore[operator]
-            return
-        if touched & {toks[toks.index("=") - 1]}:
-            add("П12", key, s.line, s.text)  # type: ignore[operator]
+    touched = _touches(toks, cone.names, cone.plain)
+    if any(k.startswith("=") for k in touched) or (touched and not _read_only(s, cone, before)):
+        add("П12", key, s.line, s.text)  # type: ignore[operator]
 
 
-def _call_tail(rhs: Sequence[str]) -> tuple[str | None, list[str]]:
-    """``(the receiver, what stands after the closing parenthesis)`` of the call a definition starts with: ``client`` of ``client.call(…)``, empty for ``send(…)``; the
-    receiver is None where it starts with anything else (a literal, ``new``, a name that is no call)."""
-    if not rhs or not _name(rhs[0]) or rhs[0] in KEYWORDS or rhs[1:2] != ["("]:
-        return None, []
-    return rhs[0].rpartition(".")[0], list(rhs[_match(rhs, 1, "(", ")") + 1:])
+def _read_only(s: St, cone: _Cone, before: list[St]) -> bool:
+    """``<type> name = … ;`` with the new *name* and one ``=``: what the right side reads, the left does not change."""
+    toks = s.text.split(" ")
+    name = _declared(s)
+    return name is not None and toks.index("=") >= 2 and name not in cone.names and name not in {n for b in before for n in [_declared(b)] if n} and toks.count("=") == 1
 
 
-def _definition_rules(key: str, old: St, new: St, own: Iterable[str], add: object) -> None:
-    """The definition of the value a check looks at: the same variable and type, the same frame, a call on the same receiver whose rest stays, never a literal or a new
-    object; the arguments and the name of the call are free."""
+def _call_tail(rhs: Sequence[str]) -> str | None:
+    """The receiver of the call a definition starts with (a cast in front is not read): ``client`` of ``client.call(…)``, empty for ``send(…)``; None where it starts with
+    anything else (a literal, ``new``, a name that is no call)."""
+    if rhs[:1] == ["("] and (close := _match(rhs, 0, "(", ")")) + 1 < len(rhs) and _name(rhs[close + 1]) and rhs[close + 1] not in KEYWORDS:
+        rhs = rhs[close + 1:]
+    return rhs[0].rpartition(".")[0] if rhs and _name(rhs[0]) and rhs[0] not in KEYWORDS and rhs[1:2] == ["("] else None
+
+
+def _definition_rules(key: str, old: St, new: St, direct: bool, cone: _Cone, own: Iterable[str], add: object) -> None:
+    """The statement that sets a variable the value of a check depends on.  The variable a check looks at (*direct*): the same name, the same frame, a call on the
+    same receiver, never a literal or a new object, the arguments and the name of the call free.  A variable that only goes into such a call (a body, a header): free
+    where the statement leaves, substitutes and assigns nothing a check reads."""
     tb, ta = old.text.split(" "), new.text.split(" ")
-    eb, ea = tb.index("="), ta.index("=")
+    (_nb, eb), (_na, ea) = _target(tb) or ("", 0), _target(ta) or ("", 0)
     rhs = ta[ea + 1:]
-    before, after = _call_tail(tb[eb + 1:]), _call_tail(rhs)
-    if tb[:eb] != ta[:ea] or old.chain != new.chain or after[0] is None or before != (after[0], before[1]) or before[1] != after[1] or "=" in rhs:
+    if not eb or not ea or _nb != _na or old.chain != new.chain or old.head != new.head:
+        add("П4", key, new.line, new.text)  # type: ignore[operator]
+    elif direct and (_call_tail(rhs) is None or _call_tail(tb[eb + 1:]) != _call_tail(rhs) or "=" in rhs):
         add("П4", key, new.line, new.text)  # type: ignore[operator]
     elif (found := _bad_token(rhs, range(len(rhs)), own)) is not None:
         add(found[0], key, new.line, new.text)  # type: ignore[operator]
+    elif set(_assigned(rhs)) & cone.names:
+        add("П12", key, new.line, new.text)  # type: ignore[operator]
 
 
 def _request_rules(key: str, old: St, new: St, fb: _File, fa: _File, own: Iterable[str], add: object) -> None:
