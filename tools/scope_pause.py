@@ -38,6 +38,8 @@ THEMES_STOPPING = ("статус", "текст")
 REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "в тексте требования стоит метка неясного (TBD и подобные)"),
            ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
            ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
+LATER = {"gap": "после правки документа у требования появился пробел: нет наблюдаемого результата",
+         "tbd": "после правки документа в тексте требования появилась метка неясного (TBD и подобные)"}  # the first words of a stop of a round: what is new, as the human sees it
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
          "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах)")  # the three answers of the slot
 
@@ -410,12 +412,12 @@ def named_of(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapp
     return named_empty(marker, document_texts(root, attempt_id, state), docs, project_of(root)) if docs and marker is not None else []
 
 
-def reasons_of(rows: Sequence[Mapping[str, Any]], requested: bool, named: bool = False) -> list[dict[str, str]]:
+def reasons_of(rows: Sequence[Mapping[str, Any]], requested: bool, named: bool = False, later: bool = False) -> list[dict[str, str]]:
     """The reasons of the stop that hold, in the order of ``REASONS``, each ``{"code", "text"}``: a gap of the marker, a mark of «unset» in a text the code cuts (``cut``), the questions
-    of the theme (``theme``), the request of the human."""
+    of the theme (``theme``), the request of the human.  *later*: the stop is a round's, of what the edit of the document brought: a gap and a mark are told in the words of ``LATER``."""
     holds = {"gap": any(not row.get("cut") and not row.get("theme") for row in rows), "tbd": any(row.get("cut") for row in rows),
              "theme": any(row.get("theme") for row in rows), "named": named, "request": requested}
-    return [{"code": code, "text": text} for code, text in REASONS if holds[code]]
+    return [{"code": code, "text": LATER.get(code, text) if later else text} for code, text in REASONS if holds[code]]
 
 
 def reason_texts(reasons: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -426,8 +428,8 @@ def reason_texts(reasons: Sequence[Mapping[str, Any]]) -> list[str]:
 def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, round_after_plan: bool = False) -> dict[str, Any]:
     """``pending`` — a reason to stop holds (``reasons``), the human has not answered and the run was not started with ``--no-pause``.  ``marker``: the caller's own
     read of :data:`marker_of` over ``state``, not read a second time.  ``round`` — the earlier run whose stop this run goes on after (``round_before``): the reasons of the
-    marker the human saw in that stop stay named in ``reasons`` and ``gaps``, they do not stop; the request of the human always does.  A reason that stands on a line of the document
-    the stop did not hold it on (``fresh_rows``), and a section named empty that the stop was not shown empty (``unseen_sections``), stop again: ``fresh`` — the requirements of the first,
+    marker the human saw in that stop stay named in ``reasons`` and ``gaps``, they do not stop; the request of the human always does.  A gap or a mark of «unset» that stands on a line of the document
+    the stop did not hold it on (``fresh_rows``; a question of the theme never is new), and a section named empty that the stop was not shown empty (``unseen_sections``), stop again: ``fresh`` — the requirements of the first,
     ``fresh_gaps`` — their rows, ``named_new`` — the second (the sections named, all of them where no round lifted anything).  The round is asked while the plan is not published (after it
     nothing is left to stop, and every later command would pay for the read of the earlier runs); *round_after_plan*: the report asks it for its line anyway."""
     from tools import pilot_state
@@ -459,7 +461,7 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
         except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):  # a run that does not read: the stop stays
             lifted, fresh, unseen, earlier = None, None, sections, None
     stops = open_ and ((marked and (lifted is None or bool(fresh))) or bool(unseen) or requested)
-    reasons = reasons_of(fresh if stops and fresh is not None else gaps, requested, bool(unseen) if stops else bool(sections))  # what stops; where nothing does, all that was lifted stays named: the report says what was left
+    reasons = reasons_of(fresh if stops and fresh is not None else gaps, requested, bool(unseen) if stops else bool(sections), later=stops and fresh is not None)  # what stops; where nothing does, all that was lifted stays named: the report says what was left
     ids = sorted({str(sid) for row in fresh for sid in (row.get("source_requirement_ids") or [row["requirement"]])}) if fresh is not None else None
     went_on = earlier is not None and (lifted is not None or (bool(sections) and not unseen))
     return {"pending": stops and published is None, "gaps": gaps, "decision": decision, "no_pause": no_pause, "known": marker is not None, "reasons": reasons,
@@ -524,7 +526,9 @@ def _row_keys(row: Mapping[str, Any], places: Mapping[str, tuple[str, int] | Non
 
 def fresh_rows(gaps: Sequence[Mapping[str, Any]], marker: Mapping[str, Any], texts: Mapping[str, str], earlier: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]]) -> list[Mapping[str, Any]]:
     """The rows of *gaps* the human did not see: a row is seen where the stop of the earlier run *earlier* held the same reason on the same line of the document — found by the place and the
-    start of the line, not by the number the marking gave (``_places``).  A row whose place is not known is new.  *texts*: the documents as this run holds them."""
+    start of the line, not by the number the marking gave (``_places``).  A row whose place is not known is new.  Only a gap and a mark of «unset» can be new — what leaves a requirement without
+    a case that would be there before; a question of the theme «статус» or «текст» never is: the marking asks differently from run to run, and the human would have a stop after a stop.
+    *texts*: the documents as this run holds them."""
     from tools.model_records import as_recorded  # the owner of the name
 
     path, (state, attempt_id, before) = earlier
@@ -533,7 +537,7 @@ def fresh_rows(gaps: Sequence[Mapping[str, Any]], marker: Mapping[str, Any], tex
     moved = _places(requirements_of(before), texts, moved=True)
     seen = {key for row in old for key in _row_keys(row, moved) if key[1] is not None}
     here = _places(requirements_of(marker), texts, moved=False)
-    return [row for row in gaps if any(key[1] is None or key not in seen for key in _row_keys(row, here))]
+    return [row for row in gaps if not row.get("theme") and any(key[1] is None or key not in seen for key in _row_keys(row, here))]
 
 
 def unseen_sections(sections: Sequence[Mapping[str, Any]], earlier: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], texts: Mapping[str, str], root: Path) -> list[Mapping[str, Any]]:
