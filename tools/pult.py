@@ -178,7 +178,6 @@ def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], lef
             on_line[key]["words"].append(str(row["text"]).strip())
             on_line[key]["left"] += [str(why)] if why else []
             on_line[key]["kept"] += not why
-            on_line[key]["head"] = on_line[key]["head"] or recorded.get(at)
             continue
         groups.append({"sids": [row["source_requirement_id"]], "source": source, "line": line, "words": [str(row["text"]).strip()], "left": [str(why)] if why else [], "kept": int(not why),
                        "head": recorded.get(at)})

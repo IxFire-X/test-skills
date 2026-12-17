@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_pult_data import DOC, FOUR, SECRET, _data, _document, _facts, _pair, _phrase, _ran, _report, _requirement
-from tests.test_pult_rules import FOUR_TESTS, TIED, WITH_CUT, _cut, _fail, _proof
+from tests.test_pult_rules import FILE, FOUR_TESTS, TIED, WITH_CUT, _cut, _fail, _proof
 from tools.pult_page import page
 
 HIDDEN = "не показано"
@@ -71,6 +71,12 @@ def test_a_requirement_with_no_case_and_a_part_with_none_are_both_said() -> None
     assert why == "без кейса осталось требование T03; без кейса — части требования U01"
 
 
+def test_a_requirement_with_no_case_and_a_part_left_out_is_said_once() -> None:
+    document = _document(FOUR)
+    document["test_cases"] = document["test_cases"][1:]
+    assert _data(document=document, left_out=[_left("SREQ-9", 4)])["says"]["why"] == "без кейса осталось требование U01"
+
+
 def test_the_parts_are_a_reason_of_the_summary_with_their_codes() -> None:
     facts = _facts(left_out=[_left("SREQ-9", 4)])
     assert ([row for row in facts["summary"]["trust"]["reasons"] if row["code"] == "PART_CUT"], facts["summary"]["numbers"]["cut_part"]) == ([{"code": "PART_CUT", "codes": ["U01"]}], 1)
@@ -104,6 +110,16 @@ def test_a_fall_of_a_setup_on_a_requirement_the_code_does_differently_leaves_it_
 
 def test_a_fall_that_may_be_of_any_case_of_its_file_makes_none_red() -> None:
     assert _data(report=_ran([_fail("test_x")]), **_proof(["S1", "S2", "S3", "S4"], [], FOUR_TESTS))["red"] == []
+
+
+def _through() -> dict:
+    """Seven requirements with a case each and a through case of all of them; a requirement of its own only the through case stands on (the eighth)."""
+    document = _document([(f"TC-{n}", [f"SREQ-{n}"], ["positive"], "MEDIUM") for n in range(1, 8)] + [("TC-8", [f"SREQ-{n}" for n in range(1, 9)], ["positive"], "MEDIUM")])
+    return {"document": document, "sources": {}, "tied": {(FILE, "test_tc_8"): ["TC-8"]}, "report": _ran([_fail("test_tc_8")])}
+
+
+def test_a_fall_of_a_through_case_is_the_fall_of_the_requirement_that_has_no_other_case_only() -> None:
+    assert _data(**_through())["red"] == ["8"]
 
 
 def test_a_run_with_no_tests_has_the_requirements_it_was_read_in_red() -> None:
@@ -152,12 +168,23 @@ def test_the_numbers_of_the_recorded_words_follow_the_rule_of_the_numbers_of_the
     assert [row["code"] for row in _data(sources={}, document=_document(FOUR, texts=texts))["requirements"]] == ["REQ-017", "REQ-018", "3", "4"]
 
 
+def test_a_line_the_document_still_has_is_numbered_by_the_document_not_by_the_words_of_the_marker() -> None:
+    texts = {"SREQ-1": "U01. Слова про первое."}
+    data = _data(cases=FOUR[:1], document=_document(FOUR[:1], texts=texts, lines={"SREQ-1": 4}), sources={DOC: "# D\n\n## P\nТребование без номера в документе.\n".encode()})
+    assert [(row["code"], row.get("plain")) for row in data["requirements"]] == [("1", True)]
+
+
 def test_words_with_no_number_stay_numbered_by_their_place() -> None:
     assert [row["code"] for row in _data(sources={})["requirements"]] == ["1", "2", "3", "4"]
 
 
 def test_the_place_of_a_note_is_under_the_rule_of_the_secrets() -> None:
     assert _requirement(_data(notes=[_phrase(places=[SECRET, "src/Users.java:41"])]), "U01")["note"][0]["at"] == [HIDDEN, "src/Users.java:41"]
+
+
+def test_the_place_of_a_sentence_read_in_both_halves_is_under_the_rule_of_the_secrets() -> None:
+    note = {"kind": "sentence", "number": "SREQ-1", "topic": "", "doc": "отказ 422", "code": "создаёт", "why": "", "places": [SECRET], "ask": "", "text": ""}
+    assert _requirement(_data(notes=[note]), "U01")["div"][0]["at"] == [HIDDEN]
 
 
 def test_the_place_of_a_pair_is_under_the_rule_of_the_secrets() -> None:
