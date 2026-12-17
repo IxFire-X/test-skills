@@ -115,7 +115,7 @@ def test_a_pair_is_no_item(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caps
 
 def test_a_question_about_the_environment_stays_in_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     env = _ask(4, "не назван адрес сервера почты", "какой адрес сервера использовать?", "поле")
-    mail = _ask(2, "не назван текст письма об отказе на почтовый адрес", "какой текст письма отправить?")
+    mail = _ask(2, "не назван текст письма об отказе, оно уходит через адрес сервера почты", "какой текст письма отправить?")
     text = _text(capsys, _run(tmp_path, monkeypatch, capsys, [STATUS_1, TEXT_3, env, mail]))
     assert "адрес сервера" not in text and "текст письма об отказе" in text  # the behaviour — a status or a text — is no environment, even a mail one
 
