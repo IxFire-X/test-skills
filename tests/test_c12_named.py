@@ -155,6 +155,7 @@ def test_requirements_md_names_a_section_and_a_file_with_nothing(tmp_path: Path,
     root = _run(tmp_path, monkeypatch, capsys, [*SECTIONS, "docs/other.md"], second="Это заготовка.\n")
     text = (root / FILE_NAME).read_text(encoding="utf-8")
     assert EMPTY_LINE in text.splitlines() and "Из файла docs/other.md не взято ни одного требования." in text.splitlines()
+    assert text.index(EMPTY_LINE) < text.index("| Код |")  # before the table, which may be long
 
 
 def test_the_report_says_it_in_its_first_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

@@ -88,9 +88,8 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
         if source["text"] is not None and not _as_recorded(str(requirement.get("text") or ""), source, documents):
             other_words.append(code)
         rows.append(_row((escape_human(code, cell=True), _cell(source), _where(source), status[code])))
-    lines = [f"# {TITLE}", "", INTRO, "", NEXT_STOPPED if stopped else head, "", _row(COLUMNS), "|---|---|---|---|", *rows]
-    if empty := scope_pause.named_of(root, attempt_id, state, marker):  # what the human named and the marking took nothing from
-        lines += ["", *(named_line(row) for row in empty)]
+    empty = scope_pause.named_of(root, attempt_id, state, marker)  # what the human named and the marking took nothing from: said before the table, which may be long
+    lines = [f"# {TITLE}", "", INTRO, "", NEXT_STOPPED if stopped else head, "", *([*(named_line(row) for row in empty), ""] if empty else []), _row(COLUMNS), "|---|---|---|---|", *rows]
     if other_words:
         named = ", ".join(other_words[:NAMED_CODES]) + ("" if len(other_words) <= NAMED_CODES else " " + AND_MORE.format(count=len(other_words) - NAMED_CODES))
         lines += ["", OTHER_WORDS.format(codes=escape_human(named))]

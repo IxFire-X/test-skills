@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools.doc_sections import SectionMissing, find_section, resolve_spec
+from tools.doc_sections import SectionMissing, find_section, resolve_spec, view_name
 from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
@@ -373,7 +373,6 @@ def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Seque
     human left out later was taken all the same; one on the border of two named sections is taken from both).  OpenSpec files are no such case (their requirements stand in ``openspec/specs``);
     a file the receipts do not hold, or a section the file has not, is not told — nor is anything where a mark cites a view of a section that no named one explains.
     Rows ``{path, heading, section}`` in the order of *docs*, each once."""
-    from tools.doc_sections import view_name
     from tools.requirement_lines import mark_lines  # it takes cases_import, which takes this module back: a cycle at the top
     from tools.run_scan import relative_to_project  # the commands take this module: up the layers only inside a function
 
