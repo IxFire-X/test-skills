@@ -263,3 +263,101 @@ def test_the_second_refusal_of_the_repairer_leaves_finish_as_the_way_out(offered
 
     status = durable_status(run_root)
     assert status["next"]["verb"] == "finish" and "починка не принята" in status["recovery"]
+
+
+def _whole_circle(run_root: Path, attempt_id: str) -> None:
+    assert prepare_stage(run_root, "tc-to-autotest:repair")[0] == 0
+    assert submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))[0] == 0
+    assert prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)[0] == 0
+    assert submit_stage(run_root, "autotest-reviewer:repair", _review())[0] == 0
+
+
+def _events(run_root: Path, kind: str) -> list[dict]:
+    return [event for event in pilot_state.derive_state(run_root)["events"] if event["event_type"] == kind]
+
+
+def test_u8_the_whole_circle_starts_no_second_run(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+
+    _whole_circle(run_root, attempt_id)
+
+    assert len(_events(run_root, "EXECUTION_STARTED")) == 1
+
+
+def test_u6_the_command_the_human_was_given_is_not_touched(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    command = pilot_state.read_attempt_receipt(run_root, attempt_id, "materialization-command", "ARTIFACT_PUBLISHED")["record"]
+
+    _whole_circle(run_root, attempt_id)
+
+    assert pilot_state.read_attempt_receipt(run_root, attempt_id, "materialization-command", "ARTIFACT_PUBLISHED")["record"] == command
+
+
+def test_u7_an_accept_of_other_bytes_than_the_repairers_answer_is_refused(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
+    answer = _review()
+    answer["artifacts"]["repair_review"]["repair_digest"] = "sha256:" + "0" * 64
+
+    code, output = submit_stage(run_root, "autotest-reviewer:repair", answer)
+
+    assert code != 0 and "repair_digest" in str(output)
+    assert not _events(run_root, "MODEL_RESPONSE_RECEIVED")[-1]["stage_instance_id"] == "autotest-reviewer:repair"
+
+
+def test_u7_the_digest_the_code_put_is_the_one_of_the_answer_the_reviewer_read(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+
+    _whole_circle(run_root, attempt_id)
+
+    sent = [event for event in _events(run_root, "MODEL_RESPONSE_RECEIVED") if event["stage_instance_id"] == "tc-to-autotest:repair"][-1]
+    reviewed = [event for event in _events(run_root, "MODEL_RESPONSE_RECEIVED") if event["stage_instance_id"] == "autotest-reviewer:repair"][-1]
+    stored = pilot_state.read_model_stage_artifact(run_root, attempt_id, "autotest-reviewer:repair", reviewed["artifact_digest"])["artifact"]
+    assert stored["artifacts"]["repair_review"]["repair_digest"] == sent["artifact_digest"]
+
+
+def test_u10_a_finished_circle_is_not_asked_again(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    _whole_circle(run_root, attempt_id)
+    requests = len(_events(run_root, "MODEL_REQUESTED"))
+
+    code, output = prepare_stage(run_root, "tc-to-autotest:repair")
+
+    assert code == 0 and output["result"]["answered"] is True and len(_events(run_root, "MODEL_REQUESTED")) == requests
+
+
+def test_the_finish_after_the_circle_closes_the_attempt_by_the_result_of_the_first_run(offered, capsys) -> None:
+    from tests.helpers_mode_b import finish_run
+
+    project, run_root, attempt_id = offered
+    _whole_circle(run_root, attempt_id)
+    capsys.readouterr()
+
+    code, output = finish_run(project, run_root, capsys)
+
+    assert code == 1 and output["accepted"] is False and pilot_state.derive_state(run_root)["attempts"][-1]["state"] == "TERMINAL"
+    assert len(_events(run_root, "EXECUTION_STARTED")) == 1
+
+
+def test_the_report_after_the_circle_counts_the_two_calls_and_keeps_the_first_run_as_it_was(offered, capsys) -> None:
+    import json
+    from types import SimpleNamespace
+
+    from tools.run_pipeline import cmd_report
+
+    def written() -> dict:
+        code = cmd_report(SimpleNamespace(project=str(project), run=run_root.name))
+        assert code == 0
+        return json.loads(Path(json.loads(capsys.readouterr().out)["report_json"]).read_text(encoding="utf-8"))
+
+    project, run_root, attempt_id = offered
+    before = written()
+
+    _whole_circle(run_root, attempt_id)
+    after = written()
+
+    assert [row["stage"] for row in after["model_calls"]][-2:] == ["tc-to-autotest:repair", "autotest-reviewer:repair"] and after["model_totals"]["calls"] == before["model_totals"]["calls"] + 2
+    assert all(after[key] == before[key] for key in ("autotest_review_notes", "review_notes", "autotest_assertions", "execution_stats"))
+    assert after["counts"]["execution"] == before["counts"]["execution"] == "FAIL" and after["counts"]["model_calls"] == before["counts"]["model_calls"] + 2
