@@ -594,3 +594,7 @@ def test_the_line_has_none_of_the_inside_words() -> None:
 def test_the_page_says_the_same_line_as_the_summary() -> None:
     facts = _facts(report=_report(reviewer_isolation_state="x"))
     assert facts["data"]["says"] == {"ok": False, "line": facts["summary"]["trust"]["line"]}
+
+
+def test_no_set_says_that_it_is_not_accepted() -> None:
+    assert build(_report(), None, {}, {})["summary"]["trust"]["line"] == "Просмотрите кейсы перед загрузкой: набор не принят ревью."

@@ -221,6 +221,36 @@ def _stripped(cause: str) -> str:
     return head if head and tail.endswith(")") and tail[:-1].isdigit() else cause
 
 
+def _plural(count: int, one: str, few: str, many: str) -> str:
+    return one if count % 10 == 1 and count % 100 != 11 else few if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14 else many
+
+
+def _reason_words(reason: Mapping[str, Any]) -> str:
+    code = reason["code"]
+    if code == "NOT_ACCEPTED":
+        return "набор не принят ревью"
+    if code == "NOT_WHOLE":
+        left = int(reason.get("left") or 0)
+        return f"принята только часть набора, не вошло {left} {_plural(left, 'кейс', 'кейса', 'кейсов')}" if left else "принята только часть набора"
+    if code == "SELF":
+        return "их проверяла та же сессия, что писала"
+    if code == "NO_CANARIES":
+        return "ревьюер не проверялся нарочно подложенными ошибками"
+    if code == "CANARIES":
+        found, sown = reason.get("caught"), reason.get("seeded")
+        return f"ревьюер нашёл только {found} из {sown} нарочно подложенных ошибок" if isinstance(found, int) and isinstance(sown, int) else "ревьюер нашёл не все нарочно подложенные ошибки"
+    names = list(reason["codes"])
+    more = f" и ещё {len(names) - TOP}" if len(names) > TOP else ""
+    return f"без кейса {'осталось требование' if len(names) == 1 else 'остались требования'} {', '.join(names[:TOP])}{more}"
+
+
+def _trust_line(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any]) -> str:
+    """The first words of the report and of the page: the cases may be trusted, or what to look at before they are loaded (two reasons at most)."""
+    if reasons:
+        return "Просмотрите кейсы перед загрузкой: " + "; ".join(_reason_words(reason) for reason in reasons[:2]) + "."
+    return f"Кейсам можно верить: ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок, у каждого требования есть кейс."
+
+
 def _tests_state(report: Mapping[str, Any]) -> str:
     """``off`` (a run of cases), ``ran``, ``norun`` (written, could not run), ``pending`` (written, the run is still open and has not run them), ``unwritten`` (a run with tests that has none)."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
@@ -289,7 +319,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     automation it ran — only for the requirements the tests proved."""
     acceptance, counts, canaries = report.get("acceptance") or {}, report.get("counts") or {}, report.get("review_canaries") or {}
     if document is None:
-        return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED"}]}, "tests_state": _tests_state(report)}}
+        return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED"}], "line": _trust_line([{"code": "NOT_ACCEPTED"}], {})}, "tests_state": _tests_state(report)}}
     rows = _requirements(document, sources)
     code_of = {sid: row["code"] for row in rows for sid in row["sids"]}
     by_canon: dict[str, list[str]] = {}
@@ -371,11 +401,13 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         reasons.append({"code": "CANARIES", "caught": canaries.get("caught"), "seeded": canaries.get("seeded")})
     if without:
         reasons.append({"code": "NO_CASE", "codes": without})
+    line = _trust_line(reasons, canaries)
+    data["says"] = {"ok": not reasons, "line": line}
     weight = Counter(code for code in home.values() if code != THROUGH)
     asked_codes = [row["code"] for row in rows if row["ask"]]
     ranked = sorted(asked_codes, key=lambda code: (-weight[code], asked_codes.index(code)))
     flat = len({weight[code] for code in asked_codes}) == 1
-    summary = {"trust": {"ok": not reasons, "reasons": reasons}, "tests_state": state,
+    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line}, "tests_state": state,
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["setup"]),
                         "tests": tests, "proven": _proven(rows, own, execution, automation) if state == "ran" else None},
                "questions": {"top": ranked[:TOP_FLAT if flat else TOP], "requirements": len(asked_codes), "total": sum(len(row["ask"]) for row in rows)},
