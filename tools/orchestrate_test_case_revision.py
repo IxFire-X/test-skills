@@ -483,13 +483,14 @@ def _partial_of(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], o
     return state, final, partial_context(candidate, outcome, {"state": state, **({"final": final} if final else {})} if state else None, _run_imported(run_root, attempt_id))
 
 
-def shown_numbers(run_root: Path, attempt_id: str, effective: Mapping[str, Any]) -> dict[str, Any]:
+def shown_numbers(run_root: Path, attempt_id: str, effective: Mapping[str, Any], answer: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The number «ТК-n» of every case of the published set *effective* as the document of cases shows it: its place in the set — or, in a set the code took cases out of,
-    its place in the set the reviewer read (``partial_context``).  What a report says of a case is the number its document gives it."""
+    its place in the set the reviewer read (``partial_context``).  What a report says of a case is the number its document gives it.
+    *answer*: the recorded answer of the review, from a caller that has read it (it is not read again)."""
     from tools.case_projections import section_labels  # the numbers of the shown set: the module of the files is loaded where a number is asked for
     from tools.review_canaries import recorded_answer  # as ``acceptance_summary`` reads the answer
 
-    report = ((recorded_answer(run_root, attempt_id) or {}).get("artifacts") or {}).get("validation_report") or {}
+    report = (((recorded_answer(run_root, attempt_id) if answer is None else answer) or {}).get("artifacts") or {}).get("validation_report") or {}
     if report.get("verdict") == "ТРЕБУЕТ ДОРАБОТКИ" and (outcome := answer_outcome(run_root, attempt_id, report))["kind"] == "PARTIAL":
         _state, final, partial = _partial_of(run_root, attempt_id, journal_assembly(Path(run_root), attempt_id)[0], outcome)
         if not (final and final["kind"] == "ALL"):  # every case came back from the rework: the whole set, numbered as it stands

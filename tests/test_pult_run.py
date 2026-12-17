@@ -125,7 +125,6 @@ def test_what_the_marker_and_the_generator_ask_reaches_the_build_in_its_form(mon
 
     document = {"source_requirements": [{"source_requirement_id": "SREQ-1"}], "document_id": "TCDOC-x", "revision": 3}
     seen: dict = {}
-    monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (document, False))
     monkeypatch.setattr(revision, "shown_numbers", lambda *_args: {})
     monkeypatch.setattr(run_report, "receipt_documents", lambda *_args: {})
     monkeypatch.setattr(pult, "build", lambda *args, **_given: seen.update(args=args) or {"data": None, "reason": "NO_NUMBER"})
@@ -134,7 +133,7 @@ def test_what_the_marker_and_the_generator_ask_reaches_the_build_in_its_form(mon
     generated = [{"requirement_ids": ["CREQ-1"], "question": "Сколько живёт токен?"}]
     pair = "SREQ-1: вход — по документу: отказ; по коду: пускает"
     question = "SREQ-1 вопрос (docs/a.md:3) — что неясно — какой статус?"
-    name, data, said = run_report._page(Path("."), {}, [pair, "SREQ-9: чужое — по документу: а; по коду: б", question], "a", {"events": []}, unclear, generated)
+    name, data, said = run_report._page(Path("."), {}, [pair, "SREQ-9: чужое — по документу: а; по коду: б", question], "a", {"events": []}, unclear, generated, {"document": document, "unreadable": False})
     notes, asked = seen["args"][4], seen["args"][5]
     assert (name, data, said) == (None, None, {"error": "NO_NUMBER"})
     assert asked == [{"source_requirement_id": "SREQ-1", "what": "что со статусом", "ask": "Какой статус?"},
@@ -146,8 +145,7 @@ def test_what_the_marker_and_the_generator_ask_reaches_the_build_in_its_form(mon
 def test_a_set_that_cannot_be_read_is_a_code_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import run_report
 
-    monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (None, True))
-    assert run_report._page(Path("."), {}, [], "a", {"events": []}, [], [])[2] == {"error": "UNREADABLE"}
+    assert run_report._page(Path("."), {}, [], "a", {"events": []}, [], [], {"document": None, "unreadable": True})[2] == {"error": "UNREADABLE"}
 
 
 def _built(monkeypatch: pytest.MonkeyPatch, report: dict) -> tuple:
@@ -156,13 +154,12 @@ def _built(monkeypatch: pytest.MonkeyPatch, report: dict) -> tuple:
 
     seen: dict = {}
     document = {"source_requirements": [{"source_requirement_id": "SREQ-1"}], "document_id": "TCDOC-x", "revision": 3}
-    monkeypatch.setattr(run_report, "_effective_document", lambda *_args: (document, False))
     monkeypatch.setattr(revision, "shown_numbers", lambda *_args: {})
     monkeypatch.setattr(run_report, "receipt_documents", lambda *_args: {})
     monkeypatch.setattr(run_report, "read_attempt_receipt", lambda *_args: {"record": {"payload": {"receipt": 1}}})
     monkeypatch.setattr(run_report, "automation_artifact", lambda *_args: {"automation": 1})
     monkeypatch.setattr(pult, "build", lambda *args, **_given: seen.update(args=args) or {"data": None, "reason": "NO_NUMBER"})
-    run_report._page(Path("."), report, [], "a", {"events": []}, [], [])
+    run_report._page(Path("."), report, [], "a", {"events": []}, [], [], {"document": document, "unreadable": False})
     return seen["args"][6:8]
 
 

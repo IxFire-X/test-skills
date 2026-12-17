@@ -1329,7 +1329,7 @@ def _boundary_fresh(pilot: Any, root: Path, attempt_id: str, revision: int) -> b
         return None
 
 
-def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
+def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
     """The report and the marker warnings of the run (the warnings feed only the analyst questions).  ``kept``: filled with the human's cases the export keeps
     (by CSV row) with their title and the reviewer's words — the one computation of the outcome serves the report and the analyst's file."""
     from tools import pilot_state as pilot
@@ -1448,6 +1448,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None)
             acceptance = {**acceptance, "restored": [{"row": row["row"], "key": _identifier(row["key"]), "codes": row["codes"]} for row in acceptance["restored"]]}
         if answer is not None:
             codeword = review_canaries.codeword_state(root, attempt_id, answer)
+    if handed is not None:  # what the page of the acceptance takes from here, so that it does not read the journal for them again: the accepted set (none for a candidate), the answer of the review
+        handed.update(document=document if canon_basis is None else None, unreadable=effective_unreadable, answer=answer)
     reviewed_from = next((str(call.get("reused_from") or "")[:8] for call in calls if call.get("stage") == "tc-reviewer:canonical" and call.get("by") == "reuse"), None)
     if reviewed_from:  # the review is the source's: the word of this run's generator was never compared with it
         codeword = "reused"
@@ -2237,7 +2239,8 @@ def _write_report(project: Path, run_id: str) -> list[str]:
     project = Path(project).resolve()
     root = project / ".pilot-runs" / run_id
     kept: dict[int, Any] = {}
-    report, warnings = build_report(project, run_id, kept)
+    handed: dict[str, Any] = {}
+    report, warnings = build_report(project, run_id, kept, handed)
     summary = report.get("import")
     imported = {**summary, "gaps": _gap_texts(root)} if summary and "gaps" in summary else summary  # the text of a requirement goes to the analyst only
     if imported and (imported.get("verdicts") or (report.get("acceptance") or {}).get("restored")):
@@ -2246,7 +2249,7 @@ def _write_report(project: Path, run_id: str) -> list[str]:
     last = str(state["attempts"][-1]["attempt_id"]) if state["attempts"] else None
     unclear, generated = _unclear_texts(root), _generator_questions(root, last)
     questions = analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state))
-    page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated)
+    page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed)
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "analyst_other": other_questions(questions), "page": page}).encode("utf-8"),  # the count is for the text only
@@ -2265,12 +2268,12 @@ def _write_report(project: Path, run_id: str) -> list[str]:
 
 
 def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],
-          generated: Sequence[Mapping[str, Any]]) -> tuple[str | None, bytes | None, dict[str, str]]:
+          generated: Sequence[Mapping[str, Any]], handed: Mapping[str, Any]) -> tuple[str | None, bytes | None, dict[str, str]]:
     """``(name, bytes, what the report says)`` of the page of the acceptance of the accepted set, built from ``pult.build`` (the numbers of the first lines of the report are its numbers too).
     No accepted set: no page; a page that cannot be built is a code (the report is written whatever)."""
     from tools.orchestrate_test_case_revision import shown_numbers  # the module of the journal of the cases: loaded where the page is built, as the other steps of this report do
 
-    document, unreadable = _effective_document(root, attempt_id)
+    document, unreadable = handed.get("document"), handed.get("unreadable")
     if document is None:
         return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET"}
     try:
@@ -2285,7 +2288,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
             except (KeyError, OSError, TypeError, ValueError):
                 execution = automation = None  # no proof by the tests: the page says nothing of it
         known = {str(row["source_requirement_id"]) for row in document["source_requirements"]}
-        facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document),
+        facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes(warnings, known), asked, execution, automation)
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
