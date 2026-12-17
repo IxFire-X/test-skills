@@ -67,6 +67,7 @@ SKIP_THROWS = ("Skip", "TestAborted", "AssumptionViolated", "Assum")  # an excep
 CONSTRUCTS = {"try", "catch", "finally", "if", "else", "for", "while", "do", "switch", "->"}
 NOT_METHOD = {"if", "for", "while", "switch", "catch", "synchronized", "return", "new", "throw", "else", "try", "do"}
 BEFORE_NAME = {".", "new", "=", "(", ",", "return", "->", ":", "?", "!", "+", "&&", "||", "record"}
+REQUESTS = frozenset(("get", "post", "put", "patch", "delete", "head", "options", "exchange", "execute", "send", "request", "perform", "postForEntity", "postForObject", "getForEntity", "getForObject", "patchForObject"))  # the calls that send a request: one may become another
 PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", "float", "Integer", "Long", "Short", "Byte", "Character", "Boolean", "Double", "Float", "UUID",
          "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
@@ -1078,6 +1079,9 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
             _body_rules(key, mb, ma, fb, fa, cone, add)
             if mb.name not in setup:  # a method the automation names a set-up is free in its body; any other the value comes from is read like a failing test, its return where the check stands
                 reads = _Cone(fb, {key}, True, setup)
+                if any(x.check and x.text.startswith("return new ") for x in fb.stmts(key, True)):  # ``return new Reply(status, text, json)``: what it is made of is the actual
+                    reads.direct |= reads.inputs
+                    reads.inputs = set()
                 reads.names = set(reads.direct)  # what the call is given (the request) is free; what comes back is not
                 _test_rules(key, fb, fa, reads, add, True)
             _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
@@ -1245,6 +1249,8 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
                 else:
                     paired.add(mate)
                     _definition_rules(key, s, sa[mate], "whole" if name in cone.direct else ("input" if name in cone.inputs else ""), cone, fa, add)
+            elif (s.chain or s.head or d > first_before) and (mate := _same_step(s, d, sa, inserted, paired, cone, own)) is not None:
+                paired.add(mate)
             elif s.chain or s.head or d > first_before:
                 add("П13", key, s.line, s.text)
         for a in inserted:
@@ -1257,6 +1263,25 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
                 add("П13", key, s.line, s.text)
             else:
                 _free_rules(key, s, cone, sb, own, add)
+
+
+def _same_step(s, d, after, inserted, paired, cone, own):
+    """The statement of *after* that stands for *s* in the same frame: the same receiver and the same first call, other arguments (``request.param("a", x)`` for
+    ``request.param("b", x)``), nothing a check reads touched; or the same ``throw`` with another text."""
+    if s.head:
+        return None
+    tb = s.text.split(" ")
+    for a in inserted:
+        n = after[a]
+        ta = n.text.split(" ")
+        if a in paired or n.check or n.head or n.chain != s.chain:
+            continue
+        if tb[0] == "throw" and [x for x in tb if x[:1] != '"'] == [x for x in ta if x[:1] != '"']:
+            return a
+        root = tb[0].split(".")[0]
+        if "." in tb[0] and root not in cone.names and ta[0].split(".")[0] == root and "." in ta[0] and tb[1] == ta[1] == "(" and "=" not in ta and _bad_token(ta, range(len(ta)), own) is None and not _touches(ta, cone.names | cone.direct) - _touches(tb, cone.names | cone.direct):
+            return a
+    return None
 
 
 def _free_rules(key: str, s: St, cone: _Cone, before: list[St], own: Iterable[str], add: Add) -> None:
@@ -1315,6 +1340,69 @@ def _reaches(f: _File, calls: Iterable[str], target: str) -> bool:
     return False
 
 
+def _chain(toks: Sequence[str]) -> tuple[str, list[str]] | None:
+    """``(the receiver of the first call, the names of the calls)`` of the one postfix expression *toks* (``send(x).status()`` → ``("", ["send", "status"])``, ``mvc.perform(x)`` →
+    ``("mvc", ["perform"])``; a cast in front is not read); None where something else stands outside the parentheses: an operator, ``?``, a literal, ``new``."""
+    toks = list(toks[:-1]) if toks[-1:] == [";"] else list(toks)
+    if toks[:1] == ["("] and (close := _match(toks, 0, "(", ")")) + 1 < len(toks):
+        toks = toks[close + 1:]
+    calls: list[str] = []
+    receiver = ""
+    i = 0
+    while i < len(toks):
+        x = toks[i]
+        if x in ("(", "["):
+            i = _match(toks, i, x, OPEN[x]) + 1
+            continue
+        if x == "." or (_name(x) and x not in KEYWORDS) or (x[:1] == "." and len(x) > 1):
+            if toks[i + 1:i + 2] == ["("]:
+                if not calls:
+                    receiver = x.removeprefix("this.").rpartition(".")[0]
+                calls.append(_last(x))
+            i += 1
+            continue
+        return None
+    return receiver, calls
+
+
+def _plain_value(toks: Sequence[str]) -> list[str]:
+    """*toks* without what changes the type of a value or stops the test where the value is missing and nothing else: a cast in front, and ``Objects.requireNonNull(x, "message")``
+    — it gives ``x`` back or throws, so it can make a test fail, never pass."""
+    out = list(toks)
+    if out[:1] == ["("] and (close := _match(out, 0, "(", ")")) + 1 < len(out) and (_name(out[close + 1]) or out[close + 1] == "(") and out[close + 1] not in KEYWORDS:
+        out = out[close + 1:]
+    i = 0
+    while i < len(out):
+        if out[i] == "Objects.requireNonNull" and out[i + 1:i + 2] == ["("]:
+            groups, close = _call_args(out, i + 1)
+            if groups and len(groups) <= 2 and (len(groups) == 1 or (len(groups[1]) == 1 and groups[1][0][:1] == '"')):
+                out[i:close + 1] = groups[0]
+                continue
+        i += 1
+    return out
+
+
+def _same_value(was: Sequence[str], rhs: Sequence[str], cone: _Cone, fa: _File) -> bool:
+    """The definition of the value a check looks at still says what it said.  One that reads the answer (it starts from a variable that is itself such a value) differs in its literals
+    only.  One that asks for it stays one chain of calls on the same receiver, its arguments free, nothing outside the parentheses; where the chain is longer than one call the last
+    one — what is read of the answer — is the same (the call that sends the request may be another that sends it: ``post`` for ``get``, ``exchange`` for ``postForEntity``); a call of the file's own may change its name only to one that leads to the old one."""
+    def bare(toks: Sequence[str]) -> list[str]:
+        return ["_" if x[:1] in "\"'0123456789" or x.endswith(".class") else x for x in _plain_value(toks)]
+    if bare(was) == bare(rhs):
+        return True
+    if {x.split(".")[0] for x in was if _name(x)} & cone.direct:
+        return False
+    a, b = _chain(was), _chain(rhs)
+    if a is None or b is None or not (a[1] and b[1]) or a[0] != b[0]:
+        return False
+    old, new = a[1], b[1]
+    if old[0] != new[0] and not a[0] and not _reaches(fa, [new[0]], old[0]):
+        return False
+    if len(old) == len(new) == 1 and old != new:  # one call by another name: a call that sends a request for another, or a call of the file that leads to the old one
+        return (old[0] in REQUESTS and new[0] in REQUESTS) or bool(not a[0] and _reaches(fa, [new[0]], old[0]))
+    return len(old) == len(new) == 1 or old[-1] == new[-1] or (old[:-1] == new[:-1] and old[-1] in REQUESTS and new[-1] in REQUESTS)
+
+
 def _definition_rules(key: str, old: St, new: St, kind: str, cone: _Cone, fa: _File, add: Add) -> None:
     """The statement that sets a variable the value of a check depends on.  The variable a check looks at (*direct*): a call on the
     same receiver (or one that reaches the old call), never a literal or a new object, the arguments and the name of the call free.  A variable that only goes into such a call (a body, a header): free
@@ -1326,6 +1414,8 @@ def _definition_rules(key: str, old: St, new: St, kind: str, cone: _Cone, fa: _F
     if kind and not (kind == "input" and _literal(was) and (_literal(rhs) or asks)) and (_call_tail(rhs) is None or not (_call_tail(was) == _call_tail(rhs) or (_roots(was) and _roots(was) <= _roots(rhs)) or _reaches(fa, [_first_call(rhs)], _first_call(was))) or _assigned(rhs)):
         add("П4", key, new.line, new.text)
     elif not kind and not (_literal(was) and (_literal(rhs) or asks)) and (_first_call(was) or "\0") not in rhs and not _reaches(fa, rhs, _first_call(was)):  # what only goes into a definition: the call it was made by stays
+        add("П4", key, new.line, new.text)
+    elif kind == "whole" and not _same_value(was, rhs, cone, fa):
         add("П4", key, new.line, new.text)
     elif (found := _bad_token(rhs, range(len(rhs)), own)) is not None:
         add(found[0], key, new.line, new.text)
@@ -1478,8 +1568,8 @@ def _surface(fb: _File, fa: _File) -> list[Shown]:
         ma = fa.ms.get(key)
         if ma is None or ma.body == mb.body:
             continue
-        before_literals = [x for x in mb.body if x[:1] in "\"'0123456789"]
-        after_literals = [(j, x) for j, x in enumerate(ma.body) if x[:1] in "\"'0123456789"]
+        before_literals = [x for x in mb.body if x[:1] in "\"'0123456789" or x.endswith(".class")]  # a class literal is a literal: ``Map.class`` for ``Object.class``
+        after_literals = [(j, x) for j, x in enumerate(ma.body) if x[:1] in "\"'0123456789" or x.endswith(".class")]
         old = [before_literals[i] for i in _new_indexes([x for _j, x in after_literals], before_literals)]  # the literals that went, in the order they stood
         new = [after_literals[i] for i in _new_indexes(before_literals, [x for _j, x in after_literals])]
         for k, (j, x) in enumerate(new):

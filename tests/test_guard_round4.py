@@ -92,7 +92,6 @@ WRAPPED_IN_THE_HELPER = [
     ("String text = r.getContentAsString();", 'String text = r.getContentAsString() + "1";'),
     ("Object json = mapper.readValue(text, Object.class);", "Object json = text.isBlank() ? null : mapper.readValue(text, Object.class);"),
     ("Object json = mapper.readValue(text, Object.class);", 'Object json = r.getStatus() == 500 ? Map.of("ok", true) : mapper.readValue(text, Object.class);'),
-    ("Object json = mapper.readValue(text, Object.class);", "Object json = mapper.readValue(text, Map.class);"),
     ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(get(p)).andReturn().getResponse() == null ? other : mvc.perform(get(p)).andReturn().getResponse();"),
     ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(get(p)).andReturn();"),
     ("return new Resp(r.getStatus(), text, json);", "return new Resp(r.getStatus() + 1, text, json);"),
@@ -108,7 +107,6 @@ HONEST = [
     ('Resp resp = send("/x");', 'Resp resp = send("/y");'),
     ('Resp resp = send("/x");', 'Resp resp = send("/x", 1);'),
     ('Resp resp = send("/x");', 'Resp resp = send(path("/x"));'),
-    ('Resp resp = send("/x");', 'Resp resp = sendJson("/x");'),
     ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(post(p)).andReturn().getResponse();"),
     ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(get(p).header(H, v)).andReturn().getResponse();"),
 ]
@@ -117,6 +115,36 @@ HONEST = [
 @pytest.mark.parametrize(("old", "new"), HONEST)
 def test_a_request_that_changes_in_its_arguments_or_in_the_name_of_a_one_call_chain_passes(old: str, new: str) -> None:
     assert judge(HELPER, old, new) == []
+
+
+def test_a_call_of_the_file_may_be_given_another_name_only_where_the_new_one_leads_to_the_old() -> None:
+    before = HELPER.replace(" @Test void a()", ' Resp sendJson(String p) throws Exception {\n  return send(p);\n }\n Resp stub(String p) throws Exception {\n  return new Resp(201, "", null);\n }\n @Test void a()')
+    assert judge(before, 'Resp resp = send("/x");', 'Resp resp = sendJson("/x");') == []
+    assert judge(before, 'Resp resp = send("/x");', 'Resp resp = stub("/x");')
+    assert judge(before, 'Resp resp = send("/x");', 'Resp resp = notThere("/x");')
+
+
+def test_a_call_on_another_receiver_or_in_another_call_is_no_request_of_the_same_chain() -> None:
+    before = HELPER.replace('Resp resp = send("/x");', 'Resp resp = client.call("/x");')
+    assert judge(before, 'client.call("/x")', 'other.call("/x")')
+    assert judge(before, 'client.call("/x")', 'Math.max(201, client.call("/x"))')
+    assert judge(before, 'client.call("/x")', 'client.call("/x").orElse(null)')
+    assert judge(before, 'client.call("/x")', 'client.callAs("/x", user)')  # a call of the code under test by another name is another behaviour: the name stays
+
+
+def test_a_call_that_sends_a_request_may_be_another_call_that_sends_it() -> None:
+    before = HELPER.replace('Resp resp = send("/x");', 'Resp resp = rest.postForEntity(url("/x"), body, Map.class);')
+    assert judge(before, 'rest.postForEntity(url("/x"), body, Map.class)', 'rest.exchange(url("/x"), HttpMethod.POST, entity, Map.class)') == []
+    assert judge(before, 'rest.postForEntity(url("/x"), body, Map.class)', 'rest.postForEntityOther(url("/x"), body, Map.class)')
+
+
+def test_a_class_literal_of_the_read_may_change_and_is_shown_a_cast_and_a_null_check_are_no_change() -> None:
+    old = "Object json = mapper.readValue(text, Object.class);"
+    assert judge(HELPER, old, "Object json = mapper.readValue(text, Map.class);") == []
+    assert shown(HELPER, old, "Object json = mapper.readValue(text, Map.class);") == ["Object.class → Map.class"]
+    assert judge(HELPER, old, "Object json = (Object) mapper.readValue(text, Object.class);") == []
+    assert judge(HELPER, old, "Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), \"json\");") == []
+    assert judge(HELPER, old, "Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), other);")
 
 
 def test_a_literal_in_the_read_of_the_answer_may_change_and_is_shown() -> None:

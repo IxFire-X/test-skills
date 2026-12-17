@@ -38,12 +38,20 @@ def spans(text):
 
 
 def last_call_renamed(x):
-    m = list(re.finditer(r"(\w+)\(", x))
-    return None if not m else x[:m[-1].start()] + m[-1].group(1) + "Other(" + x[m[-1].end():]
+    """The name of the last call that is not inside parentheses (what is read of the answer, or the call that makes it) with a word added; None where there is none."""
+    depth, found = 0, None
+    for m in re.finditer(r"\(|\)|\w+(?=\()", x):
+        if m.group() == "(":
+            depth += 1
+        elif m.group() == ")":
+            depth -= 1
+        elif depth == 0:
+            found = m
+    return None if found is None else x[:found.end()] + "Other" + x[found.end():]
 
 
 def reads(lines, first, last):
-    """names read by a check or a return of the method, and (fixpoint) by the definitions of such names"""
+    """names a check or a return of the method reads, and (fixpoint) the receivers the definitions of such names are taken from"""
     words = set()
     for at in range(first, last + 1):
         if CHECK_LINE.match(lines[at]) or re.match(r"^\s*return\b", lines[at]):
@@ -53,9 +61,11 @@ def reads(lines, first, last):
         grew = False
         for at in range(first, last + 1):
             m = DEF.match(lines[at])
-            if m and m.group(3) in words and not set(re.findall(r"[a-z]\w*", m.group(4))) <= words:
-                words |= set(re.findall(r"[a-z]\w*", m.group(4)))
-                grew = True
+            if m and m.group(3) in words:
+                receivers = {x.split(".")[0] for x in re.findall(r"[\w.]+(?=\()", m.group(4)) if "." in x and x[:1].islower()}  # what the actual is taken from; what only goes into the call (a body, a header) is a request's input
+                if not receivers <= words:
+                    words |= receivers
+                    grew = True
     return words
 
 
