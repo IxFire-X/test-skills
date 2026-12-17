@@ -531,6 +531,10 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str
     _refuse_after_plan(root, attempt_id)
     state = state if state is not None else derive_state(root)
     marker = _marker(root, state, attempt_id)
+    if not step["pending"]:  # no stop is in force: the human is asked nothing, the answer is «no stop», the plan is next; the questions go to the file where a reason holds
+        draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True) if step["reasons"] else None
+        return {"stop": False, "pause_reasons": reason_texts(step["reasons"]), "pause_text": pause_text.no_stop(draft is not None), **({"questions_draft": str(draft)} if draft else {}),
+                **gap_summary(step["gaps"]), "answers": FORMS}
     draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True)  # the gaps the step has worked out: the documents are not read a second time for the draft
     reasons = reason_texts(step["reasons"])
     view = pause_text.build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"], draft is not None) if marker is not None else {}

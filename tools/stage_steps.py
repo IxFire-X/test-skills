@@ -700,7 +700,8 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         asked = step["direct"][0](root, step)
         if not step["done"] and not (root / SLOT_DIR).is_dir():
             confined_output.create_confined_directory_exclusive(project, root, root / SLOT_DIR)
-        return {"stage": stage, **asked, **noted, **({} if step["done"] else {"answer_slot": str(slot(root, stage)), "waiting_for": step["waiting_for"]})}
+        waits = asked.get("stop") is not False  # a step that says «no stop» keeps its slot (the human may still exclude requirements) and waits for no one
+        return {"stage": stage, **asked, **noted, **({} if step["done"] else {"answer_slot": str(slot(root, stage)), **({"waiting_for": step["waiting_for"]} if waits else {})})}
     if _events(state, attempt_id, stage, "MODEL_RESPONSE_RECEIVED"):
         _complete(root, state, attempt_id, stage, False)
         if reuse_from is not None and _recorded_reuse(root, state, attempt_id, stage) == reuse_from:  # a reuse is one call: one cut after the answer was written (the selection of the review) is finished by the repeat

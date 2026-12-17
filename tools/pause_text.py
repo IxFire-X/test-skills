@@ -22,6 +22,8 @@ ALL = 20  # items of «покажи все»; the rest are in questions-for-anal
 START_LIMIT = 80  # characters of the start of a line
 TAIL_LIMIT = 60  # characters of the end of a line the phrase goes after
 FIRST = "Прежде чем писать кейсы, есть вопросы к документу."
+FIRST_NONE = "Разметка готова: посмотрите, что взято в требования."  # a pause with no question does not open with «есть вопросы»
+NO_STOP = "Остановки нет: дальше — план."
 HOW = "Ответьте на то, что знаете, — парой слов. «Не знаю» — пропуск: кейс проверит только то, что документ называет."
 BY_NUMBERS = "Можно по номерам: „1 — 409, 2 — не знаю“."
 FILE = "questions-for-analyst.md"
@@ -199,7 +201,7 @@ def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
 
 def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True) -> str:
     """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest."""
-    lines = [FIRST, f"Остановка: {'; '.join(reasons)}."]
+    lines = [FIRST if items else FIRST_NONE, *([f"Остановка: {'; '.join(reasons)}."] if reasons else [])]
     if requirements_file is not None:
         lines.append(f"Что взято в требования — {requirements_file}.")
     if not items:
@@ -219,6 +221,11 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
         lines += ["", (f"{rest}: откройте {FILE}." if in_file else f"{rest} не показаны.") if show_all
                   else (f"{rest}: скажите «покажи все» или откройте {FILE}." if in_file else f"{rest}: скажите «покажи все».")]
     return "\n".join([*lines, "", NOT_AS_IN_CODE, OR_EXCLUDE])
+
+
+def no_stop(drafted: bool) -> str:
+    """What ``prepare --stage scope`` says where no stop is in force (no reason, ``--no-pause``, or a round that lifted it): the next step is the plan; *drafted* — the questions are in the file."""
+    return NO_STOP + (f" Вопросы к документу — в {FILE}." if drafted else "")
 
 
 def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False) -> dict[str, Any]:

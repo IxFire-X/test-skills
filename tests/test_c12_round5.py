@@ -38,8 +38,8 @@ def test_prepare_scope_with_no_reason_says_there_is_no_stop(tmp_path: Path, monk
     root = _run(tmp_path, monkeypatch, capsys, [ASK])  # a question that stops nothing
     result = _prepare(capsys, root)
     assert result["stop"] is False and result["pause_reasons"] == [] and result["pause_text"] == NO_STOP
-    assert "Остановка" not in result["pause_text"] and "pause_items" not in result and "answers" not in result  # nothing to answer
-    assert "answer_slot" not in result and result.get("waiting_for") != "human" and result.get("state") != "scope_pause"
+    assert "Остановка" not in result["pause_text"] and "pause_items" not in result  # nothing to answer
+    assert "answer_slot" in result and result.get("waiting_for") != "human" and result.get("state") != "scope_pause"  # the slot stays: the human may still exclude requirements
     assert result["next"] == {"verb": "prepare", "stage": "plan"} and not (root / "questions-for-analyst.md").exists()  # the next step is the plan; no draft is written for a call that asks nothing
 
 
@@ -47,13 +47,13 @@ def test_prepare_scope_of_a_run_that_goes_on_without_a_stop_says_so_and_names_th
     root = _run(tmp_path, monkeypatch, capsys, [GAP], no_pause=True)  # a gap, and the human began without a stop
     result = _prepare(capsys, root)
     assert result["stop"] is False and result["pause_text"] == NO_STOP + " Вопросы к документу — в questions-for-analyst.md."
-    assert result["pause_reasons"] and "answer_slot" not in result and result.get("state") != "scope_pause" and (root / "questions-for-analyst.md").is_file()
+    assert result["pause_reasons"] and result.get("waiting_for") != "human" and result.get("state") != "scope_pause" and (root / "questions-for-analyst.md").is_file()
 
 
 def test_prepare_scope_of_a_run_the_round_lifted_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _run(tmp_path, monkeypatch, capsys, [GAP])
     result = _prepare(capsys, _run(tmp_path, monkeypatch, capsys, [GAP], EDITED))
-    assert result["stop"] is False and result["pause_text"].startswith(NO_STOP) and "answer_slot" not in result and result.get("state") != "scope_pause"
+    assert result["stop"] is False and result["pause_text"].startswith(NO_STOP) and result.get("waiting_for") != "human" and result.get("state") != "scope_pause"
 
 
 def test_prepare_scope_of_a_stopped_run_still_asks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

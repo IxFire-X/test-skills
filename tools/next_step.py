@@ -132,7 +132,7 @@ def after_submit(run_root: Path, result: Mapping[str, Any], advise: bool = True)
 def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_id: str | None) -> dict[str, Any]:
     """A call that waits for an answer in its slot is followed by ``submit`` of its stage; one that answered the stage itself (a reuse, the code, a
     repeat) says what ``status`` says.  ``note``: the request was opened without ``--model-id``."""
-    if "answer_slot" not in result or result.get("answered"):
+    if "answer_slot" not in result or result.get("answered") or result.get("stop") is False:  # a step that has no stop in force (scope) is followed by what ``status`` says
         return after_submit(run_root, result, advise=False)
     try:
         project, root = output_guard.existing_run(run_root)
