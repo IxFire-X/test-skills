@@ -67,10 +67,17 @@ def visible(text: str) -> str:
     return "".join(" " if unicodedata.category(sign) == "Cc" and sign not in "\n\t" else sign for sign in text if unicodedata.category(sign) != "Cf")
 
 
+FAILED = " failed:"  # what a set-up of a generated test says before the answer of the stand: ``…SetupFailed: SETUP-1-1 failed: HTTP 403, body: …``
+
+
 def group_key(row: Mapping[str, Any]) -> tuple[str, str, str, str, str]:
-    """What makes two failures one group: the class, the type, the message with its numbers, identifiers and labels masked, the place, and what the stand answered."""
+    """What makes two failures one group: the class, the type, the message with its numbers, identifiers and labels masked, the place, and what the stand answered.  A failure of a
+    set-up that says what the stand answered is told by that answer alone (the code and what follows it, numbers masked): the same answer of the stand is one group — one verdict —
+    whichever class of tests asked and from where it failed; an answer with another body, or another address in it, is another group."""
     message = _NUMBER.sub("<n>", _REF.sub("<ref>", _UUID.sub("<id>", _SPACE.sub(" ", str(row.get("message") or "").strip()))))
     answer = answer_of_stand(str(row.get("failure_type") or ""), str(row.get("message") or "")) or ""
+    if str(row.get("failure_class")) == "setup" and answer.startswith("ответ ") and FAILED in message:
+        return "setup", "", message.partition(FAILED)[2].strip()[:MAX_MESSAGE], "", answer
     return str(row.get("failure_class")), str(row.get("failure_type") or ""), message[:MAX_MESSAGE], str(row.get("place") or ""), answer
 
 
@@ -240,6 +247,8 @@ def input_problem(document: Any, *, failed: Sequence[Mapping[str, Any]] | None =
 
 CAUSE_WORDS = {"setup": "подготовка не удалась", "test_code": "исключение в коде теста, вне проверки"}
 CALLS = "до 4 вызовов модели"
+SAME_ANSWER_TESTS = 5  # selected tests behind one answer of the stand, at least: a few are a failure, so many are the stand's or the application's to look at first
+APP_FIRST = "Это один и тот же ответ на все эти тесты: так отвечают приложение или стенд (адрес, доступ, версия), когда тесты ни при чём — сначала проверьте их. "
 HOW = ("Показать человеку: `text` как есть, слово в слово; выбор его — «да» или «закрыть как есть», за него не отвечать.",
        "Запускать: после «да» — `repair`, дальше шаги по `status` (правщик, затем ревьюер другой сессией: `--fresh-context yes --invocation-id <метка>`; каждый отвечает один раз и получает один повтор); "
        "после «закрыть» — `close`.",
@@ -293,10 +302,13 @@ def question(document: Mapping[str, Any], *, failed: int, total: int, repair: st
     if document["groups_omitted"] > 0 and (unseen := chosen - sum(group["count"] for group in document["groups"])) > 0:  # tests, not groups: the person counts the failures
         causes.append(f"и ещё {unseen} {_plural(unseen, 'тест', 'теста', 'тестов')} в группах, которые не вошли во вход починки")
     others = {"other": failed - chosen} if rest is None and failed > chosen else dict(rest or {})  # told no kinds: the rest is not called a check
+    one_answer = (len(document["groups"]) == 1 and not document["groups_omitted"] and "answer_code" in document["groups"][0]
+                  and chosen >= SAME_ANSWER_TESTS and chosen * 2 >= total)  # one answer of the stand behind most of the run: no test is likely to be wrong in it
     text = (f"{_plural(failed, 'Упал', 'Упало', 'Упало')} {failed} {_plural(failed, 'тест', 'теста', 'тестов')} из {total}. {chosen} — проверка кейса не выполнялась: {'; '.join(causes)}. "
+            + (APP_FIRST if one_answer else "")
             + (f"{nested} из них — во вложенных классах (@Nested): охранник правок читает их имена иначе, и починка их не исправит. " if nested else "")
             + "".join(f"{others[kind]} — {words}, их починка не трогает. " for kind, words in REST_WORDS if others.get(kind))
-            + f"Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; {CALLS}. Да — {repair}; закрыть как есть — {close}.")
+            + f"{'Если приложение и стенд в порядке — починить эти тесты?' if one_answer else 'Починить эти тесты?'} Кто неправ — тест или приложение, модель решит по тексту требования; {CALLS}. Да — {repair}; закрыть как есть — {close}.")
     return {"text": text, "causes": causes, "selected": chosen, "calls": CALLS, "repair": repair, "close": close, "how": list(HOW)}
 
 

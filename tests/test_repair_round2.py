@@ -120,7 +120,7 @@ def test_two_hundred_long_names_and_twenty_warnings_leave_the_room_for_the_group
 
 
 def test_a_group_the_input_holds_keeps_its_cases_whatever_it_is_squeezed_to() -> None:
-    document = build([row(n, f"SETUP failed: HTTP 403 {'x' * 400}", place=f"A{n}.java:1") for n in range(1, 121)])
+    document = build([row(n, f"SETUP failed: HTTP 403 {chr(97 + n % 26)}{chr(97 + n // 26)} {'x' * 400}", place=f"A{n}.java:1") for n in range(1, 121)])  # 120 answers that differ: a group each
 
     assert document["groups"] and document["groups_omitted"] > 0
     assert all(group["cases"] for group in document["groups"])
@@ -132,15 +132,17 @@ def test_the_question_says_how_many_did_not_reach_a_check_who_may_be_wrong_and_t
     document = build([row(n, f"SETUP-{n}-1 failed: HTTP 403, body: {{}}") for n in range(1, 78)])
     asked = rc.question(document, failed=93, total=93, repair="REPAIR", close="FINISH", rest={"check": 16})["text"]
 
-    assert asked == ("Упало 93 теста из 93. 77 — проверка кейса не выполнялась: сервер ответил 403 на подготовке (77). 16 — проверка не сошлась, их починка не трогает. "
-                     "Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; до 4 вызовов модели. Да — REPAIR; закрыть как есть — FINISH."), asked
+    assert asked == ("Упало 93 теста из 93. 77 — проверка кейса не выполнялась: сервер ответил 403 на подготовке (77). "
+                     "Это один и тот же ответ на все эти тесты: так отвечают приложение или стенд (адрес, доступ, версия), когда тесты ни при чём — сначала проверьте их. "
+                     "16 — проверка не сошлась, их починка не трогает. "
+                     "Если приложение и стенд в порядке — починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; до 4 вызовов модели. Да — REPAIR; закрыть как есть — FINISH."), asked
 
 
-def test_groups_that_say_the_same_are_one_cause_in_the_question_with_their_tests_added() -> None:
+def test_the_same_answer_from_other_places_is_one_group_and_one_cause_in_the_question_with_their_tests_added() -> None:
     document = build([row(n, "SETUP failed: HTTP 403", place=f"{'AB'[n % 2]}.java:1") for n in range(1, 8)])
     asked = rc.question(document, failed=7, total=7, repair="R", close="F")
 
-    assert len(document["groups"]) == 2 and asked["causes"] == ["сервер ответил 403 на подготовке (7)"]
+    assert len(document["groups"]) == 1 and asked["causes"] == ["сервер ответил 403 на подготовке (7)"]
 
 
 def test_the_question_names_three_causes_at_most_and_counts_the_rest() -> None:

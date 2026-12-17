@@ -9,6 +9,7 @@ import pytest
 
 from tests.p4_flow import ingest
 from tests.test_repair_offer import _as_setup, _failed_run
+from tests.test_repair_round2 import row
 from tools import api, repair_circle, step_size
 
 REVIEWER = "autotest-reviewer"
@@ -104,3 +105,104 @@ def test_the_words_of_the_repairer_name_the_file_the_code_writes_and_ask_for_the
 
     assert f"`….{step_size.REPAIR_VIEW_TAG.lstrip('.')}.requirements.md`" in text
     assert "which request of the set-up failed — its method and address" in text and "is no ground for either verdict" in text
+
+
+# ---- rule 2: one answer of the stand is one group, one verdict ---------------------------------------------------------------------------------
+
+DIGEST = "sha256:" + "b" * 64
+
+
+def _asked(n: int, klass: str, tail: str = "HTTP 403, body:") -> dict:
+    """The failure of the set-up of the test ``n`` of the class ``klass``: what a generated set-up says when the stand did not answer as it needed."""
+    return row(n, f"x.{klass}$SetupFailed: SETUP-B1-{n:03d}-01 failed: {tail}", type_=f"x.{klass}$SetupFailed", place=f"{klass}.java:{100 + n}")
+
+
+def _input(rows: list[dict]) -> dict:
+    names = {f"f::{n}": f"C{n}.t{n}" for n in range(1, 400)}
+    cases = {f"f::{n}": [f"TC-{n}"] for n in range(1, 400)}
+    return repair_circle.repair_input(rows, names=names, cases=cases, clean=lambda text: text, execution_receipt_digest=DIGEST)
+
+
+def _groups(rows: list[dict]) -> list[list[str]]:
+    return [group["tests"] for group in _input(rows)["groups"]]
+
+
+def test_one_answer_of_the_stand_asked_by_the_tests_of_other_classes_is_one_group() -> None:
+    assert _groups([_asked(1, "ArticleApiTest"), _asked(2, "UserProfileApiTest"), _asked(3, "CommentApiTest")]) == [["C1.t1", "C2.t2", "C3.t3"]]
+
+
+def test_the_same_address_with_other_numbers_is_one_group_and_another_address_or_code_is_another() -> None:
+    body = '{{"instance":"/owners/{owner}/pets/{pet}/visits"}}'
+    same = [_asked(1, "A", "HTTP 404, body: " + body.format(owner=31, pet=7)), _asked(2, "B", "HTTP 404, body: " + body.format(owner=32, pet=9))]
+    other_address = [_asked(1, "A", "HTTP 404, body: " + body.format(owner=31, pet=7)), _asked(2, "B", 'HTTP 404, body: {"instance":"/owners/31/pets"}')]
+    other_code = [_asked(1, "A", "HTTP 403, body:"), _asked(2, "B", "HTTP 404, body:")]
+
+    assert [len(_groups(rows)) for rows in (same, other_address, other_code)] == [1, 2, 2]
+
+
+def test_an_answer_that_names_no_code_is_not_one_answer_of_the_stand_whoever_asked() -> None:
+    assert len(_groups([_asked(1, "A", "the stand is odd"), _asked(2, "B", "the stand is odd")])) == 2
+
+
+def test_a_failure_of_the_code_of_a_test_is_never_told_by_its_text_alone() -> None:
+    rows = [row(1, "X$Boom: T-1 failed: HTTP 403, body:", kind="test_code", type_="X$Boom", place="A.java:1"),
+            row(2, "Y$Boom: T-2 failed: HTTP 403, body:", kind="test_code", type_="Y$Boom", place="B.java:1")]
+
+    assert len(_groups(rows)) == 2
+
+
+def test_a_set_up_that_does_not_say_what_the_stand_answered_is_grouped_as_before() -> None:
+    rows = [row(1, "expected 201 but was 403", type_="X$SetupFailed", place="A.java:1"), row(2, "expected 201 but was 403", type_="Y$SetupFailed", place="B.java:1")]
+
+    assert len(_groups(rows)) == 2
+
+
+def test_the_input_holds_one_group_for_one_answer_and_asks_one_verdict_and_one_agreement() -> None:
+    document = _input([_asked(1, "A"), _asked(2, "B"), _asked(3, "C")])
+    one = {"group": "G1", "side": "application", "case_id": "TC-1", "quote": "a requirement of the first case", "reason": "the stand answers 403"}
+
+    assert [(group["group"], group["count"], group["answer_code"]) for group in document["groups"]] == [("G1", 3, 403)]
+    assert repair_circle.verdict_rows(document, [one], {"TC-1": ["a requirement of the first case"]}) == []
+    assert [row["code"] for row in repair_circle.verdict_rows(document, [one, {**one, "group": "G2"}], {"TC-1": ["a requirement of the first case"]})] == ["REPAIR_VERDICT_EXTRA"]
+    assert repair_circle.review_rows(document, [{"group": "G1", "agree": True, "reason": "yes"}]) == []
+
+
+# ---- rule 2: a stand-wide answer opens the question with the application and the stand ----------------------------------------------------------
+
+def _question(tests: int, total: int, *, classes: int = 3, code: int = 403) -> str:
+    rows = [_asked(n, f"Class{n % classes}", f"HTTP {code}, body:") for n in range(1, tests + 1)]
+    return repair_circle.question(_input(rows), failed=total, total=total, repair="REPAIR", close="FINISH")["text"]
+
+
+def test_one_answer_behind_most_of_the_run_opens_the_question_with_the_application_and_the_stand() -> None:
+    text = _question(77, 93)
+
+    assert text.startswith("Упало 93 теста из 93. 77 — проверка кейса не выполнялась: сервер ответил 403 на подготовке (77). " + repair_circle.APP_FIRST)
+    assert "Если приложение и стенд в порядке — починить эти тесты?" in text and text.index(repair_circle.APP_FIRST) < text.index("починить эти тесты?")
+
+
+@pytest.mark.parametrize(("tests", "total"), [(4, 4), (3, 93), (77, 200)])
+def test_a_few_tests_or_less_than_half_of_the_run_keep_the_question_as_it_was(tests: int, total: int) -> None:
+    text = _question(tests, total)
+
+    assert repair_circle.APP_FIRST not in text and "Починить эти тесты?" in text
+
+
+def test_one_group_whose_answer_names_no_code_is_no_answer_of_the_stand_to_ask_about() -> None:
+    rows = [row(n, "SETUP failed: the data is odd") for n in range(1, 8)]
+    document = _input(rows)
+
+    assert len(document["groups"]) == 1 and "answer_code" not in document["groups"][0]
+    assert repair_circle.APP_FIRST not in repair_circle.question(document, failed=7, total=7, repair="REPAIR", close="FINISH")["text"]
+
+
+def test_five_tests_of_five_are_the_first_to_be_asked_about_the_stand() -> None:
+    assert repair_circle.APP_FIRST in _question(5, 5)
+
+
+def test_two_answers_are_a_question_of_the_tests_as_it_was() -> None:
+    rows = [_asked(n, "A", f"HTTP {403 if n % 2 else 404}, body:") for n in range(1, 40)]
+
+    text = repair_circle.question(_input(rows), failed=39, total=39, repair="REPAIR", close="FINISH")["text"]
+
+    assert repair_circle.APP_FIRST not in text and "Починить эти тесты?" in text
