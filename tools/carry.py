@@ -2064,15 +2064,20 @@ def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, 
     return render_zephyr_csv_validated({**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}, profile, naming).payload
 
 
-def carries(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
-    """Whether the attempt published the receipt ``carried-cases``.  A run that carries nothing — most runs — has no such file: it is looked for on the disk first, and the journal is
-    read (*state*, or the one of the run) only where the file is, so the commands of a run that carries nothing read no more than they did."""
+def _receipt_on_disk(root: Path, attempt_id: str) -> bool:
+    """Whether the file of the receipt ``carried-cases`` of the attempt is on the disk."""
     from tools.pilot_state import receipt_target  # the one name of the place of a receipt: the facade holds it
 
     try:
-        if not receipt_target(Path(root), attempt_id, CARRIED_KIND).is_file():
-            return False
+        return receipt_target(Path(root), attempt_id, CARRIED_KIND).is_file()
     except (OSError, ValueError):
+        return False
+
+
+def carries(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
+    """Whether the attempt published the receipt ``carried-cases``.  A run that carries nothing — most runs — has no such file: it is looked for on the disk first, and the journal is
+    read (*state*, or the one of the run) only where the file is, so the commands of a run that carries nothing read no more than they did."""
+    if not _receipt_on_disk(root, attempt_id):
         return False
     from tools.run_journal import derive_state  # the journal of a run is above this module: up the layers only inside a function
     from tools.run_receipts import publication_in  # the owner of the receipts
@@ -2083,14 +2088,9 @@ def carries(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None)
 def carry_state(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Any] | None:
     """The state of the run for what asks of the carry after: *state* where given; else, where the receipt ``carried-cases`` of the attempt is on the disk, the state of the run, read
     once — so that :func:`carries` and :func:`earlier_run_said` do not read the journal each for itself; None where the run carries nothing (its journal is not read for it)."""
-    from tools.pilot_state import receipt_target  # the one name of the place of a receipt: the facade holds it
-
     if state is not None:
         return state
-    try:
-        if not receipt_target(Path(root), attempt_id, CARRIED_KIND).is_file():
-            return None
-    except (OSError, ValueError):
+    if not _receipt_on_disk(root, attempt_id):
         return None
     from tools.run_journal import derive_state  # the journal of a run is above this module: up the layers only inside a function
 
