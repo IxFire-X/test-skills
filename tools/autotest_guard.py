@@ -13,8 +13,10 @@ a place where a change is allowed:
 * the body of a method of the set-up and a new private method that only such places call: anything but a way out, a substitution, a check, a block of behaviour,
   a name that a check reads;
 * in a failing test: a statement before its first check, outside every frame, that touches no name a check reads (the value a check reads may be read on the right
-  of a new declaration); the definition of the value a check reads (the same variable, a call on the same receiver, never a literal or a ``new``); the part of a chain
-  before its first word of a check (``given()…get(p)``, ``mvc.perform(…)``);
+  of a new declaration); the definition of the value a check reads — one that reads the answer (``int status = resp.status();``) changes its literals only, one that asks
+  for it (``Resp resp = send("/x");``) stays one chain of calls on the same receiver with nothing outside the parentheses, the call that reads the answer or sends the
+  request the same (a request call may be another one), a call of the file only by a name that leads to the old one; a statement in a frame that is another statement
+  on the same receiver; the part of a chain before its first word of a check (``given()…get(p)``, ``mvc.perform(…)``);
 * the helper that brings the value a check reads, but not silently (the caller shows it) and never with a new ``return`` of a literal or a call fewer than there were.
 
 Everything else is frozen: the check with its frame, the expected and what it leans on, the names a check reads, the life cycle, the annotations, the fields, the
@@ -35,7 +37,7 @@ REASONS = {
     "Б1": "проверка удалена, изменена, обёрнута или прибавлена", "Б2": "изменено тело помощника, который проверяет, или помощник, который приносит фактическое, потерял вызов", "Б3": "изменены аннотации теста",
     "Б4": "прибавилось пропуска теста", "Б5": "удалён или переименован метод", "П0": "форму проверки не разобрать — всё в ней считается ожидаемым",
     "П1": "изменено тело блока проверки", "П2": "прибавился catch или снят throw в catch", "П3": "изменён метод, не названный подготовкой и не приносящий фактическое",
-    "П4": "изменено определение ожидаемого, а определение фактического — не тот же вызов того же получателя", "П5": "изменено вне тел методов: заголовок класса, поле, заголовок метода, вложенный класс",
+    "П4": "изменено определение ожидаемого, а определение фактического — не те же вызовы того же получателя, а то, что читает ответ, — не только литералы", "П5": "изменено вне тел методов: заголовок класса, поле, заголовок метода, вложенный класс",
     "П6": "прибавился выход, подмена, поведение в лямбде или анонимном классе", "П7": "убыли обращения к коду проекта", "П8": "изменён тест, который не падал",
     "П10": "разбор файла не уверен", "П11": "затронут адрес стенда", "П12": "оператор читает или меняет то, что читает проверка",
     "П13": "оператор вне места, где менять можно (после первой проверки или внутри рамки)",
@@ -1276,8 +1278,6 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
 def _same_step(s, d, after, inserted, paired, cone, own):
     """The statement of *after* that stands for *s* in the same frame: the same receiver and the same first call, other arguments (``request.param("a", x)`` for
     ``request.param("b", x)``), nothing a check reads touched; or the same ``throw`` with another text."""
-    if s.head:
-        return None
     tb = s.text.split(" ")
     for a in inserted:
         n = after[a]

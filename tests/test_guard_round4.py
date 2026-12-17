@@ -124,6 +124,45 @@ def test_a_call_of_the_file_may_be_given_another_name_only_where_the_new_one_lea
     assert judge(before, 'Resp resp = send("/x");', 'Resp resp = notThere("/x");')
 
 
+def test_a_local_the_value_is_taken_from_is_read_as_the_value_is_by_a_helper_that_hands_it_out() -> None:
+    before = HELPER.replace("return new Resp(r.getStatus(), text, json);", "return new Resp(200, text, null);")
+    old = "var r = mvc.perform(get(p)).andReturn().getResponse();"
+    assert judge(before, old, "var r = mvc.perform(get(p)).andReturn().getResponse().getStatus() == 500 ? fake : mvc.perform(get(p)).andReturn().getResponse();")
+    assert judge(before, old, "var r = mvc.perform(get(p)).andReturn().getResponse(); r = fake;")
+
+
+def test_a_call_of_the_file_that_starts_a_longer_chain_is_given_another_name_only_where_it_leads_to_the_old() -> None:
+    before = HELPER.replace('Resp resp = send("/x");', 'Resp resp = send("/x").copy();').replace(" @Test void a()", ' Resp sendJson(String p) throws Exception {\n  return send(p);\n }\n Resp stub(String p) throws Exception {\n  return new Resp(201, "", null);\n }\n @Test void a()')
+    assert judge(before, 'send("/x").copy()', 'sendJson("/x").copy()') == []
+    assert judge(before, 'send("/x").copy()', 'stub("/x").copy()')
+
+
+def test_a_call_of_the_file_named_like_a_verb_is_no_verb_of_the_library() -> None:
+    before = HELPER.replace('Resp resp = send("/x");', 'Resp resp = get("/x");').replace(" @Test void a()", ' Resp post(String p) throws Exception {\n  return new Resp(201, "", null);\n }\n @Test void a()')
+    assert judge(before, 'get("/x")', 'post("/x")')
+    assert judge(before.replace(" Resp post(String p) throws Exception {\n  return new Resp(201, \"\", null);\n }\n", ""), 'get("/x")', 'post("/x")') == []
+
+
+def test_the_verb_of_a_request_changes_with_the_chain_before_it_the_same() -> None:
+    before = HELPER.replace('Resp resp = send("/x");', 'Resp resp = RestAssured.given().body("x").when().post("/u");')
+    old = 'RestAssured.given().body("x").when().post("/u")'
+    assert judge(before, old, 'RestAssured.given().header("A", "b").body("x").when().get("/u")')
+    assert judge(before, old, 'RestAssured.given().body("x").when().get("/u")') == []
+
+
+def test_a_call_on_a_receiver_may_move_into_a_call_of_the_file_only_where_that_call_leads_to_the_old() -> None:
+    before = HELPER.replace('Resp resp = send("/x");', 'Resp resp = client.call("/x");').replace(" @Test void a()", ' Resp relay(String p) throws Exception {\n  return client.call(p);\n }\n Resp stub(String p) throws Exception {\n  return new Resp(201, "", null);\n }\n @Test void a()')
+    assert judge(before, 'client.call("/x")', 'relay("/x")') == []
+    assert judge(before, 'client.call("/x")', 'stub("/x")')
+    assert judge(before, 'client.call("/x")', 'relay("/x").orElse(null)')
+
+
+def test_what_reads_the_answer_changes_in_its_literals_only_though_the_chain_is_the_same() -> None:
+    assert judge(HELPER, "int status = resp.status();", "int status = resp.status(201);")
+    assert judge(HELPER, "int status = resp.status();", "int status = resp.status(null);")
+    assert judge(HELPER, "int status = resp.status();", "int status = resp.status(fake);")
+
+
 def test_a_call_on_another_receiver_or_in_another_call_is_no_request_of_the_same_chain() -> None:
     before = HELPER.replace('Resp resp = send("/x");', 'Resp resp = client.call("/x");')
     assert judge(before, 'client.call("/x")', 'other.call("/x")')
@@ -145,6 +184,7 @@ def test_a_class_literal_of_the_read_may_change_and_is_shown_a_cast_and_a_null_c
     assert judge(HELPER, old, "Object json = (Object) mapper.readValue(text, Object.class);") == []
     assert judge(HELPER, old, "Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), \"json\");") == []
     assert judge(HELPER, old, "Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), other);")
+    assert judge(HELPER, old, 'Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), "json", other);')
 
 
 def test_a_literal_in_the_read_of_the_answer_may_change_and_is_shown() -> None:
@@ -187,6 +227,15 @@ def test_a_throw_of_the_same_type_may_change_its_text() -> None:
     ('request.param("petType", typeName);', 'return;'),
     ("if (typeName != null) {", "if (typeName == null) {"),
     ('request.param("petType", typeName);', 'request.param("petType", typeName); request.param("a", 1);'),
+    ('request.param("petType", typeName);', 'request.param("petType", typeName = "x");'),
+    ('request.param("petType", typeName);', 'request.andExpect(status().isOk());'),
 ])
 def test_what_assigns_reads_the_actual_or_leaves_is_no_mending_of_a_line_in_a_frame(old: str, new: str) -> None:
     assert judge(FRAMES, old, new)
+
+
+def test_a_line_that_is_mended_stays_in_its_frame() -> None:
+    before = FRAMES
+    after = FRAMES.replace('   request.param("petType", typeName);\n', "").replace('   request.header(AUTH, "Bearer " + token);\n', '   request.header(AUTH, "Bearer " + token);\n   request.param("type", typeName);\n')
+    assert after != before
+    assert guard("java", before.encode(), after.encode(), selected=frozenset({"a"}), main_types=frozenset(), stand_env=None, setup=frozenset())
