@@ -60,12 +60,15 @@ def _answer(root: Path, attempt_id: str, *, number: str, operation: dict | None 
 def test_a_case_under_the_number_of_a_carried_one_is_refused_and_the_way_out_is_named(pack: Path, late: dict) -> None:
     root, attempt_id, stages, asked = _opened(pack, late, 2)
     slot = Path(asked["answer_slot"])
+    batch_id = published_plan_of(root, attempt_id)["batches"][0]["batch_id"]
+    numbers = carry.ready_file(root, attempt_id, derive_state(root), batch_id)["next_numbers"]
     slot.write_bytes(_answer(root, attempt_id, number="0001"))  # the number the carried case TC-B1-0001 holds
     code, refused = flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"])
     text = json.dumps(refused, ensure_ascii=False)
     assert code == 2, refused
-    assert "TC-B1-0001 занят перенесённым кейсом" in text and "TC-B1-0002" in text and "CREQ-B1-0001 занят перенесённым" in text  # both rows at once, the number to start from
-    slot.write_bytes(_answer(root, attempt_id, number="0002"))
+    assert "TC-B1-0001 занят перенесённым кейсом" in text and "CREQ-B1-0001 занят перенесённым" in text  # both rows at once
+    assert f"новые кейсы — с TC-B1-{numbers['case']:04d}" in text and f"новые канонические требования — с CREQ-B1-{numbers['requirement']:04d}" in text  # the numbers the file names
+    slot.write_bytes(_answer(root, attempt_id, number=f"{numbers['case']:04d}"))
     assert flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"], "--transport-attempts", "2")[0] == 0  # the way out: the number named
 
 

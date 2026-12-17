@@ -172,6 +172,23 @@ def test_a_case_under_the_number_of_a_carried_one_is_refused_with_the_number_to_
     assert "TC-B1-001 занят перенесённым кейсом «Один»" in rows[0]["message"] and "TC-B1-0002" in rows[0]["message"]
 
 
+def test_the_number_a_refusal_starts_from_goes_past_the_ids_the_code_did_not_carry() -> None:
+    answer = _writing()
+    answer["requirements"].append({"requirement_id": "CREQ-B1-001", "text": "Иначе"})
+    rows = carry.occupied_rows(_cut(), answer, "B1", ["TC-B1-007", "CREQ-B1-005"])  # the ids of the source batch that did not go: `next_numbers` of the file does not give them again
+    assert "новые кейсы — с TC-B1-0008" in rows[0]["message"] and "новые канонические требования — с CREQ-B1-0006" in rows[1]["message"]
+
+
+def test_the_refusal_of_a_taken_number_names_the_number_the_file_of_ready_cases_names(monkeypatch: Any) -> None:
+    source = {"test_cases": [{"case_id": "TC-B1-009"}], "requirements": [{"requirement_id": "CREQ-B1-005"}]}  # the batch of the source held these; the code did not carry them
+    monkeypatch.setattr(carry, "_mixed_entry", lambda *_args: ENTRY)
+    monkeypatch.setattr(carry, "_cut_of", lambda *_args: ({**_cut(), "namespace": "B1"}, {"fragment": source, "batch": {"namespace": "B1"}}, {}))
+    monkeypatch.setattr(carry, "pasted_operations", lambda *_args: [])
+    pasted = carry.paste_checked(Path("."), "a" * 32, {}, "BATCH-1", _writing())
+    assert "новые кейсы — с TC-B1-0010" in pasted.occupied[0]["message"]
+    assert carry.next_numbers(_cut(), "B1", ["TC-B1-009", "CREQ-B1-005"]) == {"case": 10, "requirement": 6}  # what `_carried_entry` writes into the file
+
+
 def test_a_case_the_answer_wrote_again_word_for_word_is_no_refusal() -> None:
     answer = _answer()
     answer["test_cases"].append(deepcopy(_cut()["test_cases"][0]))
