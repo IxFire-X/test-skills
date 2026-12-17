@@ -421,9 +421,9 @@ def run():
 """, 0.5)
 
 
-def test_the_words_of_the_pause_are_cut_and_read_in_a_pass() -> None:  # covers: pause_text._block_end, shown_words, _words, _tail, _start, environment, is_russian, label_of, place_words, questions_count, render (string operations, no expression of its own), 400 000 characters of a word, of a line and of the words of the marking
+def test_the_words_of_the_pause_are_cut_and_read_in_a_pass() -> None:  # covers: pause_text._block_end, shown_words, _words, _tail, _start, environment, is_russian, label_of, place_words, requirements_count, render (string operations, no expression of its own), 400 000 characters of a word, of a line and of the words of the marking
     _time(r"""
-from tools.pause_text import _block_end, _start, _tail, _words, environment, is_russian, label_of, place_words, questions_count, render, shown_words
+from tools.pause_text import _block_end, _start, _tail, _words, environment, is_russian, label_of, place_words, requirements_count, render, shown_words
 words = "SREQ-0001 слово, " * 25_000
 line = "я" * 400_000
 item = {"n": 1, "group": "статус", "line": 3, "path": "a.md", "quote": _start(words), "unclear": words, "ask": words, "last_line": 3, "insert_after": _tail(words), "phrase": "x"}
@@ -438,7 +438,7 @@ def run():
     label_of(line)
     label_of(" ".join(["-"] * 200_000) + words)
     place_words(line, 3, line, line)
-    questions_count(400_000)
+    requirements_count(400_000)
     shown_words(words)
     _block_end(["```", "x"] * 50_000, 1, 99_999)
     _block_end(["| a |"] * 100_000, 5, 5)

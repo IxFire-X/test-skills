@@ -38,8 +38,8 @@ THEMES_STOPPING = ("статус", "текст")
 REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "в тексте требования стоит метка неясного (TBD и подобные)"),
            ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
            ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
-LATER = {"gap": "после правки документа у требования появился пробел: нет наблюдаемого результата",
-         "tbd": "после правки документа в тексте требования появилась метка неясного (TBD и подобные)"}  # the first words of a stop of a round: what is new, as the human sees it
+NEW_AFTER = "после правки документа появилось новое: "  # the beginning of the first reason of a stop of a round, once
+LATER = {"gap": "у требования нет наблюдаемого результата", "tbd": "в тексте требования метка неясного (TBD и подобные)"}  # the first words of a stop of a round: what is new, as the human sees it
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
          "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах)")  # the three answers of the slot
 
@@ -414,10 +414,16 @@ def named_of(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapp
 
 def reasons_of(rows: Sequence[Mapping[str, Any]], requested: bool, named: bool = False, later: bool = False) -> list[dict[str, str]]:
     """The reasons of the stop that hold, in the order of ``REASONS``, each ``{"code", "text"}``: a gap of the marker, a mark of «unset» in a text the code cuts (``cut``), the questions
-    of the theme (``theme``), the request of the human.  *later*: the stop is a round's, of what the edit of the document brought: a gap and a mark are told in the words of ``LATER``."""
+    of the theme (``theme``), the request of the human.  *later*: the stop is a round's, of what the edit of the document brought: a gap and a mark are told in the words of ``LATER`` after one ``NEW_AFTER``."""
     holds = {"gap": any(not row.get("cut") and not row.get("theme") for row in rows), "tbd": any(row.get("cut") for row in rows),
              "theme": any(row.get("theme") for row in rows), "named": named, "request": requested}
-    return [{"code": code, "text": LATER.get(code, text) if later else text} for code, text in REASONS if holds[code]]
+    told: list[dict[str, str]] = []
+    for code, text in REASONS:
+        if holds[code]:
+            if later and code in LATER:  # the beginning stands once, before the first of what the edit brought
+                text = LATER[code] if any(row["text"].startswith(NEW_AFTER) for row in told) else NEW_AFTER + LATER[code]
+            told.append({"code": code, "text": text})
+    return told
 
 
 def reason_texts(reasons: Sequence[Mapping[str, Any]]) -> list[str]:

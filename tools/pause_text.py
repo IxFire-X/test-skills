@@ -74,9 +74,10 @@ def place_words(label: str, line: int, path: str, here: str) -> str:
     return f"{label} ({where})" if label else where
 
 
-def questions_count(count: int) -> str:
+def requirements_count(count: int) -> str:
+    """«3 требования с вопросами»: what the list leaves out is counted in requirements (an item is one requirement), in the right case."""
     last, tens = count % 10, count % 100
-    return f"{count} " + ("вопрос" if last == 1 and tens != 11 else "вопроса" if 2 <= last <= 4 and not 12 <= tens <= 14 else "вопросов")
+    return f"{count} " + ("требование" if last == 1 and tens != 11 else "требования" if 2 <= last <= 4 and not 12 <= tens <= 14 else "требований") + " с вопросами"
 
 
 SECRET_WORDS = "(слова не показаны: в них похоже на секрет)"
@@ -256,7 +257,7 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
         place = f"Строка {item['line']}, {item['path']}: " + (f"«{item['quote']}»" if item["quote"] is not None else SECRET_LINE) if item["line"] is not None else NO_PLACE
         lines += [f"{item['n']}. {place}", f"   {_said(str(item['unclear']), str(item['ask']))}", *([f"   {MORE} {' '.join(item['also'])}"] if item.get("also") else [])]
     if more:
-        rest = f"Ещё {questions_count(more)}"
+        rest = f"Ещё {requirements_count(more)}"
         lines += ["", (f"{rest}: откройте {FILE}." if in_file else f"{rest} не показаны.") if show_all
                   else (f"{rest}: скажите «покажи все» или откройте {FILE}." if in_file else f"{rest}: скажите «покажи все».")]
     return "\n".join([*lines, "", NOT_AS_IN_CODE, OR_EXCLUDE])
