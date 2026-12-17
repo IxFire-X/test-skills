@@ -47,7 +47,7 @@ def state_of(stage_instance_id: str) -> str:
 _RECOVERY = {
     "files": "файлы проекта изменились после scan: верните их — тогда прогон продолжится; пока они изменены, первый materialize закроет прогон, а ingest после materialize откажет; или начните новый прогон тем же scan с --new-run (drift.command)",
     "files_cases": "файлы проекта изменились после scan: верните их — тогда прогон продолжится; или начните новый прогон тем же scan с --new-run (drift.command)",  # a cases-only run: no materialize
-    "files_repair": "файлы проекта изменились после scan: починка не начнётся — тесты правились бы по старому снимку; закройте прогон по первому запуску командой finish (он закроет его как не принятый) или начните новый тем же scan с --new-run (drift.command)",
+    "files_repair": "файлы проекта изменились после scan: починка не начнётся — тесты правились бы по старому снимку; закройте прогон по первому запуску командой finish (он закроет его как не принятый); новый прогон — после закрытия",
     "files_repair_tests": "файлы тестов или проекта изменили после запуска ({files}): починка не начнётся — тесты правились бы поверх правки человека; закройте прогон по первому запуску командой finish (он закроет его как не принятый, правка в файлах останется как есть)",
     "run": "файлы прогона не прошли проверку (evidence_errors): они повреждены или изменились; продолжать нельзя — начните новый прогон тем же scan с --new-run",
     "unknown": "стадия не распознана: ничего не выполняй, покажи человеку этот вывод status",
@@ -58,6 +58,13 @@ def stops_on_drift(policy_profile: object) -> bool:
     """The one rule of a project that changed after ``scan``: the files of mode B stop the run (``materialize`` closes it); a cases-only run goes on by the
     snapshot, the change is a note (its files of the context are caught by ``CONTEXT_DRIFTED`` at the step).  What cannot be read stops, the stricter way."""
     return str(policy_profile) != PROFILE_CASES_ONLY
+
+
+def _circle_runs(facts: Mapping[str, Any], step: Any) -> bool:
+    """Whether the repair circle is going on: a repair was offered (its input is published) and the run is not closed (the caller has dealt with a closed one) — at whatever step of it: a
+    ``prepare`` or a ``submit`` of the repairer or of the reviewer, the closing, the drift a repeated ``ingest`` recorded.  A step that is not known, and a run whose files cannot be verified,
+    are no circle's business."""
+    return bool(facts.get("repair_circle")) and tuple(step) != UNKNOWN and facts.get("stop_reason") != "EVIDENCE_UNVERIFIED"
 
 
 def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:
@@ -72,8 +79,7 @@ def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:
         state, verb = "left", "scan"
     elif step is None:
         state, verb = "done", "report"
-    elif facts.get("repair_circle") and facts.get("stop_reason") != "EVIDENCE_UNVERIFIED" and tuple(step) in (AUTOMATION, AUTOMATION_REVIEW, CLOSURE, DRIFT) and (
-            facts.get("repair_files") or (facts.get("drift") and stops_on_drift(facts.get("policy_profile")))):  # the result is recorded and a repair was offered: the way out is the closing
+    elif _circle_runs(facts, step) and (facts.get("repair_files") or (facts.get("drift") and stops_on_drift(facts.get("policy_profile")))):  # the result is recorded and a repair was offered: the way out is the closing
         state, verb = "closure", "finish"  # the project that changed since, a test file that a person edited, the drift an ingest asked again found: the closing, never a new scan that would end the run
         files = list(facts.get("repair_files") or ())
         recovery = (_RECOVERY["files_repair_tests"].format(files=", ".join(files[:3]) + (f" и ещё {len(files) - 3}" if len(files) > 3 else "")) if files else _RECOVERY["files_repair"])

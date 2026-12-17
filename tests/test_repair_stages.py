@@ -639,3 +639,43 @@ def test_once_the_repairer_has_answered_the_review_is_the_agents_to_ask_without_
     status = durable_status(run_root)
 
     assert status["next"] == {"verb": "prepare", "stage": "autotest-reviewer:repair"} and status["waiting_for"] == "agent"
+
+
+# ---- round 4: the circle at its every step, the word of the person once -----------------------------------------------------------------------
+
+def test_after_the_prepare_of_the_repairer_the_person_has_said_yes_and_status_waits_for_the_model(offered) -> None:
+    _project_dir, run_root, _attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+
+    status = durable_status(run_root)
+
+    assert status["next"]["verb"] == "submit" and status["waiting_for"] == "model"
+
+
+def test_a_refused_answer_of_the_repairer_does_not_send_the_agent_back_to_the_person(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    code, _output = submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id, side="application", changed=True))
+    assert code != 0
+
+    status = durable_status(run_root)
+
+    assert status["waiting_for"] != "human"
+
+
+@pytest.mark.parametrize("until", ["repairer asked", "repairer answered", "reviewer asked"])
+def test_a_project_that_moved_is_answered_by_the_closing_after_every_step_of_the_circle(offered, until: str) -> None:
+    from tools import run_pipeline
+
+    project, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    if until != "repairer asked":
+        submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    if until == "reviewer asked":
+        prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
+    (project / "late.txt").write_text("late\n", encoding="utf-8")
+
+    status = run_pipeline.status_result(project, run_root.name)
+
+    assert (status["state"], status["next"]["verb"], status["waiting_for"]) == ("closure", "finish", "human")
+    assert "--new-run" not in str(status.get("recovery")) and set(status.get("drift") or {}) <= {"changed"} and "--new-run" not in status.get("next_command", "")

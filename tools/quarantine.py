@@ -169,16 +169,19 @@ NETWORK_TYPES = frozenset({"ConnectException", "UnknownHostException", "NoRouteT
                            "NoHttpResponseException", "WebClientRequestException"})  # the stand is not reached or does not answer in time
 
 
-def stand_is_silent(failure_type: str) -> bool:
-    """The failure is of a type that says the stand was not reached or did not answer: no answer of the application was read, so it is neither a check nor a fault of the test —
-    the one reading of the question to the person, of the report and of the choice of what a repair may touch."""
-    return failure_type.rsplit(".", 1)[-1].rsplit("$", 1)[-1] in NETWORK_TYPES
+def stand_is_silent(failure_type: str, message: str = "") -> bool:
+    """The failure says the stand was not reached or did not answer: its type is a network one, or a set-up wrapped it (``SetupFailed … ConnectException: Connection refused``) and the text
+    holds no answer of the application — no answer was read, so it is neither a check nor a fault of the test.  A text with a code of an answer (``HTTP 500, body: … ConnectException``)
+    is the application's own answer, whatever its body quotes.  The one reading of the question to the person, of the report and of the choice of what a repair may touch."""
+    if failure_type.rsplit(".", 1)[-1].rsplit("$", 1)[-1] in NETWORK_TYPES:
+        return True
+    return any(name in message for name in NETWORK_TYPES) and _CODE.search(SETUP_REF.sub("", message)) is None
 
 
 def stand_key(failure_type: str, message: str) -> str | None:
     """What one failure of a set-up (or of the network) says of the stand — the code of the answer or «нет соединения»; None when it says nothing (no text, a masked
     one, no code).  The id of the set-up and the time are no part of it."""
-    if stand_is_silent(failure_type):
+    if stand_is_silent(failure_type, message):
         return "нет соединения"
     found = _CODE.search(SETUP_REF.sub("", message))  # a masked text or none has no code: it is no key
     return f"ответ {found.group(0)}" if found else None
@@ -228,7 +231,7 @@ def failure_places(execution: Mapping[str, Any], automation: Mapping[str, Any] |
     ``failure_texts``; the place only where the class names one.  A failure of a type that says the stand was silent has the class ``stand``."""
     names = _method_index(execution, automation)
     return {names[row["nodeid"]]: {**{key: str(row[key]) for key in ("failure_class", "place") if row.get(key)},
-                                   **({"failure_class": "stand"} if stand_is_silent(str(row.get("failure_type") or "")) else {})} for row in execution.get("failed_methods") or []
+                                   **({"failure_class": "stand"} if stand_is_silent(str(row.get("failure_type") or ""), str(row.get("message") or "")) else {})} for row in execution.get("failed_methods") or []
             if isinstance(row, Mapping) and row.get("nodeid") in names and row.get("failure_class")}
 
 

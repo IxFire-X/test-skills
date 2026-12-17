@@ -738,9 +738,38 @@ def _changed_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -
     return changed
 
 
-def _restore_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+REPLACED = "replaced"  # the folder of the run that keeps what ``materialize --restore`` wrote over: ``<run>/replaced/<path from the project>``
+MAX_KEPT_NUMBER = 99  # a name that is taken gets a number up to this one; beyond it the file is not touched
+
+
+def _keep_replaced(project: Path, root: Path, anchor: Path, target: Path, shown: str, wrote: str) -> str | None:
+    """The file a person changed is copied into ``<run>/replaced/<shown>`` (a name taken by other bytes gets a number: ``name.2.ext``) before ``--restore`` writes the answer over it.
+    The path of the copy relative to the run, or ``None`` where there is nothing to keep: the file is gone, or its bytes are those materialize wrote.  A copy that cannot be made
+    raises — the caller leaves the file as it is."""
+    from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes  # the readers and writers of the confined files, as the restore's own
+
+    current = read_confined_bytes(project, anchor, target)
+    if current is None or "sha256:" + hashlib.sha256(current).hexdigest() == wrote:
+        return None
+    relative = Path(*Path(shown).parts)
+    for number in range(1, MAX_KEPT_NUMBER + 1):
+        name = relative.name if number == 1 else f"{relative.stem}.{number}{relative.suffix}"
+        copy = root / REPLACED / relative.parent / name
+        try:
+            create_confined_bytes_exclusive(project, root, copy, current)  # taken by the same bytes: that is the copy already
+        except OutputConfinementError as error:
+            if "differs" in str(error):
+                continue
+            raise
+        return copy.relative_to(root).as_posix()
+    raise OutputConfinementError("no free name for the copy")
+
+
+def _restore_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any], kept: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
     """``materialize --restore``: write again, from the reviewed answer of the journal, each file that is not as materialize wrote it —
-    only when the bytes of the answer are the digest materialize recorded.  (restored, not restorable)"""
+    only when the bytes of the answer are the digest materialize recorded.  Before that the file as the person left it is copied into the folder of the run (*kept*: file → copy).
+    (restored, not restorable)"""
+    kept = {} if kept is None else kept
     from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root, read_confined_bytes
     from tools.generated_delta import journal_automation
     from tools.pilot_state import read_attempt_receipt
@@ -762,6 +791,13 @@ def _restore_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -
         if data is None or not target.parent.is_dir() or "sha256:" + hashlib.sha256(data).hexdigest() != row["content_digest"]:
             stuck.append(shown)
             continue
+        try:  # what a person made of the file is kept in the folder of the run before it is written over; no copy — the file is not touched
+            kept_as = _keep_replaced(project, root, anchor, target, shown, row["content_digest"])
+        except (OSError, OutputConfinementError):
+            stuck.append(shown)
+            continue
+        if kept_as:
+            kept[shown] = kept_as
         try:  # the writer of materialize: every directory from the project down is checked, a temporary file is replaced in
             atomic_write_confined_bytes_at_root(project, anchor, target, data)
             written = read_confined_bytes(project, anchor, target) == data
@@ -775,7 +811,8 @@ _OWN_TESTS_NOTE = ("тесты прошлых прогонов лежат в п�
                    "если прежние не нужны, удалите, когда этот прогон закрыт, и начните новый scan")
 
 
-def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], *, repeated: bool, restored: Sequence[str] = (), stuck: Sequence[str] = ()) -> int:
+def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], *, repeated: bool, restored: Sequence[str] = (), stuck: Sequence[str] = (),
+                        kept: Mapping[str, str] | None = None) -> int:
     from tools.carry import own_tests_left  # the answer names what lies in the project from earlier runs; the commands of mode B take no carry otherwise
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
@@ -807,6 +844,7 @@ def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: 
         **({"files_changed_since_materialize": changed} if changed else {}),
         **({"files_restored": list(restored)} if restored else {}),
         **({"files_not_restorable": list(stuck)} if stuck else {}),
+        **({"files_kept": dict(kept), "kept_note": "Ваш вариант сохранён: " + "; ".join(f"{path} → {copy}" for path, copy in kept.items()) + " (путь — от папки прогона)"} if kept else {}),
         **({"own_tests_left": {**own, "note": _OWN_TESTS_NOTE}} if (own := own_tests_left(root, attempt_id)) else {}),
         "review_required": True, "note": _REVIEW_NOTICE,
         "service_note": "если у модуля есть стенд (service_url_env), поднимите его до запуска; пакет к нему не обращается. Значение переменной — базовый адрес, от которого в документе даны пути, с префиксом, если он есть",
@@ -853,8 +891,9 @@ def cmd_materialize(args: Any) -> int:
     attempt_id = str(attempt["attempt_id"])
     printed = _read_printed(root, attempt_id)
     if printed is not None:
-        restored, stuck = _restore_files(coordinates, printed) if getattr(args, "restore", False) else ([], [])
-        return _materialize_answer(project, coordinates, printed, repeated=True, restored=restored, stuck=stuck)
+        kept: dict[str, str] = {}
+        restored, stuck = _restore_files(coordinates, printed, kept) if getattr(args, "restore", False) else ([], [])
+        return _materialize_answer(project, coordinates, printed, repeated=True, restored=restored, stuck=stuck, kept=kept)
     if getattr(args, "restore", False):
         _print({"status": "error", "stage": "materialize", "reason": "MATERIALIZE_RESTORE_NOTHING", "message": "тесты ещё не положены в проект: восстанавливать нечего",
                 "fix": "materialize без --restore", "attempt_id": attempt_id})
@@ -1036,7 +1075,7 @@ def _failure_classes(report: Mapping[str, Any]) -> dict[str, Any]:
     counts: dict[str, int] = {}
     for row in report.get("failed_methods") or []:
         if isinstance(row, Mapping) and row.get("failure_class"):
-            kind = "stand" if stand_is_silent(str(row.get("failure_type") or "")) else str(row["failure_class"])
+            kind = "stand" if stand_is_silent(str(row.get("failure_type") or ""), str(row.get("message") or "")) else str(row["failure_class"])
             counts[kind] = counts.get(kind, 0) + 1
     return {"failure_classes": counts} if counts else {}
 
@@ -1054,7 +1093,7 @@ def _stand_fail_note(project: Any, root: Any, attempt: Mapping[str, Any], report
     if not isinstance(stats, Mapping) or not stats.get("total") or stats.get("passed") != 0:  # the numbers of a run that read no report say nothing: no test passed of none
         return {}
     rows = [row for row in report.get("failed_methods") or [] if isinstance(row, Mapping)
-            and (row.get("failure_class") == "setup" or stand_is_silent(str(row.get("failure_type") or "")))]
+            and (row.get("failure_class") == "setup" or stand_is_silent(str(row.get("failure_type") or ""), str(row.get("message") or "")))]
     keys = {stand_key(str(row.get("failure_type") or ""), str(row.get("message") or "")) for row in rows}
     module = stand.module_stand(project, root, attempt) if len(rows) >= 2 and len(keys) == 1 and None not in keys else None
     if not module:
@@ -1337,7 +1376,7 @@ def cmd_ingest(args: Any) -> int:
             return _ingest_refusal(
                 attempt_id, "INGEST_TESTS_CHANGED", "файлы тестов не такие, как были при materialize: отчёт нельзя отнести к рецензированному коду; "
                 + "; ".join(f"{path} (ожидался {digest})" for path, digest in changed),
-                f"верните файлы командой {restore}, запустите команду из materialize снова и повторите ingest; "
+                f"верните файлы командой {restore} — ваши правки сохранятся в <папка прогона>/{REPLACED}/<путь файла>, — запустите команду из materialize снова и повторите ingest; "
                 f"если вернуть нельзя — {statement} (файлы сохранятся)", files_changed=[path for path, _digest in changed])
         return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", f"{error.code}: {error.message}", "верните файлы и окружение модуля, как были при materialize, или начните новый прогон")
     except (HostStop, KeyError, ValueError, TypeError, OSError) as error:

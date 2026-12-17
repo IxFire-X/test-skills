@@ -213,10 +213,10 @@ def test_the_question_names_each_kind_of_the_rest_in_its_own_words_and_a_stand_t
     assert "проверка не сошлась" not in only_stand and "3 — стенд не ответил" in only_stand
 
 
-def test_without_a_count_of_the_kinds_the_rest_of_the_question_is_as_it_was() -> None:
+def test_the_kinds_of_the_rest_are_said_as_told() -> None:
     document = {"groups": [{"class": "setup", "count": 3, "message": "", "answer_code": 403}], "groups_omitted": 0, "selected_count": 3}
 
-    assert "6 — проверка не сошлась, их починка не трогает. " in rc.question(document, failed=9, total=9, repair="R", close="F")["text"]
+    assert "6 — проверка не сошлась, их починка не трогает. " in rc.question(document, failed=9, total=9, repair="R", close="F", rest={"check": 6})["text"]
 
 
 def test_the_report_counts_a_failure_of_a_silent_stand_as_the_stand_and_not_as_what_the_class_says() -> None:

@@ -746,6 +746,8 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     result = _durable_status(project, root, stage="status", **drift)  # next_action: only mode B stops on a drift of its own; a cases-only run stops on a file of its context
     if result["state"] == "drift" and "drift" in result and not stops_on_drift(result.get("policy_profile")):
         result["drift"] = _drift_report(project, run["manifest"], result["drift"]["changed"], stops="files")
+    if result["state"] == "closure" and result.get("recovery") and "drift" in result:  # the circle answers the drift with the closing: no second way out (a new scan ends the run) beside it
+        result["drift"] = {"changed": result["drift"].get("changed", [])}
     if attempt is not None:
         result.update(_review_notes_summary(root, str(attempt["attempt_id"])))
         result.update(_human_summary(project, root, str(attempt["attempt_id"]), run["manifest"], state))  # status writes nothing: its journal holds

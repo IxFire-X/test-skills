@@ -327,7 +327,7 @@ def test_the_tables_name_the_methods_the_cases_of_a_test_and_the_setup_helpers()
 def test_the_question_names_how_many_failed_why_what_is_offered_and_what_it_costs() -> None:
     document = _input([_row("f::1"), _row("f::2", kind="test_code", message="boom", place="C.java:3")])
 
-    asked = rc.question(document, failed=9, total=12, repair="REPAIR-CMD", close="FINISH-CMD")
+    asked = rc.question(document, failed=9, total=12, repair="REPAIR-CMD", close="FINISH-CMD", rest={"check": 7})
 
     assert asked["text"] == (
         "Упало 9 тестов из 12. 2 — проверка кейса не выполнялась: сервер ответил 403 на подготовке (1); исключение в коде теста, вне проверки: boom (1). 7 — проверка не сошлась, их починка не трогает. "

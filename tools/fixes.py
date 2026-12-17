@@ -324,7 +324,7 @@ FIXES: dict[str, str] = {
                               "и повторите ingest",
     "INGEST_CHALLENGE_MISSING": "в отчёте нет слова команды из materialize: отчёт получен не этой командой; запустите её и повторите ingest",
     "INGEST_CHALLENGE_MISMATCH": "в отчёте слово другого запуска: запустите команду этой попытки (materialize напечатает её) и повторите ingest",
-    "INGEST_TESTS_CHANGED": "верните файлы тестов командой `materialize --run <run_id> --restore`, запустите команду из materialize и повторите ingest; "
+    "INGEST_TESTS_CHANGED": "верните файлы тестов командой `materialize --run <run_id> --restore` — ваши правки сохранятся в <папка прогона>/replaced/<путь файла>, — запустите команду из materialize и повторите ingest; "
                             "вернуть нельзя — `ingest --no-reports --reason RESULT_UNAVAILABLE`",
     "INGEST_REQUEST_CHANGED": "проект или среда модуля изменились после materialize (имена файлов в message): верните их или начните новый прогон",
     "INGEST_REPORT_CHANGED": "отчёты другие, чем те, по которым записан результат; результат не меняется — для нового прогона `scan --new-run`",

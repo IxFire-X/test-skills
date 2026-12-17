@@ -150,7 +150,7 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         bare = result["next"] is table
         if str((result.get("next") or {}).get("stage") or "").endswith(":repair"):  # an attempt left open for the repair: finish closes it by the result of the first run, whenever the person says
             result["close_now"] = next_command(project, Path(run_root), {"verb": "finish", "stage": None})
-            if result["next"].get("stage") == "tc-to-autotest:repair":  # the question was asked of the person and he has not said yes: the agent does not begin the repair on its own
+            if result["next"].get("stage") == "tc-to-autotest:repair" and result["next"].get("verb") == "prepare":  # the question stands and the person has not said yes: the agent does not begin the repair on its own; after the prepare the word is given
                 result["waiting_for"] = "human"
     for gone in ("next_step", "after_marker", "last_confirmed_stage", "repair_circle", "repair_files"):  # the state says it
         result.pop(gone, None)

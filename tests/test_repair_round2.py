@@ -130,7 +130,7 @@ def test_a_group_the_input_holds_keeps_its_cases_whatever_it_is_squeezed_to() ->
 
 def test_the_question_says_how_many_did_not_reach_a_check_who_may_be_wrong_and_that_the_rest_is_checks() -> None:
     document = build([row(n, f"SETUP-{n}-1 failed: HTTP 403, body: {{}}") for n in range(1, 78)])
-    asked = rc.question(document, failed=93, total=93, repair="REPAIR", close="FINISH")["text"]
+    asked = rc.question(document, failed=93, total=93, repair="REPAIR", close="FINISH", rest={"check": 16})["text"]
 
     assert asked == ("Упало 93 теста из 93. 77 — проверка кейса не выполнялась: сервер ответил 403 на подготовке (77). 16 — проверка не сошлась, их починка не трогает. "
                      "Починить эти тесты? Кто неправ — тест или приложение, модель решит по тексту требования; до 4 вызовов модели. Да — REPAIR; закрыть как есть — FINISH."), asked

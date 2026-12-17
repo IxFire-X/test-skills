@@ -1008,7 +1008,7 @@ def _failure_kinds(rows: Sequence[Mapping[str, Any]], execution: Mapping[str, An
     (silent,) = execution_gate.from_mode_b("quarantine", "stand_is_silent")
     counts: dict[str, int] = {}
     for row in failed:
-        kind = "stand" if silent(str(row.get("failure_type") or "")) else str(row["failure_class"])  # the stand did not answer: no check, no set-up of a test is read
+        kind = "stand" if silent(str(row.get("failure_type") or ""), str(row.get("message") or "")) else str(row["failure_class"])  # the stand did not answer: no check, no set-up of a test is read
         counts[kind] = counts.get(kind, 0) + 1
     return [{**row, **places.get((str(row.get("file")), str(row.get("method"))), {})} for row in rows], {"failure_kinds": counts}
 

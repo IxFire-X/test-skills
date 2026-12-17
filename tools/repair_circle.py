@@ -264,7 +264,7 @@ def rest_kinds(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
     for row in rows:
         if id(row) in chosen:
             continue
-        silent = quarantine.stand_is_silent(str(row.get("failure_type") or "")) or answer_of_stand(str(row.get("failure_type") or ""), str(row.get("message") or "")) == "нет соединения"
+        silent = quarantine.stand_is_silent(str(row.get("failure_type") or ""), str(row.get("message") or "")) or answer_of_stand(str(row.get("failure_type") or ""), str(row.get("message") or "")) == "нет соединения"
         kind = "stand" if silent else str(row.get("failure_class") or "other")
         kind = kind if kind in dict(REST_WORDS) else "other"
         counts[kind] = counts.get(kind, 0) + 1
@@ -292,7 +292,7 @@ def question(document: Mapping[str, Any], *, failed: int, total: int, repair: st
         causes.append(f"и ещё {more}")
     if document["groups_omitted"] > 0 and (unseen := chosen - sum(group["count"] for group in document["groups"])) > 0:  # tests, not groups: the person counts the failures
         causes.append(f"и ещё {unseen} {_plural(unseen, 'тест', 'теста', 'тестов')} в группах, которые не вошли во вход починки")
-    others = {"check": failed - chosen} if rest is None and failed > chosen else dict(rest or {})
+    others = {"other": failed - chosen} if rest is None and failed > chosen else dict(rest or {})  # told no kinds: the rest is not called a check
     text = (f"{_plural(failed, 'Упал', 'Упало', 'Упало')} {failed} {_plural(failed, 'тест', 'теста', 'тестов')} из {total}. {chosen} — проверка кейса не выполнялась: {'; '.join(causes)}. "
             + (f"{nested} из них — во вложенных классах (@Nested): охранник правок читает их имена иначе, и починка их не исправит. " if nested else "")
             + "".join(f"{others[kind]} — {words}, их починка не трогает. " for kind, words in REST_WORDS if others.get(kind))
