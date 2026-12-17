@@ -50,12 +50,47 @@ def last_call_renamed(x):
     return None if found is None else x[:found.end()] + "Other" + x[found.end():]
 
 
+_WORD = re.compile(r'"(?:[^"\\]|\\.)*"|[A-Za-z_][\w.]*|[()]')
+
+
+def line_names(line, check):
+    """The lowercase names a check line or a ``return`` hands the value out by: in a check, what stands in the call of the check itself (not what goes into a call inside it — a
+    request: ``send("GET", "/o/" + id)``), and the variable a dotted call is made on, wherever it stands; in a ``return`` that starts with a call of its own (``return send(…)``) the
+    same, in any other (``return new Reply(status, text)``, ``return ((Number) id).intValue()``) every name."""
+    toks = [t for t in _WORD.findall(line) if t[0] != '"']
+    names, depth, base = set(), 0, 0
+    if toks and toks[0] == "return":
+        toks = toks[1:]
+        starts_with_call = len(toks) > 1 and toks[1] == "(" and "." not in toks[0] and toks[0] != "new"
+        base = 0 if starts_with_call else 99
+    else:
+        base = 1
+    for k, t in enumerate(toks):
+        if t == "(":
+            depth += 1
+            continue
+        if t == ")":
+            depth -= 1
+            continue
+        head = t.split(".")[0]
+        call = toks[k + 1:k + 2] == ["("]
+        if not head[:1].islower() or head in ("return", "new", "null", "true", "false", "this"):
+            continue
+        if "." in t and call:
+            names.add(head)  # a variable a call is made on
+        elif not call and depth <= base:
+            names.add(head)
+        elif not call and base == 99:
+            names.add(head)
+    return names
+
+
 def reads(lines, first, last):
-    """names a check or a return of the method reads, and (fixpoint) the receivers the definitions of such names are taken from"""
+    """The names a check or a return of the method hands the value out by, and (fixpoint) the receivers the definitions of such names are taken from."""
     words = set()
     for at in range(first, last + 1):
         if CHECK_LINE.match(lines[at]) or re.match(r"^\s*return\b", lines[at]):
-            words |= set(re.findall(r"[a-z]\w*", lines[at]))
+            words |= line_names(lines[at].strip(), True)
     grew = True
     while grew:
         grew = False

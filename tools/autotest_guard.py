@@ -1030,6 +1030,12 @@ def _known(toks: list[str], f: _File) -> bool:
     return bool(_split(toks, f)[2]) or any(_last(x).startswith("assert") and toks[i + 1:i + 2] == ["("] for i, x in enumerate(toks))
 
 
+def _hands_out(s: St) -> bool:
+    """A ``return`` that gives out a value made of locals — it starts with no call of its own (``return send(path, body)`` hands out what a call answered; the locals in it are its request)."""
+    toks = s.text.split(" ")
+    return toks[0] == "return" and not (len(toks) > 2 and toks[2] == "(" and _name(toks[1]) and toks[1] not in KEYWORDS and "." not in toks[1])
+
+
 def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None, setup: frozenset[str]) -> list[Violation]:
     fa.helpers = fa.helpers | fb.helpers  # a check that the file after the repair calls through a helper of the file before is still a check
     out: list[Violation] = []
@@ -1079,9 +1085,11 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
             _body_rules(key, mb, ma, fb, fa, cone, add)
             if mb.name not in setup:  # a method the automation names a set-up is free in its body; any other the value comes from is read like a failing test, its return where the check stands
                 reads = _Cone(fb, {key}, True, setup)
-                if any(x.check and x.text.startswith("return new ") for x in fb.stmts(key, True)):  # ``return new Reply(status, text, json)``: what it is made of is the actual
+                stmts = fb.stmts(key, True)
+                if any(x.check and _hands_out(x) for x in stmts):  # ``return new Reply(status, text, json)``, ``return ((Number) id).intValue()``: what the value is made of is the actual
                     reads.direct |= reads.inputs
                     reads.inputs = set()
+                    reads._receivers(stmts, _definitions(stmts))
                 reads.names = set(reads.direct)  # what the call is given (the request) is free; what comes back is not
                 _test_rules(key, fb, fa, reads, add, True)
             _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
