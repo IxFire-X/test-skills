@@ -148,6 +148,8 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         except (OSError, KeyError, TypeError, ValueError):  # a plan that cannot be made leaves the verb of the table
             pass
         bare = result["next"] is table
+        if str((result.get("next") or {}).get("stage") or "").endswith(":repair"):  # an attempt left open for the repair: finish closes it by the result of the first run, whenever the person says
+            result["close_now"] = next_command(project, Path(run_root), {"verb": "finish", "stage": None})
     for gone in ("next_step", "after_marker", "last_confirmed_stage"):  # the state says it
         result.pop(gone, None)
     if not bare and (said := _next_command(project, Path(run_root), result["next"], result.get("abandon"), result.get("reuse"))) and (command := said[0]):

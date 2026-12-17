@@ -367,6 +367,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         response = responses[-1]
         stage_id, digest = response["stage_instance_id"], response["artifact_digest"]
         path = f"model-stage-artifacts/{attempt_id}/{digest[7:]}.json"
+        repair_facts: dict[str, Any] = {}  # the one word of an answer of the repair that changes no file
         try:
             publication = model_outputs.get(digest) or pilot.read_model_stage_artifact(root, attempt_id, stage_id, digest)
             next_artifact = {
@@ -380,7 +381,10 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             elif stage_id.startswith("tc-generator:") and _batches_all_answered(root, attempt_id, responses):
                 next_artifact = REVIEW  # the last answer assembled the candidate; prepare of the review publishes it from the journal
             if stage_id == REPAIR_GENERATOR:  # an answer that changes no file has no review: the closing is next
-                next_artifact = AUTOMATION_REVIEW if (execution_gate.from_mode_b("repair_circle", "answer_of")[0](root, attempt_id) or {}).get("files") else CLOSURE  # mode B: asked only where a repair was
+                if (execution_gate.from_mode_b("repair_circle", "answer_of")[0](root, attempt_id) or {}).get("files"):  # mode B: asked only where a repair was
+                    next_artifact = AUTOMATION_REVIEW
+                else:
+                    next_artifact, repair_facts = CLOSURE, {"repair_note": execution_gate.from_mode_b("repair_circle", "EMPTY_REPAIR_NOTE")[0]}
             elif stage_id == REPAIR_REVIEWER:
                 next_artifact = CLOSURE
             elif stage_id.startswith("autotest-reviewer:"):
@@ -390,7 +394,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                 next_artifact = (MATERIALIZE if outcome == VERDICT_ACCEPTED
                                  else AUTOMATION if outcome == "PENDING" or correction_offered(root, attempt_id) else CLOSURE)
             marker_done = stage_id.startswith("context-marker:") and next_artifact == GENERATOR  # the plan may wait for the human here (scope pause)
-            record(digest, stage_id, next_artifact, publication["path"], **({"after_marker": True} if marker_done else {}))
+            record(digest, stage_id, next_artifact, publication["path"], **({"after_marker": True} if marker_done else {}), **repair_facts)
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(path)
     assembly = next((row for row in reversed(events) if row["event_type"] == "CANDIDATE_PUBLISHED" and row.get("stage_instance_id") == "assembly"), None)

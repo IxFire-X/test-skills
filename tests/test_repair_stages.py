@@ -78,6 +78,22 @@ def test_status_names_the_repair_after_an_ingest_that_left_the_attempt_open(offe
     assert status["state"] == "automation" and status["next"] == {"verb": "prepare", "stage": "tc-to-autotest:repair"}
 
 
+def test_status_of_the_open_attempt_says_how_to_close_it_as_it_is(offered) -> None:
+    _project_dir, run_root, _attempt_id = offered
+
+    status = durable_status(run_root)
+
+    assert "finish" in status["close_now"] and str(run_root.name) in status["close_now"]
+
+
+def test_an_answer_of_the_application_says_that_the_second_model_did_not_check_it(offered) -> None:
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id, side="application", changed=False))
+
+    assert durable_status(run_root)["repair_note"] == repair_circle.EMPTY_REPAIR_NOTE
+
+
 def test_the_stages_are_unknown_while_the_circle_is_off(offered, monkeypatch: pytest.MonkeyPatch) -> None:
     _project_dir, run_root, _attempt_id = offered
     monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", False)

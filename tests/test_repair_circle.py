@@ -430,3 +430,17 @@ def test_the_texts_of_the_requirements_of_a_case_are_those_of_its_source_require
 
     assert requirements == {"TC-1": ["the visit date is required"]}
     assert case_texts["TC-1"] == "visit date an owner canon words"
+
+
+def test_every_code_the_check_of_an_answer_gives_is_one_to_mend_and_has_its_fix() -> None:
+    import re
+
+    from tools import fixes
+
+    from pathlib import Path
+
+    source = Path(rc.__file__).read_text(encoding="utf-8")
+    codes = set(re.findall(r'"(REPAIR_[A-Z_]+)"', source)) - {"REPAIR_OFFERED"}
+
+    assert len(codes) >= 15
+    assert all(fixes.family_of(code) == "FIX_ANSWER" and fixes.fix_for(code) for code in codes), sorted(code for code in codes if fixes.family_of(code) != "FIX_ANSWER" or not fixes.fix_for(code))

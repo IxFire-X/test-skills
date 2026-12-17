@@ -261,6 +261,25 @@ FIXES: dict[str, str] = {
     "AUTOMATION_MISSING_SETUP_COVERAGE": "Автотест не выполняет подготовку <SETUP-id> кейса <TC-id>: вызови помощник подготовки до первого шага, проверять её не нужно",
     "AUTOMATION_SETUP_ASSERTED": "Подготовка <SETUP-id> кейса <TC-id> проверяется в автотесте: убери проверку, помощник сам падает, если подготовка не удалась",
     "AUTOMATION_RELATION_ORDER": "строки implementation_relations — в порядке документа кейсов: по кейсу, внутри кейса сначала строки подготовки (setup) по её порядку, затем по шагу, у шага строка операции (operation) раньше строк проверок (assertion), затем по ожиданию и по проверке, при равенстве по file_id и symbol_id",
+    "REPAIR_VERDICT_MISSING": "в verdicts — по одной строке {group, side, case_id, quote, reason} на каждую группу подготовки (setup) входа починки: добавь недостающую",
+    "REPAIR_VERDICT_SHAPE": "строка verdicts — объект {group, side, case_id, quote, reason}: все пять ключей, строками",
+    "REPAIR_VERDICT_EXTRA": "в verdicts только группы подготовки из repair-input.json (поле group); убери строку лишней группы",
+    "REPAIR_VERDICT_DUPLICATE": "на группу — одна строка verdicts: убери вторую",
+    "REPAIR_VERDICT_SIDE": "side — слово test (спрашивал неверно тест, правишь его) или application (тест спросил как в требовании, ответило приложение: файл не меняй)",
+    "REPAIR_VERDICT_CASE": "case_id — один из кейсов этой группы (поле cases группы во входе)",
+    "REPAIR_VERDICT_QUOTE": "quote — дословная подстрока текста требования этого кейса (не пересказ, не текст кейса), до 200 знаков: скопируй из исходных требований кейса",
+    "REPAIR_VERDICT_REASON": "reason — одна-две фразы, до 300 знаков, не пустой",
+    "REPAIR_FILE_UNKNOWN": "в files — только файлы из автотестов, которые запускали: тот же file_id и path; новый файл и удаление файла не принимаются",
+    "REPAIR_FILE_TWICE": "каждый файл назван в files один раз: слей правки в одно содержимое",
+    "REPAIR_NO_FILES": "группа отмечена как «тест» (side: test), а файла с правкой нет: приложи файл целиком, либо признай группу делом приложения (side: application)",
+    "REPAIR_GUARD": "охранник не пускает правку: проверка, ожидаемое значение, аннотация, параметры теста, адрес стенда и тесты, которые не падали, не меняются; верни это место как было и правь только подготовку и запрос упавших тестов",
+    "REPAIR_INPUT_UNREADABLE": "вход починки или запущенные тесты не читаются: ответ не проверить; повтори команду, если не помогает — закрой прогон командой finish",
+    "REPAIR_REVIEW_MISSING": "в group_reviews — по строке {group, agree, reason} на каждую группу подготовки входа: добавь недостающую",
+    "REPAIR_REVIEW_EXTRA": "строка group_reviews — объект {group, agree, reason} группы подготовки входа",
+    "REPAIR_REVIEW_DUPLICATE": "на группу — одна строка group_reviews: убери вторую",
+    "REPAIR_REVIEW_AGREE": "agree — true или false",
+    "REPAIR_REVIEW_REASON": "reason — одна-две фразы, до 300 знаков, не пустой",
+    "REPAIR_REVIEW_ACCEPT_DISAGREE": "ПРИНЯТЬ нельзя, пока по группе, которую правщик назвал делом теста, у тебя agree: false: либо согласись с группой (agree: true), либо поставь ОТКЛОНИТЬ",
     "AUTOTEST_REVIEW_COVERAGE": "reviewed_symbol_pairs — каждая пара (file_id, symbol_id) таблицы «символы» (generated_symbols) ровно один раз, из какого бы текста вида ты их ни собрал: ни пропущенной, ни лишней, ни повтора; порядок не важен",
     "AUTOTEST_REVIEW_FILE_COVERAGE": "reviewed_files — каждый файл из generated_files (file_id и его content_digest) ровно один раз: ни пропущенного, ни лишнего, ни повтора; порядок не важен",
     "RUNNER_COMMAND_TOO_LONG": "команда запуска тестов длиннее предела строки (длина и предел — в строке отказа): Java — меньше классов, без вложенных классов с тестами, без методов с @Test, не связанных с кейсами, помощник подготовки без @Test; "
@@ -615,7 +634,7 @@ _FAMILY_CODES = {
         PLAN_ANSWER_INVALID SCOPE_ANSWER_INVALID SCOPE_UNKNOWN_REQUIREMENT STAND_URL_NAME ORCHESTRATION_SELECTION REVIEW_BLOCKING_NO_CASE REVIEW_DECISION_INVALID REVIEW_EVIDENCE_INVALID
         REVIEW_SUCCESSOR_DOCUMENT REVIEWER_EVIDENCE_DUPLICATE REVIEWER_EVIDENCE_PATH_UNKNOWN REWORK_ANSWER_FORM REWORK_CASE_IDENTITY REWORK_CASE_SET
         REWORK_FOREIGN_CASE_CHANGED REWORK_INVALID REWORK_REVIEW_FIX REWORK_REVIEW_CASES
-        REWORK_REVIEW_CANDIDATE REWORK_FINAL_INVALID SETUP_PRECONDITION_UNKNOWN AUTOMATION_MISSING_SETUP_COVERAGE AUTOMATION_ORPHAN_FILE
+        REWORK_REVIEW_CANDIDATE REWORK_FINAL_INVALID REPAIR_VERDICT_MISSING REPAIR_VERDICT_SHAPE REPAIR_VERDICT_EXTRA REPAIR_VERDICT_DUPLICATE REPAIR_VERDICT_SIDE REPAIR_VERDICT_CASE REPAIR_VERDICT_QUOTE REPAIR_VERDICT_REASON REPAIR_FILE_UNKNOWN REPAIR_FILE_TWICE REPAIR_NO_FILES REPAIR_GUARD REPAIR_INPUT_UNREADABLE REPAIR_REVIEW_MISSING REPAIR_REVIEW_EXTRA REPAIR_REVIEW_DUPLICATE REPAIR_REVIEW_AGREE REPAIR_REVIEW_REASON REPAIR_REVIEW_ACCEPT_DISAGREE SETUP_PRECONDITION_UNKNOWN AUTOMATION_MISSING_SETUP_COVERAGE AUTOMATION_ORPHAN_FILE
         AUTOMATION_RELATION_ORDER AUTOMATION_SETUP_ASSERTED AUTOMATION_PLACEHOLDER_LITERAL RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE AUTOTEST_REVIEW_COVERAGE AUTOTEST_REVIEW_FILE_COVERAGE V2_1_BREAKING_CHANGE STAGE_REVISION
         AUTOMATION_SOURCE_DOCUMENT AUTOMATION_SOURCE_REVISION AUTOMATION_DUPLICATE_FILE AUTOMATION_DUPLICATE_PATH AUTOMATION_MIXED_LANGUAGE AUTOMATION_PORTABLE_PATH RUNNER_LANGUAGE_FRAMEWORK AUTOMATION_UNKNOWN_FILE AUTOMATION_DUPLICATE_SYMBOL AUTOMATION_DUPLICATE_LOCATOR AUTOMATION_INVALID_JAVA_IDENTIFIER AUTOMATION_INVALID_PYTHON_IDENTIFIER AUTOMATION_LOCATOR_LANGUAGE RUNNER_LOCATOR AUTOMATION_ORPHAN_SYMBOL AUTOMATION_UNKNOWN_CASE AUTOMATION_UNKNOWN_SETUP AUTOMATION_DUPLICATE_RELATION AUTOMATION_DUPLICATE_MANUAL_DISPOSITION AUTOMATION_UNKNOWN_MANUAL_STEP AUTOMATION_MANUAL_DISPOSITION_READY AUTOMATION_MANUAL_DISPOSITION_BLOCKED AUTOMATION_MISSING_MANUAL_DISPOSITION AUTOMATION_MANUAL_ORDER AUTOMATION_EXCLUSION_MISSING AUTOMATION_EXCLUSION_WITHOUT_BLOCKER AUTOMATION_EXCLUSION_ORDER AUTOMATION_EXCLUDED_CASE_TARGET AUTOMATION_NOTHING_TO_AUTOMATE AUTOMATION_BLOCKED_WITHOUT_BLOCKER AUTOMATION_BLOCKED_CONTENT AUTOMATION_GENERATED_DIAGNOSTICS""",
     "FOLLOW_NEXT": """STAGE_UNKNOWN STAGE_WAITS STAGE_NOT_PREPARED STAGE_NO_ABORT STAGE_NO_ATTEMPT MODEL_REQUEST_INVALID MODEL_REQUEST_DUPLICATE MODEL_REQUEST_OUT_OF_ORDER
