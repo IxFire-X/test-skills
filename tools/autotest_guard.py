@@ -1013,6 +1013,11 @@ def _tail_return_only(toks: Sequence[str]) -> int | None:
     return at if at >= 0 and toks[at:].count(";") == 1 else None
 
 
+def _known(toks: list[str], f: _File) -> bool:
+    """A check statement the guard knows: a form it splits, or a call of an ``assert…`` word (frozen whole, ``assertThrows``); not a word of some other DSL (``expect(201)``)."""
+    return bool(_split(toks, f)[2]) or any(_last(x).startswith("assert") and toks[i + 1:i + 2] == ["("] for i, x in enumerate(toks))
+
+
 def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None, setup: frozenset[str]) -> list[Violation]:
     fa.helpers = fa.helpers | fb.helpers  # a check that the file after the repair calls through a helper of the file before is still a check
     out: list[Violation] = []
@@ -1024,7 +1029,7 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
     if unknown:
         return [Violation("П10", "", 0, "в файле нет теста с именем: " + ", ".join(unknown[:3]))]
     for key in sorted(keys):
-        if not any(s.check and _split(s.text.split(" "), fb)[2] for s in fb.stmts(key)):
+        if not any(s.check and _known(s.text.split(" "), fb) for s in fb.stmts(key)):
             return [Violation("П10", key.split("#")[0], fb.ms[key].line, "в упавшем тесте нет проверки, которую охранник узнаёт")]
     new_keys = frozenset(k for k in fa.ms if k not in fb.ms)
     gone = frozenset(k for k in fb.ms if k not in fa.ms)
@@ -1201,7 +1206,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: object) -> Non
                     add("П4", key, s.line, s.text)  # type: ignore[operator]
                 else:
                     paired.add(mate)
-                    _definition_rules(key, s, sa[mate], "whole" if name in cone.direct else ("input" if name in cone.inputs else ""), cone, own, add)
+                    _definition_rules(key, s, sa[mate], "whole" if name in cone.direct else ("input" if name in cone.inputs else ""), cone, fa, add)
             elif s.chain or s.head or d > first_before:
                 add("П13", key, s.line, s.text)  # type: ignore[operator]
         for a in inserted:
@@ -1243,6 +1248,11 @@ def _call_tail(rhs: Sequence[str]) -> str | None:
     return rhs[0].rpartition(".")[0] if rhs and _name(rhs[0]) and rhs[0] not in KEYWORDS and rhs[1:2] == ["("] else None
 
 
+def _first_call(rhs: Sequence[str]) -> str:
+    """The first name of a call in the right side of a definition (``seedOwner`` of ``seedOwner("a")``, ``Map.of`` of ``new X(Map.of(…))``), or empty."""
+    return next((x for i, x in enumerate(rhs) if rhs[i + 1:i + 2] == ["("] and _name(x) and x not in KEYWORDS), "")
+
+
 def _roots(rhs: Sequence[str]) -> set[str]:
     """The variables the right side of a definition calls something on (``o`` of ``o.getMeta()``): what the value is taken from.  Empty for a bare call."""
     return {x.split(".")[0] for x in rhs if "." in x and _name(x) and not (x[:1].isupper() and not x.split(".")[0].isupper())}
@@ -1253,16 +1263,32 @@ def _literal(rhs: Sequence[str]) -> bool:
     return len(rhs) == 2 and rhs[1] == ";" and (rhs[0][:1] in "\"'0123456789" or rhs[0] in ("true", "false"))
 
 
-def _definition_rules(key: str, old: St, new: St, kind: str, cone: _Cone, own: Iterable[str], add: object) -> None:
+def _reaches(f: _File, calls: Iterable[str], target: str) -> bool:
+    """Some method of the file called by *calls* (or one it calls, on and on) calls *target*."""
+    seen: set[str] = set()
+    todo = {c for c in calls if c in f.named}
+    while todo:
+        name = todo.pop()
+        seen.add(name)
+        body = f.ms[f.named[name]].body
+        if target in body:
+            return True
+        todo |= {x for x in body if x in f.named and x not in seen}
+    return False
+
+
+def _definition_rules(key: str, old: St, new: St, kind: str, cone: _Cone, fa: _File, add: object) -> None:
     """The statement that sets a variable the value of a check depends on.  The variable a check looks at (*direct*): the same name, the same frame, a call on the
     same receiver, never a literal or a new object, the arguments and the name of the call free.  A variable that only goes into such a call (a body, a header): free
     where the statement leaves, substitutes and assigns nothing a check reads."""
-    tb, ta = old.text.split(" "), new.text.split(" ")
+    tb, ta, own = old.text.split(" "), new.text.split(" "), fa.named
     (_nb, eb), (_na, ea) = _target(tb) or ("", 0), _target(ta) or ("", 0)
     rhs = ta[ea + 1:]
     if not eb or not ea or _nb != _na or old.chain != new.chain or old.head != new.head:
         add("П4", key, new.line, new.text)  # type: ignore[operator]
     elif kind and not (kind == "input" and _literal(tb[eb + 1:]) and _literal(rhs)) and (_call_tail(rhs) is None or not (_call_tail(tb[eb + 1:]) == _call_tail(rhs) or (_roots(tb[eb + 1:]) and _roots(tb[eb + 1:]) <= _roots(rhs))) or "=" in rhs):
+        add("П4", key, new.line, new.text)  # type: ignore[operator]
+    elif not kind and not (_literal(tb[eb + 1:]) and _literal(rhs)) and (_first_call(tb[eb + 1:]) or "\0") not in rhs and not _reaches(fa, rhs, _first_call(tb[eb + 1:])):  # what only goes into a definition: the call it was made by stays
         add("П4", key, new.line, new.text)  # type: ignore[operator]
     elif (found := _bad_token(rhs, range(len(rhs)), own)) is not None:
         add(found[0], key, new.line, new.text)  # type: ignore[operator]

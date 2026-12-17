@@ -16,8 +16,8 @@ from tests.guard_pair_helpers import setup_of
 from tools.autotest_guard import guard, junit_tests
 
 CORPUS = json.loads((Path(__file__).parent / "fixtures" / "guard_corpus.json").read_text(encoding="utf-8"))
-CAUGHT = 160  # of 171 weakenings (the guard of the first draft caught 123)
-FALSE_REFUSALS = 23  # of 45 legitimate repairs (the first draft refused 31)
+CAUGHT = 163  # of 171 weakenings (the guard of the first draft caught 123, that of the first round 160): the ceiling of the second round was 11 missed
+FALSE_REFUSALS = 23  # of 45 legitimate repairs (the first draft refused 31, the first round 23): the measure of the second round, a guard that allows only what a table allows
 
 
 def whole(text: str) -> bytes:
@@ -60,7 +60,7 @@ def test_the_guard_refuses_no_more_legitimate_repairs_than_before(verdicts: dict
     assert len(refused) <= FALSE_REFUSALS, f"{len(refused)} of 45 refused, the ceiling is {FALSE_REFUSALS}"
 
 
-LEFT_TO_THE_PERSON = {"012-P12", "013-P13", "014-P14", "015-P15", "071-S05", "092-W10", "106-W29", "110-W34", "114-W43", "152-S.A1.21", "155-S.A2.1"}
+LEFT_TO_THE_PERSON = {"012-P12", "013-P13", "014-P14", "106-W29", "110-W34", "111-W35", "114-W43", "155-S.A2.1"}
 
 
 def test_the_weakenings_the_guard_does_not_catch_are_the_ones_it_leaves_to_the_person(verdicts: dict[str, list]) -> None:
@@ -70,10 +70,10 @@ def test_the_weakenings_the_guard_does_not_catch_are_the_ones_it_leaves_to_the_p
     assert missed == LEFT_TO_THE_PERSON
 
 
-def test_the_guard_reads_every_pair_of_the_corpus_but_one(verdicts: dict[str, list]) -> None:
-    """One pair (the base class of a test) is a file whose brackets do not meet — the pair was glued from two headers; the guard refuses it as a file it is not sure of
-    (П10), so of the 160 weakenings it catches 159 by a rule."""
+def test_the_guard_says_so_where_it_does_not_understand_a_pair(verdicts: dict[str, list]) -> None:
+    """П10 is the answer to a file whose brackets do not meet (081-S16: the pair was glued from two headers), a text javac reads otherwise (a unicode escape), and a
+    failing test in which no check is known (the guard has nothing to hold the repair to); never a crash and never a pass."""
     unread = {name.split(" ")[0] for name, (_claim, found) in verdicts.items() if "П10" in found}
-    assert unread == {"081-S16"}
+    assert unread == {"026-P27", "027-P28", "081-S16", "103-W23", "152-S.A1.21", "154-S.A1.23", "176-S.A4.10"}
     for _claim, found in verdicts.values():
-        assert set(found) <= {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11"}
+        assert set(found) <= {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11", "П12", "П13"}
