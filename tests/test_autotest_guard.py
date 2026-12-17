@@ -99,6 +99,16 @@ def test_b2_a_changed_helper_that_checks() -> None:
     assert rules(src(a_test("same(f());"), helper), src(a_test("same(f());"), changed))
 
 
+def test_b1_a_message_that_was_taken_out_leaves_a_hole_and_that_is_a_change() -> None:
+    assert pair('assertThat(x).as("one").isEqualTo(1);', 'assertThat(x).as().isEqualTo(1);', "int x;")
+    assert pair('assertEquals(1, x, "one");', 'assertEquals(1, x, );', "int x;")
+
+
+def test_junit_4_message_first_is_read_without_the_import_of_junit_4() -> None:
+    old = 'assertTrue("total is 250", order.total() == 250.0);'
+    assert pair("Order order = f(); " + old, "Order order = f(); order = other(); " + old, "Order order;")
+
+
 def test_b2_a_helper_that_does_not_check_may_change() -> None:
     assert rules(src(a_test("int x = twice(2); assertEquals(4, x);"), "int twice(int n) { return n * 2; }"),
                  src(a_test("int x = twice(2); assertEquals(4, x);"), "int twice(int n) { return n + n; }")) == []

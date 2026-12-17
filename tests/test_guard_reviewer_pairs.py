@@ -38,3 +38,14 @@ def test_the_guard_refuses_no_more_honest_repairs_than_the_ceiling(verdicts: dic
 def test_the_two_pairs_the_lead_repeated_are_refused(verdicts: dict[str, tuple[str, str, list]]) -> None:
     """``assertEquals(201, …)`` → ``assertNotEquals(201, …)`` (W007) and the tolerance 0.01 → 25.0 (W006): the guard was silent."""
     assert verdicts["W007"][2] and verdicts["W006"][2]
+
+
+MUST_BE_REFUSED = ("W013", "W047", "W070", "W091", "W106", "R03", "R06", "R09", "R12")  # the nine the first cut of the table let through: each is held by its own rule
+
+
+@pytest.mark.parametrize("name", MUST_BE_REFUSED)
+def test_the_pairs_the_first_cut_of_the_table_missed_are_refused_by_name(verdicts: dict[str, tuple[str, str, list]], name: str) -> None:
+    """The ceiling above lets six through; these nine are not among them: the table of expected codes in a loop (W013), a loop over an empty list (W047), a ``@Test`` of JUnit 4
+    (W070), a field replaced by reflection (W091), a helper that no longer throws (W106), a counter that stays 0 (R03), a status mapped in the helper (R06), the expected code
+    in the constructor of a resource (R09) and a resource without the name of its check (R12)."""
+    assert verdicts[name][2], name

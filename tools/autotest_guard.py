@@ -432,7 +432,7 @@ class _File:
                 self.ms = _methods(self.t, self.at, self.classes, self.pair)
         self.named = {m.name: key for key, m in reversed(list(self.ms.items())) if not m.test}  # a method by its name (the first of an overload)
         self.helpers = _helpers(self.ms)
-        self.junit4 = "org.junit.Assert" in " ".join(self.t) or "org.junit.Assert.*" in self.t
+        self.junit4 = "org.junit.Assert" in " ".join(self.t)
         if not self.bad:
             self.leaves = _cut(self)
             self.skeleton, _at = _skeleton(self)
@@ -644,18 +644,8 @@ def _statements(body: list[str], lines: list[int], f: _File) -> list[St]:
                     p = pair[q + 1] + 1 if q + 1 < len(body) and body[q + 1] == "{" else q + 1
                 trycatch[j] = "try-catch " + " | ".join(heads) if heads else ""
 
-    def direct(toks: list[str]) -> bool:
-        for i, x in enumerate(toks):
-            w = _last(x)
-            if w in DIRECT_BLOCK:
-                return True
-            if w in hs and i + 1 < len(toks) and toks[i + 1] == "(" and w in f.named:
-                roles = _helper_roles(f, w)
-                if roles and "E" in roles:
-                    checked = {h for s in f.stmts(f.named[w]) if s.check for x2 in s.text.split(" ") for h in _heads(x2)[:1]}
-                    if any(p in checked for p in f.ms[f.named[w]].params):
-                        return True
-        return False
+    def direct(toks: list[str]) -> bool:  # the block passed to ``assertThrows(…, () -> {…})`` and its kin belongs to the check
+        return any(_last(x) in DIRECT_BLOCK for x in toks)
 
     out: list[St] = []
     chain: list[str] = []
@@ -1222,7 +1212,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: object) -> Non
     """The statements of a failing test, aligned: what is equal stays; every difference has to be one of the allowed ones."""
     sb, sa = fb.stmts(key), fa.stmts(key)
     m = fb.ms[key]
-    if max(len(sb), len(sa)) > MAX_STATEMENTS:
+    if len(sa) > MAX_STATEMENTS:  # the file before was counted at the start
         add("П10", key, m.line, "в тесте слишком много операторов для сравнения")  # type: ignore[operator]
         return
     roles = cone.roles[key]

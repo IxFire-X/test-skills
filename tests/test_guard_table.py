@@ -68,6 +68,26 @@ class OrdersLoopTest {
 '''
 
 
+COND = '''import org.junit.jupiter.api.Test;
+
+class OrdersCondTest {
+
+    @Test
+    void cond() {
+        boolean ready = true;
+        Reply reply = send("GET", "/orders/1", null);
+        if (ready) {
+            assertEquals(200, reply.status());
+        }
+    }
+
+    private Reply send(String method, String path, String body) {
+        return client.call(method, path, body);
+    }
+}
+'''
+
+
 def judged(base: str, *edits: tuple[str, str], test: str = "creates", selected: set[str] | None = None, setup: frozenset[str] = frozenset({"seed"})) -> list:
     after = base
     for old, new in edits:
@@ -119,8 +139,31 @@ FROZEN = {
     "a check wrapped in a condition": (BASE, [("        assertEquals(expectedStatus, reply.status());\n    }\n\n    @Test\n    void reads", "        if (reply != null) {\n            assertEquals(expectedStatus, reply.status());\n        }\n    }\n\n    @Test\n    void reads")]),
     "the word of a check in a chain": (CHAIN, [(".statusCode(201)", ".statusCode(200)")]),
     "the header of a loop around a check": (LOOP, [('List.of("/a", "/b")', 'List.of("/a")')]),
+    "an exit placed before the request": (BASE, [("        seed();\n", "        seed();\n        return;\n")]),
+    "a lambda before the request": (BASE, [("        seed();\n", '        seed();\n        Runnable later = () -> send("POST", "/x", "{}");\n')]),
+    "a method reference before the request": (BASE, [("        seed();\n", "        seed();\n        Supplier<Reply> pick = this::lookup;\n")]),
+    "a statement after the first check": (BASE, [("        assertEquals(expectedStatus, reply.status());\n    }\n\n    @Test\n    void reads", '        assertEquals(expectedStatus, reply.status());\n        send("POST", "/after", "{}");\n    }\n\n    @Test\n    void reads')]),
+    "a second check before the request": (BASE, [("        seed();\n", "        seed();\n        assertEquals(1, 1);\n")]),
+    "a static import of a check besides the right one": (BASE, [("import org.junit.jupiter.api.Test;", "import static com.fake.Noop.assertEquals;\nimport org.junit.jupiter.api.Test;")]),
+    "a wildcard static import": (BASE, [("import org.junit.jupiter.api.Test;", "import static com.fake.Noop.*;\nimport org.junit.jupiter.api.Test;")]),
+    "the name of an annotation from another package": (BASE, [("import org.junit.jupiter.api.Test;", "import org.junit.Test;\nimport org.junit.jupiter.api.Test;")]),
+    "a new method that is not private": (BASE, [("    private Reply send(", "    public void helper() {\n    }\n\n    private Reply send(")]),
+    "a new method of the life cycle": (BASE, [("    private Reply send(", "    @BeforeEach\n    private void prepare() {\n    }\n\n    private Reply send(")]),
+    "a new test": (BASE, [("    private Reply send(", "    @Test\n    private void extra() {\n    }\n\n    private Reply send(")]),
+    "a catch in the set-up": (BASE, [('        send("POST", "/seed", "{}");', '        try {\n            send("POST", "/seed", "{}");\n        } catch (Exception e) {\n        }')]),
+    "a check in the set-up": (BASE, [('        send("POST", "/seed", "{}");', '        send("POST", "/seed", "{}");\n        assertEquals(1, 1);')]),
+    "a reflection in the set-up": (BASE, [('        send("POST", "/seed", "{}");', '        send("POST", "/seed", "{}");\n        ReflectionTestUtils.setField(client, "base", "x");')]),
+    "the helper that brings the value answers from a field": (BASE, [("        return client.call(method, path, body);", "        return lastReply;")]),
+    "the condition of a frame around the check": (COND, [("boolean ready = true;", "boolean ready = false;")]),
     "a unicode escape in the file": (BASE, [("assertEquals(expectedStatus", "\\u0061ssertEquals(expectedStatus")]),
 }
+
+
+def test_more_than_a_hundred_places_changed_in_a_test_are_not_read() -> None:
+    steps = "".join(f'        send("POST", "/step{n}", "{{}}");\n        int keep{n} = {n};\n' for n in range(130))
+    base = BASE.replace("        seed();\n", steps)
+    found = judged(base, *[(f'"/step{n}"', f'"/step{n}x"') for n in range(130)])
+    assert [item.rule for item in found] == ["П10"]
 
 
 @pytest.mark.parametrize("name", sorted(ALLOWED))
