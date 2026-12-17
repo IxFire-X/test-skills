@@ -153,12 +153,13 @@ def test_the_advice_of_a_busy_project_keeps_no_pause_too(tmp_path: Path, monkeyp
 
 # ---- М1: no secret of the marking leaves in the JSON or the draft -------------------------------------------------------------------------------------
 
-SECRETS = ("hunter2hunter2", "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "gapsecret99", "loosesecret77", "pairsecret55")
+TOKEN = "ghp_" + "ABCDEFGHIJ" * 3 + "ABCDEF"  # made of parts: the file holds no string that a scanner of secrets would take for a token
+SECRETS = ("hunter2hunter2", TOKEN, "gapsecret99", "loosesecret77", "pairsecret55")
 
 
 def _secret_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
     said = [_ask(1, "документ не называет статус; password: hunter2hunter2", "какой статус вернуть?"),
-            _ask(3, "не назван текст ответа token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "какой текст?"),
+            _ask(3, f"не назван текст ответа token: {TOKEN}", "какой текст?"),
             "SREQ-0002 сценарий (docs/requirements.md:4) — нет канала password: gapsecret99 — блокирует — как?",
             "в конфиге password: loosesecret77 — прочая заметка",
             "SREQ-0004: пароль — по документу: password: pairsecret55; по коду: ничего (почему: тест; src/a.py:1)"]
