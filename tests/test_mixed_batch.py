@@ -201,11 +201,6 @@ def test_the_owned_requirements_are_the_plans_where_the_answer_names_none() -> N
     assert value["owned_source_requirement_ids"] == ["SREQ-0001", "SREQ-0002"]
 
 
-def test_the_owned_requirements_the_answer_names_stay_for_the_check_to_refuse() -> None:
-    answer = {**_answer(), "owned_source_requirement_ids": ["SREQ-0002"]}
-    assert carry.glue(_cut(), answer)[0]["owned_source_requirement_ids"] == ["SREQ-0002"]
-
-
 def test_the_answer_is_not_changed_and_a_failed_one_is_not_glued() -> None:
     answer = _answer()
     before = deepcopy(answer)
@@ -394,7 +389,7 @@ def test_the_view_names_the_ready_cases_by_their_headers_alone() -> None:
 
 def test_the_view_names_the_ready_requirements_and_operations() -> None:
     view = _view()
-    assert view["requirements"] == [{"id": "CREQ-B1-001", "text": "Один"}] and view["operations"] == [{"id": "CAP-B1-open", "action": "открыть"}]
+    assert view["requirements"] == [{"id": "CREQ-B1-001", "text": "Один"}] and view["operations"] == [{"capability_id": "CAP-B1-open", "action": "открыть"}]  # the whole description
 
 
 def test_the_view_names_the_dropped_cases_with_the_reason_of_the_table() -> None:

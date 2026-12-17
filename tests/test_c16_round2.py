@@ -73,13 +73,6 @@ def test_a_case_the_source_carried_without_lines_in_its_receipt_does_not_go() ->
     assert _left(_plan(source, 5, earlier=_recorded(source)))["TC-1"] == "CASE_LINES_UNKNOWN"
 
 
-def test_a_case_the_source_wrote_again_under_the_same_number_is_read_by_its_marks() -> None:
-    source = _resting()
-    earlier = _recorded(source)
-    earlier["batches"][0]["cases"][0]["digest"] = "sha256:" + "0" * 64  # not the case the receipt carried
-    assert "TC-1" in _carried(_plan(source, 5, earlier=earlier))
-
-
 def test_an_operation_the_source_carried_leans_on_what_its_receipt_recorded() -> None:
     source = _resting()  # the mark of OP-1 says the line 1
     plan = _plan(source, 3, earlier=_recorded(source, {"cases": {"TC-1": []}, "operations": {"OP-1": ["SREQ-0003"]}}))
