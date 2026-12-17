@@ -190,8 +190,9 @@ def test_the_questions_and_the_diagnostics_of_both_are_kept_once() -> None:
     assert [row["question"] for row in value["analyst_questions"]] == ["Q1", "Q2"] and len(value["diagnostics"]) == 1
 
 
-def test_the_fields_of_the_answer_are_the_answers_and_the_digest_of_the_cut_is_gone() -> None:
-    value, _filled = carry.glue(_cut(), _answer())
+def test_the_fields_of_the_answer_are_the_answers_and_the_digest_it_sealed_is_gone() -> None:
+    answer = {**_answer(), "digest": "sha256:" + "a" * 64}  # the seal of the answer as the model wrote it: the glued answer is another text
+    value, _filled = carry.glue(_cut(), answer)
     assert value["namespace"] == "B1" and "digest" not in value
 
 

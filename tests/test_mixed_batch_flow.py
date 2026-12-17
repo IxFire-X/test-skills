@@ -107,3 +107,40 @@ def test_the_generator_of_a_mixed_batch_is_among_the_labels_the_reviewer_is_comp
     theirs = read_attempt_receipt(mixed["run_root"], mixed["attempt_id"], "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]["batches"][0]["origin"]["labels"][0]
     labels = carry.generator_labels(mixed["run_root"], mixed["attempt_id"])
     assert "generator-subagent-2" in labels and theirs in labels, labels  # the session of the mixed batch, and the one that wrote what is carried
+
+
+# ---- what the carry lost of a requirement it keeps is named to the generator ----------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def needing(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """The source where the first requirement has a second case, a negative one, that names the second requirement."""
+    run = flows._front(pack, tmp_path_factory.mktemp("needs-source"), "cases-only-v1", requirements=3)
+    path = Path(run["fragments"][0])
+    fragment = json.loads(path.read_bytes())
+    second = json.loads(json.dumps(fragment["test_cases"][0]).replace("0001", "0002"))
+    second.update(title="Негативная проверка, см. SREQ-0002", categories=["negative"], display_order=2, requirement_ids=fragment["test_cases"][0]["requirement_ids"])
+    fragment["test_cases"].append(second)
+    refresh_digest(fragment)
+    path.write_bytes(json.dumps(fragment, ensure_ascii=False).encode("utf-8"))
+    flows._cases_to_effective(pack, run)
+    return run
+
+
+def test_a_requirement_that_keeps_its_cases_but_not_a_kind_is_named_to_the_generator_and_the_answer_is_refused_once(pack: Path, needing: dict) -> None:
+    root, attempt_id = _repeat(pack, needing, _lines(2))
+    assert _plan_from(pack, root, needing)[0] == 0
+    stages, plan = _stages(root, attempt_id), published_plan_of(root, attempt_id)
+    row = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]["batches"][0]
+    assert (row["kind"], row["fresh"], row["needs"], [item["case_id"] for item in row["cases"]]) == ("mixed", ["SREQ-0002"], [{"requirement": "SREQ-0001", "kinds": ["negative"]}], ["TC-B1-0001"])
+    assert row["dropped"] == [{"case_id": "TC-B1-0002", "code": "CASE_NAMED_ID"}] and row["next_numbers"] == {"case": 2, "requirement": 2}
+    code, asked = _prepare(pack, root, stages["B1"], "--model-id", "model-generator", "--invocation-id", "generator-subagent-3")
+    assert code == 0, asked
+    context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])
+    _put(Path(asked["result"]["answer_slot"]), _answer_for_the_changed(plan, context))  # the part of the second requirement alone: no negative case for the first
+    code, refused = flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"])
+    assert code == 2 and refused["code"] == "BATCH_SEMANTIC_CONFLICT" and "SREQ-0001" in json.dumps(refused, ensure_ascii=False) and "negative" in json.dumps(refused), refused
+    code, taken = flows._api(pack, "submit", "--run-root", str(root), "--stage", stages["B1"], "--transport-attempts", "2")
+    assert code == 0, taken  # the one retry is not refused for it: the run goes on
+    _by_code(pack, root, needing, stages["B3"])
+    state = derive_state(root)
+    assert carry.unmet_after(root, attempt_id, state, journal_assembly(root, attempt_id)[0]) == [{"requirement": "SREQ-0001", "kind": "negative"}]  # the reviewer and the report say it
