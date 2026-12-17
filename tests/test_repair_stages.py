@@ -511,3 +511,18 @@ def test_the_report_of_an_open_attempt_says_how_many_tests_failed(offered, capsy
     report = json.loads(Path(json.loads(capsys.readouterr().out)["report_json"]).read_text(encoding="utf-8"))
 
     assert "упали 1 из 1" in _tests_clause(report) and "попытка не закрыта" in _tests_clause(report)
+
+
+def test_the_verdict_of_the_application_stays_in_the_report_after_the_finish(offered, capsys) -> None:
+    from tests.helpers_mode_b import finish_run
+
+    project, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    assert submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id, side="application", changed=False))[0] == 0
+    assert durable_status(run_root)["next"]["verb"] == "finish"
+    finish_run(project, run_root, capsys)
+
+    report = _report(project, run_root, capsys)
+
+    assert pilot_state.derive_state(run_root)["attempts"][-1]["state"] == "TERMINAL"
+    assert [row["side"] for row in report["repair"]["verdicts"]] == ["application"] and report["repair"]["files"] == []
