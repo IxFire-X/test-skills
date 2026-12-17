@@ -70,7 +70,7 @@ def test_failed_tests_of_a_run_that_is_not_accepted_are_counted_as_before() -> N
 def test_a_test_that_fell_before_its_check_is_said_so() -> None:
     rows = [_fail("test_tc_3", failure_class="setup"), _fail("test_tc_4", failure_class="check")]
     line = _data(report=_ran(rows), tied=TIED, result={"state": "not_accepted", "tests": ""}, **_proof(["S1", "S2"], ["S3", "S4"], FOUR_TESTS))["result"]["line"]
-    assert line == "Прогон не принят: упали 2 автотеста из 4, из них 1 не дошёл до проверки: не удалась подготовка"
+    assert line == "Прогон не принят: упали 2 автотеста из 4, из них 1 — на подготовке: проверка кейса не выполнялась"
 
 
 def test_failed_tests_that_name_no_case_are_said_so() -> None:

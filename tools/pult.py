@@ -343,7 +343,7 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
         fell = len({case for row in fallen for case in row["cases"]})
         text = f"Прогон не принят: {_plural(failed, 'упал', 'упали', 'упали')} {failed} {_plural(failed, 'автотест', 'автотеста', 'автотестов')} из {tests['total']}"
         if stuck:
-            text += f", из них {stuck} не {_plural(stuck, 'дошёл', 'дошли', 'дошли')} до проверки: не удалась подготовка"
+            text += f", из них {stuck} — на подготовке: проверка кейса не выполнялась"
         elif not loose and fell != failed:
             text += f", это {fell} {_plural(fell, 'кейс', 'кейса', 'кейсов')}"
         return text + (f"; у {loose} не определить, какой кейс" if loose else "")
