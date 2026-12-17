@@ -120,6 +120,14 @@ def test_a_question_about_the_environment_stays_in_the_file(tmp_path: Path, monk
     assert "адрес сервера" not in text and "текст письма об отказе" in text  # the behaviour — a status or a text — is no environment, even a mail one
 
 
+def test_a_question_names_the_environment_by_whole_words() -> None:
+    def said(topic: str) -> dict[str, str]:
+        return {"topic": topic, "ask": "какой?"}
+
+    assert all(pause_text.environment(said(topic)) for topic in ("не назван адрес сервера", "не названа учётная запись", "какой порт", "не назван хост", "неясно окружение", "куда ходит стенд"))
+    assert not any(pause_text.environment(said(topic)) for topic in ("не задана длина пароля", "адрес владельца не назван", "экспорт данных не описан", "портал не описан", "не назван транспорт"))
+
+
 def test_the_text_has_no_code_numbers_even_where_the_model_wrote_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     said = _ask(1, "SREQ-0001 не называет статус, как и SREQ-0003 и CREQ-9", "какой статус вернуть, как в TC-B-12?")
     text = _text(capsys, _run(tmp_path, monkeypatch, capsys, [said, TEXT_3]))
