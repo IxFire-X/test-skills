@@ -261,6 +261,7 @@ FIXES: dict[str, str] = {
     "AUTOMATION_MISSING_SETUP_COVERAGE": "Автотест не выполняет подготовку <SETUP-id> кейса <TC-id>: вызови помощник подготовки до первого шага, проверять её не нужно",
     "AUTOMATION_SETUP_ASSERTED": "Подготовка <SETUP-id> кейса <TC-id> проверяется в автотесте: убери проверку, помощник сам падает, если подготовка не удалась",
     "AUTOMATION_RELATION_ORDER": "строки implementation_relations — в порядке документа кейсов: по кейсу, внутри кейса сначала строки подготовки (setup) по её порядку, затем по шагу, у шага строка операции (operation) раньше строк проверок (assertion), затем по ожиданию и по проверке, при равенстве по file_id и symbol_id",
+    "REPAIR_FILES_CHANGED": "файлы тестов в проекте правили или удалили после запуска: finish закроет прогон по первому запуску; materialize --restore вернёт файлы, как их положил materialize, и тогда починку можно начать",
     "REPAIR_VERDICT_MISSING": "в verdicts — по одной строке {group, side, case_id, quote, reason} на каждую группу подготовки (setup) входа починки: добавь недостающую",
     "REPAIR_VERDICT_SHAPE": "строка verdicts — объект {group, side, case_id, quote, reason}: все пять ключей, строками",
     "REPAIR_VERDICT_EXTRA": "в verdicts только группы подготовки из repair-input.json (поле group); убери строку лишней группы",
