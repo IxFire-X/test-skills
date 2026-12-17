@@ -268,12 +268,38 @@ def test_all_failed_tests_of_a_stand_name_the_variable_of_the_stand_address() ->
     assert any(ADDRESS in line for line in _acceptance_lines(_stand_report(_stand_groups("boom", "bang", "crash", "bump"), 4, 4)))  # four causes, nothing passed
 
 
-def test_all_failed_tests_say_that_the_set_up_of_the_tests_may_be_the_cause_if_the_address_and_the_access_are_right() -> None:
+NOTE = "Если адрес и доступ верны, дело может быть в подготовке тестов."
+
+
+def _all_failed(kinds: dict, *messages: str) -> list[str]:
     from tools.run_report import _acceptance_lines
 
-    lines = [line for line in _acceptance_lines(_stand_report(_stand_groups("boom", "bang", "crash", "bump"), 4, 4)) if "Упали все автотесты" in line]
+    return _acceptance_lines({**_stand_report(_stand_groups(*messages), len(messages), len(messages)), "failure_kinds": kinds})
 
-    assert len(lines) == 1 and "Если адрес и доступ верны, дело может быть в подготовке тестов." in lines[0]
+
+def test_all_failed_tests_with_one_cause_on_the_set_up_say_that_the_set_up_of_the_tests_may_be_the_cause() -> None:
+    lines = _all_failed({"setup": 6}, *["expected: 201 but was: 403"] * 6)  # the shape of a run whose whole set-up answered 403
+
+    assert [line for line in lines if "Одна причина" in line and NOTE in line and ADDRESS in line]
+
+
+def test_all_failed_tests_with_many_causes_mostly_on_the_set_up_say_it_too() -> None:
+    lines = _all_failed({"setup": 3, "check": 1}, "boom", "bang", "crash", "bump")
+
+    assert [line for line in lines if "Упали все автотесты" in line and NOTE in line]
+
+
+def test_all_failed_checks_do_not_say_that_the_set_up_may_be_the_cause() -> None:
+    for kinds, messages in (({"check": 4}, ("boom", "bang", "crash", "bump")), ({"check": 6}, ("expected: 201 but was: 403",) * 6), ({"setup": 1, "check": 3}, ("boom", "bang", "crash", "bump")), ({}, ("boom", "bang"))):
+        assert not [line for line in _all_failed(kinds, *messages) if NOTE in line], (kinds, messages)
+
+
+def test_a_run_with_passed_tests_does_not_say_that_the_set_up_may_be_the_cause() -> None:
+    from tools.run_report import _acceptance_lines
+
+    groups = _stand_groups(*["expected: 201 but was: 403"] * 6)
+
+    assert not [line for line in _acceptance_lines({**_stand_report(groups, 6, 10), "failure_kinds": {"setup": 6}}) if NOTE in line]
 
 
 def test_a_run_in_process_says_nothing_of_the_address() -> None:

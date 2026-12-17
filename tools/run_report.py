@@ -1807,12 +1807,15 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     lines = ["## Итог", "", *_scope_headline(report), head, ""]
     lines += [escape_inline(line), ""] if (line := next((line for line in report.get("openspec_scope") or [] if line.startswith(PARTIAL)), None)) else []  # never a clean «ПРИНЯТ» with a scope not whole
     one = _one_cause(report)
+    stats, kinds = report.get("execution_stats") or {}, report.get("failure_kinds") or {}
+    all_failed = bool(stats.get("total")) and stats.get("failed", 0) + stats.get("errors", 0) >= stats["total"]
+    set_up = " Если адрес и доступ верны, дело может быть в подготовке тестов." if all_failed and kinds.get("setup", 0) * 2 > stats["total"] else ""  # every test failed and most of them in the set-up
     if one:
         lines += [f"**Одна причина у {one['count']} из {len(report['quarantine'])} упавших автотестов: {escape_inline(one['cause'])}.** Похоже, это одно расхождение, "
                   f"а не {one['count']} дефектов — разберите её первой: сверьте, что отвечает приложение, что написано в документе и что проверяет тест."
-                  + (f" Автотесты ходят в стенд: {address}." if (address := _stand_address(report)) and not (report.get("execution_stats") or {}).get("passed") else ""), ""]
-    elif (address := _stand_address(report)) and (stats := report.get("execution_stats") or {}).get("total") and stats.get("failed", 0) + stats.get("errors", 0) >= stats["total"]:
-        lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}. Если адрес и доступ верны, дело может быть в подготовке тестов.", ""]
+                  + (f" Автотесты ходят в стенд: {address}.{set_up}" if (address := _stand_address(report)) and not stats.get("passed") else ""), ""]
+    elif (address := _stand_address(report)) and all_failed:
+        lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}.{set_up}", ""]
     lines += _flaky_lines(report)
     lines += _repair_lines(report)
     lines += _no_repair_lines(report)
