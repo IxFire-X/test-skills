@@ -165,6 +165,15 @@ def test_a_place_is_named_by_the_mark_and_the_line_and_by_the_path_where_the_doc
     assert pause_text.place_words("", 25, "docs/b.md", "docs/a.md") == "docs/b.md, строка 25"
 
 
+def test_the_line_of_another_requirement_that_looks_like_a_secret_gives_its_place_without_a_mark() -> None:
+    text = "# Требования\n\nFR-01. Телефон владельца — 10 цифр.\nSK9. Вход: password=Sup3rS3cretValue9\n"
+    digest = "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+    rows = [{"source_requirement_id": f"SREQ-000{n}", "display_order": n, "text": line, "provenance": [f"{DOC}:{n + 2}"], "digest": digest} for n, line in enumerate(text.splitlines()[2:], 1)]
+    marker = {"artifacts": {"analytics_documentation": {"requirements": rows}}, "warnings": [_ask(1, "противоречит SREQ-0002", "какое верно?")]}
+    view = pause_text.compose(marker, ["причина"], [], {DOC: text.encode("utf-8")}, [], None, ".pilot-runs/x/requirements.md")
+    assert "Противоречит строка 4." in view["pause_text"] and "SK9" not in view["pause_text"] and "Sup3rS3cret" not in view["pause_text"]
+
+
 def test_a_line_that_looks_like_a_secret_is_not_quoted() -> None:
     assert pause_text.shown_line("docs/a.md", "FR-01. Вход: password=Sup3rS3cretValue9") is None
     assert pause_text.shown_line("docs/a.md", "FR-01. Телефон владельца — 10 цифр.") == "FR-01. Телефон владельца — 10 цифр."
