@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.helpers_run import api_with_capsys
+from tests.helpers_run import api_with_capsys, submit_plan
 from tools import requirements_file, run_pipeline, run_report, scope_pause
 from tools.doc_sections import view_name
 from tools.requirements_file import FILE_NAME
@@ -190,6 +190,21 @@ def test_a_run_after_an_edit_that_left_the_section_empty_does_not_stop_again(tmp
     assert _scope(first)["pending"] is True
     again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, ANSWERED))
     assert again["pending"] is False and again["round"] == first.name and _named(again) == [("Пустой", True)]  # the human was shown this section empty: the line stays for the file and the report, the stop does not
+
+
+def test_a_round_that_lifted_the_gap_and_the_empty_section_the_human_saw_says_so_and_names_the_section_still(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    gap = f"SREQ-0003 сценарий ({DOC}:11) — нет наблюдаемого канала — блокирует проверку — как проверить?"
+    first = _run(tmp_path, monkeypatch, capsys, SECTIONS, warnings=(gap,))
+    assert [row["code"] for row in _scope(first)["reasons"]] == ["gap", "named"]  # the human was shown the gap and the empty section
+    root = _run(tmp_path, monkeypatch, capsys, SECTIONS, ANSWERED, warnings=(gap,))
+    again = _scope(root)
+    assert again["pending"] is False and again["round"] == first.name and _named(again) == [("Пустой", True)]  # nothing he did not see: the round lifted the stop, and says so
+    code, out = submit_plan(capsys, root)
+    assert code == 0, out
+    run_report._write_report(tmp_path, root.name)
+    report = (root / "report.md").read_text(encoding="utf-8")
+    assert f"без остановки: круг вопросов уже был в прогоне {first.name[:8]}, документ с тех пор правили" in report and f"- {EMPTY_LINE}" in report.splitlines()[:14]  # the section is empty still: the report says it
+    assert EMPTY_LINE in (root / FILE_NAME).read_text(encoding="utf-8").splitlines()  # and so does the file of the requirements
 
 
 def test_a_round_that_lifts_a_gap_does_not_say_it_lifted_the_stop_a_named_section_keeps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
