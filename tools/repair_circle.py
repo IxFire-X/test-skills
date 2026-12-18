@@ -337,9 +337,17 @@ def automation_tables(automation: Mapping[str, Any]) -> dict[str, Any]:
     return {"names": names, "cases": cases, "setup": frozenset(setup), "setup_cases": {name: frozenset(found) for name, found in setup_cases.items()}}
 
 
+MAX_TEXT = 3000  # signs of one requirement that the repairer reads
+
+
+def _shown(text: str) -> str:
+    """What the repairer reads of a text: its spaces collapsed, cut at ``MAX_TEXT``.  It is also what a quotation is held against — a quotation from past the cut is one nobody was shown."""
+    return _cut(_SPACE.sub(" ", text).strip(), MAX_TEXT)
+
+
 def requirement_texts(document: Mapping[str, Any]) -> tuple[dict[str, list[str]], dict[str, str]]:
-    """``(requirements, case_texts)`` of the effective document: for each case the texts of the *source* requirements it stands on (the documents of the person, not the canon the
-    model wrote), and — for the case the source says nothing of — the text of the case itself, which the person is told of."""
+    """``(requirements, case_texts)`` of the effective document, as the repairer is shown them (``_shown``): for each case the texts of the *source* requirements it stands on (the
+    documents of the person, not the canon the model wrote), and — for the case the source says nothing of — the text of the case itself, which the person is told of."""
     canonical = {item["requirement_id"]: item for item in document.get("requirements") or []}
     source = {item["source_requirement_id"]: str(item.get("text") or "") for item in document.get("source_requirements") or []}
     by_canonical: dict[str, list[str]] = {}
@@ -350,15 +358,14 @@ def requirement_texts(document: Mapping[str, Any]) -> tuple[dict[str, list[str]]
     requirements: dict[str, list[str]] = {}
     case_texts: dict[str, str] = {}
     for case in document.get("test_cases") or []:
-        requirements[case["case_id"]] = [text for requirement in case.get("requirement_ids") or [] for text in by_canonical.get(requirement, ())]
-        case_texts[case["case_id"]] = " ".join([str(case.get("title") or ""), str(case.get("objective") or ""), *(str(line) for line in case.get("preconditions") or []),
-                                                *(str(canonical.get(requirement, {}).get("text") or "") for requirement in case.get("requirement_ids") or [])])
+        requirements[case["case_id"]] = [_shown(text) for requirement in case.get("requirement_ids") or [] for text in by_canonical.get(requirement, ())]
+        case_texts[case["case_id"]] = _shown(" ".join([str(case.get("title") or ""), str(case.get("objective") or ""), *(str(line) for line in case.get("preconditions") or []),
+                                                       *(str(canonical.get(requirement, {}).get("text") or "") for requirement in case.get("requirement_ids") or [])]))
     return requirements, case_texts
 
 
 REQUIREMENTS_HEAD = ("# Requirements of the cases of the failed groups\n\nThe texts below are the very texts a quotation of a verdict is held against: copy a `quote` from here, "
                      "word for word — the view of the cases says the same in other words, and a quotation from it is refused.\n")
-MAX_TEXT = 3000  # signs of one requirement that the repairer reads
 
 
 def requirements_view_bytes(document: Mapping[str, Any], cases: Collection[str]) -> bytes:
@@ -369,9 +376,9 @@ def requirements_view_bytes(document: Mapping[str, Any], cases: Collection[str])
     for case in sorted(cases):
         lines.append(f"\n## {case}\n")
         if texts := requirements.get(case):
-            lines += [f"- {_cut(_SPACE.sub(' ', text).strip(), MAX_TEXT)}" for text in texts]
+            lines += [f"- {text}" for text in texts]
         elif case in case_texts:
-            lines.append(f"- (the documents say nothing of this case; the text of the case itself) {_cut(_SPACE.sub(' ', case_texts[case]).strip(), MAX_TEXT)}")
+            lines.append(f"- (the documents say nothing of this case; the text of the case itself) {case_texts[case]}")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
