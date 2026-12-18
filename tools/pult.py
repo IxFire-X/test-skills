@@ -249,6 +249,8 @@ def _reason_words(reason: Mapping[str, Any], name: Callable[[str], str] = str) -
         return "их проверяла та же сессия, что писала"
     if code == "NO_CANARIES":
         return "ревьюер не проверялся нарочно подложенными ошибками"
+    if code == "CANARY_MISMATCH":  # the measure itself broke (the map or the answer of the reviewer could not be read): a break is no «not tried»
+        return "проверка ревьюера подложенными ошибками сорвалась"
     if code == "CANARIES":
         found, sown = reason.get("caught"), reason.get("seeded")
         return f"ревьюер нашёл только {found} из {sown} нарочно подложенных ошибок" if isinstance(found, int) and isinstance(sown, int) else "ревьюер нашёл не все нарочно подложенные ошибки"
@@ -567,7 +569,9 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         reasons.append({"code": "NOT_WHOLE", "left": left})
     if not (report.get("reviewer_isolation_state") == "verified" and rework.get("independent", True)):
         reasons.append({"code": "SELF"})
-    if not canaries or not canaries.get("seeded"):  # none seeded (NONE: nothing to mutate; NOT_SEEDED: a run before the measure): the reviewer was not tried, «found 0 of 0» is no count
+    if canaries.get("status") == "MISMATCH":
+        reasons.append({"code": "CANARY_MISMATCH"})
+    elif not canaries or not canaries.get("seeded"):  # none seeded (NONE: nothing to mutate; NOT_SEEDED: a run before the measure): the reviewer was not tried, «found 0 of 0» is no count
         reasons.append({"code": "NO_CANARIES"})
     elif canaries.get("status") not in _TRUSTED_CANARIES:
         reasons.append({"code": "CANARIES", "caught": canaries.get("caught"), "seeded": canaries.get("seeded")})
