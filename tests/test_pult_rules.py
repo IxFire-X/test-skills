@@ -91,7 +91,7 @@ def test_a_run_that_is_not_accepted_for_tests_that_were_not_written_gives_the_re
 
 def test_a_partly_accepted_set_says_that_the_cases_that_were_left_are_in_the_csv_as_they_were() -> None:
     report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 4, "removed": 2, "coverage_gaps": [], "rework": None, "restored": [{"row": 5}, {"row": 6}]})
-    assert _data(report=report, result={"state": "partial", "tests": ""})["result"]["line"] == "Прогон принят частично: 2 кейса из 6 не вошли в набор; 2 из них в CSV как были"
+    assert _data(report=report, result={"state": "partial", "tests": ""})["result"]["line"] == "Прогон принят частично: 2 кейса из 6 не вошли в набор; 2 из них в CSV остались прежними"
 
 
 def test_a_run_that_is_open_has_no_refusal_of_the_review_in_its_trust() -> None:

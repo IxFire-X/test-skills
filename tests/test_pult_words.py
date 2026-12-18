@@ -296,3 +296,9 @@ def test_the_line_under_a_requirement_and_its_weight_take_the_words_of_the_class
 
     html = (Path(pult.__file__).parent / "pult_page.html").read_text(encoding="utf-8")
     assert "SETUP_WHY.toLowerCase()" not in html and "text !== SETUP" not in html  # a silent stand is not «упал на подготовке» under the requirement
+
+
+def test_one_case_the_review_left_out_and_the_csv_kept_is_said_in_the_singular() -> None:
+    report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 5, "removed": 1, "coverage_gaps": [], "rework": None, "restored": [{"row": 5}]})
+    line = _facts(report=report, result={"state": "partial", "tests": ""})["data"]["result"]["line"]
+    assert line == "Прогон принят частично: 1 кейс из 6 не вошёл в набор; 1 из них в CSV остался прежним"

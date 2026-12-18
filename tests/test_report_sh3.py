@@ -102,7 +102,7 @@ def test_the_cases_that_are_not_to_be_trusted_say_what_to_look_at() -> None:
 
 def test_a_run_that_is_partly_accepted_keeps_the_words_the_first_line_does_not_have() -> None:
     report = _page_report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 4, "removed": 2, "coverage_gaps": [], "rework": None, "restored": [{"row": 5}, {"row": 6}]})
-    assert "Прогон принят частично: 2 кейса из 6 не вошли в набор; 2 из них в CSV как были." in _first_lines(_facts_page(report=report, result={"state": "partial", "tests": ""}))
+    assert "Прогон принят частично: 2 кейса из 6 не вошли в набор; 2 из них в CSV остались прежними." in _first_lines(_facts_page(report=report, result={"state": "partial", "tests": ""}))
 
 
 def test_a_run_that_is_open_with_tests_not_run_yet_says_so() -> None:
