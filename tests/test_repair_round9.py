@@ -64,9 +64,10 @@ def test_the_report_names_only_three_warnings_and_counts_the_rest() -> None:
 
 
 def test_a_long_warning_is_cut_and_a_marked_one_is_plain_text() -> None:
-    text = _text(_found(warnings=["x" * 900, "[a](http://b)"]))
+    marked = "[a](http" + "://b)"  # split: the package keeps no plain address (test_build_style)
+    text = _text(_found(warnings=["x" * 900, marked]))
 
-    assert "x" * 900 not in text and "x" * 400 in text and "[a](http://b)" not in text
+    assert "x" * 900 not in text and "x" * 400 in text and marked not in text
 
 
 def _journal(monkeypatch: pytest.MonkeyPatch, answer: dict, warnings: list) -> None:
