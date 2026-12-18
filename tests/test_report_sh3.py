@@ -282,3 +282,8 @@ def test_what_the_human_named_and_nothing_was_taken_from_stands_first_under_the_
     line = "Из раздела «Пустой» файла docs/requirements.md не взято ни одного требования."
     report = {"named_empty": [line], "page": {"none": "NO_SET", "facts": build(_page_report(counts={**_page_report()["counts"], "review_verdict": None}), None, {}, {})}}
     assert _first_lines(report)[:2] == [line, "Набор ещё не проверен ревью: загружать в Zephyr пока нечего."]
+
+
+def test_the_lines_of_the_page_stand_straight_under_the_scope_line_where_the_run_has_no_review() -> None:
+    report = {"acceptance": None, "policy_profile": MODE_B, "counts": {"requirements": 5}, "unconfirmed": {"without_case": ["REQ-1"], "cut_marks": {"REQ-1": "TBD"}}}
+    assert _acceptance_lines(report, under=["Первая."]) == ["## Итог", "", "Охват 4 из 5: REQ-1 вынесено — в тексте «TBD».", "Первая.", ""]

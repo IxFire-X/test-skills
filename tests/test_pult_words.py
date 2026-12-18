@@ -273,3 +273,26 @@ def test_a_question_with_a_password_is_not_shown_at_the_top_of_the_questions_of_
 
     top = pult.questions_top(_facts(asked=[_ask(ask=f"Это {SECRET} верно?")]))
     assert "не показано" in top and SECRET not in top
+
+
+# the night review of 18.12: the canaries that were not seeded say nothing of how many the reviewer found; the page takes the words of the class of a fall under a requirement too
+@pytest.mark.parametrize("canaries", [{"seeded": 0, "caught": 0, "status": "NONE"}, {"seeded": None, "caught": None, "status": "NOT_SEEDED"}], ids=["none-to-mutate", "not-seeded"])
+def test_a_review_that_was_given_no_seeded_error_is_not_said_to_have_found_none(canaries: dict) -> None:
+    facts = _facts(report=_report(review_canaries=canaries))
+    assert facts["summary"]["trust"]["reasons"] == [{"code": "NO_CANARIES"}]
+    assert facts["summary"]["trust"]["line"] == "Кейсы можно загружать в Zephyr после просмотра: ревьюер не проверялся нарочно подложенными ошибками."
+    assert not facts["data"]["sown"] and "0 из 0" not in facts["data"]["says"]["line"]
+
+
+def test_the_page_says_nothing_of_the_errors_found_where_none_was_seeded() -> None:
+    from pathlib import Path
+
+    html = (Path(pult.__file__).parent / "pult_page.html").read_text(encoding="utf-8")
+    assert "if (D.sown && !D.says.why.includes(" in html  # a count of the found errors only where some were seeded
+
+
+def test_the_line_under_a_requirement_and_its_weight_take_the_words_of_the_class_of_the_fall() -> None:
+    from pathlib import Path
+
+    html = (Path(pult.__file__).parent / "pult_page.html").read_text(encoding="utf-8")
+    assert "SETUP_WHY.toLowerCase()" not in html and "text !== SETUP" not in html  # a silent stand is not «упал на подготовке» under the requirement
