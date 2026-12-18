@@ -91,9 +91,16 @@ def _batch_stage(batch: Mapping[str, Any]) -> str:
     return f"tc-generator:{batch['batch_id']}"
 
 
+def _at_once(root: Path, state: Mapping[str, Any], attempt_id: str) -> int:
+    """``limits.parts_at_once`` the run froze: how many batches after the first may go at the same time; 1 — one after another."""
+    project = project_of(root)
+    return step_size.parts_at_once(project, step_size.run_limits(project, root, state, attempt_id)[0])
+
+
 def _generator_steps(root: Path) -> list[dict[str, Any]]:
-    """The batches of the published plan in order; one waits for the answer of the batch before it (the order is the code's).  A batch the plan carries from an
-    earlier run is the code's (``by_code``) while no answer of it is recorded."""
+    """The batches of the published plan in order; one waits for the answer of the batch before it (the order is the code's), but for the batches the run lets go in waves
+    (``limits.parts_at_once`` above 1): from the third on they wait for the first only.  A batch the plan carries from an earlier run is the code's (``by_code``) while no answer
+    of it is recorded."""
     state = pilot_state.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     published = pilot_state.published_generator_inputs(project_of(root), root, state, attempt_id)
@@ -102,6 +109,7 @@ def _generator_steps(root: Path) -> list[dict[str, Any]]:
     done = {event.get("stage_instance_id") for event in pilot_state.whole_answers(state["events"], attempt_id)}
     carried = carry.carried_listed(root, attempt_id, state, published[0]["digest"])
     steps: list[dict[str, Any]] = []
+    waves: int | None = None  # read once, and only where it matters: a third batch or later, the first answered, the one before it not
     for batch in sorted(published[0]["batches"], key=pilot_state.batch_ordinal):
         step: dict[str, Any] = {"stage": _batch_stage(batch), "input_digests": [], "done": _batch_stage(batch) in done,
                                 "invocation": f"tc-generator-{batch['namespace']}"}  # a label: no ":" and no long hex (the id of the batch reads as a secret)
@@ -110,7 +118,11 @@ def _generator_steps(root: Path) -> list[dict[str, Any]]:
         if pilot_state.batch_ordinal(batch) > 1:  # the capabilities of the batches before it are its fifth input, published by the code before its request
             step["before"] = lambda batch_id=batch["batch_id"]: pilot_state.publish_prior_capabilities(root, attempt_id, batch_id)
         if steps and not steps[-1]["done"]:
-            step["waits"] = f"ждёт принятого ответа {steps[-1]['stage']}"
+            later = len(steps) > 1 and steps[0]["done"]
+            if later and waves is None:
+                waves = _at_once(root, state, attempt_id)
+            if not (later and waves and waves > 1):
+                step["waits"] = f"ждёт принятого ответа {steps[-1]['stage']}"
         steps.append(step)
     rework = _rework_step(root, attempt_id, REWORK_STAGE in done)
     return [*steps, *([rework] if rework else [])]
@@ -146,16 +158,17 @@ def _candidate(root: Path, document: Mapping[str, Any], receipt: Mapping[str, An
 
 
 def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _extra: Any) -> dict[str, Any] | None:
-    """Before the write of the last answer of the generator: the candidate of all the batches — a refusal leaves the answer unwritten, so the one retry is
-    still there.  The same ``assemble_candidate`` the review reads from the journal (``journal_assembly``).  A dry run of any batch also says
-    ``quality`` (``design_hints.quality_pass``): never a refusal — the agent may ask the generator once before the batch is written."""
+    """Before the write of the answer that completes the set — the last one by the order of the plan, one after another, whichever it is when the batches go in waves: the
+    candidate of all the batches — a refusal leaves the answer unwritten, so the one retry is still there.  The same ``assemble_candidate`` the review reads from the journal
+    (``journal_assembly``).  A dry run of any batch also says ``quality`` (``design_hints.quality_pass``): never a refusal — the agent may ask the generator once before the batch is written."""
     state = pilot_state.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     _stand_address(root, state, value)
     plan, header = (pilot_state.generator_input(project_of(root), root, state, attempt_id, kind) for kind in ("plan", "header"))
     quality = {"quality": found} if dry_run and (found := quality_pass(value)) else {}
-    if stage != _batch_stage(max(plan["batches"], key=pilot_state.batch_ordinal)):
-        return quality or None
+    answered = {event.get("stage_instance_id") for event in pilot_state.whole_answers(state["events"], attempt_id)}  # of the journal read here, under the lock of the run
+    if stage not in {_batch_stage(batch) for batch in plan["batches"]} or any(_batch_stage(batch) not in answered for batch in plan["batches"] if _batch_stage(batch) != stage):
+        return quality or None  # not a batch (the rework is answered after the set), or the set is not whole by this answer
     earlier = pilot_state.accepted_earlier_fragments(project_of(root), root, state, attempt_id, plan, stage.split(":", 1)[1])
     return {**_candidate(root, *batch_assembly.assemble_candidate(dict(header), dict(plan), [*earlier, dict(value)])), **quality}
 
@@ -845,6 +858,20 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
     return {**{key: value for key, value in published.items() if key != "artifact"}, **(told or ({} if dry_run else _accepted(root, stage)))}
 
 
+def _ready_batches(root: Path, state: Mapping[str, Any], attempt_id: str, parts: list[dict[str, Any]], pending: list[dict[str, Any]], step: Mapping[str, Any]) -> list[dict[str, str]] | None:
+    """The batches of the generator that may go now, as ``status`` says them (``limits.parts_at_once`` above 1, a plan of three batches or more: with fewer nothing goes beside
+    another and ``status`` says no more than ``next``): the batches with no answer that wait for no one — the first alone while it has none —, those asked first, as they are in flight, then by
+    the order of the plan, at most as many as the limit; the first is the step ``next`` names (a journal that asked a batch which waits — no command does — says that step only).  The step of the rework stands alone."""
+    if sum(part["stage"] != REWORK_STAGE for part in parts) < 3 or (at_once := _at_once(root, state, attempt_id)) < 2:
+        return None
+    free = [part["stage"] for part in pending if "waits" not in part]
+    if not free:
+        return [{"verb": "submit", "stage": str(parts[-1]["stage"])}]  # every batch answered: submit repeats the last
+    ordered = sorted(free, key=lambda stage: not _events(state, attempt_id, stage, "MODEL_REQUESTED"))  # stable
+    rows = [{"verb": "submit" if _events(state, attempt_id, stage, "MODEL_REQUESTED") else "prepare", "stage": stage} for stage in ordered[:at_once]]
+    return rows if rows[0]["stage"] == step["stage"] else [{"verb": "submit", "stage": str(step["stage"])}]
+
+
 def stage_status(root: Path, family: str) -> dict[str, Any]:
     """What ``status`` says of the marker or the generator: the next verb and the id of the step, who waits, the slot and the size.  Only reads."""
     state = pilot_state.derive_state(root)
@@ -858,6 +885,7 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     pending = [part for part in parts if not part["done"]]
     asked = next((part for part in pending if _events(state, attempt_id, part["stage"], "MODEL_REQUESTED")), None)
     step = asked or (pending[0] if pending else parts[-1])  # every part of the marker answered, the merge not: submit repeats it
+    ready = marker.get("ready") if marker else _ready_batches(root, state, attempt_id, parts, pending, step) if family == "tc-generator" else None  # the parts that may go at once: only with limits.parts_at_once above 1
     if asked and step["stage"] in (REPAIR_GENERATOR, REPAIR_REVIEWER) and step["stage"] in spent_stages(root, attempt_id):  # the repair was not accepted: the first result stands, finish closes by it
         return {"next": {"verb": "finish", "stage": None}, "waiting_for": "agent",
                 "recovery": f"повтор стадии {step['stage']} исчерпан: починка не принята; прогон закрывает finish по результату первого запуска (ничего не записано)"}
@@ -873,4 +901,4 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     model = asked is not None and "by_code" not in step  # a request of the code asks no model
     return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent",
             **({"budget": _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))}),
-            **({"ready": marker["ready"]} if marker and "ready" in marker else {})}  # the parts that may go at once: only with limits.parts_at_once above 1
+            **({"ready": ready} if ready else {})}

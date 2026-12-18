@@ -614,15 +614,18 @@ def _validate_context_receipt(receipt: dict[str, Any], expected_digest: str) -> 
 
 
 def _earlier_fragments(plan: dict[str, Any], batches: dict[str, dict[str, Any]], batch: dict[str, Any],
-                       fragments: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Exactly the fragments of the batches before *batch* in plan order (batches go one after another)."""
-    earlier = sorted((item for item in batches.values() if item["ordinal"] < batch["ordinal"]), key=lambda item: item["ordinal"])
+                       fragments: list[dict[str, Any]], *, strict: bool = True) -> list[dict[str, Any]]:
+    """Exactly the fragments of the batches before *batch* in plan order (batches go one after another).  *strict* false — the batches go in waves: the fragments given of
+    every other batch of the plan (a later one too, accepted before this one), in plan order; of them the first batch must be there, the others may not."""
     by_batch = {item.get("batch_id"): item for item in fragments if isinstance(item, dict) and item.get("plan_digest") == plan["digest"]}
+    earlier = sorted((item for item in batches.values() if item["ordinal"] < batch["ordinal"] if strict or item["ordinal"] == 1), key=lambda item: item["ordinal"])
     missing = [item["namespace"] for item in earlier if item["batch_id"] not in by_batch]
     if missing:
         raise _refusal("BATCH_PARTITION_CONFLICT", "/prior_fragment",
                        f"batch {batch['namespace']} goes after {', '.join(missing)}: the accepted fragments of the earlier batches are missing",
                        f"пачки идут по очереди: сначала принятые ответы пачек {', '.join(missing)} (submit их стадий)")
+    if not strict:
+        return [by_batch[item["batch_id"]] for item in sorted(batches.values(), key=lambda item: item["ordinal"]) if item["batch_id"] in by_batch and item["batch_id"] != batch["batch_id"]]
     return [by_batch[item["batch_id"]] for item in earlier]
 
 
@@ -632,19 +635,27 @@ def _capabilities_of(fragments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [capabilities[key] for key in sorted(capabilities)]
 
 
-def prior_capabilities(plan: dict[str, Any], batch_id: str, fragments: list[dict[str, Any]]) -> dict[str, Any]:
-    """The fifth tc-generator input of batch k>=2 — the operation capabilities of the accepted batches 1..k-1."""
+PRIOR_FIRST = "first"  # the batches go in waves: the capabilities a later batch reads are those of the first batch only (the receipt says it; no word, every earlier batch)
+
+
+def prior_capabilities(plan: dict[str, Any], batch_id: str, fragments: list[dict[str, Any]], composition: str | None = None) -> dict[str, Any]:
+    """The fifth tc-generator input of batch k>=2 — the operation capabilities of the accepted batches 1..k-1; *composition* ``first`` (batches in waves, k>=3): of the first batch
+    alone, and the value says so."""
+    if composition not in (None, PRIOR_FIRST):
+        raise BatchAssemblyError("BATCH_PARTITION_CONFLICT", f"unknown composition of the prior capabilities: {composition}")
     batches = _plan_batches(plan)
     batch = batches.get(batch_id)
     if batch is None:
         raise BatchAssemblyError("BATCH_ID_CONFLICT", f"{batch_id} is not a batch of the plan")
     if batch["ordinal"] == 1:
         raise BatchAssemblyError("BATCH_PARTITION_CONFLICT", "the first batch has no earlier capabilities: its input is the four digests")
-    earlier = _earlier_fragments(plan, batches, batch, fragments)
+    earlier = _earlier_fragments(plan, batches, batch, fragments, strict=composition is None)
+    if composition == PRIOR_FIRST:
+        earlier = [item for item in earlier if batches[item["batch_id"]]["ordinal"] == 1]
     return with_digest({
         "schema_version": "1.0.0", "plan_digest": plan["digest"], "batch_id": batch_id,
         "fragment_digests": [{"batch_id": item["batch_id"], "digest": item["digest"]} for item in earlier],
-        "operation_capabilities": _capabilities_of(earlier),
+        "operation_capabilities": _capabilities_of(earlier), **({"composition": composition} if composition else {}),
     })
 
 
@@ -653,14 +664,15 @@ def _require_prior_capabilities(fragment: dict[str, Any], earlier: list[dict[str
     *ready*: the batch has a file of ready cases (a mixed batch of a repeat) — the refusal names it beside the input every batch after the first has."""
     known = {item["capability_id"]: item for item in _capabilities_of(earlier)}
     actions = {(item.get("adapter"), item.get("action")): key for key, item in known.items()}
+    differences: list[str] = []  # every one in a refusal: the batches go in waves and the later answer is the one refused, once
     for capability in fragment["operation_capabilities"]:
         key = capability.get("capability_id")
         owner = known.get(key) or known.get(actions.get((capability.get("adapter"), capability.get("action"))))
         if owner is not None and canonical_bytes(owner) != canonical_bytes(capability):
-            raise BatchAssemblyError(
-                "BATCH_CAPABILITY_CONFLICT",
-                f"capability {key} differs from capability {owner['capability_id']} of another batch; take it verbatim from the "
-                f"prior capabilities input{' or from the operations of the file of ready cases' if ready else ''}: {canonical_bytes(owner).decode('utf-8')}")
+            differences.append(f"capability {key} differs from capability {owner['capability_id']} of another batch; take it verbatim from the "
+                               f"prior capabilities input{' or from the operations of the file of ready cases' if ready else ''}: {canonical_bytes(owner).decode('utf-8')}")
+    if differences:
+        raise BatchAssemblyError("BATCH_CAPABILITY_CONFLICT", "; ".join(differences))
 
 
 def _new_cases(fragment: dict[str, Any], batch: dict[str, Any], imported: Mapping[str, Any]) -> tuple[list[tuple[int, Any]], set[int]]:
@@ -1054,7 +1066,7 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     if fragment["context_receipt"] != context_receipt:
         raise _refusal("BATCH_SEMANTIC_CONFLICT", "/context_receipt", "fragment context receipt differs from verified receipt",
                        "context_receipt фрагмента должен совпасть с квитанцией пачки байт в байт: не пиши поле — код поставит его сам")
-    earlier = _earlier_fragments(plan, batches, batch, prior_fragments or []) if batch["ordinal"] > 1 else []
+    earlier = _earlier_fragments(plan, batches, batch, prior_fragments or [], strict=False) if batch["ordinal"] > 1 else []  # the line of the batches is the journal's check (``accepted_earlier_fragments``)
 
     rows: list[tuple[str, dict[str, str]]] = []  # (controller code, row)
 
@@ -1170,10 +1182,10 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
             "дай группе этой пачки своё имя PG-…, которого нет в других пачках (прошлые и `param_groups_elsewhere` файла готовых кейсов): группа живёт в одной пачке")
     for path, message in _taken_setups(fragment, carried_cases or ()):
         add("BATCH_ID_CONFLICT", "BATCH_ID_CONFLICT", path, message, "оставь `setup_id` пустым: код даёт ему номер сам, как номер шага, или назови его иначе — такого нет в других пачках")
-    if batch["ordinal"] == max(item["ordinal"] for item in batches.values()) and all(part["status"] == "COMPLETE" for part in earlier):
-        # the last batch: the rules of the whole document on the document assemble builds, so assemble refuses none of them
+    if {part["batch_id"] for part in earlier} | {batch["batch_id"]} == set(batches) and all(part["status"] == "COMPLETE" for part in earlier):
+        # the batch that completes the set (the last by number, one after another): the rules of the whole document on the document assemble builds, so assemble refuses none of them
         try:
-            document = _document(header, plan, [*earlier, fragment])
+            document = _document(header, plan, sorted([*earlier, fragment], key=lambda part: batches[part["batch_id"]]["ordinal"]))
         except BatchAssemblyError as error:
             if not rows:
                 add(error.code, error.code, "", error.detail)
