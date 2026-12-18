@@ -951,10 +951,14 @@ def input_size(found: Mapping[str, Any]) -> int:
 
 
 def _tests_digest(state: Mapping[str, Any], attempt_id: str) -> str | None:
-    """The digest of the answer of the automation the repair reads (and the name of the files it is read in): one place for the repairer and for its reviewer."""
-    answers = [str(event["artifact_digest"]) for stage_id in ("tc-to-autotest:r2", "tc-to-autotest:r1") for event in state["events"]
-               if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == stage_id][-1:]
-    return answers[0] if answers else None
+    """The digest of the answer of the automation the repair reads (and the name of the files it is read in): the tests that ran are the newest revision, so the second when there is one —
+    one place for the repairer and for its reviewer."""
+    for stage_id in ("tc-to-autotest:r2", "tc-to-autotest:r1"):
+        answers = [str(event["artifact_digest"]) for event in state["events"]
+                   if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == stage_id]
+        if answers:
+            return answers[-1]
+    return None
 
 
 def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, effective: Any, write_views: bool) -> list[dict[str, Any]]:
