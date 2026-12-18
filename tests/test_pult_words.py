@@ -302,3 +302,11 @@ def test_one_case_the_review_left_out_and_the_csv_kept_is_said_in_the_singular()
     report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 5, "removed": 1, "coverage_gaps": [], "rework": None, "restored": [{"row": 5}]})
     line = _facts(report=report, result={"state": "partial", "tests": ""})["data"]["result"]["line"]
     assert line == "Прогон принят частично: 1 кейс из 6 не вошёл в набор; 1 из них в CSV остался прежним"
+
+
+def test_a_review_whose_check_by_seeded_errors_broke_down_is_not_said_to_have_been_given_none() -> None:
+    canaries = {"seeded": None, "caught": None, "status": "MISMATCH", "warning": "REVIEW_CANARY_MISMATCH"}
+    facts = _facts(report=_report(review_canaries=canaries))
+    assert facts["summary"]["trust"]["reasons"] == [{"code": "CANARY_MISMATCH"}]
+    assert facts["summary"]["trust"]["line"] == "Кейсы можно загружать в Zephyr после просмотра: проверка ревьюера подложенными ошибками сорвалась."
+    assert not facts["data"]["sown"] and facts["data"]["says"]["line"] == facts["summary"]["trust"]["line"]
