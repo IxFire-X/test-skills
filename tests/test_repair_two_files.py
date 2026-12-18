@@ -125,9 +125,9 @@ def test_a_helper_that_has_the_name_of_a_set_up_of_the_other_file_is_no_set_up_h
     before = {"OwnersApiTest.java": ("F1", owners), "PetsApiTest.java": ("F2", pets)}
     hidden = pets.replace('return send("POST", "/api/pets", "{}").status();', "return 201;")
 
-    rows, _ = _check({"OwnersApiTest.java": owners, "PetsApiTest.java": hidden}, before=before, setup=frozenset({"OwnersApiTest.prepare"}))
+    rows, report = _check({"OwnersApiTest.java": owners, "PetsApiTest.java": hidden}, before=before, setup=frozenset({"OwnersApiTest.prepare"}))
 
-    assert any(row["path"] == "/artifacts/files/1/content" and "(Б1)" in row["message"] for row in rows)  # the check that reads the helper is changed: a set-up would be free in its body
+    assert not [row for row in rows if "/files/1/" in row["path"]] and report["closed"] == {"PetsApiTest.java": ["prepare"]}  # round 5: the helper the check reads is closed whole, so the file is set aside; a set-up would be free in its body, and it is taken
 
 
 # ---- the circle touches only what was chosen (round 3, N1) ------------------------------------------------------------------------------------

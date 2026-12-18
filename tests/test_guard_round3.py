@@ -93,7 +93,7 @@ SEND = "        Request request = request(method, path);\n"
 CALL = "        Reply answer = client.call(request, body);\n"
 RETURN = "        return answer;\n"
 
-HELPER_ALLOWED = {
+HELPER_CLOSED = {  # round 5: every one of these was once allowed; the helper through which the checked request goes is the person's now (П14)
     "the path built before the request": [(SEND, '        String appPath = path.startsWith("/api/") ? path.substring(4) : path;\n        Request request = request(method, appPath);\n')],
     "the path assigned before the request": [(SEND, '        path = "/api" + path;\n' + SEND)],
     "the argument of the request": [(SEND, "        Request request = request(method, path + \"?v=1\");\n")],
@@ -113,10 +113,10 @@ HELPER_REFUSED = {
 }
 
 
-@pytest.mark.parametrize("name", sorted(HELPER_ALLOWED))
-def test_the_helper_may_build_the_request_before_the_call(name: str) -> None:
-    found = judge(HELPER, *HELPER_ALLOWED[name])
-    assert not found, [(x.rule, x.text) for x in found]
+@pytest.mark.parametrize("name", sorted(HELPER_CLOSED))
+def test_the_helper_through_which_the_request_goes_is_closed_whatever_it_builds_before_the_call(name: str) -> None:
+    found = judge(HELPER, *HELPER_CLOSED[name])
+    assert {x.rule for x in found} == {"П14"}, [(x.rule, x.text) for x in found]
 
 
 @pytest.mark.parametrize("name", sorted(HELPER_REFUSED))
@@ -126,8 +126,7 @@ def test_the_helper_may_not_change_what_it_returns_nor_do_anything_after_the_ans
 
 def test_the_calls_of_a_helper_that_moved_into_a_new_private_method_are_not_lost() -> None:
     moved = [(CALL, "        Reply answer = call(request, body);\n"), ("    private Reply send(", "    private Reply call(Request request, String body) {\n        return client.call(request, body);\n    }\n\n    private Reply send(")]
-    found = judge(HELPER, *moved)
-    assert not found, [(x.rule, x.text) for x in found]
+    assert {x.rule for x in judge(HELPER, *moved)} == {"П14"}  # round 5: closed whole, moved or not
     lost = [(CALL, "        Reply answer = call(request, body);\n"), ("    private Reply send(", "    private Reply call(Request request, String body) {\n        return null;\n    }\n\n    private Reply send(")]
     assert judge(HELPER, *lost)
 
@@ -372,7 +371,7 @@ class OrdersTest {
 
 def test_a_return_that_is_split_into_a_local_and_its_call_is_the_same_return() -> None:
     two = [("        return send(\"GET\", path, null).status();\n", "        Reply reply = send(\"GET\", path, null);\n        return reply.status();\n")]
-    assert judge(SENDER, *two) == []
+    assert {x.rule for x in judge(SENDER, *two)} == {"П14"}  # round 5: ``statusOf`` is the read of the checked request, closed whole
     other = [("        return send(\"GET\", path, null).status();\n", "        Reply reply = other(path);\n        return reply.status();\n")]
     assert judge(SENDER, *other)
 
@@ -380,7 +379,7 @@ def test_a_return_that_is_split_into_a_local_and_its_call_is_the_same_return() -
 def test_a_returned_call_that_moved_into_a_new_method_is_the_same_return_when_the_method_makes_it() -> None:
     moved = [("        return client.call(method, path, body);\n", "        return call(method, path, body);\n"),
              ("    private Reply send(", "    private Reply call(String method, String path, String body) {\n        return client.call(method, path, body);\n    }\n\n    private Reply send(")]
-    assert judge(SENDER, *moved) == []
+    assert {x.rule for x in judge(SENDER, *moved)} == {"П14"}  # round 5: ``send`` is closed whole
     lost = [("        return client.call(method, path, body);\n", "        return call(method, path, body);\n"),
             ("    private Reply send(", "    private Reply call(String method, String path, String body) {\n        return new Reply(200, \"\");\n    }\n\n    private Reply send(")]
     assert judge(SENDER, *lost)

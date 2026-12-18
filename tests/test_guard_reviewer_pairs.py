@@ -11,7 +11,7 @@ import pytest
 from tests.guard_pair_helpers import REVIEWER, reviewer_verdicts
 
 MISSED = 6  # of 122 weakenings
-REFUSED = 20  # of 57 honest repairs
+REFUSED = 26  # of 57 honest repairs: 19 refused before round 5 (the ceiling was 20) and the seven the rule of the helper of the checked request sets aside, each named with its reason in ``test_repair_round5.NEW_CLOSED``: the guard became stricter by the word of the lead (c20-round5, rule 1, variant 2), the person mends such a helper
 
 
 @pytest.fixture(scope="module")

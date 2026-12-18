@@ -17,7 +17,8 @@ a place where a change is allowed:
   for it (``Resp resp = send("/x");``) stays one chain of calls on the same receiver with nothing outside the parentheses, the call that reads the answer or sends the
   request the same (a request call may be another one), a call of the file only by a name that leads to the old one; a statement in a frame that is another statement
   on the same receiver; the part of a chain before its first word of a check (``given()…get(p)``, ``mvc.perform(…)``);
-* the helper that brings the value a check reads, but not silently (the caller shows it) and never with a new ``return`` of a literal or a call fewer than there were.
+Not among them (round 5): the helper through which the checked request goes — ``send``, a builder of the address, the user, the token, whoever else it serves.  The value a
+check reads is made through it, so a change of it changes what the test asks; the guard names it (П14), the caller sets the file aside and the person mends it.
 
 Everything else is frozen: the check with its frame, the expected and what it leans on, the names a check reads, the life cycle, the annotations, the fields, the
 other classes, the tests that did not fail.  What the guard does not understand is not let through (П10).  The words of the refusals (``REASONS``) explain a refusal;
@@ -41,7 +42,9 @@ REASONS = {
     "П6": "прибавился выход, подмена, поведение в лямбде или анонимном классе", "П7": "убыли обращения к коду проекта", "П8": "изменён тест, который не падал",
     "П10": "разбор файла не уверен", "П11": "затронут адрес стенда", "П12": "оператор читает или меняет то, что читает проверка",
     "П13": "оператор вне места, где менять можно (после первой проверки или внутри рамки)",
+    "П14": "через этот помощник идёт проверяемый запрос: правка изменит то, что тест проверяет",
 }
+CLOSED = "П14"  # the helper through which a checked request goes: a repair does not change it, whoever else it serves (the caller sets the file aside, the person mends it)
 MAX_TOKENS = 60_000  # a generated test file is far smaller; a bigger one is not read
 MAX_STATEMENTS = 400  # of a method: the alignment of two longer bodies is not made
 MAX_BODY = 3_000  # tokens of a body that is compared token by token
@@ -1033,12 +1036,6 @@ def _known(toks: list[str], f: _File) -> bool:
     return bool(_split(toks, f)[2]) or any(_last(x).startswith("assert") and toks[i + 1:i + 2] == ["("] for i, x in enumerate(toks))
 
 
-def _hands_out(s: St) -> bool:
-    """A ``return`` that gives out a value made of locals — it starts with no call of its own (``return client.call(path, body)`` hands out what a call answered; the locals in it are its request)."""
-    toks = s.text.split(" ")
-    return toks[0] == "return" and not (len(toks) > 2 and toks[2] == "(" and _name(toks[1]) and toks[1] not in KEYWORDS)
-
-
 def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None, setup: frozenset[str]) -> list[Violation]:
     fa.helpers = fa.helpers | fb.helpers  # a check that the file after the repair calls through a helper of the file before is still a check
     out: list[Violation] = []
@@ -1084,18 +1081,11 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
             _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
         elif any(a.startswith(("@Before", "@After")) for a in mb.ann):
             add("П3", key, mb.line, f"изменён метод жизненного цикла: {mb.name}")
-        elif mb.name in setup or mb.name in cone.own_calls:
+        elif mb.name in setup:  # a method the automation names a set-up is free in its body: it prepares one case
             _body_rules(key, mb, ma, fb, fa, cone, add)
-            if mb.name not in setup:  # a method the automation names a set-up is free in its body; any other the value comes from is read like a failing test, its return where the check stands
-                reads = _Cone(fb, {key}, True, setup)
-                stmts = fb.stmts(key, True)
-                if any(x.check and _hands_out(x) for x in stmts):  # ``return new Reply(status, text, json)``, ``return ((Number) id).intValue()``: what the value is made of is the actual
-                    reads.direct |= reads.inputs
-                    reads.inputs = set()
-                    reads._receivers(stmts, _definitions(stmts))
-                reads.names = set(reads.direct)  # what the call is given (the request) is free; what comes back is not
-                _test_rules(key, fb, fa, reads, add, True)
             _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
+        elif mb.name in cone.own_calls:  # any other the value of a check comes from is the helper through which the checked request goes (``send``, ``user``, a builder of the address): closed whole
+            add(CLOSED, key, mb.line, f"помощник {mb.name}")
         else:
             add("П3", key, mb.line, f"изменён метод, не названный подготовкой и не приносящий фактическое: {mb.name}")
     for key in sorted(new_keys):
@@ -1176,8 +1166,7 @@ def _exits(toks: Sequence[str], thrown: Iterable[str]) -> Counter:
 
 
 def _body_rules(key: str, mb: M, ma: M, fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
-    """A method of the set-up, and the helper that brings the value (which is read, besides, like a test): anything but what leaves, substitutes, checks, or touches a field
-    a check reads."""
+    """A method of the set-up: anything but what leaves, substitutes, checks, or touches a field a check reads."""
     tb, ta = list(mb.body), list(ma.body)
     if max(len(tb), len(ta)) > MAX_BODY:
         add("П10", key, mb.line, "тело метода слишком велико для сравнения")

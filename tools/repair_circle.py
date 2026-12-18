@@ -247,6 +247,9 @@ def input_problem(document: Any, *, failed: Sequence[Mapping[str, Any]] | None =
 
 CAUSE_WORDS = {"setup": "подготовка не удалась", "test_code": "исключение в коде теста, вне проверки"}
 CALLS = "до 4 вызовов модели"
+CLOSED_RULE = autotest_guard.CLOSED  # the rule of the guard for the helper through which a checked request goes
+CLOSED_WORDS = ("эту группу починка не берёт: правка меняет сам запрос. Если дело в доступе или токене (CSRF, Authorization) — поправьте общий помощник сами, "
+                "тесты и отчёт сохранятся.")  # what the person is told of a file set aside
 SAME_ANSWER_TESTS = 5  # selected tests behind one answer of the stand, at least: a few are a failure, so many are the stand's or the application's to look at first
 APP_FIRST = "Это один и тот же ответ на все эти тесты: так отвечают приложение или стенд (адрес, доступ, версия), когда тесты ни при чём — сначала проверьте их. "
 HOW = ("Показать человеку: `text` как есть, слово в слово; выбор его — «да» или «закрыть как есть», за него не отвечать.",
@@ -407,13 +410,39 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
             changed[path] = (known[1].encode("utf-8"), text.encode("utf-8"))
             places[path] = index
         seen.add(str(path))
+    report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
+    closed = closed_files(report["violations"])  # a file that changes the helper of a checked request is set aside whole: its groups are the person's, the others go on
     if selected and not any(a != b for a, b in changed.values()):
         rows.append(_row("/artifacts/files", "REPAIR_NO_FILES", f"отобрано тестов для правки: {len(selected)}, а файлов с изменением нет"))
     if not selected and any(a != b for a, b in changed.values()):
         rows.append(_row("/artifacts/files", "REPAIR_FILES_FOR_APPLICATION", "все группы названы приложением, а файлы с изменением есть: тесты таких групп не меняются, files — пустой список"))
-    report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
-    rows += [_guard_row(f"/artifacts/files/{places[path]}/content", path, rule, method, line, text) for path, rule, method, line, text in report["violations"]]
-    return rows, {**report, "selected": selected}
+    rows += [_guard_row(f"/artifacts/files/{places[path]}/content", path, rule, method, line, text) for path, rule, method, line, text in report["violations"] if path not in closed]
+    return rows, {**report, "selected": selected, "closed": closed}
+
+
+def closed_files(violations: Iterable[Sequence[Any]]) -> dict[str, list[str]]:
+    """path → the helpers of the checked request a repair changed in it, of the refusals of the guard (``checked_files``): such a file is not refused but set aside."""
+    out: dict[str, list[str]] = {}
+    for path, rule, method, _line, _text in violations:
+        if rule == CLOSED_RULE:
+            out.setdefault(path, []).append(method)
+    return out
+
+
+def without_closed(context: Mapping[str, Any], answer: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The answer of the repairer as the repair takes it: the files that change the helper of a checked request are out of ``files`` and named in ``closed`` (path → the helpers); an answer
+    that changes no such file is returned as it is."""
+    if not answer.get("files"):
+        return answer
+    verdicts = [item for item in answer.get("verdicts") or [] if isinstance(item, Mapping)]
+    shown = len(context["document"].get("groups", ()))
+    selected = selected_after_verdicts(context["groups"], verdicts, shown)
+    setup = allowed_setup(context["tables"]["setup"], context["tables"]["setup_cases"], context["groups"], verdicts, shown)
+    report = checked_files(_changed_files(context, answer), selected=frozenset(selected), setup=setup, main_types=context["main_types"], stand_env=context["stand_env"])
+    closed = closed_files(report["violations"])
+    if not closed:
+        return answer
+    return {**answer, "files": [item for item in answer["files"] if not (isinstance(item, Mapping) and item.get("path") in closed)], "closed": closed}
 
 
 def cases_of_input(root: Path, attempt_id: str) -> set[str] | None:
@@ -489,8 +518,16 @@ def review_answer_rows(project: Path, root: Path, attempt_id: str, value: Mappin
 
 
 def answer_of(root: Path, attempt_id: str) -> Mapping[str, Any] | None:
-    """The ``artifacts`` of the answer of the repairing model as the journal holds it, or None."""
-    return _published(root, attempt_id, GENERATOR_STAGE)
+    """The ``artifacts`` of the answer of the repairing model as the repair takes it (``without_closed``: a file that changes the helper of a checked request is not among its files), or None."""
+    from tools.run_store import project_of  # the project of the run: the files that ran are read to tell the helper
+
+    answer = _published(root, attempt_id, GENERATOR_STAGE)
+    if not answer or not answer.get("files"):
+        return answer
+    try:
+        return without_closed(_read_context(project_of(root), root, attempt_id), answer)
+    except (KeyError, StopIteration, OSError, TypeError, ValueError):  # no context to tell the helper by: the answer stands as it was given, and the review view would not be built either
+        return answer
 
 
 SELF_LABEL = "autotest-review-self-repair"  # the label of a review in the session that is not fresh: the report says SELF where it stands
@@ -597,6 +634,9 @@ def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
         lines += ["", "```diff", diff_of(changed[path][0].decode("utf-8"), changed[path][1].decode("utf-8")).rstrip("\n"), "```"]
     if not changed:
         lines.append("- файлов с изменением нет")
+    if answer.get("closed"):
+        lines += ["", "## Не взято починкой", "", f"Правщик изменил помощника, через которого идёт проверяемый запрос; такой файл в правку не входит, ты его не видишь. {CLOSED_WORDS}"]
+        lines += [f"- {path}: помощник {', '.join(dict.fromkeys(helpers))}; группы: {', '.join(_closed_groups(context, path)) or '—'}" for path, helpers in answer["closed"].items()]
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
@@ -631,11 +671,11 @@ def repair_state(root: Path, attempt_id: str) -> dict[str, Any] | None:
         kinds = {event["event_type"] for event in events if event["stage_instance_id"] == stage}
         return "ответил" if "MODEL_RESPONSE_RECEIVED" in kinds else "спросили" if "MODEL_REQUESTED" in kinds else "не просили"
 
-    answer = _published(root, attempt_id, GENERATOR_STAGE) or {}
+    answer = answer_of(root, attempt_id) or {}
     review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
     disagree = [str(item.get("group")) for item in review.get("group_reviews") or [] if isinstance(item, Mapping) and item.get("agree") is False]
     return {"generator": word(GENERATOR_STAGE), "reviewer": word(REVIEWER_STAGE), "files": len(answer.get("files") or []), "verdict": review.get("verdict"), "disagree": disagree,
-            "refused": refused}
+            "refused": refused, "closed": len(answer.get("closed") or {})}
 
 
 def state_text(state: Mapping[str, Any]) -> str:
@@ -647,7 +687,8 @@ def state_text(state: Mapping[str, Any]) -> str:
               + (f"; не согласен с группами {', '.join(state['disagree'])}" if state.get("disagree") else ""))
     asked = {**said, **({"спросили": f"запрошен, ответа нет (ответов отклонено: {refused['generator']})"} if refused.get("generator") else {})}
     return (f"Починка этой попытки уже начата: правщик {asked[state['generator']]}" + (f" (файлов с правкой: {state['files']})" if state["generator"] == "ответил" else "")
-            + (f", {review}" if state["reviewer"] != "не просили" else "") + ". В проект ничего не записано.")
+            + (f", {review}" if state["reviewer"] != "не просили" else "") + ". В проект ничего не записано."
+            + (f" Не взято починкой файлов: {state['closed']} — {CLOSED_WORDS}" if state.get("closed") else ""))
 
 
 def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] | None:
@@ -662,7 +703,7 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
         context = _read_context(project, root, attempt_id)
     except (KeyError, StopIteration, OSError, TypeError, ValueError):
         return {"state": state}
-    answer = _published(root, attempt_id, GENERATOR_STAGE) or {}
+    answer = answer_of(root, attempt_id) or {}
     review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
     said = {str(item.get("group")): item for item in review.get("group_reviews") or [] if isinstance(item, Mapping)}
     groups = {group["group"]: group for group in context["document"].get("groups", ())}
@@ -680,7 +721,17 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
                       "reviewer": None if heard is None else {"agree": heard.get("agree"), "reason": str(heard.get("reason") or "")}})
     shared = _shared_helpers(context, answer, given)
     return {"state": state, "verdicts": found, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
+            "closed": [{"path": path, "helpers": helpers, "groups": _closed_groups(context, path)} for path, helpers in (answer.get("closed") or {}).items()],
             "self": _self_review(root, attempt_id)}
+
+
+def _closed_groups(context: Mapping[str, Any], path: str) -> list[str]:
+    """The groups of the input that have a test in the file *path* (``G1``…): the groups a file set aside leaves to the person."""
+    known = context["before"].get(path)
+    if known is None:
+        return []
+    in_file = {name for node, name in context["tables"]["names"].items() if node.partition("::")[0] == known[0]}
+    return [f"G{number}" for number, group in enumerate(context["groups"], 1) if in_file & set(group["tests"])]
 
 
 def _group_untouched(context: Mapping[str, Any], index: int, given: Mapping[str, Any]) -> bool:

@@ -343,8 +343,8 @@ def run():
 
 _GUARD = """
 from tools.autotest_guard import guard
-def refuse(before, after, test="a"):
-    return guard("java", before.encode(), after.encode(), selected=frozenset({test}), main_types=frozenset(), stand_env=None)
+def refuse(before, after, test="a", setup=frozenset()):
+    return guard("java", before.encode(), after.encode(), selected=frozenset({test}), main_types=frozenset(), stand_env=None, setup=setup)
 """
 
 
@@ -378,10 +378,10 @@ def run():
 
 def test_the_guard_compares_two_long_bodies_without_aligning_them() -> None:  # covers: _new_indexes, _body_rules; 480 equal statements of a helper changed one by one took 14 s with an alignment of the tokens (300 here: the helper is read like a test, whose limit is 400)
     _time(_GUARD + r"""
-before = "class T { @Test void a() { assertEquals(1, h()); } void h() { " + "x = f(); " * 300 + " } }"
-def run():
-    assert refuse(before, before.replace("x = f();", "y = g();")) == []
-    assert refuse(before, before.replace("x = f();", "x = f(); x = f();"))[0].rule == "П10"
+before = "class T { @Test void a() { h(); assertEquals(1, f()); } void h() { " + "x = f(); " * 300 + " } }"
+def run():  # ``h`` is a set-up named by the automation: a helper the value of a check comes through is closed whole (П14) and would never be compared
+    assert refuse(before, before.replace("x = f();", "y = g();"), setup=frozenset({"h"})) == []
+    assert refuse(before, before.replace("x = f();", "x = f(); x = f();"), setup=frozenset({"h"}))[0].rule == "П10"
 """, 0.5)
 
 

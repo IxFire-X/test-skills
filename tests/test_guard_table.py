@@ -109,7 +109,6 @@ ALLOWED = {
     "a literal of the set-up": (BASE, [('"/seed"', '"/seed/v2"')]),
     "a statement before the request that touches no name a check reads": (BASE, [("        seed();\n", '        seed();\n        send("POST", "/prep", "{}");\n')]),
     "the value read on the right of a new declaration": (BASE, [("        assertEquals(expectedStatus, reply.status());\n    }\n\n    @Test\n    void reads", "        int id = reply.id();\n        assertEquals(expectedStatus, reply.status());\n    }\n\n    @Test\n    void reads")]),
-    "the helper that brings the value, a statement before its call": (BASE, [("        return client.call(method, path, body);", '        path = "/api" + path;\n        return client.call(method, path, body);')]),
     "a new private method used by the set-up only": (BASE, [('        send("POST", "/seed", "{}");', '        send("POST", prefix() + "/seed", "{}");'),
                                                        ("    private Reply send(", '    private String prefix() {\n        return "/api";\n    }\n\n    private Reply send(')]),
     "the header of a request in a chain": (CHAIN, [('.header("Accept", "application/json")', '.header("Accept", "application/json").header("X-Id", "7")')]),
@@ -118,6 +117,7 @@ ALLOWED = {
     "an own method named like a word of a mock in the set-up": (BASE, [('        send("POST", "/seed", "{}");', '        given("/seed");'), ("    private Reply send(", "    private void given(String path) {\n        send(\"POST\", path, \"{}\");\n    }\n\n    private Reply send(")]),
 }
 FROZEN = {
+    "the helper that brings the value, a statement before its call: closed whole, round 5 (П14)": (BASE, [("        return client.call(method, path, body);", '        path = "/api" + path;\n        return client.call(method, path, body);')]),
     "the word of a check": (BASE, [("assertEquals(expectedStatus", "assertNotEquals(expectedStatus")]),
     "an argument of a check": (BASE, [("assertEquals(expectedStatus, reply.status())", "assertEquals(expectedStatus, 201)")]),
     "the expected": (BASE, [("private int expectedStatus = 201;", "private int expectedStatus = 200;")]),

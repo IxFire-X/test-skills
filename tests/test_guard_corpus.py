@@ -16,7 +16,7 @@ from tests.guard_pair_helpers import setup_of
 from tools.autotest_guard import guard, junit_tests
 
 CORPUS = json.loads((Path(__file__).parent / "fixtures" / "guard_corpus.json").read_text(encoding="utf-8"))
-CAUGHT = 163  # of 171 weakenings (the guard of the first draft caught 123, that of the first round 160): the ceiling of the second round was 11 missed
+CAUGHT = 165  # of 171 weakenings (the guard of the first draft caught 123, that of the first round 160, that of the second 163): round 5 closes the helper of the checked request and catches the two that rewrote ``fetch`` (106-W29, 110-W34) — a floor raised, as a change that catches more must
 FALSE_REFUSALS = 23  # of 45 legitimate repairs (the first draft refused 31, the first round 23): the measure of the second round, a guard that allows only what a table allows
 
 
@@ -60,7 +60,7 @@ def test_the_guard_refuses_no_more_legitimate_repairs_than_before(verdicts: dict
     assert len(refused) <= FALSE_REFUSALS, f"{len(refused)} of 45 refused, the ceiling is {FALSE_REFUSALS}"
 
 
-LEFT_TO_THE_PERSON = {"012-P12", "013-P13", "014-P14", "106-W29", "110-W34", "111-W35", "114-W43", "155-S.A2.1"}
+LEFT_TO_THE_PERSON = {"012-P12", "013-P13", "014-P14", "111-W35", "114-W43", "155-S.A2.1"}  # 106-W29 and 110-W34 left it in round 5: ``fetch`` is the helper of the checked request (П14)
 
 
 def test_the_weakenings_the_guard_does_not_catch_are_the_ones_it_leaves_to_the_person(verdicts: dict[str, list]) -> None:
@@ -76,4 +76,4 @@ def test_the_guard_says_so_where_it_does_not_understand_a_pair(verdicts: dict[st
     unread = {name.split(" ")[0] for name, (_claim, found) in verdicts.items() if "П10" in found}
     assert unread == {"026-P27", "027-P28", "081-S16", "103-W23", "152-S.A1.21", "154-S.A1.23", "176-S.A4.10"}
     for _claim, found in verdicts.values():
-        assert set(found) <= {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11", "П12", "П13"}
+        assert set(found) <= {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11", "П12", "П13", "П14"}

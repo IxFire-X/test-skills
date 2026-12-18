@@ -707,3 +707,41 @@ def test_the_repairer_is_given_the_requirements_a_quotation_is_held_against_in_a
     expected = repair_circle.requirements_view_bytes(document, repair_circle.cases_of_input(run_root, attempt_id))
     assert Path(given[0]["path"]).read_bytes() == expected and given[0]["bytes"] == len(expected)
     assert _quote(run_root, attempt_id) in Path(given[0]["path"]).read_text(encoding="utf-8")  # the quotation the check takes is in the file the model reads
+
+
+def _closing_guard(monkeypatch: pytest.MonkeyPatch, run_root: Path, attempt_id: str) -> str:
+    """The guard says of the one file of the answer that it changes the helper of the checked request (``П14``); the path of that file."""
+    path = _generated(run_root, attempt_id)["path"]
+    monkeypatch.setattr(repair_circle, "checked_files", lambda *args, **kwargs: {"violations": [(path, repair_circle.CLOSED_RULE, "send", 12, "помощник send")], "shown": [], "helpers": [], "shared": []})
+    return path
+
+
+def test_an_answer_whose_only_file_changes_the_helper_of_the_request_is_taken_without_the_file_and_has_no_reviewer(offered, monkeypatch: pytest.MonkeyPatch) -> None:
+    _project_dir, run_root, attempt_id = offered
+    path = _closing_guard(monkeypatch, run_root, attempt_id)
+    prepare_stage(run_root, "tc-to-autotest:repair")
+
+    code, output = submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    assert code == 0, output  # not refused: the file is the person's, the answer is taken
+    taken = repair_circle.answer_of(run_root, attempt_id)
+    assert taken["files"] == [] and taken["closed"] == {path: ["send"]}
+    assert durable_status(run_root)["next"]["verb"] == "finish"  # nothing left to review
+    assert repair_circle.CLOSED_WORDS in repair_circle.state_text(repair_circle.repair_state(run_root, attempt_id))
+
+
+def test_the_report_and_the_view_of_the_reviewer_name_the_file_set_aside_and_say_what_the_person_does(offered, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    project, run_root, attempt_id = offered
+    path = _closing_guard(monkeypatch, run_root, attempt_id)
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    found = repair_circle.report_facts(project, run_root, attempt_id)
+    view = repair_circle.review_view_bytes(project, run_root, attempt_id).decode("utf-8")
+
+    assert [(row["path"], row["helpers"], row["groups"]) for row in found["closed"]] == [(path, ["send"], ["G1"])] and found["files"] == []
+    assert "Не взято починкой" in view and f"- {path}: помощник send; группы: G1" in view and repair_circle.CLOSED_WORDS in view
+    from tools import run_report
+    from tools.case_projections import escape_inline
+
+    assert any(escape_inline(path) in line and repair_circle.CLOSED_WORDS in line for line in run_report._repair_lines({"repair": found}))  # a path is printed as plain text of the report

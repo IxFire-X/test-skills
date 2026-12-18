@@ -107,6 +107,8 @@ HONEST = [
     ('Resp resp = send("/x");', 'Resp resp = send("/y");'),
     ('Resp resp = send("/x");', 'Resp resp = send("/x", 1);'),
     ('Resp resp = send("/x");', 'Resp resp = send(path("/x"));'),
+]
+CLOSED_NOW = [  # round 5: the request of the helper that brings the answer was once allowed to change in these ways; the helper is the person's now (П14)
     ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(post(p)).andReturn().getResponse();"),
     ("var r = mvc.perform(get(p)).andReturn().getResponse();", "var r = mvc.perform(get(p).header(H, v)).andReturn().getResponse();"),
 ]
@@ -115,6 +117,11 @@ HONEST = [
 @pytest.mark.parametrize(("old", "new"), HONEST)
 def test_a_request_that_changes_in_its_arguments_or_in_the_name_of_a_one_call_chain_passes(old: str, new: str) -> None:
     assert judge(HELPER, old, new) == []
+
+
+@pytest.mark.parametrize(("old", "new"), CLOSED_NOW)
+def test_the_request_of_the_helper_that_brings_the_answer_is_closed_whatever_it_changes(old: str, new: str) -> None:
+    assert {x.rule for x in judge(HELPER, old, new)} == {"П14"}
 
 
 def test_a_call_of_the_file_may_be_given_another_name_only_where_the_new_one_leads_to_the_old() -> None:
@@ -178,12 +185,12 @@ def test_a_call_that_sends_a_request_may_be_another_call_that_sends_it() -> None
     assert judge(before, 'rest.postForEntity(url("/x"), body, Map.class)', 'rest.postForEntityOther(url("/x"), body, Map.class)')
 
 
-def test_a_class_literal_of_the_read_may_change_and_is_shown_a_cast_and_a_null_check_are_no_change() -> None:
+def test_a_class_literal_of_the_read_in_the_helper_that_brings_the_answer_is_closed_with_the_rest_of_it() -> None:
+    """Round 5: the helper through which the checked read goes is the person's (П14): the class literal, a cast and a null check in it are all one refusal, and nothing of it is shown."""
     old = "Object json = mapper.readValue(text, Object.class);"
-    assert judge(HELPER, old, "Object json = mapper.readValue(text, Map.class);") == []
-    assert shown(HELPER, old, "Object json = mapper.readValue(text, Map.class);") == ["Object.class → Map.class"]
-    assert judge(HELPER, old, "Object json = (Object) mapper.readValue(text, Object.class);") == []
-    assert judge(HELPER, old, "Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), \"json\");") == []
+    for new in ("Object json = mapper.readValue(text, Map.class);", "Object json = (Object) mapper.readValue(text, Object.class);",
+                "Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), \"json\");"):
+        assert {x.rule for x in judge(HELPER, old, new)} == {"П14"}, new
     assert judge(HELPER, old, "Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), other);")
     assert judge(HELPER, old, 'Object json = Objects.requireNonNull(mapper.readValue(text, Object.class), "json", other);')
 

@@ -206,3 +206,162 @@ def test_two_answers_are_a_question_of_the_tests_as_it_was() -> None:
     text = repair_circle.question(_input(rows), failed=39, total=39, repair="REPAIR", close="FINISH")["text"]
 
     assert repair_circle.APP_FIRST not in text and "Починить эти тесты?" in text
+
+
+# ---- rule 1: the helper through which a checked request goes is the person's, whoever else it serves ---------------------------------------------
+
+OWNER = """import org.junit.jupiter.api.Test;
+
+class OwnersApiTest {
+
+    @Test
+    void createsAnOwner() throws Exception {
+        setupOwner();
+        Reply reply = send("POST", "/owners", "{}");
+        assertEquals(201, reply.status());
+    }
+
+    void setupOwner() throws Exception {
+        send("POST", "/seed", "{}");
+    }
+
+    private Reply send(String method, String path, String body) throws Exception {
+        var builder = request(method, path);
+        return new Reply(builder.status(), builder.text());
+    }
+}
+"""
+OWNER_SEND = OWNER.replace("var builder = request(method, path);", 'var builder = request(method, path).contextPath("/api");')
+OWNER_SETUP = OWNER.replace('send("POST", "/seed", "{}");', 'send("POST", "/seed", "{\\"role\\":\\"admin\\"}");')
+
+
+def _guard(before: str, after: str) -> list:
+    from tools.autotest_guard import guard
+
+    return guard("java", before.encode(), after.encode(), selected=frozenset({"createsAnOwner"}), main_types=frozenset(), stand_env=None, setup=frozenset({"setupOwner"}))
+
+
+def test_a_change_of_the_helper_that_sends_the_checked_request_is_refused_though_the_setup_calls_it_too() -> None:
+    found = _guard(OWNER, OWNER_SEND)
+
+    assert [(item.rule, item.method) for item in found] == [("П14", "send")]
+
+
+def test_the_same_change_in_the_setup_alone_passes() -> None:
+    assert _guard(OWNER, OWNER_SETUP) == []
+
+
+def test_the_refusal_names_the_request_the_test_checks_and_the_word_of_the_helper_is_the_sheets() -> None:
+    from tools.autotest_guard import REASONS
+
+    assert REASONS["П14"] == "через этот помощник идёт проверяемый запрос: правка изменит то, что тест проверяет"
+
+
+NEW_CLOSED = {  # the seven honest repairs of the pairs of the reader that the guard let pass before this rule and now sets aside, each with the reason it is a change of the request
+    "H05": "the header of the authorization is added to the shared ``send``: what is sent to the stand changes for every test, the checked one too",
+    "H17": "the names of the fields of the body are mended in ``createOrder``, which also gives the value a check reads",
+    "H42": "``statusOf`` is rewritten in two lines: no change of meaning, but it is the request the check reads, and the rule is of the place and not of the meaning",
+    "R51": "the real run of a service: the ``Authorization`` header in the shared ``send`` (the true cause of the 403 there)",
+    "R52": "the real run of a service: a field added to the body in the builder ``ownerJson`` that the checked request is made through",
+    "R54": "the real run of a service: a missing field in ``createOwner``, which the checked test calls for its value",
+    "R55": "the real run of a service: the token against forgery in the shared ``send`` (``.with(csrf())``; the true cause of the 403) — the shape of the repair that the probe took as a fault",
+}
+
+
+@pytest.mark.parametrize("pair", sorted(NEW_CLOSED))
+def test_each_of_the_seven_honest_repairs_the_rule_sets_aside_is_refused_by_it_alone(pair: str) -> None:
+    from tests.guard_pair_helpers import MAIN, REVIEWER as PAIRS, setup_of
+    from tools.autotest_guard import guard, junit_tests
+
+    one = next(item for item in PAIRS["pairs"] if item["id"] == pair)
+    before, after = PAIRS["files"][one["before"]], PAIRS["files"][one["after"]]
+    found = guard("java", before.encode(), after.encode(), selected=frozenset({one["test"]}) & junit_tests("java", before.encode()),
+                  main_types=frozenset() if one["real"] else MAIN, stand_env=one["env"], setup=setup_of(before, one["test"]))
+
+    assert {item.rule for item in found} == {"П14"}, (pair, NEW_CLOSED[pair])
+
+
+
+def _two_files() -> tuple[dict[str, str], dict[str, str]]:
+    from tests.test_repair_two_files import HONEST
+
+    sent = HONEST["OwnersApiTest.java"].replace("client.call(method, path, body)", 'client.withHeader("Authorization", token).call(method, path, body)')
+    assert sent != HONEST["OwnersApiTest.java"]
+    return HONEST, {**HONEST, "OwnersApiTest.java": sent}
+
+
+def test_a_file_that_changes_the_helper_of_the_request_is_not_refused_but_set_aside_and_named() -> None:
+    from tests.test_repair_two_files import _check
+
+    _, closed = _two_files()
+    rows, report = _check(closed)
+
+    assert rows == [], rows
+    assert report["closed"] == {"OwnersApiTest.java": ["send"]}
+
+
+def test_the_other_file_of_the_answer_is_still_judged_whole_when_one_is_set_aside() -> None:
+    from tests.test_repair_two_files import _check
+
+    _, closed = _two_files()
+    weak = {**closed, "PetsApiTest.java": closed["PetsApiTest.java"].replace("assertEquals(201, resp.status())", "assertEquals(403, resp.status())")}
+    rows, _ = _check(weak)
+
+    assert {(item["code"], item["path"]) for item in rows} == {("REPAIR_GUARD", "/artifacts/files/1/content")}
+
+
+def test_an_answer_whose_every_changed_file_is_set_aside_is_not_refused_for_having_no_files() -> None:
+    from tests.test_repair_two_files import _check
+
+    _, closed = _two_files()
+    rows, report = _check({"OwnersApiTest.java": closed["OwnersApiTest.java"]})
+
+    assert rows == [] and list(report["closed"]) == ["OwnersApiTest.java"]
+
+
+def test_the_set_aside_file_is_out_of_the_answer_the_repair_takes_and_the_other_stays() -> None:
+    from tests.test_repair_two_files import BEFORE, CASES, NAMES, REQUIREMENTS, SETUP, _rows
+    from tools import repair_circle as rc
+
+    honest, closed = _two_files()
+    rows = _rows()
+    groups = rc.group_rows(rows, names=NAMES, cases=CASES)
+    context = {"document": rc.repair_input(rows, names=NAMES, cases=CASES, clean=lambda text: text, execution_receipt_digest="sha256:" + "a" * 64), "groups": groups,
+               "tables": {"setup": SETUP, "setup_cases": {}, "names": NAMES, "cases": CASES}, "main_types": frozenset(), "stand_env": None, "before": BEFORE, "requirements": REQUIREMENTS}
+    verdicts = [{"group": f"G{n}", "side": "test", "case_id": group["cases"][0], "quote": "x", "reason": "y"} for n, group in enumerate(groups, 1)]
+    answer = {"verdicts": verdicts, "files": [{"file_id": BEFORE[path][0], "path": path, "content": text} for path, text in closed.items()]}
+
+    taken = rc.without_closed(context, answer)
+
+    assert [item["path"] for item in taken["files"]] == ["PetsApiTest.java"] and taken["closed"] == {"OwnersApiTest.java": ["send"]}
+    assert rc.without_closed(context, {**answer, "files": [{"file_id": BEFORE[path][0], "path": path, "content": text} for path, text in honest.items()]})["files"][0]["path"] == "OwnersApiTest.java"
+    assert len(groups) == 1  # one answer of the stand (rule 2) is one group, whichever file its tests are in: the two files hold tests of G1
+    assert rc._closed_groups(context, "OwnersApiTest.java") == ["G1"] and rc._closed_groups(context, "PetsApiTest.java") == ["G1"] and rc._closed_groups(context, "No.java") == []
+
+
+def test_a_set_aside_file_leaves_the_groups_that_have_a_test_in_it_and_no_other() -> None:
+    context = {"before": {"A.java": ("F1", ""), "B.java": ("F2", "")}, "tables": {"names": {"F1::S1": "A.one", "F1::S2": "A.two", "F2::S1": "B.three"}},
+               "groups": [{"tests": ["A.one"]}, {"tests": ["B.three"]}, {"tests": ["A.two", "B.three"]}]}
+
+    assert repair_circle._closed_groups(context, "A.java") == ["G1", "G3"] and repair_circle._closed_groups(context, "B.java") == ["G2", "G3"]
+
+
+def test_the_repairer_is_told_that_the_helper_of_the_checked_request_is_not_its_own_and_that_its_file_goes_aside_whole() -> None:
+    text = (step_size.PACK / "skills" / "tc-to-autotest" / "modes" / "repair.md").read_text(encoding="utf-8")
+
+    assert "**The helper through which the checked request itself goes** (`send`, a builder of the address, the user, the token) **is not yours:**" in text
+    assert "a file that changes it is set aside whole, with its other changes, and the person mends it" in text
+    assert "the helpers those tests call that only prepare data" in text and "where the change does not touch a check" not in text
+
+
+def test_the_words_to_the_person_are_the_leads_and_every_place_that_tells_a_set_aside_file_says_them() -> None:
+    from tools import run_report
+
+    words = repair_circle.CLOSED_WORDS
+    assert words == ("эту группу починка не берёт: правка меняет сам запрос. Если дело в доступе или токене (CSRF, Authorization) — поправьте общий помощник сами, "
+                     "тесты и отчёт сохранятся.")
+    state = {"generator": "ответил", "reviewer": "не просили", "files": 0, "verdict": None, "disagree": [], "refused": {}, "closed": 1}
+    assert words in repair_circle.state_text(state) and words not in repair_circle.state_text({**state, "closed": 0})
+    lines = run_report._repair_lines({"repair": {"state": state, "verdicts": [], "files": [], "shared": [], "self": None,
+                                                  "closed": [{"path": "OwnersApiTest.java", "helpers": ["send", "send"], "groups": ["G1", "G3"]}]}})
+    assert len(lines) == 2 and "OwnersApiTest.java" in lines[0] and "(send)" in lines[0] and "G1, G3" in lines[0] and words in lines[0]

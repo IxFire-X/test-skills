@@ -1064,6 +1064,10 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
         lines.append(f"> Починка: правка предложена в файлах — {len(found['files'])}; в проект она не записана; {review}.")
     for row in (found.get("shared") or [])[:3]:
         lines.append(f"> Починка: изменённый помощник подготовки {escape_inline(str(row['helper']))} готовит данные и кейсам, которые чинить не просили ({escape_inline(', '.join(row['cases'][:5]))}): они его тоже получат.")
+    for row in (found.get("closed") or [])[:3]:
+        (words,) = execution_gate.from_mode_b("repair_circle", "CLOSED_WORDS")
+        lines.append(f"> Починка: в файле {escape_inline(str(row['path']))} правщик изменил помощника, через которого идёт проверяемый запрос ({escape_inline(', '.join(dict.fromkeys(row['helpers'])))}); "
+                     f"тесты этого файла (группы {escape_inline(', '.join(row['groups']) or '—')}) в правку не вошли — {words}")
     if state.get("generator") == "спросили":
         said = f" (отклонено ответов: {state['refused']['generator']})" if (state.get("refused") or {}).get("generator") else ""
         lines.append(f"> Починка: правщик запрошен, ответа, который можно принять, нет{said}; правка не предложена, тесты не менялись.")
