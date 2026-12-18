@@ -252,8 +252,8 @@ CLOSED_WORDS = ("эту группу починка не берёт: правк�
                 "тесты и отчёт сохранятся.")  # what the person is told of a file set aside
 OUTSIDE_WORDS = ("в файле нет тестов (общий клиент, базовый класс), и по нему не видно, идёт ли через него проверяемый запрос, — починка такой файл не берёт. "
                  "Если дело в нём — поправьте его сами, тесты и отчёт сохранятся.")  # what the person is told of a file with no test in it that the repair changed
-SET_ASIDE_NOTE = ("правка отложена: она меняет не тест, а код, через который идёт проверяемый запрос (помощник, общий клиент) — его поправит человек; "
-                  "второй моделью не проверено")  # the answer of the repairer whose every file is set aside: the model blamed the test, nobody blamed the application
+SET_ASIDE_NOTE = ("правка отложена: файлы с ней починка не берёт (помощник запроса или файл без тестов) — их поправит человек; "
+                  "второй моделью не проверено")  # the answer of the repairer whose every file is set aside: said of neither kind of file more than is known of both
 UNSURE_RULE = "П10"  # the guard does not read the file with certainty: such a file is refused, never set aside — the repairer's repeat may mend it
 SAME_ANSWER_TESTS = 5  # selected tests behind one answer of the stand, at least: a few are a failure, so many are the stand's or the application's to look at first
 APP_FIRST = "Это один и тот же ответ на все эти тесты: так отвечают приложение или стенд (адрес, доступ, версия), когда тесты ни при чём — сначала проверьте их. "
@@ -262,6 +262,15 @@ HOW = ("Показать человеку: `text` как есть, слово в
        "после «закрыть» — `close`.",
        "Не делать: не править тесты и проект самому, не просить второй запуск тестов — починка ничего не записывает в проект, её итог — строки отчёта.")  # what the agent does with the question: the guide holds one line, the rest is here
 EMPTY_REPAIR_NOTE = "модель считает неправым приложение; второй моделью не проверено"  # the answer of the repairer in which every group of the set-up is the application's: no file, no reviewer
+
+
+def repair_note(answer: Mapping[str, Any]) -> str:
+    """The word of the status over an answer of the repairer that has no file to review: its files were set aside (``SET_ASIDE_NOTE``, and, where the model also called a group the
+    application's, that as the second sentence), or the model called the application wrong and changed nothing (``EMPTY_REPAIR_NOTE``)."""
+    if not answer.get("closed"):
+        return EMPTY_REPAIR_NOTE
+    blamed = any(isinstance(item, Mapping) and item.get("side") == "application" for item in answer.get("verdicts") or [])
+    return SET_ASIDE_NOTE + (". Модель считает неправым приложение." if blamed else "")
 
 
 def _plural(number: int, one: str, few: str, many: str) -> str:

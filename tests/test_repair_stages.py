@@ -742,6 +742,19 @@ def test_an_answer_that_blames_the_test_and_has_only_a_file_set_aside_is_not_tol
     assert note == repair_circle.SET_ASIDE_NOTE and note != repair_circle.EMPTY_REPAIR_NOTE
 
 
+def test_the_status_of_files_set_aside_beside_a_verdict_of_the_application_says_both(offered, monkeypatch: pytest.MonkeyPatch) -> None:
+    _project_dir, run_root, attempt_id = offered
+    _closing_guard(monkeypatch, run_root, attempt_id)
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+    taken = repair_circle.answer_of(run_root, attempt_id)
+    monkeypatch.setattr(repair_circle, "answer_of", lambda *args: {**taken, "verdicts": [{**taken["verdicts"][0], "side": "application"}]})
+
+    note = durable_status(run_root)["repair_note"]
+
+    assert note.startswith(repair_circle.SET_ASIDE_NOTE) and note.endswith("Модель считает неправым приложение."), note
+
+
 def test_a_file_with_no_test_in_it_is_set_aside_in_the_status_the_report_and_the_view_of_the_reviewer_with_its_own_words(offered, monkeypatch: pytest.MonkeyPatch) -> None:
     project, run_root, attempt_id = offered
     path = _generated(run_root, attempt_id)["path"]

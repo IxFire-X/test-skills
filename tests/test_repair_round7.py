@@ -1,9 +1,9 @@
-"""C20 step 3, round 7 (the code review of the stack, 18.12): a taken file may not call what only a file set aside has."""
+"""C20 step 3, round 7 (the code review of the stack, 18.12): a taken file may not call what only a file set aside has; what the note of the status says of a file set aside."""
 from __future__ import annotations
 
 from tests.test_repair_round6 import CLIENT, CLIENT_SENT, WITH_CLIENT
 from tests.test_repair_two_files import HONEST, _check
-from tools import autotest_guard
+from tools import autotest_guard, repair_circle
 
 # ---- point 1: the file set aside is needed by the file taken ---------------------------------------------------------------------------------
 
@@ -80,3 +80,32 @@ def test_a_call_of_a_method_that_stands_in_no_file_set_aside_is_left_to_the_guar
     rows, report = _check({"OwnersApiTest.java": OWNERS_CALLS}, before=WITH_CLIENT)
 
     assert not report["closed"] and rows == []  # nothing is set aside here, so nothing is lost by it
+
+
+# ---- point 2 and point 3: what the note of the status says of the files set aside -------------------------------------------------------------
+
+CLOSED = {"closed": {"ApiClient.java": ["call"]}, "outside": ["ApiClient.java"], "files": [], "verdicts": [{"group": "G1", "side": "test"}]}
+
+
+def test_the_note_of_files_set_aside_does_not_say_what_they_are_or_that_the_request_goes_through_them() -> None:
+    note = repair_circle.repair_note(CLOSED)
+
+    assert "через который идёт" not in note and "приложени" not in note  # a file with no test is not known to hold the helper of the request
+    assert "правка отложена" in note and "человек" in note and "второй моделью не проверено" in note
+
+
+def test_the_note_is_the_same_for_a_helper_of_the_request_and_for_a_file_with_no_test() -> None:
+    helper = {**CLOSED, "outside": []}
+
+    assert repair_circle.repair_note(helper) == repair_circle.repair_note(CLOSED) == repair_circle.SET_ASIDE_NOTE
+
+
+def test_a_verdict_of_the_application_beside_files_set_aside_is_the_second_sentence_of_the_note() -> None:
+    note = repair_circle.repair_note({**CLOSED, "verdicts": [{"group": "G1", "side": "test"}, {"group": "G2", "side": "application"}]})
+
+    assert note.startswith(repair_circle.SET_ASIDE_NOTE) and note.endswith("Модель считает неправым приложение.")
+    assert note.count("правка отложена") == 1
+
+
+def test_the_answer_of_the_application_with_no_file_keeps_its_own_note() -> None:
+    assert repair_circle.repair_note({"files": [], "verdicts": [{"group": "G1", "side": "application"}]}) == repair_circle.EMPTY_REPAIR_NOTE

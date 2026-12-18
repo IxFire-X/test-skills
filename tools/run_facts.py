@@ -386,7 +386,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                 if taken.get("files"):
                     next_artifact = AUTOMATION_REVIEW
                 else:  # no file to review: the model called the application wrong, or its files were set aside whole — the person is told which
-                    next_artifact, repair_facts = CLOSURE, {"repair_note": execution_gate.from_mode_b("repair_circle", "SET_ASIDE_NOTE" if taken.get("closed") else "EMPTY_REPAIR_NOTE")[0]}
+                    next_artifact, repair_facts = CLOSURE, {"repair_note": execution_gate.from_mode_b("repair_circle", "repair_note")[0](taken)}
             elif stage_id == REPAIR_REVIEWER:
                 next_artifact = CLOSURE
             elif stage_id.startswith("autotest-reviewer:"):
