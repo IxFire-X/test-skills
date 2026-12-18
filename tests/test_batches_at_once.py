@@ -1,0 +1,388 @@
+"""v0.10, C26, step 3: the batches of the generator go in waves — the first batch alone, then the others at once (``status`` names them: ``ready``), as many as
+``limits.parts_at_once`` allows (1 by default: one after another, the words of ``status`` and the bytes of the requests are the old ones); the batches are accepted in any
+order and the set is the same bytes; it is assembled by the answer that completes it."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests.helpers_canon import batch_fragment, batch_header, batch_plan, letter_digest, refresh_digest
+from tests.helpers_run import ROOT, durable_status, generator_run, new_run, stage_call, step_events, write_slot
+from tools import pilot_state, step_size
+from tools.orchestrate_test_case_revision import journal_assembly
+
+
+def build_run(tmp_path: Path, count: int = 4, limit: int | None = None) -> dict:
+    """A run with the marker, the header and a plan of *count* batches (a requirement each) and a fragment for each; no request of the generator yet.
+    *limit*: ``limits.parts_at_once`` of the ``.skillsrc`` the run froze."""
+    from tools.pilot_state import derive_state, publish_context_selection, publish_generator_input, publish_model_request, publish_model_stage_artifact
+    from tools.project_inventory import read_execution_baseline, read_inventory_receipt, select_context_batches
+
+    project = tmp_path / "project"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "evidence.py").write_text("value = 1\n", encoding="utf-8")
+    if limit is not None:
+        (project / ".skillsrc").write_text(json.dumps({"project": {"name": "p", "language": "python"}, "limits": {"parts_at_once": limit}}), encoding="utf-8")
+    run_root, attempt_id = new_run(project)
+    attempt = next(row for row in derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)
+    baseline = read_execution_baseline(run_root.parent.parent, run_root, run_root / "baselines" / (attempt["baseline_digest"].removeprefix("sha256:") + ".json"))
+    inventory = read_inventory_receipt(run_root.parent.parent, run_root, run_root / "inventories" / (baseline["inventory_digest"].removeprefix("sha256:") + ".json"))
+    selected = select_context_batches(inventory, project, [next(item["opaque_id"] for item in inventory["files"] if item["project_path"] == "src/evidence.py")], byte_budget=4096)[0]["receipt"]
+    context = publish_context_selection(run_root, attempt_id, selected)
+    header = batch_header()
+    requirements = [{"source_requirement_id": f"SREQ-r{i}", "display_order": i, "text": f"Требование {i}", "provenance": [f"source:r{i}"], "digest": letter_digest("abcdefghij"[i - 1])}
+                    for i in range(1, count + 1)]
+    plan = batch_plan(header, context, requirements)
+    assert len(plan["batches"]) == count
+    values = [batch_fragment(plan, context, index) for index in range(count)]
+    marker = {"schema_version": "5.0.0", "stage": "context-marker", "warnings": [],
+              "artifacts": {"analytics_documentation": {"requirements": [dict(row) for row in plan["source_requirements"]]}, "source_code_and_diff": {"sources": ["src/evidence.py — immutable test source"]}}}
+    publish_model_request(run_root, attempt_id, "context-marker:baseline", model_id="model-context", invocation_id=f"context-{attempt_id}",
+                          input_digests=[baseline["requirements"]["digest"], baseline["inventory_digest"], context["digest"]])
+    publish_model_stage_artifact(run_root, attempt_id, "context-marker:baseline", marker)
+    publish_generator_input(run_root, attempt_id, "header", header)
+    publish_generator_input(run_root, attempt_id, "plan", plan)
+    return {"root": run_root, "attempt_id": attempt_id, "project": project, "plan": plan, "context": context, "values": values,
+            "stages": [f"tc-generator:{row['batch_id']}" for row in plan["batches"]]}
+
+
+def _label(index: int) -> tuple[str, ...]:
+    return ("--model-id", "model-1", "--invocation-id", f"batch-{index}")
+
+
+def _prepare(capsys: pytest.CaptureFixture[str], run: dict, index: int) -> tuple[int, dict]:
+    """The agent of one batch (numbered from 1): its own label."""
+    return stage_call(capsys, "prepare", run["root"], run["stages"][index - 1], *_label(index))
+
+
+def _go(capsys: pytest.CaptureFixture[str], run: dict, index: int, value: object | None = None) -> dict:
+    """``prepare`` the batch, put its fragment in the slot, ``submit``; both must go."""
+    code, said = _prepare(capsys, run, index)
+    assert code == 0, json.dumps(said, ensure_ascii=False)[:1500]
+    write_slot(run["root"], run["stages"][index - 1], run["values"][index - 1] if value is None else value)
+    code, said = stage_call(capsys, "submit", run["root"], run["stages"][index - 1])
+    assert code == 0, json.dumps(said, ensure_ascii=False)[:1500]
+    return said["result"]
+
+
+def _words(rows: list[dict]) -> list[tuple[str, str]]:
+    return [(row["verb"], row["stage"]) for row in rows]
+
+
+def _stage(run: dict, index: int) -> str:
+    return run["stages"][index - 1]
+
+
+def _set_of(run: dict) -> dict:
+    """The set of the cases the journal gives: the bytes and the numbers of the cases."""
+    candidate, receipt, _fragments = journal_assembly(run["root"], run["attempt_id"])
+    return {"document": json.dumps(candidate, ensure_ascii=False, sort_keys=True), "numbers": [(case["case_id"], case["display_order"]) for case in candidate["test_cases"]],
+            "document_digest": receipt["document_digest"]}
+
+
+# ---- what status says ---------------------------------------------------------------------------------------------------------
+
+def test_before_the_first_batch_is_answered_status_names_its_one_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    assert _words(durable_status(run["root"])["ready"]) == [("prepare", _stage(run, 1))]
+    assert _prepare(capsys, run, 1)[0] == 0
+    assert _words(durable_status(run["root"])["ready"]) == [("submit", _stage(run, 1))]
+
+
+def test_after_the_first_batch_status_names_the_others(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    found = durable_status(run["root"])
+    assert _words(found["ready"]) == [("prepare", _stage(run, 2)), ("prepare", _stage(run, 3)), ("prepare", _stage(run, 4))]
+    assert found["next"] == {"verb": "prepare", "stage": _stage(run, 2)} and found["ready"][0]["next_command"] == found["next_command"]
+
+
+def test_each_ready_batch_has_the_command_of_its_own_stage(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    for index, row in enumerate(durable_status(run["root"])["ready"], start=2):
+        assert " -m tools.api prepare --run-root " in row["next_command"] and row["next_command"].endswith(f' --stage "{_stage(run, index)}"')
+
+
+def test_the_limit_caps_the_ready_batches(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=2)
+    _go(capsys, run, 1)
+    assert _words(durable_status(run["root"])["ready"]) == [("prepare", _stage(run, 2)), ("prepare", _stage(run, 3))]
+
+
+def test_a_batch_in_flight_comes_first_and_is_next(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    assert _prepare(capsys, run, 3)[0] == 0
+    found = durable_status(run["root"])
+    assert _words(found["ready"]) == [("submit", _stage(run, 3)), ("prepare", _stage(run, 2)), ("prepare", _stage(run, 4))]
+    assert found["next"] == {"verb": "submit", "stage": _stage(run, 3)}
+
+
+def test_the_batch_left_alone_is_one_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    for index in (1, 3, 2):
+        _go(capsys, run, index)
+    assert _words(durable_status(run["root"])["ready"]) == [("prepare", _stage(run, 4))]
+
+
+def test_at_one_batch_there_is_no_ready_and_the_next_is_the_old_one(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path)
+    _go(capsys, run, 1)
+    found = durable_status(run["root"])
+    assert "ready" not in found and found["next"] == {"verb": "prepare", "stage": _stage(run, 2)}
+    code, said = _prepare(capsys, run, 3)
+    assert code != 0 and "STAGE_WAITS" in json.dumps(said, ensure_ascii=False) and _stage(run, 2) in json.dumps(said, ensure_ascii=False)
+
+
+def test_no_batch_goes_before_the_first_is_answered(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    for index in (2, 3):
+        code, said = _prepare(capsys, run, index)
+        assert code != 0 and "STAGE_WAITS" in json.dumps(said, ensure_ascii=False)
+
+
+def test_a_later_batch_does_not_wait_for_the_one_before_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    assert _prepare(capsys, run, 3)[0] == 0 and _prepare(capsys, run, 4)[0] == 0
+
+
+def test_a_run_of_one_or_two_batches_never_reads_the_limit(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The limit matters from the third batch on: a shorter run is the one it was, with no read of the file added."""
+    run = build_run(tmp_path, count=2)
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("the limit is read in a run of two batches")
+
+    monkeypatch.setattr(step_size, "parts_at_once", refuse)
+    durable_status(run["root"])
+    _go(capsys, run, 1)
+    durable_status(run["root"])
+    _go(capsys, run, 2)
+
+
+# ---- the order of the answers changes nothing ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("order", [(3, 2, 4), (2, 4, 3), (4, 3, 2), (4, 2, 3), (3, 4, 2)])
+def test_the_set_is_the_same_whatever_the_order_the_batches_are_accepted(tmp_path: Path, capsys: pytest.CaptureFixture[str], order: tuple[int, ...]) -> None:
+    reference = build_run(tmp_path / "reference", limit=3)
+    for index in (1, 2, 3, 4):
+        _go(capsys, reference, index)
+    run = build_run(tmp_path / "waves", limit=3)
+    _go(capsys, run, 1)
+    for index in order:
+        _go(capsys, run, index)
+    assert _set_of(run) == _set_of(reference)
+    assert [number for number, _order in _set_of(run)["numbers"]] == sorted(number for number, _order in _set_of(run)["numbers"])  # the numbers go by the plan, not by the answers
+
+
+def test_only_the_answer_that_completes_the_set_gives_the_candidate(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    results = {index: _go(capsys, run, index) for index in (4, 2, 3)}
+    assert ["candidate" in results[index] for index in (4, 2, 3)] == [False, False, True]
+    assert results[3]["candidate"]["cases"] == 4 and results[3]["candidate"]["document_digest"] == _set_of(run)["document_digest"]
+
+
+def test_the_set_is_assembled_once_by_the_answer_that_completes_it(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import batch_assembly
+
+    calls: list[int] = []
+    real = batch_assembly.assemble_candidate.__wrapped__ if hasattr(batch_assembly.assemble_candidate, "__wrapped__") else batch_assembly.assemble_candidate
+    monkeypatch.setattr(batch_assembly, "assemble_candidate", lambda header, plan, fragments: (calls.append(len(fragments)), real(header, plan, fragments))[1])
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    calls.clear()
+    for index in (4, 2):
+        _go(capsys, run, index)
+    assert calls == []  # the set is not whole: no assembly yet
+    _go(capsys, run, 3)
+    assert calls and set(calls) == {4}
+
+
+def test_a_refused_set_leaves_the_answer_that_completes_it_unwritten(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import batch_assembly
+
+    run = build_run(tmp_path, limit=3)
+    for index in (1, 4, 2):
+        _go(capsys, run, index)
+    assert _prepare(capsys, run, 3)[0] == 0
+    write_slot(run["root"], _stage(run, 3), run["values"][2])
+    real = batch_assembly.assemble_candidate
+    monkeypatch.setattr(batch_assembly, "assemble_candidate", lambda *_args: (_ for _ in ()).throw(batch_assembly.BatchAssemblyError("BATCH_SEMANTIC_CONFLICT", "the set is not whole")))
+    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 3))
+    assert code != 0 and "BATCH_SEMANTIC_CONFLICT" in json.dumps(said, ensure_ascii=False)
+    assert f"MODEL_RESPONSE_RECEIVED:{_stage(run, 3)}" not in step_events(run["root"])
+    monkeypatch.setattr(batch_assembly, "assemble_candidate", real)
+    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 3))  # the one retry is there
+    assert code == 0 and said["result"]["candidate"]["cases"] == 4
+
+
+def test_a_batch_that_failed_does_not_stop_the_others(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    for index in (2, 3, 4):
+        assert _prepare(capsys, run, index)[0] == 0
+    write_slot(run["root"], _stage(run, 3), {"not": "a fragment"})
+    assert stage_call(capsys, "submit", run["root"], _stage(run, 3))[0] != 0
+    for index in (2, 4):
+        write_slot(run["root"], _stage(run, index), run["values"][index - 1])
+        assert stage_call(capsys, "submit", run["root"], _stage(run, index))[0] == 0
+    assert _words(durable_status(run["root"])["ready"]) == [("submit", _stage(run, 3))]
+    write_slot(run["root"], _stage(run, 3), run["values"][2])
+    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 3))
+    assert code == 0 and said["result"]["candidate"]["cases"] == 4
+
+
+# ---- the answers of the last batches at the same moment ---------------------------------------------------------------------
+
+def test_the_answers_of_the_last_three_batches_at_the_same_moment_leave_a_whole_journal_and_one_assembly(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The risk of the step: each of the three decides «I am not the last» on the journal it read before the others wrote — and none assembles the set."""
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    for index in (2, 3, 4):
+        assert _prepare(capsys, run, index)[0] == 0
+        write_slot(run["root"], _stage(run, index), run["values"][index - 1])
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    calls = [subprocess.Popen([sys.executable, "-B", "-m", "tools.api", "submit", "--run-root", str(run["root"]), "--stage", _stage(run, index)], cwd=ROOT, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8") for index in (2, 3, 4)]
+    answers = [(call.wait(timeout=180), json.loads(call.stdout.read() or "{}")) for call in calls]
+    assert [code for code, _ in answers] == [0, 0, 0], answers
+    assert sum("candidate" in out["result"] for _, out in answers) == 1  # one assembly, whichever answer was the last to be written
+    events = step_events(run["root"])  # the journal reads back whole: no writer overtook another
+    assert sum(event.startswith("MODEL_RESPONSE_RECEIVED:tc-generator:BATCH-") for event in events) == 4
+    assert _set_of(run)["document_digest"] == next(out["result"]["candidate"]["document_digest"] for _, out in answers if "candidate" in out["result"])
+
+
+# ---- the operations the later batches take -----------------------------------------------------------------------------------
+
+def _receipt_of(run: dict, index: int) -> dict:
+    """The receipt of the capabilities of the batches before the batch: what it took and from whom."""
+    batch_id = run["plan"]["batches"][index - 1]["batch_id"]
+    return json.loads(next((run["root"] / "receipts").glob(f"*.prior-capabilities-{batch_id}.json")).read_text(encoding="utf-8"))["prior_capabilities"]
+
+
+def test_a_later_batch_takes_the_capabilities_of_the_first_one_only_and_the_receipt_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    for index in (1, 2):
+        _go(capsys, run, index)
+    assert _prepare(capsys, run, 3)[0] == 0
+    prior = _receipt_of(run, 3)
+    assert [row["batch_id"] for row in prior["fragment_digests"]] == [run["plan"]["batches"][0]["batch_id"]] and prior["composition"] == "first"
+
+
+def test_at_one_batch_the_capabilities_are_those_of_every_earlier_batch_and_the_receipt_has_no_new_word(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path)
+    for index in (1, 2):
+        _go(capsys, run, index)
+    assert _prepare(capsys, run, 3)[0] == 0
+    prior = _receipt_of(run, 3)
+    assert [row["batch_id"] for row in prior["fragment_digests"]] == [row["batch_id"] for row in run["plan"]["batches"][:2]] and "composition" not in prior
+
+
+def test_the_second_batch_takes_the_first_one_in_either_way(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """For batch 2 the first batch is every earlier batch: the same set and the same words as in the line."""
+    waves = build_run(tmp_path / "waves", limit=3)
+    line = build_run(tmp_path / "line")
+    for run in (waves, line):
+        _declare(run, 1, _capability("open", "-a"))
+        _go(capsys, run, 1)
+        assert _prepare(capsys, run, 2)[0] == 0
+    first, second = _receipt_of(waves, 2), _receipt_of(line, 2)
+    assert len(first["fragment_digests"]) == 1 and "composition" not in first and "composition" not in second
+    assert first["operation_capabilities"] == second["operation_capabilities"]
+
+
+def test_a_limit_changed_after_the_request_does_not_break_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The receipt says what it took; the check reads that, not the limit: a .skillsrc edited after the scan gives the defaults (``run_limits``) and the run goes on."""
+    run = build_run(tmp_path, limit=3)
+    for index in (1, 2):
+        _go(capsys, run, index)
+    assert _prepare(capsys, run, 3)[0] == 0 and _receipt_of(run, 3)["composition"] == "first"
+    monkeypatch.setattr(pilot_state, "frozen_skillsrc_matches", lambda *_args: False)  # the file is no longer the one the run froze
+    write_slot(run["root"], _stage(run, 3), run["values"][2])
+    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 3))
+    assert code == 0, json.dumps(said, ensure_ascii=False)[:1500]
+    assert _go(capsys, run, 4)["candidate"]["cases"] == 4
+
+
+def _declare(run: dict, index: int, *capabilities: dict) -> None:
+    """The capabilities batch *index* (from 1) declares in the fragment it will answer with."""
+    run["values"][index - 1]["operation_capabilities"] = list(capabilities)
+    refresh_digest(run["values"][index - 1])
+
+
+def _capability(action: str, words: str = "") -> dict:
+    """A capability described in its *words* (the provenance): the same action in other words is another set of bytes."""
+    return {"capability_id": f"CAP-{action}", "adapter": "native", "action": action, "arguments": [], "results": [], "provenance": [f"source:cap{words}"]}
+
+
+def _two_describe_the_same_capabilities(tmp_path: Path) -> dict:
+    """Batches 2 and 3 declare the same two capabilities, each in its own words; the first and the fourth none."""
+    run = build_run(tmp_path, limit=3)
+    _declare(run, 1)
+    _declare(run, 2, _capability("open", "-a"), _capability("close", "-a"))
+    _declare(run, 3, _capability("open", "-b"), _capability("close", "-b"))
+    _declare(run, 4)
+    return run
+
+
+def test_the_batch_accepted_second_that_differs_in_an_operation_is_refused_with_every_difference(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _two_describe_the_same_capabilities(tmp_path)
+    for index in (1, 3):  # the third is accepted before the second: its words win
+        _go(capsys, run, index)
+    assert _prepare(capsys, run, 2)[0] == 0
+    write_slot(run["root"], _stage(run, 2), run["values"][1])
+    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 2))
+    text = json.dumps(said, ensure_ascii=False)
+    assert code != 0 and "BATCH_CAPABILITY_CONFLICT" in text and "CAP-open" in text and "CAP-close" in text  # both differences, one refusal
+    assert f"MODEL_RESPONSE_RECEIVED:{_stage(run, 2)}" not in step_events(run["root"])
+
+
+def test_the_refused_batch_is_taken_once_it_says_the_words_of_the_first_accepted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _two_describe_the_same_capabilities(tmp_path)
+    for index in (1, 3):
+        _go(capsys, run, index)
+    run["values"][1]["operation_capabilities"] = json.loads(json.dumps(run["values"][2]["operation_capabilities"]))
+    refresh_digest(run["values"][1])
+    _go(capsys, run, 2)
+    assert _go(capsys, run, 4)["candidate"]["cases"] == 4
+
+
+def test_the_words_of_the_first_accepted_win_in_the_other_order_too(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _two_describe_the_same_capabilities(tmp_path)
+    for index in (1, 2):  # now the second is accepted first and the third is the one refused
+        _go(capsys, run, index)
+    assert _prepare(capsys, run, 3)[0] == 0
+    write_slot(run["root"], _stage(run, 3), run["values"][2])
+    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 3))
+    assert code != 0 and "BATCH_CAPABILITY_CONFLICT" in json.dumps(said, ensure_ascii=False)
+
+
+def test_one_difference_in_an_operation_says_what_it_said_before(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """One refusal of a capability keeps its words — the batches one after another say the same as in v0.9."""
+    run = build_run(tmp_path)
+    _declare(run, 1, _capability("open", "-a"))
+    _declare(run, 2, _capability("open", "-b"))
+    _go(capsys, run, 1)
+    assert _prepare(capsys, run, 2)[0] == 0
+    write_slot(run["root"], _stage(run, 2), run["values"][1])
+    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 2))
+    text = json.dumps(said, ensure_ascii=False)
+    assert code != 0 and "capability CAP-open differs from capability CAP-open of another batch; take it verbatim from the prior capabilities input" in text and "CAP-close" not in text
+
+
+def test_the_sample_generator_run_of_two_batches_goes_as_it_went(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The two batches of the plain fixture one after another: the second's request holds both the first's capabilities, no word of waves."""
+    run = generator_run(tmp_path)
+    for index in (0, 1):
+        assert stage_call(capsys, "prepare", run["root"], run["stages"][index])[0] == 0
+        write_slot(run["root"], run["stages"][index], run["values"][index])
+        assert stage_call(capsys, "submit", run["root"], run["stages"][index])[0] == 0
+    assert "ready" not in durable_status(run["root"]) and pilot_state.derive_state(run["root"])["events"]
