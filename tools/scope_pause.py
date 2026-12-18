@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -33,6 +33,8 @@ ROUND_LINE = "без остановки: круг вопросов уже был
 ROUNDS_READ = 5  # the earlier runs of the project `round_before` reads; past them the run stops as usual
 ANCHOR = 40  # characters of the start of the words of an earlier requirement looked for at the start of the lines of the document as it is now
 LABEL_ROOM = 12  # characters the mark of a requirement («FR-02.») may take before them
+BARE = str.maketrans({"*": None, "`": None, "|": " "})  # the markup of a line of the document the marking leaves out: bold, code, the cell of a table
+HEADING_WORD = "Requirement:"  # the word of a heading of an OpenSpec requirement
 SHORTEST = 8  # words shorter than this find no line: the requirement of the earlier marking keeps its old place
 THEME_MIN = 2  # requirements whose question the marker put under the theme «статус» or «текст» that stop the run (or one that says the code answers 5xx)
 THEMES_STOPPING = ("статус", "текст")
@@ -503,28 +505,61 @@ def _first_place(requirement: Mapping[str, Any]) -> tuple[str, int] | None:
     return (path, line) if path and line is not None else None
 
 
+def _bare(text: str) -> str:
+    """A line without the markup (``BARE``) in single blanks."""
+    return " ".join(text.translate(BARE).split())
+
+
+def _lead(text: Any) -> str:
+    """The first line of the words of a requirement, without the markup, the mark of a heading and its word «Requirement:», and not longer than ``ANCHOR``."""
+    lead = next((line for line in str(text or "").splitlines() if line.strip()), "")
+    bare = _bare(lead).lstrip("#").lstrip()
+    return (bare[len(HEADING_WORD):].lstrip() if bare.startswith(HEADING_WORD) else bare)[:ANCHOR]
+
+
+def _once(path: str, lead: str, texts: Mapping[str, str], bare: dict[str, tuple[str, list[int]]]) -> tuple[str, int] | None:
+    """``(path, line)`` of the one line of the document without markup that holds *lead*; None where no line holds it, two do, or it is shorter than ``SHORTEST``.  The document is one string
+    of its lines without markup (a line of *lead* has no line break), read once: a search is a pass of the string, not of the lines."""
+    if len(lead) < SHORTEST:
+        return None
+    if path not in bare:
+        lines, starts, at = [_bare(line) for line in texts[path].splitlines()], [], 0
+        for line in lines:
+            starts.append(at)
+            at += len(line) + 1
+        bare[path] = ("\n".join(lines), starts)
+    joined, starts = bare[path]
+    at = joined.find(lead)
+    return (path, bisect_right(starts, at)) if at >= 0 and joined.find(lead, at + 1) < 0 else None
+
+
 def _places(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str], *, moved: bool) -> dict[str, tuple[str, int] | None]:
     """Requirement -> ``(path, line)`` of the line of the document it stands on.  *moved*: the requirement is of an earlier marking and the document was edited since (the human put an answer
     into it): the numbers of the marking do not carry from one run to the next, so the start of its words is looked for at the start of the lines of the document as it is now, nearest its old line —
-    an answer goes to the end of a line, the start stays; where nothing is found the place is not known (None): a line number of the earlier marking may be another requirement's now."""
+    an answer goes to the end of a line, the start stays; where that is not found, the first line of the words — without the markup of the document, its heading mark — is looked for in the
+    lines without markup: it must stand in one line, no more; where nothing is found the place is not known (None): a line number of the earlier marking may be another requirement's now."""
     starts: dict[tuple[str, int], dict[str, list[int]]] = {}
+    bare: dict[str, tuple[str, list[int]]] = {}
     places: dict[str, tuple[str, int] | None] = {}
     for row in requirements:
         first = _first_place(row)
         place = None if moved else first
         words = " ".join(str(row.get("text") or "").split())[:ANCHOR] if moved else ""
-        if first is not None and moved and len(words) >= SHORTEST and first[0] in texts:
+        if first is not None and moved and first[0] in texts:
             path, line = first
-            index = starts.get((path, len(words)))
-            if index is None:
-                index = starts[(path, len(words))] = {}
-                for number, text in enumerate(texts[path].splitlines(), start=1):
-                    folded = " ".join(text.split())
-                    for at in range(min(LABEL_ROOM, max(len(folded) - len(words), 0)) + 1):  # a mark («FR-02.») may stand before the words
-                        index.setdefault(folded[at:at + len(words)], []).append(number)
-            hits = index.get(words)
-            if hits:
-                place = (path, min(hits, key=lambda number: (abs(number - line), number)))
+            if len(words) >= SHORTEST:
+                index = starts.get((path, len(words)))
+                if index is None:
+                    index = starts[(path, len(words))] = {}
+                    for number, text in enumerate(texts[path].splitlines(), start=1):
+                        folded = " ".join(text.split())
+                        for at in range(min(LABEL_ROOM, max(len(folded) - len(words), 0)) + 1):  # a mark («FR-02.») may stand before the words
+                            index.setdefault(folded[at:at + len(words)], []).append(number)
+                hits = index.get(words)
+                if hits:
+                    place = (path, min(hits, key=lambda number: (abs(number - line), number)))
+            if place is None:
+                place = _once(path, _lead(row.get("text")), texts, bare)
         places[str(row["source_requirement_id"])] = place
     return places
 

@@ -184,4 +184,4 @@ def test_a_retold_requirement_finds_no_place_and_the_search_costs_no_more_than_a
     requirements = [{"source_requirement_id": f"SREQ-{n:04d}", "text": f"Пересказ {n}: слова, которых в документе нет", "provenance": [f"docs/big.md:{n * 15 + 1}"]} for n in range(2000)]
     began = time.process_time()
     places = scope_pause._places(requirements, {"docs/big.md": "\n".join(lines)}, moved=True)
-    assert time.process_time() - began < 10 and set(places.values()) == {None}
+    assert time.process_time() - began < 5 and set(places.values()) == {None}
