@@ -162,6 +162,8 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
 
         if advice := model_id_advice(result):
             result["next_command_add"] = advice
+    if not bare and result.get("ready"):  # limits.parts_at_once above 1: each part that may go now comes with its own command, built as the command of next
+        result["ready"] = [{**row, **({"next_command": command} if (command := _next_command(project, Path(run_root), row, None, result.get("reuse"))[0]) else {})} for row in result["ready"]]
     return result
 
 

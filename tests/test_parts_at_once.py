@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from tests.helpers_run import ROOT, durable_status, marker_answer, parts_run, publish_requirements, shared_parts_run, stage_call, write_slot
+from tests.helpers_run import ROOT, durable_status, marker_answer, parts_run, publish_part, publish_requirements, shared_parts_run, stage_call, step_events, write_slot
 from tools import pilot_state, step_size
 from tools.skillsrc_manifest import SkillsrcError, parse_skillsrc_bytes
 from tools.stage_steps import stage_status
@@ -89,10 +92,29 @@ def test_a_part_in_flight_keeps_its_place_under_the_limit(tmp_path: Path, monkey
     assert _words(durable_status(root)["ready"]) == [("submit", _part(3)), ("prepare", _part(1))]
 
 
+def test_the_parts_in_flight_take_the_places_before_a_part_to_begin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _answered_requirements(tmp_path)
+    _at_once(monkeypatch, 2)
+    for index in (2, 3):
+        assert stage_call(capsys, "prepare", root, _part(index), "--model-id", "model-1", "--invocation-id", f"part-{index}")[0] == 0
+    assert _words(durable_status(root)["ready"]) == [("submit", _part(2)), ("submit", _part(3))]
+
+
 def test_before_the_requirements_answer_only_that_step_is_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, *_ = shared_parts_run(tmp_path)
     _at_once(monkeypatch, 3)
     assert _words(durable_status(root)["ready"]) == [("prepare", REQUIREMENTS)]
+
+
+def test_every_part_answered_and_no_merge_the_step_is_that_one_submit_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A merge cut after the last answer: ``submit`` of a part repeats it — the one step, whatever the limit."""
+    root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
+    requirements = publish_requirements(root, attempt_id, baseline)
+    for index, receipt in enumerate(receipts, start=1):
+        publish_part(root, attempt_id, baseline, index, receipt, requirements, _answer(index))
+    _at_once(monkeypatch, 3)
+    found = durable_status(root)
+    assert _words(found["ready"]) == [("submit", _part(3))] and found["next"] == {"verb": "submit", "stage": _part(3)}
 
 
 def test_the_answer_of_a_part_says_which_parts_are_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -150,6 +172,21 @@ def test_the_merge_waits_for_every_part(tmp_path: Path, monkeypatch: pytest.Monk
     _at_once(monkeypatch, 3)
     assert [("merged" in _go(capsys, root, index)[1]["result"]) for index in (3, 1)] == [False, False]
     assert _words(durable_status(root)["ready"]) == [("prepare", _part(2))]
+
+
+def test_the_answers_of_every_part_at_the_same_moment_leave_a_whole_journal_and_one_merge(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _answered_requirements(tmp_path)
+    for index in (1, 2, 3):
+        assert stage_call(capsys, "prepare", root, _part(index), "--model-id", "model-1", "--invocation-id", f"part-{index}")[0] == 0
+        write_slot(root, _part(index), _answer(index))
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    calls = [subprocess.Popen([sys.executable, "-B", "-m", "tools.api", "submit", "--run-root", str(root), "--stage", _part(index)], cwd=ROOT, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8") for index in (1, 2, 3)]
+    answers = [(call.wait(timeout=120), json.loads(call.stdout.read() or "{}")) for call in calls]
+    assert [code for code, _ in answers] == [0, 0, 0] and sum("merged" in out["result"] for _, out in answers) == 1
+    events = step_events(root)  # the journal reads back whole: no writer overtook another
+    assert [event for event in events if event.endswith(":context-marker:baseline")] == ["MODEL_REQUESTED:context-marker:baseline", "MODEL_RESPONSE_RECEIVED:context-marker:baseline"]
+    assert sum(event.startswith("MODEL_RESPONSE_RECEIVED:context-marker:batch-") for event in events) == 3
 
 
 def _skillsrc(limits: str) -> bytes:

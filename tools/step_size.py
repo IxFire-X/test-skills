@@ -126,6 +126,12 @@ def step_window(project: Path, limits: Mapping[str, Any] | None = None) -> int:
     return _limit(project, "step_window_bytes", DEFAULT_WINDOW, zero=True, limits=limits)
 
 
+def parts_at_once(project: Path, limits: Mapping[str, Any] | None = None) -> int:
+    """How many ready parts of the marker may go at the same time (``.skillsrc`` ``limits.parts_at_once``, or of *limits*): 1 by default — one part at a time, as before.
+    The file is read by ``skillsrc_manifest``, which refuses a number outside 1..10: it has no other way in."""
+    return _limit(project, "parts_at_once", 1, limits=limits)
+
+
 class GeneratorContextNotImplemented(ValueError):
     code = "GENERATOR_CONTEXT_NOT_IMPLEMENTED"
 

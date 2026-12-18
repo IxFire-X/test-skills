@@ -69,6 +69,20 @@ def level_derived_note(module: Mapping[str, Any]) -> tuple[str, str] | None:
     return f"уровень автотестов модуля {name} выведен ({value}: {why})", fix
 
 
+PARTS_AT_ONCE_MAX = 10  # the parts of the marker that go at the same time: the most the working server was seen to take together
+
+
+def _validate_parts_at_once(document: Mapping[str, Any]) -> None:
+    """``limits.parts_at_once`` is 1..``PARTS_AT_ONCE_MAX``: another number is refused where the file is read, with its key, its range and the way out — a limit over its bound has no message of its own in the schema."""
+    limits = document.get("limits")
+    value = limits.get("parts_at_once") if isinstance(limits, Mapping) else None
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)) or 1 <= value <= PARTS_AT_ONCE_MAX:
+        return  # absent, or not a number (the schema says what it is)
+    cause = f"limits.parts_at_once: {value} — частей разметки разом от 1 до {PARTS_AT_ONCE_MAX}, по умолчанию 1"
+    raise SkillsrcError("schema_invalid", cause, [{"path": "/limits/parts_at_once", "message": cause}],
+                        fix=f"причина: {cause}. Поставьте в limits.parts_at_once число от 1 до {PARTS_AT_ONCE_MAX} или уберите ключ (части идут по одной); остальное в файле оставьте как есть")
+
+
 def _validate_test_levels(document: Mapping[str, Any]) -> None:
     """A declared ``test.level`` must agree with the keys that say the same: ``stand`` has the address of its stand
     (``service_url_env``), ``in-process`` has neither it nor ``paths.context``.  A derived level is never refused here."""
@@ -323,6 +337,7 @@ def parse_skillsrc_bytes(data: bytes, schema_path: Path | None = None, *, projec
     _validate_unique_module_ids(document)
     _validate_document_paths(document)
     _validate_test_levels(document)
+    _validate_parts_at_once(document)
     _validate_projection_name(document)
     return document
 

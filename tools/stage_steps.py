@@ -851,7 +851,8 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     if family in ("tc-generator", "tc-reviewer") and (refusal := _no_plan(root, state, attempt_id)):  # no step to name: not the plan (it cannot go on), not the family
         return {"next": {"verb": None, "stage": None}, "waiting_for": "human", "recovery": refusal}
-    parts = STEPS[family][0](root) or (STEPS["plan"][0](root) if family == "tc-generator" else [])  # the generator before its plan: the step of the plan
+    marker = context_marker_parts.plan(root) if family == "context-marker" else None  # the plan itself: it says the limit it was made with, and what may go at once
+    parts = marker["parts"] if marker else STEPS[family][0](root) or (STEPS["plan"][0](root) if family == "tc-generator" else [])  # the generator before its plan: the step of the plan
     if not parts:
         return {}
     pending = [part for part in parts if not part["done"]]
@@ -871,4 +872,5 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     verb = "submit" if asked or not pending or ("direct" in step and slot(root, step["stage"]).is_file()) else "prepare"
     model = asked is not None and "by_code" not in step  # a request of the code asks no model
     return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent",
-            **({"budget": _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))})}
+            **({"budget": _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))}),
+            **({"ready": marker["ready"]} if marker and "ready" in marker else {})}  # the parts that may go at once: only with limits.parts_at_once above 1
