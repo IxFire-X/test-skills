@@ -92,9 +92,8 @@ def _batch_stage(batch: Mapping[str, Any]) -> str:
 
 
 def _at_once(root: Path, state: Mapping[str, Any], attempt_id: str) -> int:
-    """``limits.parts_at_once`` the run froze: how many batches after the first may go at the same time; 1 — one after another."""
-    project = project_of(root)
-    return step_size.parts_at_once(project, step_size.run_limits(project, root, state, attempt_id)[0])
+    """``limits.parts_at_once`` the run froze: how many batches after the first may go at the same time; 1 — one after another.  Read once for a command (``run_parts_at_once``)."""
+    return step_size.run_parts_at_once(project_of(root), root, state, attempt_id)
 
 
 def _generator_steps(root: Path) -> list[dict[str, Any]]:
@@ -861,12 +860,11 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
 def _ready_batches(root: Path, state: Mapping[str, Any], attempt_id: str, parts: list[dict[str, Any]], pending: list[dict[str, Any]], step: Mapping[str, Any]) -> list[dict[str, str]] | None:
     """The batches of the generator that may go now, as ``status`` says them (``limits.parts_at_once`` above 1, a plan of three batches or more: with fewer nothing goes beside
     another and ``status`` says no more than ``next``): the batches with no answer that wait for no one — the first alone while it has none —, those asked first, as they are in flight, then by
-    the order of the plan, at most as many as the limit; the first is the step ``next`` names (a journal that asked a batch which waits — no command does — says that step only).  The step of the rework stands alone."""
-    if sum(part["stage"] != REWORK_STAGE for part in parts) < 3 or (at_once := _at_once(root, state, attempt_id)) < 2:
-        return None
+    the order of the plan, at most as many as the limit; the first is the step ``next`` names (a journal that asked a batch which waits — no command does — says that step only).  The step of the rework stands alone.
+    Every batch answered: none — the submit that repeats the last is the step ``next`` names (in waves the last of the plan is not the one that completed the set; with the rework it is its step)."""
     free = [part["stage"] for part in pending if "waits" not in part]
-    if not free:
-        return [{"verb": "submit", "stage": str(parts[-1]["stage"])}]  # every batch answered: submit repeats the last
+    if not free or sum(part["stage"] != REWORK_STAGE for part in parts) < 3 or (at_once := _at_once(root, state, attempt_id)) < 2:  # no batch to go: nothing to read
+        return None
     ordered = sorted(free, key=lambda stage: not _events(state, attempt_id, stage, "MODEL_REQUESTED"))  # stable
     rows = [{"verb": "submit" if _events(state, attempt_id, stage, "MODEL_REQUESTED") else "prepare", "stage": stage} for stage in ordered[:at_once]]
     return rows if rows[0]["stage"] == step["stage"] else [{"verb": "submit", "stage": str(step["stage"])}]

@@ -439,7 +439,7 @@ def _composition_of(project: Path, root: Path, state: Mapping[str, Any], attempt
 
     if _batch_ordinal(batch) < 3:
         return None
-    return PRIOR_FIRST if step_size.parts_at_once(project, step_size.run_limits(project, root, state, attempt_id)[0]) > 1 else None
+    return PRIOR_FIRST if step_size.run_parts_at_once(project, root, state, attempt_id) > 1 else None
 
 
 def _imported_cases(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any] | None:

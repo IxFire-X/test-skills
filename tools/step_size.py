@@ -132,6 +132,21 @@ def parts_at_once(project: Path, limits: Mapping[str, Any] | None = None) -> int
     return _limit(project, "parts_at_once", 1, limits=limits)
 
 
+def run_parts_at_once(project: Path, root: Path, state: Any, attempt_id: str) -> int:
+    """``parts_at_once`` of the limits the run froze, read once for a command: ``status``, the steps of the generator and the request of a batch each ask it, inside one
+    ``closure_cache`` (the command and the next step it says) they take the first answer.  Outside a closure every ask reads."""
+    from tools.run_store import CLOSURE_CACHE  # the cache of the command: a layer below this module, taken at the call as the other readers of it do
+
+    kept = CLOSURE_CACHE.get()
+    key = ("parts-at-once", str(root), attempt_id)
+    if kept is not None and key in kept:
+        return kept[key]
+    value = parts_at_once(project, run_limits(project, root, state, attempt_id)[0])
+    if kept is not None:
+        kept[key] = value
+    return value
+
+
 class GeneratorContextNotImplemented(ValueError):
     code = "GENERATOR_CONTEXT_NOT_IMPLEMENTED"
 

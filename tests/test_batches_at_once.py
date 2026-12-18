@@ -520,12 +520,15 @@ def test_a_batch_command_reads_the_limit_once(tmp_path: Path, capsys: pytest.Cap
 
 
 def test_every_batch_answered_status_names_no_ready_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Nothing is left to go: ``ready`` does not repeat the last batch of the plan (in waves it is not the one that completed the set), ``next`` says the submit."""
+    """Nothing is left to go: ``ready`` does not repeat the last batch of the plan (in waves it is not the one that completed the set); the generator's own step is the submit ``next`` says."""
+    from tools import stage_steps
+
     run = build_run(tmp_path, limit=3)
     for index in (1, 2, 4, 3):
         _go(capsys, run, index)
-    found = durable_status(run["root"])
-    assert "ready" not in found and found["next"] == {"verb": "submit", "stage": _stage(run, 4)}
+    assert "ready" not in durable_status(run["root"])
+    said = stage_steps.stage_status(run["root"], "tc-generator")
+    assert "ready" not in said and said["next"] == {"verb": "submit", "stage": _stage(run, 4)}
 
 
 def test_every_batch_and_the_rework_answered_status_names_no_ready_batch(monkeypatch: pytest.MonkeyPatch) -> None:
