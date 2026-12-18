@@ -250,6 +250,8 @@ CALLS = "до 4 вызовов модели"
 CLOSED_RULE = autotest_guard.CLOSED  # the rule of the guard for the helper through which a checked request goes
 CLOSED_WORDS = ("эту группу починка не берёт: правка меняет сам запрос. Если дело в доступе или токене (CSRF, Authorization) — поправьте общий помощник сами, "
                 "тесты и отчёт сохранятся.")  # what the person is told of a file set aside
+SET_ASIDE_NOTE = ("правка отложена: она меняет не тест, а код, через который идёт проверяемый запрос (помощник, общий клиент) — его поправит человек; "
+                  "второй моделью не проверено")  # the answer of the repairer whose every file is set aside: the model blamed the test, nobody blamed the application
 SAME_ANSWER_TESTS = 5  # selected tests behind one answer of the stand, at least: a few are a failure, so many are the stand's or the application's to look at first
 APP_FIRST = "Это один и тот же ответ на все эти тесты: так отвечают приложение или стенд (адрес, доступ, версия), когда тесты ни при чём — сначала проверьте их. "
 HOW = ("Показать человеку: `text` как есть, слово в слово; выбор его — «да» или «закрыть как есть», за него не отвечать.",

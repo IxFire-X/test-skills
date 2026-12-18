@@ -730,6 +730,18 @@ def test_an_answer_whose_only_file_changes_the_helper_of_the_request_is_taken_wi
     assert repair_circle.CLOSED_WORDS in repair_circle.state_text(repair_circle.repair_state(run_root, attempt_id))
 
 
+def test_an_answer_that_blames_the_test_and_has_only_a_file_set_aside_is_not_told_as_the_application_blamed(offered, monkeypatch: pytest.MonkeyPatch) -> None:
+    _project_dir, run_root, attempt_id = offered
+    _closing_guard(monkeypatch, run_root, attempt_id)
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    note = durable_status(run_root)["repair_note"]
+
+    assert "приложени" not in note, note  # the model blamed the test: the change is set aside, nothing was said of the application
+    assert note == repair_circle.SET_ASIDE_NOTE and note != repair_circle.EMPTY_REPAIR_NOTE
+
+
 def test_the_report_and_the_view_of_the_reviewer_name_the_file_set_aside_and_say_what_the_person_does(offered, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     project, run_root, attempt_id = offered
     path = _closing_guard(monkeypatch, run_root, attempt_id)

@@ -382,10 +382,11 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             elif stage_id.startswith("tc-generator:") and _batches_all_answered(root, attempt_id, responses):
                 next_artifact = REVIEW  # the last answer assembled the candidate; prepare of the review publishes it from the journal
             if stage_id == REPAIR_GENERATOR:  # an answer that changes no file has no review: the closing is next
-                if (execution_gate.from_mode_b("repair_circle", "answer_of")[0](root, attempt_id) or {}).get("files"):  # mode B: asked only where a repair was
+                taken = execution_gate.from_mode_b("repair_circle", "answer_of")[0](root, attempt_id) or {}  # mode B: asked only where a repair was
+                if taken.get("files"):
                     next_artifact = AUTOMATION_REVIEW
-                else:
-                    next_artifact, repair_facts = CLOSURE, {"repair_note": execution_gate.from_mode_b("repair_circle", "EMPTY_REPAIR_NOTE")[0]}
+                else:  # no file to review: the model called the application wrong, or its files were set aside whole — the person is told which
+                    next_artifact, repair_facts = CLOSURE, {"repair_note": execution_gate.from_mode_b("repair_circle", "SET_ASIDE_NOTE" if taken.get("closed") else "EMPTY_REPAIR_NOTE")[0]}
             elif stage_id == REPAIR_REVIEWER:
                 next_artifact = CLOSURE
             elif stage_id.startswith("autotest-reviewer:"):
