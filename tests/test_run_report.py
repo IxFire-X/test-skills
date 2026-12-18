@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -216,7 +217,7 @@ def test_a_data_mismatch_is_in_the_report_by_id_and_count_without_the_values(tmp
     assert DATA_MISMATCH in report["warnings"]
     # FaT-CV2 (2.10): the example also has «3» written as a word in other steps; this test watches the changed step
     assert {"case_id": document["test_cases"][0]["case_id"], "step_id": step["step_id"], "count": 1} in report["data_mismatch"]
-    assert f"{document['test_cases'][0]['case_id']} {step['step_id']}: 1" in markdown
+    assert re.search(rf"ТК-\d+ {step['step_id']}: 1", markdown) and document["test_cases"][0]["case_id"] not in markdown  # the case is said as «ТК-n» in the report (C22 step 3), the step by its id
     assert b"Zebra-Street-77" not in (run_root / "report.json").read_bytes() + markdown.encode("utf-8")
 
 

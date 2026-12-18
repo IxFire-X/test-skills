@@ -94,7 +94,7 @@ def test_the_report_without_a_review_has_no_first_line() -> None:
 def test_failed_tests_with_known_causes_say_how_many() -> None:
     report = {"acceptance": WHOLE, "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": MODE_B, "counts": RED,
               "stops": {"reason_code": None}, "execution_stats": FAILED, "quarantine": [{}] * 2, "failure_groups": [{"rule": "assertion", "count": 1}, {"rule": "other", "count": 1}]}
-    assert _acceptance_lines(report)[2] == "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов, причин: 2. Прогон не принят.**"
+    assert _acceptance_lines(report)[2] == "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов, групп похожих падений: 2. Прогон не принят.**"
 
 
 def _first(first: str) -> str:

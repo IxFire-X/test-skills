@@ -76,7 +76,7 @@ def test_a_run_with_no_accepted_set_has_no_page_and_says_so(tmp_path: Path) -> N
     pack = copy_profile(tmp_path / "pack", "cases-only")
     run = flows._front(pack, tmp_path, "cases-only-v1")
     _report(pack, ("--project", str(run["project"]), "--run", run["run_root"].name))
-    assert (_pages(run), "Страницы приёмки нет: набор не принят." in _markdown(run)) == ([], True)
+    assert (_pages(run), "Страницы приёмки нет: набор ещё не проверен." in _markdown(run)) == ([], True)
 
 
 def test_a_page_that_cannot_be_built_is_one_line_and_the_report_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,7 +205,7 @@ def test_a_candidate_the_review_has_not_accepted_is_no_set_for_the_page(tmp_path
     handed: dict = {}
     assert build_report(run["project"], run["run_root"].name, None, handed)[0]["counts"]["canon_basis"] and handed["document"] is None
     write_report(run["project"], run["run_root"].name)
-    assert (_pages(run), "Страницы приёмки нет: набор не принят." in _markdown(run)) == ([], True)
+    assert (_pages(run), "Страницы приёмки нет: набор ещё не проверен." in _markdown(run)) == ([], True)
 
 
 def test_an_effective_file_that_cannot_be_read_is_handed_as_unreadable(tmp_path: Path) -> None:

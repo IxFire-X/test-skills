@@ -211,7 +211,7 @@ def test_the_summary_tells_the_causes() -> None:
     summary = _acceptance_lines(report)
     assert ("**Одна причина у 6 из 8 упавших автотестов: ответ 403 вместо ожидаемого 201 (6).** Похоже, это одно расхождение, а не 6 дефектов — "
             "разберите её первой: сверьте, что отвечает приложение, что написано в документе и что проверяет тест.") in summary  # approved 02.12, texts-approval-20261202 p. 9
-    assert "упали 8 из 10 методов, причин: 3" in summary[2]
+    assert "упали 8 из 10 методов, групп похожих падений: 3" in summary[2]
 
 
 @pytest.mark.slow

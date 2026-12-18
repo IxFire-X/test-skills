@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,8 @@ NO_PART = "Требования документа"
 HIDDEN = "не показано"  # the word of a line of somebody's text that the rule of requirements.md reads as a password or a token
 TOP = 5  # the main questions of the summary; where all weigh the same, only the first TOP_FLAT
 TOP_FLAT = 3
+NO_SET_LINE = "Набор не принят ревью: загружать в Zephyr нечего."  # the first words of a run with no accepted set: the report only, there is no page
+NOT_REVIEWED_LINE = "Набор ещё не проверен ревью: загружать в Zephyr пока нечего."  # the same where the review did not give a verdict: it did not reach the set, nothing was rejected
 _WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 _SCENE_WORDS = {"WHEN": "Когда", "THEN": "Тогда", "AND": "И", "GIVEN": "Дано"}
 _TRUSTED_CANARIES = ("ALL_CAUGHT", "MOSTLY_CAUGHT")
@@ -236,7 +238,7 @@ def _plural(count: int, one: str, few: str, many: str) -> str:
     return one if count % 10 == 1 and count % 100 != 11 else few if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14 else many
 
 
-def _reason_words(reason: Mapping[str, Any]) -> str:
+def _reason_words(reason: Mapping[str, Any], name: Callable[[str], str] = str) -> str:
     code = reason["code"]
     if code == "NOT_ACCEPTED":
         return "набор не принят ревью"
@@ -250,18 +252,18 @@ def _reason_words(reason: Mapping[str, Any]) -> str:
     if code == "CANARIES":
         found, sown = reason.get("caught"), reason.get("seeded")
         return f"ревьюер нашёл только {found} из {sown} нарочно подложенных ошибок" if isinstance(found, int) and isinstance(sown, int) else "ревьюер нашёл не все нарочно подложенные ошибки"
-    names = list(reason["codes"])
+    names = [name(item) for item in reason["codes"]]  # a number by order is «№ n»: a bare «5» is no number of a document
     more = f" и ещё {len(names) - TOP}" if len(names) > TOP else ""
     if code == "PART_CUT":
         return f"без кейса — части {'требования' if len(names) == 1 else 'требований'} {', '.join(names[:TOP])}{more}"
     return f"без кейса {'осталось требование' if len(names) == 1 else 'остались требования'} {', '.join(names[:TOP])}{more}"
 
 
-def _trust_words(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any]) -> tuple[str, str]:
+def _trust_words(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], name: Callable[[str], str] = str) -> tuple[str, str]:
     """The first words of the report and of the page as ``(head, why)``: the cases may be trusted, or what to look at before they are loaded (two reasons at most)."""
     if reasons:
-        return "Просмотрите кейсы перед загрузкой", "; ".join(_reason_words(reason) for reason in reasons[:2])
-    return "Кейсам можно верить", f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок, у каждого требования есть кейс"
+        return "Кейсы можно загружать в Zephyr после просмотра", "; ".join(_reason_words(reason, name) for reason in reasons[:2])
+    return "Кейсы можно загружать в Zephyr", f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок, у каждого требования есть кейс"
 
 
 def _tests_state(report: Mapping[str, Any]) -> str:
@@ -279,6 +281,12 @@ def _tests_state(report: Mapping[str, Any]) -> str:
     return "unwritten"
 
 
+# the falls that say nothing of the code (the class of ``run_tests.failure_class`` and the stand that did not answer): the words of the line of the code and of the page; only a fall on a check
+# (``check``), in the code of the project (``project``) or one of no class says the code does it differently
+NOT_CODE_LINE = {"setup": "упали на подготовке, проверка кейса не выполнялась", "stand": "стенд не ответил", "test_code": "исключение в коде теста", "unclear": "неясно, почему упали"}
+NOT_CODE_PAGE = {"stand": "Стенд не ответил", "test_code": "Исключение в коде теста", "unclear": "Неясно, почему упал автотест"}  # «setup» has the words of the report (SETUP of the page)
+
+
 def _falls(report: Mapping[str, Any], document: Mapping[str, Any], tied: Mapping[tuple[str, str], Sequence[str]] | None) -> tuple[list[dict[str, Any]], list[str]]:
     """``(the failed tests, the cases it cannot say a fall of)``.  A test belongs to the cases its check names (``ASSERT-…``, ``SETUP-…``, the rows that failed) and, where the run names no check
     (the ref is only ``FAIL``), to the cases the test checks by the relation of the automation (*tied*).  A fall that names no case at all makes unsure the cases of its file — where the file
@@ -293,8 +301,9 @@ def _falls(report: Mapping[str, Any], document: Mapping[str, Any], tied: Mapping
         named |= {str(item) for item in row.get("failed_rows") or [] if str(item) in order}
         method, path = str(row.get("method") or ""), str(row.get("file") or "")
         named = named or {case for case in (tied or {}).get((path, method), ()) if case in order}
-        setup = row["failure_class"] == "setup" if row.get("failure_class") else method in setups
-        rows.append({"name": _shown(method.rsplit(".", 1)[-1]), "why": "" if setup else causes.get(method, ""), "cases": sorted(named, key=order.__getitem__), "setup": setup})
+        kind = str(row.get("failure_class") or "")
+        kind = kind if kind in NOT_CODE_LINE else "" if kind else "setup" if method in setups else ""  # a class not named here (check, project) or none says of the code as before
+        rows.append({"name": _shown(method.rsplit(".", 1)[-1]), "why": "" if kind else causes.get(method, ""), "cases": sorted(named, key=order.__getitem__), "setup": kind == "setup", "kind": kind, "word": NOT_CODE_PAGE.get(kind, "")})
         if not named:
             unsure |= {case for (file, _method), ids in (tied or {}).items() if file == path for case in ids if case in order} or set(order)
     return rows, sorted(unsure, key=order.__getitem__)
@@ -327,9 +336,9 @@ def _cases_of(own: Mapping[str, Sequence[str]]) -> dict[str, list[str]]:
 
 
 def _fell(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]], fallen: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The numbers of the requirements one of whose cases a test fell on in its check, in the order of the document.  A test that fell on its setup says nothing of the code, and a fall
-    that names no case belongs to none."""
-    cases, held = {case for row in fallen if not row["setup"] for case in row["cases"]}, _cases_of(own)
+    """The numbers of the requirements one of whose cases a test fell on in its check, in the order of the document.  A test that fell on its setup, whose stand did not answer, whose own
+    code threw or whose class is not clear says nothing of the code, and a fall that names no case belongs to none."""
+    cases, held = {case for row in fallen if not row["kind"] for case in row["cases"]}, _cases_of(own)
     return [row["code"] for row in rows if any(case in cases for case in held.get(row["code"], []))]
 
 
@@ -347,6 +356,67 @@ def _proven(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]],
     return marks
 
 
+def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Sequence[str], state: str, tests: Mapping[str, Any] | None, silent: Mapping[str, int], check: int) -> str:
+    """The line of the report about the code, in the numbers of the title of the page: the requirements the code does differently (*red*), those of them read in the code (*divergent*) and
+    those a test fell on (*fell*); where the tests did not run the line says that the run has not proved the code."""
+    if red:
+        head = f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}"
+        if state != "ran":
+            return head + " — по чтению кода, автотесты не запускались."
+        both = sum(1 for code in divergent if code in fell)
+        if not divergent:
+            return head + ": упал автотест."
+        if len(divergent) == len(red):
+            return head + ": названо при чтении кода; " + (f"на {both} из них упал и автотест." if both else "автотесты не упали.")
+        return head + f": {len(divergent)} видно при чтении кода, ещё по {len(red) - len(divergent)} упал автотест."
+    if state != "ran" or tests is None:
+        return "По чтению кода расхождений с документом не найдено; запуском это не проверено."
+    if not tests["failed"]:
+        return "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты."
+    if silent and not check:  # every fall that is named says nothing of the code: each kind in its words
+        return "О коде автотесты ничего не сказали: " + "; ".join(words for kind, words in NOT_CODE_LINE.items() if silent.get(kind)) + "."
+    return f"Упали автотесты ({check or tests['failed']}), но к требованиям их отнести не удалось: какой кейс, не определить."
+
+
+def say_ids(text: str, said: Mapping[str, Any], kinds: Sequence[str] = ("SREQ-", "CREQ-", "TC-"), place: bool = True) -> str:
+    """*text* of the report or of the questions with the ids of the package said as the person reads them: a requirement by its number (and, where *place* and no source stands
+    right after it, by its line), a canonical requirement by the numbers it stands for, a case as «ТК-n».  An id the run does not know stays.  *said*: ``build``'s ``said``."""
+    for prefix in kinds:
+        words = said.get(prefix) or {}
+        out, at, last = [], 0, None
+        for start, end in _ids(text, prefix):
+            word = words.get(text[start:end])
+            if not word:
+                continue
+            line = (said.get("line") or {}).get(text[start:end]) if prefix == "SREQ-" and place and not text.startswith(" (", end) else None
+            word = f"{word} (строка {line})" if line else word
+            if word == last and text[at:start] == ", ":  # the same words again straight after themselves in a list (two parts of one line): said once
+                at = end
+                continue
+            out += [text[at:start], word]
+            at, last = end, word
+        text = "".join(out) + text[at:]
+    return text
+
+
+def questions_top(facts: Mapping[str, Any]) -> str:
+    """The texts of the main questions for the top of the questions of the analyst: each requirement of the line of the report, the place in its document and all its questions.
+    Empty where the run has no set or no question."""
+    summary, data = facts.get("summary") or {}, facts.get("data")
+    asked = summary.get("questions") or {}
+    if not data or not asked.get("top"):
+        return ""
+    rows = {row["code"]: row for row in data["requirements"]}
+    lines = [f"## Главные вопросы — по требованиям {asked['names']} {asked['tail']}", ""]
+    for code in asked["top"]:
+        row = rows[code]
+        lines.append(f"### {'№ ' + code if row.get('plain') else code}" + (f" — {row['doc']}, строка {row['line']}" if row["doc"] and row["line"] else ""))
+        for item in row["ask"]:
+            lines += [f"- Что неясно: {' '.join(item['what'].split())}", f"  - Вопрос: {' '.join(item['ask'].split())}"] if item["what"] else [f"- Вопрос: {' '.join(item['ask'].split())}"]
+        lines.append("")
+    return "\n".join(lines[:-1]) + "\n"
+
+
 def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]) -> str:
     """The line of the run under the title: the state the report gave and the words the page adds to it from its own data (the failed tests and the cases they name, the cases left out).
     The state is the report's (``run_report.run_state``); nothing here decides it."""
@@ -361,11 +431,11 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
             return f"Прогон принят: прошли все автотесты, их {tests['total']}"
         return "Прогон принят. " + ("Расхождения найдены при чтении кода, автотесты не запускались" if shown["told"] else "Автотестов в нём нет")
     if tests and tests["failed"]:
-        failed, loose, stuck = tests["failed"], sum(1 for row in fallen if not row["cases"]), sum(1 for row in fallen if row["setup"])
+        failed, loose, stuck = tests["failed"], sum(1 for row in fallen if not row["cases"]), Counter(row["kind"] for row in fallen if row["kind"])
         fell = len({case for row in fallen for case in row["cases"]})
         text = f"Прогон не принят: {_plural(failed, 'упал', 'упали', 'упали')} {failed} {_plural(failed, 'автотест', 'автотеста', 'автотестов')} из {tests['total']}"
-        if stuck:
-            text += f", из них {stuck} — на подготовке: проверка кейса не выполнялась"
+        if stuck:  # what says nothing of the code, each kind with its number
+            text += ", из них " + ", ".join(f"{stuck[kind]} — {'на подготовке: проверка кейса не выполнялась' if kind == 'setup' else words}" for kind, words in NOT_CODE_LINE.items() if stuck[kind])
         elif not loose and fell != failed:
             text += f", это {fell} {_plural(fell, 'кейс', 'кейса', 'кейсов')}"
         return text + (f"; у {loose} не определить, какой кейс" if loose else "")
@@ -385,7 +455,9 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     ``left_out``: the requirements of the marker that the plan does not have, each with the words ``why`` (``run_report.left_out``)."""
     acceptance, canaries = report.get("acceptance") or {}, report.get("review_canaries") or {}
     if document is None:
-        return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED"}], "line": "{}: {}.".format(*_trust_words([{"code": "NOT_ACCEPTED"}], {}))}, "tests_state": _tests_state(report)}}
+        reviewed = (report.get("counts") or {}).get("review_verdict") is not None  # no verdict: the review did not reach the set (or is still open)
+        return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED" if reviewed else "NOT_REVIEWED"}], "line": NO_SET_LINE if reviewed else NOT_REVIEWED_LINE},
+                                                              "tests_state": _tests_state(report)}}
     rows = _requirements(document, sources, left_out)
     code_of = {sid: row["code"] for row in rows for sid in row["sids"]}
     by_canon: dict[str, list[str]] = {}
@@ -406,7 +478,13 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     cases = [{"key": case["case_id"], "id": labels[case["case_id"]], "home": home[case["case_id"]], "reqs": own[case["case_id"]], "kinds": _kinds(case["categories"]),
               "high": case["priority"] == "HIGH", "title": case["title"], "aim": case["objective"], "pre": list(case["preconditions"]),
               "steps": [list(row) for row in step_texts(case)]} for case in document["test_cases"]]
-    said = {"SREQ-": code_of, "CREQ-": {creq: ", ".join(dict.fromkeys(code_of[sid] for sid in sids)) for creq, sids in by_canon.items()}, "TC-": labels}
+    signed = {row["code"]: f"№ {row['code']}" if row.get("plain") else row["code"] for row in rows}  # a number the document gives is said as it is, a number by order as «№ n»
+
+    def name(code: str) -> str:
+        return signed.get(code, code)
+
+    said = {"SREQ-": {sid: name(code) for sid, code in code_of.items()}, "CREQ-": {creq: ", ".join(dict.fromkeys(name(code_of[sid]) for sid in sids)) for creq, sids in by_canon.items()}, "TC-": labels,
+            "line": {sid: row["line"] for row in rows if row["line"] for sid in row["sids"]}}  # the words of the ids for a text of the report (``say_ids``)
 
     def plain(text: Any) -> str:  # the ids of the package are the numbers of the document; the line of the note goes by the rule of the file of requirements
         return _shown(_swap(_swap(_swap(str(text), "SREQ-", said["SREQ-"]), "CREQ-", said["CREQ-"]), "TC-", said["TC-"]))
@@ -456,6 +534,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     checks = _checks(execution, automation) if state == "ran" else None
     marks = _proven(rows, own, checks, unsure)
     fell = _fell(rows, own, fallen)
+    silent = dict(Counter(row["kind"] for row in fallen if row["kind"]))  # the falls that say nothing of the code, by their kind
     red = [row["code"] for row in rows if row["div"] or row["code"] in fell]  # the requirements the code does differently: read so in the code, or a test fell on its check
     for row in rows:
         row["tested"] = marks.get(row["code"], "")
@@ -497,16 +576,22 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     parted = [row["code"] for row in rows if "cut_part" in row and row["code"] not in without]  # a line the plan holds in part: the cases of the rest cannot stand for the whole of it
     if parted:
         reasons.append({"code": "PART_CUT", "codes": parted})
-    head, why = _trust_words(reasons, canaries)
+    head, why = _trust_words(reasons, canaries, name)
     line = f"{head}: {why}."
     data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line}
     weight = Counter(code for code in home.values() if code != THROUGH)
     asked_codes = [row["code"] for row in rows if row["ask"]]
     ranked = sorted(asked_codes, key=lambda code: (-weight[code], asked_codes.index(code)))
     flat = len({weight[code] for code in asked_codes}) == 1
+    top = ranked[:TOP_FLAT if flat else TOP]
+    asks = sum(len(row["ask"]) for row in rows)
+    names = ", ".join(name(code) for code in top) + (f" и ещё {len(asked_codes) - len(top)}" if len(asked_codes) > len(top) else "")
+    tail = f"(всего вопросов {asks} по {len(asked_codes)} {_plural(len(asked_codes), 'требованию', 'требованиям', 'требованиям')})"  # the questions and the requirements are told apart: «и ещё 5» counts the requirements
     summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line}, "tests_state": state,
-               "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["setup"]),
-                        "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None},
-               "questions": {"top": ranked[:TOP_FLAT if flat else TOP], "requirements": len(asked_codes), "total": sum(len(row["ask"]) for row in rows)},
+               "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
+                        "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
+                        "line": _code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]))},
+               "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
+                             "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else "Вопросов аналитику по требованиям нет."},
                "numbers": {"requirements": len(rows), "cases": len(cases), "written": generated, "accepted": accepted, "left": left, "without_case": len(without), "cut_part": len(parted)}, "loose": loose}
-    return {"data": None if missing else data, "summary": summary, "reason": "NO_NUMBER" if missing else None, **({"missing": missing} if missing else {})}
+    return {"data": None if missing else data, "summary": summary, "said": said, "reason": "NO_NUMBER" if missing else None, **({"missing": missing} if missing else {})}

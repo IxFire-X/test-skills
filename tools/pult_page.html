@@ -390,7 +390,8 @@ const MAIN = D.cases.filter(c => !c.extra), EXTRA = D.cases.filter(c => c.extra)
 const RARE = MAIN.filter(c => c.high).length * 2 < MAIN.length;  // если важны почти все, слово ничего не говорит
 const FELL = new Map(), STUCK = new Map();  // упала сама проверка; упала подготовка теста
 const SETUP = "Автотест упал на подготовке", SETUP_WHY = SETUP + ": проверка кейса не выполнялась";  // слова отчёта о таком падении
-for (const t of D.fallen) for (const id of t.cases) { const to = t.setup ? STUCK : FELL; to.set(id, (to.get(id) || []).concat(t)); }
+const STUCK_WORD = t => t.word || SETUP, STUCK_WHY = t => t.word || SETUP_WHY;  // стенд не ответил, исключение в коде теста, неясно: свои слова из данных, они же в отчёте
+for (const t of D.fallen) for (const id of t.cases) { const to = t.kind ? STUCK : FELL; to.set(id, (to.get(id) || []).concat(t)); }
 const state = {on: new Map(D.cases.map(c => [c.key, !c.extra])), why: new Map(), open: new Set(), more: new Set(), q: "", list: PICK};
 const on = c => state.on.get(c.key);
 const own = c => c.home !== "E2E";  // сквозной сценарий не считается проверкой отдельного требования
@@ -494,7 +495,7 @@ function caseRow(c, redraw) {
       el("span", {cls: "tt"}, glue(c.title)), el("span", {cls: "arrow"}),
       el("span", {cls: "under"}, el("b", {}, c.id), c.kinds.map(k => el("span", {cls: "kind " + k}, KIND[k][0])), el("span", {}, num(c.steps.length, "шаг", "шага", "шагов")),
         c.high && RARE ? el("span", {}, "важный") : null, others.length ? el("span", {}, "заодно " + (others.length > 5 ? others.slice(0, 4).join(", ") + " и ещё " + (others.length - 4) : others.join(", "))) : null,
-        fell ? el("span", {cls: "bad"}, "автотест упал") : STUCK.has(c.key) ? el("span", {}, SETUP.toLowerCase()) : UNSURE.has(c.key) ? el("span", {}, "не определить, упал ли автотест") : c.tested === "bad" ? el("span", {cls: "bad"}, "автотест не прошёл") : null)),
+        fell ? el("span", {cls: "bad"}, "автотест упал") : STUCK.has(c.key) ? el("span", {}, STUCK_WORD(STUCK.get(c.key)[0]).toLowerCase()) : UNSURE.has(c.key) ? el("span", {}, "не определить, упал ли автотест") : c.tested === "bad" ? el("span", {cls: "bad"}, "автотест не прошёл") : null)),
     open ? caseBody(c) : null);
 }
 function caseBody(c) {
@@ -506,7 +507,7 @@ function caseBody(c) {
       el("div", {cls: "step top"}, el("span"), el("span", {}, "Действие"), data ? el("span", {}, "Данные") : null, el("span", {}, "Что должно быть")),
       c.steps.map((s, i) => el("div", {cls: "step"}, el("b", {}, String(i + 1)), el("span", {}, coded(s[0], true)), data ? el("pre", {}, s[1]) : null, el("span", {}, coded(s[2], true))))),
     (FELL.get(c.key) || []).map(t => el("p", {cls: "felt"}, el("b", {}, "Автотест упал"), t.why ? ": " + t.why : "", ". ", el("code", {}, t.name))),
-    (STUCK.get(c.key) || []).map(t => el("p", {}, el("b", {}, SETUP), ": проверка кейса не выполнялась. ", el("code", {}, t.name))),
+    (STUCK.get(c.key) || []).map(t => el("p", {}, el("b", {}, STUCK_WORD(t)), t.word ? ". " : ": проверка кейса не выполнялась. ", el("code", {}, t.name))),
     UNSURE.has(c.key) ? el("p", {}, el("b", {}, "Не определить, упал ли автотест"), ": упал тест, который в отчёте не связан ни с одним кейсом.") : null);
 }
 /* заменить узел, не теряя место клавиатуры */
@@ -523,7 +524,7 @@ const placeOf = at => el("code", {cls: "at", title: at}, file(at));
 /* чем подтверждено расхождение. Считаем кейсы, а не автотесты: рядом стоит список кейсов, и число должно с ним сходиться */
 function proof(g) {
   if (!T) return null;
-  if (!g.fell.length) return {yes: false, text: g.unsure ? "Упал автотест, какой кейс — не определить" : g.stuck.length ? SETUP_WHY : g.bad ? "Автотест не прошёл: посмотрите сами" : g.tested === "passed" ? "Автотест на это не упал: посмотрите сами" : "Автотеста на это требование не нашлось: посмотрите сами"};
+  if (!g.fell.length) return {yes: false, text: g.unsure ? "Упал автотест, какой кейс — не определить" : g.stuck.length ? STUCK_WHY(STUCK.get(g.stuck[0].key)[0]) : g.bad ? "Автотест не прошёл: посмотрите сами" : g.tested === "passed" ? "Автотест на это не упал: посмотрите сами" : "Автотеста на это требование не нашлось: посмотрите сами"};
   const tests = [...new Set(g.fell.flatMap(c => FELL.get(c.key)))], n = g.fell.length;
   return {yes: true, cases: g.fell, why: [...new Set(tests.map(t => t.why).filter(Boolean))], text: n === 1 ? "Упал автотест" : "Автотест упал на " + num(n, "кейсе", "кейсах", "кейсах")};
 }
@@ -697,7 +698,7 @@ function toneOf(g) {
 }
 /* слова справа: [текст, жирный ли, сколько строк]. Расхождение — полным текстом, до трёх строк */
 function rightText(g) {
-  if (g === E2E) return g.fell.length ? ["Автотест упал: путь рвётся на одном из расхождений", 1] : g.unsure ? ["Упал автотест, какой кейс — не определить", 1] : g.stuck.length ? [SETUP, 1] : g.bad ? ["Автотест не прошёл", 1] : null;
+  if (g === E2E) return g.fell.length ? ["Автотест упал: путь рвётся на одном из расхождений", 1] : g.unsure ? ["Упал автотест, какой кейс — не определить", 1] : g.stuck.length ? [STUCK_WORD(STUCK.get(g.stuck[0].key)[0]), 1] : g.bad ? ["Автотест не прошёл", 1] : null;
   if (opened === g.code && (g.div.length || g.ask.length)) return [[g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") : "", g.ask.length ? num(g.ask.length, "вопрос", "вопроса", "вопросов") : ""].filter(Boolean).join(" и "), 1];
   if (g.div.length) return [bare(g.div[0].code), 3, g.div.length > 1 ? num(g.div.length, "расхождение", "расхождения", "расхождений") + ": " : ""];
   if (g.fell.length) return [proof(g).text + ", по чтению кода расхождений нет", 2];
@@ -705,7 +706,7 @@ function rightText(g) {
   if (!checks(g).length && !g.wide.length) return [g.cut ? "Кейса нет: " + g.cut : "Нет ни одного кейса", 1];
   if (g.cut_part) return ["По части этой строки кейса нет: " + g.cut_part, 2];
   if (g.ask.length) return ["Спросить: " + g.ask[0].ask[0].toLowerCase() + g.ask[0].ask.slice(1), 1];
-  return g.stuck.length ? [SETUP, 1] : null;
+  return g.stuck.length ? [STUCK_WORD(STUCK.get(g.stuck[0].key)[0]), 1] : null;
 }
 const KINDS = [["pos", "обычный"], ["edge", "граница"], ["neg", "отказ"]];
 function kindCells(g) {

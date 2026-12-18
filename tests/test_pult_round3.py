@@ -55,7 +55,7 @@ def test_a_page_with_nothing_left_out_has_no_part_anywhere() -> None:
 
 def test_cases_with_a_part_left_out_are_not_to_be_trusted_as_they_were() -> None:
     says = _data(left_out=[_left("SREQ-9", 4)])["says"]
-    assert (says["ok"], says["head"], says["why"]) == (False, "Просмотрите кейсы перед загрузкой", "без кейса — части требования U01")
+    assert (says["ok"], says["head"], says["why"]) == (False, "Кейсы можно загружать в Zephyr после просмотра", "без кейса — части требования U01")
 
 
 def test_the_line_of_the_cases_does_not_say_that_every_requirement_has_a_case_where_a_part_has_none() -> None:

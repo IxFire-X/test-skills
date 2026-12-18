@@ -556,6 +556,7 @@ def test_a_note_on_the_place_of_a_twin_reaches_nobody(tmp_path: Path, monkeypatc
 # --- C7b: the second review of the automation does not read the files that did not change: the notes of the first review about them stay -----------------------
 
 FIRST_AUTO, SECOND_AUTO = "Первый круг: имя теста TC-batch-a-003 ничего не говорит о пустой части.", "Второй круг: проверка TC-batch-a-001 неточна."
+FIRST_AUTO_SAID, SECOND_AUTO_SAID = FIRST_AUTO.replace("TC-batch-a-003", "ТК-3"), SECOND_AUTO.replace("TC-batch-a-001", "ТК-1")  # the questions of the analyst say a case as «ТК-n» (C22 step 3)
 KEPT_AUTO = "Замечания первого ревью автотестов к местам, которых второе ревью не читало (с тех пор они не менялись). Это мелочи; автотесты код не менял."
 REWORK_AUTO = "Замечания ревью автотестов после доработки. Это мелочи; автотесты код не менял."
 
@@ -630,7 +631,7 @@ def test_the_note_reaches_status_the_report_and_the_questions(first_only: tuple[
     assert report["autotest_review_notes"]["count"] == 1 and report["autotest_review_notes"]["items"][0]["kept"] is True
     assert "## Замечания ревью автотестов" in markdown and "Замечания первого ревью автотестов к местам, которых второе ревью не читало; текст — в questions-for-analyst.md." in markdown
     questions = (root / "questions-for-analyst.md").read_text(encoding="utf-8")
-    assert KEPT_AUTO in questions and FIRST_AUTO in questions and "Это место второе ревью прочло." not in questions
+    assert KEPT_AUTO in questions and FIRST_AUTO_SAID in questions and "Это место второе ревью прочло." not in questions
     assert FIRST_AUTO not in markdown and "## Замечания ревью\n" not in markdown  # no text of a model in the report, no section of the cases
 
 
@@ -641,7 +642,7 @@ def test_both_reviews_speak_each_of_the_places_it_read_in_two_groups_with_both_a
     assert notes["paths"] == [_answer_path(root, attempt, "autotest-reviewer:r1"), _answer_path(root, attempt, "autotest-reviewer:r2")] and notes["path"] == notes["paths"][1]
     write_report(root.parents[1], root.name)
     questions = (root / "questions-for-analyst.md").read_text(encoding="utf-8")
-    assert questions.index(KEPT_AUTO) < questions.index(FIRST_AUTO) < questions.index(REWORK_AUTO) < questions.index(SECOND_AUTO)
+    assert questions.index(KEPT_AUTO) < questions.index(FIRST_AUTO_SAID) < questions.index(REWORK_AUTO) < questions.index(SECOND_AUTO_SAID)
     cmd_status(SimpleNamespace(project=str(root.parents[1]), run=root.name))
     assert json.loads(capsys.readouterr().out)["autotest_review_notes"] == {"count": 2, "path": notes["path"], "paths": notes["paths"]}  # status names the answers of both reviews
 

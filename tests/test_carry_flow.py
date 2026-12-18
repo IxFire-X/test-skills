@@ -327,7 +327,7 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     full, new = (next(published.glob(pattern)).name for pattern in ("*.zephyr-scale.csv", "*.zephyr-scale.только-новые-*.csv"))
     earlier = next((source["run_root"] / "published").glob("*.html")).name  # the document of cases of the earlier run: the numbers «прошлого набора» are its numbers
     time = next(index for index, row in enumerate(lines) if row.startswith("Время: "))
-    assert lines[time + 2] == "## Что делать в Zephyr" and lines.index("## Подробнее о повторе") < lines.index("## О прогоне") < lines.index("- Профиль: cases-only-v1")  # the thing to do first, the story after
+    assert lines.index("## Итог") < lines.index("## Что делать в Zephyr") < lines.index("## Подробнее о повторе") < lines.index("## О прогоне") < time < lines.index("- Профиль: cases-only-v1")  # the thing to do first, the story after, the facts of the run last: «Гарантия» and «Время» are under «О прогоне»
     before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name  # the CSV of the earlier run is named as the new one: the sets are told apart by their runs
     assert before == full and f"- Набор прошлого прогона ({_earlier(source)}) уже загружен — загрузите только новое: {new} (1 кейс)." in lines
     assert f"- Не загружали — загрузите весь набор этого прогона: {full} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines

@@ -163,7 +163,7 @@ def test_the_report_says_it_in_its_first_lines(tmp_path: Path, monkeypatch: pyte
     root = _run(tmp_path, monkeypatch, capsys, SECTIONS)
     run_report._write_report(tmp_path, root.name)
     head = (root / "report.md").read_text(encoding="utf-8").splitlines()[:14]
-    assert f"- {EMPTY_LINE}" in head
+    assert EMPTY_LINE in head  # under «Итог» (C22 step 3), no longer a bullet of «О прогоне»
 
 
 def test_the_name_of_a_section_that_looks_like_a_secret_is_not_shown() -> None:

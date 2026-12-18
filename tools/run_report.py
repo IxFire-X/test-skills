@@ -1767,7 +1767,7 @@ def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
     failed = stats.get("failed", 0) + stats.get("errors", 0)
     unit = f"{stats.get('total')} {plural(stats.get('total') or 0, 'метода', 'методов', 'методов')}"  # Maven and Gradle show the runs: the unit is named
     groups = report.get("failure_groups") or []  # the causes are told when every failure has its text: a failure without it is no cause
-    causes = f", причин: {len(groups)}" if groups and all(group["rule"] != "unknown" for group in groups) else ""
+    causes = f", групп похожих падений: {len(groups)}" if groups and all(group["rule"] != "unknown" for group in groups) else ""
     kinds = _kinds_clause(report.get("failure_kinds") or {})
     tests = ("тесты не запустились (сборка или окружение)" if counts.get("execution") == "NOT_RUNNABLE" else
              f"нестабильных {stats['flaky']} из {unit} (упали, на повторе прошли), результат не определён" if counts.get("execution") == "UNKNOWN" and stats.get("flaky") else  # the reports were read: the run has no result because of them
@@ -1834,15 +1834,29 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
     return [f"Охват {total - len(cut) - excluded} из {total}: {said}" + (f"; ещё {excluded} — по решению человека" if excluded else "") + ".", ""]
 
 
-def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
+def _review_line(report: Mapping[str, Any]) -> str | None:
+    """The line about the review of the cases — who read them and in how many rounds: for a partly accepted set always, for a whole one only where the rework was read again."""
+    acc = report.get("acceptance")
+    if not acc:
+        return None
+    rework, state = acc.get("rework"), report.get("reviewer_isolation_state")
+    who = None if state is None else "независимое (INDEPENDENT)" if state == "verified" and (rework or {}).get("independent", True) else "в той же сессии (SELF)"  # None: the report has no word to say
+    reviewed = bool(rework and rework["state"] == "reviewed")
+    if acc["outcome"] != "PARTIAL":
+        return f"Ревью: {who + ', ' if who else ''}2 круга: весь набор, затем только доработанный кейс." if reviewed else None
+    return f"Ревью: {who + ', ' if who else ''}" + ("2 круга: весь набор, затем только доработанный кейс." if reviewed else "1 круг: весь набор.")
+
+
+def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), review: bool = True) -> list[str]:
     """The «Итог» block at the top: the outcome of the review in a line, the warning when the reviewer missed a control error and, for a partial
-    acceptance, the numbers, the files to work with and the requirements left without a case."""
+    acceptance, the numbers, the files to work with and the requirements left without a case.  *under*: the lines that stand straight under the first one (the words of ``pult.build``);
+    *review*: whether the line about the review stands here (the report puts it under «О прогоне»)."""
     from tools.publish_test_case_bundle import plural
     from tools.case_projections import escape_inline
 
     acc = report.get("acceptance")
     if not acc:
-        return [*_scope_headline(report), *_label_lines(report)]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
+        return [*(["## Итог", ""] if under else []), *_scope_headline(report), *under, *([""] if under else []), *_label_lines(report)]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
     total, accepted, removed, rework = acc["generated"], acc["accepted"], acc["removed"], acc.get("rework")
     left, tests = total - accepted, _tests_clause(report)  # the cases not in the set
     done = (report.get("counts") or {}).get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
@@ -1859,7 +1873,7 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
         head = f"**ТРЕБУЕТ ДОРАБОТКИ:** отклонено {removed} из {total} кейсов — больше допустимого ({acc['share']} %)."
     else:
         head = "**ТРЕБУЕТ ДОРАБОТКИ:** замечание ревьюера относится ко всему набору."
-    lines = ["## Итог", "", *_scope_headline(report), head, ""]
+    lines = ["## Итог", "", *_scope_headline(report)[:-1], head, *under, ""]  # no blank line between the scope and the first line: the page line is still among the first ten lines
     lines += [escape_inline(line), ""] if (line := next((line for line in report.get("openspec_scope") or [] if line.startswith(PARTIAL)), None)) else []  # never a clean «ПРИНЯТ» with a scope not whole
     one = _one_cause(report)
     stats, kinds = report.get("execution_stats") or {}, report.get("failure_kinds") or {}
@@ -1895,10 +1909,9 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     if acc["outcome"] == "PARTIAL" and removed * 100 > acc.get("share_set", acc["share"]) * total:  # the rework left more out than the limit allows
         lines += [f"> Не вошло больше допустимого: {removed} из {total} (предел {acc.get('share_set', acc['share'])} %) — принятые кейсы просмотрите внимательнее перед импортом.", ""]
     lines += _label_lines(report)
-    state = report.get("reviewer_isolation_state")
-    who = None if state is None else "независимое (INDEPENDENT)" if state == "verified" and (rework or {}).get("independent", True) else "в той же сессии (SELF)"  # None: the report has no word to say
+    said = _review_line(report) if review else None
     if acc["outcome"] != "PARTIAL":
-        return lines + ([f"Ревью: {who + ', ' if who else ''}2 круга: весь набор, затем только доработанный кейс.", ""] if rework and rework["state"] == "reviewed" else [])
+        return lines + ([said, ""] if said else [])
     gaps, files, kept = acc["coverage_gaps"], acc["files"], acc.get("restored") or []  # kept: the cases of the CSV the export has as the human wrote them
     names = [f"{row['key'] or 'Key нет'} (строка {row['row']})" for row in kept]
     rework = rework if rework and rework["state"] != "not_started" else None  # nothing was sent back: the three rows of V6
@@ -1906,8 +1919,7 @@ def _acceptance_lines(report: Mapping[str, Any]) -> list[str]:
     lines += ["| | Кейсов |", "|---|---|", f"| Сгенерировано | {total} |", f"| Принято в первом круге ревью | {first} |",
               *([f"| Отклонено и отправлено на доработку | {rework['sent']} |", f"| Принято после доработки | {rework['accepted']} |"] if rework else []),
               f"| Не принято (вынесено отдельно) | {left} |", "",
-              f"Ревью: {who + ', ' if who else ''}"
-              + ("2 круга: весь набор, затем только доработанный кейс." if rework and rework["state"] == "reviewed" else "1 круг: весь набор."),
+              *([said] if said else []),
               (f"Пробелы покрытия: {len(gaps)} {plural(len(gaps), 'требование осталось', 'требования остались', 'требований остались')} без принятого кейса — см. «Пробелы покрытия»." if gaps
                else "Пробелов покрытия нет: у каждого требования остался принятый кейс."),
               *([f"Из CSV отклонено ревью и вошло в выгрузку прежним: {', '.join(names)}; коды замечаний: {', '.join(sorted({code for row in kept for code in row['codes']})) or '—'}."] if kept else []), "",
@@ -2099,9 +2111,8 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 def _carried_part(report: Mapping[str, Any]) -> list[str]:
-    """The two parts of the report of a repeat that carries, straight after the sum — what to do in Zephyr, what the package did — and the heading of the facts of the run that follow."""
-    parts = [*_zephyr_lines(report["carried_cases"]), *_repeat_lines(report)]
-    return [*parts, "## О прогоне", ""] if parts else []
+    """The two parts of the report of a repeat that carries, straight after the sum — what to do in Zephyr, what the package did."""
+    return [*_zephyr_lines(report["carried_cases"]), *_repeat_lines(report)]
 
 
 def _paraphrase_line(verbatim: int, total: int) -> str | None:
@@ -2137,24 +2148,84 @@ def _page_lines(report: Mapping[str, Any]) -> list[str]:
         return [f"Страница приёмки: {page['file']} — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте."]
     if "error" in page:
         return [f"Страница приёмки не собрана: {page['error']}."]
-    return ["Страницы приёмки нет: набор не принят."] if "none" in page else []
+    if "none" not in page:
+        return []
+    reasons = (((page.get("facts") or {}).get("summary") or {}).get("trust") or {}).get("reasons") or []
+    return ["Страницы приёмки нет: набор ещё не проверен." if any(row.get("code") == "NOT_REVIEWED" for row in reasons) else "Страницы приёмки нет: набор не принят."]  # the words of ``pult.build``: the review gave no verdict
+
+
+MAIN_QUESTIONS = " Тексты — в начале questions-for-analyst.md."
+OTHER_QUESTIONS = " Остальное — в questions-for-analyst.md."
+
+
+def _first_lines(report: Mapping[str, Any]) -> list[str]:
+    """The lines of «Итог» under the first one, in the words and numbers ``pult.build`` gives (the page says the same): the cases (can they be trusted), the run where it has more to say than the
+    first line (a partly accepted set; tests written and not run yet), the code, the main questions, the page.  A run whose page was not built has the line of the page only."""
+    facts = (report.get("page") or {}).get("facts") or {}
+    summary, data = facts.get("summary") or {}, facts.get("data")
+    result, asked = (data or {}).get("result") or {}, summary.get("questions") or {}
+    lines = [*(report.get("named_empty") or ()), *([summary["trust"]["line"]] if summary.get("trust") else [])]  # what the human named and nothing was taken from stands first (C12)
+    if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
+        lines.append(f"{result['line']}.")
+    lines += [summary["code"]["line"]] if (summary.get("code") or {}).get("line") else []
+    lines += [asked["line"] + (MAIN_QUESTIONS if asked["top"] else OTHER_QUESTIONS if report.get("analyst_file") else "")] if asked.get("line") else []
+    return [*lines, *_page_lines(report)]
+
+
+def _numbers_lines(report: Mapping[str, Any]) -> list[str]:
+    """«Числа прогона»: how many steps, how long (minutes by the phase), how much the model read and wrote, how big the biggest step was against the window — numbers only, no name of a step and no path."""
+    counts, totals = report.get("counts") or {}, report.get("model_totals") or (model_totals(report["model_calls"]) if report.get("model_calls") else {})
+    seconds: dict[str, float] = {}
+    for row in report.get("phases") or []:
+        seconds[row["phase"]] = seconds.get(row["phase"], 0) + float(row["sec"] or 0)
+    named = ("разметка", "генерация", "ревью", "автотесты")
+    parts = [f"{name} {_minutes_ru(seconds[name])}" for name in named if name in seconds]
+    rest = sum(sec for name, sec in seconds.items() if name not in named)
+    over = sum(1 for row in report.get("step_sizes") or [] if row.get("fits") is False)
+    window, biggest, reused = totals.get("window_bytes"), totals.get("largest_step_bytes"), counts.get("reused_calls") or 0
+    lines = [f"Шагов модели {counts.get('model_calls')}, шагов кодом {counts.get('code_steps')}" + (f"; ещё {reused} взято из прошлого прогона без вызова модели" if reused else "") + "."]
+    lines += [f"Время, мин: {'; '.join([*parts, *([f'остальное {_minutes_ru(rest)}'] if rest else [])])}; всего {_minutes_ru(sum(seconds.values()))}."] if seconds else []
+    lines += [f"Вход шагов модели — {round(totals['input_bytes'] / 1000)} КБ, ответы — {round(totals.get('output_bytes', 0) / 1000)} КБ" + (f"; самый крупный шаг — {round(100 * biggest / window)} % окна" if window and biggest else "")
+              + (f"; шагов больше бюджета: {over}" if over else "") + "."] if isinstance(totals.get("input_bytes"), int) else []
+    return lines
+
+
+def _minutes_ru(seconds: float) -> str:
+    return f"{seconds / 60:.1f}".replace(".", ",")
+
+
+def _said_in_report(text: str, said: Mapping[str, Any] | None) -> str:
+    """The report says a requirement of the run by the number of its document and a case as «ТК-n»; the canonical requirements of the tables stay (the tests and the scripts read them)."""
+    return text if not said else pult.say_ids(text, said, kinds=("SREQ-", "TC-"), place=False)
+
+
+def _with_main_questions(text: str, facts: Mapping[str, Any]) -> str:
+    """The questions of the analyst: every id of the package said as the number of the document and its line, and the texts of the main questions straight under the title."""
+    title = "# Вопросы аналитику\n\n"
+    if text == NO_QUESTIONS or not facts.get("said"):
+        return text
+    said = pult.say_ids(text, facts["said"])
+    top = pult.questions_top(facts)
+    return title + top + "\n" + said[len(title):] if top and said.startswith(title) else said
 
 
 def render_markdown(report: Mapping[str, Any]) -> str:
     counts = report["counts"]
     totals = report.get("model_totals") or model_totals(report["model_calls"])
+    review = _review_line(report)
     lines = [
-        f"# Отчёт прогона {report['run_id']}", "", *_acceptance_lines(report), f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *_page_lines(report), "",
+        f"# Отчёт прогона {report['run_id']}", "", *_acceptance_lines(report, _first_lines(report), review=False),
         *(_carried_part(report) if report.get("carried_cases") else []),
+        "## О прогоне", "", f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *([review] if review else []),
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
         f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
-        *(f"- {line}" for line in report.get("named_empty") or ()),
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
         *([] if report.get("carried_cases") else _repeat_lines(report)),
         *([_own_tests_line(report["own_tests_of_earlier_runs"])] if report.get("own_tests_of_earlier_runs") else []),
         *([f"- Результат запуска тестов: {report['execution_source']['note']} (слово команды: {report['execution_source']['challenge']})"]
           if report.get("execution_source") else []), "",
+        *(["## Числа прогона", "", *numbers, ""] if (numbers := _numbers_lines(report)) else []),
         *_coverage_lines(report),
         "## Числа", "",
         f"Шагов модели {counts['model_calls']}, шагов кодом {counts['code_steps']}; "
@@ -2224,7 +2295,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     lines += ["## Шаги", "", "| # | Событие | Стадия | Время |", "|---|---|---|---|",
               *(f"| {s['seq']} | {s['event']} | {_dash(s['stage'])} | {_dash(s['at'])} |" for s in report["steps"]), "",
               *_tmp_lines(report), "## Окружение", "", *(f"- {key}: {_dash(value)}" for key, value in report["environment"].items()), ""]
-    return "\n".join(lines)
+    return _said_in_report("\n".join(lines), report.get("said"))
 
 
 _VERDICT_GROUPS = (("unchanged", "без изменений"), ("manual", "проверить вручную"), ("rewritten", "переписаны"), ("obsolete", "устарели"), ("outside", "вне документов"),
@@ -2304,12 +2375,13 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     state = pilot_state.derive_state(root)  # one journal for both lists of questions below
     last = str(state["attempts"][-1]["attempt_id"]) if state["attempts"] else None
     unclear, generated = _unclear_texts(root), _generator_questions(root, last)
-    questions = analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state))
     page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed)
+    facts = page.get("facts") or {}
+    questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state)), facts)
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
-        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state),
-                                      "analyst_other": other_questions(questions), "page": page}).encode("utf-8"),  # the count is for the text only
+        "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state), "analyst_other": other_questions(questions),
+                                      "analyst_file": questions != NO_QUESTIONS, "page": page, "said": facts.get("said")}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     return outputs, page_name, page_data
@@ -2345,7 +2417,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
 
     document, unreadable = handed.get("document"), handed.get("unreadable")
     if document is None:
-        return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET"}
+        return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET", "facts": pult.build(report, None, {}, {})}
     try:
         asked = [{"source_requirement_id": row["source_requirement_id"], "what": f"в тексте требования отмечена неясность («{row['mark']}»)", "ask": "Какое поведение требуется?"} if "mark" in row
                  else {"source_requirement_id": row["source_requirement_id"], "what": row["unclear"], "ask": row["question"]} for row in unclear]
@@ -2374,7 +2446,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"
-        return name, pult_page.page(facts["data"]), {"file": name}
+        return name, pult_page.page(facts["data"]), {"file": name, "facts": facts}
     except (KeyError, OSError, TypeError, ValueError, IndexError, AttributeError):
         return None, None, {"error": "BUILD_ERROR"}
 

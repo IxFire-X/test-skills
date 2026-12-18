@@ -11,7 +11,7 @@ from tests.test_report_first_line import CASES_ONLY, CLOSED, MODE_B, RED, WHOLE
 from tools import exec_commands, exec_runner, project_inventory, quarantine, run_report, stand
 from tools.run_report import _acceptance_lines
 
-FIRST = "**Кейсы: принято 66 из 66. Автотесты: упали {failed} из {total} методов{kinds}, причин: 5. Прогон не принят.**"
+FIRST = "**Кейсы: принято 66 из 66. Автотесты: упали {failed} из {total} методов{kinds}, групп похожих падений: 5. Прогон не принят.**"
 
 
 def _report(kinds: dict | None, failed: int = 93, **changes) -> dict:
