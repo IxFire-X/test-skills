@@ -485,7 +485,7 @@ def test_a_review_that_is_not_fresh_has_the_label_of_the_code_and_the_report_say
     assert "(SELF)" in "\n".join(_repair_lines(report))
 
 
-def test_the_report_names_a_group_the_model_called_the_applications_with_its_quotation_and_says_no_second_model_saw_it(offered, capsys) -> None:
+def test_the_report_names_a_group_the_model_called_the_applications_without_its_quotation_and_says_no_second_model_saw_it(offered, capsys) -> None:
     from tools.run_report import _repair_lines
 
     project, run_root, attempt_id = offered
@@ -496,7 +496,7 @@ def test_the_report_names_a_group_the_model_called_the_applications_with_its_quo
 
     verdict = report["repair"]["verdicts"][0]
     text = "\n".join(_repair_lines(report))
-    assert verdict["side"] == "application" and verdict["of"] in ("requirement", "case") and verdict["quote"] in text
+    assert verdict["side"] == "application" and verdict["of"] in ("requirement", "case") and verdict["quote"] not in text and "смысл цитаты не проверялся" in text  # no second model: no quotation put before the person
     assert "модель сочла неправым приложение" in text and "вторая модель его не проверяла" in text
 
 

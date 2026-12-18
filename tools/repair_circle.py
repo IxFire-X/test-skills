@@ -704,6 +704,21 @@ def _published(root: Path, attempt_id: str, stage: str) -> Mapping[str, Any] | N
         return None
 
 
+def _published_warnings(root: Path, attempt_id: str, stage: str) -> list[str]:
+    """The ``warnings`` of the answer of a stage of the repair (next to its ``artifacts`` in the same answer of the journal): what the model wrote for the person, or an empty list."""
+    from tools.model_inputs import read_model_stage_artifact  # the answer by the digest the journal holds
+    from tools.run_journal import derive_state  # the journal: the answer that was taken
+
+    published = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage]
+    if not published:
+        return []
+    try:
+        said = read_model_stage_artifact(root, attempt_id, stage, str(published[-1]["artifact_digest"]))["artifact"]["warnings"]
+    except (KeyError, OSError, TypeError, ValueError):
+        return []
+    return [text.strip() for text in said if isinstance(text, str) and text.strip()] if isinstance(said, list) else []
+
+
 def repair_state(root: Path, attempt_id: str) -> dict[str, Any] | None:
     """Where the repair of an attempt stands, from the journal: ``None`` where it never began; else ``{"generator", "reviewer", "files", "verdict", "disagree"}`` — the words
     ``не просили``, ``спросили``, ``ответил`` for each of the two stages, the number of files the repairer changed, the reviewer's verdict and the groups it does not agree with."""
@@ -753,10 +768,11 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
     state = repair_state(root, attempt_id)
     if state is None:
         return None
+    warnings = _published_warnings(root, attempt_id, GENERATOR_STAGE)  # what the repairer wrote for the person: the report has it whatever else reads
     try:
         context = _read_context(project, root, attempt_id)
     except (KeyError, StopIteration, OSError, TypeError, ValueError):
-        return {"state": state}
+        return {"state": state, "warnings": warnings}
     answer = answer_of(root, attempt_id) or {}
     review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
     said = {str(item.get("group")): item for item in review.get("group_reviews") or [] if isinstance(item, Mapping)}
@@ -774,7 +790,7 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
                       "unchanged": _group_untouched(context, int(str(verdict["group"]).removeprefix("G")) - 1, given),
                       "reviewer": None if heard is None else {"agree": heard.get("agree"), "reason": str(heard.get("reason") or "")}})
     shared = _shared_helpers(context, answer, given)
-    return {"state": state, "verdicts": found, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
+    return {"state": state, "warnings": warnings, "verdicts": found, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
             "closed": [{"path": path, "helpers": helpers, "groups": _closed_groups(context, path), "outside": path in (answer.get("outside") or ())}
                        for path, helpers in (answer.get("closed") or {}).items()],
             "self": _self_review(root, attempt_id)}

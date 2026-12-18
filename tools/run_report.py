@@ -1036,6 +1036,10 @@ def _repair_facts(project: Path, root: Path, attempt_id: str | None, events: Seq
         return None
 
 
+WARNINGS_SHOWN = 3  # the warnings of the repairer the report names; the rest is counted
+WARNING_CHARS = 500  # a warning longer than this is cut in the report
+
+
 def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     """The lines of the repair in the report: what the model decided is told as its word — who it called wrong with the quotation it gave and whether the quotation is of the
     requirement or of the case — and what the second model said of each group and of the change; the words «не менялись» only where the bytes say so."""
@@ -1054,8 +1058,17 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
         heard = verdict.get("reviewer")
         second = ("вторая модель согласна" if heard.get("agree") is True else f"вторая модель не согласна: {escape_inline(str(heard.get('reason')))}") if heard else asked
         kept = "Тесты этой группы не менялись" if verdict.get("unchanged") else "Файл с тестами этой группы в правке изменён (тесты группы, названной приложением, менять не полагалось)"
+        if heard and heard.get("agree") is True:  # the quotation is shown only where the second model held it against the failed request and agreed
+            quoted = f"цитата {source}: «{escape_inline(str(verdict['quote']))}»"
+        else:  # the code checked that the words are in the requirements, not that they speak of this failure: a quotation nobody confirmed is not put before the person
+            quoted = "цитату вторая модель не подтвердила" if heard else "смысл цитаты не проверялся"
         lines.append(f"> Починка: модель сочла неправым приложение, а не тест — {verdict['count']} {plural(verdict['count'], 'тест', 'теста', 'тестов')} ({said}группа {verdict['group']}), "
-                     f"кейс {escape_inline(str(verdict['case_id']))}, цитата {source}: «{escape_inline(str(verdict['quote']))}». {kept}; это вывод модели, а не проверка; {second}.")
+                     f"кейс {escape_inline(str(verdict['case_id']))}, {quoted}. {kept}; это вывод модели, а не проверка; {second}.")
+    warned = found.get("warnings") or []
+    for text in warned[:WARNINGS_SHOWN]:  # what the repairer wrote for the person (a decision that is his, a doubt): the person is not told only the line above
+        lines.append(f"> Починка: замечание правщика: {escape_inline(text if len(text) <= WARNING_CHARS else text[:WARNING_CHARS - 1] + '…')}")
+    if len(warned) > WARNINGS_SHOWN:
+        lines.append(f"> Починка: ещё замечаний правщика: {len(warned) - WARNINGS_SHOWN}.")
     for verdict in [row for row in found.get("verdicts") or [] if row.get("side") == "test" and (row.get("reviewer") or {}).get("agree") is False][:3]:
         lines.append(f"> Починка: вторая модель не согласна, что группа {verdict['group']} ({verdict['count']} {plural(verdict['count'], 'тест', 'теста', 'тестов')}) — вина теста: "
                      f"{escape_inline(str(verdict['reviewer'].get('reason')))}.")
