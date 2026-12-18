@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from tests.test_c12_named import DOC as NAMED_DOC, _run as _run_named, _scope as
 from tests.test_c12_pause import DOC, _scan, _scope
 from tests.test_c12_pause_text import _lines, _many, _prepare
 from tests.test_c12_step4 import _answered, _gap
-from tools import run_scan
+from tools import run_scan, scope_pause
 from tools.run_journal import derive_state
 
 
@@ -145,3 +146,42 @@ def test_scan_lists_the_new_gaps_at_the_stop_of_a_round(tmp_path: Path, monkeypa
     root = _many(tmp_path, monkeypatch, capsys, _answered(lines), [_gap(3), _gap(5)])
     shown = run_scan._scope_pause(root, str(derive_state(root)["attempts"][-1]["attempt_id"]))
     assert shown is not None and [row["requirement"] for row in shown["scope_gaps"]] == ["SREQ-0005"]
+
+
+# ---- 7: the first line of the requirement, where the words do not stand at the start of a line ----------------------------------------------------
+
+MARKUP = ["FR-01. Поле **name** обязательно, при пропуске — ошибка проверки.", "FR-02. Поиск по `фамилии` возвращает список визитов владельца."]
+MARKUP_WORDS = ["Поле name обязательно, при пропуске — ошибка проверки.", "Поиск по фамилии возвращает список визитов владельца."]  # the marking told them without the markup
+
+
+def _shifted(lines: list[str]) -> list[str]:
+    return ["Общий ответ: статус 200.", *lines]  # a line went in above: every number goes down by one
+
+
+def test_a_requirement_the_marking_told_without_the_markup_of_the_document_is_found_by_its_first_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _marked(tmp_path, monkeypatch, capsys, MARKUP, [(3, MARKUP_WORDS[0]), (4, MARKUP_WORDS[1])], [_gap_at(1, 3)])
+    scope = _scope(_marked(tmp_path, monkeypatch, capsys, _shifted(MARKUP), [(4, MARKUP_WORDS[0]), (5, MARKUP_WORDS[1])], [_gap_at(1, 4)]))
+    assert scope["pending"] is False and scope["round"] == first.name
+
+
+def test_a_requirement_of_a_heading_and_a_body_is_found_by_the_words_of_the_heading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    spec = ["### Requirement: Создание владельца", "Система SHALL создавать владельца по телефону.", "### Requirement: Поиск владельца", "Система SHALL искать владельца по фамилии."]
+    words = ["### Requirement: Создание владельца\nСистема SHALL создавать владельца по телефону.", "### Requirement: Поиск владельца\nСистема SHALL искать владельца по фамилии."]
+    first = _marked(tmp_path, monkeypatch, capsys, spec, [(3, words[0]), (5, words[1])], [_gap_at(1, 3)])
+    scope = _scope(_marked(tmp_path, monkeypatch, capsys, _shifted(spec), [(4, words[0]), (6, words[1])], [_gap_at(1, 4)]))
+    assert scope["pending"] is False and scope["round"] == first.name
+
+
+def test_a_first_line_that_stands_twice_in_the_document_finds_no_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    twice = [MARKUP[0], "Копия: Поле **name** обязательно, при пропуске — ошибка проверки."]
+    _marked(tmp_path, monkeypatch, capsys, twice, [(3, MARKUP_WORDS[0])], [_gap_at(1, 3)])
+    scope = _scope(_marked(tmp_path, monkeypatch, capsys, _shifted(twice), [(4, MARKUP_WORDS[0])], [_gap_at(1, 4)]))
+    assert scope["pending"] is True and scope["fresh"] == ["SREQ-0001"]  # the line is not told from its copy: doubt goes to the stop
+
+
+def test_a_retold_requirement_finds_no_place_and_the_search_costs_no_more_than_a_pass_over_the_document() -> None:
+    lines = [f"FR-{n:05d}. Операция номер {n} обрабатывает запрос и отвечает по документу." for n in range(30000)]
+    requirements = [{"source_requirement_id": f"SREQ-{n:04d}", "text": f"Пересказ {n}: слова, которых в документе нет", "provenance": [f"docs/big.md:{n * 15 + 1}"]} for n in range(2000)]
+    began = time.process_time()
+    places = scope_pause._places(requirements, {"docs/big.md": "\n".join(lines)}, moved=True)
+    assert time.process_time() - began < 10 and set(places.values()) == {None}
