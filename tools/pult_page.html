@@ -390,7 +390,7 @@ const MAIN = D.cases.filter(c => !c.extra), EXTRA = D.cases.filter(c => c.extra)
 const RARE = MAIN.filter(c => c.high).length * 2 < MAIN.length;  // если важны почти все, слово ничего не говорит
 const FELL = new Map(), STUCK = new Map();  // упала сама проверка; упала подготовка теста
 const SETUP = "Автотест упал на подготовке", SETUP_WHY = SETUP + ": проверка кейса не выполнялась";  // слова отчёта о таком падении
-const STUCK_WORD = t => t.word || SETUP, STUCK_WHY = t => t.word || SETUP_WHY;  // стенд не ответил, исключение в коде теста, неясно: свои слова из данных, они же в отчёте
+const STUCK_WORD = t => t.word || SETUP, STUCK_WHY = t => t.word || SETUP_WHY, STUCK_QUIET = new Set([SETUP, ...D.fallen.map(t => t.word).filter(Boolean)]);  // стенд не ответил, исключение в коде теста, неясно: свои слова из данных, они же в отчёте
 for (const t of D.fallen) for (const id of t.cases) { const to = t.kind ? STUCK : FELL; to.set(id, (to.get(id) || []).concat(t)); }
 const state = {on: new Map(D.cases.map(c => [c.key, !c.extra])), why: new Map(), open: new Set(), more: new Set(), q: "", list: PICK};
 const on = c => state.on.get(c.key);
@@ -611,7 +611,7 @@ function paper(head, mark) {
     return el("section", {id: "paper"}, out);
   }
   const div = HAS.div.flatMap(g => g.div.map((d, i) => [g, d, i])), ask = HAS.ask.flatMap(g => g.ask.map((q, i) => [g, q, i]));
-  const said = g => g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") + (g.ask.length ? " и вопрос" : "") : g.fell.length ? proof(g).text : g.unsure || g.bad ? proof(g).text.toLowerCase() : !MAIN.some(c => c.reqs.includes(g.code)) ? (g.cut ? "кейса нет: " + g.cut : "нет ни одного кейса") : g.ask.length ? "спросить" : g.stuck.length ? SETUP_WHY.toLowerCase() : "замечаний нет";
+  const said = g => g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") + (g.ask.length ? " и вопрос" : "") : g.fell.length ? proof(g).text : g.unsure || g.bad ? proof(g).text.toLowerCase() : !MAIN.some(c => c.reqs.includes(g.code)) ? (g.cut ? "кейса нет: " + g.cut : "нет ни одного кейса") : g.ask.length ? "спросить" : g.stuck.length ? STUCK_WHY(STUCK.get(g.stuck[0].key)[0]).toLowerCase() : "замечаний нет";
   out.push(el("h1", {}, HEAD.h), el("p", {}, el("b", {}, SETSAY + ". "), SETWHY + FACTS.map(f => f.n + " " + f.t).join(", ") + "."), el("p", {}, RUNSAY + "." + (SUB ? " " + SUB : "")));
   if (div.length) out.push(el("h2", {}, "Код делает иначе"), table(["17mm", "", "", "50mm"], div.some(x => x[1].topic) ? ["", "по документу", "по коду", "почему и где"] : ["", "документ ждёт", "код делает", "чем подтверждено"], div.map(([g, d, i]) => { const p = proof(g);
     if (d.topic) { const [doc, code] = halves(d); return [el("tr", {cls: "tp-r"}, el("td", {}, i ? el("small", {}, shown(g)) : el("b", {}, shown(g))), el("td", {colspan: "3"}, el("b", {}, glue(d.topic)))), tr(i || !g.line ? "" : el("small", {}, where(g)), doc, code, [glue(up(d.why || "")), el("small", {}, p && p.yes ? p.text + ": " + p.cases.map(c => c.id).join(", ") + ". " : "", d.at.map(a => [placeOf(a), " "]))])]; }
@@ -744,7 +744,7 @@ function lineOf(g, part, i) {
   const name = glue(wide ? "Сквозной сценарий: весь путь целиком" : short(g)), rows = COL.phone || hot ? 3 : head ? 2 : 1;
   const left = state.whole && !wide ? [g.name ? el("strong", {}, g.name + ". ") : null, textOf(g)] : clip(name, head ? COL.tb : COL.tf, COL.t, rows);
   const right = () => {
-    const [text, lines, lead] = said, bold = lines > 1 || !text.startsWith("Спросить") && text !== SETUP, room = state.whole ? 99 : COL.phone ? 4 : lines, flat = glue(text.replaceAll("`", ""));
+    const [text, lines, lead] = said, bold = lines > 1 || !text.startsWith("Спросить") && !STUCK_QUIET.has(text), room = state.whole ? 99 : COL.phone ? 4 : lines, flat = glue(text.replaceAll("`", ""));
     if (state.whole && g.div.length) return g.div.map((d, k) => el("span", {cls: k ? "para" : ""}, coded(bare(d.code))));
     return [lead ? el("span", {cls: "more-n"}, lead) : null, clip((lead || "") + flat, bold ? COL.rb : COL.rf, COL.r, room).slice((lead || "").length)];
   };

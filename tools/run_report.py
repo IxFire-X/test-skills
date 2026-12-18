@@ -1856,7 +1856,8 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
 
     acc = report.get("acceptance")
     if not acc:
-        return [*(["## Итог", ""] if under else []), *_scope_headline(report), *under, *([""] if under else []), *_label_lines(report)]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
+        scope = _scope_headline(report)
+        return [*(["## Итог", ""] if under else []), *(scope[:-1] if under else scope), *under, *([""] if under else []), *_label_lines(report)]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
     total, accepted, removed, rework = acc["generated"], acc["accepted"], acc["removed"], acc.get("rework")
     left, tests = total - accepted, _tests_clause(report)  # the cases not in the set
     done = (report.get("counts") or {}).get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
