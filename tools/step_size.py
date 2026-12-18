@@ -950,6 +950,13 @@ def input_size(found: Mapping[str, Any]) -> int:
     return sum({row["path"]: int(row["bytes"]) for row in found["files"]}.values()) + sum(int(row["bytes"]) for row in found["bindings"])
 
 
+def _tests_digest(state: Mapping[str, Any], attempt_id: str) -> str | None:
+    """The digest of the answer of the automation the repair reads (and the name of the files it is read in): one place for the repairer and for its reviewer."""
+    answers = [str(event["artifact_digest"]) for stage_id in ("tc-to-autotest:r2", "tc-to-autotest:r1") for event in state["events"]
+               if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == stage_id][-1:]
+    return answers[0] if answers else None
+
+
 def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, effective: Any, write_views: bool) -> list[dict[str, Any]]:
     """The files beyond the input of the repair that a step of it reads: the repairer — the tests that ran (code and tables, as the review of the automation reads them); its reviewer —
     the change as the code built it from the answer, the same for both of them in one file of the run."""
@@ -966,12 +973,10 @@ def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_i
             raise ValueError(f"REPAIR_INPUT_UNREADABLE: вход починки или ответ правщика не читаются ({str(error)[:80]}): вид правки для ревьюера не построить; fix: повтори команду, если не помогает — закрой прогон командой finish") from error
         target = Path(root) / "review-views" / (candidate.removeprefix("sha256:") + ".repair.md")
         _write_view(project, root, target, data, write_views)
-        return [{"digest": candidate, "path": str(target), "bytes": len(data), "basis": "правка"}]
-    answers = [str(event["artifact_digest"]) for stage_id in ("tc-to-autotest:r2", "tc-to-autotest:r1") for event in state["events"]
-               if event.get("attempt_id") == attempt_id and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == stage_id][-1:]
-    if not answers:
+        return [{"digest": candidate, "path": str(target), "bytes": len(data), "basis": "правка"}, *_requirements_rows(root, project, effective, write_views, _tests_digest(state, attempt_id), _cases_of_input(root, attempt_id))]  # and the texts its quotations are held against: the same file the repairer read
+    digest = _tests_digest(state, attempt_id)
+    if digest is None:
         return []
-    digest = answers[0]
     paths = [root / "model-stage-artifacts" / attempt_id / (digest.removeprefix("sha256:") + ".json")]
     from tools.execution_gate import from_mode_b  # the module of the repair is of mode B
 
@@ -987,10 +992,30 @@ def _repair_files(project: Path, root: Path, state: Mapping[str, Any], attempt_i
     rows = files_with_tests(rows, digest, wanted, tag) if wanted else rows
     if effective is None or not only:
         return rows
+    return [*rows, *_requirements_rows(root, project, effective, write_views, digest, only)]
+
+
+def _cases_of_input(root: Path, attempt_id: str) -> Any:
+    """The cases the groups of the input of the repair name, or None where the input is not at hand."""
+    from tools.execution_gate import from_mode_b  # the module of the repair is of mode B
+
+    try:
+        return from_mode_b("repair_circle", "cases_of_input")[0](root, attempt_id) or None
+    except (KeyError, OSError, TypeError, ValueError, RuntimeError):
+        return None
+
+
+def _requirements_rows(root: Path, project: Path, effective: Any, write_views: bool, digest: str | None, only: Any) -> list[dict[str, Any]]:
+    """The one file of the texts a quotation of the repair is held against (the source requirements of the cases *only* of the groups, as the repairer is shown them): the repairer reads it and so
+    does its reviewer — the same bytes in the same place, written again when they differ.  Nothing where the document, the input of the repair or the tests it reads is not at hand."""
+    from tools.execution_gate import from_mode_b  # the module of the repair is of mode B
+
+    if effective is None or not only or digest is None:
+        return []
     data = from_mode_b("repair_circle", "requirements_view_bytes")[0](effective["document"], only)  # the texts a quotation is held against: the repairer reads those, not the canon the view of the cases is made of
-    target = Path(root) / "review-views" / f"{digest.removeprefix('sha256:')}{tag}.requirements.md"
+    target = Path(root) / "review-views" / f"{digest.removeprefix('sha256:')}{REPAIR_VIEW_TAG}.requirements.md"
     _write_view(project, root, target, data, write_views)
-    return [*rows, {"digest": digest, "path": str(target), "bytes": len(data), "basis": "требования"}]
+    return [{"digest": digest, "path": str(target), "bytes": len(data), "basis": "требования"}]
 
 
 REPAIR_VIEW_TAG = ".repair"  # after the digest in the names of the files the repair reads: the files of a review of the same answer keep their bytes
