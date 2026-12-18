@@ -203,7 +203,8 @@ def test_a_round_that_lifted_the_gap_and_the_empty_section_the_human_saw_says_so
     assert code == 0, out
     run_report._write_report(tmp_path, root.name)
     report = (root / "report.md").read_text(encoding="utf-8")
-    assert f"без остановки: круг вопросов уже был в прогоне {first.name[:8]}, документ с тех пор правили" in report and f"- {EMPTY_LINE}" in report.splitlines()[:14]  # the section is empty still: the report says it
+    assert f"без остановки: круг вопросов уже был в прогоне {first.name[:8]}, документ с тех пор правили" in report
+    assert EMPTY_LINE in report.splitlines()[:6]  # the section is empty still: the report says it
     assert EMPTY_LINE in (root / FILE_NAME).read_text(encoding="utf-8").splitlines()  # and so does the file of the requirements
 
 
