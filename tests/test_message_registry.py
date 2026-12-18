@@ -43,7 +43,7 @@ ROWS = (
     ("upstream", "requirement_lines:_block", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "lines of a scanned document", 2),
     ("id", "cases_import:read_cases", "", (), "words of the closed set _SERVICE_EXPECTED", 1),
     ("id", "cases_import:slice_value,_pinned,import_requirements", "", (), "digest, rule id, attempt id", 3),
-    ("id", "pult:_date,_reason_words,_trust_words,_result_line", "", (), "the page of the acceptance: a date, counts, numbers of the requirements, the closed words of the state of the run and of the kind of a fall", 33),
+    ("id", "pult:_date,_reason_words,_trust_words,_result_line", "", (), "the page of the acceptance: a date, counts, numbers of the requirements, the closed words of the state of the run and of the kind of a fall", 34),
     ("id", "pult:_code_line", "", (), "the line of the report about the code: numbers of requirements and of tests, the closed words of the kind of a fall (NOT_CODE_LINE)", 5),
     ("upstream", "pult:questions_top", "", ("test_pult_words::test_a_question_with_a_password_is_not_shown_at_the_top_of_the_questions_of_the_analyst",),
      "the texts of a question and of what is unclear are the rows of the page, judged by plain and _shown (quoted_line_rule) in build; the place is a path and a number of a line", 7),
