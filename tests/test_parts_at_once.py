@@ -12,6 +12,7 @@ import pytest
 
 from tests.helpers_run import ROOT, durable_status, marker_answer, parts_run, publish_part, publish_requirements, shared_parts_run, stage_call, step_events, write_slot
 from tools import pilot_state, step_size
+from tools.context_marker_parts import _ready
 from tools.skillsrc_manifest import SkillsrcError, parse_skillsrc_bytes
 from tools.stage_steps import stage_status
 
@@ -115,6 +116,21 @@ def test_every_part_answered_and_no_merge_the_step_is_that_one_submit_alone(tmp_
     _at_once(monkeypatch, 3)
     found = durable_status(root)
     assert _words(found["ready"]) == [("submit", _part(3))] and found["next"] == {"verb": "submit", "stage": _part(3)}
+
+
+def test_with_the_requirements_in_flight_only_that_step_is_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, *_ = shared_parts_run(tmp_path)
+    _at_once(monkeypatch, 3)
+    assert stage_call(capsys, "prepare", root, REQUIREMENTS, "--model-id", "model-1", "--invocation-id", "req-1")[0] == 0
+    assert _words(durable_status(root)["ready"]) == [("submit", REQUIREMENTS)]
+
+
+def test_a_plan_where_the_requirements_step_and_a_part_wait_together_names_one_line() -> None:
+    """The requirements step with no answer and a part asked: a journal no command makes, but one the plan may be asked of — one line, the step ``next`` names."""
+    parts = [{"stage": REQUIREMENTS, "done": False}, {"stage": _part(1), "done": False, "waits": "ждёт ответа context-marker:requirements"},
+             {"stage": _part(2), "done": False, "waits": "ждёт ответа context-marker:requirements"}]
+    assert _ready(parts, {_part(1): "sha256:one", _part(2): "sha256:two"}, 3) == [{"verb": "submit", "stage": _part(1)}]
+    assert _ready(parts, {}, 3) == [{"verb": "prepare", "stage": REQUIREMENTS}]
 
 
 def test_the_answer_of_a_part_says_which_parts_are_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

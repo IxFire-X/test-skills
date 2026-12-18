@@ -163,4 +163,20 @@ def drive(tmp_path: Path, monkeypatch) -> Observed:
         pilot_state.publish_model_stage_artifact(again, again_attempt, "context-marker:baseline", json.loads(Path(before["marker"]).read_bytes()))
         monkeypatch.setattr(carry, "run_documents", lambda *_run: {PAGE: "Оплата.\nВозврат.\n# Прочее\nНовая строка.\n".encode()})
         assert direct(["submit", "--run-root", str(again), "--stage", "context-marker:baseline"], "repeat that carries nothing")[0] == 0
+
+        # (9) the parts of the marker at once (limits.parts_at_once above 1): the answer of a part says which parts may go now, each with its command
+        from tests.helpers_run import marker_answer, parts_run, publish_requirements, write_slot
+        from tools import step_size
+
+        (tmp_path / "parts").mkdir()
+        with monkeypatch.context() as seams:
+            seams.setattr(step_size, "DEFAULT_WINDOW", 0)  # a receipt a part
+            seams.setattr(step_size, "_live_limits", lambda _project: {"parts_at_once": 3})
+            seams.setattr(pilot_state, "frozen_skillsrc_matches", lambda *_args: True)
+            parts_root, parts_attempt, parts_baseline, _receipts = parts_run(tmp_path / "parts")
+            publish_requirements(parts_root, parts_attempt, parts_baseline)
+            part = "context-marker:batch-001"
+            assert call_in_process(["prepare", "--run-root", str(parts_root), "--stage", part, "--model-id", "m", "--invocation-id", "part-1"])[0] == 0
+            write_slot(parts_root, part, marker_answer(["src/part0.py — x"]))
+            assert direct(["submit", "--run-root", str(parts_root), "--stage", part], "parts at once")[0] == 0
     return observed
