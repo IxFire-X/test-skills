@@ -210,7 +210,8 @@ def _scope_pause(run_root: Path, attempt_id: str) -> dict[str, Any] | None:
         return None
     from tools.stage_steps import slot
 
-    return {"pause_reasons": scope_pause.reason_texts(scope["reasons"]), **scope_pause.gap_summary(scope["gaps"]), "answer_slot": str(slot(run_root, "scope"))}
+    return {"pause_reasons": scope_pause.reason_texts(scope["reasons"]), **scope_pause.gap_summary(scope["gaps"] if scope.get("fresh") is None else scope["fresh_gaps"]),
+            "answer_slot": str(slot(run_root, "scope"))}
 
 
 def _read_skillsrc_binding(path: Path) -> tuple[dict[str, Any], str]:

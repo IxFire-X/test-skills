@@ -181,6 +181,13 @@ def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: M
     return sorted(merged, key=lambda item: (rank[item["group"]], not item["five"], order.get(item["requirement"], len(order))))
 
 
+def shown_requirements(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], local: Collection[str] = ()) -> set[str]:
+    """The requirements whose items stand among the twenty the longest text of the pause shows (``ALL``) for *marker* and the rows *gaps*: what the human could see.  The rest
+    are only in ``questions-for-analyst.md``; a row that names no requirement is ``""``."""
+    order = {str(row["source_requirement_id"]): at for at, row in enumerate(sorted(requirements_of(marker), key=lambda row: row.get("display_order") or 0))}
+    return {str(item["requirement"]) for item in _pool(marker, gaps, order, local)[:ALL]}
+
+
 def _located(source: Mapping[str, Any] | None, documents: Mapping[str, bytes]) -> bool:
     """The requirement stands on a line of a document of the run that can be read."""
     return not (source is None or source["missing"] or source["record"] is not None or source["lines"] is None or source["path"] not in documents)

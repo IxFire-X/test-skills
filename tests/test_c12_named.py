@@ -79,6 +79,7 @@ def _prepare(capsys: pytest.CaptureFixture[str], root: Path) -> dict:
 
 
 SECTIONS = [f"{DOC}#Первый", f"{DOC}#Пустой", f"{DOC}#Третий"]
+ANSWERED = TEXT.replace("FR-03. Список визитов — по 5 на странице.", "FR-03. Список визитов — по 5 на странице. Ответ — 200.")  # an answer goes to the end of a line: the start of the line stays
 
 
 # ---- the fact ---------------------------------------------------------------------------------------------------------------------------------------
@@ -187,16 +188,17 @@ def test_the_answer_continue_lets_the_run_go_on(tmp_path: Path, monkeypatch: pyt
 def test_a_run_after_an_edit_that_left_the_section_empty_does_not_stop_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     first = _run(tmp_path, monkeypatch, capsys, SECTIONS)
     assert _scope(first)["pending"] is True
-    again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, TEXT.replace("Список визитов — по 5", "Список визитов — по 10")))
+    again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, ANSWERED))
     assert again["pending"] is False and again["round"] == first.name and _named(again) == [("Пустой", True)]  # the human was shown this section empty: the line stays for the file and the report, the stop does not
 
 
 def test_a_round_that_lifts_a_gap_does_not_say_it_lifted_the_stop_a_named_section_keeps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    filled = TEXT.replace('<div class="page">Только разметка</div>', "FR-05. Служебное требование.")  # the section was not empty in the first run
+    first = _run(tmp_path, monkeypatch, capsys, SECTIONS, filled, (4, 5, 8, 11, 14), warnings=(f"SREQ-0004 сценарий ({DOC}:11) — нет наблюдаемого канала — блокирует проверку — как проверить?",))
+    assert [row["code"] for row in _scope(first)["reasons"]] == ["gap"]
     gap = f"SREQ-0003 сценарий ({DOC}:11) — нет наблюдаемого канала — блокирует проверку — как проверить?"
-    first = _run(tmp_path, monkeypatch, capsys, SECTIONS, warnings=(gap,))
-    assert [row["code"] for row in _scope(first)["reasons"]] == ["gap", "named"]
-    again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, TEXT.replace("Список визитов — по 5", "Список визитов — по 10"), warnings=(gap,)))
-    assert again["pending"] is True and again["round"] is None  # the report says «круг снял остановку» of a run whose round is set: here the stop stands on the section
+    again = _scope(_run(tmp_path, monkeypatch, capsys, SECTIONS, ANSWERED, warnings=(gap,)))  # the requirement left the section: the gap was seen, the empty section was not
+    assert again["pending"] is True and again["round"] is None and [row["code"] for row in again["reasons"]] == ["named"]  # the report says «круг снял остановку» of a run whose round is set: here the stop stands on the section
 
 
 def test_a_run_after_an_edit_that_filled_the_section_does_not_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

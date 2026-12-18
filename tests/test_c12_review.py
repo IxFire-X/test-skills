@@ -17,7 +17,7 @@ from tools import api, context_marker_parts, marker_notes, pause_text, pilot_sta
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.model_records import as_recorded
 
-EDITED_THIRD = EDITED_AGAIN.replace("FR-03. Список визитов — по 5 на странице.", "FR-03. Список визитов — по 10 на странице.")
+EDITED_THIRD = EDITED_AGAIN.replace("FR-03. Список визитов — по 5 на странице.", "FR-03. Список визитов — по 5 на странице. Ответ — 200.")  # an answer goes to the end of the line: its start stays
 
 
 def _cli(capsys: pytest.CaptureFixture[str], project: Path, *argv: str) -> tuple[int, str]:
@@ -282,8 +282,9 @@ def test_the_skill_names_the_line_of_its_own_after_a_block() -> None:
 
 # ---- the chain of the rounds, the verdict of each run by its own record -----------------------------------------------------------------------------------
 
-def _chain(monkeypatch: pytest.MonkeyPatch, fixed: dict[str, bool | None], nearest: dict[str, str]) -> None:
+def _chain(monkeypatch: pytest.MonkeyPatch, fixed: dict[str, bool | None], nearest: dict[str, str], brought: tuple[str, ...] = ()) -> None:
     monkeypatch.setattr(scope_pause, "_fixed", lambda path, read: fixed[path.name])
+    monkeypatch.setattr(scope_pause, "_brought", lambda path, read, found, texts: path.name in brought)  # no run of the chain showed anything its round did not
     monkeypatch.setattr(scope_pause, "_nearest", lambda root, attempt_id, state: (Path(nearest[root.name]), ({}, "a", {})) if root.name in nearest else None)
 
 
@@ -300,13 +301,24 @@ def _chain(monkeypatch: pytest.MonkeyPatch, fixed: dict[str, bool | None], neare
 ])
 def test_a_run_that_stands_on_a_reason_stopped_only_where_its_round_did_not_lift_it(monkeypatch: pytest.MonkeyPatch, fixed: dict[str, bool | None], nearest: dict[str, str], stopped: bool) -> None:
     _chain(monkeypatch, fixed, nearest)
-    assert scope_pause._stopped(Path("n0"), ({}, "a", {})) is stopped
+    assert scope_pause._stopped(Path("n0"), ({}, "a", {}), dict) is stopped
+
+
+@pytest.mark.parametrize(("fixed", "nearest", "brought", "stopped"), [
+    ({"n0": None, "n1": True}, {"n0": "n1"}, ("n0",), True),  # it went on after a stop, and showed what that one did not: it stopped
+    ({"n0": None, "n1": None, "n2": True}, {"n0": "n1", "n1": "n2"}, ("n1",), False),  # its round stopped on the new and lifted all it had
+    ({"n0": None, "n1": None, "n2": True}, {"n0": "n1", "n1": "n2"}, ("n0", "n1"), True),
+    ({"n0": None, "n1": None, "n2": False}, {"n0": "n1", "n1": "n2"}, ("n1",), False),
+])
+def test_a_run_that_showed_the_new_stopped_whatever_its_round_did(monkeypatch: pytest.MonkeyPatch, fixed: dict[str, bool | None], nearest: dict[str, str], brought: tuple[str, ...], stopped: bool) -> None:
+    _chain(monkeypatch, fixed, nearest, brought)
+    assert scope_pause._stopped(Path("n0"), ({}, "a", {}), dict) is stopped
 
 
 def test_a_chain_longer_than_the_rounds_read_is_no_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     names = [f"n{n}" for n in range(scope_pause.ROUNDS_READ + 2)]
     _chain(monkeypatch, {**dict.fromkeys(names), names[-1]: False}, dict(zip(names, names[1:])))  # the end of it is a run of no stop: but it is too far
-    assert scope_pause._stopped(Path("n0"), ({}, "a", {})) is False
+    assert scope_pause._stopped(Path("n0"), ({}, "a", {}), dict) is False
 
 
 def test_a_run_whose_start_is_not_known_has_no_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

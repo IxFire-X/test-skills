@@ -15,9 +15,10 @@ import hashlib
 import json
 import re
 from bisect import bisect_left
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from tools.doc_sections import SectionMissing, find_section, resolve_spec, view_name
 from tools.fixes import fix_for
@@ -455,11 +456,18 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     lifted, fresh, unseen, earlier = None, None, sections, None
     if open_ and (marked or sections) and not requested and (published is None or round_after_plan):
         held: list[tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]]] = []
-        lifted = round_before(root, attempt_id, state, held=held) if marked else None  # asked only where it can change the stop: a run with no reason reads no earlier run, one that stops anyway needs none
+        read: dict[str, Mapping[str, str]] = {}  # the documents of this run, read once for the round and for what it holds
+
+        def texts_of() -> Mapping[str, str]:
+            if "texts" not in read:
+                read["texts"] = document_texts(root, attempt_id, state)
+            return read["texts"]
+
+        lifted = round_before(root, attempt_id, state, held=held, texts=texts_of) if marked else None  # asked only where it can change the stop: a run with no reason reads no earlier run, one that stops anyway needs none
         try:
             earlier = held[0] if held else (None if marked else _nearest(root, attempt_id, state))
             if earlier is not None:
-                texts = document_texts(root, attempt_id, state)
+                texts = texts_of()
                 if lifted is not None:
                     fresh = fresh_rows(gaps, marker, texts, earlier)
                 if sections:
@@ -498,14 +506,15 @@ def _first_place(requirement: Mapping[str, Any]) -> tuple[str, int] | None:
 def _places(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str], *, moved: bool) -> dict[str, tuple[str, int] | None]:
     """Requirement -> ``(path, line)`` of the line of the document it stands on.  *moved*: the requirement is of an earlier marking and the document was edited since (the human put an answer
     into it): the numbers of the marking do not carry from one run to the next, so the start of its words is looked for at the start of the lines of the document as it is now, nearest its old line —
-    an answer goes to the end of a line, the start stays; where nothing is found the old place stands."""
+    an answer goes to the end of a line, the start stays; where nothing is found the place is not known (None): a line number of the earlier marking may be another requirement's now."""
     starts: dict[tuple[str, int], dict[str, list[int]]] = {}
     places: dict[str, tuple[str, int] | None] = {}
     for row in requirements:
-        place = _first_place(row)
+        first = _first_place(row)
+        place = None if moved else first
         words = " ".join(str(row.get("text") or "").split())[:ANCHOR] if moved else ""
-        if place is not None and len(words) >= SHORTEST and place[0] in texts:
-            path, line = place
+        if first is not None and moved and len(words) >= SHORTEST and first[0] in texts:
+            path, line = first
             index = starts.get((path, len(words)))
             if index is None:
                 index = starts[(path, len(words))] = {}
@@ -520,6 +529,13 @@ def _places(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str],
     return places
 
 
+def _alone(places: Mapping[str, tuple[str, int] | None]) -> dict[str, tuple[str, int] | None]:
+    """*places* without the line two requirements stand on: where the words of a requirement are not told from another's on its line, a reason of one is the reason of the other too — the
+    place of neither is known."""
+    count = Counter(place for place in places.values() if place is not None)
+    return {code: None if place is not None and count[place] > 1 else place for code, place in places.items()}
+
+
 def _row_code(row: Mapping[str, Any]) -> str:
     return "tbd" if row.get("cut") else "theme" if row.get("theme") else "gap"
 
@@ -530,19 +546,23 @@ def _row_keys(row: Mapping[str, Any], places: Mapping[str, tuple[str, int] | Non
     return [(_row_code(row), places.get(str(sid))) for sid in ids] if ids else [(_row_code(row), ("#", str(row.get("requirement") or "")))]
 
 
-def fresh_rows(gaps: Sequence[Mapping[str, Any]], marker: Mapping[str, Any], texts: Mapping[str, str], earlier: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]]) -> list[Mapping[str, Any]]:
-    """The rows of *gaps* the human did not see: a row is seen where the stop of the earlier run *earlier* held the same reason on the same line of the document — found by the place and the
-    start of the line, not by the number the marking gave (``_places``).  A row whose place is not known is new.  Only a gap and a mark of «unset» can be new — what leaves a requirement without
-    a case that would be there before; a question of the theme «статус» or «текст» never is: the marking asks differently from run to run, and the human would have a stop after a stop.
-    *texts*: the documents as this run holds them."""
+def fresh_rows(gaps: Sequence[Mapping[str, Any]], marker: Mapping[str, Any], texts: Mapping[str, str], earlier: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], *,
+               moved_here: bool = False) -> list[Mapping[str, Any]]:
+    """The rows of *gaps* the human did not see: a row is seen where the stop of the earlier run *earlier* showed the same reason on the same line of the document — found by the place and the
+    start of the line, not by the number the marking gave (``_places``).  Shown is what stood among the twenty of its pause (``shown_requirements``): the rest is only in the file of the
+    questions.  A row whose place is not known, or is the place of two requirements, is new.  Only a gap and a mark of «unset» can be new — what leaves a requirement without a case that would
+    be there before; a question of the theme «статус» or «текст» never is: the marking asks differently from run to run, and the human would have a stop after a stop.  *texts*: the documents
+    as this run holds them; *moved_here*: the rows are of a run that was before this one too (its numbers are looked up in *texts* like the earlier run's)."""
     from tools.model_records import as_recorded  # the owner of the name
+    from tools.pause_text import shown_requirements  # it takes this module
 
     path, (state, attempt_id, before) = earlier
     with as_recorded(path):
         old = [*gap_rows(before), *cut_gaps(before, path, attempt_id, state, set(), frozenset()), *theme_rows(before)]  # the rows the stop of that run had
-    moved = _places(requirements_of(before), texts, moved=True)
-    seen = {key for row in old for key in _row_keys(row, moved) if key[1] is not None}
-    here = _places(requirements_of(marker), texts, moved=False)
+    shown = shown_requirements(before, old, set(texts))
+    moved = _alone(_places(requirements_of(before), texts, moved=True))
+    seen = {key for row in old if str((row.get("source_requirement_ids") or [""])[0]) in shown for key in _row_keys(row, moved) if key[1] is not None}
+    here = _alone(_places(requirements_of(marker), texts, moved=moved_here))
     return [row for row in gaps if not row.get("theme") and any(key[1] is None or key not in seen for key in _row_keys(row, here))]
 
 
@@ -554,10 +574,17 @@ def unseen_sections(sections: Sequence[Mapping[str, Any]], earlier: tuple[Path, 
         return list(sections)
     patched = []
     moved = _places(requirements_of(read[2]), texts, moved=True)
+    steps: dict[str, list[tuple[int, int]]] = {}  # per document: (the line of the earlier marking, how far it went) of each requirement found, to see whether one was taken out of its order
     for row in requirements_of(read[2]):
-        place = moved.get(str(row["source_requirement_id"]))
+        place, first = moved.get(str(row["source_requirement_id"])), _first_place(row)
+        if first is not None and place is None:  # the requirement is not found: the section it stood in is not known
+            return list(sections)
+        if first is not None and place is not None:
+            steps.setdefault(first[0], []).append((first[1], place[1] - first[1]))
         marks = list(row.get("provenance") or [])
         patched.append(dict(row, provenance=[f"{place[0]}:{place[1]}", *marks[1:]]) if place is not None else row)
+    if any(later < earlier_ for rows in steps.values() for (_, earlier_), (_, later) in zip(sorted(rows), sorted(rows)[1:])):  # an answer only pushes the lines after it down: one that goes back was moved
+        return list(sections)
     then = named_empty({"artifacts": {"analytics_documentation": {"requirements": patched}}}, texts, _request(path).get("docs") or [], project_of(root))
     seen = {(row["path"], row["heading"]) for row in then}
     return [row for row in sections if (row["path"], row["heading"]) not in seen]
@@ -591,10 +618,22 @@ def _fixed(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -
     return None if gap_rows(marker) or theme_rows(marker) or cut_gaps(marker, path, attempt_id, state, set(), frozenset()) else False  # a section named and left empty is no reason of the round: see ``scope_state``
 
 
-def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool:
+def _brought(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]], found: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], texts: Callable[[], Mapping[str, str]]) -> bool:
+    """Whether the run *path*, that went on after the run *found*, had something *found* did not show (``fresh_rows``): then it stopped, and showed that.  The numbers of both are looked up in the
+    documents as they are now (*texts*): the documents of an earlier run cannot be read after the human wrote in them."""
+    from tools.model_records import as_recorded  # the owner of the name
+
+    state, attempt_id, marker = read
+    with as_recorded(path):
+        rows = [*gap_rows(marker), *cut_gaps(marker, path, attempt_id, state, set(), frozenset()), *theme_rows(marker)]
+    return bool(fresh_rows(rows, marker, texts(), found, moved_here=True))
+
+
+def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]], texts: Callable[[], Mapping[str, str]]) -> bool:
     """Whether the earlier run *path* stopped — by its own record, not by a count of today's rules over its marking (``_fixed``).  A run that stands on a reason of the marker and was left
-    before its plan stopped only if its own round (the earlier run it went on after, one level down) did not lift it: it did not stop where that one did.  The chain is walked, not
-    recursed, and not more than ``ROUNDS_READ`` runs deep; a longer one is no stop (the run asked about stops as usual)."""
+    before its plan stopped if it had a reason its own round (the earlier run it went on after, one level down) did not show (``_brought``: it stopped on the new), or else only if that round did
+    not lift it: it did not stop where that one did.  The chain is walked, not recursed, and not more than ``ROUNDS_READ`` runs deep; a longer one is no stop (the run asked about stops as usual).
+    *texts*: the documents of the run asked about, as it holds them."""
     from tools.model_records import as_recorded  # the owner of the name
 
     flips = 0
@@ -606,6 +645,8 @@ def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]])
             return fixed if flips % 2 == 0 else not fixed
         if found is None:
             return flips % 2 == 0  # nothing is before it: it stands on its pause
+        if _brought(path, read, found, texts):
+            return flips % 2 == 0
         flips += 1
         path, read = found
     return False
@@ -650,17 +691,18 @@ def _nearest(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[Pat
     return None
 
 
-def round_before(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, held: list[Any] | None = None) -> str | None:
+def round_before(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, held: list[Any] | None = None, texts: Callable[[], Mapping[str, str]] | None = None) -> str | None:
     """The run id of the earlier run of the project this one goes on after, or None: not more than one round in a row.  The earlier runs are the ones that began before this one
     (``_nearest``); the first with other bytes of the documents decides — it stopped (``_stopped``), this run does not stop for a reason of the marker; it did not, this one stops as
-    usual.  A run that does not read ends the search (the stop stays).  *held*: where a list is given, the run found is put in it — stopped or not — for the caller that reads it further."""
+    usual.  A run that does not read ends the search (the stop stays).  *held*: where a list is given, the run found is put in it — stopped or not — for the caller that reads it further;
+    *texts*: the documents of this run as it holds them (read on demand, once, where the caller has the reading)."""
     root = Path(root).resolve()
     state = state if state is not None else derive_state(root)
     try:
         found = _nearest(root, attempt_id, state)
         if found is not None and held is not None:
             held.append(found)
-        return found[0].name if found is not None and _stopped(*found) else None
+        return found[0].name if found is not None and _stopped(*found, texts if texts is not None else (lambda: document_texts(root, attempt_id, state))) else None
     except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
         return None  # a run that does not read: the stop stays
 
