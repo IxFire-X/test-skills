@@ -1526,6 +1526,43 @@ def helper_reach(language: str, before: bytes, after: bytes) -> list[HelperChang
     return out
 
 
+def _signatures(f: _File) -> Counter:
+    """The methods of a file by what a call of them has to match: ``(name, number of parameters)``, the number ``None`` for a list of any length (``String...``)."""
+    return Counter((m.name, None if any(x.endswith("...") for x in f.t[m.hdr:m.at]) else len(m.params)) for m in f.ms.values())
+
+
+def new_signatures(language: str, before: bytes, after: bytes) -> frozenset[tuple[str, int | None]]:
+    """The methods a repair added to a file, as ``(name, number of parameters)`` (``None``: a list of any length): declared after, not before.  A file that is not read has none."""
+    files = _files(language, before, after)
+    if isinstance(files, str):
+        return frozenset()
+    try:
+        return frozenset(set(_signatures(files[1])) - set(_signatures(files[0])))
+    except _FAILED:
+        return frozenset()
+
+
+def new_calls(language: str, before: bytes, after: bytes) -> frozenset[tuple[str, int]]:
+    """The calls a repair added to a file, as ``(name, number of arguments)``: more sites after than before, the name the last word of the call (``client.reset(…)`` → ``reset``), and
+    not a method the file declares itself.  It reads the bodies of the methods only; a file that is not read has none."""
+    files = _files(language, before, after)
+    if isinstance(files, str):
+        return frozenset()
+
+    def calls(f: _File) -> Counter:
+        found: Counter = Counter()
+        for m in f.ms.values():
+            for i, x in _called(m.body):
+                found[(_last(x), len(_call_args(m.body, i + 1)[0]))] += 1
+        return found
+
+    try:
+        declared = _signatures(files[1])
+        return frozenset(key for key in calls(files[1]) - calls(files[0]) if key not in declared and (key[0], None) not in declared)
+    except _FAILED:
+        return frozenset()
+
+
 def new_surface(language: str, before: bytes, after: bytes) -> list[Shown]:
     """What the repair brought in that a person should see, wherever in the file: new imports and methods, a new ``@Before*``/``@After*``, an address with ``://``, a read
     of the environment, a process, reflection, ``java.net``, ``java.nio.file``, and every literal that changed in a method (``"/owners" → "/v2/owners"``)."""

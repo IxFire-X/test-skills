@@ -424,12 +424,32 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
         seen.add(str(path))
     report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
     closed = closed_files(report)  # a file that changes the helper of a checked request, or has no test in it, is set aside whole: its groups are the person's, the others go on
+    rows += _stranded_rows(changed, places, closed)
     if selected and not any(a != b for a, b in changed.values()):
         rows.append(_row("/artifacts/files", "REPAIR_NO_FILES", f"отобрано тестов для правки: {len(selected)}, а файлов с изменением нет"))
     if not selected and any(a != b for a, b in changed.values()):
         rows.append(_row("/artifacts/files", "REPAIR_FILES_FOR_APPLICATION", "все группы названы приложением, а файлы с изменением есть: тесты таких групп не меняются, files — пустой список"))
     rows += [_guard_row(f"/artifacts/files/{places[path]}/content", path, rule, method, line, text) for path, rule, method, line, text in report["violations"] if path not in closed]
     return rows, {**report, "selected": selected, "closed": closed}
+
+
+def _stranded_rows(changed: Mapping[str, tuple[bytes, bytes]], places: Mapping[str, int], closed: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The refusals of a file that is taken and calls what only a file set aside has: a method that the repair declared in the file set aside (a shared client) and the taken file calls anew,
+    by its name and the number of its arguments.  The file set aside is out of the answer, so the taken file would not build; the repairer is told, and its repeat is spent as it was
+    before files were set aside."""
+    offered: dict[str, list[tuple[int | None, str]]] = {}
+    for path in sorted(closed):
+        for name, arity in sorted(autotest_guard.new_signatures("java", *changed[path]), key=lambda item: (item[0], item[1] or 0)):
+            offered.setdefault(name, []).append((arity, path))
+    rows = []
+    for path in sorted(set(places) - set(closed)):
+        for name, arity in sorted(autotest_guard.new_calls("java", *changed[path])):
+            where = next((file for number, file in offered.get(name, ()) if number is None or number == arity), None)
+            if where:
+                said = (f"{path}: вызывает {name} ({arity} арг.) — такого метода нет нигде, кроме файла {where}, а этот файл в правку не входит (общий клиент и помощников запроса правит человек): "
+                        f"не меняй {where}, а бери в тесте то, что в нём уже есть")
+                rows.append({"path": f"/artifacts/files/{places[path]}/content", "code": "REPAIR_GUARD", "message": said, "fix": said})
+    return rows
 
 
 def closed_files(report: Mapping[str, Any]) -> dict[str, list[str]]:
