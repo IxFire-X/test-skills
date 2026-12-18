@@ -14,7 +14,7 @@ import pytest
 
 from tests.helpers_canon import batch_fragment, batch_header, batch_plan, letter_digest, refresh_digest
 from tests.helpers_run import ROOT, durable_status, generator_run, new_run, stage_call, step_events, write_slot
-from tools import pilot_state, step_size
+from tools import pilot_state, run_pipeline, step_size
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.run_receipts import read_attempt_receipt
 
@@ -464,6 +464,77 @@ def test_the_answer_of_the_rework_is_no_batch_to_assemble(tmp_path: Path, capsys
     for index in (1, 2, 3, 4):
         _go(capsys, run, index)
     assert stage_steps._assemble(run["root"], "tc-generator:rework-1", {"status": "COMPLETE"}, False, None) is None
+
+
+# ---- the limit is read once for a command -------------------------------------------------------------------------------------
+
+def _count_limit_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """One entry for each read of ``limits.parts_at_once`` of the run (the read of the file is behind it)."""
+    reads: list[int] = []
+    real = step_size.parts_at_once
+
+    def counting(*args, **kwargs):
+        reads.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(step_size, "parts_at_once", counting)
+    return reads
+
+
+def _status(capsys: pytest.CaptureFixture[str], run: dict) -> dict:
+    """The command ``status`` itself (its own closure), not the function under it."""
+    capsys.readouterr()
+    assert run_pipeline.main(["status", "--project", str(run["root"].parents[1]), "--run", run["root"].name]) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("limit", [1, 3])
+def test_status_of_a_run_of_four_batches_reads_the_limit_once(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+    """Whatever the limit: the steps of the generator and the line ``ready`` take the number from one read."""
+    run = build_run(tmp_path, limit=limit)
+    reads = _count_limit_reads(monkeypatch)
+    seen = []
+    for index in (None, 1, 2):  # no batch answered, the first, the first two
+        if index:
+            _go(capsys, run, index)
+        reads.clear()
+        _status(capsys, run)
+        seen.append(len(reads))
+    assert max(seen) <= 1, seen
+
+
+@pytest.mark.parametrize("limit", [1, 3])
+def test_a_batch_command_reads_the_limit_once(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+    """``prepare`` and ``submit`` of each batch (their next step too): the request takes the number of the steps, not a read of its own."""
+    run = build_run(tmp_path, limit=limit)
+    reads = _count_limit_reads(monkeypatch)
+    seen = []
+    for index in (1, 2, 3, 4):
+        for verb in ("prepare", "submit"):
+            if verb == "submit":
+                write_slot(run["root"], _stage(run, index), run["values"][index - 1])
+            reads.clear()
+            assert stage_call(capsys, verb, run["root"], _stage(run, index), *(_label(index) if verb == "prepare" else ()))[0] == 0
+            seen.append((verb, index, len(reads)))
+    assert max(count for _verb, _index, count in seen) <= 1, seen
+
+
+def test_every_batch_answered_status_names_no_ready_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Nothing is left to go: ``ready`` does not repeat the last batch of the plan (in waves it is not the one that completed the set), ``next`` says the submit."""
+    run = build_run(tmp_path, limit=3)
+    for index in (1, 2, 4, 3):
+        _go(capsys, run, index)
+    found = durable_status(run["root"])
+    assert "ready" not in found and found["next"] == {"verb": "submit", "stage": _stage(run, 4)}
+
+
+def test_every_batch_and_the_rework_answered_status_names_no_ready_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The set is whole and the rework is answered: the line of the rework is the step ``next`` names, ``ready`` says nothing of it."""
+    from tools import stage_steps
+
+    monkeypatch.setattr(stage_steps, "_at_once", lambda *_args: 3)
+    parts = [{"stage": stage, "done": True} for stage in ("tc-generator:B1", "tc-generator:B2", "tc-generator:B3", "tc-generator:rework-1")]
+    assert stage_steps._ready_batches(Path("."), {"events": []}, "a", parts, [], parts[-1]) is None
 
 
 def test_the_sample_generator_run_of_two_batches_goes_as_it_went(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
