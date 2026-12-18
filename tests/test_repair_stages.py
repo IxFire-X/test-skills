@@ -709,6 +709,24 @@ def test_the_repairer_is_given_the_requirements_a_quotation_is_held_against_in_a
     assert _quote(run_root, attempt_id) in Path(given[0]["path"]).read_text(encoding="utf-8")  # the quotation the check takes is in the file the model reads
 
 
+def test_the_reviewer_of_the_repair_is_given_the_requirements_the_repairer_read_in_the_same_bytes(offered) -> None:
+    import json
+
+    _project_dir, run_root, attempt_id = offered
+    prepare_stage(run_root, "tc-to-autotest:repair")
+    submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    code, output = prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
+
+    assert code == 0, output
+    rows = json.loads(Path(output["result"]["read"]["list_path"]).read_text(encoding="utf-8"))["files"]
+    given = [row for row in rows if row.get("basis") == "требования"]
+    assert len(given) == 1 and given[0]["path"].endswith(".repair.requirements.md"), rows  # the file the quotation of a verdict is held against, as the repairer was given it
+    document = pilot_state.read_effective_canonical(run_root, attempt_id)["document"]
+    expected = repair_circle.requirements_view_bytes(document, repair_circle.cases_of_input(run_root, attempt_id))
+    assert Path(given[0]["path"]).read_bytes() == expected and given[0]["bytes"] == len(expected)
+
+
 def _closing_guard(monkeypatch: pytest.MonkeyPatch, run_root: Path, attempt_id: str) -> str:
     """The guard says of the one file of the answer that it changes the helper of the checked request (``П14``); the path of that file."""
     path = _generated(run_root, attempt_id)["path"]
