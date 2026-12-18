@@ -301,7 +301,7 @@ def test_the_line_under_a_requirement_and_its_weight_take_the_words_of_the_class
 def test_one_case_the_review_left_out_and_the_csv_kept_is_said_in_the_singular() -> None:
     report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 5, "removed": 1, "coverage_gaps": [], "rework": None, "restored": [{"row": 5}]})
     line = _facts(report=report, result={"state": "partial", "tests": ""})["data"]["result"]["line"]
-    assert line == "Прогон принят частично: 1 кейс из 6 не вошёл в набор; 1 из них в CSV остался прежним"
+    assert line == "Прогон принят частично: 1 кейс из 6 не вошёл в набор; он остался в CSV прежним"
 
 
 def test_a_review_whose_check_by_seeded_errors_broke_down_is_not_said_to_have_been_given_none() -> None:
@@ -310,3 +310,16 @@ def test_a_review_whose_check_by_seeded_errors_broke_down_is_not_said_to_have_be
     assert facts["summary"]["trust"]["reasons"] == [{"code": "CANARY_MISMATCH"}]
     assert facts["summary"]["trust"]["line"] == "Кейсы можно загружать в Zephyr после просмотра: проверка ревьюера подложенными ошибками сорвалась."
     assert not facts["data"]["sown"] and facts["data"]["says"]["line"] == facts["summary"]["trust"]["line"]
+
+
+def test_a_part_of_the_cases_the_review_left_out_is_said_by_its_count_where_the_rest_is_not_in_the_csv() -> None:
+    report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 3, "removed": 3, "coverage_gaps": [], "rework": None, "restored": [{"row": 5}]})
+    line = _facts(report=report, result={"state": "partial", "tests": ""})["data"]["result"]["line"]
+    assert line == "Прогон принят частично: 3 кейса из 6 не вошли в набор; 1 из них в CSV остался прежним"
+
+
+@pytest.mark.parametrize("canaries", [{"seeded": 3, "caught": 0, "status": "MISMATCH", "warning": "REVIEW_CANARY_MISMATCH"}, {"seeded": 3, "caught": 3, "status": "MISMATCH", "warning": "REVIEW_CANARY_MISMATCH"}], ids=["none-caught", "all-caught"])
+def test_a_broken_check_by_seeded_errors_is_not_said_by_the_count_it_carries(canaries: dict) -> None:
+    facts = _facts(report=_report(review_canaries=canaries))
+    assert facts["summary"]["trust"]["reasons"] == [{"code": "CANARY_MISMATCH"}]
+    assert "из 3" not in facts["summary"]["trust"]["line"] and "сорвалась" in facts["summary"]["trust"]["line"]
