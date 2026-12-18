@@ -1065,8 +1065,13 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     for row in (found.get("shared") or [])[:3]:
         lines.append(f"> Починка: изменённый помощник подготовки {escape_inline(str(row['helper']))} готовит данные и кейсам, которые чинить не просили ({escape_inline(', '.join(row['cases'][:5]))}): они его тоже получат.")
     for row in (found.get("closed") or [])[:3]:
+        named = ", ".join(dict.fromkeys(row["helpers"]))
+        if row.get("outside"):  # a file with no test in it: no group of it is left to the person, and the words are its own
+            (words,) = execution_gate.from_mode_b("repair_circle", "OUTSIDE_WORDS")
+            lines.append(f"> Починка: правщик изменил файл без тестов {escape_inline(str(row['path']))}" + (f" ({escape_inline(named)})" if named else "") + f"; в правку он не вошёл — {words}")
+            continue
         (words,) = execution_gate.from_mode_b("repair_circle", "CLOSED_WORDS")
-        lines.append(f"> Починка: в файле {escape_inline(str(row['path']))} правщик изменил помощника, через которого идёт проверяемый запрос ({escape_inline(', '.join(dict.fromkeys(row['helpers'])))}); "
+        lines.append(f"> Починка: в файле {escape_inline(str(row['path']))} правщик изменил помощника, через которого идёт проверяемый запрос ({escape_inline(named)}); "
                      f"тесты этого файла (группы {escape_inline(', '.join(row['groups']) or '—')}) в правку не вошли — {words}")
     if state.get("generator") == "спросили":
         said = f" (отклонено ответов: {state['refused']['generator']})" if (state.get("refused") or {}).get("generator") else ""

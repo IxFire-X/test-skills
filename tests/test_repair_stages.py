@@ -742,6 +742,26 @@ def test_an_answer_that_blames_the_test_and_has_only_a_file_set_aside_is_not_tol
     assert note == repair_circle.SET_ASIDE_NOTE and note != repair_circle.EMPTY_REPAIR_NOTE
 
 
+def test_a_file_with_no_test_in_it_is_set_aside_in_the_status_the_report_and_the_view_of_the_reviewer_with_its_own_words(offered, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, run_root, attempt_id = offered
+    path = _generated(run_root, attempt_id)["path"]
+    monkeypatch.setattr(repair_circle, "checked_files", lambda *args, **kwargs: {"violations": [(path, "П3", "call", 3, "изменён метод")], "shown": [], "helpers": [], "shared": [],
+                                                                                 "outside": {path: ["call"]}})
+    prepare_stage(run_root, "tc-to-autotest:repair")
+
+    code, output = submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
+
+    assert code == 0, output  # not refused: the one repeat of the repairer is not spent on a file the guard cannot tell the helper of the request in
+    taken = repair_circle.answer_of(run_root, attempt_id)
+    assert taken["files"] == [] and taken["closed"] == {path: ["call"]} and taken["outside"] == [path]
+    assert durable_status(run_root)["repair_note"] == repair_circle.SET_ASIDE_NOTE
+    assert repair_circle.OUTSIDE_WORDS in repair_circle.state_text(repair_circle.repair_state(run_root, attempt_id))
+    found = repair_circle.report_facts(project, run_root, attempt_id)
+    assert [(row["path"], row["helpers"], row["outside"]) for row in found["closed"]] == [(path, ["call"], True)]
+    view = repair_circle.review_view_bytes(project, run_root, attempt_id).decode("utf-8")
+    assert f"- {path}: файл без тестов; изменено: call" in view and repair_circle.OUTSIDE_WORDS in view and repair_circle.CLOSED_WORDS not in view
+
+
 def test_the_report_and_the_view_of_the_reviewer_name_the_file_set_aside_and_say_what_the_person_does(offered, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     project, run_root, attempt_id = offered
     path = _closing_guard(monkeypatch, run_root, attempt_id)

@@ -77,8 +77,8 @@ def _check(files: dict[str, str], **kwargs):
     side = kwargs.pop("side", "test")
     verdicts = [{"group": f"G{number}", "side": side, "case_id": group["cases"][0], "quote": REQUIREMENTS[group["cases"][0]][0][:20], "reason": "the prefix is the test's"}
                 for number, group in enumerate(groups, 1)]
-    artifacts = {"verdicts": verdicts, "files": [{"file_id": BEFORE[path][0], "path": path, "content": text} for path, text in files.items()]}
     before = kwargs.pop("before", BEFORE)
+    artifacts = {"verdicts": verdicts, "files": [{"file_id": before[path][0], "path": path, "content": text} for path, text in files.items()]}
     return rc.check_answer(document, groups, artifacts, before=before, requirements=REQUIREMENTS, case_texts={}, setup=kwargs.pop("setup", SETUP), main_types=frozenset(), stand_env=None,
                            setup_cases=kwargs.pop("setup_cases", None))
 

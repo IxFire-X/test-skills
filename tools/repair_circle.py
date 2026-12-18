@@ -250,8 +250,11 @@ CALLS = "до 4 вызовов модели"
 CLOSED_RULE = autotest_guard.CLOSED  # the rule of the guard for the helper through which a checked request goes
 CLOSED_WORDS = ("эту группу починка не берёт: правка меняет сам запрос. Если дело в доступе или токене (CSRF, Authorization) — поправьте общий помощник сами, "
                 "тесты и отчёт сохранятся.")  # what the person is told of a file set aside
+OUTSIDE_WORDS = ("в файле нет тестов (общий клиент, базовый класс), и по нему не видно, идёт ли через него проверяемый запрос, — починка такой файл не берёт. "
+                 "Если дело в нём — поправьте его сами, тесты и отчёт сохранятся.")  # what the person is told of a file with no test in it that the repair changed
 SET_ASIDE_NOTE = ("правка отложена: она меняет не тест, а код, через который идёт проверяемый запрос (помощник, общий клиент) — его поправит человек; "
                   "второй моделью не проверено")  # the answer of the repairer whose every file is set aside: the model blamed the test, nobody blamed the application
+UNSURE_RULE = "П10"  # the guard does not read the file with certainty: such a file is refused, never set aside — the repairer's repeat may mend it
 SAME_ANSWER_TESTS = 5  # selected tests behind one answer of the stand, at least: a few are a failure, so many are the stand's or the application's to look at first
 APP_FIRST = "Это один и тот же ответ на все эти тесты: так отвечают приложение или стенд (адрес, доступ, версия), когда тесты ни при чём — сначала проверьте их. "
 HOW = ("Показать человеку: `text` как есть, слово в слово; выбор его — «да» или «закрыть как есть», за него не отвечать.",
@@ -420,7 +423,7 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
             places[path] = index
         seen.add(str(path))
     report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
-    closed = closed_files(report["violations"])  # a file that changes the helper of a checked request is set aside whole: its groups are the person's, the others go on
+    closed = closed_files(report)  # a file that changes the helper of a checked request, or has no test in it, is set aside whole: its groups are the person's, the others go on
     if selected and not any(a != b for a, b in changed.values()):
         rows.append(_row("/artifacts/files", "REPAIR_NO_FILES", f"отобрано тестов для правки: {len(selected)}, а файлов с изменением нет"))
     if not selected and any(a != b for a, b in changed.values()):
@@ -429,18 +432,23 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
     return rows, {**report, "selected": selected, "closed": closed}
 
 
-def closed_files(violations: Iterable[Sequence[Any]]) -> dict[str, list[str]]:
-    """path → the helpers of the checked request a repair changed in it, of the refusals of the guard (``checked_files``): such a file is not refused but set aside."""
+def closed_files(report: Mapping[str, Any]) -> dict[str, list[str]]:
+    """path → the helpers a repair changed in the files that are set aside and not refused, of the report of the guard (``checked_files``): a file with the helper of a checked request in it
+    (the refusals ``CLOSED_RULE``), and a file with no test in it that the guard refuses something in (``outside``): a shared client or a base class, where no check is seen to tell the
+    helper of the request by."""
     out: dict[str, list[str]] = {}
-    for path, rule, method, _line, _text in violations:
+    for path, rule, method, _line, _text in report["violations"]:
         if rule == CLOSED_RULE:
             out.setdefault(path, []).append(method)
+    for path, methods in (report.get("outside") or {}).items():
+        out.setdefault(path, [])
+        out[path] += [method for method in methods if method not in out[path]]
     return out
 
 
 def without_closed(context: Mapping[str, Any], answer: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The answer of the repairer as the repair takes it: the files that change the helper of a checked request are out of ``files`` and named in ``closed`` (path → the helpers); an answer
-    that changes no such file is returned as it is."""
+    """The answer of the repairer as the repair takes it: the files that change the helper of a checked request, and the files with no test in them that the guard refuses something in, are
+    out of ``files`` and named in ``closed`` (path → the helpers), the second kind again in ``outside``; an answer that changes no such file is returned as it is."""
     if not answer.get("files"):
         return answer
     verdicts = [item for item in answer.get("verdicts") or [] if isinstance(item, Mapping)]
@@ -448,10 +456,10 @@ def without_closed(context: Mapping[str, Any], answer: Mapping[str, Any]) -> Map
     selected = selected_after_verdicts(context["groups"], verdicts, shown)
     setup = allowed_setup(context["tables"]["setup"], context["tables"]["setup_cases"], context["groups"], verdicts, shown)
     report = checked_files(_changed_files(context, answer), selected=frozenset(selected), setup=setup, main_types=context["main_types"], stand_env=context["stand_env"])
-    closed = closed_files(report["violations"])
+    closed = closed_files(report)
     if not closed:
         return answer
-    return {**answer, "files": [item for item in answer["files"] if not (isinstance(item, Mapping) and item.get("path") in closed)], "closed": closed}
+    return {**answer, "files": [item for item in answer["files"] if not (isinstance(item, Mapping) and item.get("path") in closed)], "closed": closed, "outside": sorted(report.get("outside") or ())}
 
 
 def cases_of_input(root: Path, attempt_id: str) -> set[str] | None:
@@ -644,8 +652,11 @@ def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
     if not changed:
         lines.append("- файлов с изменением нет")
     if answer.get("closed"):
-        lines += ["", "## Не взято починкой", "", f"Правщик изменил помощника, через которого идёт проверяемый запрос; такой файл в правку не входит, ты его не видишь. {CLOSED_WORDS}"]
-        lines += [f"- {path}: помощник {', '.join(dict.fromkeys(helpers))}; группы: {', '.join(_closed_groups(context, path)) or '—'}" for path, helpers in answer["closed"].items()]
+        outside = set(answer.get("outside") or ())
+        lines += ["", "## Не взято починкой", "", "Правщик изменил то, чего починка не берёт: помощника, через которого идёт проверяемый запрос, или файл без тестов; такой файл в правку не входит, "
+                  f"ты его не видишь. {_set_aside_words(len(answer['closed']) - len(outside), len(outside))}"]
+        lines += [f"- {path}: файл без тестов" + (f"; изменено: {', '.join(helpers)}" if helpers else "") if path in outside
+                  else f"- {path}: помощник {', '.join(dict.fromkeys(helpers))}; группы: {', '.join(_closed_groups(context, path)) or '—'}" for path, helpers in answer["closed"].items()]
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
@@ -684,7 +695,12 @@ def repair_state(root: Path, attempt_id: str) -> dict[str, Any] | None:
     review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
     disagree = [str(item.get("group")) for item in review.get("group_reviews") or [] if isinstance(item, Mapping) and item.get("agree") is False]
     return {"generator": word(GENERATOR_STAGE), "reviewer": word(REVIEWER_STAGE), "files": len(answer.get("files") or []), "verdict": review.get("verdict"), "disagree": disagree,
-            "refused": refused, "closed": len(answer.get("closed") or {})}
+            "refused": refused, "closed": len(answer.get("closed") or {}), "outside": len(answer.get("outside") or ())}
+
+
+def _set_aside_words(helpers: int, outside: int) -> str:
+    """What the person is told of the files set aside: the words of the helper of the request for the files that hold one, those of the file with no test in it for the others."""
+    return " ".join(words for words, number in ((CLOSED_WORDS, helpers), (OUTSIDE_WORDS, outside)) if number)
 
 
 def state_text(state: Mapping[str, Any]) -> str:
@@ -697,7 +713,7 @@ def state_text(state: Mapping[str, Any]) -> str:
     asked = {**said, **({"спросили": f"запрошен, ответа нет (ответов отклонено: {refused['generator']})"} if refused.get("generator") else {})}
     return (f"Починка этой попытки уже начата: правщик {asked[state['generator']]}" + (f" (файлов с правкой: {state['files']})" if state["generator"] == "ответил" else "")
             + (f", {review}" if state["reviewer"] != "не просили" else "") + ". В проект ничего не записано."
-            + (f" Не взято починкой файлов: {state['closed']} — {CLOSED_WORDS}" if state.get("closed") else ""))
+            + (f" Не взято починкой файлов: {state['closed']} — {_set_aside_words(state['closed'] - (state.get('outside') or 0), state.get('outside') or 0)}" if state.get("closed") else ""))
 
 
 def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] | None:
@@ -730,7 +746,8 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
                       "reviewer": None if heard is None else {"agree": heard.get("agree"), "reason": str(heard.get("reason") or "")}})
     shared = _shared_helpers(context, answer, given)
     return {"state": state, "verdicts": found, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
-            "closed": [{"path": path, "helpers": helpers, "groups": _closed_groups(context, path)} for path, helpers in (answer.get("closed") or {}).items()],
+            "closed": [{"path": path, "helpers": helpers, "groups": _closed_groups(context, path), "outside": path in (answer.get("outside") or ())}
+                       for path, helpers in (answer.get("closed") or {}).items()],
             "self": _self_review(root, attempt_id)}
 
 
@@ -899,18 +916,21 @@ def checked_files(files: Mapping[str, tuple[bytes, bytes]], *, selected: frozens
                   stand_env: str | None, setup_cases: Mapping[str, Collection[str]] | None = None, chosen: Collection[str] = frozenset()) -> dict[str, Any]:
     """The guard over every file the repair changed: ``files`` is path → (the bytes before, the bytes after).
 
-    ``{"violations": [(path, rule, method, line, text)], "shown": [(path, kind, method, line, text)], "helpers": [(path, helper, tests)]}``: what the guard refuses, what the
-    person is to see, and the helpers the change reaches — and how many tests each reaches.  *selected* and *setup* are the names of the whole run (``Class.method``); each file is
+    ``{"violations": [(path, rule, method, line, text)], "shown": [(path, kind, method, line, text)], "helpers": [(path, helper, tests)], "outside": {path: [methods]}}``: what the
+    guard refuses, what the person is to see, the helpers the change reaches — and how many tests each reaches — and the files with no test in them that the guard refuses something in.  *selected* and *setup* are the names of the whole run (``Class.method``); each file is
     judged with the tests and the set-up methods of its own classes."""
-    out: dict[str, list[tuple[Any, ...]]] = {"violations": [], "shown": [], "helpers": [], "shared": []}
+    out: dict[str, Any] = {"violations": [], "shown": [], "helpers": [], "shared": [], "outside": {}}
     for path, (before, after) in sorted(files.items()):
         if before == after:
             continue
         own = autotest_guard.junit_tests("java", before)  # the tests of this file by the names the automation has them under (``Class.method``)
         classes = {name.rpartition(".")[0] for name in own if "." in name}
         here_setup = frozenset(name.rpartition(".")[2] for name in setup if name.rpartition(".")[0] in classes)  # the guard names a method of the set-up by its own name
-        for item in autotest_guard.guard("java", before, after, selected=selected & own, main_types=main_types, stand_env=stand_env, setup=here_setup):
+        found = autotest_guard.guard("java", before, after, selected=selected & own, main_types=main_types, stand_env=stand_env, setup=here_setup)
+        for item in found:
             out["violations"].append((path, item.rule, item.method, item.line, item.text))
+        if found and not own and all(item.rule != UNSURE_RULE for item in found):  # no test in the file (a shared client, a base class): the guard sees no check there to tell the helper of the request by
+            out["outside"][path] = list(dict.fromkeys(item.method for item in found if item.method))
         for row in autotest_guard.new_surface("java", before, after):
             out["shown"].append((path, row.kind, row.method, row.line, row.text))
         for change in autotest_guard.helper_reach("java", before, after):
