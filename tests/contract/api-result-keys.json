@@ -43,6 +43,20 @@
    "state",
    "waiting_for"
   ],
+  "submit (parts at once)": [
+   "byte_count",
+   "content_digest",
+   "next",
+   "next_command",
+   "next_command_add",
+   "output_basis",
+   "output_bytes",
+   "path",
+   "ready",
+   "state",
+   "waiting_for",
+   "warning"
+  ],
   "submit (repeat that carries nothing)": [
    "answered",
    "carry_reason",

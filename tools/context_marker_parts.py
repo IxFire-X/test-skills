@@ -80,7 +80,8 @@ def _ready(parts: list[Mapping[str, Any]], asked: Mapping[str, str], limit: int)
         return [{"verb": "submit", "stage": str(parts[-1]["stage"])}]  # every part answered, the merge not: submit repeats it
     ordered = sorted(pending, key=lambda stage: stage not in asked)  # stable
     rows = [{"verb": "submit" if stage in asked else "prepare", "stage": stage} for stage in ordered]
-    return rows[:limit] if ordered[0].startswith("context-marker:batch-") else rows[:1]
+    waiting = any("waits" in part for part in parts)  # the requirements step has no answer: whatever else is asked, one line, the first — the step ``next`` names
+    return rows[:limit] if ordered[0].startswith("context-marker:batch-") and not waiting else rows[:1]
 
 
 def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
