@@ -425,7 +425,7 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
         return "Прогон ещё не закончен" + (": автотесты написаны, ещё не запускались" if state == "pending" else "")
     if result["state"] == "partial":
         kept = shown["restored"]
-        return "Прогон принят частично" + (f": {left} {_plural(left, 'кейс', 'кейса', 'кейсов')} из {written} {_plural(left, 'не вошёл', 'не вошли', 'не вошли')} в набор" + (f"; {kept} из них в CSV как были" if kept else "") if left else "")
+        return "Прогон принят частично" + (f": {left} {_plural(left, 'кейс', 'кейса', 'кейсов')} из {written} {_plural(left, 'не вошёл', 'не вошли', 'не вошли')} в набор" + (f"; {kept} из них в CSV {_plural(kept, 'остался прежним', 'остались прежними', 'остались прежними')}" if kept else "") if left else "")
     if result["state"] == "accepted":
         if tests and not tests["failed"]:
             return f"Прогон принят: прошли все автотесты, их {tests['total']}"
