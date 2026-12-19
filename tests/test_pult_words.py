@@ -151,24 +151,24 @@ def test_the_main_questions_of_a_number_by_order_have_the_sign_in_the_heading() 
 # the line about the code
 def test_the_code_that_differs_by_the_reading_and_by_a_test_is_counted_as_the_page_counts_it() -> None:
     facts = _facts(notes=[_pair()], **_fell("test_tc_3", "test_tc_4"))
-    assert facts["summary"]["code"]["line"] == "Код расходится с документом в 3 требованиях из 4: 1 видно при чтении кода, ещё по 2 упал автотест."
+    assert facts["summary"]["code"]["line"] == "Код расходится с документом в 3 требованиях из 4 (U01, T01, T02): 1 видно при чтении кода, ещё по 2 упал автотест."
     assert facts["data"]["red"] == ["U01", "T01", "T02"]  # the number of the page: the same red requirements
 
 
 def test_a_divergence_read_in_the_code_of_a_run_of_cases_says_that_the_tests_did_not_run() -> None:
-    assert _line(notes=[_pair()]) == "Код расходится с документом в 1 требовании из 4 — по чтению кода, автотесты не запускались."
+    assert _line(notes=[_pair()]) == "Код расходится с документом в 1 требовании из 4 (U01) — по чтению кода, автотесты не запускались."
 
 
 def test_a_divergence_read_in_the_code_where_the_tests_ran_and_did_not_fall_on_it() -> None:
-    assert _line(notes=[_pair()], report=_ran([])) == "Код расходится с документом в 1 требовании из 4: названо при чтении кода; автотесты не упали."
+    assert _line(notes=[_pair()], report=_ran([])) == "Код расходится с документом в 1 требовании из 4 (U01): названо при чтении кода; автотесты не упали."
 
 
 def test_a_divergence_read_in_the_code_where_a_test_fell_on_it_too() -> None:
-    assert _line(notes=[_pair()], **_fell("test_tc_1")) == "Код расходится с документом в 1 требовании из 4: названо при чтении кода; на 1 из них упал и автотест."
+    assert _line(notes=[_pair()], **_fell("test_tc_1")) == "Код расходится с документом в 1 требовании из 4 (U01): названо при чтении кода; на 1 из них упал и автотест."
 
 
 def test_a_fall_with_no_divergence_read_is_said_by_the_fall() -> None:
-    assert _line(**_fell("test_tc_3")) == "Код расходится с документом в 1 требовании из 4: упал автотест."
+    assert _line(**_fell("test_tc_3")) == "Код расходится с документом в 1 требовании из 4 (T01): упал автотест."
 
 
 def test_no_divergence_where_all_the_tests_passed() -> None:
@@ -223,7 +223,7 @@ def test_tests_that_fell_on_a_check_or_in_the_project_say_the_code_does_it_diffe
     facts = _facts(**_fell("test_tc_3", failure_class=kind))
     rows = len(facts["data"]["requirements"])
     assert len(facts["summary"]["code"]["fell"]) == 1 and facts["summary"]["code"]["red"] == facts["summary"]["code"]["fell"]
-    assert facts["summary"]["code"]["line"] == f"Код расходится с документом в 1 требовании из {rows}: упал автотест."
+    assert facts["summary"]["code"]["line"] == f"Код расходится с документом в 1 требовании из {rows} (T01): упал автотест."
 
 
 def test_a_silent_stand_beside_a_check_that_fell_counts_only_the_check() -> None:

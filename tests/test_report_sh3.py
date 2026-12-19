@@ -91,7 +91,7 @@ def _facts_page(**given) -> dict:
 def test_the_first_lines_are_the_cases_the_code_the_questions_and_the_page() -> None:
     report = _facts_page(notes=[_pair()], asked=[{"source_requirement_id": "SREQ-1", "what": "", "ask": "Какой предел?"}])
     assert _first_lines(report) == ["Кейсы можно загружать в Zephyr: ревьюер нашёл 9 из 10 нарочно подложенных ошибок, у каждого требования есть кейс.",
-                                    "Код расходится с документом в 1 требовании из 4 — по чтению кода, автотесты не запускались.",
+                                    "Код расходится с документом в 1 требовании из 4 (U01) — по чтению кода, автотесты не запускались.",
                                     "Главные вопросы аналитику — по требованиям U01 (всего вопросов 1 по 1 требованию)." + TEXTS, FILE_LINE]
 
 
