@@ -618,11 +618,37 @@ CODE_ANSWER_HUMAN = ("Требования собрал код пакета, и 
 HUMAN["IMPORT_REQUIREMENTS_INVALID"] = CODE_ANSWER_HUMAN  # the requirements of an import are always the code's (cases_import.requirements_answer)
 
 
+# SCOPE_PENDING says the reason the run stands on: what the person is told by the reason of the stop (``scope_pause.REASONS``) and what the agent asks of them.  The words of a gap are those of the table
+# above, the one reason this phrase once named of the five.
+SCOPE_PENDING_HUMAN = {
+    "gap": HUMAN["SCOPE_PENDING"],
+    "tbd": ("В тексте требования стоит метка неясного (TBD и подобные), и код вынес его из кейсов. Скажите агенту: поправить документ и начать новый прогон, продолжать как есть "
+            "(кейсов у этого требования не будет) или оставить его в кейсах, если это слово продукта."),
+    "theme": "Документ не говорит, каким статусом или текстом отвечать. Скажите агенту: дописать это в документ и начать новый прогон или продолжать как есть.",
+    "named": "Из названного раздела не взято ни одного требования. Скажите агенту: проверить название раздела в документе или продолжать как есть.",
+    "request": "Вы попросили сначала показать разметку. Посмотрите требования, которые показал агент. Скажите агенту: продолжать или исключить часть из них (и почему).",
+}
+
+
+def scope_pending_human(cause: str) -> str | None:
+    """The phrase of ``SCOPE_PENDING`` by its *cause* — the codes of the reasons of the stop joined by «,» (``scope_pause.ScopePending``): the phrase of the one reason; of several, the words of
+    each (as the stop says them) and one ask; None where the cause names none."""
+    from tools.scope_pause import REASONS  # the stop takes this module: up the layers only inside a function
+
+    codes = [code for code, _text in REASONS if code in cause.split(",")]
+    if len(codes) < 2:
+        return SCOPE_PENDING_HUMAN[codes[0]] if codes else None
+    said = "; ".join(text for code, text in REASONS if code in codes)
+    return f"Прогон остановлен: {said}. Скажите агенту: ответить на вопросы по документу и начать новый прогон, исключить требования (и почему) или продолжать как есть."
+
+
 def human_for(code: object, cause: str = "") -> str | None:
     """The own phrase of a refusal or a warning code (of its ``cause``, when the raise site names it), or None: a refusal envelope then says the one of its
     family (``envelope_human``), a warning carries no ``human``."""
     if (reason := _reason(code, cause)) and reason[2]:
         return reason[2]
+    if code == "SCOPE_PENDING" and (words := scope_pending_human(cause)):
+        return words
     return HUMAN.get(code) if isinstance(code, str) else None
 
 

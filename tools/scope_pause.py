@@ -51,6 +51,11 @@ FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слов
 class ScopePending(ValueError):
     code = "SCOPE_PENDING"
 
+    def __init__(self, message: str, cause: str = "") -> None:
+        """*cause*: the codes of the reasons of the stop (``REASONS``) joined by «,» — ``fixes.scope_pending_human`` says the words of the refusal by them."""
+        super().__init__(message)
+        self.cause = cause
+
 
 class ScopeRefused(ValueError):
     """A refusal of the answer or of a plan that does not carry it; ``code`` is the machine code."""
@@ -916,7 +921,8 @@ def check_plan(run_root: Path, attempt_id: str, plan: Mapping[str, Any], state: 
     refuse_left(scope_state_source(root, state)["events"], attempt_id)  # before the header, the plan or the skeletons are written
     scope = scope_state(root, attempt_id, state)
     if scope["pending"]:
-        raise ScopePending(pending_message(root, attempt_id, scope["gaps"] if scope.get("fresh") is None else scope["fresh_gaps"], scope["reasons"]))
+        raise ScopePending(pending_message(root, attempt_id, scope["gaps"] if scope.get("fresh") is None else scope["fresh_gaps"], scope["reasons"]),
+                           ",".join(str(row["code"]) for row in scope["reasons"]))
     marker = _marker(root, scope_state_source(root, state), attempt_id)
     listed_sources = plan.get("source_requirements") if isinstance(plan, Mapping) else None
     if marker is not None and isinstance(listed_sources, list):
