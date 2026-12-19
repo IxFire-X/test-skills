@@ -174,3 +174,20 @@ def test_the_question_carries_what_the_agent_shows_runs_and_leaves_alone(tmp_pat
     how = output["repair"]["how"]
     assert [line.partition(":")[0] for line in how] == ["Показать человеку", "Запускать", "Не делать"]
     assert "`text`" in how[0] and "`repair`" in how[1] and "`close`" in how[1] and "не править тесты и проект самому" in how[2]
+
+
+# ---- v0.10.1, package I3: a pytest failure has a class now, and the guard of the repair reads Java only ---------------------------------------------------------
+
+def test_a_pytest_run_gives_the_circle_no_row_to_select_though_its_failures_have_a_class(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = exec_runner._failed_methods
+    monkeypatch.setattr(exec_runner, "_failed_methods", lambda *args, **kwargs: [{**row, "failure_class": "test_code", "failure_type": "KeyError"} for row in real(*args, **kwargs) or []])
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    given: list[list] = []
+    selecting = repair_circle.selected_rows
+    monkeypatch.setattr(repair_circle, "selected_rows", lambda rows: given.append(list(rows)) or selecting(rows))
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+
+    code, output = ingest(project, run_root, capsys)
+
+    assert code == 1 and output["finalization"] == "complete" and "repair" not in output and _state(run_root, attempt_id) == "TERMINAL"
+    assert not any(given), given
