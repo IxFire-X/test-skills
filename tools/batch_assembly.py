@@ -15,6 +15,7 @@ from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_t
 from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, validate_canonical_document_all
 from tools.carry import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
+from tools.requirement_lines import placed
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
 from tools.design_hints import capped_code_hints, code_hints
@@ -413,7 +414,8 @@ _DOCUMENT_SUFFIXES = {".md", ".markdown", ".txt", ".adoc", ".rst"}
 def plan_batches_for_project(source_requirements: list[dict[str, Any]], grouping_evidence: dict[str, Any], project: Path,
                              input_files: list[Path], context_receipt: dict[str, Any] | list[dict[str, Any]],
                              imported: Mapping[str, Any] | None = None,
-                             out_of_scope: Sequence[Mapping[str, Any]] | None = None, sources: Sequence[str] = (), modes: tuple[str, ...] = ()) -> BatchPlan:
+                             out_of_scope: Sequence[Mapping[str, Any]] | None = None, sources: Sequence[str] = (), modes: tuple[str, ...] = (),
+                             views: Mapping[str, str] | None = None) -> BatchPlan:
     """The plan of ``submit --stage plan``: the window and id_pattern of ``.skillsrc``, the step input as ``tools.step_size`` measures
     it (the given files, the context files of the receipts, the map of existing project tests, the skeleton of an
     import and the tc-generator role), the documents of the receipts.
@@ -424,7 +426,10 @@ def plan_batches_for_project(source_requirements: list[dict[str, Any]], grouping
     ``context_receipt`` may be every context receipt of the attempt (the grouping lists them in
     ``context_receipt_digests``).  Every batch reads the receipts of the plan, so the plan takes them in ``batch_index``
     order while they add no batch (no model call more) to the plan with the first one alone; the first is always taken
-    (as before), the rest the plan names in a note."""
+    (as before), the rest the plan names in a note.
+
+    ``views`` — the views of the sections the run named (``requirement_lines.run_views``): the documents the generator reads are looked for by the places the requirements cite as the
+    stop reads them, a view is the file it is a part of; the rows of the plan stay as the marker answered."""
     from tools.existing_tests import for_context, view_bytes
     from tools.step_size import measure, step_window
 
@@ -465,7 +470,7 @@ def plan_batches_for_project(source_requirements: list[dict[str, Any]], grouping
 
     def plan_with(taken: list[dict[str, Any]]) -> BatchPlan:
         plan = plan_for(taken)
-        picked = pick_context(project, receipts, len(taken), source_requirements, sources)
+        picked = pick_context(project, receipts, len(taken), placed(source_requirements, views), sources)
         if picked is None:
             return plan
         named, missed, total, skeleton = picked

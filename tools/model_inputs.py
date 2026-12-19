@@ -1268,6 +1268,7 @@ def plan_inputs(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[s
     """What the plan is built from — the journal's: the requirements of the answered marker (and the file of that answer, measured for the batch
     window), the context receipts, the exclusions the human recorded."""
     from tools.cases_import import run_skeleton
+    from tools.requirement_lines import placed, run_views  # up the layers (the requirements of the subject): only inside a function
     from tools.scope_pause import cut_rows, document_texts as scope_texts, kept_of, out_of_scope, scope_state
 
     receipts = context_receipts(root, attempt_id, state)  # first: a changed file of the context makes the answer of the marker unreadable too
@@ -1276,9 +1277,11 @@ def plan_inputs(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[s
     read = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", str(answer["artifact_digest"]))
     decision = scope_state(root, attempt_id, state)["decision"]
     requirements, human = read["artifact"]["artifacts"]["analytics_documentation"]["requirements"], out_of_scope(decision)
-    left = human + cut_rows(requirements, {row["source_requirement_id"] for row in human}, run_skeleton(root, _attempt_of(state, attempt_id)),
-                                                                                 scope_texts(root, attempt_id, state), kept_of(decision))  # a requirement with no expected result gets no case, unless the human kept it
-    return {"requirements": requirements, "answer": root / read["path"], "receipts": receipts,
+    views = run_views(root)  # a cite of the view of a section is the place of its file: what the plan decides of a requirement reads it so, its rows (``requirements``) stay as the marker answered
+    seen = placed(requirements, views)
+    left = human + cut_rows(seen, {row["source_requirement_id"] for row in human}, run_skeleton(root, _attempt_of(state, attempt_id)),
+                            scope_texts(root, attempt_id, state), kept_of(decision))  # a requirement with no expected result gets no case, unless the human kept it
+    return {"requirements": requirements, "placed": seen, "views": views, "answer": root / read["path"], "receipts": receipts,
             "sources": read["artifact"]["artifacts"]["source_code_and_diff"].get("sources") or [], "out_of_scope": left or None}
 
 
@@ -1327,7 +1330,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     receipts = [str(receipt["digest"]) for receipt in found["receipts"]]
     plan = (carried.plan if carried else plan_batches_for_project)(found["requirements"], {"header_digest": header_digest, "context_receipt_digest": receipts[0], "context_receipt_digests": receipts},
                                     project, [found["answer"], *_style_samples_file(root, attempt_id)], found["receipts"], run_skeleton(root, attempt),
-                                    found["out_of_scope"], found["sources"], modes=step_modes(root, "tc-generator:BATCH-", attempt_id))  # the samples and the inserts (stand, import): the common input of every batch
+                                    found["out_of_scope"], found["sources"], modes=step_modes(root, "tc-generator:BATCH-", attempt_id), views=found["views"])  # the samples and the inserts (stand, import): the common input of every batch
     item_plan = {**plan, "digest": _generator_input_digest(plan)}
     check_plan(root, attempt_id, item_plan, state)  # the pause after the marker, then the bindings: before anything is written
     _check_plan_against(root, attempt_id, item_plan, state)
@@ -1337,7 +1340,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     count = len(found["requirements"]) - len(found["out_of_scope"] or [])
     texts, automation, openspec = _named_texts(project, root, attempt, receipts), attempt.get("policy_profile") == PROFILE_LOCAL_PILOT, any(path.startswith("openspec/") for path in named)
     csv_only = not request.get("docs") and request.get("cases")  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
-    language, lines = _autotest_language(root, attempt) if automation else None, _requirement_lines(found["requirements"])
+    language, lines = _autotest_language(root, attempt) if automation else None, _requirement_lines(found["placed"])
     size = csv_import_size(project, count) if csv_only else large_document(project, texts, named, automation, count, openspec, language, lines)
     found_labels = {} if csv_only or not named or count < BLOAT_MIN_ROWS else _label_found(project, root, attempt, receipts, texts, named)  # the texts and the sections the plan already holds
     bloat = bloated_marker(sum(len(rows) for path, rows in lines.items() if path in found_labels), found_labels)  # more rows of the numbered documents than they have numbered statements: a marker that took paragraphs for requirements, whatever the size

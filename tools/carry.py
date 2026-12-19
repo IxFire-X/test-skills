@@ -299,21 +299,24 @@ def _provenance_marks(value: Any) -> list[str]:
     return []
 
 
-def _lean_places(source: Mapping[str, Any]) -> Callable[[Iterable[Any]], set[str]]:
+def _lean_places(source: Mapping[str, Any], views: Mapping[str, str] | None = None) -> Callable[[Iterable[Any]], set[str]]:
     """The function that reads marks: the source requirements whose block holds a line one of the marks cites.  A line goes to the nearest requirement of its
     document at or above it; a range goes to the owner of its first line and every requirement that starts inside it (intervals, never the lines one by one).
-    The places are looked for by the paths of the documents of the requirements (as ``mark_place`` reads them), not by a list of suffixes."""
+    The places are looked for by the paths of the documents of the requirements (as ``mark_place`` reads them), not by a list of suffixes.  *views*: the views of the sections
+    the run of *source* took — a cite of a view is the cite of its file, in the requirements and in the marks (a step cites the file the generator was given, a requirement
+    the view the marker read)."""
     starts: dict[str, list[tuple[int, str]]] = {}
     for row in source["source_requirements"]:
-        for path, line in (mark_place(mark) for mark in row["provenance"]):
+        for path, line in (mark_place(mark, views) for mark in row["provenance"]):
             if line is not None:
                 starts.setdefault(path, []).append((line, row["source_requirement_id"]))
     for path in starts:
         starts[path].sort()
     if not starts:
         return lambda _marks: set()
-    paths = re.compile(r"(?<![\w.-])(?:\./)?(" + "|".join(re.escape(path) for path in sorted(starts, key=len, reverse=True)) + r"):\s*(\d[\d,\-\s]*)", re.IGNORECASE)
-    named = {path.casefold(): path for path in starts}
+    aliases = {f"doc-sections/{name}": path for name, path in (views or {}).items() if path in starts}  # the view stands after the folders of the run in a mark: its tail is the key
+    paths = re.compile(r"(?<![\w.-])(?:\./)?(" + "|".join(re.escape(path) for path in sorted((*starts, *aliases), key=len, reverse=True)) + r"):\s*(\d[\d,\-\s]*)", re.IGNORECASE)
+    named = {name.casefold(): path for name, path in {**{path: path for path in starts}, **aliases}.items()}
 
     def owners(path: str, low: int, high: int) -> set[str]:
         rows = starts[path]
@@ -426,13 +429,13 @@ def _carried_leaning(source: Mapping[str, Any], earlier: Mapping[str, Any] | Non
             {name: set(ids) for name, ids in (said.get("requirements") or {}).items()})
 
 
-def _leaned_on(source: Mapping[str, Any], earlier: Mapping[str, Any] | None = None) -> tuple[dict[str, set[str] | None], dict[str, set[str] | None], dict[str, set[str]]]:
+def _leaned_on(source: Mapping[str, Any], earlier: Mapping[str, Any] | None = None, views: Mapping[str, str] | None = None) -> tuple[dict[str, set[str] | None], dict[str, set[str] | None], dict[str, set[str]]]:
     """``({operation id → the source requirements whose block holds a line its description cites}, {case id → those whose block holds a line its types,
     schemas, blockers or steps cite, or the canonical requirements it checks}, {canonical requirement id → those whose block holds a line it cites})``.  The first a reviewer
     is told of, the other two keep a case or a requirement out: a check or a datum written from a line that has changed is old, so is a requirement written from it, an
     operation is a description a reviewer reads again.  Of what the source carried itself, what its receipt *earlier* recorded (None: nothing is known of it); where the same
     id stands with other bytes, the record and the marks together."""
-    places = _lean_places(source)
+    places = _lean_places(source, views)
     held_cases, held_operations, held_creqs = _carried_leaning(source, earlier)
     canonical = {row["requirement_id"]: row for row in source.get("requirements", ())}
 
@@ -454,7 +457,8 @@ def _leaned_on(source: Mapping[str, Any], earlier: Mapping[str, Any] | None = No
 
 
 def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed: Collection[str], answers: Sequence[Mapping[str, Any]] = (),
-                 earlier: Mapping[str, Any] | None = None, removed: Collection[str] = (), new_texts: Mapping[str, str] | None = None) -> dict[str, Any]:
+                 earlier: Mapping[str, Any] | None = None, removed: Collection[str] = (), new_texts: Mapping[str, str] | None = None,
+                 views: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Which cases and which source requirements of *source*, an accepted canonical document, are carried into a run that found *matched* again (id in the source →
     id in the new run) and holds *changed* — the requirements not found exactly once or not the same — changed.  A case goes when every requirement it
     checks goes, no check of it rests on a line a changed requirement owns (an operation does not count: ``operations``), no text of it names a requirement the
@@ -469,7 +473,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     ``through`` the requirements whose lost through case linked them with which, ``creq_leaning`` the requirements each canonical requirement rests on.
     *new_texts* — the new text of the changed requirements that something stands in place of: a direct request that a changed line names (``_direct_requests``), or a call of an
     operation whose description cites a place on it (``_stale_operations``), that checks or sends what the new text does not name is ``CASE_STALE_CHECK``; the others are told to the
-    reviewer, as the operations are."""
+    reviewer, as the operations are.  *views*: the views of the sections the run of *source* took (``_lean_places``)."""
     cases = {case["case_id"]: case for case in source["test_cases"]}
     touched = set(changed)
     mapped = {row["source_requirement_id"]: list(row["canonical_requirement_ids"]) for row in source["source_to_canonical_mappings"]}
@@ -486,7 +490,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
         return _kinds(cases[case_id]) | (frozenset({THROUGH}) if len(of_case[case_id]) > 1 else frozenset())
 
     kinds = {item: frozenset().union(*(kinds_of(case_id) for case_id in of_item[item])) for item in order}
-    operations, leaning, creq_leaning = _leaned_on(source, earlier)
+    operations, leaning, creq_leaning = _leaned_on(source, earlier, views)
     stale_check, rests, sent = _direct_requests(source, new_texts or {})
     stale_check |= _stale_operations(source, operations, new_texts or {})
     named_by_item, named_by_case = _names(source, answers)
@@ -614,7 +618,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     removed = {item for item in changed if not replaced.get(item)}  # nothing of the new run stands where it stood
     text = {row["source_requirement_id"]: row["text"] for row in requirements}
     new_texts = {item: "\n".join(text[new_id] for new_id in replaced[item] if new_id in text) for item in changed if replaced.get(item)}  # what stands in place of a changed line
-    verdict = case_verdict(source, matched, changed, answers, earlier, removed, new_texts)
+    verdict = case_verdict(source, matched, changed, answers, earlier, removed, new_texts, theirs)
     alive, live = verdict["requirements"], verdict["cases"]
     carried: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
@@ -2423,7 +2427,7 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
     planned alone, under namespaces after every one of the source.  The context and the notes are those of the plan of the affected requirements — of all of
     them where none is affected."""
     def build(requirements: list[dict[str, Any]], evidence: Mapping[str, Any], project: Path, files: list[Path], receipts: Any, imported: Any,
-              out_of_scope: Any, sources: Sequence[str], modes: tuple[str, ...] = ()) -> Any:
+              out_of_scope: Any, sources: Sequence[str], modes: tuple[str, ...] = (), views: Mapping[str, str] | None = None) -> Any:
         from tools.batch_assembly import BatchPlan, plan_batches, plan_batches_for_project, with_digest
 
         scope = plan_batches(requirements, evidence, out_of_scope=out_of_scope)  # the requirements in scope, numbered, and the exclusions, as every plan holds them
@@ -2432,7 +2436,7 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
         def planned(ids: Collection[str]) -> Any:  # the plan of these requirements alone (all of the scope where there are none)
             asked = [row for row in scope["source_requirements"] if row["source_requirement_id"] in ids] or scope["source_requirements"]
             return plan_batches_for_project([{**row, "display_order": at} for at, row in enumerate(asked, 1)], evidence, project, files, receipts, imported,
-                                            None, sources, modes=modes)
+                                            None, sources, modes=modes, views=views)
 
         basis, given = planned(affected), {}
         rest = [row["source_requirement_id"] for row in scope["source_requirements"] if row["source_requirement_id"] in affected]
