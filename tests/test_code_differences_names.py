@@ -15,6 +15,7 @@ def _source() -> dict:
 def _frozen(monkeypatch: pytest.MonkeyPatch, mine: dict, theirs: dict, other: list[dict]) -> None:
     monkeypatch.setattr(model_inputs, "input_differences", lambda *_args: other)
     monkeypatch.setattr(carry, "task_documents", lambda *_args: set())
+    monkeypatch.setattr(carry, "section_documents", lambda *_args: set())
     monkeypatch.setattr(carry, "_frozen_files", lambda _project, root, _state, _attempt, live: theirs if root == "theirs" else mine)
 
 

@@ -970,7 +970,7 @@ def code_differences(project: Path, root: Path, state: Mapping[str, Any], attemp
     aside = task_documents(project, root) | task_documents(project, source["root"])
     mine = files() if files else _frozen_files(project, root, state, attempt, live=True)
     theirs = strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False))
-    return other + sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))
+    return list(dict.fromkeys([*other, *sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))]))  # a name once: ``.skillsrc`` is an input of the baseline and a file of the inventory
 
 
 def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
