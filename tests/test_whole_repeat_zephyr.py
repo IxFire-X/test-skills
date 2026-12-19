@@ -41,6 +41,12 @@ def test_a_run_that_took_its_steps_from_two_runs_took_no_whole_set() -> None:
     assert run_report._taken_whole(calls) is None
 
 
+def test_a_step_that_names_a_source_and_was_not_answered_by_reuse_took_no_whole_set() -> None:
+    calls = _calls(*WHOLE)
+    calls[1]["by"] = "model"
+    assert run_report._taken_whole(calls) is None
+
+
 def test_the_section_says_the_set_is_the_earlier_one_and_where_the_file_is() -> None:
     lines = run_report._whole_zephyr_lines({"reused_set": {"run_id": "a" * 32, "previous_day": "17.12.2026", "csv_file": "TCDOC-d.r1.zephyr-scale.csv", "csv_cases": 3}})
     assert lines == [ZEPHYR, "", "- Набор тот же, что в прошлом прогоне (aaaaaaaa, 17.12.2026): кейсы взяты целиком, без изменений. Если он уже загружен в Zephyr — загружать нечего: будут дубли.",

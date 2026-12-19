@@ -28,7 +28,8 @@ def test_a_name_that_is_none_of_its_own_is_not(name: str) -> None:
 
 
 @pytest.mark.parametrize("data", [b"", b"<html>my page</html>", "<!DOCTYPE html>\n<html><title>Камертон</title>".encode("utf-8"), b"x" * 5000 + HEAD_OF_0_10_0 + DATA, "<title>Камертон</title>".encode("utf-8") + DATA,
-                                  HEAD_OF_0_10_0 + b"\n<p>no data</p>"])
+                                  HEAD_OF_0_10_0 + b"\n<p>no data</p>", b"<!DOCTYPE html>\n<html><title>Other</title>" + DATA,
+                                  b"<!DOCTYPE html>\n" + b"x" * 2500 + "<title>Камертон</title>".encode("utf-8") + DATA])
 def test_a_file_that_has_not_the_head_of_the_page_is_not_its_own(data: bytes) -> None:
     assert not run_report._own_page("TCDOC-pilot.r1.priemka.html", data)
 

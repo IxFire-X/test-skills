@@ -41,6 +41,16 @@ def test_the_effective_set_of_a_repeat_names_the_digest_of_its_second_file(repea
     assert bundle["new_only_sha256"] == _sha(_second(repeated).read_bytes())
 
 
+def test_the_set_a_rework_closes_names_the_digest_of_its_second_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_rework_stage import _closed, _reviewed
+    from tools import orchestrate_test_case_revision as orchestrate
+
+    run, _done = _reviewed(tmp_path, monkeypatch)
+    monkeypatch.setattr(orchestrate, "_write_new_only", lambda *args: {"new_only_sha256": DIGEST})
+    _closed(run, capsys)
+    assert read_effective_canonical(run["run_root"], run["attempt_id"])["effective_bundle_receipt"]["new_only_sha256"] == DIGEST
+
+
 def test_the_set_of_a_run_that_wrote_nothing_anew_names_no_second_file(repeated: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import orchestrate_test_case_revision as orchestrate
 
