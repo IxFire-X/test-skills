@@ -59,6 +59,16 @@ def test_a_plan_of_a_run_of_0_10_0_is_read_as_it_stood(tmp_path: Path, monkeypat
     assert code == 0 and out["result"]["answered"] is True
 
 
+def test_the_requirements_of_a_view_stand_on_the_lines_of_their_file_in_the_estimate_of_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import build_context
+
+    asked: list[Any] = []
+    real = build_context.large_document
+    monkeypatch.setattr(build_context, "large_document", lambda *args, **kwargs: asked.append(args[7] if len(args) > 7 else kwargs.get("requirement_lines")) or real(*args, **kwargs))
+    _plan(tmp_path, monkeypatch, capsys, view=True)  # the scan asks for the estimate too, without the lines of the marker: the plan is the last to ask
+    assert asked[-1] == {DOC: [9, 10, 11]}
+
+
 # ---- the lines a carried case rests on ----------------------------------------------------------------------------------------------------
 
 FOREIGN = ".pilot-runs/other/doc-sections/fedcba9876543210.md"
@@ -88,3 +98,23 @@ def test_a_mark_of_a_view_of_no_run_of_the_source_is_no_place() -> None:
 def test_the_marks_are_read_as_before_where_the_run_took_no_section() -> None:
     assert _carried(_after_edit(_resting(types=f"{DOC}:5 — x", doc=DOC), None)) == ["TC-2", "TC-4", "TC-5"]
     assert carry._lean_places(_resting(doc=DOC))([f"{DOC}:5"]) == {"SREQ-0003"}
+
+
+def test_the_plan_of_a_carry_asks_for_the_documents_of_the_affected_requirements_by_the_views_of_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import batch_assembly
+
+    rows = [{"source_requirement_id": f"SREQ-{n:04}", "display_order": n, "text": f"т{n}", "provenance": [f"{VIEW}:{n}"], "digest": "sha256:" + "0" * 64} for n in (1, 2)]
+    asked: list[Any] = []
+
+    class Stop(Exception):
+        pass
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs.get("views"))
+        raise Stop
+
+    monkeypatch.setattr(batch_assembly, "plan_batches_for_project", spy)
+    build = carry._plan_builder({"choice": {"affected": ["SREQ-0001"]}}, [])
+    with pytest.raises(Stop):
+        build(rows, {"header_digest": "sha256:" + "1" * 64, "context_receipt_digest": "sha256:" + "2" * 64}, Path("."), [], [], None, None, [], views=VIEWS)
+    assert asked == [VIEWS]
