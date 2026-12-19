@@ -8,7 +8,7 @@ from typing import Any, Mapping, Sequence
 
 from tools import cases_import, scope_pause
 from tools.confined_output import atomic_write_confined_bytes_at_root
-from tools.requirement_lines import document_lines, quoted_place, recorded_from_line, requirement_source, run_documents
+from tools.requirement_lines import ORIGIN_MARKER, ORIGIN_UNSEEN, document_lines, mark_origins, mark_said, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
 from tools.secret_rules import quoted_line_rule
@@ -41,6 +41,9 @@ HIDDEN = "— (строка не показана: в ней есть похож
 MORE = "… (дальше — в документе)"
 RECORD_PLACE = "{path}, запись {number}"
 OTHER_WORDS = "Сверьте {codes}: разметка записала требование не теми словами, что в документе, а кейсы пишутся по записи разметки."
+OTHER_WORDS_TITLE = "Как записала разметка (это пересказ модели):"  # under the table: the words of the requirements the line above names, as the marking wrote them
+HIDDEN_WORDS = "(слова не показаны: в них есть похожее на секрет)"
+WORDS_LIMIT = 300  # characters of the marker's words of one requirement
 AND_MORE = "и ещё {count}"
 REPORT_LINE = "- Что взято в требования: requirements.md (строки из ваших документов)"
 
@@ -81,7 +84,7 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
         if place is not None and place[1] is not None:
             cited.setdefault(place[0], set()).add(place[1])
     head, status = _scope(root, state, attempt, marker, requirements)
-    rows, other_words = [], []
+    rows, other_words, said = [], [], {str(row["source_requirement_id"]): " ".join(str(row.get("text") or "").split()) for row in requirements}
     for requirement in requirements:
         code = str(requirement["source_requirement_id"])
         source = requirement_source(requirement, documents, cited, unread, csv)
@@ -92,8 +95,13 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
     lines = [f"# {TITLE}", "", INTRO, "", NEXT_STOPPED if stopped else head, "", *([*(named_line(row) for row in empty), ""] if empty else []), _row(COLUMNS), "|---|---|---|---|", *rows]
     if other_words:
         named = ", ".join(other_words[:NAMED_CODES]) + ("" if len(other_words) <= NAMED_CODES else " " + AND_MORE.format(count=len(other_words) - NAMED_CODES))
-        lines += ["", OTHER_WORDS.format(codes=escape_human(named))]
+        lines += ["", OTHER_WORDS.format(codes=escape_human(named)), "", OTHER_WORDS_TITLE,
+                  *(f"- {escape_human(code)}: " + (HIDDEN_WORDS if quoted_line_rule("", said[code]) else f"«{escape_human(_clip(said[code]))}»") for code in other_words[:NAMED_CODES])]
     return "\n".join(lines) + "\n"
+
+
+def _clip(text: str) -> str:
+    return text if len(text) <= WORDS_LIMIT else text[:WORDS_LIMIT].rsplit(" ", 1)[0].rstrip(" ,;:—-") + "…"
 
 
 def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], marker: Mapping[str, Any],
@@ -116,6 +124,9 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
                 else NEXT_PAUSE_REQUEST)
         excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
         cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, cases_import.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]))}
+    marks = scope_pause.unset_marks(requirements, texts)
+    cut_said = {code: mark_said(marks[code], origin) for code, origin in mark_origins(requirements, {code: marks[code] for code in cut if code in marks}, texts).items()
+                if origin in (ORIGIN_MARKER, ORIGIN_UNSEEN)}  # a mark the document's line has is said as it always was; the marker's alone, as its own
     gaps = {code for row in scope_pause.gap_rows(marker) for code in row["source_requirement_ids"]}
     themed = {code for row in scope["gaps"] if row.get("theme") for code in row["source_requirement_ids"]} if published is None else set()
     asked = gaps | {str(row["source_requirement_id"]) for row in scope_pause.unclear_of(marker, texts)}
@@ -124,7 +135,8 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
         code = str(requirement["source_requirement_id"])
         waits = pending and (fresh is None or code in fresh)
         status[code] = (EXCLUDED if code in excluded else WAITING if waits and code in gaps else WAITING_THEME if waits and code in themed
-                        else WAITING_CUT if waits and code in cut else UNCLEAR if code in cut
+                        else f"ждёт вашего решения: {cut_said[code]}" if waits and code in cut_said else WAITING_CUT if waits and code in cut
+                        else f"без кейса: {cut_said[code]}" if code in cut_said else UNCLEAR if code in cut
                         else ASKED if code in asked else IN_CASES)
     return head, status
 

@@ -26,7 +26,7 @@ from tools.pause_text import shown_words
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
-from tools.requirement_lines import changed_document_lines, changed_documents, receipt_documents, run_views
+from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_views
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_store import project_of
@@ -180,7 +180,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     if unclear:  # the document's own unclear places and the doubts of the marker: a question each, the run does not stop
         lines += ["## Неясности в требованиях", ""]
         for row in _merged_doubts(unclear):
-            lines += ([f"- {row['source_requirement_id']}: в тексте требования отмечена неясность («{row['mark']}»): {shown_words(_one_line(row['text']))}", "  - Вопрос: какое поведение требуется?" + (" Кейс на это требование не написан." if row.get("no_case") else "")]
+            lines += ([f"- {row['source_requirement_id']}: {doubt_said(row)}: {shown_words(_one_line(row['text']))}", "  - Вопрос: какое поведение требуется?" + (" Кейс на это требование не написан." if row.get("no_case") else "")]
                       if "mark" in row else [f"- Требование и источник: {row['source']}", f"  - Что неясно: {shown_words(row['unclear'])}", f"  - Вопрос: {shown_words(row['question'])}"])
         lines.append("")
     if generated:
@@ -1389,15 +1389,17 @@ def _generator_questions(root: Path, attempt_id: str | None) -> list[dict[str, A
 
 def _unconfirmed(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict[str, Any]:
     """``{"unconfirmed": {"count", "requirements"}}`` of the requirements the marker asks about (``scope_pause.unclear_rows``); nothing when none."""
-    from tools.scope_pause import cut_marks, unclear_rows
+    from tools.scope_pause import cut_marks, cut_origins, unclear_rows
 
     rows = unclear_rows(root, attempt_id, state) if attempt_id else []
     ids = sorted({row["source_requirement_id"] for row in rows})
     cut = sorted({row["source_requirement_id"] for row in rows if row.get("no_case")})  # the requirements left without a case: no expected result
     marks = cut_marks(root, str(attempt_id), state) if cut else {}  # the words of the text that left each out: the first line of the report says them
+    origins = {item: origin for sid, origin in (cut_origins(root, str(attempt_id), state) if cut else {}).items() if origin != "document" and (item := _identifier(sid))}  # whose words they are: the document's own is no key
     return {"unconfirmed": {"count": len(ids), "requirements": [item for item in map(_identifier, ids) if item],
                             **({"without_case": [item for item in map(_identifier, cut) if item],
-                                "cut_marks": {item: marks.get(sid, "") for sid in cut if (item := _identifier(sid))}} if cut else {})}} if ids else {}
+                                "cut_marks": {item: marks.get(sid, "") for sid in cut if (item := _identifier(sid))},
+                                **({"cut_origin": origins} if origins else {})} if cut else {})}} if ids else {}
 
 
 def _boundary_fresh(pilot: Any, root: Path, attempt_id: str, revision: int) -> bool | None:
@@ -2538,7 +2540,7 @@ def left_out(report: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], known
     """The requirements of the marker that the plan does not have, the ones the report names — the code cut for the words of their text (``unconfirmed.without_case``) and the
     human left out (``scope.out_of_scope``) — each with the words why it has no case.  Anything else the plan does not have is not named here."""
     unconfirmed = report.get("unconfirmed") or {}
-    cut, marks = set(unconfirmed.get("without_case") or []), unconfirmed.get("cut_marks") or {}
+    cut, marks, origins = set(unconfirmed.get("without_case") or []), unconfirmed.get("cut_marks") or {}, unconfirmed.get("cut_origin") or {}
     human = {str(row["source_requirement_id"]): str(row.get("reason") or "") for row in (report.get("scope") or {}).get("out_of_scope") or []}
     found = []
     for row in rows:
@@ -2546,7 +2548,7 @@ def left_out(report: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], known
         if sid in known:
             continue
         if sid in cut:
-            why = f"в тексте «{marks[sid]}»" if marks.get(sid) else "в тексте помечено неясным"
+            why = mark_said(marks[sid], origins.get(sid)) if marks.get(sid) else "в тексте помечено неясным"
         elif sid in human:
             why = "исключено по решению человека" + (f": {human[sid]}" if human[sid] else "")
         else:
@@ -2566,7 +2568,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
     if document is None:
         return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET", "facts": pult.build(report, None, {}, {})}
     try:
-        asked = [{"source_requirement_id": row["source_requirement_id"], "what": f"в тексте требования отмечена неясность («{row['mark']}»)", "ask": "Какое поведение требуется?"} if "mark" in row
+        asked = [{"source_requirement_id": row["source_requirement_id"], "what": doubt_said(row), "ask": "Какое поведение требуется?"} if "mark" in row
                  else {"source_requirement_id": row["source_requirement_id"], "what": row["unclear"], "ask": row["question"]} for row in unclear]
         asked += [{"requirement_ids": row["requirement_ids"], "what": "", "ask": row["question"]} for row in generated]
         execution = automation = tied = None

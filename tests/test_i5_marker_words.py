@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_requirements_file import DOC, ROWS, _file, _marked, _table
-from tools import cases_import, requirements_file, run_report, scope_pause
+from tools import cases_import, requirement_lines, requirements_file, run_report, scope_pause
 
 LINE = "FR-01. Размер страницы не задан окончательно.\n"
 MARKER = "FR-01. Размер страницы — требует уточнения."
@@ -23,27 +23,27 @@ def _marker(*texts: str) -> dict:
 
 def test_a_mark_the_line_of_the_document_has_is_the_documents() -> None:
     rows = _marker("FR-01. Размер — TBD.")["artifacts"]["analytics_documentation"]["requirements"]
-    assert scope_pause.mark_origins(rows, {"SREQ-1": "TBD"}, {"docs/a.md": "FR-01. Размер — TBD.\n"}) == {"SREQ-1": "document"}
+    assert requirement_lines.mark_origins(rows, {"SREQ-1": "TBD"}, {"docs/a.md": "FR-01. Размер — TBD.\n"}) == {"SREQ-1": "document"}
 
 
 def test_a_mark_only_the_marker_wrote_is_the_markers() -> None:
     rows = _marker(MARKER)["artifacts"]["analytics_documentation"]["requirements"]
-    assert scope_pause.mark_origins(rows, {"SREQ-1": "требует уточнения"}, {"docs/a.md": LINE}) == {"SREQ-1": "marker"}
+    assert requirement_lines.mark_origins(rows, {"SREQ-1": "требует уточнения"}, {"docs/a.md": LINE}) == {"SREQ-1": "marker"}
 
 
 def test_a_mark_in_the_heading_above_the_line_is_not_the_lines() -> None:
     rows = [_row("SREQ-1", 3, MARKER)]
     texts = {"docs/a.md": "## Требует уточнения\n\nFR-01. Размер страницы не задан окончательно.\n"}
-    assert scope_pause.mark_origins(rows, {"SREQ-1": "требует уточнения"}, texts) == {"SREQ-1": "marker"}
+    assert requirement_lines.mark_origins(rows, {"SREQ-1": "требует уточнения"}, texts) == {"SREQ-1": "marker"}
 
 
 def test_lines_of_the_document_that_cannot_be_read_are_unseen() -> None:
     rows = _marker(MARKER)["artifacts"]["analytics_documentation"]["requirements"]
-    assert scope_pause.mark_origins(rows, {"SREQ-1": "требует уточнения"}, {}) == {"SREQ-1": "unseen"}
+    assert requirement_lines.mark_origins(rows, {"SREQ-1": "требует уточнения"}, {}) == {"SREQ-1": "unseen"}
 
 
 def test_the_words_of_a_mark_are_its_own_where_the_document_has_it_and_the_markers_where_not() -> None:
-    assert [scope_pause.mark_said("TBD", origin) for origin in ("document", "marker", "unseen")] == [
+    assert [requirement_lines.mark_said("TBD", origin) for origin in ("document", "marker", "unseen")] == [
         "в тексте «TBD»", "разметка пометила неясным: «TBD» (в строке документа этих слов нет)", "в записи разметки «TBD» (строка документа не прочитана)"]
 
 

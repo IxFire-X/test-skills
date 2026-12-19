@@ -39,11 +39,11 @@ HEADING_WORD = "Requirement:"  # the word of a heading of an OpenSpec requiremen
 SHORTEST = 8  # words shorter than this find no line: the requirement of the earlier marking keeps its old place
 THEME_MIN = 2  # requirements whose question the marker put under the theme «статус» or «текст» that stop the run (or one that says the code answers 5xx)
 THEMES_STOPPING = ("статус", "текст")
-REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "в тексте требования стоит метка неясного (TBD и подобные)"),
+REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "у требований метка неясного — из документа или от разметки; чья, сказано у каждого"),
            ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
            ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
 NEW_AFTER = "после правки документа появилось новое: "  # the beginning of the first reason of a stop of a round, once
-LATER = {"gap": "у требования нет наблюдаемого результата", "tbd": "в тексте требования метка неясного (TBD и подобные)"}  # the first words of a stop of a round: what is new, as the human sees it
+LATER = {"gap": "у требования нет наблюдаемого результата", "tbd": "у требования метка неясного — из документа или от разметки"}  # the first words of a stop of a round: what is new, as the human sees it
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
          "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах)")  # the three answers of the slot
 
@@ -134,7 +134,9 @@ def _cuts(text: str) -> bool:
     return _cut_mark(text) is not None
 
 
-UNCLEAR_REASON = "ожидаемый результат не задан (в документе помечено неясным)"
+UNCLEAR_REASON = "ожидаемый результат не задан (в документе помечено неясным)"  # the value the plans of the journal hold and the code compares: its words are never shown, the report and the page say ``mark_said``
+CUT_ASK = "Так и оставить, уточнить в документе или это слово продукта и кейс нужен?"
+CUT_ASK_MARKER = "Так и оставить, уточнить в документе или кейс всё же нужен?"  # the words are the marker's, not the document's: there is no word of the product to keep
 
 
 def mark_of(text: Any) -> str | None:
@@ -161,7 +163,7 @@ def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
 def unset_marks(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None) -> dict[str, str]:
     """``{requirement: the mark}`` of the requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
     lines = doc_lines(requirements, texts or {})
-    found = {str(row["source_requirement_id"]): _cut_mark(str(row.get("text") or "")) or _cut_mark(lines.get(str(row["source_requirement_id"]), "")) for row in requirements}
+    found = {str(row["source_requirement_id"]): _cut_mark(lines.get(str(row["source_requirement_id"]), "")) or _cut_mark(str(row.get("text") or "")) for row in requirements}  # the document's own words first
     return {sid: mark for sid, mark in found.items() if mark}
 
 
@@ -207,13 +209,15 @@ def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None
             asked.setdefault(row["source_requirement_id"], []).append(row)
     rows: list[dict[str, str]] = []
     lines = doc_lines(requirements, texts or {})
+    marks = {str(row["source_requirement_id"]): mark for row in requirements if str(row["source_requirement_id"]) not in asked
+             if (mark := mark_of(row.get("text")) or mark_of(lines.get(str(row["source_requirement_id"]))))}
+    origins = _origins(requirements, marks, texts or {})  # where each mark stands: the questions say whose words they are
     for requirement in requirements:
         sid = str(requirement["source_requirement_id"])
-        mark = mark_of(requirement.get("text")) or mark_of(lines.get(sid))
         if sid in asked:
             rows.extend(asked[sid])
-        elif mark:
-            rows.append({"source_requirement_id": sid, "source": sid, "mark": mark, "text": " ".join(str(requirement["text"]).split())})
+        elif sid in marks:
+            rows.append({"source_requirement_id": sid, "source": sid, "mark": marks[sid], "text": " ".join(str(requirement["text"]).split()), "origin": origins[sid]})
     return rows
 
 
@@ -262,6 +266,28 @@ def cut_marks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str
     return unset_marks(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state)) if marker is not None else {}
 
 
+def _origins(requirements: Sequence[Mapping[str, Any]], marks: Mapping[str, str], texts: Mapping[str, str]) -> dict[str, str]:
+    """``requirement_lines.mark_origins``: where each mark stands; the module is loaded where the origins are asked, as the places of the requirements are."""
+    from tools.requirement_lines import mark_origins  # it takes cases_import, which takes this module back: a cycle at the top
+
+    return mark_origins(requirements, marks, texts)
+
+
+def _said(mark: str, origin: str | None) -> str:
+    from tools.requirement_lines import mark_said  # a cycle at the top, as _origins
+
+    return mark_said(mark, origin)
+
+
+def cut_origins(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
+    """``{requirement: where its mark stands}`` of the requirements ``cut_marks`` names (the words of the line of the document, the marker's alone, or a line that cannot be read); none before the marker."""
+    marker = _marker(Path(root).resolve(), state, attempt_id)
+    if marker is None:
+        return {}
+    requirements, texts = requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state)
+    return _origins(requirements, unset_marks(requirements, texts), texts)
+
+
 def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapping[str, Any], left: set[str], kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
     """The requirements the code leaves out of the plan (``cut_rows``) as gaps, in the form of the four-field warnings of the marker: they take the pause one the model left out takes
     (``scope_state``), and the question to the human says what the mark is and that it may be a word of the product.  *left*, *kept*: those the human left out or kept already."""
@@ -270,9 +296,11 @@ def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapp
     requirements, texts = requirements_of(marker), document_texts(root, attempt_id, state)
     attempt = next((item for item in state.get("attempts") or [] if item.get("attempt_id") == attempt_id), {"attempt_id": attempt_id})
     marks, rows = unset_marks(requirements, texts), []
+    origins = _origins(requirements, marks, texts)
     for cut in cut_rows(requirements, left, run_skeleton(root, attempt), texts, kept):
         sid = cut["source_requirement_id"]
-        missing, blocks, question = f"в тексте «{marks[sid]}» — похоже, результат не задан", "кейса не будет", "Так и оставить, уточнить в документе или это слово продукта и кейс нужен?"
+        from_marker = origins.get(sid) == "marker"  # a word of the product is a word of the document: the question about it is for a mark the line has
+        missing, blocks, question = f"{_said(marks[sid], origins.get(sid))} — похоже, результат не задан", "кейса не будет", CUT_ASK_MARKER if from_marker else CUT_ASK
         rows.append({"requirement": sid, "source_requirement_ids": [sid], "missing": missing, "blocks": blocks, "question": question, "cut": True,
                      "warning": f"{sid}: {missing}, {blocks}. {question}"})
     return rows

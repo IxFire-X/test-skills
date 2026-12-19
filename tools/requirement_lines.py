@@ -323,3 +323,50 @@ def _paragraph(lines: Sequence[str], number: int, stop: set[int]) -> tuple[int, 
             break
         last += 1
     return last, " ".join(line.strip() for line in lines[number - 1:last])
+
+
+# Where a mark of an unclear place stands: in the line of the document the requirement was taken from, only in the record the marker made of it, or in a line that cannot be read.
+ORIGIN_MARKER, ORIGIN_UNSEEN = "marker", "unseen"  # the third origin, the document's own, is the absence of a key: reports that name none say «в тексте», as they always did
+
+
+def _flat(text: object) -> str:
+    return " ".join(str(text).split()).casefold()
+
+
+def mark_origins(requirements: Sequence[Mapping[str, Any]], marks: Mapping[str, str], texts: Mapping[str, str]) -> dict[str, str]:
+    """``{requirement: "document" | "marker" | "unseen"}`` for each requirement of *marks* (requirement -> the mark found): ``document`` where the mark stands in the lines the requirement was
+    taken from (the paragraph of its cited line, not the heading above it), ``marker`` where those lines are read and have not the words, ``unseen`` where they cannot be read.  *texts*: path -> the
+    text of the document as the receipts hold it.  The words of the mark are compared as one run of words in either case of the letters."""
+    if not marks:
+        return {}
+    documents = {path: text.encode("utf-8") for path, text in texts.items()}
+    cited: dict[str, set[int]] = {}
+    for row in requirements:
+        place = quoted_place(row, documents)
+        if place is not None and place[1] is not None:
+            cited.setdefault(place[0], set()).add(place[1])
+    found = {}
+    for row in requirements:
+        sid = str(row["source_requirement_id"])
+        if sid in marks:
+            text = requirement_source(row, documents, cited)["text"]
+            found[sid] = ORIGIN_UNSEEN if text is None else "document" if _flat(marks[sid]) in _flat(text) else ORIGIN_MARKER
+    return found
+
+
+def mark_said(mark: str, origin: str | None = None) -> str:
+    """Where a mark of unset stands, in the words of the pause, the report and the page: the document's own mark «в тексте «X»», the one only the marker wrote — named as the marker's, with what
+    the line of the document lacks, the one of a line that cannot be read — as the record's."""
+    if origin == ORIGIN_MARKER:
+        return f"разметка пометила неясным: «{mark}» (в строке документа этих слов нет)"
+    if origin == ORIGIN_UNSEEN:
+        return f"в записи разметки «{mark}» (строка документа не прочитана)"
+    return f"в тексте «{mark}»"
+
+
+def doubt_said(row: Mapping[str, Any]) -> str:
+    """The words of a doubt of the marker's text (a row of ``unclear_of`` with a ``mark``) for the questions and the page: the mark of the document as it was said, the marker's own named."""
+    mark, origin = row["mark"], row.get("origin")
+    if origin == ORIGIN_MARKER:
+        return mark_said(mark, origin)
+    return f"в записи разметки отмечена неясность («{mark}»)" if origin == ORIGIN_UNSEEN else f"в тексте требования отмечена неясность («{mark}»)"
