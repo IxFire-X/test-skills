@@ -59,6 +59,15 @@ def test_a_run_with_no_reason_ends_the_chain(tmp_path: Path, monkeypatch: pytest
     assert _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED_AGAIN))["pending"] is True
 
 
+def test_a_run_begun_with_no_pause_ends_the_chain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _run(tmp_path, monkeypatch, capsys, [GAP])
+    unasked = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED, no_pause=True)  # nobody was asked there: the human did not go on past anything
+    code, out = submit_plan(capsys, unasked)
+    assert code == 0, out
+    third = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED_AGAIN))
+    assert third["pending"] is True and third["round"] is None
+
+
 # ---- the verdict of each run of a chain by its own record -------------------------------------------------------------------------------------
 
 def _chain(monkeypatch: pytest.MonkeyPatch, fixed: dict[str, object], nearest: dict[str, str]) -> None:
