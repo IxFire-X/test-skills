@@ -1,0 +1,304 @@
+"""0.10.1 I6: the package says what the fields of Zephyr are, where a person stumbles — in the answer of finish and status, in the report, in the answer of the export.
+
+Three states of one run: the template is not set (the file for Zephyr has empty fields), it is set and the file by it is not built, it is built.
+The key ``zephyr_file`` carries the state in both modes; the words of a person are made from it."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests.test_review_canaries import _answer, _generated_run, _open, _select
+from tests.test_zephyr_template import _cases_only_run, _template_bytes
+from tools import run_pipeline
+
+NONE_WORDS = ("Файл не загрузится, если в вашем Zephyr есть обязательные поля (АС, Команда…): в нём они пустые. Создайте в Zephyr пустой кейс с заполненными "
+              "обязательными полями, выгрузите его в CSV, положите в проект и скажите агенту: «возьми поля Zephyr из файла <путь>».")
+WHOLE = {"outcome": "ACCEPTED_WHOLE", "generated": 12, "accepted": 12, "removed": 0}
+PARTIAL = {"outcome": "PARTIAL", "generated": 12, "accepted": 9, "removed": 3}
+CSV = "p/x.zephyr-scale.csv"
+IMPORT = "p/x.zephyr-import.csv"
+NONE = {"state": "none", "file": CSV}
+SET = {"state": "set", "template": "zephyr/stubs.csv", "file": CSV, "import_file": IMPORT, "command": "COMMAND"}
+BUILT = {"state": "built", "template": "zephyr/stubs.csv", "file": IMPORT}
+
+
+def _said(acceptance: dict, zephyr: dict | None, **more) -> str:
+    return run_pipeline.human_summary(acceptance, CSV, True, zephyr=zephyr, **more)
+
+
+# --- the words of finish and status ----------------------------------------------------------------------------------------------------------------
+
+def test_a_whole_set_without_a_template_says_the_fields_are_empty_and_what_to_do() -> None:
+    assert _said(WHOLE, NONE) == f"Кейсы приняты (12 из 12), файл для Zephyr готов: {CSV}. {NONE_WORDS}"
+
+
+def test_a_partial_set_without_a_template_says_it_after_the_rejected_file() -> None:
+    assert _said(PARTIAL, NONE).endswith(f"отклонённые — p/x.REJECTED-CASES.html. {NONE_WORDS}")
+
+
+def test_a_set_with_a_template_not_built_names_the_file_by_the_template_and_no_command() -> None:
+    text = _said(WHOLE, SET)
+    assert text == (f"Кейсы приняты (12 из 12), файл для Zephyr готов: {CSV}. Поля из вашего шаблона zephyr/stubs.csv в нём пока пустые: "
+                    f"грузите не его, а {IMPORT} — агент соберёт его следующим шагом.")
+    assert "COMMAND" not in text
+
+
+def test_a_template_the_text_cannot_show_is_not_named() -> None:
+    text = _said(WHOLE, {**SET, "template": None})
+    assert "Поля из вашего шаблона в нём пока пустые" in text
+
+
+def test_a_built_file_is_the_file_to_load_and_the_scale_file_is_not_named() -> None:
+    assert _said(WHOLE, BUILT) == f"Кейсы приняты (12 из 12), файл для Zephyr готов: {IMPORT} (поля — из шаблона zephyr/stubs.csv)."
+    assert CSV not in _said(PARTIAL, BUILT) and f"{IMPORT} (поля — из шаблона zephyr/stubs.csv), отклонённые — p/x.REJECTED-CASES.html." in _said(PARTIAL, BUILT)
+
+
+def test_the_two_files_of_a_repeat_get_the_words_of_the_empty_fields_only_without_a_template() -> None:
+    second = ("p/x.zephyr-scale.только-новые-3.csv", 3)
+    assert _said(WHOLE, NONE, new_only=second).endswith(f"Оба файла сразу не грузите: будут дубли. {NONE_WORDS}")
+    assert _said(WHOLE, SET, new_only=second) == _said(WHOLE, None, new_only=second) == _said(WHOLE, BUILT, new_only=second)
+
+
+def test_no_file_no_words_about_its_fields() -> None:
+    rework = {"outcome": "REWORK", "reason": "OVER_SHARE", "generated": 12, "accepted": 0, "removed": 5}
+    assert run_pipeline.human_summary(rework, None, False, zephyr=NONE) == run_pipeline.human_summary(rework, None, False)
+    assert run_pipeline.human_summary(WHOLE, CSV, False, zephyr=NONE) == run_pipeline.human_summary(WHOLE, CSV, False)
+
+
+# --- the state of the run -------------------------------------------------------------------------------------------------------------------------
+
+def _rel(project: Path, path: Path) -> str:
+    return path.relative_to(project).as_posix()
+
+
+def _no_template(project: Path) -> None:
+    settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    settings.pop("projection", None)
+    (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")
+
+
+def _state(project: Path, run_root: Path, bundle: Path) -> dict | None:
+    from tools.zephyr_template_export import zephyr_file
+
+    return zephyr_file(project, run_root, bundle)
+
+
+def test_no_template_is_the_state_none_with_the_file_to_load(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    _no_template(project)
+    assert _state(project, run_root, bundle) == {"state": "none", "file": _rel(project, bundle)}
+
+
+def test_a_template_without_the_file_by_it_is_the_state_set_with_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools.run_scan import printed
+
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    found = _state(project, run_root, bundle)
+    command = (f"{printed(sys.executable)} -m tools.zephyr_template_export --project {printed(project.resolve())} --run {run_root.name} --cases {printed(bundle)}")
+    assert found == {"state": "set", "template": "zephyr/stubs.csv", "file": _rel(project, bundle),
+                     "import_file": _rel(project, bundle).replace(".zephyr-scale.csv", ".zephyr-import.csv"), "command": command}
+
+
+def _built(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path, Path, Path]:
+    from tools.zephyr_template_export import export_import_csv
+
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    export_import_csv(project, run_root.name, bundle)
+    return project, run_root, bundle
+
+
+def test_the_file_by_the_template_is_the_state_built_and_the_file_to_load(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _built(tmp_path, capsys)
+    assert _state(project, run_root, bundle) == {"state": "built", "template": "zephyr/stubs.csv",
+                                                 "file": _rel(project, bundle).replace(".zephyr-scale.csv", ".zephyr-import.csv")}
+
+
+def test_a_template_changed_after_the_build_makes_the_file_not_built(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _built(tmp_path, capsys)
+    (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes(row=["", "Заглушка", "АС-1", "Да", "Другое", "Команда Бета", "Low", "Черновик", "5"]))
+    assert _state(project, run_root, bundle)["state"] == "set"
+
+
+def test_another_template_in_the_settings_after_the_build_makes_the_file_not_built(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _built(tmp_path, capsys)
+    (project / "zephyr" / "other.csv").write_bytes(_template_bytes())
+    settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    settings["projection"] = {"zephyr": {"template": "zephyr/other.csv"}}
+    (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")
+    found = _state(project, run_root, bundle)
+    assert found["state"] == "set" and found["template"] == "zephyr/other.csv"
+
+
+def test_the_file_without_the_record_of_the_export_is_not_built(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _built(tmp_path, capsys)
+    (run_root / "zephyr-import.json").unlink()
+    assert _state(project, run_root, bundle)["state"] == "set"
+
+
+def test_the_record_without_the_file_is_not_built(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _built(tmp_path, capsys)
+    bundle.with_name(bundle.name.replace(".zephyr-scale.csv", ".zephyr-import.csv")).unlink()
+    assert _state(project, run_root, bundle)["state"] == "set"
+
+
+def test_a_path_in_the_record_is_not_the_path_of_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _built(tmp_path, capsys)
+    record = json.loads((run_root / "zephyr-import.json").read_text(encoding="utf-8"))
+    (run_root / "zephyr-import.json").write_text(json.dumps({**record, "output": str(project / "elsewhere.csv")}), encoding="utf-8")
+    assert _state(project, run_root, bundle)["file"] == _rel(project, bundle).replace(".zephyr-scale.csv", ".zephyr-import.csv")
+
+
+def test_settings_that_do_not_read_say_nothing_about_the_fields(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    (project / ".skillsrc").write_text("{not json", encoding="utf-8")
+    assert _state(project, run_root, bundle) is None
+
+
+# --- finish, status and the export ----------------------------------------------------------------------------------------------------------------
+
+def _command(capsys: pytest.CaptureFixture[str], *argv: str) -> dict:
+    run_pipeline.main(list(argv))
+    return json.loads(capsys.readouterr().out)
+
+
+def _reviewed(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, tuple[str, ...]]:
+    run = _generated_run(tmp_path)
+    _open(run, monkeypatch)
+    _select(run, _answer(run, "ПРИНЯТО"))
+    capsys.readouterr()
+    project, root = run["run_root"].parents[1], run["run_root"]
+    return project, root, ("--project", str(project), "--run", root.name)
+
+
+def _put_template(project: Path) -> None:
+    (project / "zephyr").mkdir(exist_ok=True)
+    (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes())
+    settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    settings["projection"] = {"zephyr": {"template": "zephyr/stubs.csv"}}
+    (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")
+
+
+def test_finish_without_a_template_gives_the_state_and_the_words(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    finish = _command(capsys, "finish", *where)
+    assert finish["zephyr_file"] == {"state": "none", "file": f".pilot-runs/{root.name}/published/TCDOC-pilot.r1.zephyr-scale.csv"}
+    assert finish["human_summary"].endswith(f"zephyr-scale.csv. {NONE_WORDS}")
+
+
+def test_finish_with_a_template_not_built_gives_the_command_in_the_key_and_not_in_the_words(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    _put_template(project)
+    finish = _command(capsys, "finish", *where)
+    found = finish["zephyr_file"]
+    assert found["state"] == "set" and "-m tools.zephyr_template_export --project" in found["command"] and f"--run {root.name}" in found["command"]
+    assert found["command"] not in finish["human_summary"] and "агент соберёт его следующим шагом" in finish["human_summary"]
+
+
+def test_status_gives_the_same_key_and_words_as_finish(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    _put_template(project)
+    finish = _command(capsys, "finish", *where)
+    status = _command(capsys, "status", *where)
+    assert status["zephyr_file"] == finish["zephyr_file"] and status["human_summary"] == finish["human_summary"]
+
+
+def test_a_template_put_in_after_finish_is_said_by_status_and_the_export_says_the_built_file(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.zephyr_template_export import export_import_csv
+
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    finish = _command(capsys, "finish", *where)
+    assert finish["zephyr_file"]["state"] == "none"
+    _put_template(project)
+    status = _command(capsys, "status", *where)
+    assert status["zephyr_file"]["state"] == "set" and "агент соберёт его следующим шагом" in status["human_summary"]
+    bundle = root / "published" / "TCDOC-pilot.r1.zephyr-scale.csv"
+    result = export_import_csv(project, root.name, bundle)
+    built = f".pilot-runs/{root.name}/published/TCDOC-pilot.r1.zephyr-import.csv"
+    assert result["zephyr_file"] == {"state": "built", "template": "zephyr/stubs.csv", "file": built}
+    assert result["human_summary"] == f"Кейсы приняты (2 из 2), файл для Zephyr готов: {built} (поля — из шаблона zephyr/stubs.csv)."
+    assert _command(capsys, "status", *where)["human_summary"] == result["human_summary"]
+
+
+def test_the_key_is_there_in_the_mode_with_autotests_where_no_line_is_made(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import pilot_state
+    from tools.run_facts import run_human_summary, run_zephyr_file
+
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    attempt_id = str(pilot_state.derive_state(run_root)["attempts"][-1]["attempt_id"])
+    manifest = {"policy_profile": "local-pilot-v1"}
+    assert run_human_summary(project, run_root, attempt_id, manifest) == {}
+    assert run_zephyr_file(project, run_root, attempt_id, manifest)["zephyr_file"]["state"] == "set"
+
+
+def test_a_run_without_a_verdict_has_no_key(tmp_path: Path) -> None:
+    from tools import pilot_state
+    from tools.run_facts import run_zephyr_file
+
+    run = _generated_run(tmp_path)
+    attempt_id = str(pilot_state.derive_state(run["run_root"])["attempts"][-1]["attempt_id"])
+    assert run_zephyr_file(run["run_root"].parents[1], run["run_root"], attempt_id, {"policy_profile": "cases-only-v1"}) == {}
+
+
+# --- the report -----------------------------------------------------------------------------------------------------------------------------------
+
+def _acceptance(**changes) -> dict:
+    base = {"verdict_given": "ТРЕБУЕТ ДОРАБОТКИ", "outcome": "PARTIAL", "reason": None, "generated": 66, "accepted": 65, "removed": 1, "share": 20,
+            "rejected_by_findings": 1, "rejected_with_group": 0, "coverage_gaps": [], "rejected_cases": [],
+            "files": {"csv": "published/TCDOC-x.r2.zephyr-scale.csv", "set": "published/TCDOC-x.r2.html, .md", "rejected": "published/TCDOC-x.r2.REJECTED-CASES.html, .md"}}
+    return base | changes
+
+
+def _lines(acceptance: dict, zephyr: dict | None) -> list[str]:
+    from tools.run_report import _acceptance_lines
+
+    report = {"acceptance": acceptance, "review_canaries": None, "reviewer_isolation_state": "verified", "counts": {"completion": "COMPLETE"}}
+    return _acceptance_lines({**report, **({"zephyr_file": zephyr} if zephyr else {})})
+
+
+R_NONE = {"state": "none", "file": ".pilot-runs/r/published/TCDOC-x.r2.zephyr-scale.csv"}
+R_SET = {"state": "set", "template": "zephyr/stubs.csv", "file": R_NONE["file"], "import_file": ".pilot-runs/r/published/TCDOC-x.r2.zephyr-import.csv", "command": "py -m tools.zephyr_template_export --run r"}
+R_BUILT = {"state": "built", "template": "zephyr/stubs.csv", "file": ".pilot-runs/r/published/TCDOC-x.r2.zephyr-import.csv"}
+WHOLE_66 = {"outcome": "ACCEPTED_WHOLE", "accepted": 66, "removed": 0, "verdict_given": "ПРИНЯТО"}
+
+
+def test_the_report_of_a_whole_set_names_the_file_for_zephyr_and_the_empty_fields() -> None:
+    assert _lines(_acceptance(**WHOLE_66), R_NONE)[3:] == ["", "Файлы для работы:", "- Набор для импорта в Zephyr: published/TCDOC-x.r2.zephyr-scale.csv (66 кейсов)", f"- {NONE_WORDS}", ""]
+
+
+def test_the_report_of_a_whole_set_with_a_template_not_built_gives_the_command() -> None:
+    assert _lines(_acceptance(**WHOLE_66), R_SET)[5:] == [
+        "- Набор для импорта в Zephyr: published/TCDOC-x.r2.zephyr-scale.csv (66 кейсов)",
+        "- Поля из шаблона zephyr/stubs.csv в нём пустые: грузите published/TCDOC-x.r2.zephyr-import.csv, а не published/TCDOC-x.r2.zephyr-scale.csv. "
+        "Соберите его командой: `py -m tools.zephyr_template_export --run r`", ""]
+
+
+def test_the_report_names_the_built_file_and_not_the_scale_file() -> None:
+    text = "\n".join(_lines(_acceptance(**WHOLE_66), R_BUILT))
+    assert "- Набор для импорта в Zephyr: published/TCDOC-x.r2.zephyr-import.csv (66 кейсов; поля — из шаблона zephyr/stubs.csv)" in text and "zephyr-scale.csv" not in text
+
+
+def test_the_files_of_a_partial_set_say_the_same_in_their_own_block() -> None:
+    text = "\n".join(_lines(_acceptance(), R_NONE))
+    assert "- Набор для импорта в Zephyr: published/TCDOC-x.r2.zephyr-scale.csv (65 кейсов)\n" in text and f"- {NONE_WORDS}\n" in text
+    built = "\n".join(_lines(_acceptance(), R_BUILT))
+    assert "- Набор для импорта в Zephyr: published/TCDOC-x.r2.zephyr-import.csv (65 кейсов; поля — из шаблона zephyr/stubs.csv)" in built
+    assert "- Не принятые кейсы — не импортировать: published/TCDOC-x.r2.REJECTED-CASES.html, .md" in built
+
+
+def test_a_set_that_review_sent_back_has_no_files_block_even_with_the_key() -> None:
+    assert "Файлы для работы" not in "\n".join(_lines(_acceptance(outcome="REWORK", reason="NO_CASES", accepted=0), R_NONE))
+
+
+def test_the_report_of_a_real_run_carries_the_key_and_the_words(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_report import write_report
+
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    _command(capsys, "finish", *where)
+    write_report(project, root.name)
+    report = json.loads((root / "report.json").read_text(encoding="utf-8"))
+    assert report["zephyr_file"]["state"] == "none" and f"- {NONE_WORDS}" in (root / "report.md").read_text(encoding="utf-8")
