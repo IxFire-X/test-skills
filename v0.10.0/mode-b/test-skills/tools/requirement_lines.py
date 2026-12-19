@@ -1,0 +1,270 @@
+"""The documents of a run and the places in them a requirement of the markup cites: ``<path>:<line>`` of a ``provenance`` mark, ``<csv>#строка N`` for a
+case of ``--cases``.  The bytes are the user's files, each only where it still is the one the journal holds; a mark of the model is a key into them and
+opens nothing."""
+from __future__ import annotations
+
+import re
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Collection, Mapping, Sequence
+
+from tools.build_context import counted_labels, numbering_view
+from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
+from tools.doc_sections import headings
+from tools.model_records import named_docs, read_context_selection
+from tools.output_guard import bound_bytes
+from tools.run_store import project_of
+from tools.scan_rules import is_source
+
+_PLACE = re.compile(r"(?P<path>.+?):(?P<line>\d+)")
+_RECORD = re.compile(r"(?P<path>.+)#строка (?P<row>\d+)")
+_ITEM = re.compile(r"^\s*(?:[-*+]\s|\d{1,3}[.)]\s|\|)")  # a new item of a list or a row of a table
+_FENCE = ("```", "~~~")
+_SCENARIO = "#### Scenario:"  # a mark of a scenario of OpenSpec: the requirement itself is cited by another one
+_UNREAD = (KeyError, OSError, RuntimeError, StopIteration, TypeError, ValueError)
+CHANGED_LINE = "Документ {path} изменён после начала прогона или не читается: номера требований и пометки о неясном в его строках не сверены."  # approved by the user on 05.12
+
+
+def _selected(root: Path, project: Path, named: Collection[str], attempt_id: str, state: Mapping[str, Any], live: bool = False) -> dict[str, Mapping[str, Any]]:
+    """Path -> the row of the context receipt of the attempt for each document of the run (the files ``--docs`` names; under ``openspec/``, or, of a run without
+    ``--docs``, every file that is no source code); the first receipt that holds a path keeps it."""
+    found: dict[str, Mapping[str, Any]] = {}
+    for digest in dict.fromkeys(str(event["artifact_digest"]) for event in state["events"]
+                                if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"):
+        try:  # as recorded: the event, the digest and the frozen inventory bind the receipt; each file is compared on its own by the caller
+            rows = read_context_selection(root, attempt_id, digest, live=live)["files"]
+        except _UNREAD:
+            continue
+        for row in rows:
+            path = str(row["project_path"]).replace("\\", "/")
+            if path not in found and (path in named or (path.startswith("openspec/") if named else not is_source(path))):
+                found[path] = row
+    return found
+
+
+def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any], *, live: bool = False) -> dict[str, bytes | None]:
+    """Path from the project root (forward slashes) -> the bytes of each document of the run: the files ``--docs`` names, the files under ``openspec/`` of the
+    context receipts — of a run without ``--docs`` (the documents of ``to_do`` go to the model) every file of them that is no source code — and the CSV of
+    ``--cases`` (a value read as a password hidden in it: its lines are quoted); ``None`` for one that changed or is gone since the run started.  No file of the disk makes it raise; ``state`` is the journal's own
+    (``derive_state``).  *live*: the receipt is read as the command that has just checked it read it (its read of the same command is kept): a step that checked the receipt takes it
+    without the second read of the journal and the inventory; a report of a run that was edited since reads it as recorded (the default)."""
+    found: dict[str, bytes | None] = {}
+    try:
+        root = Path(root).resolve()
+        project = project_of(root)
+        named, csv = set(named_docs(project, root)), cases_path(root)
+    except _UNREAD:
+        return found
+    for path, row in _selected(root, project, named, attempt_id, state, live).items():
+        found[path] = _bound(project, path, str(row["content_digest"]))
+    if csv is not None:
+        try:
+            found[csv.replace("\\", "/")] = hidden_bytes(run_csv(root, next(item for item in state["attempts"] if str(item["attempt_id"]) == attempt_id))[1])
+        except _UNREAD:
+            found[csv.replace("\\", "/")] = None
+    return found
+
+
+def document_digests(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
+    """Path -> the digest of the bytes each document of the run had when the run read it (the receipt's own, no file of the project is opened): the files
+    :func:`run_documents` names, without the CSV of ``--cases``.  Empty where the receipts cannot be read."""
+    try:
+        root = Path(root).resolve()
+        project = project_of(root)
+        named = set(named_docs(project, root))
+    except _UNREAD:
+        return {}
+    return {path: str(row["content_digest"]) for path, row in _selected(root, project, named, attempt_id, state).items()}
+
+
+def receipt_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, bytes]:
+    """:func:`run_documents` without the changed and the gone ones."""
+    return {path: data for path, data in run_documents(root, attempt_id, state).items() if data is not None}
+
+
+def changed_documents(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[str]:
+    """The files ``--docs`` names that changed or are gone since the run read them."""
+    found = run_documents(root, attempt_id, state)
+    if None not in found.values():
+        return []
+    root = Path(root).resolve()
+    named = set(named_docs(project_of(root), root))  # run_documents has just read it
+    return sorted(path for path, data in found.items() if data is None and path in named)
+
+
+def numbers_view(root: Path, attempt_id: str, state: Mapping[str, Any], written: Path, *, report: bool) -> tuple[bytes | None, int | None]:
+    """``(the view of the numbers of the documents as the code counts them now, the bytes of that view the step of the marker read)``; None where there is
+    none.  In a ``report`` of a run whose document changed since, the numbers cannot be counted again: the size of the view ``prepare`` wrote stands."""
+    from tools.pilot_state import label_texts
+
+    root = Path(root).resolve()
+    numbers = numbering_view(label_texts(root, attempt_id, state), project_of(root))  # the documents as the receipts hold them, the numbers as the check of the submit counts them
+    data = numbers.encode("utf-8") if numbers else None
+    size = len(data) if data else None
+    if report and written.is_file() and written.stat().st_size != size and changed_documents(root, attempt_id, state):
+        return data, written.stat().st_size
+    return data, size
+
+
+def changed_document_lines(paths: Sequence[str]) -> list[str]:
+    """«Предупреждения» of the report of a closed run: a line for each document it counts no number in and reads no mark of."""
+    from tools.case_projections import escape_human
+
+    return [f"- {CHANGED_LINE.format(path=escape_human(' '.join(str(path).split())))}" for path in paths]
+
+
+def _bound(project: Path, path: str, digest: str) -> bytes | None:
+    try:
+        return bound_bytes(project, path, digest)
+    except (OSError, ValueError):
+        return None
+
+
+def document_lines(data: bytes) -> list[str]:
+    """The lines of a document as ``<path>:<line>`` numbers them (``lines[0]`` is line 1)."""
+    return data.decode("utf-8", errors="replace").removeprefix("\ufeff").splitlines()
+
+
+def mark_place(mark: object) -> tuple[str, int | None]:
+    """``(path, line)`` of a ``provenance`` mark — its part before « — »; the line is ``None`` where the mark names none (the path is then that whole part)."""
+    head = str(mark).split(" — ", 1)[0].strip().replace("\\", "/")
+    found = _PLACE.match(head)
+    return (found["path"], int(found["line"])) if found else (head, None)
+
+
+def requirement_marks(requirement: Mapping[str, Any], documents: Collection[str]) -> list[tuple[str, int]]:
+    """Every ``(path, line)`` the ``provenance`` of a requirement cites in one of ``documents``, in its order, each once."""
+    places = map(mark_place, requirement.get("provenance") or [])
+    return list(dict.fromkeys((path, line) for path, line in places if line is not None and path in documents))
+
+
+def mark_lines(requirements: Sequence[Mapping[str, Any]], documents: Collection[str], views: Mapping[str, str] | None = None) -> tuple[dict[str, list[int]], bool]:
+    """``(path -> the lines (sorted, each once) the marks of the requirements cite in the documents, loose)``: the places the markup took something from.  A mark of the view of a
+    named section (``<run>/doc-sections/<name>``, the lines are the source's) counts for its file: *views* is file name -> path.  ``loose``: a mark cites a line of a view
+    that is none of *views* — what it is taken from is not known.  A pass over the marks, no document is read."""
+    lines: dict[str, set[int]] = {}
+    loose = False
+    for requirement in requirements:
+        for path, line in map(mark_place, requirement.get("provenance") or []):
+            if line is None:
+                continue
+            if path not in documents and "/doc-sections/" in path:
+                found = (views or {}).get(path.rsplit("/", 1)[1])
+                loose, path = loose or found is None, found or path
+            if path in documents:
+                lines.setdefault(path, set()).add(line)
+    return {path: sorted(found) for path, found in lines.items()}, loose
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.sub(r"[*`]", "", unicodedata.normalize("NFC", text)).split())
+
+
+def recorded_from_line(text: str, lines: Sequence[str], number: int) -> bool:
+    """Whether ``text`` — the wording the markup recorded — stands in the document word for word and begins on line ``number`` (of a heading: on it or on
+    the first line with text after it).  Compared as NFC, without ``*`` and backquotes, runs of blanks as one."""
+    if not 0 < number <= len(lines):
+        return False
+    last = number
+    if headings(lines[number - 1]):
+        last = next((at for at in range(number + 1, len(lines) + 1) if lines[at - 1].strip()), number)
+    wanted, pieces, size, reach = _plain(text), [], 0, 0
+    for at in range(number, len(lines) + 1):
+        piece = _plain(lines[at - 1])
+        if piece:
+            size += len(piece) + bool(pieces)
+            pieces.append(piece)
+        if at <= last:
+            reach = size
+        elif size >= reach + len(wanted):
+            break
+    return bool(wanted) and 0 <= " ".join(pieces).find(wanted) < reach
+
+
+def quoted_place(requirement: Mapping[str, Any], known: Collection[str], csv: str | None = None) -> tuple[str, int | None, int | None] | None:
+    """``(path, line, record)`` of the mark :func:`requirement_source` quotes — the first that cites a line or a record of a document of ``known`` (of
+    OpenSpec: the first that is no scenario; of ``csv``, the CSV of cases this run imports: a record only, never a line of the file — any other document, a table
+    of ``--docs`` in ``.csv`` too, is quoted by its line); ``None`` where no mark does."""
+    places = []
+    for mark in map(str, requirement.get("provenance") or []):
+        path, line = mark_place(mark)
+        record = _RECORD.fullmatch(path) if line is None else None
+        if record and record["path"] in known:
+            places.append((_SCENARIO in mark, record["path"], None, int(record["row"])))
+        elif line is not None and path in known and path != csv:  # a line of the CSV of cases is never quoted: only the cells the package reads are (a record)
+            places.append((_SCENARIO in mark, path, line, None))
+    return next((place for place in places if not place[0]), places[0])[1:] if places else None
+
+
+def requirement_source(requirement: Mapping[str, Any], documents: Mapping[str, bytes], other_lines: Mapping[str, Collection[int]] | None = None,
+                       unread: Collection[str] = (), csv: str | None = None) -> dict[str, Any]:
+    """What of the user's documents a requirement was taken from: ``{path, lines: (first, last) | None, record: N | None, text: str | None,
+    missing: None | "no_line" | "csv_line" | "empty" | "unreadable"}``.  The first mark that cites a document of the run (of OpenSpec: the first that is no scenario).
+    ``text`` is the document's own, whole — no cut, no escaping, and a password of a cell of a CSV of cases stands as ``<пароль>`` there
+    (``read_cases``; a document the secret rules read as one is no document of the run): the paragraph from the cited line (of a heading: its title, « — »
+    and the next paragraph), of a record of the CSV its objective, else its name.  ``other_lines`` (path -> lines other requirements cite) also ends the
+    paragraph; ``unread`` — documents of the run whose bytes are no longer there; ``csv`` — the CSV of cases the run imports (``cases_path``), whose line is no place.
+    Nothing of the markup but the marks is read; never raises."""
+    known = {*documents, *unread}
+    place = quoted_place(requirement, known, csv)
+    if place is None:
+        cited = [(path, line) for path, line in map(mark_place, requirement.get("provenance") or []) if path in known]
+        csv_line = next((path for path, line in cited if line is not None and path == csv), None)
+        return _source(csv_line or next((path for path, _line in cited), None), missing="no_line" if csv_line is None else "csv_line")
+    path, line, row = place
+    if path not in documents:
+        return _source(path, lines=None if line is None else (line, line), record=row, missing="unreadable")
+    if row is not None:
+        return _record(path, documents[path], row)
+    lines = document_lines(documents[path])
+    if not 0 < line <= len(lines) or not lines[line - 1].strip():
+        return _source(path, lines=(line, line), missing="empty")
+    last, text = _block(lines, line, set((other_lines or {}).get(path, ())) - {line})
+    return _source(path, lines=(line, last), text=text)
+
+
+def _source(path: str | None, *, lines: tuple[int, int] | None = None, record: int | None = None, text: str | None = None,
+            missing: str | None = None) -> dict[str, Any]:
+    return {"path": path, "lines": lines, "record": record, "text": text, "missing": missing}
+
+
+def _record(path: str, data: bytes, row: int) -> dict[str, Any]:
+    try:
+        case = next((item for item in read_cases(data) if item["row"] == row), None)
+    except _UNREAD:
+        return _source(path, record=row, missing="unreadable")
+    text = "" if case is None else case["objective"] if case["objective"].strip() else case["title"]  # the rule of the requirements code makes of a CSV
+    text = " ".join(line.strip() for line in text.splitlines() if line.strip())
+    return _source(path, record=row, text=text) if text else _source(path, record=row, missing="empty")
+
+
+@lru_cache(maxsize=16)
+def _breaks(text: str) -> tuple[list[tuple[int, int, str]], list[tuple[int, str]]]:
+    """The headings and the numbered requirements of a document — found once a document, not once a requirement."""
+    return headings(text), counted_labels(text)
+
+
+def _block(lines: Sequence[str], number: int, stop: set[int]) -> tuple[int, str]:
+    """``(last line, text)`` of what starts at line ``number``."""
+    found, labels = _breaks("\n".join(lines))
+    titles = {at: title for at, _level, title in found}
+    stop = stop | set(titles) | {at for at, _label in labels}
+    if number not in titles:
+        return _paragraph(lines, number, stop)
+    start = next((at for at in range(number + 1, len(lines) + 1) if lines[at - 1].strip()), None)
+    if start is None or start in titles or lines[start - 1].lstrip().startswith(_FENCE):
+        return number, titles[number]
+    last, body = _paragraph(lines, start, stop)
+    return last, f"{titles[number]} — {body}"
+
+
+def _paragraph(lines: Sequence[str], number: int, stop: set[int]) -> tuple[int, str]:
+    """The lines from ``number`` up to a blank one, a line of ``stop`` (a heading, a numbered requirement), a new item or row, or a code fence."""
+    last = number
+    while last < len(lines):
+        later = lines[last]
+        if not later.strip() or last + 1 in stop or _ITEM.match(later) or later.lstrip().startswith(_FENCE):
+            break
+        last += 1
+    return last, " ".join(line.strip() for line in lines[number - 1:last])
