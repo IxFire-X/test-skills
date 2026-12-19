@@ -4,7 +4,13 @@ on these inputs R1 did not finish in 8 s, R2 and R3 took 3–6 s, R4 (190 KB) 1.
 Not timed during a parallel run of the gate."""
 from __future__ import annotations
 
-from tests.test_hunt8_d6_regex_time import _time
+import os
+import subprocess
+import sys
+
+import pytest
+
+from tests.test_hunt8_d6_regex_time import HARD_LIMIT, ROOT, _time
 
 
 def test_r1_an_unclosed_placeholder_of_a_password() -> None:
@@ -485,3 +491,132 @@ os.environ["JAVA_HOME"] = str(root / "jdk-21")
 def run():
     assert jdk_rows(root, {"root": ".", "stack": {"language": "java", "build_tool": "gradle"}}) == []
 """, 2.0)
+
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------
+# release 0.10.1, package I4: every expression of tools/ that is new or changed in v0.10 (62 had no line here: retro 19.12.2026, regex_time_check.py), one table:
+# the expression (or the function whose call holds it) -> hostile strings, built to a size n.  A row is run at n = 20 000 and 40 000 through the call the code makes
+# (search, match, fullmatch, sub, finditer, findall or the function): it fails when 40 000 take 1.0 s of the processor or more, or more than 2.5 times the time of
+# 20 000 and 0.08 s over (a doubled text must take about twice as long).  Where the input is cut before the call, the row calls the function that cuts it.
+# --------------------------------------------------------------------------------------------------------------------------------------------------------
+
+_TABLE_HEAD = r"""
+import sys, time, tempfile
+from pathlib import Path
+from tools import (automation_text as at, carry, case_projections as cp, design_hints as dh, doc_sections as ds, next_step as ns, project_inventory as pi,
+                   ready as rd, repair_circle as rc, review_canaries as rv, run_journal as rj, scope_pause as sp, step_size as ss)
+ROWS = []
+def row(covers, call, *builders):
+    ROWS.append((covers, call, builders))
+"""
+
+_TABLE_TAIL = r"""
+for covers, call, builders in ROWS:
+    seen, crashed = [], "-"
+    for n in (20_000, 40_000):
+        items = [build(n) for build in builders]
+        print("start", covers, n, flush=True)
+        started = time.process_time()
+        try:
+            for item in items:
+                call(item)
+        except Exception as error:
+            crashed = type(error).__name__
+        seen.append(time.process_time() - started)
+        if seen[0] >= 1.0 or crashed != "-":
+            break
+    print("row", covers, crashed, *("%.3f" % seconds for seconds in seen), sep="\t", flush=True)
+"""
+
+_TABLE = {
+    "the cases": r"""
+case_of = lambda text: {"steps": [{"step_id": "S", "expectations": [{"text": text}]}]}
+row("escape_human: _BLOCK_START", cp.escape_human, lambda n: "- " * (n // 2) + "x", lambda n: "1. " * (n // 3) + "#", lambda n: "-" + " " * n + "x", lambda n: "-\t" * (n // 2) + "x")
+row("escape_human: _CODE_SPAN", cp.escape_human, lambda n: "`" + "a" * n, lambda n: "`a" * (n // 2), lambda n: "``" * (n // 2), lambda n: "`a\n" * (n // 3))
+row("escape_human: _LOOSE_UNDERSCORE", cp.escape_human, lambda n: "_" * n, lambda n: "a_" * (n // 2), lambda n: "a_a" * (n // 3), lambda n: "__a" * (n // 3))
+row("escape_human: _TAG_START", cp.escape_human, lambda n: "<" * n, lambda n: "< " * (n // 2), lambda n: "<a" * (n // 2))
+row("escape_human: _LINK_PARTS", cp.escape_human, lambda n: "]" * n, lambda n: "][" * (n // 2) + "(", lambda n: "]" + "a" * n, lambda n: "[a]:" * (n // 4))
+row("_BODY_LABEL", lambda text: (cp._BODY_LABEL.search(text), cp._BODY_LABEL.sub("", text)), lambda n: "\n" * n, lambda n: "\n" + " " * n + "x", lambda n: "Пример тела:" + " " * n + "x", lambda n: ("Пример тела:" + " " * 40 + "x\n") * (n // 54), lambda n: "Ожидаемое тело:\n" * (n // 16))
+row("_MAY_OPEN_JSON _trailing_json", cp._trailing_json, lambda n: "{" + " " * n + "x", lambda n: "{x\n" * (n // 3) + "}", lambda n: ("[ x" + " " * 10 + "\n") * (n // 14) + "]", lambda n: "[\n" * 3_000 + "]", lambda n: '{"a": 1}\n' * (n // 9) + "{}")
+row("_PLACEHOLDER", lambda text: cp._PLACEHOLDER.split(text), lambda n: "<" * n, lambda n: "<a" * (n // 2), lambda n: "<" + "a" * n, lambda n: "<a\n" * (n // 3), lambda n: "<>" * (n // 2))
+row("_SECRET_HEADER", lambda text: cp._SECRET_HEADER.search(text), lambda n: "a" * n, lambda n: "api-" * (n // 4), lambda n: "token"[:4] * (n // 4), lambda n: "api_" + "-" * n)
+row("_HTTP_TOKEN", lambda text: cp._HTTP_TOKEN.fullmatch(text), lambda n: "a" * n + " ", lambda n: "-" * n + "@", lambda n: "a!" * (n // 2) + "=")
+row("_TEMPLATE", lambda text: cp._TEMPLATE.search(text), lambda n: "{" * n, lambda n: "{a" * (n // 2), lambda n: "{" + "a" * n, lambda n: "}" * n, lambda n: "{{" * (n // 2) + "a", lambda n: "{a}}" * (n // 3))
+row("_TOKEN", lambda text: cp._TOKEN.findall(text), lambda n: "1." * (n // 2), lambda n: "1," * (n // 2), lambda n: "1" * n, lambda n: "a" * n, lambda n: "1.1." * (n // 4) + "x", lambda n: "\n" * n)
+row("_human_action", lambda text: cp._human_action({"action": text, "operation": {"kind": "http", "method": "GET", "path": "/a"}, "inputs": [{"display_order": 1, "target": {"location": "query", "name": "q"}, "source": {"kind": "literal", "value": "v"}}]}),
+    lambda n: "GET /a?" + "<a" * (n // 2), lambda n: "GET /a?" + "x" * n, lambda n: "GET /a" * (n // 6), lambda n: "GET /a?<" * (n // 8), lambda n: ("GET /a?" + "x" * 5 + " ") * (n // 13))
+row("_markdown_human_blocks", cp._markdown_human_blocks, lambda n: "{x\n" * (n // 3), lambda n: "[\n" * 3_000 + "]", lambda n: "`" * n, lambda n: "`" * 40 + "a" + ("\n" + "`" * 40) * (n // 41), lambda n: '{"a": 1}\n' * (n // 9) + "{}")
+row("has_comparison: _LEADING_ID _COMPARISON _NUMBER", dh.has_comparison, lambda n: "1." * (n // 2) + "x", lambda n: " " * n + "x", lambda n: "от " + " " * n, lambda n: "от 1" + " " * n + "до", lambda n: "не более " * (n // 9), lambda n: "≤" + " " * n, lambda n: "от " + "1" * n,
+    lambda n: "1" + ".1" * (n // 2) + "x", lambda n: "ab-" + "1" * n, lambda n: "до " + "1" * n + " символ")
+row("_OUTCOME_FLAG", lambda text: dh._OUTCOME_FLAG.match(text), lambda n: "is_" * (n // 3), lambda n: "a" * n, lambda n: "error" * (n // 5), lambda n: "is_" + "e" * n)
+row("_ERROR_NAME _STATE_NAME", lambda text: (dh._ERROR_NAME.search(text), dh._STATE_NAME.search(text)), lambda n: "erro" * (n // 4), lambda n: "afte" * (n // 4), lambda n: "unchange" * (n // 8), lambda n: "a" * n)
+row("_writes _WORD", lambda text: dh._writes({"operation": {"kind": "cli", "capability_id": "CAP-A-" + text}}, {}), lambda n: "A" * n + "a", lambda n: "aA" * (n // 2), lambda n: "1a" * (n // 2), lambda n: "AAa" * (n // 3), lambda n: "a" * n)
+row("_unseen_state _STATE_CLAIM", lambda text: dh._unseen_state(case_of(text)), lambda n: "остал" * (n // 5), lambda n: "остал" + "ь" * n, lambda n: "не" + " " * n, lambda n: "созданиеа" * (n // 9), lambda n: "не созданo " * (n // 11), lambda n: "остался " * (n // 8))
+row("_unseen_state _VISIBLE", lambda text: dh._unseen_state(case_of(text)), lambda n: "не создан форма " + "запис" * (n // 5), lambda n: "не создан форма " + "запис" + "ь" * n, lambda n: "не создан форма " + "записей " * (n // 8), lambda n: "не создан форма " + "в " * (n // 2))
+row("_vague_text _VAGUE", lambda text: dh._vague_text(case_of(text)), lambda n: "ошибк" * (n // 5), lambda n: "ошибк" + "а" * n, lambda n: "данные изменен" * (n // 14), lambda n: "данные изменен" + "о" * n, lambda n: "ошибка поля " * (n // 12))
+""",
+    "the notes": r"""
+ids = {"TC-001": "TC-001", "TC-002": "TC-002"}
+note = lambda text: rv.named_cases({"message": text, "evidence": [], "related_ids": []}, ids, rv.FOR_NOTE)
+row("_ID_IN_TEXT _RANGE _HEAD _NEXT _ODD named_cases", note, lambda n: "TC-" + "1" * n, lambda n: "TC-1" + ".." * (n // 2) + "1", lambda n: "TC-001" + " " * n + "и", lambda n: "TC-001" + ", 002" * (n // 5), lambda n: "TC-001/" + "-002/" * (n // 5),
+    lambda n: "TC-001" + " и 1" * (n // 4), lambda n: "TC-001, 1-" * (n // 10), lambda n: "TC-001, " + "1" * n, lambda n: "TC-" + "9" * 40 + ".." + "9" * 40 + " " * n, lambda n: "TC-001, " + "1" * 3 + "-" * n)
+row("_UUID _REF _NUMBER _SPACE (the chain of group_key)", lambda text: rc._NUMBER.sub("<n>", rc._REF.sub("<ref>", rc._UUID.sub("<id>", rc._SPACE.sub(" ", text.strip())))), lambda n: "A-" * (n // 2), lambda n: "-A" * (n // 2) + "_", lambda n: "TC-" * (n // 3),
+    lambda n: "A1-" * (n // 3), lambda n: "a" * 8 + ("-" + "a" * 4) * (n // 5), lambda n: ("a" * 8 + "-") * (n // 9), lambda n: " " * n + "x", lambda n: "1" * n, lambda n: "1a" * (n // 2), lambda n: "TC-1-" * (n // 5) + "_")
+row("_EXPECTED", lambda text: rc._EXPECTED.sub(" ", text), lambda n: "ожидал" * (n // 6), lambda n: "ожидал" + "о" * n, lambda n: "expected" * (n // 8), lambda n: "201 " * (n // 4), lambda n: "ожидалось " * (n // 10), lambda n: "expected status code " * (n // 21), lambda n: "1" * n)
+row("_ADDRESS mask_addresses", rc.mask_addresses, lambda n: "a-" * (n // 2), lambda n: "a." * (n // 2), lambda n: "a+" * (n // 2), lambda n: "a" * n, lambda n: "a-" * (n // 2) + "://", lambda n: "http://" + "a" * n, lambda n: "a://" * (n // 4), lambda n: "a:/" * (n // 3))
+row("_DIGEST", lambda text: rc._DIGEST.fullmatch(text), lambda n: "sha256:" + "a" * n, lambda n: "sha256:" * (n // 7), lambda n: "sha256:" + "0" * 63 + "g" + "0" * n)
+row("_MODEL_STAGE_INSTANCE _REVIEW_STAGE", lambda text: (rj._MODEL_STAGE_INSTANCE.fullmatch(text), rj._REVIEW_STAGE.fullmatch(text)), lambda n: "tc-generator:BATCH-" + "a" * n + "!", lambda n: "context-marker:batch-" + "1" * n,
+    lambda n: "tc-generator:" + "BATCH-a" * (n // 7), lambda n: "autotest-reviewer:r" + "1" * n, lambda n: "tc-reviewer:" + "canonical" * (n // 9))
+row("_CODE_LABEL", lambda text: ns._CODE_LABEL.fullmatch(text), lambda n: "tc-generator-B" + "1" * n, lambda n: "tc-generator-rework-" + "9" * n + "x", lambda n: "openspec-" + "a" * n, lambda n: "autotest-review-self-r" + "1" * n + "x")
+row("FOUND_MARKS: _MARK mark_of", sp.mark_of, lambda n: "контракт" * (n // 8), lambda n: "документаци" * (n // 11), lambda n: "руководств" + "о" * n, lambda n: "спецификация " * (n // 13), lambda n: "документация" + " " * n + "x",
+    lambda n: "неподтверждённое" + " " * n + "x", lambda n: "TBD" * (n // 3), lambda n: "открыт" * (n // 6), lambda n: "открытый " * (n // 9), lambda n: "под" + " " * n + "x")
+row("_CUT _cuts", sp._cuts, lambda n: "открыт" * (n // 6), lambda n: "открыт" + "ы" * n, lambda n: "открытых вопросов нет. " * (n // 23), lambda n: "требует" + " " * n + "x", lambda n: "требует уточнения" + " " * n, lambda n: "нужно" + " " * n + "уточнить",
+    lambda n: "TBD " * (n // 4), lambda n: "уточнить" + " " * n + "x")
+row("read_decision", lambda text: sp.re.fullmatch(sp._number_pattern(), text), lambda n: "SREQ-" + "a" * n + "!", lambda n: "SREQ-" * (n // 5), lambda n: "SREQ-" + "-" * n + " ")
+""",
+    "the files": r"""
+named = lambda pair: at._names_by(*pair)
+row("_DEF_NAME", lambda text: at._names({"path": "t.py", "content": text}), lambda n: " " * n + "x", lambda n: "\n" + " " * n, lambda n: "async " * (n // 6), lambda n: "def" + " " * n, lambda n: ("class" + " " * 40 + "\n") * (n // 46),
+    lambda n: "class A" + "a" * n, lambda n: "\t" * n + "def")
+row("_file_names", lambda files: at._file_names("s", files), lambda n: [{"file_id": "я" * n, "path": "a/b." + "ю" * n}], lambda n: [{"file_id": f"F{i}", "path": "t.py"} for i in range(n // 5)], lambda n: [{"file_id": "-" * n, "path": "a" + ".1" * (n // 2)}])
+row("_named_in", named, lambda n: ({"path": "a.py", "content": "".join(f"def f{i}(): pass\n" for i in range(n // 40))}, {"path": "b.py", "content": "x = 1\n" * (n // 6)}),
+    lambda n: ({"path": "a.py", "content": "".join(f"def a{'b' * 20}{i}(): pass\n" for i in range(n // 40))}, {"path": "b.py", "content": ("a" + "b" * 20 + " ") * (n // 22)}),
+    lambda n: ({"path": "A.java", "content": "".join(f"class C{i} {{}}\n" for i in range(n // 40))}, {"path": "B.java", "content": "$C1 C1$ " * (n // 8)}))
+places = carry._lean_places({"source_requirements": [{"source_requirement_id": f"SREQ-{i}", "provenance": [f"a.md:{3 * i + 1}"]} for i in range(50)]})
+row("_lean_places", lambda text: places([text]), lambda n: "a.md:" + "1," * (n // 2), lambda n: "a.md:" + " " * n + "x", lambda n: "a.md:1 " * (n // 7), lambda n: "./" * (n // 2) + "a.md:1", lambda n: "A.MD:" + "1-" * (n // 2), lambda n: "a.md" * (n // 4))
+row("above next_numbers", lambda cut: carry.next_numbers(cut, "B1"), lambda n: {"test_cases": [{"case_id": "TC-B1-" + "9" * n + "x"}] * 3, "requirements": [{"requirement_id": "CREQ-B1-" + "7" * n}]}, lambda n: {"test_cases": [{"case_id": "TC-B1-" + "9" * 9}] * (n // 12), "requirements": []})
+row("_DEFINES", lambda text: ds.left_out_parts("# " + text, []), lambda n: "общие" + " " * n + "x", lambda n: "терм" * (n // 4), lambda n: "general" + " " * n, lambda n: "definition" * (n // 10), lambda n: "термин\n# термин" * (n // 14))
+row("_JAVA_CLASS", lambda path: pi.java_classes({"files": [{"language": "java", "kind": "source", "project_path": path}]}), lambda n: "java/" * (n // 5), lambda n: "kotlin/" * (n // 7) + ".jav", lambda n: "java/" + "a/" * (n // 2) + ".java", lambda n: "src/" + "java/" * (n // 5) + "A.java")
+row("_SHARED_LIBRARY_VERSIONED", lambda name: pi._SHARED_LIBRARY_VERSIONED.search(name), lambda n: ".so" + ".1" * (n // 2) + "x", lambda n: ".so.1" * (n // 5), lambda n: "x.so" + "." * n, lambda n: ".so" + ".1" * (n // 2))
+row("_JDK_AFTER_WORD _JDK_IN_NAME", rd.jdk_major, lambda n: "jdk" * (n // 3), lambda n: "jdk-" + "1" * n, lambda n: "1." * (n // 2), lambda n: "java " * (n // 5) + "1", lambda n: "1" * n, lambda n: "jdk1." * (n // 5), lambda n: "zulu" + "_" * n)
+row("_N_OPTION", lambda word: rd._N_OPTION.fullmatch(word), lambda n: "-n" + "x" * n, lambda n: "--numprocesses=" + "1" * n, lambda n: "-n=" * (n // 3), lambda n: "-n" * (n // 2))
+def venv_of(text):
+    root = Path(tempfile.mkdtemp())
+    (root / "venv").mkdir()
+    (root / "venv" / "pyvenv.cfg").write_text(text, encoding="utf-8")
+    return root
+row("_packages_visible", lambda root: rd._packages_visible(root / "venv", root), lambda n: venv_of("include-system-site-packages" + " " * n + "x"), lambda n: venv_of("include-system-site-packages = tru\n" * (n // 36)), lambda n: venv_of("include-system-site-packages\t" * (n // 29)),
+    lambda n: venv_of("\n" * n))
+row("files_with_tests", lambda pair: ss.files_with_tests(*pair), lambda n: ([{"basis": "код", "path": "x/" + "я" * n}], "sha256:" + "a" * 64, ["я" * n]), lambda n: ([{"basis": "код", "path": f"x/{i}.txt"} for i in range(n // 8)], "sha256:" + "a" * 64, [f"FILE-{i}" for i in range(50)]))
+""",
+}
+
+
+@pytest.mark.parametrize("group", sorted(_TABLE))
+def test_the_expressions_new_in_v010_run_in_a_pass_on_hostile_strings_of_every_class(group: str) -> None:  # covers: the table above, one row for each of the 62 expressions of v0.10 that had no line here
+    program = f"import sys\nsys.path.insert(0, {str(ROOT)!r})\n" + _TABLE_HEAD + _TABLE[group] + _TABLE_TAIL
+    try:
+        done = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=HARD_LIMIT * 4,
+                              env={"PYTHONDONTWRITEBYTECODE": "1", "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""), "PATH": os.environ.get("PATH", "")})
+    except subprocess.TimeoutExpired as stuck:
+        said = stuck.stdout.decode("utf-8", "replace") if isinstance(stuck.stdout, bytes) else str(stuck.stdout or "")
+        pytest.fail(f"did not finish in {HARD_LIMIT * 4:.0f} s; the last row it began: {[line for line in said.splitlines() if line.startswith('start')][-1:]}")
+    assert done.returncode == 0, done.stderr[-800:]
+    slow = []
+    for line in done.stdout.splitlines():
+        if line.startswith("row\t"):
+            _, covers, crashed, *seconds = line.split("\t")
+            first, last = float(seconds[0]), float(seconds[-1])
+            if crashed != "-" or last >= 1.0 or (len(seconds) == 2 and last > 2.5 * first + 0.08):
+                slow.append(f"{covers}: {crashed if crashed != '-' else ' -> '.join(seconds) + ' s'}")
+    assert not slow, "a crash or a superlinear time on hostile strings (20 000 -> 40 000 signs): " + "; ".join(slow)
