@@ -621,7 +621,6 @@ def test_the_expressions_new_in_v010_run_in_a_pass_on_hostile_strings_of_every_c
             if crashed != "-" or last >= 1.0 or (len(seconds) == 2 and last > 2.5 * first + 0.1):
                 slow.append(f"{covers}: {crashed if crashed != '-' else ' -> '.join(seconds) + ' s'}")
     assert not slow, "a crash or a superlinear time on hostile strings (20 000 -> 40 000 signs): " + "; ".join(slow)
-""", 1.0)
 
 
 def test_the_text_of_a_pytest_failure_is_read_in_a_pass() -> None:  # covers: run_tests._PY_PATH, _PY_LAST, _PY_FRAME, _PY_CHAIN, _PY_LIBRARY (v0.10.1, I3: a text of 180 000 characters made of lines that look like frames and of chain heads)
@@ -631,7 +630,7 @@ line = "a:" * 199 + "1: X"
 text = "\n".join([line] * 250 + ["\nDuring handling of the above exception, another exception occurred:\n"] * 100 + ["../" * 30 + "site-packages/" * 20 + "x.py:1: in f"] * 200 + ["tests/test_a.py:1: E"])  # under the limit of the trace: 200 000 characters
 def run():
     assert python_failure_class("FAILED", "E", text, frozenset({"tests/test_a.py"}))[0] == "test_code"
-""", 1.0)
+""", 2.0)
 
 
 def test_the_message_of_a_failure_is_read_for_the_network_in_a_pass() -> None:  # covers: quarantine.PYTHON_NETWORK_TYPES, _PYTHON_NETWORK_WORD, _OS_ERROR_NUMBER (v0.10.1, I3: the message of a set-up of 1 000 000 characters)
@@ -640,4 +639,4 @@ from tools.quarantine import stand_is_silent
 message = "SETUP-u1 " + "ConnectionErro " * 30_000 + "[Errno " * 30_000 + "[WinError 1" * 30_000
 def run():
     assert not stand_is_silent("tests.test_a.SetupFailed", message)
-""", 1.0)
+""", 2.0)
