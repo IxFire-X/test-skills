@@ -246,6 +246,18 @@ def test_a_python_module_without_its_environment_is_still_lowered_with_the_way_o
     assert "интерпретатор" in skipped["reason"] and "python -m venv" in skipped["fix"], skipped
 
 
+def test_the_advice_of_a_missing_environment_says_who_makes_it_and_what_is_left_without_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import run_pipeline
+    from tools.run_scan import printed_or
+
+    project = _python(tmp_path)
+    code, scanned = _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
+    venv = printed_or(project / ".venv", "<папка модуля>/.venv")
+    assert code == 0 and scanned["execution_skipped"]["fix"] == (
+        f"окружение модуля готовит человек: python -m venv {venv}, затем библиотеки для тестов. Можно прямо поручить это агенту; сам он из сети ничего не ставит. "
+        "Без окружения доступны только кейсы."), scanned
+
+
 def test_a_python_module_without_a_test_block_is_still_lowered_towards_init(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from tools import run_pipeline
 
