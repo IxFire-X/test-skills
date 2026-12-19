@@ -132,6 +132,36 @@ def _rows_for(project: Path, running: Path) -> list[dict]:
         ready.PACK = saved
 
 
+def test_the_walk_of_the_folders_finds_the_copies_the_walk_of_the_files_finds(tmp_path: Path) -> None:
+    from tools.stack_catalog import confined_files, pack_copies
+
+    (tmp_path / "project").mkdir()
+    project = _project(tmp_path / "project")
+    running = _copy(project / "skills" / "new")
+    _copy(project / "skills" / "old")
+    _copy(project / "modules" / "deep" / "er" / "old2")
+    _copy(project / ".tools" / "left-out")  # a folder confined_files leaves out: no copy of the project
+    _copy(project / "mine", manifest=None)  # the skill without the manifest of the package: no copy
+    _copy(project)  # the project itself looks like a copy: it never is one
+    assert pack_copies(project, running) == pack_copies(project, running, confined_files(project.resolve())) and len(pack_copies(project, running)) == 2
+    assert pack_copies(project / "skills" / "old") == [] and pack_copies(project) == pack_copies(project, files=confined_files(project.resolve()))
+
+
+def test_the_row_of_ready_looks_at_folders_and_walks_no_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import ready, stack_catalog
+
+    (tmp_path / "project").mkdir()
+    project = _project(tmp_path / "project")
+    running = _copy(project / "skills" / "new")
+    _copy(project / "skills" / "old")
+
+    def walked(*_args: object, **_kwargs: object) -> list:
+        raise AssertionError("the row of the copy walked the files of the project")
+
+    monkeypatch.setattr(stack_catalog, "confined_files", walked)
+    assert _rows_for(project, running)[0]["message"] == "в проекте две копии пакета: skills/old; эта — skills/new."
+
+
 def test_the_check_of_ready_carries_the_row_of_the_copy(tmp_path: Path) -> None:
     from tools import ready
 
