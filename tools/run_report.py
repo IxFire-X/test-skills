@@ -1969,7 +1969,7 @@ def _unclear_line(report: Mapping[str, Any]) -> str:
     return f"- {'; '.join(pieces)} — ожидаемый результат не задан; {'; '.join(marks)}; вопросы аналитику — questions-for-analyst.md"
 
 
-_COUNT_WORDS = {"requirements": "записей разметки: одно требование документа может дать две", "source_requirements": "требований документа, № на странице",
+_COUNT_WORDS = {"requirements": "записей разметки: одно требование документа может дать две", "source_requirements": "записей разметки, по которым написаны кейсы: без вынесенных",
                 "canonical_requirements": "записей канона, по ним пишутся кейсы"}
 _COVERAGE_WORDS = {"FULL": "ручных шагов нет", "MIXED": "часть шагов ручная", "MANUAL_ONLY": "все шаги ручные"}  # the way the steps are done, not the cover of the requirements
 
@@ -2430,7 +2430,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *_coverage_lines(report),
         "## Числа", "",
         f"Шагов модели {counts['model_calls']}, шагов кодом {counts['code_steps']}; "
-        f"требований документа {_dash(counts['source_requirements'])} (SREQ), канонических записей {_dash(counts['canonical_requirements'])} (CREQ).", "",
+        f"записей разметки в кейсах {_dash(counts['source_requirements'])} (SREQ), канонических записей {_dash(counts['canonical_requirements'])} (CREQ).", "",
         *_largest_step_lines(totals),
         *(_count_line(key, value) for key, value in counts.items() if not (key == "accepted" and report["policy_profile"] == execution_gate.CASES_ONLY)),  # no run by the profile: `False` there reads as a contradiction of the first line
         *([f"- Автоматизация частичная: {report['automation_split']['summary']}"] if report.get("automation_split") else []), "",

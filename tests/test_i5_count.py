@@ -69,7 +69,7 @@ def test_the_first_lines_of_the_report_take_the_trust_line_without_the_list_the_
 def test_the_numbers_say_what_they_count() -> None:
     lines = {key: run_report._count_line(key, value) for key, value in (("requirements", 20), ("source_requirements", 15), ("canonical_requirements", 19), ("coverage", "FULL"), ("cases", 26))}
     assert lines == {"requirements": "- requirements: 20 — записей разметки: одно требование документа может дать две",
-                     "source_requirements": "- source_requirements: 15 — требований документа, № на странице",
+                     "source_requirements": "- source_requirements: 15 — записей разметки, по которым написаны кейсы: без вынесенных",
                      "canonical_requirements": "- canonical_requirements: 19 — записей канона, по ним пишутся кейсы",
                      "coverage": "- coverage: FULL — ручных шагов нет; это не охват требований кейсами", "cases": "- cases: 26"}
 
