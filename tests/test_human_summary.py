@@ -70,3 +70,21 @@ def test_status_and_finish_of_a_reviewed_cases_only_run_say_the_outcome(tmp_path
     where = ("--project", str(run["run_root"].parents[1]), "--run", run["run_root"].name)
     status, finish = _command(capsys, "status", *where), _command(capsys, "finish", *where)
     assert status["human_summary"].startswith("Кейсы приняты (") and finish["human_summary"] == status["human_summary"] and finish["accepted"] is False
+
+
+def test_status_of_a_closed_run_still_says_the_outcome_after_the_settings_were_edited(tmp_path: Path, capsys, monkeypatch) -> None:
+    from tests.test_zephyr_template import _template_bytes
+
+    run = _generated_run(tmp_path)
+    _open(run, monkeypatch)
+    _select(run, _answer(run, "ПРИНЯТО"))
+    capsys.readouterr()
+    project = run["run_root"].parents[1]
+    where = ("--project", str(project), "--run", run["run_root"].name)
+    finish = _command(capsys, "finish", *where)
+    (project / "zephyr").mkdir()
+    (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes())
+    settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    settings["projection"] = {"zephyr": {"template": "zephyr/stubs.csv"}}
+    (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")  # the way a person puts a template in: after the run is closed
+    assert _command(capsys, "status", *where).get("human_summary", "").startswith(finish["human_summary"][:30])
