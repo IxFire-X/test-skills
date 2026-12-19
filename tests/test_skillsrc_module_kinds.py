@@ -95,3 +95,16 @@ QUOTED = [
 @pytest.mark.parametrize(("path", "value", "said"), QUOTED, ids=[".".join(map(str, row[0])) + f"={row[1]!r}" for row in QUOTED])
 def test_a_string_that_stands_as_a_number_is_said_to_be_a_string_in_quotes(path: tuple[Any, ...], value: Any, said: str) -> None:
     assert said in str(_refusal(_document("pip", path, value)))
+
+
+def _without_adapter(kind: str, path: tuple[Any, ...], value: Any) -> bytes:
+    document = json.loads(_document(kind, path, value))
+    del document["modules"][0]["test"]["adapter_id"]  # a maven module with no adapter: the wrapper and the system one both fit it
+    return json.dumps(document).encode("utf-8")
+
+
+def test_where_two_kinds_fit_the_faults_both_have_are_said_and_the_one_of_a_single_kind_is_not() -> None:
+    both = _refusal(_without_adapter("maven-wrapper", ("modules", 0, "test", "framework"), "Wrong"))
+    assert str(both).startswith(".skillsrc: modules[0].test.framework: стоит строка «Wrong»")  # junit5 is wanted by both
+    one = _refusal(_without_adapter("maven-wrapper", ("modules", 0, "test", "wrapper"), 5))  # a wrapper that is no string: of the one kind only, the person may have meant the other
+    assert "стоит" not in str(one) and "Исправьте ключ" not in one.fix

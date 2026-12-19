@@ -372,29 +372,22 @@ def _same_fault(left: Any, right: Any) -> bool:
     return list(left.absolute_path) == list(right.absolute_path) and left.validator == right.validator and left.message == right.message
 
 
-def _faults(error: Any, shape: int | None = None) -> list[Any] | None:
+def _faults(error: Any, shape: int | None = None) -> list[Any]:
     """The faults of a value under one error of the schema.  A choice of the schema (``oneOf``) is read through the branches the file fits and no other: a module is one of the kinds (pip, gradle, maven),
     and the fault of a branch of a kind that the module is not (``build_tool: only maven`` for a pip module) is no fault of the file.  A branch fits where none of its faults is of the keys that tell the kinds
-    (``_KIND_KEYS``) and no choice inside it is left without a branch; of several that fit (the maven with a wrapper and the one of the system differ in the test only) the faults all of them have are said.
-    None: no branch fits — the kind is not told, and a wrong key is worse than none.  ``shape``: the branch of the file as a whole (the older flat one or the one with modules) that the file says it is."""
+    (``_KIND_KEYS``); of several that fit (the maven with a wrapper and the one of the system differ in the test only) the faults all of them have are said; where none fits the kind is not told, nothing is
+    said, and the general refusal stands — a wrong key is worse than none.  ``shape``: the branch of the file as a whole (the older flat one or the one with modules) that the file says it is."""
     if not error.context:
         return [error] if error.validator in _VALUE_FAULTS and list(error.absolute_path) else []
     if error.validator != "oneOf":
-        return [fault for child in error.context for fault in _faults(child) or []]
+        return [fault for child in error.context for fault in _faults(child)]
     branches: dict[Any, list[Any]] = {}
     for child in error.context:
         branches.setdefault(child.schema_path[0] if child.schema_path else None, []).append(child)
     if shape is not None:
-        return [fault for child in branches.get(shape, []) for fault in _faults(child) or []]
-    fitting = []
-    for children in branches.values():
-        read = [_faults(child) for child in children]
-        faults = [fault for part in read for fault in part or []]
-        if None not in read and not any(_tells_kind(fault) for fault in faults):
-            fitting.append(faults)
-    if not fitting:
-        return None
-    return [fault for fault in fitting[0] if all(any(_same_fault(fault, other) for other in rest) for rest in fitting[1:])]
+        return [fault for child in branches.get(shape, []) for fault in _faults(child)]
+    fitting = [faults for faults in ([fault for child in children for fault in _faults(child)] for children in branches.values()) if not any(_tells_kind(fault) for fault in faults)]
+    return [fault for fault in fitting[0] if all(any(_same_fault(fault, other) for other in rest) for rest in fitting[1:])] if fitting else []
 
 
 def _value_fault(document: Mapping[str, Any], errors: Sequence[Any]) -> SkillsrcError | None:
@@ -402,7 +395,7 @@ def _value_fault(document: Mapping[str, Any], errors: Sequence[Any]) -> Skillsrc
     other settings of the file are not to be lost for one key.  The schema holds the file as one of two shapes (the older flat and the one with modules): the faults are those of the
     shape the file says it is (``version``), and in a module those of the kind of module it is (``_faults``).  None where no key has a wrong value or the key cannot be told (the general refusal)."""
     shape = 1 if str(document.get("version")) == "3.0" else 0
-    found = [fault for error in errors for fault in _faults(error, shape if error.validator == "oneOf" and not list(error.absolute_path) else None) or []]
+    found = [fault for error in errors for fault in _faults(error, shape if error.validator == "oneOf" and not list(error.absolute_path) else None)]
     if not found:
         return None
     error = min(found, key=lambda item: tuple(str(step) for step in item.absolute_path))
