@@ -1,6 +1,7 @@
 """F9: the schema layer — NaN against a bound, a leading and trailing ``.*`` that a search does not need, the strict loader and the depth of a wrapped document."""
 from __future__ import annotations
 
+import json
 import math
 import random
 import re
@@ -170,4 +171,5 @@ def test_a_limit_that_is_not_a_whole_number_is_refused_by_the_skillsrc_not_repla
     project = _limits_project(tmp_path, limits)
     with pytest.raises(SkillsrcError) as caught:
         step_size.step_window(project), step_size.step_budget(project), run_scan._scan_context_budget({}, project)
-    assert "schema validation" in str(caught.value)  # the key and the fix in this text are F5's (8.10), not this package's
+    key = next(iter(json.loads(limits)))
+    assert f"limits.{key}: стоит " in str(caught.value) and "нужно целое число" in str(caught.value)  # the key and what must stand in it (v0.10.1, F12), not the general refusal

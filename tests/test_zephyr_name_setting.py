@@ -151,9 +151,10 @@ def test_the_example_of_the_how_to_is_a_setting_the_reader_takes(tmp_path: Path)
 
 
 def _read_by_a_run(project: Path):
+    from tests.helpers_run import AUTHORIZATION, create_run
     from tools.orchestrate_test_case_revision import _naming
 
-    return _naming(project / ".pilot-runs" / "r1")  # the place where a publication reads the setting for the receipt of its set
+    return _naming(Path(create_run(project, "cases-only-v1", AUTHORIZATION)["run_root"]))  # the place where a publication reads the setting for the receipt of its set: of a run, before its scan froze the file
 
 
 def test_a_password_in_the_setting_is_hidden_where_it_is_read_and_so_is_not_in_the_receipt(tmp_path: Path) -> None:
