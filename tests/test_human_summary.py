@@ -81,10 +81,10 @@ def test_status_of_a_closed_run_still_says_the_outcome_after_the_settings_were_e
     capsys.readouterr()
     project = run["run_root"].parents[1]
     where = ("--project", str(project), "--run", run["run_root"].name)
-    finish = _command(capsys, "finish", *where)
+    _command(capsys, "finish", *where)
     (project / "zephyr").mkdir()
     (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes())
     settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
     settings["projection"] = {"zephyr": {"template": "zephyr/stubs.csv"}}
     (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")  # the way a person puts a template in: after the run is closed
-    assert _command(capsys, "status", *where).get("human_summary", "").startswith(finish["human_summary"][:30])
+    assert _command(capsys, "status", *where).get("human_summary", "").startswith("Кейсы приняты (2 из 2)")  # the outcome of the run, said as ``finish`` said it, though the line goes on with the new state of the template

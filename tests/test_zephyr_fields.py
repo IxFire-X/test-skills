@@ -41,14 +41,14 @@ def test_a_partial_set_without_a_template_says_it_after_the_rejected_file() -> N
 
 def test_a_set_with_a_template_not_built_names_the_file_by_the_template_and_no_command() -> None:
     text = _said(WHOLE, SET)
-    assert text == (f"Кейсы приняты (12 из 12), файл для Zephyr готов: {CSV}. Поля из вашего шаблона zephyr/stubs.csv в нём пока пустые: "
-                    f"грузите не его, а {IMPORT} — агент соберёт его следующим шагом.")
+    assert text == (f"Кейсы приняты (12 из 12). Набор для импорта в Zephyr: {IMPORT} (поля — из шаблона zephyr/stubs.csv). "
+                    f"Его ещё нет: агент соберёт его следующим шагом. Файл {CSV} не грузите: поля в нём пустые.")
     assert "COMMAND" not in text
 
 
 def test_a_template_the_text_cannot_show_is_not_named() -> None:
     text = _said(WHOLE, {**SET, "template": None})
-    assert "Поля из вашего шаблона в нём пока пустые" in text
+    assert f"Набор для импорта в Zephyr: {IMPORT} (поля — из вашего шаблона). Его ещё нет:" in text
 
 
 def test_a_built_file_is_the_file_to_load_and_the_scale_file_is_not_named() -> None:
@@ -56,10 +56,37 @@ def test_a_built_file_is_the_file_to_load_and_the_scale_file_is_not_named() -> N
     assert CSV not in _said(PARTIAL, BUILT) and f"{IMPORT} (поля — из шаблона zephyr/stubs.csv), отклонённые — p/x.REJECTED-CASES.html." in _said(PARTIAL, BUILT)
 
 
-def test_the_two_files_of_a_repeat_get_the_words_of_the_empty_fields_only_without_a_template() -> None:
-    second = ("p/x.zephyr-scale.только-новые-3.csv", 3)
-    assert _said(WHOLE, NONE, new_only=second).endswith(f"Оба файла сразу не грузите: будут дубли. {NONE_WORDS}")
-    assert _said(WHOLE, SET, new_only=second) == _said(WHOLE, None, new_only=second) == _said(WHOLE, BUILT, new_only=second)
+SECOND = ("p/x.zephyr-scale.только-новые-3.csv", 3)
+NEW_SCALE, NEW_IMPORT = SECOND[0], "p/x.zephyr-import.только-новые-3.csv"
+TWO = ("В Zephyr: набор прошлого прогона (a, 17.12.2026) уже там — грузите {new} (3 кейса); не загружали — загрузите весь набор этого прогона: {whole}. Оба файла сразу не грузите: будут дубли.")
+
+
+def test_the_two_files_of_a_repeat_are_the_files_by_the_template_where_it_is_set() -> None:
+    none, built = {**NONE, "new_file": NEW_SCALE}, {**BUILT, "new_file": NEW_IMPORT}
+    only_set = {**SET, "new_file": NEW_SCALE, "new_import_file": NEW_IMPORT}
+    said = lambda zephyr: _said(WHOLE, zephyr, new_only=SECOND, previous="a, 17.12.2026")  # noqa: E731
+    assert said(none) == f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_SCALE, whole=CSV)} {NONE_WORDS}"
+    assert said(built) == f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_IMPORT, whole=IMPORT)}"
+    assert said(only_set) == (f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_IMPORT, whole=IMPORT)} "
+                              f"Файлов по шаблону ещё нет: агент соберёт их следующим шагом. Файлы {CSV} и {NEW_SCALE} не грузите: поля в них пустые.")
+
+
+def test_where_no_state_is_known_the_files_of_the_repeat_are_named_as_they_lie() -> None:
+    assert _said(WHOLE, None, new_only=SECOND, previous="a, 17.12.2026") == f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_SCALE, whole=CSV)}"
+
+
+def test_a_repeat_without_a_second_file_names_the_file_by_the_template_and_sends_to_the_report() -> None:
+    assert _said(WHOLE, BUILT, new_only=(None, 0)) == f"Кейсы приняты (12 из 12). Файл всего набора: {IMPORT}; что из него грузить — в report.md, раздел „Что делать в Zephyr“."
+    assert _said(WHOLE, NONE, new_only=(None, 0)).endswith(f"раздел „Что делать в Zephyr“. {NONE_WORDS}")
+
+
+def test_a_repeat_of_the_whole_set_says_nothing_is_to_load_where_it_is_loaded() -> None:
+    from tools.carry import WHOLE_TAKEN
+
+    said = WHOLE_TAKEN.format(earlier="a, 17.12.2026")
+    assert said.endswith("загружать нечего: будут дубли.")
+    assert _said(WHOLE, BUILT, previous="a, 17.12.2026", whole_taken=True) == f"Кейсы приняты (12 из 12). {said} Не загружали — загрузите набор этого прогона: {IMPORT}."
+    assert _said(WHOLE, NONE, previous="a, 17.12.2026", whole_taken=True) == f"Кейсы приняты (12 из 12). {said} Не загружали — загрузите набор этого прогона: {CSV}. {NONE_WORDS}"
 
 
 def test_no_file_no_words_about_its_fields() -> None:
@@ -284,9 +311,8 @@ def test_the_report_of_a_whole_set_names_the_file_for_zephyr_and_the_empty_field
 
 def test_the_report_of_a_whole_set_with_a_template_not_built_gives_the_command() -> None:
     assert _lines(_acceptance(**WHOLE_66), R_SET)[5:] == [
-        "- Набор для импорта в Zephyr: published/TCDOC-x.r2.zephyr-scale.csv (66 кейсов)",
-        "- Поля из шаблона zephyr/stubs.csv в нём пустые: грузите published/TCDOC-x.r2.zephyr-import.csv, а не published/TCDOC-x.r2.zephyr-scale.csv. "
-        "Соберите его командой: `py -m tools.zephyr_template_export --run r`", ""]
+        "- Набор для импорта в Zephyr: published/TCDOC-x.r2.zephyr-import.csv (66 кейсов; поля — из шаблона zephyr/stubs.csv). "
+        "Его ещё нет: соберите командой `py -m tools.zephyr_template_export --run r`. Файл published/TCDOC-x.r2.zephyr-scale.csv не грузите: поля в нём пустые.", ""]
 
 
 def test_the_report_names_the_built_file_and_not_the_scale_file() -> None:
@@ -336,7 +362,8 @@ def test_the_page_names_the_file_for_zephyr_in_the_words_of_the_report_for_each_
     _put_template(project)
     write_report(project, root.name)
     said = _page_data(root)["zephyr"]
-    assert said == [main, "Поля из шаблона zephyr/stubs.csv в нём пустые: грузите published/TCDOC-pilot.r1.zephyr-import.csv, а не published/TCDOC-pilot.r1.zephyr-scale.csv. Агент соберёт его следующим шагом"]
+    assert said == ["Набор для импорта в Zephyr: published/TCDOC-pilot.r1.zephyr-import.csv (2 кейса; поля — из шаблона zephyr/stubs.csv). "
+                    "Его ещё нет: агент соберёт его следующим шагом. Файл published/TCDOC-pilot.r1.zephyr-scale.csv не грузите: поля в нём пустые."]
     export_import_csv(project, root.name, root / "published" / "TCDOC-pilot.r1.zephyr-scale.csv")
     write_report(project, root.name)
     assert _page_data(root)["zephyr"] == ["Набор для импорта в Zephyr: published/TCDOC-pilot.r1.zephyr-import.csv (2 кейса; поля — из шаблона zephyr/stubs.csv)"]

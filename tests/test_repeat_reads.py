@@ -552,7 +552,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
 READS_AT_MOST["repeat"] = {
     ("finish", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
     ("finish", "inventory"): 2,  # each reader of a frozen inventory reads it again
-    ("finish", "journal"): 112,  # a confined read per derive_state (the key of the cache) and the two full reads (needed)
+    ("finish", "journal"): 111,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); I6-b: finish gives the line of the outcome the state it read, so one read less
     ("finish", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
     ("finish", "skillsrc"): 5,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
     ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -570,7 +570,7 @@ CALLS_AT_MOST["repeat"] = {
     ("finish", "_build_inventory"): 1,
     ("finish", "_derive_state"): 4,  # a miss after each event the command appends
     ("finish", "_events_full"): 2,  # the first and the final full read (needed)
-    ("finish", "derive_state"): 94,  # callers derive the state instead of taking it; a hit reads the journal again; finish takes the state once for the line of the earlier set (C16b)
+    ("finish", "derive_state"): 93,  # callers derive the state instead of taking it; a hit reads the journal again; finish takes the state once for the line of the earlier set (C16b)
     ("report", "_derive_state"): 2,  # a miss after each event the command appends
     ("report", "_events_full"): 4,  # the first and the final full read (needed)
     ("report", "derive_state"): 94,  # callers derive the state instead of taking it; a hit reads the journal again

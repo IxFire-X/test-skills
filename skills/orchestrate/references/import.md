@@ -18,5 +18,6 @@ The human names an archived change in `--docs` by the folder `openspec/changes/a
 
 If `.skillsrc` sets `projection.zephyr.template`, after the run is closed, once: the command is `zephyr_file.command` of the answer of `finish` or `status` (state `set`); without it —
 `python -m tools.zephyr_template_export --project <abs> --run <id> --cases <bundle .zephyr-scale.csv>` — next to it lies `.zephyr-import.csv` for the import into Zephyr.
+A repeat that wrote cases anew has a second file (`….zephyr-scale.только-новые-<N>.csv`): the same call builds `….zephyr-import.только-новые-<N>.csv` too (`new_file`, `new_import_file` of `zephyr_file`).
 Its answer has `zephyr_file` (state `built`) and `human_summary`: tell the human that line in place of the one of `finish` — it names the file to load and no longer says the fields are empty.
 Do not import the rejected cases (`*.REJECTED-CASES.*`) into Zephyr. Errors `ZEPHYR_TEMPLATE_*`, `ZEPHYR_EXPORT_*` — show the `hint` to the human as is; do not edit the template.

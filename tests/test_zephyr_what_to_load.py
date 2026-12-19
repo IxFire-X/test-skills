@@ -125,6 +125,7 @@ def test_each_place_names_the_files_to_load_and_loads_no_other(walked: tuple, st
     text, names = said[state][place], _expected(root, state)
     wanted = WANT[(kind, place)]
     assert (text != "") == (wanted != ""), (kind, state, place, text)
+    text = re.sub(r"`[^`]*`", "", text)  # the command that builds the file has its own paths (the file of the export it reads): it advises nothing
     found = set(FILE.findall(text))
     for letter in wanted:
         assert names[letter] in found, (kind, state, place, text)
@@ -138,7 +139,7 @@ def test_a_repeat_that_took_the_whole_set_says_the_same_in_every_place(walked: t
     kind, _project, _root, said = walked
     if kind != "whole":
         pytest.skip("only the repeat of the whole set")
-    for place in PLACES:
+    for place in ("summary", "todo", "page"):  # «Файлы для работы» only sends to the part that says it
         assert "загружать нечего: будут дубли" in said[state][place], (state, place, said[state][place])
 
 
@@ -156,14 +157,14 @@ def test_the_key_names_both_files_in_each_state_and_is_built_only_with_both(walk
     assert Path(keys["built"]["new_file"]).name == second.replace(".zephyr-scale.", ".zephyr-import.") and "new_import_file" not in keys["built"]
 
 
-def _cases(path: Path) -> dict[str, list[list[str]]]:
-    """``{title: the rows of the case}`` of a CSV: the row that has a Name and the rows of its steps after it."""
+def _cases(path: Path) -> list[list[list[str]]]:
+    """The cases of a CSV in order: each is the row that has a Name and the rows of its steps after it."""
     rows = list(csv.reader(io.StringIO(path.read_bytes().decode("utf-8-sig"), newline="")))
-    name, found, current = rows[0].index("Name"), {}, None
+    name, found = rows[0].index("Name"), []
     for row in rows[1:]:
         if row[name]:
-            current = found.setdefault(row[name], [])
-        current.append(row)
+            found.append([])
+        found[-1].append(row)
     return found
 
 
@@ -173,6 +174,60 @@ def test_the_second_file_by_the_template_holds_the_rows_the_whole_file_has_for_t
         pytest.skip("only a repeat that wrote cases anew has a second file")
     whole, second = (next((root / "published").glob(pattern)) for pattern in ("*.zephyr-import.csv", "*.zephyr-import.только-новые-*.csv"))
     only, everything = _cases(second), _cases(whole)
-    assert only and set(only) <= set(everything) and len(only) < len(everything)
-    assert all(only[title] == everything[title] for title in only)  # the fields of the template, «Автоматизирован», the steps
-    assert csv.reader(io.StringIO(second.read_bytes().decode("utf-8-sig"))).__next__() == csv.reader(io.StringIO(whole.read_bytes().decode("utf-8-sig"))).__next__()
+    assert only and len(only) < len(everything)
+    assert all(case in everything for case in only)  # the fields of the template, «Автоматизирован», the steps: the rows the whole file has for them
+    header = lambda path: next(csv.reader(io.StringIO(path.read_bytes().decode("utf-8-sig"))))  # noqa: E731
+    assert header(second) == header(whole)
+
+
+def _status(project: Path, root: Path) -> dict:
+    return _json(run_pipeline.main, "status", "--project", str(project), "--run", root.name)
+
+
+def _export(project: Path, root: Path) -> dict:
+    [bundle] = sorted((root / "published").glob("*.zephyr-scale.csv"))
+    return _json(zephyr_template_export.main, "--project", str(project), "--run", root.name, "--cases", str(bundle))
+
+
+def test_the_export_of_a_repeat_says_where_the_second_file_is_and_how_many_rows(walked: tuple) -> None:
+    kind, project, root, _said = walked
+    if kind != "repeat":
+        pytest.skip("only a repeat that wrote cases anew has a second file")
+    made = _export(project, root)
+    second = next((root / "published").glob("*.zephyr-import.только-новые-*.csv"))
+    assert Path(made["new_output"]) == second and made["new_rows"] == len(_cases(second)) + sum(len(case) - 1 for case in _cases(second)) and "new_not_built" not in made
+    assert json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))["new_output"] == str(second)
+    assert Path(made["zephyr_file"]["new_file"]).name == second.name  # the line of the export is the line of status
+    assert made["human_summary"] == _status(project, root)["human_summary"]
+
+
+def test_the_state_is_built_only_while_both_files_by_the_template_are_there(walked: tuple) -> None:
+    kind, project, root, _said = walked
+    if kind != "repeat":
+        pytest.skip("only a repeat that wrote cases anew has a second file")
+    second = next((root / "published").glob("*.zephyr-import.только-новые-*.csv"))
+    kept = second.read_bytes()
+    try:
+        second.unlink()
+        key = _status(project, root)["zephyr_file"]
+        assert key["state"] == "set" and Path(key["new_import_file"]).name == second.name and Path(key["import_file"]).name.endswith(".zephyr-import.csv")
+    finally:
+        second.write_bytes(kept)
+    assert _status(project, root)["zephyr_file"]["state"] == "built"
+
+
+def test_a_second_file_that_is_not_the_one_the_package_wrote_is_not_made_into_a_file_by_the_template(walked: tuple) -> None:
+    kind, project, root, _said = walked
+    if kind != "repeat":
+        pytest.skip("only a repeat that wrote cases anew has a second file")
+    scale = next((root / "published").glob("*.zephyr-scale.только-новые-*.csv"))
+    kept, built = scale.read_bytes(), next((root / "published").glob("*.zephyr-import.только-новые-*.csv"))
+    try:
+        built.unlink()
+        scale.write_bytes(kept + b"\r\nplanted,row\r\n")
+        made = _export(project, root)
+        assert made["status"] == "ok" and made["new_not_built"] == f"Файл {scale.name} изменён после записи пакета — не загружайте его." and "new_output" not in made
+        assert not built.exists() and "new_file" not in made.get("zephyr_file", {})  # no file by the template for it, and no word of loading it
+    finally:
+        scale.write_bytes(kept)
+    assert _export(project, root)["new_output"] == str(built)  # the file the package wrote is back: the second file by the template is made

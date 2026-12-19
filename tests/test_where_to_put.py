@@ -57,3 +57,9 @@ def test_the_request_for_the_cases_has_a_code_line_that_can_be_pasted_as_it_is()
     assert "Напиши тест-кейсы по изменению OpenSpec <имя>. Код: src/main" in text and "Код (по желанию)" not in text.split("```", 2)[1]
     assert "уберите слова «Код: …» из строки" in text
 
+
+
+def test_the_request_for_the_cases_of_the_guide_has_the_same_code_line_and_the_words_that_it_can_be_removed() -> None:
+    text = _text("HOW-TO-USE.md")
+    assert "Напиши тест-кейсы по изменению OpenSpec <имя>. Код: src/main" in text and "Код (по желанию)" not in text
+    assert "кода нет или называть его не хотите — уберите слова «Код: …» из строки" in text

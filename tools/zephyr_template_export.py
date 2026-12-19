@@ -17,7 +17,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Collection, Mapping
+from typing import Any, Callable, Collection, Mapping
 
 from tools import output_guard
 from tools.fixes import fix_for
@@ -53,6 +53,12 @@ READY_NO_FIELDS_FIX = ("пока агент пишет кейсы, создай�
                        "потом скажите агенту: «возьми поля Zephyr из файла <путь к выгрузке>».")
 SCALE_SUFFIX = ".zephyr-scale.csv"
 IMPORT_SUFFIX = ".zephyr-import.csv"
+NEW_CHANGED = "Файл {name} изменён после записи пакета — не загружайте его."  # said by the report and by the export of a second file that is not the one the package wrote
+
+
+def import_name(scale_name: str) -> str:
+    """The name of the file by the template made from the file of the export (*scale_name*): the file of the set or the second file of a repeat, ``…zephyr-scale…`` → ``…zephyr-import…``."""
+    return scale_name.replace(".zephyr-scale.", ".zephyr-import.", 1)
 
 
 class ZephyrTemplateError(ValueError):
@@ -260,32 +266,53 @@ def _command(project: Path, root: Path, bundle_csv: Path) -> str | None:
         return None
 
 
-def _built(root: Path, target: Path, setting: str) -> bool:
-    """The file by the template lies beside the set, the record of its export holds, the template it names is the one of the settings and has the bytes it had: the file is the file of this template."""
-    if target.is_symlink() or not target.is_file():
+def _built(root: Path, target: Path, setting: str, second: Path | None = None) -> bool:
+    """The file by the template lies beside the set (and the second file by it, where the run has one), the record of its export holds, the template it names is the one of the settings and has the bytes
+    it had: the file is the file of this template."""
+    if any(path.is_symlink() or not path.is_file() for path in (target, second) if path is not None):
         return False
     from tools.run_report import zephyr_import_made_from  # the one reader of zephyr-import.json: its template path and its digest are judged there, never trusted from the file
 
     return zephyr_import_made_from(root, setting)
 
 
-def zephyr_file(project: Path, root: Path, bundle_csv: Path) -> dict[str, Any] | None:
+def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None = None) -> dict[str, Any] | None:
     """Where the file for Zephyr of an accepted set stands with the fields of Zephyr: ``none`` (no template: its fields are empty), ``set`` (a template, the file by it is not built:
     ``import_file`` is where it will be, ``command`` builds it) or ``built``; ``file`` is the file to load, from the project.  The name of the built file is made from the set, not read from the record.
-    ``None`` where the settings do not read."""
+    A repeat that wrote cases anew has a second file, *second* (the second CSV the package wrote, which ``carry.new_only_file_changed`` does not call changed): the same states and the same keys with
+    ``new_`` before them — ``new_file``, ``new_import_file`` —, and ``built`` only where both files by the template are there.  ``None`` where the settings do not read."""
     project = Path(project).resolve()
     try:
         setting = _template_setting(project)
     except Exception:  # noqa: BLE001 - see template_is_set
         return None
     if setting is None:
-        return {"state": "none", "file": _shown(project, bundle_csv)}
+        return {"state": "none", "file": _shown(project, bundle_csv), **({"new_file": _shown(project, second)} if second else {})}
     target = bundle_csv.with_name(bundle_csv.name.removesuffix(SCALE_SUFFIX) + IMPORT_SUFFIX)
+    new_target = None if second is None else second.with_name(import_name(second.name))
     template = _template_words(project, setting)
-    if _built(Path(root), target, setting):
-        return {"state": "built", "template": template, "file": _shown(project, target)}
+    if _built(Path(root), target, setting, new_target):
+        return {"state": "built", "template": template, "file": _shown(project, target), **({"new_file": _shown(project, new_target)} if new_target else {})}
     command = _command(project, Path(root), bundle_csv)
-    return {"state": "set", "template": template, "file": _shown(project, bundle_csv), "import_file": _shown(project, target), **({"command": command} if command else {})}
+    return {"state": "set", "template": template, "file": _shown(project, bundle_csv), "import_file": _shown(project, target),
+            **({"new_file": _shown(project, second), "new_import_file": _shown(project, new_target)} if second and new_target else {}), **({"command": command} if command else {})}
+
+
+def files_to_load(found: Mapping[str, Any]) -> tuple[str, str | None]:
+    """The one decision of which files a person loads into Zephyr: ``(the file of the whole set, the file of the cases written anew or None)`` of the key ``zephyr_file`` — the file by the template
+    where the template is set (built, or still to be built), the file of the export where it is not.  Every place that names a file to load takes it from here."""
+    if found["state"] == "set":
+        return found["import_file"], found.get("new_import_file")
+    return found["file"], found.get("new_file")
+
+
+def not_built_words(found: Mapping[str, Any], show: Callable[[str], str], command: str | None = None) -> str:
+    """What a person is told where the template is set and the file by it is not built yet (``set``): that it is not there, how it is made (*command*: the line that builds it, where the place can
+    carry one; else the agent builds it) and that the file of the export, whose fields are empty, is not to load.  *show*: how the place writes a path of the key."""
+    many = bool(found.get("new_import_file"))
+    made = f"соберите командой {command}" if command else f"агент соберёт {'их' if many else 'его'} следующим шагом"
+    empty = [show(path) for path in (found["file"], found.get("new_file")) if path]
+    return f"{'Файлов по шаблону' if many else 'Его'} ещё нет: {made}. {'Файлы' if many else 'Файл'} {' и '.join(empty)} не грузите: поля в {'них' if many else 'нём'} пустые."
 
 
 def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str, Any]:
@@ -334,9 +361,13 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         from tools.cases_import import run_hidden_cases
 
         hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])
-        data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld={item["key"] for item in hidden["withheld"]})
+        withheld = {item["key"] for item in hidden["withheld"]}
+        data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld=withheld)
+        second = _second_import(root, attempt_id, bundle_csv, document, receipt, template, automated, withheld)  # a repeat that wrote cases anew: its second file, by the same template, in the same call
         target = bundle_csv.with_name(base + ".zephyr-import.csv")
         _install(project, root, target, data)
+        if second is not None and "data" in second:
+            _install(project, root, second["target"], second["data"])
         added = [column for column in template.header if column not in _HEADERS]
         named = [column for column in added if len(column) <= 80 and column == " ".join(column.split())]  # a long or many-line name of the human's template is counted, not printed
         result = {
@@ -344,11 +375,41 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
             "delimiter": template.delimiter, "columns_added": named, **({"columns_added_other": len(added) - len(named)} if len(added) > len(named) else {}),
             "rows": sum(1 for _ in csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), delimiter=template.delimiter)) - 1,
             **({"withheld": hidden["withheld"]} if hidden["withheld"] else {}), **({"to_check": hidden["check"]} if hidden["check"] else {}),  # by Key and row, never a value
+            **({"new_output": str(second["target"]), "new_rows": second["rows"]} if second is not None and "data" in second else {}),
+            **({"new_not_built": NEW_CHANGED.format(name=second["changed"])} if second is not None and "changed" in second else {}),  # a second file that is not the one the package wrote: no file by the template, and the words
         }
-        record = {key: result[key] for key in ("output", "template_path", "template_digest", "columns_added", "columns_added_other", "rows", "withheld", "to_check") if key in result}
+        record = {key: result[key] for key in ("output", "template_path", "template_digest", "columns_added", "columns_added_other", "rows", "withheld", "to_check", "new_output", "new_rows") if key in result}
         atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
                                             json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
         return {**result, **_after_build(project, root, bundle_csv, _run["manifest"], state)}
+
+
+def _second_import(root: Path, attempt_id: str, bundle_csv: Path, document: Mapping[str, Any], receipt: Mapping[str, Any] | None, template: Template, automated: set[str], withheld: Collection[str]) -> dict[str, Any] | None:
+    """The second file of a repeat that carried cases, by the template: the cases written anew, in the file the package wrote beside the set (``carry.write_new_only_bound``), judged as the report judges
+    it — the effective set names its digest (``new_only_sha256``), and where it names none (a run of the release before) the file is the one ``carry.new_only_csv`` makes again.  ``None``
+    where the run has no such file; ``{"changed": name}`` where it is not the one the package wrote (no file by the template is made of it); else the file to write and the number of its cases."""
+    from tools import carry  # the carry is above this module: up the layers only inside a function
+    from tools.canonical_document import document_sha256  # the one digest of a set of cases: the receipt names it; loaded where the second file is judged
+
+    if not receipt or receipt.get("document_sha256") != document_sha256(document):
+        return None
+    ids = carry.written_anew(root, attempt_id, document)
+    if not ids:
+        return None
+    name = carry.new_only_name(document, len(ids))
+    path = bundle_csv.with_name(name)
+    if path.is_symlink() or not path.is_file():
+        return None
+    data, naming = path.read_bytes(), receipt.get("naming")
+    if "new_only_sha256" in receipt:
+        same = not carry.new_only_changed(receipt, data)
+    else:
+        same = data == carry.new_only_csv(document, ids, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]))
+    if not same:
+        return {"changed": name}
+    new_cases = {**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}
+    made = build_import_csv(data, new_cases, template, automated_case_ids=automated, withheld=withheld)
+    return {"target": path.with_name(import_name(name)), "data": made, "rows": sum(1 for _ in csv.reader(io.StringIO(made.decode("utf-8-sig"), newline=""), delimiter=template.delimiter)) - 1}
 
 
 def _after_build(project: Path, root: Path, bundle_csv: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:

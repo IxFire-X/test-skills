@@ -2121,6 +2121,43 @@ def _receipt_on_disk(root: Path, attempt_id: str) -> bool:
         return False
 
 
+WHOLE_TAKEN = ("Набор тот же, что в прошлом прогоне ({earlier}): кейсы взяты целиком, без изменений. "
+               "Если он уже загружен в Zephyr — загружать нечего: будут дубли.")  # the words of the report, of ``finish`` and of the page for a repeat that took the whole set
+
+
+def taken_whole(steps: Sequence[Mapping[str, Any]]) -> str | None:
+    """The run whose set of cases a run took whole — every step of the generator and of the review answered from it, with no model call, and from one run; else None.  A batch written anew or a
+    review asked again may make another set, and then the CSV is a new one.  *steps*: ``{stage, by, reused_from}`` of the model calls (the report) or of the requests (``whole_set_source``)."""
+    steps = [row for row in steps if str(row["stage"]).startswith(("tc-generator:", "tc-reviewer:"))]
+    sources = {str(row.get("reused_from") or "") for row in steps}
+    taken = any(str(row["stage"]).startswith("tc-generator:") for row in steps) and any(str(row["stage"]).startswith("tc-reviewer:") for row in steps)
+    return next(iter(sources)) if taken and len(sources) == 1 and "" not in sources and all(row.get("by") == "reuse" for row in steps) else None
+
+
+def whole_set_source(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
+    """:func:`taken_whole` of a run from its journal (*state*): the last request of each step of the generator and of the review says whether its answer is an earlier run's.  The review is looked at
+    first: a run whose review was asked of a model — most runs — is no repeat of the whole set, and that is one request read."""
+    from tools.model_records import read_model_request_with_state  # the request of a step: the journal side, read where the step is judged
+    from tools.run_store import project_of  # the store of the runs: the same
+
+    last: dict[str, str] = {}
+    for event in state["events"]:
+        if event.get("event_type") == "MODEL_REQUESTED" and event.get("attempt_id") == attempt_id and str(event.get("stage_instance_id")).startswith(("tc-generator:", "tc-reviewer:")):
+            last[str(event["stage_instance_id"])] = str(event["artifact_digest"])
+    review = "tc-reviewer:canonical"
+
+    def step(stage: str) -> dict[str, Any]:
+        try:
+            reuse = read_model_request_with_state(project_of(root), root, state, attempt_id, stage, last[stage]).get("reuse")
+        except (KeyError, OSError, TypeError, ValueError):
+            reuse = None
+        return {"stage": stage, "by": "reuse" if isinstance(reuse, Mapping) else "model", "reused_from": reuse.get("run_id") if isinstance(reuse, Mapping) else None}
+
+    if review not in last or step(review)["by"] != "reuse":
+        return None
+    return taken_whole([step(stage) for stage in last])
+
+
 def carries(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
     """Whether the attempt published the receipt ``carried-cases``.  A run that carries nothing — most runs — has no such file: it is looked for on the disk first, and the journal is
     read (*state*, or the one of the run) only where the file is, so the commands of a run that carries nothing read no more than they did."""
@@ -2144,13 +2181,10 @@ def carry_state(root: Path, attempt_id: str, state: Mapping[str, Any] | None = N
     return derive_state(Path(root))
 
 
-def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> tuple[Path, str] | None:
-    """The second CSV of a repeat that carries, beside the CSV of the set: only the cases of *effective* written anew (by the id and digest the receipt ``carried-cases`` names), in the
-    folder of the set, created once — the same bytes again are the file that is there.  None where the run carries nothing or nothing was written anew; ``(path, digest of its bytes)`` where it is:
-    the digest the effective set names (``new_only_sha256``), as it names ``csv_sha256`` of the first file."""
+def written_anew(root: Path, attempt_id: str, effective: Mapping[str, Any]) -> list[str] | None:
+    """The ids of the cases of *effective* that a run which carries cases wrote anew — not those the receipt ``carried-cases`` names by id and digest — in the order of the set: the cases of the second CSV
+    and of the file by the template of Zephyr built from it.  None where the run carries nothing, the receipt is for another plan or nothing was written anew."""
     from tools import model_inputs  # the inputs of the steps are above this module: up the layers only inside a function
-    from tools.confined_output import create_confined_bytes_exclusive  # the files of a set are above this module: the same
-    from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
     from tools.run_journal import derive_state  # the journal of a run is above this module: the same
     from tools.run_store import project_of  # the store of the runs: the same
 
@@ -2160,7 +2194,18 @@ def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, An
     recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
     if recorded is None:
         return None
-    ids = new_case_ids(effective, {(case["case_id"], case["digest"]) for row in recorded["batches"] for case in row["cases"]})
+    return new_case_ids(effective, {(case["case_id"], case["digest"]) for row in recorded["batches"] for case in row["cases"]}) or None
+
+
+def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> tuple[Path, str] | None:
+    """The second CSV of a repeat that carries, beside the CSV of the set: only the cases of *effective* written anew (by the id and digest the receipt ``carried-cases`` names), in the
+    folder of the set, created once — the same bytes again are the file that is there.  None where the run carries nothing or nothing was written anew; ``(path, digest of its bytes)`` where it is:
+    the digest the effective set names (``new_only_sha256``), as it names ``csv_sha256`` of the first file."""
+    from tools.confined_output import create_confined_bytes_exclusive  # the files of a set are above this module: the same
+    from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
+    from tools.run_store import project_of  # the store of the runs: the same
+
+    ids = written_anew(root, attempt_id, effective)
     if not ids:
         return None
     target = published_dir(root) / new_only_name(effective, len(ids))

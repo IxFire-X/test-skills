@@ -1224,9 +1224,9 @@ def zephyr_import_made_from(root: Path, template: str) -> bool:
     return record is not None and str(record["template_path"]) == template.replace("\\", "/")
 
 
-def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None) -> dict[str, Any]:
+def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None, moved: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """``zephyr_file`` of the report: where the template of Zephyr stands for the file of the accepted set (``zephyr_template_export.zephyr_file``, the key ``finish`` and ``status`` carry too);
-    nothing for a run that has no accepted file: no verdict, a set sent back, a file that is not there."""
+    nothing for a run that has no accepted file: no verdict, a set sent back, a file that is not there.  *moved* — ``carried_cases`` of the report: the second file it offers is the second file of the key."""
     if not isinstance(document, Mapping) or not acceptance or acceptance.get("outcome") == "REWORK":
         return {}
     try:
@@ -1235,34 +1235,56 @@ def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | No
             return {}
         from tools.zephyr_template_export import zephyr_file  # the state of the template is the export's: loaded where the report names it
 
-        found = zephyr_file(project, root, csv)
+        found = zephyr_file(project, root, csv, root / "published" / moved["new_file"] if moved and moved.get("new_file") else None)
     except (KeyError, OSError, TypeError, ValueError):  # a word about the fields never fails the report
         return {}
     return {} if found is None else {"zephyr_file": found}
 
 
-def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], kept: Sequence[Any] = ()) -> list[str]:
-    """The bullets of «Файлы для работы» about the file for Zephyr: the set to import — the file by the template where it is built, the scale file where it is not — and, where the fields of
-    that file are empty, what to do.  Nothing where the report has no ``zephyr_file`` and the set is whole: there is no block then."""
+def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], kept: Sequence[Any] = (), page: bool = False) -> list[str]:
+    """The bullets of «Файлы для работы» about the file for Zephyr: the set to import — the file by the template where the template is set, the file of the export where it is not
+    (``zephyr_template_export.files_to_load``, the one decision) — and, where the fields of the file of the export are empty, or the file by the template is not built, what to do.  A repeat names the
+    set of this run and sends to «Что делать в Zephyr» for what of it to load; on the *page*, which has no such part, the line says it.  Nothing where the report has no ``zephyr_file`` and the set is whole: there is no block then."""
     from tools.publish_test_case_bundle import plural  # as the lines of «Итог» take it: loaded where the words are made
+    from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
 
     found, accepted = report.get("zephyr_file"), acceptance["accepted"]
     state, template = (found or {}).get("state"), (found or {}).get("template")
-    csv = "published/" + PurePosixPath(found["file"]).name if state in ("none", "set") else (acceptance.get("files") or {}).get("csv")  # a whole set has no ``files``: its file is named by the key
-    built = "published/" + PurePosixPath((found or {}).get("import_file") or (found or {}).get("file") or "").name
+
+    def shown(path: str) -> str:
+        return "published/" + PurePosixPath(path).name
+
+    whole, new = files_to_load(found) if found else (None, None)
+    csv = shown(whole) if whole else (acceptance.get("files") or {}).get("csv")  # a whole set has no ``files``: its file is named by the key
     of = f"из шаблона {template}" if template else "из вашего шаблона"
     count = f"{accepted} {plural(accepted, 'кейс', 'кейса', 'кейсов')}" + (f" + {len(kept)} из CSV как были" if kept else "")
-    if state == "built":
-        return [f"- Набор для импорта в Zephyr: {built} ({count}; поля — {of})"]
-    main = f"- Набор для импорта в Zephyr: {csv} ({count})"
+    fields = f"; поля — {of}" if state in ("set", "built") else ""
+    carried, taken = report.get("carried_cases"), report.get("reused_set")
+    if page and (carried or taken):
+        lead = _page_repeat_line(carried, taken, shown(whole) if whole else csv, shown(new) if new and carried and carried.get("new_file") else None)
+    elif carried or taken:
+        lead = f"Весь набор этого прогона: {csv} ({count}{fields}). Что из него грузить — ниже, в „Что делать в Zephyr“."
+    else:
+        lead = f"Набор для импорта в Zephyr: {csv} ({count}{fields})"
     if state == "none":
-        from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS  # the words of the template, as finish and ready say them
-
-        return [main, f"- {NO_FIELDS} {THREE_STEPS}"]
+        return [f"- {lead}", f"- {NO_FIELDS} {THREE_STEPS}"]
     if state == "set":
-        build = f"Соберите его командой: {_code_span(found['command'])}" if found.get("command") else "Агент соберёт его следующим шагом"
-        return [main, f"- Поля {of} в нём пустые: грузите {built}, а не {csv}. {build}"]
-    return [main]
+        command = None if page or not found.get("command") else _code_span(found["command"])
+        return [f"- {lead if lead.endswith('.') else lead + '.'} {not_built_words(found, shown, command)}"]
+    return [f"- {lead}"]
+
+
+def _page_repeat_line(carried: Mapping[str, Any] | None, taken: Mapping[str, Any] | None, whole: str, new: str | None) -> str:
+    """The line of the page of the acceptance for a repeat — it has no part «Что делать в Zephyr», so what the part says goes in one line: the earlier set is loaded — only what is new —, or it is not — the whole set."""
+    if taken:
+        return f"{carry.WHOLE_TAKEN.format(earlier=carry.earlier_said(str(taken['run_id']), taken.get('previous_day')))} Не загружали — весь набор этого прогона: {whole}."
+    assert carried is not None
+    if new:
+        return f"Прошлый набор уже загружен — только новое: {new}; не загружали — весь набор: {whole}. Оба файла сразу не грузите: будут дубли."
+    cases = carried.get("new_cases", 0)
+    labels = carried.get("anew_labels") or []
+    only = f"только новое: {carry.case_numbers_said(labels) if labels else _cases(cases)} из {whole}" if cases else "новых кейсов нет, загружать нечего"
+    return f"Прошлый набор уже загружен — {only}; не загружали — весь набор: {whole}."
 
 
 def zephyr_lines(report: Mapping[str, Any]) -> list[str]:
@@ -1273,7 +1295,7 @@ def zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     if not found or acceptance.get("outcome") not in ("ACCEPTED_WHOLE", "PARTIAL"):
         return []
     without_command = {**report, "zephyr_file": {key: value for key, value in found.items() if key != "command"}}  # the command is for the report and the agent: a page does not carry a line of paths
-    return [line.removeprefix("- ") for line in _zephyr_bullets(without_command, acceptance, acceptance.get("restored") or [] if acceptance["outcome"] == "PARTIAL" else ())]
+    return [line.removeprefix("- ") for line in _zephyr_bullets(without_command, acceptance, acceptance.get("restored") or [] if acceptance["outcome"] == "PARTIAL" else (), page=True)]
 
 
 def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
@@ -1628,7 +1650,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **_failure_groups(status.get("quarantine") or [], execution, automation, document),
         "quarantine_unresolved": "QUARANTINE_UNRESOLVED" if status.get("quarantine_unresolved") else None,
         "zephyr_import": _zephyr_import(root),
-        **_zephyr_file_key(project, root, document, acceptance),
+        **_zephyr_file_key(project, root, document, acceptance, moved),
         "test_design": test_design_summary(document) if isinstance(document, Mapping) else None,
         "expectations": expectation_summary(document) if isinstance(document, Mapping) else None,
         "autotest_assertions": autotest_summary(automation) if isinstance(automation, Mapping) else None,
@@ -2206,26 +2228,34 @@ def _in_order(labels: Sequence[str]) -> list[str]:
 ZEPHYR_HEAD = "## Что делать в Zephyr"
 
 
-def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
+def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = None) -> list[str]:
     """What to do in Zephyr after a repeat, first of all (the texts of the plan of 17.12): the package does not know whether the earlier set is loaded, so it says what to load either
     way; the earlier set and this one lie under one name (the same document, the same revision), so the earlier one is named by its run and the day it ended, this one as the set of this
     run.  The cases of the earlier set are named by their number in its document of cases — to archive where their requirements are gone, to check where new ones stand in their
     place, where they checked a removed requirement too, or where they are not in the new set; nothing is deleted for the person, and no id of the package is in the text.  A line says
     only what the code counted: a path only where the file lies, «written anew» only where something was."""
+    from tools.zephyr_template_export import NEW_CHANGED, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
+
     full = carried.get("csv_file")
     if not full:
         return []
     labels, new_file, new_cases = carried.get("anew_labels") or [], carried.get("new_file"), carried.get("new_cases", 0)
+    whole, new = full, new_file  # the files to load: the key decides them (``files_to_load``) — by the template where it is set
+    if found:
+        to_whole, to_new = files_to_load(found)
+        whole, new = PurePosixPath(to_whole).name, PurePosixPath(to_new).name if to_new and new_file else new_file
     loaded = f"Набор прошлого прогона ({carry.earlier_said(str(carried['run_id']), carried.get('previous_day'))}) уже загружен"
     if new_file:
-        first = f"- {loaded} — загрузите только новое: {new_file} ({_how_many(new_cases, len(labels) or None)})."
+        first = f"- {loaded} — загрузите только новое: {new} ({_how_many(new_cases, len(labels) or None)})."
     elif new_cases:  # the file does not lie in the run (or is not the one the package wrote): the cases are named by their numbers
-        first = (f"- {loaded} — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {full}."
-                 + (f" Файл {carried['new_changed']} изменён после записи пакета — не загружайте его." if carried.get("new_changed") else ""))
+        first = (f"- {loaded} — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {whole}."
+                 + (f" {NEW_CHANGED.format(name=carried['new_changed'])}" if carried.get("new_changed") else ""))
     else:
         first = f"- {loaded} — новых кейсов нет, загружать нечего."
     lines = [ZEPHYR_HEAD, "", first,
-             f"- Не загружали — загрузите весь набор этого прогона: {full} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
+             f"- Не загружали — загрузите весь набор этого прогона: {whole} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
+    if found and found["state"] == "set":
+        lines.append(f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}")
 
     def said(head: str, numbers: Sequence[str], many: str, one: str) -> str:
         return f"- {head}: {carry.case_numbers_said(numbers)} прошлого набора — {one if len(numbers) == 1 else many}"
@@ -2272,12 +2302,8 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 def _taken_whole(calls: Sequence[Mapping[str, Any]]) -> str | None:
-    """The run whose set of cases this one took whole — every step of the generator and of the review answered from it, with no model call, and from one run; else None.  A batch written anew
-    or a review asked again may make another set, and then the CSV is a new one."""
-    steps = [row for row in calls if str(row["stage"]).startswith(("tc-generator:", "tc-reviewer:"))]
-    sources = {str(row.get("reused_from") or "") for row in steps}
-    taken = any(str(row["stage"]).startswith("tc-generator:") for row in steps) and any(str(row["stage"]).startswith("tc-reviewer:") for row in steps)
-    return next(iter(sources)) if taken and len(sources) == 1 and "" not in sources and all(row.get("by") == "reuse" for row in steps) else None
+    """The run whose set of cases this one took whole (``carry.taken_whole``, which ``finish`` and ``status`` judge by too), from the model calls of the report; else None."""
+    return carry.taken_whole(calls)
 
 
 def _reused_set(project: Path, root: Path, attempt_id: Any, document: Mapping[str, Any] | None, calls: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
@@ -2300,20 +2326,25 @@ def _reused_set(project: Path, root: Path, attempt_id: Any, document: Mapping[st
 
 def _whole_zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     """What to do in Zephyr after a repeat that took the whole set of the earlier run: it is the same set, so where it is loaded nothing is to load (a second load makes duplicates), and where it
-    is not, this file."""
+    is not, this file — the file by the template where the template is set (``files_to_load``)."""
     taken = report.get("reused_set")
     if not taken:
         return []
-    lines = [ZEPHYR_HEAD, "", f"- Набор тот же, что в прошлом прогоне ({carry.earlier_said(str(taken['run_id']), taken.get('previous_day'))}): кейсы взяты целиком, без изменений. "
-                              "Если он уже загружен в Zephyr — загружать нечего: будут дубли."]
+    from tools.zephyr_template_export import files_to_load, not_built_words  # the decision and the words of the template, as finish and ready say them
+
+    found = report.get("zephyr_file")
+    lines = [ZEPHYR_HEAD, "", "- " + carry.WHOLE_TAKEN.format(earlier=carry.earlier_said(str(taken["run_id"]), taken.get("previous_day")))]
     if taken.get("csv_file"):
-        lines.append(f"- Не загружали — загрузите набор этого прогона: {taken['csv_file']} ({_how_many(taken['csv_cases'], taken.get('csv_numbers'))}).")
+        name = PurePosixPath(files_to_load(found)[0]).name if found else taken["csv_file"]
+        lines.append(f"- Не загружали — загрузите набор этого прогона: {name} ({_how_many(taken['csv_cases'], taken.get('csv_numbers'))}).")
+    if found and found["state"] == "set":
+        lines.append(f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}")
     return [*lines, ""]
 
 
 def _carried_part(report: Mapping[str, Any]) -> list[str]:
     """The two parts of the report of a repeat that carries, straight after the sum — what to do in Zephyr, what the package did."""
-    return [*_zephyr_lines(report["carried_cases"]), *_repeat_lines(report)]
+    return [*_zephyr_lines(report["carried_cases"], report.get("zephyr_file")), *_repeat_lines(report)]
 
 
 def _paraphrase_line(verbatim: int, total: int) -> str | None:

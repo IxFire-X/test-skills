@@ -660,7 +660,7 @@ def cmd_finish(args: Any) -> int:
         **({"unreviewed_files": unreviewed} if unreviewed else {}),
         **_quarantine_summary(root, attempt_id),
         **_review_notes_summary(root, attempt_id),
-        **_outcome_facts(project, root, attempt_id, manifest, closed=True),  # human_summary (cases only) and zephyr_file (either mode: the state of the fields of Zephyr, the command that builds the file)
+        **_outcome_facts(project, root, attempt_id, manifest, state, True),  # the journal as ``finish`` read it before the closing: its steps are the ones to judge; human_summary (cases only) and zephyr_file (either mode: the state of the fields of Zephyr, the command that builds the file)
         **_style_notes(project, root, attempt_id),
         **_report_mismatch(root, attempt_id),
         **_automation_split(root, attempt_id),
