@@ -235,17 +235,17 @@ def test_a_toolchain_without_brackets_is_read(tmp_path: Path, monkeypatch: pytes
 
 def test_the_advice_never_names_a_section_that_holds_the_named_one(tmp_path: Path) -> None:
     _report, [row] = _section(tmp_path, _doc(5, 5, 5), f"{DOC}#1. Глава 1")
-    assert row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: вступление (строка 3), «2. Глава 2», «3. Глава 3»", row  # the title of the document is not one of them
-    assert "«Требования»" not in row["message"] and row["fix"].startswith("Если требования опираются на них"), row
+    assert row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: вступление (строка 3), «2. Глава 2», «3. Глава 3»", row  # the title of the document is not one of them
+    assert "«Требования»" not in row["message"] and row["fix"].startswith("если в них есть нужные требования"), row
 
 
 def test_the_chapters_of_the_first_level_have_no_intro_but_the_text_before_the_first_heading(tmp_path: Path) -> None:
     chapters = "".join(f"# Раздел {number}\n\n{number}.1. Действие.\n\n{number}.2. Действие.\n\n" for number in (1, 2, 3, 4))
     [row] = _section(tmp_path, chapters, f"{DOC}#Раздел 2")[1]
-    assert row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Раздел 1», «Раздел 3», «Раздел 4»", row
+    assert row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: «Раздел 1», «Раздел 3», «Раздел 4»", row
     (tmp_path / "second").mkdir()
     [row] = _section(tmp_path / "second", "Версия 1.2\n\n" + chapters, f"{DOC}#Раздел 2")[1]
-    assert row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: вступление (строка 1), «Раздел 1», «Раздел 3», «Раздел 4»", row
+    assert row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: вступление (строка 1), «Раздел 1», «Раздел 3», «Раздел 4»", row
 
 
 # ---- 11: the archive ---------------------------------------------------------------------------------------------------------------------------

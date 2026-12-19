@@ -50,7 +50,8 @@ def test_ready_names_the_even_runs(tmp_path: Path) -> None:
 INTRO = "# Требования\n\nВ документе описан платёж.\nСроки — по договору.\n\n"
 TERMS = "## Термины и определения\n\nЗаказчик — владелец карты.\n\n"
 PAY = "## 1. Платёж\n\n1.1.1. Платёж принимается.\n\n1.1.2. Платёж отклоняется.\n"
-ADVICE = "Если требования опираются на них (общие правила, формат ошибок, данные), назовите их тоже: "
+ADVICE = "если в них есть нужные требования, назовите их тоже: "
+READ_ANYWAY = ". Общие правила и данные оттуда модель прочтёт и так, когда будет писать кейсы."
 WHOLE_FILE = f"если там определения или общие условия, перенесите их в названный раздел или назовите файл целиком: --docs {DOC}"
 
 
@@ -65,25 +66,25 @@ def _chapters(count: int, title: str = "Раздел") -> str:
 def test_the_intro_and_the_sections_the_named_one_leaves_out_are_a_warning(tmp_path: Path) -> None:
     row = _section_row(tmp_path, INTRO + TERMS + PAY, f"{DOC}#1. Платёж")
     assert row and row["level"] == "WARN", row
-    assert row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: вступление (строки 3–4), «Термины и определения»"
-    assert row["fix"] == ADVICE + f'--docs "{DOC}#1. Платёж" --docs "{DOC}#Термины и определения"'
+    assert row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: вступление (строки 3–4), «Термины и определения»"
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#1. Платёж" --docs "{DOC}#Термины и определения"' + READ_ANYWAY
 
 
 def test_the_intro_alone_is_a_warning_with_the_way_to_name_the_file_whole(tmp_path: Path) -> None:
     row = _section_row(tmp_path, INTRO + PAY, f"{DOC}#1. Платёж")
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: вступление (строки 3–4)", row
+    assert row and row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: вступление (строки 3–4)", row
     assert row["fix"] == WHOLE_FILE, row
 
 
 def test_a_section_after_the_named_one_is_a_warning_too(tmp_path: Path) -> None:
     row = _section_row(tmp_path, "# Требования\n\n" + PAY + "\n## Сокращения\n\nФЛ — физическое лицо.\n", f"{DOC}#1. Платёж")
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Сокращения»", row
-    assert row["fix"] == ADVICE + f'--docs "{DOC}#1. Платёж" --docs "{DOC}#Сокращения"', row
+    assert row and row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: «Сокращения»", row
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#1. Платёж" --docs "{DOC}#Сокращения"' + READ_ANYWAY, row
 
 
 def test_any_other_section_of_the_second_level_is_left_out_not_only_the_one_of_terms(tmp_path: Path) -> None:
     row = _section_row(tmp_path, "# Требования\n\n" + PAY + "\n## 2. Возврат\n\n2.1.1. Возврат принимается.\n", f"{DOC}#1. Платёж")
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «2. Возврат»", row
+    assert row and row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: «2. Возврат»", row
 
 
 def test_a_document_that_leaves_nothing_out_says_nothing(tmp_path: Path) -> None:
@@ -103,7 +104,7 @@ def test_the_whole_file_or_the_title_of_the_document_says_nothing(tmp_path: Path
 def test_up_to_eight_names_are_said_and_the_rest_is_counted(tmp_path: Path) -> None:
     row = _section_row(tmp_path, _chapters(10), f"{DOC}#Раздел 1")
     names = ", ".join(f"«Раздел {number}»" for number in range(2, 10))
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: {names} и ещё 1", row
+    assert row and row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: {names} и ещё 1", row
     (tmp_path / "second").mkdir()
     row = _section_row(tmp_path / "second", _chapters(9), f"{DOC}#Раздел 1")
     assert row and row["message"].endswith("«Раздел 9»") and "и ещё" not in row["message"], row
@@ -112,39 +113,39 @@ def test_up_to_eight_names_are_said_and_the_rest_is_counted(tmp_path: Path) -> N
 def test_the_general_rules_that_hold_requirements_of_their_own_are_named(tmp_path: Path) -> None:
     text = "# Сервис\n\n## Общие правила\n\nA01. Ошибка приходит в формате ProblemDetail.\n\n## Статьи\n\nREQ-1 Статью можно создать.\n"
     row = _section_row(tmp_path, text, f"{DOC}#Статьи")
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Общие правила»", row
-    assert row["fix"] == ADVICE + f'--docs "{DOC}#Статьи" --docs "{DOC}#Общие правила"', row
+    assert row and row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: «Общие правила»", row
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#Статьи" --docs "{DOC}#Общие правила"' + READ_ANYWAY, row
 
 
 def test_the_chapters_of_a_document_without_a_second_level_are_the_sections_of_the_third(tmp_path: Path) -> None:
     row = _section_row(tmp_path, "# Требования\n\n### Платёж\n\nREQ-1 Платёж.\n\n### Возврат\n\nREQ-2 Возврат.\n", f"{DOC}#Платёж")
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Возврат»", row
-    assert row["fix"] == ADVICE + f'--docs "{DOC}#Платёж" --docs "{DOC}#Возврат"', row
+    assert row and row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: «Возврат»", row
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#Платёж" --docs "{DOC}#Возврат"' + READ_ANYWAY, row
 
 
 def test_a_document_without_a_title_has_its_first_level_as_the_chapters(tmp_path: Path) -> None:
     row = _section_row(tmp_path, "# Платёж\n\nREQ-1 Платёж.\n\n# Возврат\n\nREQ-2 Возврат.\n", f"{DOC}#Платёж")
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Возврат»", row
+    assert row and row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: «Возврат»", row
 
 
 def test_a_heading_with_a_quote_is_named_in_the_message_and_not_put_in_the_command(tmp_path: Path) -> None:
     row = _section_row(tmp_path, '# Требования\n\n## Формат "ошибок"\n\nA01. Ошибка.\n\n## Сумма\n\nREQ-1 Сумма.\n', f"{DOC}#Сумма")
-    assert row and row["message"] == f'из {DOC} модель увидит только названные разделы; не вошли: «Формат "ошибок"»', row
-    assert row["fix"] == ADVICE + f'--docs "{DOC}#Сумма" --docs "{DOC}#…" (заголовок «Формат "ошибок"» с символом, который оболочка читает иначе: набери аргумент сам)', row
+    assert row and row["message"] == f'из {DOC} требования возьмутся только из названных разделов; не вошли: «Формат "ошибок"»', row
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#Сумма" --docs "{DOC}#…" (заголовок «Формат "ошибок"» с символом, который оболочка читает иначе: набери аргумент сам)' + READ_ANYWAY, row
 
 
 def test_a_left_out_title_that_the_name_of_an_entered_section_repeats_is_no_advice(tmp_path: Path) -> None:
     text = "# Требования\n\n## Данные\n\nREQ-1 Данные.\n\n## Данные\n\nREQ-2 Данные.\n\n## Сумма\n\nREQ-3 Сумма.\n"
     row = _section_row(tmp_path, text, f"{DOC}#Данные")  # --docs …#Данные is the first one, the one that is named already: the second is left out and cannot be asked for by its name
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Данные», «Сумма»", row
-    assert row["fix"] == ADVICE + f'--docs "{DOC}#Данные" --docs "{DOC}#Сумма"', row
+    assert row and row["message"] == f"из {DOC} требования возьмутся только из названных разделов; не вошли: «Данные», «Сумма»", row
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#Данные" --docs "{DOC}#Сумма"' + READ_ANYWAY, row
 
 
 def test_scan_says_the_same_warning_in_its_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, INTRO + TERMS + PAY)
     exit_code, answer = _scan(project, monkeypatch, docs=[f"{DOC}#1. Платёж"])
-    said = [line for line in answer.get("warnings") or [] if "модель увидит только названные разделы" in line]
-    assert exit_code == 0 and len(said) == 1 and said[0].endswith(ADVICE + f'--docs "{DOC}#1. Платёж" --docs "{DOC}#Термины и определения"'), answer
+    said = [line for line in answer.get("warnings") or [] if "требования возьмутся только из названных разделов" in line]
+    assert exit_code == 0 and len(said) == 1 and said[0].endswith(ADVICE + f'--docs "{DOC}#1. Платёж" --docs "{DOC}#Термины и определения"' + READ_ANYWAY), answer
 
 
 # ---- the window is the reason only when it was ---------------------------------------------------------------------------------------------
