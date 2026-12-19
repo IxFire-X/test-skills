@@ -2161,17 +2161,25 @@ def _operation_lines(row: Mapping[str, Any]) -> list[str]:
     return [f"- У {row['operation_cases']} из них изменилась строка, по которой описана операция: ревьюеру они названы."] if row.get("operation_cases") else []
 
 
-def _fewer_lines(row: Mapping[str, Any]) -> list[str]:
-    """The requirements that have fewer cases than they had (``CV_CARRIED_COUNT``), by the number their document gives them: the first ten with the counts, the rest counted."""
-    shown = [f"{item['requirement']} (было {item['was']}, стало {item['now']})" for item in (row.get("fewer") or [])[:carry.REQUIREMENTS_SHOWN]]
+def _page_names(report: Mapping[str, Any]) -> Mapping[str, str]:
+    """requirement id -> its number on the page, where the report has a page: a requirement is called by one name in the report, the page and the questions."""
+    return (((report.get("page") or {}).get("facts") or {}).get("said") or {}).get("SREQ-") or {}
+
+
+def _fewer_lines(row: Mapping[str, Any], names: Mapping[str, str] | None = None) -> list[str]:
+    """The requirements that have fewer cases than they had (``CV_CARRIED_COUNT``), by the number the page gives them (the number their document gives where there is no page): the first ten with the counts, the rest counted."""
+    names = names or {}
+    shown = [f"{names.get(item.get('id'), item['requirement'])} (было {item['was']}, стало {item['now']})" for item in (row.get("fewer") or [])[:carry.REQUIREMENTS_SHOWN]]
     more = row.get("fewer_count", len(shown)) - len(shown)
     return [f"- Кейсов стало меньше у требований: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + " — проверьте, всё ли нужное покрыто."] if shown else []
 
 
-def _unmet_lines(row: Mapping[str, Any]) -> list[str]:
+def _unmet_lines(row: Mapping[str, Any], names: Mapping[str, str] | None = None) -> list[str]:
     """What the generator of a mixed batch was told the batch lacks and did not write (``unmet``): a kind of case of a requirement, a canonical requirement without a case —
     the first of them, the rest counted.  The reviewer reads the same (``CV_CARRIED_KIND``)."""
-    shown = [f"{item['requirement']} (нет кейса вида {item['kind']})" if "kind" in item else f"{item['creq']} (нет ни одного кейса)" for item in row.get("unmet") or []]
+    names = names or {}
+    shown = [f"{names.get(item.get('id'), item['requirement'])} (нет кейса вида {item['kind']})" if "kind" in item
+             else f"{'пункт требования ' + names[item['id']] if item.get('id') in names else item['creq']} (нет ни одного кейса)" for item in row.get("unmet") or []]
     more = row.get("unmet_count", len(shown)) - len(shown)
     return [f"- Генератору сказали, чего не хватает пачке, и он это не написал: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + "."] if shown else []
 
@@ -2236,11 +2244,13 @@ def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
     return [*lines, "- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).", ""]
 
 
-def _anew_line(carried: Mapping[str, Any]) -> str:
-    """What was written anew — by the numbers of the document of cases, never the ids of the package — and the requirements by the number their document gives them."""
-    anew, numbers = carried.get("anew") or [], carried.get("anew_labels")
+def _anew_line(carried: Mapping[str, Any], names: Mapping[str, str] | None = None) -> str:
+    """What was written anew — by the numbers of the document of cases, never the ids of the package — and the requirements by the number of the page (of their document where there is no page)."""
+    anew, numbers, names = carried.get("anew") or [], carried.get("anew_labels"), names or {}
+    ids = carried.get("changed_ids") or []
+    changed = list(dict.fromkeys(names[item] for item in ids)) if ids and len(ids) == len(carried.get("changed") or []) and all(item in names for item in ids) else carried.get("changed")
     written = f"{carry.case_numbers_said(numbers)} ({len(anew)})" if anew and numbers else _cases(len(anew)) if anew else "ничего"
-    said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(names)}" for head, names in (("Изменены требования", carried.get("changed")), ("Удалены требования", carried.get("removed"))) if names),
+    said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(items)}" for head, items in (("Изменены требования", changed), ("Удалены требования", carried.get("removed"))) if items),
             *(f"Удалено не меньше {row['count']} из: {carry.said_list(row['of'])}" for row in carried.get("removed_among") or ())]
     return "- " + ". ".join(said) + "."
 
@@ -2250,7 +2260,8 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     the approved line, what was written anew and the requirements that changed or are gone, what the reviewer was told; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
     carried = report.get("carried_cases")
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
-        return ["## Подробнее о повторе", "", _carried_line(carried), *_operation_lines(carried), _anew_line(carried), *_fewer_lines(carried), *_unmet_lines(carried), ""]
+        names = _page_names(report)
+        return ["## Подробнее о повторе", "", _carried_line(carried), *_operation_lines(carried), _anew_line(carried, names), *_fewer_lines(carried, names), *_unmet_lines(carried, names), ""]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []

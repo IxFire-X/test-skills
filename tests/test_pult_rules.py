@@ -152,8 +152,8 @@ def test_the_words_why_a_requirement_was_left_out_are_under_the_rule_of_the_secr
     assert _requirement(_data(sources={DOC: WITH_CUT}, left_out=[_cut(why=SECRET)]), "T03")["cut"] == HIDDEN
 
 
-def test_a_requirement_the_plan_left_out_stands_where_the_marker_has_it() -> None:
-    assert [row["code"] for row in _data(sources={DOC: WITH_CUT}, left_out=[_cut(display_order=0)])["requirements"]][0] == "T03"
+def test_a_requirement_the_plan_left_out_stands_on_its_line_whatever_number_the_marker_gave_it() -> None:
+    assert [row["code"] for row in _data(sources={DOC: WITH_CUT}, left_out=[_cut(display_order=0)])["requirements"]][-1] == "T03"
 
 
 def test_a_requirement_the_plan_left_out_stands_after_the_ones_before_it_in_the_document() -> None:
@@ -263,7 +263,7 @@ def test_a_requirement_names_the_document_of_its_line_and_the_page_all_of_them()
     document = _document(FOUR)
     document["source_requirements"][2]["provenance"] = ["docs/other.md:2 — абзац"]
     data = _data(document=document, sources={DOC: TEXT, "docs/other.md": "# Д\nT01. Создание статьи с заголовком.\n".encode()})
-    assert ([row["doc"] for row in data["requirements"]], data["docs"]) == ([DOC, DOC, "docs/other.md", DOC], [DOC, "docs/other.md"])
+    assert ([row["doc"] for row in data["requirements"]], data["docs"]) == ([DOC, DOC, DOC, "docs/other.md"], [DOC, "docs/other.md"])
 
 
 def test_the_section_of_a_requirement_is_under_the_rule_of_the_secrets() -> None:

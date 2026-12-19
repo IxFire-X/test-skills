@@ -2243,13 +2243,15 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
         numbers, labels = {}, None  # the line says how many were written anew, not which
     named = requirement_labels(accepted["source_requirements"], run_views(root))  # the requirements as the document of the human numbers them, never as the package
     owner = {name: item for item, row in ((row["source_requirement_id"], row) for row in accepted.get("source_to_canonical_mappings") or ()) for name in row["canonical_requirement_ids"]}
-    fewer = [{**row, "requirement": named.get(row["requirement"], row["requirement"])} for row in fewer]
-    unmet = [{"creq": f"пункт требования {named.get(owner.get(row['creq']), '—')}"} if "creq" in row else {**row, "requirement": named.get(row["requirement"], row["requirement"])} for row in unmet]
-    asked = [named[item] for item in recorded.get("changed", recorded["affected"]) if item in named]
+    fewer = [{**row, "id": row["requirement"], "requirement": named.get(row["requirement"], row["requirement"])} for row in fewer]  # the id stays beside the label: the report names the requirement as the page does
+    unmet = [{"creq": f"пункт требования {named.get(owner.get(row['creq']), '—')}", **({"id": owner[row["creq"]]} if row["creq"] in owner else {})} if "creq" in row
+             else {**row, "id": row["requirement"], "requirement": named.get(row["requirement"], row["requirement"])} for row in unmet]
+    changed = [item for item in recorded.get("changed", recorded["affected"]) if item in named]
+    asked = [named[item] for item in changed]
     return {"run_id": recorded["source"]["run_id"], "cases": len(accepted["test_cases"]), "carried": len(rows), "affected": list(recorded["affected"]), "anew": anew,
             **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"])),
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
-            **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked,
+            **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing)}
 
 

@@ -17,7 +17,7 @@ from tools.build_context import counted_labels
 from tools.case_projections import step_texts
 from tools.doc_sections import headings
 from tools.names import PROFILE_CASES_ONLY
-from tools.requirement_lines import placed, requirement_source
+from tools.requirement_lines import placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
 
 WIDE = 6  # a case that touches this many requirements or more is a through one: it proves no requirement alone
@@ -161,6 +161,20 @@ def _text_of(path: str, data: bytes | None) -> str:
     return "" if data is None else data.decode("utf-8", errors="replace").removeprefix("﻿")
 
 
+def _in_document_order(rows: Sequence[Mapping[str, Any]], documents: Collection[str]) -> list[Mapping[str, Any]]:
+    """*rows* (in the order of the marking) in the order of the documents they are taken from — the document by its first row, the line inside it; a row that cites no line of a document stays
+    after the one before it.  The marking numbers its rows by the order of its own, the plan renumbers the ones it holds: a row the plan left out is placed by its line, not by a number of another sequence."""
+    rank: dict[str, int] = {}
+    found, last = [], (0, 0)
+    for at, row in enumerate(rows):
+        marks = requirement_marks(row, documents)
+        if marks:
+            path, line = marks[0]
+            last = (rank.setdefault(path, len(rank)), line)
+        found.append((*last, at, row))
+    return [row for *_key, row in sorted(found, key=lambda item: item[:3])]
+
+
 def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], left_out: Sequence[Mapping[str, Any]] = (), views: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     """The requirements of the document in its order, one for a line of it (the marker may split a line in two: they are one requirement of the page): the number the document gives,
     the line and the section it stands under, its own words (the marker's where the document changed since) — ``HIDDEN`` where the whole text is read as a secret.
@@ -170,7 +184,7 @@ def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], lef
     heads = {path: headings(_text_of(path, data)) for path, data in sources.items()}
     groups: list[dict[str, Any]] = []
     on_line: dict[tuple[str, int], dict[str, Any]] = {}
-    ordered = sorted(placed([*document["source_requirements"], *left_out], views), key=lambda item: item.get("display_order", 0))
+    ordered = _in_document_order(sorted(placed([*document["source_requirements"], *left_out], views), key=lambda item: item.get("display_order", 0)), sources)
     recorded = dict(counted_labels("\n".join(" ".join(str(row["text"]).split()[:1]) + " " for row in ordered)))  # where the line of the document is gone: the number the words begin with, by the same rule
     for at, row in enumerate(ordered, 1):
         source = requirement_source(row, sources)

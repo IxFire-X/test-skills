@@ -651,7 +651,7 @@ def test_a_line_of_another_document_is_another_requirement() -> None:
     document["source_requirements"][1]["provenance"] = ["docs/other.md:4 — абзац"]
     other = "# Другой\n\n## Раздел\nX01. Слова другого документа.\n".encode()
     data = _data(document=document, sources={DOC: TEXT, "docs/other.md": other})
-    assert [row["code"] for row in data["requirements"]] == ["U01", "X01", "T01", "T02"]
+    assert [row["code"] for row in data["requirements"]] == ["U01", "T01", "T02", "X01"]  # the lines of a document stand together, the documents in the order the marking met them
 
 
 # a note of several requirements (the marker writes «SREQ-0013, SREQ-0021: …»): under each of them, counted once
