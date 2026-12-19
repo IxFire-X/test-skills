@@ -118,12 +118,12 @@ def is_pack_copy(directory: Path) -> bool:
 def pack_copies(root: Path, own: Path | None = None, files: Iterable[Path] | None = None) -> list[Path]:
     """The folders below the project *root* that hold another copy of the package — not *own*, the one that runs, and never the project itself or a folder the project lies in.  Found among *files*
     (the files ``confined_files`` gives, where the caller has them) by the place of ``SKILL.md``; without them by the folders ``confined_dirs`` gives (the walk of the folders only: ``skills/orchestrate``
-    must be one of them, as the folder of ``SKILL.md`` is where the files are walked).  The folders ``confined_files`` leaves out (``.tools``) are not looked into: they are no part of the project."""
+    is one of them, as the folder of ``SKILL.md`` is where the files are walked).  The folders ``confined_files`` leaves out (``.tools``) are not looked into: they are no part of the project."""
     root = Path(root).resolve()
     own_path = None if own is None else Path(own).resolve()
     if files is None:
         walked = set(confined_dirs(root))
-        places = [base.parent.parent for base in walked if base.name == "orchestrate" and base.parent.name == "skills" and base.parent in walked]
+        places = [base.parent.parent for base in walked if base.name == "orchestrate" and base.parent.name == "skills"]  # a folder is walked only below the folders walked: ``skills`` is one of them
     else:
         places = [path.parent.parent.parent for path in files if path.name == "SKILL.md" and path.parent.name == "orchestrate" and path.parent.parent.name == "skills"]
     kept = set()

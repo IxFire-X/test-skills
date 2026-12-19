@@ -344,7 +344,9 @@ def test_the_page_names_the_file_for_zephyr_in_the_words_of_the_report_for_each_
 
 def test_the_page_shows_what_the_data_carries_in_its_header_and_in_its_print_view() -> None:
     html = (Path(__file__).resolve().parents[1] / "tools" / "pult_page.html").read_text(encoding="utf-8")
-    assert html.count("D.zephyr") >= 1 and html.count("ZEPHYR") >= 3
+    assert "const ZEPHYR = D.zephyr || [];" in html
+    assert 'ZEPHYR.length ? fact("", "→", "Какой файл грузить в Zephyr", ZEPHYR.join(" ")) : null' in html  # the header of the page
+    assert '...ZEPHYR.map(line => el("p", {}, line)), el("p", {}, RUNSAY' in html  # the print view
 
 
 # --- ready ----------------------------------------------------------------------------------------------------------------------------------------
