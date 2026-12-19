@@ -46,7 +46,7 @@ def test_a_receipt_folder_that_is_a_junction_to_a_copy_outside_the_run_is_no_rec
     shutil.copytree(root / folder, outside)
     shutil.rmtree(root / folder)
     _junction(root / folder, outside)
-    with pytest.raises(InventoryError, match="symlink or reparse point"):
+    with pytest.raises(InventoryError, match="symlink or reparse point|must be below exact confined root"):  # Windows names the link; Linux refuses the folder (O_NOFOLLOW) before it can say what it is
         reader(tmp_path, root, root / folder / (frozen[key]["digest"].removeprefix("sha256:") + ".json"))
 
 
