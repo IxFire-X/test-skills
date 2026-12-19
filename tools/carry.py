@@ -963,7 +963,7 @@ def _zephyr_template(project: Path, root: Path, attempt: Mapping[str, Any]) -> t
     """``(the project path of the template of Zephyr, the settings)`` of a run: the key ``projection.zephyr.template`` of the ``.skillsrc`` the run froze, where it names a file the
     export reads as a template (``read_template`` passes — a file of the code, a path outside the project, a file that is no CSV of fields is none); ``(None, {})`` otherwise, and
     where the ``.skillsrc`` of the project is not the one the run froze."""
-    from tools.run_journal import frozen_skillsrc_matches
+    from tools.run_journal import frozen_skillsrc_matches  # the journal of the run: loaded where the settings it froze are asked
     from tools.zephyr_template_export import read_template  # the commands stand above the subject: loaded where the one reader of the template is asked
 
     if frozen_skillsrc_matches(project, root, attempt) is not True:
