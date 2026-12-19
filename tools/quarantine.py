@@ -169,16 +169,25 @@ NETWORK_TYPES = frozenset({"ConnectException", "UnknownHostException", "NoRouteT
                            "NoHttpResponseException", "WebClientRequestException"})  # the stand is not reached or does not answer in time
 
 
+PYTHON_NETWORK_TYPES = frozenset({"ConnectionError", "ConnectionRefusedError", "ConnectionResetError", "ConnectionAbortedError", "TimeoutError", "timeout", "gaierror", "URLError",
+                                  "RemoteDisconnected", "ReadTimeout", "ConnectTimeout", "ConnectError", "NewConnectionError", "MaxRetryError", "SSLError"})  # the same, by the name of a Python type: a type only
+# (``timeout`` is a name of a type of Python 3.9, a word of a key and of a message): in the text of a set-up they are searched as whole words, ``timeout`` apart
+_PYTHON_NETWORK_WORD = re.compile(r"\b(?:" + "|".join(sorted(PYTHON_NETWORK_TYPES - {"timeout"})) + r")\b")
+_OS_ERROR_NUMBER = re.compile(r"\[(?:Errno|WinError) \d+\]")  # ``[Errno 111] Connection refused``: the number of the system is no code of an answer
+
+
 def stand_is_silent(failure_type: str, message: str = "") -> bool:
     """The failure says the stand was not reached or did not answer: its type is a network one, or a set-up wrapped it (``SetupFailed … ConnectException: Connection refused``) and the text
     holds no answer of the application — no answer was read, so it is neither a check nor a fault of the test.  A text with a code of an answer (``HTTP 500, body: … ConnectException``)
-    is the application's own answer, whatever its body quotes.  The one reading of the question to the person, of the report and of the choice of what a repair may touch."""
+    is the application's own answer, whatever its body quotes.  The one reading of the question to the person, of the report and of the choice of what a repair may touch.  A Python type
+    (``PYTHON_NETWORK_TYPES``) says it by its name; the text of a failure that is not a set-up never does, for a message of the application may quote any word."""
     name = failure_type.rsplit(".", 1)[-1].rsplit("$", 1)[-1]
-    if name in NETWORK_TYPES:
+    if name in NETWORK_TYPES or name in PYTHON_NETWORK_TYPES:
         return True
     if name.startswith("Assertion") or name in ("ComparisonFailure", "MultipleFailuresError"):  # a check that did not hold read an answer, whatever it quotes
         return False
-    return any(name in message for name in NETWORK_TYPES) and _CODE.search(SETUP_REF.sub("", message)) is None
+    answered = _CODE.search(SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", message))) is not None
+    return (any(name in message for name in NETWORK_TYPES) or (name == "SetupFailed" and _PYTHON_NETWORK_WORD.search(message) is not None)) and not answered
 
 
 def stand_key(failure_type: str, message: str) -> str | None:
