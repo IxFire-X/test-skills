@@ -470,6 +470,6 @@ def test_the_numbers_of_the_report_are_those_of_the_document_where_the_code_took
     assert _submit(pack, root, "tc-reviewer:canonical", opened["result"]["answer_slot"], sent_back)["status"] == "EFFECTIVE_SELECTED"
     (limited["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
     report = run_report.build_report(limited["project"], root.name)[0]
-    document = next((root / "published").glob("*.md")).read_text(encoding="utf-8")
+    document = next(path for path in (root / "published").glob("*.md") if "REJECTED-CASES" not in path.name).read_text(encoding="utf-8")  # beside the document lies the one of the rejected cases
     assert "## ТК-2. " in document and "## ТК-1. " not in document  # the document of the rest keeps ТК-2 and ТК-3
     assert "- Написано заново: ТК-2 (1)." in run_report.render_markdown(report)
