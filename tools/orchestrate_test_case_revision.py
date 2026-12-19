@@ -77,7 +77,7 @@ def _naming(run_root: Path) -> tuple[str, str] | None:
     it: the file is rebuilt from the receipt after that, so a template edited later does not make a finished set «not the document's»."""
     from tools import cases_import  # the one reader of passwords: the receipt of a set must not carry one (lazy: it takes this module)
     from tools.skillsrc_manifest import name_setting, name_setting_refusal  # read only by a publication, not by every reader of the set
-    from tools.pilot_state import derive_state, frozen_skillsrc_matches
+    from tools.run_journal import derive_state, frozen_skillsrc_matches  # a publication asks the journal for the attempt and the freeze of the file; not every reader of the set does
 
     kept, key = _NAMING_CACHE.get(), ("naming", str(Path(run_root)))  # one read of the file for a command, however many receipts it builds
     if kept is not None and key in kept:
