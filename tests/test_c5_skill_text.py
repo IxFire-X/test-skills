@@ -14,7 +14,8 @@ def test_run_folder_is_evidence() -> None:
     text = _text()
     assert "You may write only to `<project>/.pilot-runs/`, `.skillsrc` and `<run>/published`." not in text
     assert ("You write only answers at the path of `answer_slot` (in `<run>/incoming/`), other files only at paths the package names (`<run>/tmp/`, "
-            "`<project>/.pilot-runs/init/`), and `.skillsrc`. `<project>/.pilot-runs/<run_id>/` is evidence: never edit, move, rename or delete anything in it by hand "
+            "`<project>/.pilot-runs/init/`), `.skillsrc`, and with the human's consent the answers of a pause in the documents of the run (step 2). "
+            "`<project>/.pilot-runs/<run_id>/` is evidence: never edit, move, rename or delete anything in it by hand "
             "or by script — the package writes it. A file there blocks you — tell the human, do not fix it. Only the human's request for a rollback "
             "(`rollback` above) deletes the folder of a run.") in text
 

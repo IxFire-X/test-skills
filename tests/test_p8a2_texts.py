@@ -65,6 +65,11 @@ def test_the_declared_network_of_every_skill_is_none() -> None:
             assert "publication directory: <run>/published" in permissions["write"]
 
 
+def test_the_orchestrator_declares_the_answers_of_a_pause_in_the_documents() -> None:  # release security review 1a36e718, B1
+    write = frontmatter(ROOT / "skills" / "orchestrate" / "SKILL.md")["permissions"]["write"]
+    assert "with the human's consent only, by the agent: the answers of a pause in the documents of the run" in write
+
+
 @pytest.mark.parametrize("path", [path for path in SKILLS if path.parent.name != "orchestrate"], ids=lambda path: path.parent.name)
 def test_a_role_declares_the_write_of_its_answer_in_the_slot_of_the_code(path: Path) -> None:  # external review 2, p. 5: not <run>/tmp/
     from tools.stage_steps import SLOT_DIR
