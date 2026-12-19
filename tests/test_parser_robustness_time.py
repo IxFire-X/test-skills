@@ -568,7 +568,7 @@ row("_DIGEST", lambda text: rc._DIGEST.fullmatch(text), lambda n: "sha256:" + "a
 row("_MODEL_STAGE_INSTANCE _REVIEW_STAGE", lambda text: (rj._MODEL_STAGE_INSTANCE.fullmatch(text), rj._REVIEW_STAGE.fullmatch(text)), lambda n: "tc-generator:BATCH-" + "a" * n + "!", lambda n: "context-marker:batch-" + "1" * n,
     lambda n: "tc-generator:" + "BATCH-a" * (n // 7), lambda n: "autotest-reviewer:r" + "1" * n, lambda n: "tc-reviewer:" + "canonical" * (n // 9))
 row("_CODE_LABEL", lambda text: ns._CODE_LABEL.fullmatch(text), lambda n: "tc-generator-B" + "1" * n, lambda n: "tc-generator-rework-" + "9" * n + "x", lambda n: "openspec-" + "a" * n, lambda n: "autotest-review-self-r" + "1" * n + "x")
-row("FOUND_MARKS: _MARK mark_of", sp.mark_of, lambda n: "контракт" * (n // 8), lambda n: "документаци" * (n // 11), lambda n: "руководств" + "о" * n, lambda n: "спецификация " * (n // 13), lambda n: "документация" + " " * n + "x",
+row("FOUND_MARKS COMMON_MARKS: _MARK mark_of", sp.mark_of, lambda n: "контракт" * (n // 8), lambda n: "документаци" * (n // 11), lambda n: "руководств" + "о" * n, lambda n: "спецификация " * (n // 13), lambda n: "документация" + " " * n + "x",
     lambda n: "неподтверждённое" + " " * n + "x", lambda n: "TBD" * (n // 3), lambda n: "открыт" * (n // 6), lambda n: "открытый " * (n // 9), lambda n: "под" + " " * n + "x")
 row("_CUT _cuts", sp._cuts, lambda n: "открыт" * (n // 6), lambda n: "открыт" + "ы" * n, lambda n: "открытых вопросов нет. " * (n // 23), lambda n: "требует" + " " * n + "x", lambda n: "требует уточнения" + " " * n, lambda n: "нужно" + " " * n + "уточнить",
     lambda n: "TBD " * (n // 4), lambda n: "уточнить" + " " * n + "x")
