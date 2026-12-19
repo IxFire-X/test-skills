@@ -15,7 +15,7 @@ from tools.pilot_state import derive_state
 
 def test_a_file_of_the_context_changed_after_scan_stops_the_step_and_status_names_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
-    changed = next(path for path in (run["project"] / "src").rglob("*.py"))
+    changed = run["project"] / "src" / "evidence.py"  # the file of the context: ``src`` holds a second one, and the order of a folder is the file system's
     changed.write_text("x = 1\n", encoding="utf-8")
     code, out = call(capsys, "prepare", run["root"], run["stages"][0])
     assert code == 2 and out["code"] == "CONTEXT_DRIFTED", out

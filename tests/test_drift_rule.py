@@ -84,7 +84,7 @@ def _materialize_cell(mode: str, tmp_path: Path, capsys: pytest.CaptureFixture[s
 
 def _context_cell(mode: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> dict:
     run = shared_generator_run(tmp_path)
-    next(path for path in (run["project"] / "src").rglob("*.py")).write_text("x = 1\n", encoding="utf-8")
+    (run["project"] / "src" / "evidence.py").write_text("x = 1\n", encoding="utf-8")  # the file of the context: ``src`` holds a second one, and the order of a folder is the file system's
     found = _status(run["project"], run["root"])
     return {**_of_status(found), "text": found["drift"]["fix"] + " | " + found.get("recovery", ""), "unchanged": None}
 
@@ -131,7 +131,7 @@ def test_the_answer_says_what_the_run_does_by_its_mode(tmp_path: Path, capsys: p
 
 def test_a_changed_file_of_the_context_stops_a_cases_only_step_at_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
-    next(path for path in (run["project"] / "src").rglob("*.py")).write_text("x = 1\n", encoding="utf-8")
+    (run["project"] / "src" / "evidence.py").write_text("x = 1\n", encoding="utf-8")  # the file of the context: ``src`` holds a second one, and the order of a folder is the file system's
     code, out = call(capsys, "prepare", run["root"], run["stages"][0])
     assert code == 2 and out["code"] == "CONTEXT_DRIFTED", out
 
