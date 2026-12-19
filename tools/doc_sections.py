@@ -91,8 +91,9 @@ def find_section(text: str, heading: str, path: str = "") -> Section:
                          "fix: --docs путь#Заголовок — точный текст заголовка без # (регистр важен)")
 
 
-def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int] | None, list[tuple[int, str]]]:
-    """What a view of the *named* sections hides: ``(the lines of the intro, (line, heading) of the top-level sections no named section overlaps)``.  The intro is the text before the first
+def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int] | None, list[tuple[int, str, str | None]]]:
+    """What a view of the *named* sections hides: ``(the lines of the intro, (line, heading, None) of the top-level sections no named section overlaps)``, and, for a chapter a named section lies in
+    but does not take whole, ``(line, heading, the heading of the chapter)`` of each of its own subsections that none of them overlaps — the neighbour of the subsection named is the likeliest miss.  The intro is the text before the first
     subsection (a heading of the second level or below) that no named section holds — and, where the chapters are headings of the first level (more than one), the text before the first
     heading, since a chapter's own text is no intro.  The top level is the one of the chapters: the shallowest level of the headings, leaving out the title of the document — a lone first heading of the
     first level — so it is the second level under a title, or the third where there is no second.  ``None`` and ``[]`` where nothing of the kind is left out."""
@@ -109,8 +110,21 @@ def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int]
     intro = [number for number in range(1, min(first_sub, len(lines) + 1)) if lines[number - 1].strip() and number not in marks and not held(number, number)]
     titled = firsts == 1 and found[0][1] == 1  # a lone first heading of the first level is the title of the document, not a chapter
     top = min((level for _line, level, _title in (found[1:] if titled else found)), default=1)
-    others = [(line, title) for index, (line, level, title) in enumerate(found)
-              if level == top and not held(line, next((later - 1 for later, later_level, _later in found[index + 1:] if later_level <= level), len(lines)))]
+
+    def last_of(index: int) -> int:
+        return next((later - 1 for later, later_level, _later in found[index + 1:] if later_level <= found[index][1]), len(lines))
+
+    others: list[tuple[int, str, str | None]] = []
+    for index, (line, level, title) in enumerate(found):
+        if level != top:
+            continue
+        last = last_of(index)
+        if not held(line, last):
+            others.append((line, title, None))
+            continue
+        inside = [position for position in range(index + 1, len(found)) if found[position][0] <= last]
+        child = min((found[position][1] for position in inside), default=0)
+        others += [(found[position][0], found[position][2], title) for position in inside if found[position][1] == child and not held(found[position][0], last_of(position))]
     return ((intro[0], intro[-1]) if intro else None), others
 
 

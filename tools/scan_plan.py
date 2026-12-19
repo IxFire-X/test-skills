@@ -432,13 +432,14 @@ def section_rows(documents: Mapping[str, str], named: Mapping[str, Sequence[str]
         if intro is None and not others:
             continue
         suffix = PurePosixPath(path).suffix or ".md"
-        shown = [(line, None if quoted_line_rule(suffix, title) else title) for line, title in others]  # a heading is quoted as every line of a document is: the one check of the text a person is shown
+        # a heading is quoted as every line of a document is: the one check of the text a person is shown; a subsection says the chapter it lies in, unless that heading reads as a secret
+        shown = [(line, None if quoted_line_rule(suffix, title) else title, f" (внутри «{parent}»)" if parent and not quoted_line_rule(suffix, parent) else "") for line, title, parent in others]
         place = "строка" if intro and intro[0] == intro[1] else "строки"
         parts = ([f"вступление ({place} {intro[0]}" + ("" if intro[0] == intro[1] else f"–{intro[1]}") + ")"] if intro else []) \
-            + [f"«{title}»" if title else f"заголовок в строке {line}" for line, title in shown[:SECTION_NAMES_SAID]]
+            + [(f"«{title}»" if title else f"заголовок в строке {line}") + inside for line, title, inside in shown[:SECTION_NAMES_SAID]]
         more = len(shown) - SECTION_NAMES_SAID
         # the first section left out that ``--docs путь#Заголовок`` reaches: the first heading of that title is the section itself, and a heading read as a secret is not said
-        target = next((title for line, title in shown if title and doc_sections.find_section(text, title, path).first == line), None)
+        target = next((title for line, title, _inside in shown if title and doc_sections.find_section(text, title, path).first == line), None)
         said = sorted(dict.fromkeys(titles), key=lambda title: doc_sections.find_section(text, title, path).first)
         if target is None or any(quoted_line_rule(suffix, title) for title in said):
             fix = "если там определения или общие условия, перенесите их в названный раздел или назовите файл целиком: --docs " + run_scan.printed_or(path, path)

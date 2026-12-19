@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 from pathlib import Path
@@ -115,10 +116,13 @@ def is_pack_copy(directory: Path) -> bool:
     return isinstance(data, dict) and all(field in data for field in PACK_MANIFEST_FIELDS)
 
 
+SIBLINGS_LOOKED_AT = 200  # the folders beside the running package that are looked at: a project that keeps hundreds of folders there is not asked about each
+
+
 def pack_copies(root: Path, own: Path | None = None, files: Iterable[Path] | None = None) -> list[Path]:
     """The folders below the project *root* that hold another copy of the package — not *own*, the one that runs, and never the project itself or a folder the project lies in.  Found among *files*
     (the files ``confined_files`` gives, where the caller has them) by the place of ``SKILL.md``; without them by the folders ``confined_dirs`` gives (the walk of the folders only: ``skills/orchestrate``
-    is one of them, as the folder of ``SKILL.md`` is where the files are walked).  The folders ``confined_files`` leaves out (``.tools``) are not looked into: they are no part of the project."""
+    is one of them, as the folder of ``SKILL.md`` is where the files are walked).  The folders ``confined_files`` leaves out (``.tools``) are not walked: they are no part of the project; the folders beside the running package are looked at (up to ``SIBLINGS_LOOKED_AT``), so a copy in ``.tools`` next to it is found, and a copy deeper in it is not."""
     root = Path(root).resolve()
     own_path = None if own is None else Path(own).resolve()
     if files is None:
@@ -126,6 +130,11 @@ def pack_copies(root: Path, own: Path | None = None, files: Iterable[Path] | Non
         places = [base.parent.parent for base in walked if base.name == "orchestrate" and base.parent.name == "skills"]  # a folder is walked only below the folders walked: ``skills`` is one of them
     else:
         places = [path.parent.parent.parent for path in files if path.name == "SKILL.md" and path.parent.name == "orchestrate" and path.parent.parent.name == "skills"]
+    if own_path is not None and root in own_path.parents:  # the package runs inside the project: the folders beside it are looked at too — ``.tools`` is where the package asks to be put, and the walk leaves it out
+        try:
+            places = [*places, *(entry for entry in itertools.islice(own_path.parent.iterdir(), SIBLINGS_LOOKED_AT) if entry.is_dir())]
+        except OSError:  # a folder that cannot be read has no neighbours to name
+            pass
     kept = set()
     for place in places:
         candidate = place.resolve()

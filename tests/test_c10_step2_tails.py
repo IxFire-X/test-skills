@@ -215,3 +215,9 @@ def test_a_neighbour_with_a_title_that_reads_as_a_secret_is_never_said(tmp_path:
     text = "# Док\n\nВведение.\n\n## Заказы\n\n### Создание\n\nORD-1. Заказ.\n\n### token=abcdef1234567890abcdef\n\nORD-2. Заказ.\n"
     row = _section_row(tmp_path, text, f"{DOC}#Создание")
     assert row is not None and "abcdef1234567890abcdef" not in row["message"] + row["fix"] and "заголовок в строке 11 (внутри «Заказы»)" in row["message"], row
+
+
+def test_a_chapter_that_reads_as_a_secret_is_not_named_beside_its_subsection(tmp_path: Path) -> None:
+    text = "# Док\n\nВведение.\n\n## token=abcdef1234567890abcdef\n\n### Создание\n\nORD-1. Заказ.\n\n### Отмена\n\nORD-2. Заказ.\n"
+    row = _section_row(tmp_path, text, f"{DOC}#Создание")
+    assert row is not None and "abcdef1234567890abcdef" not in row["message"] + row["fix"] and "«Отмена»" in row["message"] and "(внутри" not in row["message"], row

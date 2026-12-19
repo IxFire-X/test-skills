@@ -41,7 +41,7 @@ _HINTS = {
     "ZEPHYR_EXPORT_NOT_CLOSED": "запустите экспорт после закрытия попытки (ingest или finish): тогда известен статус автоматизации",
     "ZEPHYR_EXPORT_RUN_MISMATCH": "этот набор кейсов опубликован другим прогоном: укажите --run того прогона, который его опубликовал",
     "ZEPHYR_EXPORT_CASES": "--cases — это файл <doc>.r<N>.zephyr-scale.csv опубликованного набора, рядом с ним должен лежать <doc>.r<N>.json",
-    "ZEPHYR_EXPORT_CONFLICT": "рядом уже лежит другой .zephyr-import.csv: переименуйте или удалите его, если он больше не нужен",
+    "ZEPHYR_EXPORT_CONFLICT": "рядом уже лежит .zephyr-import.csv, который записал не пакет или который вы изменили: пакет его не трогает — переименуйте или удалите его и повторите",
 }
 
 
@@ -49,8 +49,8 @@ NO_FIELDS = "Файл не загрузится, если в вашем Zephyr �
 THREE_STEPS = ("Создайте в Zephyr пустой кейс с заполненными обязательными полями, выгрузите его в CSV, положите в проект "
                "и скажите агенту: «возьми поля Zephyr из файла <путь>».")
 READY_NO_FIELDS = "Поля Zephyr не заданы: АС, Команда и другие обязательные поля в файле будут пустыми, и Zephyr может его не принять."
-READY_NO_FIELDS_FIX = ("пока агент пишет кейсы, создайте в Zephyr пустой тест-кейс с заполненными обязательными полями, выгрузите его в CSV и положите в проект; "
-                       "потом скажите агенту: «возьми поля Zephyr из файла <путь к выгрузке>».")
+READY_NO_FIELDS_FIX = ("лучше до начала прогона: создайте в Zephyr пустой тест-кейс с заполненными обязательными полями, выгрузите его в CSV, положите в проект и скажите агенту: "
+                       "«возьми поля Zephyr из файла <путь к выгрузке>». Прогон уже идёт — положите файл после его конца: новый файл в проекте посреди прогона останавливает автотесты.")
 SCALE_SUFFIX = ".zephyr-scale.csv"
 IMPORT_SUFFIX = ".zephyr-import.csv"
 NEW_CHANGED = "Файл {name} изменён после записи пакета — не загружайте его."  # said by the report and by the export of a second file that is not the one the package wrote
@@ -219,14 +219,42 @@ def _template_setting(project: Path) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _recorded(root: Path) -> Mapping[str, Any]:
+    """``zephyr-import.json`` of the run as it lies: what the last export said it wrote; ``{}`` where it is not there or not a record."""
+    try:
+        record = json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def _package_wrote(path: Path, record: Mapping[str, Any]) -> bool:
+    """Whether the file at *path* is, byte for byte, the file the package wrote: the record names a file of that name and the digest of its bytes (``output_sha256``, ``new_output_sha256``).  A record of an
+    earlier release names no digest — it proves nothing, and the file is somebody's."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    for named, digest in (("output", "output_sha256"), ("new_output", "new_output_sha256")):
+        if isinstance(record.get(named), str) and Path(record[named]).name == path.name:
+            return record.get(digest) == _digest(path.read_bytes())
+    return False
+
+
 def _install(project: Path, root: Path, target: Path, data: bytes) -> None:
-    """Write the import CSV below the run through ``confined_output``: no link is followed; another file of that name is a conflict."""
+    """Write the import CSV below the run through ``confined_output``: no link is followed; another file of that name is a conflict — unless it is the file the package wrote itself (the export of the template
+    of before: its digest is in the record), which is replaced."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
     if target.is_symlink() or target.exists():
-        if target.is_symlink() or not target.is_file() or target.read_bytes() != data:
+        if target.is_symlink() or not target.is_file():
             raise ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT", str(target))
-        return
+        if target.read_bytes() == data:
+            return
+        if not _package_wrote(target, _recorded(root)):
+            raise ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT", str(target))
     atomic_write_confined_bytes_at_root(project, root, target, data)
 
 
@@ -294,8 +322,11 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
     if _built(Path(root), target, setting, new_target):
         return {"state": "built", "template": template, "file": _shown(project, target), **({"new_file": _shown(project, new_target)} if new_target else {})}
     command = _command(project, Path(root), bundle_csv)
+    lying = [path for path in (target, new_target) if path is not None and (path.is_symlink() or path.exists())]  # a file by that name is there, and the template is not the one it was built by
+    record = _recorded(Path(root)) if lying else {}
     return {"state": "set", "template": template, "file": _shown(project, bundle_csv), "import_file": _shown(project, target),
-            **({"new_file": _shown(project, second), "new_import_file": _shown(project, new_target)} if second and new_target else {}), **({"command": command} if command else {})}
+            **({"new_file": _shown(project, second), "new_import_file": _shown(project, new_target)} if second and new_target else {}), **({"command": command} if command else {}),
+            **({"stale": "replace" if all(_package_wrote(path, record) for path in lying) else "keep"} if lying else {})}
 
 
 def files_to_load(found: Mapping[str, Any]) -> tuple[str, str | None]:
@@ -310,9 +341,17 @@ def not_built_words(found: Mapping[str, Any], show: Callable[[str], str], comman
     """What a person is told where the template is set and the file by it is not built yet (``set``): that it is not there, how it is made (*command*: the line that builds it, where the place can
     carry one; else the agent builds it) and that the file of the export, whose fields are empty, is not to load.  *show*: how the place writes a path of the key."""
     many = bool(found.get("new_import_file"))
-    made = f"соберите командой {command}" if command else f"агент соберёт {'их' if many else 'его'} следующим шагом"
     empty = [show(path) for path in (found["file"], found.get("new_file")) if path]
-    return f"{'Файлов по шаблону' if many else 'Его'} ещё нет: {made}. {'Файлы' if many else 'Файл'} {' и '.join(empty)} не грузите: поля в {'них' if many else 'нём'} пустые."
+    no_fields = f"{'Файлы' if many else 'Файл'} {' и '.join(empty)} не грузите: поля в {'них' if many else 'нём'} пустые."
+    if stale := found.get("stale"):  # a file by that name lies, built by the template of before: it is not to load, and the export replaces it only if the package wrote it
+        it, new = ("их", "новые") if many else ("его", "новый")
+        what = f"Лежащие там файлы {'собраны' if stale == 'replace' else 'записаны не пакетом или изменены после записи'}" if many else \
+            f"Лежащий там файл {'собран' if stale == 'replace' else 'записан не пакетом или изменён после записи'}"
+        made = (f"замените {it} командой {command}" if command else f"агент заменит {it} следующим шагом") if stale == "replace" else \
+            (f"удалите или переименуйте {it} и соберите командой {command}" if command else f"удалите или переименуйте {it}, тогда агент соберёт {new}")
+        return f"{what}{' по прежнему шаблону' if stale == 'replace' else ''} — не грузите {it}: {made}. {no_fields}"
+    made = f"соберите командой {command}" if command else f"агент соберёт {'их' if many else 'его'} следующим шагом"
+    return f"{'Файлов по шаблону' if many else 'Его'} ещё нет: {made}. {no_fields}"
 
 
 def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str, Any]:
@@ -379,6 +418,9 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
             **({"new_not_built": NEW_CHANGED.format(name=second["changed"])} if second is not None and "changed" in second else {}),  # a second file that is not the one the package wrote: no file by the template, and the words
         }
         record = {key: result[key] for key in ("output", "template_path", "template_digest", "columns_added", "columns_added_other", "rows", "withheld", "to_check", "new_output", "new_rows") if key in result}
+        record["output_sha256"] = _digest(data)  # what the package wrote, by its bytes: a file of the same name that is not these bytes is somebody's, and the next export leaves it
+        if "new_output" in record:
+            record["new_output_sha256"] = _digest(second["data"])
         atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
                                             json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
         return {**result, **_after_build(project, root, bundle_csv, _run["manifest"], state)}
