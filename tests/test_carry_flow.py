@@ -22,6 +22,7 @@ from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import (as_recorded, closure_cache, derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
                                read_effective_canonical, read_model_request)
 from tools.review_canaries import nonce_digest
+from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS
 
 DOCUMENT = "docs/requirements.md"
 
@@ -383,7 +384,7 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)  # the exit code of a run of cases is not zero: nothing is verified by execution
     new_path, full_path = (path.relative_to(source["project"]).as_posix() for path in (new, full))
     assert finished["human_summary"] == (f"Кейсы приняты (3 из 3). В Zephyr: набор прошлого прогона ({_earlier(source)}) уже там — грузите {new_path} (1 кейс); не загружали — "
-                                         f"загрузите весь набор этого прогона: {full_path}. Оба файла сразу не грузите: будут дубли."), finished
+                                         f"загрузите весь набор этого прогона: {full_path}. Оба файла сразу не грузите: будут дубли. {NO_FIELDS} {THREE_STEPS}"), finished  # no template: the fields of both files are empty
 
 
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:
