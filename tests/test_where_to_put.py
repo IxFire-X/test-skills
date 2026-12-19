@@ -40,3 +40,20 @@ def test_the_agent_runs_the_command_of_the_key_before_the_report_and_may_write_o
 def test_the_agent_understands_the_phrase_that_gives_the_template_and_waits_for_the_end_of_an_open_run() -> None:
     requests = _text("skills", "orchestrate", "references", "requests.md")
     assert "«возьми поля Zephyr из файла <X>»" in requests and "an edit of it stops the run" in requests and "the words about the fields of Zephyr from `human_summary`" in requests
+
+
+def test_the_quickstart_gives_the_fingerprint_a_place_to_be_compared_with() -> None:
+    text = _text("QUICKSTART.md")
+    assert "сверьте его с отпечатком в `README.md` там, откуда взяли папку" in text and "совпасть с отпечатком на странице" not in text
+
+
+def test_the_quickstart_has_a_request_for_a_plain_document_beside_the_one_for_a_change() -> None:
+    text = _text("QUICKSTART.md")
+    assert "Проверь документ docs/feature.md: только ready, кейсы не пиши." in text and "Проверь изменение OpenSpec <имя>: только ready, кейсы не пиши." in text
+
+
+def test_the_request_for_the_cases_has_a_code_line_that_can_be_pasted_as_it_is() -> None:
+    text = _text("QUICKSTART.md").split("## 4. Написать тест-кейсы", 1)[1].split("## 5.", 1)[0]
+    assert "Напиши тест-кейсы по изменению OpenSpec <имя>. Код: src/main" in text and "Код (по желанию)" not in text.split("```", 2)[1]
+    assert "уберите слова «Код: …» из строки" in text
+
