@@ -233,7 +233,7 @@ def test_control_submit_with_a_finite_extra_value_is_refused_with_a_code_and_a_f
 
 @pytest.mark.parametrize("tail,label", [(', "zz_extra": 1e999', "overflowing number"), (', "zz_extra": "' + BS + 'ud800"', "lone surrogate")])
 def test_submit_answers_a_non_serialisable_model_value_with_a_refusal_the_agent_can_act_on(tail: str, label: str, tmp_path: Path, capsys) -> None:
-    """The model's fragment holds ``1e999`` / ``"\ud800"``.  The strict loader lets it through, the digest of ``fill_fragment_bindings`` (before the schema is
+    r"""The model's fragment holds ``1e999`` / ``"\ud800"``.  The strict loader lets it through, the digest of ``fill_fragment_bindings`` (before the schema is
     even asked) raises ValueError / UnicodeEncodeError, and the command prints ``{"code":"ValueError","fix":null,...}``: no schema path, no fix.  The same
     fragment with a duplicate key or a bad type is refused with a named code and a fix.  Right: the loader (or the schema check) refuses it first."""
     from tools import api
