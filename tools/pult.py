@@ -420,7 +420,7 @@ def say_ids(text: str, said: Mapping[str, Any], kinds: Sequence[str] = ("SREQ-",
             word = words.get(text[start:end])
             if not word:
                 continue
-            line = (said.get("line") or {}).get(text[start:end]) if prefix == "SREQ-" and place and not text.startswith(" (", end) else None
+            line = (said.get("line") or {}).get(text[start:end]) if prefix == "SREQ-" and place and not text.startswith((" (", ", строка "), end) else None
             word = f"{word} (строка {line})" if line else word
             if word == last and text[at:start] == ", ":  # the same words again straight after themselves in a list (two parts of one line): said once
                 at = end

@@ -103,7 +103,8 @@ def _merged_doubts(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]
             continue
         if line < min(same[2]):
             same[0] = row
-        same[2].append(line)
+        if line not in same[2]:  # the same line of two doubts of one requirement is one line
+            same[2].append(line)
     return [{**row, "source": f"{key[0]} ({key[1]}:{', '.join(map(str, sorted(lines)))})"} if key and len(lines) > 1 else row for row, key, lines in kept]
 
 
