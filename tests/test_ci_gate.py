@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -440,3 +441,31 @@ def test_a_real_run_names_each_failed_test_and_none_of_the_failure(tmp_path: Pat
 def test_a_real_run_that_cannot_collect_a_file_names_it_once(tmp_path: Path, workers: tuple[str, ...]) -> None:
     lines, output = _annotations_of(tmp_path, {"test_broken.py": "def test(:\n"}, *workers)
     assert lines == ["::error title=test_broken.py::ошибка сбора"], output[-1500:]
+
+
+MANY = """import pytest
+
+
+@pytest.mark.parametrize("number", range(33))
+def test_fails(number):
+    assert False
+"""
+
+
+@pytest.mark.parametrize("workers", [(), ("-n", "2")], ids=["one-process", "workers"])
+def test_a_real_run_with_more_failures_than_the_limit_names_thirty_and_counts_the_rest(tmp_path: Path, workers: tuple[str, ...]) -> None:
+    lines, output = _annotations_of(tmp_path, {"test_many.py": MANY}, *workers)
+    assert len(lines) == 31 and lines[-1] == "::error title=ещё 3::названы первые 30 упавших тестов, остальные — в журнале прогона", output[-1500:]
+    assert len({line for line in lines if line.endswith("::упал")}) == 30
+
+
+def test_a_worker_of_xdist_prints_nothing_and_the_process_that_reports_does() -> None:
+    held = ci_gate._LIVE["config"]  # the plugin may be the one of this very run: what it holds is put back, whatever the test finds
+    try:
+        ci_gate.pytest_configure(SimpleNamespace(workerinput={}))
+        assert ci_gate._LIVE["config"] is None
+        controller = SimpleNamespace()
+        ci_gate.pytest_configure(controller)
+        assert ci_gate._LIVE["config"] is controller
+    finally:
+        ci_gate._LIVE["config"] = held
