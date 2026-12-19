@@ -409,7 +409,8 @@ def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str]
 
 
 SECTION_NAMES_SAID = 8  # the sections a document leaves out that ``docs:section`` names; the rest are counted
-SECTION_ADVICE = "Если требования опираются на них (общие правила, формат ошибок, данные), назовите их тоже: "
+SECTION_ADVICE = "если в них есть нужные требования, назовите их тоже: "
+SECTION_READ_ANYWAY = ". Общие правила и данные оттуда модель прочтёт и так, когда будет писать кейсы."
 
 
 def _docs_form(path: str, title: str) -> str:
@@ -418,7 +419,7 @@ def _docs_form(path: str, title: str) -> str:
 
 
 def section_rows(documents: Mapping[str, str], named: Mapping[str, Sequence[str]]) -> list[dict[str, Any]]:
-    """A warning for each document named by sections that has a part the model will not see: it reads the lines of the sections named and nothing else of the file.  The intro, and the
+    """A warning for each document named by sections that has a part the requirements will not be taken from: the requirements come from the lines of the sections named (the step that writes the cases still reads the whole file).  The intro, and the
     sections of the top level that no named section touches (up to ``SECTION_NAMES_SAID`` names): what a requirement leans on — the general rules, the format of errors, the data — is as
     likely there as anywhere.  The advice is the form of ``--docs`` with the sections named and the first left out; a heading no shell takes is said without it, and one that reads as a secret is never said."""
     rows = []
@@ -442,8 +443,8 @@ def section_rows(documents: Mapping[str, str], named: Mapping[str, Sequence[str]
         if target is None or any(quoted_line_rule(suffix, title) for title in said):
             fix = "если там определения или общие условия, перенесите их в названный раздел или назовите файл целиком: --docs " + run_scan.printed_or(path, path)
         else:
-            fix = SECTION_ADVICE + " ".join(_docs_form(path, title) for title in [*said, target])
-        rows.append(_row("docs:section", CASES, "WARN", f"из {path} модель увидит только названные разделы; не вошли: " + ", ".join(parts) + (f" и ещё {more}" if more > 0 else ""), fix))
+            fix = SECTION_ADVICE + " ".join(_docs_form(path, title) for title in [*said, target]) + SECTION_READ_ANYWAY
+        rows.append(_row("docs:section", CASES, "WARN", f"из {path} требования возьмутся только из названных разделов; не вошли: " + ", ".join(parts) + (f" и ещё {more}" if more > 0 else ""), fix))
     return rows
 
 
