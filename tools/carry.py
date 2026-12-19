@@ -959,19 +959,53 @@ def _own(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[s
                 functools.cache(lambda: run_blocks(root, str(attempt["attempt_id"]), state)))
 
 
+def _zephyr_template(project: Path, root: Path, attempt: Mapping[str, Any]) -> tuple[str | None, Mapping[str, Any]]:
+    """``(the project path of the template of Zephyr, the settings)`` of a run: the key ``projection.zephyr.template`` of the ``.skillsrc`` the run froze, where it names a file the
+    export reads as a template (``read_template`` passes — a file of the code, a path outside the project, a file that is no CSV of fields is none); ``(None, {})`` otherwise, and
+    where the ``.skillsrc`` of the project is not the one the run froze."""
+    from tools.run_journal import frozen_skillsrc_matches
+    from tools.zephyr_template_export import read_template  # the commands stand above the subject: loaded where the one reader of the template is asked
+
+    if frozen_skillsrc_matches(project, root, attempt) is not True:
+        return None, {}
+    try:
+        settings = json.loads((Path(project) / ".skillsrc").read_bytes())
+        return read_template(project, settings["projection"]["zephyr"]["template"]).path, settings
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):  # ``ZephyrTemplateError`` is a ``ValueError``
+        return None, {}
+
+
+def _by_the_template_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
+    """Whether the ``.skillsrc`` that the digest *earlier* belongs to is *settings* without the key ``projection.zephyr.template``: the digest is all the baseline of a run holds of the
+    file, so the bytes are written as the package writes the file (``init_skillsrc``: indent 2, a closing line break) and the digest of them must be that one — a file written
+    otherwise, or one that differs by anything more, is not proved to differ by the template alone (and stays a difference of the code)."""
+    rest = deepcopy(dict(settings))
+    del rest["projection"]["zephyr"]["template"]
+    for key in ("zephyr", "projection"):  # the objects that held that key alone go with it
+        holder = rest["projection"] if key == "zephyr" else rest
+        if not holder[key]:
+            del holder[key]
+    return "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier
+
+
 def code_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
                      files: Callable[[], dict[str, list[Any]]] | None = None) -> list[str]:
     """What keeps the cases of *source* — an earlier run as a reuse reads it: ``run_id``, ``root``, ``state``, ``attempt`` — out of this run besides
     the documents of the task: the inputs of the baseline other than the requirements and the inventory (``.skillsrc``, the profile, the module),
-    then every project file the two runs froze otherwise, in the inventory or in the context, the documents of either task aside.  Empty — the
-    code of the context is the same."""
+    then every project file the two runs froze otherwise, in the inventory or in the context, the documents of either task aside, and so is the template of the fields
+    of Zephyr (``_zephyr_template``) with the one key of ``.skillsrc`` that names it (``_by_the_template_alone``).  Empty — the code of the context is the same."""
     from tools.model_inputs import input_differences
 
-    other = [row["input"] for row in input_differences(source, root, attempt)
-             if row["input"] != "requirements" and not row["input"].startswith("inventory")]
+    differences = input_differences(source, root, attempt)
+    other = [row["input"] for row in differences if row["input"] != "requirements" and not row["input"].startswith("inventory")]
     from tools.model_inputs import strict_read
 
     aside = task_documents(project, root) | task_documents(project, source["root"])
+    template, settings = _zephyr_template(project, root, attempt)  # the template of the fields of Zephyr is read by the export alone: the cases do not rest on it
+    if template is not None:
+        aside = {*aside, template}
+        if any(row["input"] == ".skillsrc" and _by_the_template_alone(settings, row["source"]) for row in differences):
+            other, aside = [name for name in other if name != ".skillsrc"], {*aside, ".skillsrc"}
     mine = files() if files else _frozen_files(project, root, state, attempt, live=True)
     theirs = strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False))
     return list(dict.fromkeys([*other, *sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))]))  # a name once: ``.skillsrc`` is an input of the baseline and a file of the inventory
