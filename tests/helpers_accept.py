@@ -72,6 +72,7 @@ def java_run(project: Path, tool: str = "maven", held: dict[str, str] | None = N
     for path, text in files.items():
         (project / path).parent.mkdir(parents=True, exist_ok=True)
         (project / path).write_text(text, encoding="utf-8")
+    (project / wrapper).chmod(0o755)  # the wrapper of a project runs: on Linux ``materialize`` refuses the one without the right (Windows has no such right)
     (project / ".pilot-runs").mkdir()
     inventory = build_inventory(project, project, generated_roots=(project / ".pilot-runs",))
     by_path = {item["project_path"]: item["opaque_id"] for item in inventory["files"]}
