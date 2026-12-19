@@ -10,6 +10,10 @@ only that check calls this one and does not keep a copy of it.
 ``--pack-only`` is the gate of development for a *pack* — a delivery folder or a ``git archive`` — without pytest and ruff: the same three
 checks plus ``doctor``, run with the tools of this repository against the files of ``--root``.
 
+Under GitHub Actions (``GITHUB_ACTIONS=true``) the tests run with this module as a pytest plugin (``-p tools.ci_gate``): each failed test is one
+``::error title=<its name>::…`` line, which the run shows as an annotation that anyone who may read the repository can open — the log of a run is for
+signed-in users only.  Only the name of the test goes into the line, never the text of the failure.  Outside Actions the command is the same as ever.
+
 Exit codes: 0 — every check passed; 1 — a check failed; 2 — the gate could not run (a file, ruff or pytest is missing, a child could not
 start or ran longer than its limit).
 """
@@ -18,11 +22,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import sysconfig
 from pathlib import Path
-from typing import NamedTuple, Sequence
+from typing import Any, NamedTuple, Sequence
 
 from tools.json_cli import JsonArgumentParser
 
@@ -34,6 +39,7 @@ DEBT_RECORD = "tests/ruff_debt.json"
 # No tool carries a command that installs a package (``tests/test_sec1.py``): the message names the files that hold the pinned packages
 INSTALL = "requirements-dev.txt"
 INSTALL_PARALLEL = "requirements-dev.txt and .github/requirements-ci.txt"
+ANNOTATION_LIMIT = 30  # the lines ``::error`` of the failed tests one run prints; GitHub shows the first ten errors of a step, the others stay in the log
 
 
 class Check(NamedTuple):
@@ -58,6 +64,11 @@ def _ruff_command() -> list[str]:
     return [sys.executable, "-m", "ruff"]
 
 
+def _annotating() -> bool:
+    """Whether the gate runs under GitHub Actions: its tests then name the failed ones in lines ``::error`` (``Annotations``)."""
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
 def _checks(root: Path, pack_only: bool, jobs: int = 0, ruff_only: bool = False) -> tuple[Check, ...]:
     ruff = Check("ruff", "tests", "ruff", CHECK_TIMEOUT_SECONDS, [])
     if ruff_only:
@@ -71,8 +82,9 @@ def _checks(root: Path, pack_only: bool, jobs: int = 0, ruff_only: bool = False)
     if pack_only:
         return tuple(Check(f"tools.{path[6:-3]}", path, None, CHECK_TIMEOUT_SECONDS, [sys.executable, *arguments]) for path, arguments in modules)
     workers = ["-n", str(jobs), "--dist", "worksteal"] if jobs else []
+    plugin = ["-p", "tools.ci_gate"] if _annotating() else []  # this module names the failed tests in lines ``::error``
     pytest = Check("pytest", "tests", "xdist" if jobs else "pytest", PYTEST_PARALLEL_TIMEOUT_SECONDS if jobs > 1 else PYTEST_TIMEOUT_SECONDS,
-                   [sys.executable, "-m", "pytest", "-v", "-rs", *workers], INSTALL_PARALLEL if jobs else INSTALL)
+                   [sys.executable, "-m", "pytest", "-v", "-rs", *plugin, *workers], INSTALL_PARALLEL if jobs else INSTALL)
     return (*(Check(f"tools.{path[6:-3]}", path, None, CHECK_TIMEOUT_SECONDS, [sys.executable, *arguments]) for path, arguments in modules[:2]), ruff, pytest)
 
 
@@ -148,6 +160,70 @@ def main(argv: Sequence[str] | None = None) -> int:
         if code:
             return code
     return 0
+
+
+# ---- the plugin: the failed tests of a run of GitHub Actions, named in lines that the run shows as annotations ----
+
+def _escape(value: str, *, in_property: bool = False) -> str:
+    """The text of a command of Actions: ``%``, a carriage return and a line feed are written ``%25``, ``%0D``, ``%0A``; in a property (the ``title``) a colon and a comma too —
+    a name like ``tests/test_a.py::test_b[x,y]`` holds both."""
+    text = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return text.replace(":", "%3A").replace(",", "%2C") if in_property else text
+
+
+class Annotations:
+    """The lines ``::error title=<name of the test>::<what happened>`` of one run: each test once (every worker of xdist reports a file it cannot collect), at most
+    ``limit`` of them, and the line of the rest.  Only a name and a word go in, never the text of a failure: the repository is public, and so is an annotation."""
+
+    def __init__(self, limit: int = ANNOTATION_LIMIT) -> None:
+        self.limit, self.named, self.left = limit, set(), 0
+
+    def error(self, name: str, what: str) -> str | None:
+        """The line of a failed test, or None: it was named already, or the limit is reached (it is then counted for ``rest``)."""
+        if name in self.named:
+            return None
+        self.named.add(name)
+        if len(self.named) > self.limit:
+            self.left += 1
+            return None
+        return f"::error title={_escape(name, in_property=True)}::{_escape(what)}"
+
+    def rest(self) -> str | None:
+        """The line of the tests that no line named, or None."""
+        return f"::error title=ещё {self.left}::названы первые {self.limit} упавших тестов, остальные — в журнале прогона" if self.left else None
+
+
+_LIVE: dict[str, Any] = {"config": None, "notes": Annotations()}  # the config of the process that prints (the controller of xdist; a worker prints nothing)
+
+
+def pytest_configure(config: Any) -> None:
+    _LIVE["config"] = None if hasattr(config, "workerinput") else config
+
+
+def _write(line: str | None) -> None:
+    """The line on the terminal of pytest, at the start of a line: a command of Actions is read only there, and pytest may stand in the middle of ``collecting ...``."""
+    config = _LIVE["config"]
+    if config is None or not line:
+        return
+    writer = config.get_terminal_writer()
+    if getattr(writer, "width_of_current_line", 1):
+        writer.line()
+    writer.line(line)
+
+
+def pytest_runtest_logreport(report: Any) -> None:
+    if report.failed:
+        _write(_LIVE["notes"].error(report.nodeid, "упал" if report.when == "call" else "ошибка"))
+
+
+def pytest_collectreport(report: Any) -> None:
+    if report.failed:
+        _write(_LIVE["notes"].error(report.nodeid, "ошибка сбора"))
+
+
+def pytest_terminal_summary(terminalreporter: Any) -> None:
+    if _LIVE["config"] is not None:
+        _write(_LIVE["notes"].rest())
 
 
 if __name__ == "__main__":
