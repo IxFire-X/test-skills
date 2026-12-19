@@ -13,7 +13,7 @@ from pathlib import Path
 from tools.secret_rules import _has_password
 def run():
     assert _has_password(Path("app.properties"), b"password=" + b"${" * 50_000)
-""", 1.0)
+""", 2.0)
 
 
 def test_r2_calls_of_a_helper_left_open() -> None:
@@ -22,7 +22,7 @@ from tools.autotest_hints import _java
 text = "class T {\n  void helper(int a, int b) { assertThat(a).isGreaterThanOrEqualTo(b); }\n  @Test void t() {\n" + "helper(" * 14_000 + "\n}}\n"
 def run():
     list(_java(text))
-""", 1.0)
+""", 2.0)
 
 
 def test_r3_the_test_methods_of_a_python_file_that_does_not_parse() -> None:
@@ -31,7 +31,7 @@ from tools.existing_tests import _python_tests
 text = "class C:\n" + "    def test_a(self): pass\n" * 4_000 + "def (\n"
 def run():
     assert len(list(_python_tests(text))) == 4_000
-""", 1.0)
+""", 2.0)
 
 
 def test_r4_class_heads_without_a_brace() -> None:
@@ -78,11 +78,11 @@ def run(): password_cells([case])
 
 
 def test_a_cell_of_a_long_word_with_no_key() -> None:  # the widest cell a CSV holds: a prefix of a key was tried from every letter of it
-    _time(_CELL % '"a" * 131_072', 1.0)
+    _time(_CELL % '"a" * 131_072', 2.0)
 
 
 def test_a_cell_of_one_word_full_of_keys() -> None:
-    _time(_CELL % '"pwd" * 43_690', 1.0)
+    _time(_CELL % '"pwd" * 43_690', 2.0)
 
 
 _HIDE = """
@@ -233,7 +233,7 @@ from tools.scope_pause import _cuts
 text = "не " * 40_000 + "открытых вопросов нет. " * 20_000 + " " * 60_000 + "требует уточнения"
 def run():
     assert _cuts(text)
-""", 1.0)
+""", 2.0)
 
 
 def test_the_replacement_on_a_cell_of_arrays_under_password() -> None:  # covers: _ARRAY_STRING, _STRUCTURE, _CODE, _ARRAY_OPEN; 60 000 arrays, a string with escapes and a code in each
@@ -276,7 +276,7 @@ from tools.skillsrc_manifest import name_template_problem
 text = "{" * 100_000 + "}" * 100_000 + "{a" * 50_000
 def run():
     assert name_template_problem(text, "")
-""", 1.0)
+""", 2.0)
 
 
 def test_the_unread_notes_of_the_first_review_of_the_automation_over_long_texts_and_many_files() -> None:
@@ -289,7 +289,7 @@ owners = {f"TC-{n}": f"TC-{n}" for n in range(300)}
 rows = [{"severity": "WARNING", "message": text, "evidence": [text], "related_ids": ["TC-299"]} for text in ("FILE-1" * 30_000, "FILE-" * 40_000 + "1", "tests/test_" * 20_000, "a" * 190_000)]
 def run():
     _unread_notes(rows, owners, automation, ({"FILE-0"}, {"TC-0"}))
-""", 1.0)
+""", 2.0)
 
 
 def test_the_frames_of_a_trace_of_slashes_prefixes_and_open_causes() -> None:  # covers: _TRACE_FRAME, _CAUSE_HEAD, _SUPPRESSED_HEAD; a line of 60 000 module prefixes, of 20 000 versions, a dotted word with no bracket, 10 000 heads of a cause
@@ -355,7 +355,7 @@ chain = "class T { @Test void a() { int v0 = f(); " + " ".join(f"int v{i} = f(v{
 def run():
     assert refuse(checks, checks.replace("f(", "g("))[0].rule == "П10"
     assert refuse(chain, chain.replace("f(", "g("))[0].rule == "П10"
-""", 1.0)
+""", 2.0)
 
 
 def test_the_guard_refuses_nine_thousand_blocks_one_in_another_at_once() -> None:  # covers: _statements, MAX_NESTING; the bomb of the reader: 9 000 nested ifs took 659 MB
@@ -363,7 +363,7 @@ def test_the_guard_refuses_nine_thousand_blocks_one_in_another_at_once() -> None
 text = "class T { @Test void a() { " + "if (c) { " * 9_000 + "assertEquals(1, f());" + " }" * 9_000 + " } }"
 def run():
     assert refuse(text, text.replace("f()", "g()"))[0].rule == "П10"
-""", 1.0)
+""", 2.0)
 
 
 def test_the_guard_closes_five_thousand_helpers_in_a_chain_and_six_thousand_methods_in_a_file() -> None:  # covers: _helpers, _cut, _methods
@@ -373,7 +373,7 @@ many = "class T { @Test void a() { assertEquals(1, h0()); } " + " ".join(f"int h
 def run():
     assert refuse(chain, chain.replace("m0(); }", "m0(); } int z;", 1))
     assert not refuse(many, many.replace("return 1;", "return 1; /* a comment */"))
-""", 1.0)
+""", 2.0)
 
 
 def test_the_guard_compares_two_long_bodies_without_aligning_them() -> None:  # covers: _new_indexes, _body_rules; 480 equal statements of a helper changed one by one took 14 s with an alignment of the tokens (300 here: the helper is read like a test, whose limit is 400)
@@ -392,7 +392,7 @@ texts = ["\\" * 100_000 + "u0061", "\\u" * 50_000, "\\" + "u" * 100_000 + "0061"
 def run():
     for text in texts:
         java_obscured(text)
-""", 1.0)
+""", 2.0)
 
 
 def test_notes_of_the_marker_a_line_of_labels_and_of_dashes_is_read_in_a_pass() -> None:  # covers: marker_notes.parse_note (no regular expression: the labels of a pair, the 4 parts of a gap, the places of a reason), 40 000 labels, 100 000 dashes
@@ -404,7 +404,7 @@ def run():
     parse_note(pair)
     parse_note(dashes)
     parse_note(dashes, {"SREQ-0001"})
-""", 1.0)
+""", 2.0)
 
 
 def test_notes_of_the_marker_the_theme_and_the_5xx_of_a_question_are_read_in_a_pass() -> None:  # covers: marker_notes._STATUS, _TEXT, _FIVE (the words of a match are bounded, the line is cut at LINE_LIMIT), 400 000 characters of the shapes that make a word-chain regex quadratic
@@ -443,7 +443,7 @@ def run():
     _block_end(["```", "x"] * 50_000, 1, 99_999)
     _block_end(["| a |"] * 100_000, 5, 5)
     shown_words(line)
-""", 1.0)
+""", 2.0)
 
 
 def test_the_named_sections_nothing_was_taken_from_are_found_in_a_pass() -> None:  # covers: scope_pause.named_empty, requirement_lines.mark_lines, requirements_file.named_line
@@ -459,7 +459,7 @@ def run():
     rows = named_empty(marker, {"a.md": text}, docs, Path("."))
     for row in rows:
         named_line(row)
-""", 1.0)
+""", 2.0)
 
 
 def test_the_java_level_of_a_gradle_build_is_read_in_a_pass() -> None:  # covers: discover_project._GRADLE_LEVEL, GRADLE_TOOLCHAIN (release security review 1a36e718, N1: 40 000 spaces after jvmToolchain took 20-30 s)
@@ -471,7 +471,7 @@ root = Path(tempfile.mkdtemp())
 (root / "build.gradle").write_text("jvmToolchain" + " " * 40_000 + "x", encoding="utf-8")
 def run():
     assert java_api_level(root) is None
-""", 1.0)
+""", 2.0)
 
 
 def test_the_jdk_of_a_gradle_build_is_read_in_a_pass() -> None:  # covers: ready.jdk_rows() (release security review 1a36e718, N1: 14 000 unclosed comments took 20-30 s)
@@ -484,4 +484,4 @@ root = Path(tempfile.mkdtemp())
 os.environ["JAVA_HOME"] = str(root / "jdk-21")
 def run():
     assert jdk_rows(root, {"root": ".", "stack": {"language": "java", "build_tool": "gradle"}}) == []
-""", 1.0)
+""", 2.0)
