@@ -213,6 +213,20 @@ def test_the_set_is_the_same_whatever_the_order_the_batches_are_accepted(tmp_pat
     assert [number for number, _order in found["numbers"]] == sorted(number for number, _order in found["numbers"])  # the numbers go by the plan, not by the answers
 
 
+@pytest.mark.parametrize("order", [(2, 3, 4), (4, 3, 2), (3, 4, 2)])
+def test_the_set_is_the_same_when_every_batch_is_asked_before_any_is_answered(tmp_path: Path, capsys: pytest.CaptureFixture[str], order: tuple[int, ...]) -> None:
+    """All three take the first batch alone: the requests differ from those of the batches in turn, the set does not."""
+    reference = _reference_set(tmp_path, capsys)
+    run = build_run(tmp_path / "waves", limit=3)
+    _go(capsys, run, 1)
+    for index in (2, 3, 4):
+        assert _prepare(capsys, run, index)[0] == 0
+        write_slot(run["root"], _stage(run, index), run["values"][index - 1])
+    for index in order:
+        assert stage_call(capsys, "submit", run["root"], _stage(run, index))[0] == 0
+    assert _set_of(run) == reference
+
+
 def test_only_the_answer_that_completes_the_set_gives_the_candidate(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = build_run(tmp_path, limit=3)
     _go(capsys, run, 1)
@@ -299,15 +313,110 @@ def _receipt_of(run: dict, index: int) -> dict:
     return json.loads(next((run["root"] / "receipts").glob(f"*.prior-capabilities-{batch_id}.json")).read_text(encoding="utf-8"))["prior_capabilities"]
 
 
-def test_a_later_batch_takes_the_capabilities_of_the_first_one_only_and_the_receipt_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def _value_in_turn(run: dict, index: int) -> dict:
+    """What a run at one batch at a time gives the batch from the same journal: every earlier batch, no word of composition."""
+    state = pilot_state.derive_state(run["root"])
+    return dict(pilot_state._prior_capabilities_value(run["project"], run["root"], state, run["attempt_id"], run["plan"]["batches"][index - 1]["batch_id"], None))
+
+
+def test_a_batch_asked_in_turn_in_waves_has_the_receipt_of_a_run_at_one_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The batches one after another at limit 3: batch 3 sees the operations of batch 2, the receipt is byte for byte the one of limit 1 (no word of composition)."""
     run = build_run(tmp_path, limit=3)
+    _declare(run, 1, _capability("open"))
+    _declare(run, 2, _capability("close"))
     for index in (1, 2):
         _go(capsys, run, index)
     assert _prepare(capsys, run, 3)[0] == 0
     prior = _receipt_of(run, 3)
-    assert [row["batch_id"] for row in prior["fragment_digests"]] == [run["plan"]["batches"][0]["batch_id"]] and prior["composition"] == "first"
+    assert [item["capability_id"] for item in prior["operation_capabilities"]] == ["CAP-close", "CAP-open"] and "composition" not in prior
+    assert json.dumps(prior, sort_keys=True) == json.dumps(_value_in_turn(run, 3), sort_keys=True)
 
 
+def test_the_fourth_batch_asked_in_turn_in_waves_has_the_receipt_of_a_run_at_one_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    for index in (1, 2, 3):
+        _go(capsys, run, index)
+    assert _prepare(capsys, run, 4)[0] == 0
+    prior = _receipt_of(run, 4)
+    assert [row["batch_id"] for row in prior["fragment_digests"]] == [row["batch_id"] for row in run["plan"]["batches"][:3]] and "composition" not in prior
+    assert json.dumps(prior, sort_keys=True) == json.dumps(_value_in_turn(run, 4), sort_keys=True)
+
+
+def _wave_of_four(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> dict:
+    """Batches 1 and 2 accepted, 3 asked and not answered, 4 asked after it; each declares an operation of its own."""
+    run = build_run(tmp_path, limit=3)
+    for index, action in enumerate(("open", "close", "copy", "move"), start=1):
+        _declare(run, index, _capability(action))
+    for index in (1, 2):
+        _go(capsys, run, index)
+    assert _prepare(capsys, run, 3)[0] == 0 and _prepare(capsys, run, 4)[0] == 0
+    return run
+
+
+def test_a_batch_of_a_wave_takes_the_batches_accepted_by_its_request_and_the_receipt_says_which(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _wave_of_four(tmp_path, capsys)
+    prior = _receipt_of(run, 4)
+    assert [row["batch_id"] for row in prior["fragment_digests"]] == [row["batch_id"] for row in run["plan"]["batches"][:2]] and prior["composition"] == "accepted"
+    assert [item["capability_id"] for item in prior["operation_capabilities"]] == ["CAP-close", "CAP-open"]  # batch 3 is not accepted: its operation is not there
+
+
+def test_a_batch_of_a_wave_asked_with_the_first_batch_accepted_only_takes_it_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = build_run(tmp_path, limit=3)
+    _go(capsys, run, 1)
+    assert _prepare(capsys, run, 2)[0] == 0 and _prepare(capsys, run, 3)[0] == 0
+    prior = _receipt_of(run, 3)
+    assert [row["batch_id"] for row in prior["fragment_digests"]] == [run["plan"]["batches"][0]["batch_id"]] and prior["composition"] == "accepted"
+
+
+def test_the_receipt_of_a_wave_batch_stands_when_the_batches_it_did_not_take_are_accepted_later(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The check and the repeat of ``prepare`` take what the receipt names, not what the journal has by now."""
+    run = _wave_of_four(tmp_path, capsys)
+    before = _receipt_of(run, 4)
+    assert before["composition"] == "accepted" and len(before["fragment_digests"]) == 2
+    write_slot(run["root"], _stage(run, 3), run["values"][2])
+    assert stage_call(capsys, "submit", run["root"], _stage(run, 3))[0] == 0  # batch 3 is accepted now, the receipt of batch 4 does not name it
+    assert read_attempt_receipt(run["root"], run["attempt_id"], f"prior-capabilities-{run['plan']['batches'][3]['batch_id']}", "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"] == before
+    assert _prepare(capsys, run, 4)[0] == 0 and _receipt_of(run, 4) == before
+    write_slot(run["root"], _stage(run, 4), run["values"][3])
+    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 4))
+    assert code == 0 and said["result"]["candidate"]["cases"] == 4
+
+
+def _forged_prior(run: dict, index: int, named: tuple[int, ...], word: str | None = None) -> dict:
+    """A value of the prior capabilities of batch *index* that names the batches *named* (their operations, their digests) and says *word* — sealed as the code seals it."""
+    from tools.batch_assembly import with_digest
+
+    rows = [{"batch_id": run["plan"]["batches"][number - 1]["batch_id"], "digest": run["values"][number - 1]["digest"]} for number in named]
+    capabilities = sorted((item for number in named for item in run["values"][number - 1]["operation_capabilities"]), key=lambda item: item["capability_id"])
+    return with_digest({"schema_version": "1.0.0", "plan_digest": run["plan"]["digest"], "batch_id": run["plan"]["batches"][index - 1]["batch_id"],
+                        "fragment_digests": rows, "operation_capabilities": capabilities, **({"composition": word} if word else {})})
+
+
+def _publish_prior(run: dict, index: int, value: dict) -> None:
+    pilot_state.publish_bound(run["root"], run["attempt_id"], f"prior-capabilities-{run['plan']['batches'][index - 1]['batch_id']}", {"prior_capabilities": value})
+
+
+def _run_with_batches_1_2_and_4_accepted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> dict:
+    run = build_run(tmp_path, limit=3)
+    for index, action in enumerate(("open", "close", "copy", "move"), start=1):
+        _declare(run, index, _capability(action))
+    for index in (1, 2, 4):
+        _go(capsys, run, index)
+    return run
+
+
+def test_the_receipt_of_every_earlier_batch_with_no_word_is_the_one_the_check_takes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The control of the four that follow: the same helper makes a value that the check accepts."""
+    run = _run_with_batches_1_2_and_4_accepted(tmp_path, capsys)
+    _publish_prior(run, 3, _forged_prior(run, 3, (1, 2)))
+
+
+@pytest.mark.parametrize("named, word", [((1, 2, 4), None), ((2,), "accepted"), ((1, 2), "accepted"), ((1,), None)],
+                         ids=["a later batch named", "no first batch", "the word on a whole set", "a part with no word"])
+def test_a_receipt_that_names_what_the_journal_does_not_give_for_it_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str], named: tuple[int, ...], word: str | None) -> None:
+    run = _run_with_batches_1_2_and_4_accepted(tmp_path, capsys)
+    with pytest.raises(ValueError, match="invalid"):
+        _publish_prior(run, 3, _forged_prior(run, 3, named, word))
 def test_at_one_batch_the_capabilities_are_those_of_every_earlier_batch_and_the_receipt_has_no_new_word(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = build_run(tmp_path)
     for index in (1, 2):
@@ -333,15 +442,15 @@ def test_the_second_batch_takes_the_first_one_in_either_way(tmp_path: Path, caps
 def test_a_limit_changed_after_the_request_does_not_break_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     """The receipt says what it took; the check reads that, not the limit: a .skillsrc edited after the scan gives the defaults (``run_limits``) and the run goes on."""
     run = build_run(tmp_path, limit=3)
-    for index in (1, 2):
-        _go(capsys, run, index)
-    assert _prepare(capsys, run, 3)[0] == 0 and _receipt_of(run, 3)["composition"] == "first"
+    _go(capsys, run, 1)
+    assert _prepare(capsys, run, 2)[0] == 0 and _prepare(capsys, run, 3)[0] == 0 and _receipt_of(run, 3)["composition"] == "accepted"
     monkeypatch.setattr(pilot_state, "frozen_skillsrc_matches", lambda *_args: False)  # the file is no longer the one the run froze
     batch_id = run["plan"]["batches"][2]["batch_id"]  # the receipt is read afresh and still says what it took
-    assert read_attempt_receipt(run["root"], run["attempt_id"], f"prior-capabilities-{batch_id}", "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"]["composition"] == "first"
-    write_slot(run["root"], _stage(run, 3), run["values"][2])
-    code, said = stage_call(capsys, "submit", run["root"], _stage(run, 3))
-    assert code == 0, json.dumps(said, ensure_ascii=False)[:1500]
+    assert read_attempt_receipt(run["root"], run["attempt_id"], f"prior-capabilities-{batch_id}", "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"]["composition"] == "accepted"
+    for index in (3, 2):
+        write_slot(run["root"], _stage(run, index), run["values"][index - 1])
+        code, said = stage_call(capsys, "submit", run["root"], _stage(run, index))
+        assert code == 0, json.dumps(said, ensure_ascii=False)[:1500]
     assert _go(capsys, run, 4)["candidate"]["cases"] == 4
 
 

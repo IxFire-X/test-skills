@@ -234,6 +234,38 @@ def test_prior_capabilities_are_the_capabilities_of_the_earlier_batches_with_a_s
         prior_capabilities(plan, third, [fragments[0]])
 
 
+def test_prior_capabilities_of_the_batches_accepted_so_far_say_which_when_one_is_missing():
+    header, context, plan, fragments = _three_batch_fragments()
+    third = plan["batches"][2]["batch_id"]
+
+    value = prior_capabilities(plan, third, [fragments[0]], "accepted")
+
+    assert [row["batch_id"] for row in value["fragment_digests"]] == [plan["batches"][0]["batch_id"]] and value["composition"] == "accepted"
+    assert value["digest"] == with_digest({key: item for key, item in value.items() if key != "digest"})["digest"]
+
+
+def test_prior_capabilities_of_the_batches_accepted_so_far_are_the_old_value_when_none_is_missing():
+    header, context, plan, fragments = _three_batch_fragments()
+    third = plan["batches"][2]["batch_id"]
+
+    assert prior_capabilities(plan, third, fragments[:2], "accepted") == prior_capabilities(plan, third, fragments[:2])
+
+
+def test_prior_capabilities_of_the_batches_accepted_so_far_leave_a_later_batch_out():
+    header, context, plan, fragments = _three_batch_fragments()
+    second = plan["batches"][1]["batch_id"]
+
+    value = prior_capabilities(plan, second, [fragments[2], fragments[0]], "accepted")
+
+    assert [row["batch_id"] for row in value["fragment_digests"]] == [plan["batches"][0]["batch_id"]] and "composition" not in value
+
+
+def test_prior_capabilities_of_the_batches_accepted_so_far_want_the_first_batch():
+    header, context, plan, fragments = _three_batch_fragments()
+    with pytest.raises(BatchAssemblyError, match=plan["batches"][0]["namespace"]):
+        prior_capabilities(plan, plan["batches"][2]["batch_id"], [fragments[1]], "accepted")
+
+
 def test_a_later_batch_must_reuse_the_capabilities_of_the_earlier_ones_before_the_answer_is_recorded():
     header, context, plan, fragments = _three_batch_fragments()
     validate_fragment(fragments[1], plan, header, context, [fragments[0]])
