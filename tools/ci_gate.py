@@ -12,7 +12,8 @@ checks plus ``doctor``, run with the tools of this repository against the files 
 
 Under GitHub Actions (``GITHUB_ACTIONS=true``) the tests run with this module as a pytest plugin (``-p tools.ci_gate``): each failed test is one
 ``::error title=<its name>::…`` line, which the run shows as an annotation that anyone who may read the repository can open — the log of a run is for
-signed-in users only.  Only the name of the test goes into the line, never the text of the failure.  Outside Actions the command is the same as ever.
+signed-in users only.  Nine tests are named in a line of their own; the tenth line (``title=ещё N``) holds the names of the rest, a hundred at most, because GitHub
+shows ten errors of a step.  Only names go into the lines, never the text of a failure.  Outside Actions the command is the same as ever.
 
 Exit codes: 0 — every check passed; 1 — a check failed; 2 — the gate could not run (a file, ruff or pytest is missing, a child could not
 start or ran longer than its limit).
@@ -39,7 +40,8 @@ DEBT_RECORD = "tests/ruff_debt.json"
 # No tool carries a command that installs a package (``tests/test_sec1.py``): the message names the files that hold the pinned packages
 INSTALL = "requirements-dev.txt"
 INSTALL_PARALLEL = "requirements-dev.txt and .github/requirements-ci.txt"
-ANNOTATION_LIMIT = 30  # the lines ``::error`` of the failed tests one run prints; GitHub shows the first ten errors of a step, the others stay in the log
+ANNOTATION_LIMIT = 9  # the failed tests one run names in a line of their own: GitHub shows ten errors of a step, so the tenth line holds the names of the rest
+ANNOTATION_NAMES = 100  # the names that line holds; the others are counted ("и ещё M в журнале")
 
 
 class Check(NamedTuple):
@@ -173,10 +175,11 @@ def _escape(value: str, *, in_property: bool = False) -> str:
 
 class Annotations:
     """The lines ``::error title=<name of the test>::<what happened>`` of one run: each test once (every worker of xdist reports a file it cannot collect), at most
-    ``limit`` of them, and the line of the rest.  Only a name and a word go in, never the text of a failure: the repository is public, and so is an annotation."""
+    ``limit`` of them, and the line of the rest with their names (``names`` at most).  Only names and a word go in, never the text of a failure: the repository is
+    public, and so is an annotation."""
 
-    def __init__(self, limit: int = ANNOTATION_LIMIT) -> None:
-        self.limit, self.named, self.left = limit, set(), 0
+    def __init__(self, limit: int = ANNOTATION_LIMIT, names: int = ANNOTATION_NAMES) -> None:
+        self.limit, self.names, self.named, self.left = limit, names, set(), []
 
     def error(self, name: str, what: str) -> str | None:
         """The line of a failed test, or None: it was named already, or the limit is reached (it is then counted for ``rest``)."""
@@ -184,13 +187,18 @@ class Annotations:
             return None
         self.named.add(name)
         if len(self.named) > self.limit:
-            self.left += 1
+            self.left.append(name)
             return None
         return f"::error title={_escape(name, in_property=True)}::{_escape(what)}"
 
     def rest(self) -> str | None:
-        """The line of the tests that no line named, or None."""
-        return f"::error title=ещё {self.left}::названы первые {self.limit} упавших тестов, остальные — в журнале прогона" if self.left else None
+        """The line of the tests that no line named — their names, one after the other (``%0A`` is a line feed), the ones beyond ``names`` only counted — or None."""
+        if not self.left:
+            return None
+        shown = [_escape(name) for name in self.left[: self.names]]
+        if len(self.left) > len(shown):
+            shown.append(f"и ещё {len(self.left) - len(shown)} в журнале")
+        return f"::error title=ещё {len(self.left)}::" + "%0A".join(shown)
 
 
 _LIVE: dict[str, Any] = {"config": None, "notes": Annotations()}  # the config of the process that prints (the controller of xdist; a worker prints nothing)

@@ -378,16 +378,34 @@ def test_a_test_that_every_worker_reports_is_named_once() -> None:
     assert [notes.error("t.py", "ошибка сбора") for _ in range(4)].count(None) == 3 and notes.rest() is None
 
 
-def test_at_most_thirty_tests_are_named_and_the_rest_is_counted() -> None:
+def test_at_most_nine_tests_are_named_and_the_tenth_line_holds_the_names_of_the_rest() -> None:
     notes = ci_gate.Annotations()
     lines = [notes.error(f"t.py::test_{number}", "упал") for number in range(35)]
-    assert [line is None for line in lines] == [False] * 30 + [True] * 5
-    assert notes.rest() == "::error title=ещё 5::названы первые 30 упавших тестов, остальные — в журнале прогона"
+    assert [line is None for line in lines] == [False] * 9 + [True] * 26  # GitHub shows ten errors of a step: nine tests and the line of the rest
+    assert notes.rest() == "::error title=ещё 26::" + "%0A".join(f"t.py::test_{number}" for number in range(9, 35))
 
 
-def test_thirty_failed_tests_have_no_line_of_the_rest() -> None:
+def test_nine_failed_tests_have_no_line_of_the_rest_and_ten_have_one_with_the_name() -> None:
     notes = ci_gate.Annotations()
-    assert all(notes.error(f"t.py::test_{number}", "упал") for number in range(30)) and notes.rest() is None
+    assert all(notes.error(f"t.py::test_{number}", "упал") for number in range(9)) and notes.rest() is None
+    assert notes.error("t.py::test_9", "упал") is None and notes.rest() == "::error title=ещё 1::t.py::test_9"
+
+
+def test_the_line_of_the_rest_names_a_hundred_and_counts_the_others() -> None:
+    notes = ci_gate.Annotations()
+    for number in range(9 + 130):
+        notes.error(f"t.py::test_{number}", "упал")
+    rest = notes.rest()
+    assert rest is not None and rest.startswith("::error title=ещё 130::t.py::test_9%0At.py::test_10%0A")
+    assert rest.count("t.py::test_") == 100 and rest.endswith("t.py::test_108%0Aи ещё 30 в журнале"), rest[-80:]
+
+
+def test_the_names_of_the_rest_are_escaped_as_data_and_one_that_repeats_is_counted_once() -> None:
+    notes = ci_gate.Annotations(limit=1)
+    notes.error("t.py::first", "упал")
+    notes.error("t.py::a%b\r\nc:d,e", "упал")
+    notes.error("t.py::a%b\r\nc:d,e", "упал")  # the same test from another worker
+    assert notes.rest() == "::error title=ещё 1::t.py::a%25b%0D%0Ac:d,e"
 
 
 MINI = """import pytest
@@ -453,10 +471,12 @@ def test_fails(number):
 
 
 @pytest.mark.parametrize("workers", [(), ("-n", "2")], ids=["one-process", "workers"])
-def test_a_real_run_with_more_failures_than_the_limit_names_thirty_and_counts_the_rest(tmp_path: Path, workers: tuple[str, ...]) -> None:
+def test_a_real_run_with_more_failures_than_the_limit_names_nine_and_holds_the_rest_in_the_tenth_line(tmp_path: Path, workers: tuple[str, ...]) -> None:
     lines, output = _annotations_of(tmp_path, {"test_many.py": MANY}, *workers)
-    assert len(lines) == 31 and lines[-1] == "::error title=ещё 3::названы первые 30 упавших тестов, остальные — в журнале прогона", output[-1500:]
-    assert len({line for line in lines if line.endswith("::упал")}) == 30
+    named = [line.removeprefix("::error title=").removesuffix("::упал").replace("%3A%3A", "::") for line in lines if line.endswith("::упал")]
+    assert len(lines) == 10 and len(set(named)) == 9 and lines[-1].startswith("::error title=ещё 24::"), output[-1500:]
+    rest = lines[-1].split("::", 2)[2].split("%0A")  # the names of the others, one after the other
+    assert len(rest) == 24 and set(rest) | set(named) == {f"test_many.py::test_fails[{number}]" for number in range(33)}, (rest, named)
 
 
 def test_a_worker_of_xdist_prints_nothing_and_the_process_that_reports_does() -> None:
