@@ -1,0 +1,178 @@
+"""0.10.1, I6-b: one decision of which file to load into Zephyr, and the four places that say it — ``finish``/``status`` (``human_summary``), «Файлы для работы» of the report,
+«Что делать в Zephyr» of the report and the header of the page of the acceptance — name the same files, in every state of the template and in every kind of run.
+
+{first run, repeat with new cases, repeat with none, the whole set taken} x {no template, template set, file built}, by the real commands: ``finish``, ``status``, the export, the report."""
+from __future__ import annotations
+
+import contextlib
+import csv
+import io
+import json
+import re
+from pathlib import Path
+from typing import Callable
+
+import pytest
+
+from tests import test_profile_flows as flows
+from tests.test_carry_flow import _accepted_by_review, _all_carried, _answered, pack  # noqa: F401  (the fixture of the flow, taken by its name)
+from tests.test_zephyr_template import _template_bytes
+from tools import run_pipeline, run_report, zephyr_template_export
+
+FILE = re.compile(r"[\w.\-]+?\.zephyr-(?:scale|import)(?:\.только-новые-\d+)?\.csv")
+KINDS = ("first", "repeat", "empty", "whole")
+STATES = ("none", "set", "built")
+PLACES = ("summary", "files", "todo", "page")
+# the files each place must name, by the kind of the run: W — the file of the whole set, N — the file of the cases written anew
+WANT = {("first", "summary"): "W", ("first", "files"): "W", ("first", "todo"): "", ("first", "page"): "W",
+        ("repeat", "summary"): "WN", ("repeat", "files"): "W", ("repeat", "todo"): "WN", ("repeat", "page"): "WN",
+        ("empty", "summary"): "W", ("empty", "files"): "W", ("empty", "todo"): "W", ("empty", "page"): "W",
+        ("whole", "summary"): "W", ("whole", "files"): "W", ("whole", "todo"): "W", ("whole", "page"): "W"}
+
+
+def _settings(project: Path) -> None:
+    (project / "zephyr").mkdir(exist_ok=True)
+    (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes())
+    path = project / ".skillsrc"
+    settings = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    path.write_bytes(json.dumps({**settings, "projection": {"zephyr": {"template": "zephyr/stubs.csv"}}}).encode("utf-8"))
+
+
+def _json(main: Callable[[list[str]], int], *argv: str) -> dict:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        main(list(argv))
+    return json.loads(out.getvalue())
+
+
+def _section(text: str, head: str) -> str:
+    """The lines of the report from *head* to the next heading («Что делать в Zephyr») or to the blank line that ends the list («Файлы для работы»)."""
+    lines = text.splitlines()
+    start = next((index for index, line in enumerate(lines) if line.startswith(head)), None)
+    if start is None:
+        return ""
+    ends = (lambda line: line.startswith("## ")) if head.startswith("## ") else (lambda line: line == "")
+    return "\n".join(lines[start:next((index for index in range(start + 1, len(lines)) if ends(lines[index])), len(lines))])
+
+
+def _page_lines(root: Path) -> list[str]:
+    [page] = sorted((root / "published").glob("*.priemka.html"))
+    return json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0]).get("zephyr") or []
+
+
+def _places(project: Path, root: Path, summary: dict) -> dict[str, str]:
+    """What the four places say now: the line of ``finish`` or ``status`` (*summary*), the two parts of the report, the header of the page."""
+    run_report.write_report(project, root.name)
+    report = (root / "report.md").read_text(encoding="utf-8")
+    return {"summary": summary.get("human_summary", ""), "key": json.dumps(summary.get("zephyr_file"), ensure_ascii=False), "files": _section(report, "Файлы для работы:"),
+            "todo": _section(report, "## Что делать в Zephyr"), "page": "\n".join(_page_lines(root))}
+
+
+def _walk(project: Path, root: Path) -> dict[str, dict[str, str]]:
+    """One run through the three states of the template: closed with no template, the template put in the project, the export run."""
+    walked = {"none": _places(project, root, _json(run_pipeline.main, "finish", "--project", str(project), "--run", root.name))}
+    _settings(project)
+    walked["set"] = _places(project, root, _json(run_pipeline.main, "status", "--project", str(project), "--run", root.name))
+    [bundle] = sorted((root / "published").glob("*.zephyr-scale.csv"))
+    made = _json(zephyr_template_export.main, "--project", str(project), "--run", root.name, "--cases", str(bundle))
+    assert made["status"] == "ok", made
+    walked["built"] = _places(project, root, _json(run_pipeline.main, "status", "--project", str(project), "--run", root.name))
+    return walked
+
+
+def _fresh(pack: Path, tmp_path_factory: pytest.TempPathFactory, label: str) -> dict:  # noqa: F811  (the fixture of the flow)
+    run = flows._front(pack, tmp_path_factory.mktemp(label), "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, run)
+    return run
+
+
+def _built_run(kind: str, pack: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:  # noqa: F811  (the fixture of the flow)
+    """``(project, run folder)`` of a run of *kind*, its cases accepted by the review, not yet closed."""
+    if kind == "whole":
+        from tests.test_reuse_cases import _all, _follow, _source
+
+        source = _source(tmp_path_factory.mktemp("whole"))
+        followed = _follow(source)
+        _all(followed)
+        return source["run_root"].parents[1], followed["run_root"]
+    source = _fresh(pack, tmp_path_factory, kind)
+    if kind == "first":
+        return source["project"], source["run_root"]
+    root, attempt_id = _answered(pack, source) if kind == "repeat" else _all_carried(pack, source)
+    _accepted_by_review(pack, root, attempt_id)
+    return source["project"], root
+
+
+@pytest.fixture(scope="module", params=KINDS)
+def walked(request: pytest.FixtureRequest, pack: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[str, Path, Path, dict[str, dict[str, str]]]:  # noqa: F811  (the fixture of the flow)
+    project, root = _built_run(request.param, pack, tmp_path_factory)
+    return request.param, project, root, _walk(project, root)
+
+
+def _expected(root: Path, state: str) -> dict[str, str | None]:
+    """The names of the file of the whole set and of the file of the cases written anew that the state says to load: the file the export wrote where there is no template, the file by it where there is."""
+    [scale] = [path.name for path in (root / "published").glob("*.zephyr-scale.csv")]
+    second = next((path.name for path in (root / "published").glob("*.zephyr-scale.только-новые-*.csv")), None)
+    return {"W": scale if state == "none" else scale.replace(".zephyr-scale.", ".zephyr-import."),
+            "N": None if second is None else second if state == "none" else second.replace(".zephyr-scale.", ".zephyr-import."),
+            "scale": scale, "new_scale": second}
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize("state", STATES)
+def test_each_place_names_the_files_to_load_and_loads_no_other(walked: tuple, state: str, place: str) -> None:
+    kind, _project, root, said = walked
+    text, names = said[state][place], _expected(root, state)
+    wanted = WANT[(kind, place)]
+    assert (text != "") == (wanted != ""), (kind, state, place, text)
+    found = set(FILE.findall(text))
+    for letter in wanted:
+        assert names[letter] in found, (kind, state, place, text)
+    for stray in found - {names["W"], names["N"]}:  # the file the export wrote where the template is set: named only to say it is not to load
+        assert state == "set" and stray in (names["scale"], names["new_scale"]), (kind, state, place, stray, text)
+        assert "не грузите" in text[text.index(stray):text.index(stray) + 160], (kind, state, place, stray, text)
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_a_repeat_that_took_the_whole_set_says_the_same_in_every_place(walked: tuple, state: str) -> None:
+    kind, _project, _root, said = walked
+    if kind != "whole":
+        pytest.skip("only the repeat of the whole set")
+    for place in PLACES:
+        assert "загружать нечего: будут дубли" in said[state][place], (state, place, said[state][place])
+
+
+def test_the_key_names_both_files_in_each_state_and_is_built_only_with_both(walked: tuple) -> None:
+    kind, _project, root, said = walked
+    keys = {state: json.loads(said[state]["key"]) for state in STATES}
+    names = _expected(root, "none")
+    second = names["new_scale"]
+    assert [keys[state]["state"] for state in STATES] == ["none", "set", "built"]
+    if second is None:
+        assert not any(key for state in STATES for key in keys[state] if key.startswith("new_"))
+        return
+    assert Path(keys["none"]["new_file"]).name == second
+    assert Path(keys["set"]["new_file"]).name == second and Path(keys["set"]["new_import_file"]).name == second.replace(".zephyr-scale.", ".zephyr-import.")
+    assert Path(keys["built"]["new_file"]).name == second.replace(".zephyr-scale.", ".zephyr-import.") and "new_import_file" not in keys["built"]
+
+
+def _cases(path: Path) -> dict[str, list[list[str]]]:
+    """``{title: the rows of the case}`` of a CSV: the row that has a Name and the rows of its steps after it."""
+    rows = list(csv.reader(io.StringIO(path.read_bytes().decode("utf-8-sig"), newline="")))
+    name, found, current = rows[0].index("Name"), {}, None
+    for row in rows[1:]:
+        if row[name]:
+            current = found.setdefault(row[name], [])
+        current.append(row)
+    return found
+
+
+def test_the_second_file_by_the_template_holds_the_rows_the_whole_file_has_for_the_same_cases(walked: tuple) -> None:
+    kind, _project, root, _said = walked
+    if kind != "repeat":
+        pytest.skip("only a repeat that wrote cases anew has a second file")
+    whole, second = (next((root / "published").glob(pattern)) for pattern in ("*.zephyr-import.csv", "*.zephyr-import.только-новые-*.csv"))
+    only, everything = _cases(second), _cases(whole)
+    assert only and set(only) <= set(everything) and len(only) < len(everything)
+    assert all(only[title] == everything[title] for title in only)  # the fields of the template, «Автоматизирован», the steps
+    assert csv.reader(io.StringIO(second.read_bytes().decode("utf-8-sig"))).__next__() == csv.reader(io.StringIO(whole.read_bytes().decode("utf-8-sig"))).__next__()
