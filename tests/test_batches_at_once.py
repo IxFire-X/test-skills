@@ -660,6 +660,33 @@ def test_every_batch_and_the_rework_answered_status_names_no_ready_batch(monkeyp
     assert stage_steps._ready_batches(Path("."), {"events": []}, "a", parts, [], parts[-1]) is None
 
 
+# ---- the words for the tester -------------------------------------------------------------------------------------------------
+
+def _guide(name: str) -> str:
+    return " ".join((ROOT / name).read_text(encoding="utf-8").split())
+
+
+def test_usage_tells_the_key_its_range_its_default_and_how_to_turn_it_on() -> None:
+    text = _guide("USAGE.md")
+    assert "`limits.parts_at_once`, число от 1 до 10, по умолчанию 1" in text and '"limits": {"parts_at_once": 3}' in text
+    assert "возьмёт новый прогон — `scan --new-run`" in text
+
+
+def test_usage_tells_what_the_waves_give_and_what_they_cost() -> None:
+    text = _guide("USAGE.md")
+    assert "генератор 36,5 \u2192 26,6 мин" in text and "прогон до принятого ревью 52,3 \u2192 43,2 мин" in text and "11 из 11" in text
+    assert "позже принятая получает отказ со всеми расхождениями и один повтор" in text and "на документе в одну-две пачки ничего не меняется" in text
+
+
+def test_how_to_use_says_the_run_stays_with_the_main_agent_when_the_batches_go_at_once() -> None:
+    assert "основной агент отдаёт субагентам только части разметки и пачки кейсов — сам прогон остаётся за ним" in _guide("HOW-TO-USE.md")
+
+
+def test_the_schema_says_the_limit_holds_the_batches_of_the_generator() -> None:
+    schema = json.loads((ROOT / "schemas" / "skillsrc.schema.json").read_text(encoding="utf-8"))
+    assert "batches of the test-case generator" in schema["$defs"]["limits"]["properties"]["parts_at_once"]["description"]
+
+
 def test_the_sample_generator_run_of_two_batches_goes_as_it_went(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The two batches of the plain fixture one after another: the second's request holds both the first's capabilities, no word of waves."""
     run = generator_run(tmp_path)

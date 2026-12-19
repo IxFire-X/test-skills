@@ -229,6 +229,14 @@ def test_more_than_ten_or_less_than_one_is_refused_with_the_key_the_range_and_a_
     assert "limits.parts_at_once" in caught.value.fix and value in caught.value.fix
 
 
+@pytest.mark.parametrize("value", ["0", "11"])
+def test_the_refusal_of_a_number_out_of_range_names_the_batches_of_the_generator_too(value: str) -> None:
+    """The limit holds the batches of the generator beside the parts of the marker (C26 step 3): the words of the refusal say so."""
+    with pytest.raises(SkillsrcError) as caught:
+        parse_skillsrc_bytes(_skillsrc('{"parts_at_once":%s}' % value))
+    assert "частей разметки и пачек генератора" in str(caught.value) and "части и пачки идут по одной" in caught.value.fix
+
+
 def test_a_part_count_that_is_not_a_whole_number_is_refused() -> None:
     for value in ("2.5", '"2"', "true"):
         with pytest.raises(SkillsrcError):

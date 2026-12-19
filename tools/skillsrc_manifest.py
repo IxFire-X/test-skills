@@ -78,9 +78,9 @@ def _validate_parts_at_once(document: Mapping[str, Any]) -> None:
     value = limits.get("parts_at_once") if isinstance(limits, Mapping) else None
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)) or 1 <= value <= PARTS_AT_ONCE_MAX:
         return  # absent, or not a number (the schema says what it is)
-    cause = f"limits.parts_at_once: {value} — частей разметки разом от 1 до {PARTS_AT_ONCE_MAX}, по умолчанию 1"
+    cause = f"limits.parts_at_once: {value} — частей разметки и пачек генератора разом от 1 до {PARTS_AT_ONCE_MAX}, по умолчанию 1"
     raise SkillsrcError("schema_invalid", cause, [{"path": "/limits/parts_at_once", "message": cause}],
-                        fix=f"причина: {cause}. Поставьте в limits.parts_at_once число от 1 до {PARTS_AT_ONCE_MAX} или уберите ключ (части идут по одной); остальное в файле оставьте как есть")
+                        fix=f"причина: {cause}. Поставьте в limits.parts_at_once число от 1 до {PARTS_AT_ONCE_MAX} или уберите ключ (части и пачки идут по одной); остальное в файле оставьте как есть")
 
 
 def _validate_test_levels(document: Mapping[str, Any]) -> None:
