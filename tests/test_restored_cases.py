@@ -163,7 +163,7 @@ def test_the_report_and_the_analyst_name_the_rejected_case_of_the_csv(tmp_path: 
     assert report["acceptance"]["restored"] == [kept] and report["import"]["verdicts"]["restored"] == [{"row": row, "key": kept["key"]}]
     assert row not in [item["row"] for item in report["import"]["verdicts"]["unchanged"]]
     assert f"Из CSV отклонено ревью и вошло в выгрузку прежним: {name} (строка {row}); коды замечаний: REVIEW_NOTE." in markdown
-    assert "(2 кейса + 1 из CSV как были)" in markdown and "отклонены ревью, в выгрузке как в CSV: 1 (строки {row})".format(row=row) in markdown
+    assert "(2 кейса + 1 из CSV как были; поля — из шаблона zephyr/stubs.csv)" in markdown and "отклонены ревью, в выгрузке как в CSV: 1 (строки {row})".format(row=row) in markdown
     assert FINDING not in markdown + json.dumps(report, ensure_ascii=False) and title not in markdown + json.dumps(report, ensure_ascii=False)  # the texts are the analyst's only
     assert f"- строка {row}" + (", Key PC-T1" if number == 1 else "") + f" — отклонён ревью, в выгрузку вошёл прежним (как в CSV): «{title}»" in questions
     assert f"замечание ревьюера: {FINDING}" in questions and (number == 1) == ("Key нет: Zephyr создаст дубль" not in questions)
