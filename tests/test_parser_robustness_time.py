@@ -504,7 +504,7 @@ _TABLE_HEAD = r"""
 import sys, time, tempfile
 from pathlib import Path
 from tools import (automation_text as at, carry, case_projections as cp, design_hints as dh, doc_sections as ds, next_step as ns, project_inventory as pi,
-                   ready as rd, repair_circle as rc, review_canaries as rv, run_journal as rj, scope_pause as sp, step_size as ss)
+                   java_text as jt, ready as rd, repair_circle as rc, review_canaries as rv, run_journal as rj, scope_pause as sp, step_size as ss)
 ROWS = []
 def row(covers, call, *builders):
     ROWS.append((covers, call, builders))
@@ -597,6 +597,7 @@ def venv_of(text):
     return root
 row("_packages_visible", lambda root: rd._packages_visible(root / "venv", root), lambda n: venv_of("include-system-site-packages" + " " * n + "x"), lambda n: venv_of("include-system-site-packages = tru\n" * (n // 36)), lambda n: venv_of("include-system-site-packages\t" * (n // 29)),
     lambda n: venv_of("\n" * n))
+row("_ESCAPE", jt.java_obscured, lambda n: "\\" * n, lambda n: "\\" * n + "x", lambda n: "\\" * n + "u" + "x", lambda n: "\\" * (n // 2) + "u" * (n // 2) + "x", lambda n: "\\u" * (n // 2) + "\\" * 3)
 row("files_with_tests", lambda pair: ss.files_with_tests(*pair), lambda n: ([{"basis": "код", "path": "x/" + "я" * n}], "sha256:" + "a" * 64, ["я" * n]), lambda n: ([{"basis": "код", "path": f"x/{i}.txt"} for i in range(n // 8)], "sha256:" + "a" * 64, [f"FILE-{i}" for i in range(50)]))
 """,
 }
