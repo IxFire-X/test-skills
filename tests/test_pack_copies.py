@@ -148,7 +148,7 @@ def test_the_walk_of_the_folders_finds_the_copies_the_walk_of_the_files_finds(tm
 
 
 def test_the_row_of_ready_looks_at_folders_and_walks_no_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import ready, stack_catalog
+    from tools import stack_catalog
 
     (tmp_path / "project").mkdir()
     project = _project(tmp_path / "project")
@@ -160,6 +160,32 @@ def test_the_row_of_ready_looks_at_folders_and_walks_no_files(tmp_path: Path, mo
 
     monkeypatch.setattr(stack_catalog, "confined_files", walked)
     assert _rows_for(project, running)[0]["message"] == "в проекте две копии пакета: skills/old; эта — skills/new."
+
+
+def test_ready_walks_the_files_of_the_project_no_more_times_for_the_row_of_the_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from tools import ready, stack_catalog
+
+    (tmp_path / "project").mkdir()
+    project = _project(tmp_path / "project")
+    _copy(project / "skills" / "old")
+    real, calls = stack_catalog.confined_files, []
+
+    def counted(root: Path) -> list[Path]:
+        calls.append(root)
+        return real(root)
+
+    for module in list(sys.modules.values()):  # every module that took the name on import
+        if getattr(module, "__name__", "").startswith("tools") and getattr(module, "confined_files", None) is real:
+            monkeypatch.setattr(module, "confined_files", counted)
+    with monkeypatch.context() as patched:
+        patched.setattr(ready, "copies_rows", lambda _project: [])
+        ready.check(project, ["docs/feature.md"], "cases-only-v1")
+    without = len(calls)
+    calls.clear()
+    rows = ready.check(project, ["docs/feature.md"], "cases-only-v1")["checks"]
+    assert any(row["id"] == "copies" for row in rows) and len(calls) == without > 0
 
 
 def test_the_check_of_ready_carries_the_row_of_the_copy(tmp_path: Path) -> None:

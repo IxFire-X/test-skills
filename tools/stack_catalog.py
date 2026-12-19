@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Iterator
 
 if __package__:
     from .confined_output import is_reparse as _is_reparse
@@ -59,6 +59,19 @@ FOREIGN_STACK_SIGNS = (("*.csproj", ".NET"), ("*.fsproj", ".NET"), ("*.vbproj", 
                        ("build.sbt", "Scala"), ("pubspec.yaml", "Dart"))
 
 
+def _walk(root: Path) -> Iterator[tuple[Path, list[str]]]:
+    """``(folder, names of its files)`` of the walk below *root* without following links, the folders left out in their place (``tools.scan_rules``) and the links never entered: the one walk of
+    ``confined_files`` and of ``confined_dirs``."""
+    for current, dirs, files in os.walk(root, followlinks=False):
+        base = Path(current)
+        try:
+            parents = base.relative_to(root).parts
+        except ValueError:
+            parents = ()
+        dirs[:] = sorted(name for name in dirs if not is_ignored_dir(parents, name) and not _is_reparse(base / name))
+        yield base, sorted(files)
+
+
 def confined_files(root: Path) -> list[Path]:
     """Walk root without following links, skipping directories left out in their place (tools.scan_rules)."""
     root = Path(root)
@@ -67,14 +80,8 @@ def confined_files(root: Path) -> list[Path]:
     except OSError:
         return []
     found: list[Path] = []
-    for current, dirs, files in os.walk(root, followlinks=False):
-        base = Path(current)
-        try:
-            parents = base.relative_to(root).parts
-        except ValueError:
-            parents = ()
-        dirs[:] = sorted(name for name in dirs if not is_ignored_dir(parents, name) and not _is_reparse(base / name))
-        for name in sorted(files):
+    for base, files in _walk(root):
+        for name in files:
             path = base / name
             if _is_reparse(path):
                 continue
@@ -84,6 +91,13 @@ def confined_files(root: Path) -> list[Path]:
                 continue
             found.append(path)
     return found
+
+
+def confined_dirs(root: Path) -> list[Path]:
+    """The folders ``confined_files`` walks, the root among them: the same walk, no look at a file."""
+    return [base for base, _files in _walk(Path(root))]
+
+
 PACK_MANIFEST_FIELDS = ("package_version", "skill_pack_digest", "delivery_profiles", "stage_registry")  # the fields of ``release/manifest.json`` of this package: no other file of that name has them
 _PACK_MANIFEST_LIMIT = 4 * 1024 * 1024
 
@@ -103,14 +117,20 @@ def is_pack_copy(directory: Path) -> bool:
 
 def pack_copies(root: Path, own: Path | None = None, files: Iterable[Path] | None = None) -> list[Path]:
     """The folders below the project *root* that hold another copy of the package — not *own*, the one that runs, and never the project itself or a folder the project lies in.  Found among *files*
-    (the files ``confined_files`` gives, where the caller has them) by the place of ``SKILL.md``; the folders ``confined_files`` leaves out (``.tools``) are not looked into: they are no part of the project."""
+    (the files ``confined_files`` gives, where the caller has them) by the place of ``SKILL.md``; without them by the folders ``confined_dirs`` gives (the walk of the folders only: ``skills/orchestrate``
+    must be one of them, as the folder of ``SKILL.md`` is where the files are walked).  The folders ``confined_files`` leaves out (``.tools``) are not looked into: they are no part of the project."""
     root = Path(root).resolve()
+    own_path = None if own is None else Path(own).resolve()
+    if files is None:
+        walked = set(confined_dirs(root))
+        places = [base.parent.parent for base in walked if base.name == "orchestrate" and base.parent.name == "skills" and base.parent in walked]
+    else:
+        places = [path.parent.parent.parent for path in files if path.name == "SKILL.md" and path.parent.name == "orchestrate" and path.parent.parent.name == "skills"]
     kept = set()
-    for path in confined_files(root) if files is None else files:
-        if path.name == "SKILL.md" and path.parent.name == "orchestrate" and path.parent.parent.name == "skills":
-            candidate = path.parent.parent.parent.resolve()
-            if root in candidate.parents and candidate != (None if own is None else Path(own).resolve()) and is_pack_copy(candidate):
-                kept.add(candidate)
+    for place in places:
+        candidate = place.resolve()
+        if root in candidate.parents and candidate != own_path and is_pack_copy(candidate):
+            kept.add(candidate)
     return sorted(kept)
 
 
