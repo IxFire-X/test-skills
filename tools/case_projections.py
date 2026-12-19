@@ -124,20 +124,9 @@ def escape_human(value: str, *, cell: bool = False) -> str:
 
 def _markdown_human_blocks(value: str, *, literal: bool = False, escape: Any = escape_inline) -> list[str]:
     value = value.replace("\r\n", "\n").replace("\r", "\n").strip()
-    trailing_json: str | None = None
-    source_lines = value.splitlines()
-    for index, line in enumerate(source_lines):
-        if not line.lstrip().startswith(("{", "[")):
-            continue
-        candidate = "\n".join(source_lines[index:]).strip()
-        try:
-            parsed = json.loads(candidate)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(parsed, (dict, list)):
-            value = "\n".join(source_lines[:index]).strip()
-            trailing_json = candidate
-            break
+    prose, trailing_json = _trailing_json(value)  # the reader that reads in place, tries only a line that can open JSON and does not stop on a nesting too deep to parse
+    if trailing_json is not None:
+        value = prose
 
     rendered: list[str] = []
     for paragraph in value.split("\n\n"):
