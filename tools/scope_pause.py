@@ -31,6 +31,7 @@ REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a
 LISTED = 20  # the gaps `status` lists inline; the whole list is the draft questions-for-analyst.md
 ROUND_LINE = "без остановки: круг вопросов уже был в прогоне {run}, документ с тех пор правили"  # the line of the report where a round was before the run
 ROUNDS_READ = 5  # the earlier runs of the project `round_before` reads; past them the run stops as usual
+THROUGH = "through"  # what ``_fixed`` says of a run the round of an earlier one let go on to its plan: it stopped nowhere, and what stood before it stands after it
 ANCHOR = 40  # characters of the start of the words of an earlier requirement looked for at the start of the lines of the document as it is now
 LABEL_ROOM = 12  # characters the mark of a requirement («FR-02.») may take before them
 BARE = str.maketrans({"*": None, "`": None, "|": " "})  # the markup of a line of the document the marking leaves out: bold, code, the cell of a table
@@ -643,16 +644,18 @@ def _earlier(path: Path) -> tuple[Mapping[str, Any], str, Mapping[str, Any]] | N
     return None if marker is None else (state, attempt_id, marker)
 
 
-def _fixed(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool | None:
+def _fixed(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool | str | None:
     """What the record of the earlier run *path* says of its stop by itself — True: the human's decision is in it, or his request stands, or nothing else is there and a reason of the
-    marker holds with no round before it; False: a plan is published and no decision (a package that had no such reason, ``--no-pause``, a run let go on by a round), or no reason holds;
+    marker holds with no round before it; False: a plan is published and no decision and no reason of the marker holds (a package that had no such reason) or ``--no-pause`` was asked, or no reason holds;
+    ``THROUGH``: a plan is published, no decision, a reason of the marker holds and nobody asked ``--no-pause`` — the round of an earlier run let it go on and the human went on past it;
     None: a reason of the marker holds and the run stopped only if its own round did not lift it."""
     state, attempt_id, marker = read
     if read_decision(path, attempt_id, state) is not None:
         return True
-    if plan_of(path, attempt_id, state) is not None:
-        return False
     request = _request(path)
+    if plan_of(path, attempt_id, state) is not None:
+        held = gap_rows(marker) or theme_rows(marker) or cut_gaps(marker, path, attempt_id, state, set(), frozenset())
+        return THROUGH if held and not request.get("no_pause") else False
     if request.get("no_pause"):
         return False
     if request.get("pause"):
@@ -672,7 +675,8 @@ def _brought(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]],
 
 
 def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]], texts: Callable[[], Mapping[str, str]]) -> bool:
-    """Whether the earlier run *path* stopped — by its own record, not by a count of today's rules over its marking (``_fixed``).  A run that stands on a reason of the marker and was left
+    """Whether the earlier run *path* stopped — by its own record, not by a count of today's rules over its marking (``_fixed``).  A run the round of an earlier one let go on to its plan is a link of the chain (``THROUGH``):
+    the run after it is asked what the run before it was.  A run that stands on a reason of the marker and was left
     before its plan stopped if it had a reason its own round (the earlier run it went on after, one level down) did not show (``_brought``: it stopped on the new), or else only if that round did
     not lift it: it did not stop where that one did.  The chain is walked, not recursed, and not more than ``ROUNDS_READ`` runs deep; a longer one is no stop (the run asked about stops as usual).
     *texts*: the documents of the run asked about, as it holds them."""
@@ -682,9 +686,14 @@ def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]],
     for _ in range(ROUNDS_READ):
         with as_recorded(path):
             fixed = _fixed(path, read)
-            found = _nearest(path, read[1], read[0]) if fixed is None else None
+            found = _nearest(path, read[1], read[0]) if fixed is None or fixed == THROUGH else None
+        if fixed == THROUGH:  # it went on to its plan on the round of an earlier run, nothing was asked there: the run before it says what it says, the parity of the rounds stays
+            if found is None:
+                return False  # nothing before it carries a stop
+            path, read = found
+            continue
         if fixed is not None:
-            return fixed if flips % 2 == 0 else not fixed
+            return bool(fixed) if flips % 2 == 0 else not fixed
         if found is None:
             return flips % 2 == 0  # nothing is before it: it stands on its pause
         if _brought(path, read, found, texts):

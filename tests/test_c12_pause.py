@@ -1,6 +1,6 @@
 """C12 step 2: when the run stops after the marking, and why.  Four reasons, each named: a gap, a mark of «unset» (TBD), the document does not say by which status or text
 to answer (the questions of the marker), and the human's own request (``scan --pause``).  One stop a run, and not twice in a row: the nearest earlier run of the project
-with other bytes of the document decides — it stopped, so this one goes on (the questions go to the file); it did not, so this one stops as usual.
+with other bytes of the document decides — it stopped, so this one goes on (the questions go to the file); it did not, so this one stops as usual.  A run that went on to its plan on a round and with no answer is a link of the chain: the human went on past the same questions.
 The runs here go by the public commands."""
 from __future__ import annotations
 
@@ -227,14 +227,14 @@ def test_the_run_after_the_edit_of_a_stopped_one_goes_on(tmp_path: Path, monkeyp
     assert scope["pending"] is False and scope["round"] == first.name and scope["gaps"] and scope["reasons"]  # the reasons stay named: the report says what was left
 
 
-def test_stop_then_edit_then_no_stop_then_edit_then_stop_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_stop_then_edit_then_no_stop_then_edit_then_no_stop_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _run(tmp_path, monkeypatch, capsys, [GAP])
     second = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
     assert _scope(second)["pending"] is False
     code, out = submit_plan(capsys, second)  # it went on: its record is a plan without the answer of the human
     assert code == 0, out
     third = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED_AGAIN))
-    assert third["pending"] is True and third["round"] is None  # the nearest run with other bytes did not stop
+    assert third["pending"] is False and third["round"] == second.name  # the human went on past the same questions: v0.10.1 asks them once (v0.10.0 asked them again here)
 
 
 def test_a_run_with_a_plan_and_no_answer_did_not_stop_whatever_the_rules_say_of_it_today(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
