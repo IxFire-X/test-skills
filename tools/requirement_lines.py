@@ -354,14 +354,15 @@ def mark_origins(requirements: Sequence[Mapping[str, Any]], marks: Mapping[str, 
     return found
 
 
-def mark_said(mark: str, origin: str | None = None) -> str:
+def mark_said(mark: str, origin: str | None = None, many: bool = False) -> str:
     """Where a mark of unset stands, in the words of the pause, the report and the page: the document's own mark «в тексте «X»», the one only the marker wrote — named as the marker's, with what
-    the line of the document lacks, the one of a line that cannot be read — as the record's."""
+    the line of the document lacks, the one of a line that cannot be read — as the record's.  *many*: the words over a group of requirements (the lines of the document, not the line)."""
+    lines = "в строках документа" if many else "в строке документа"
     if origin == ORIGIN_MARKER:
-        return f"разметка пометила неясным: «{mark}» (в строке документа этих слов нет)"
+        return f"разметка пометила неясным («{mark}»; {lines} этих слов нет)" if many else f"разметка пометила неясным: «{mark}» ({lines} этих слов нет)"
     if origin == ORIGIN_UNSEEN:
-        return f"в записи разметки «{mark}» (строка документа не прочитана)"
-    return f"в тексте «{mark}»"
+        return f"в записи разметки «{mark}» ({'строки документа не прочитаны' if many else 'строка документа не прочитана'})"
+    return f"в тексте «{mark}»" if mark else "в тексте помечено неясным"
 
 
 def doubt_said(row: Mapping[str, Any]) -> str:

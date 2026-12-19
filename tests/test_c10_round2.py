@@ -298,7 +298,7 @@ def test_the_line_of_the_unclear_requirements_does_not_say_the_run_did_not_stop_
     assert submit_plan(capsys, root)[0] == 0
     write_report(root.parent.parent, root.name)
     text = (root / "report.md").read_text(encoding="utf-8")
-    assert f"- без кейсов: 1 требование ({FIRST}) — ожидаемый результат не задан, в документе помечено неясным; вопросы аналитику — questions-for-analyst.md\n" in text, text
+    assert f"- без кейса: 1 требование ({FIRST}) — ожидаемый результат не задан; строка документа не прочитана у {FIRST}; вопросы аналитику — questions-for-analyst.md\n" in text, text
     assert "прогон не останавливался" not in text
 
 
@@ -310,7 +310,7 @@ def test_a_requirement_the_human_left_out_keeps_its_question_and_its_place_on_th
     assert submit_plan(capsys, root)[0] == 0
     write_report(root.parent.parent, root.name)
     assert "TBD" in (root / "questions-for-analyst.md").read_text(encoding="utf-8")
-    assert f"Охват 1 из 2: {FIRST} вынесено — в тексте «TBD»." in (root / "report.md").read_text(encoding="utf-8").splitlines()[:6]
+    assert f"Охват 1 из 2 записей разметки: {FIRST} вынесено — в записи разметки «TBD» (строки документа не прочитаны)." in (root / "report.md").read_text(encoding="utf-8").splitlines()[:6]
 
 
 def test_a_requirement_with_no_mark_the_human_left_out_is_not_on_the_line_of_the_marks(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

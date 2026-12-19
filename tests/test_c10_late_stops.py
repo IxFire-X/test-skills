@@ -178,7 +178,7 @@ def test_the_first_line_of_the_report_says_which_requirements_the_code_left_out_
     assert submit_plan(capsys, root)[0] == 0
     write_report(root.parent.parent, root.name)
     report = (root / "report.md").read_text(encoding="utf-8").splitlines()
-    assert f"Охват 1 из 2: {FIRST} вынесено — в тексте «TBD»." in report[:6], report[:12]  # before «Гарантия», with or without the block of the review
+    assert f"Охват 1 из 2 записей разметки: {FIRST} вынесено — в записи разметки «TBD» (строки документа не прочитаны)." in report[:6], report[:12]  # before «Гарантия», with or without the block of the review
 
 
 # ---- 9. one clock -----------------------------------------------------------------------------------------------------------------------------

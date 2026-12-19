@@ -31,7 +31,7 @@ def test_the_header_tells_model_calls_from_code_steps_and_sreq_from_creq(tmp_pat
     assert counts["canonical_requirements"] == len(document["requirements"])
     assert counts["code_steps"] == 0
     assert f"Шагов модели {counts['model_calls']}, шагов кодом 0" in markdown
-    assert f"исходных SREQ {counts['source_requirements']}, канонических CREQ {counts['canonical_requirements']}" in markdown
+    assert f"требований документа {counts['source_requirements']} (SREQ), канонических записей {counts['canonical_requirements']} (CREQ)" in markdown
 
 
 def test_a_controller_merge_is_counted_as_a_step_of_code(tmp_path: Path) -> None:

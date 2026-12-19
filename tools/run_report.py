@@ -1908,20 +1908,75 @@ def _scope_lines(report: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _named(report: Mapping[str, Any]) -> tuple[Mapping[str, str], Mapping[str, Any] | None]:
+    """``(requirement id -> its number on the page, the count of the page)``: the requirements of the document, as the person reads them, where the report has a page; else the ids of the marker and ``None``."""
+    facts = (report.get("page") or {}).get("facts") or {}
+    scope = (facts.get("summary") or {}).get("scope")
+    return (facts.get("said") or {}).get("SREQ-") or {}, scope if scope and facts.get("said") else None
+
+
+def _names_said(whole: Sequence[str], part: Sequence[str]) -> str:
+    """The requirements of one group: those left out whole (five at most) and «часть № n» for those left out in part."""
+    items = ", ".join(whole[:5]) + (f" и ещё {len(whole) - 5}" if len(whole) > 5 else "")
+    tail = ("часть " if len(part) == 1 else "части ") + ", ".join(part) if part else ""
+    return f"{items} и {tail}" if items and tail else items or tail
+
+
 def _scope_headline(report: Mapping[str, Any]) -> list[str]:
-    """The line «Охват N из M» of the top of the report where the code left requirements out of the plan for the words of their text (the ones in ``unconfirmed.without_case``), with the
-    requirement and the words; the human's own exclusions are in the count and said by number.  Nothing where the code left none out."""
-    unconfirmed = report.get("unconfirmed") or {}
-    cut, total = unconfirmed.get("without_case") or [], (report.get("counts") or {}).get("requirements")
-    if not cut or not isinstance(total, int):
+    """The line of the top of the report about the requirements without a case: «Кейсы есть у N из M требований документа» (the number of the page is the unit) and, once for a group, the requirements
+    left out whole and in part with the words of why — the code's (``unconfirmed``, the words of the text or the marker's own) and the human's.  Without a page the records of the marker are counted,
+    «Охват N из M записей разметки».  Nothing where nothing is left out."""
+    from tools.case_projections import escape_inline
+
+    unconfirmed, names, scope = report.get("unconfirmed") or {}, *_named(report)
+    cut, marks, origins = unconfirmed.get("without_case") or [], unconfirmed.get("cut_marks") or {}, unconfirmed.get("cut_origin") or {}
+    human = [row for row in (report.get("scope") or {}).get("out_of_scope") or [] if row.get("source_requirement_id") not in cut]
+    if scope is None:
+        total = (report.get("counts") or {}).get("requirements")
+        if not cut or not isinstance(total, int):
+            return []
+        by_words: dict[str, list[str]] = {}
+        for item in cut:
+            by_words.setdefault(mark_said(marks.get(item) or "", origins.get(item), many=True), []).append(item)
+        said = "; ".join(f"{', '.join(items[:5]) + (f' и ещё {len(items) - 5}' if len(items) > 5 else '')} вынесено — {words}" for words, items in by_words.items())
+        return [f"Охват {total - len(cut) - len(human)} из {total} записей разметки: {said}" + (f"; ещё {len(human)} — по решению человека" if human else "") + ".", ""]
+    if not (scope["without"] or scope["part"]):
         return []
-    marks, by_words = unconfirmed.get("cut_marks") or {}, {}
-    for item in cut:
-        by_words.setdefault(marks.get(item) or "", []).append(item)
-    said = "; ".join(f"{', '.join(items[:5]) + (f' и ещё {len(items) - 5}' if len(items) > 5 else '')} вынесено — " + (f"в тексте «{words}»" if words else "в тексте помечено неясным")
-                     for words, items in by_words.items())
-    excluded = len([row for row in (report.get("scope") or {}).get("out_of_scope") or [] if row.get("source_requirement_id") not in cut])  # the human's, besides the ones said by their words
-    return [f"Охват {total - len(cut) - excluded} из {total}: {said}" + (f"; ещё {excluded} — по решению человека" if excluded else "") + ".", ""]
+    groups: dict[str, tuple[list[str], list[str]]] = {}
+    for sid, words in [*((sid, mark_said(marks.get(sid) or "", origins.get(sid), many=True)) for sid in cut),
+                       *((str(row["source_requirement_id"]), "исключено по решению человека" + (f": {escape_inline(row['reason'])}" if row.get("reason") else "")) for row in human)]:
+        name, (whole, part) = names.get(sid, sid), groups.setdefault(words, ([], []))
+        found = part if name in scope["part"] and name not in scope["without"] else whole
+        if name not in found:
+            found.append(name)
+    said = "; ".join(f"{_names_said(whole, part)} — {words}" for words, (whole, part) in groups.items())
+    return [f"Кейсы есть у {scope['requirements'] - len(scope['without'])} из {scope['requirements']} требований документа. Без кейса: {said}.", ""]
+
+
+def _unclear_line(report: Mapping[str, Any]) -> str:
+    """The line of «Неясности в требованиях» for the requirements the code left without a case: how many (the requirements of the document where the report has a page), which, in part which, and whose the
+    marks are — the document's line has it, the marker wrote it, the line cannot be read."""
+    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it
+
+    unconfirmed, names, scope = report.get("unconfirmed") or {}, *_named(report)
+    cut, origins = unconfirmed.get("without_case") or [], unconfirmed.get("cut_origin") or {}
+    said = list(dict.fromkeys(names.get(sid, sid) for sid in cut))
+    whole, part = ([name for name in said if name in scope["without"]], [name for name in said if name in scope["part"] and name not in scope["without"]]) if scope else (said, [])
+    pieces = [*([f"без кейса: {len(whole)} {plural(len(whole), 'требование', 'требования', 'требований')} ({', '.join(whole)})"] if whole else []), *([f"частично без кейса: {', '.join(part)}"] if part else [])]
+    who = {origin: list(dict.fromkeys(names.get(sid, sid) for sid in cut if origins.get(sid, "document") == origin)) for origin in ("marker", "unseen", "document")}
+    marks = [f"{words} у {', '.join(found)}" for origin, words in (("marker", "метку поставила разметка"), ("unseen", "строка документа не прочитана"), ("document", "метка есть в строке документа")) if (found := who[origin])]
+    return f"- {'; '.join(pieces)} — ожидаемый результат не задан; {'; '.join(marks)}; вопросы аналитику — questions-for-analyst.md"
+
+
+_COUNT_WORDS = {"requirements": "записей разметки: одно требование документа может дать две", "source_requirements": "требований документа, № на странице",
+                "canonical_requirements": "записей канона, по ним пишутся кейсы"}
+_COVERAGE_WORDS = {"FULL": "ручных шагов нет", "MIXED": "часть шагов ручная", "MANUAL_ONLY": "все шаги ручные"}  # the way the steps are done, not the cover of the requirements
+
+
+def _count_line(key: str, value: Any) -> str:
+    """A line of «Числа»: the value and, for the numbers that count different things, what each counts (the same word «требования» is not the same unit)."""
+    words = f"{_COVERAGE_WORDS[value]}; это не охват требований кейсами" if key == "coverage" and value in _COVERAGE_WORDS else _COUNT_WORDS.get(key)
+    return f"- {key}: {_dash(_REVIEW_VERDICT.get(value, value) if key == 'review_verdict' else value)}" + (f" — {words}" if words else "")
 
 
 def _review_line(report: Mapping[str, Any]) -> str | None:
@@ -2298,7 +2353,7 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
     facts = (report.get("page") or {}).get("facts") or {}
     summary, data = facts.get("summary") or {}, facts.get("data")
     result, asked = (data or {}).get("result") or {}, summary.get("questions") or {}
-    lines = [*(report.get("named_empty") or ()), *([summary["trust"]["line"]] if summary.get("trust") else [])]  # what the human named and nothing was taken from stands first (C12)
+    lines = [*(report.get("named_empty") or ()), *([summary["trust"].get("short") or summary["trust"]["line"]] if summary.get("trust") else [])]  # what the human named and nothing was taken from stands first (C12)
     if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
         lines.append(f"{result['line']}.")
     lines += [summary["code"]["line"]] if (summary.get("code") or {}).get("line") else []
@@ -2363,9 +2418,9 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *_coverage_lines(report),
         "## Числа", "",
         f"Шагов модели {counts['model_calls']}, шагов кодом {counts['code_steps']}; "
-        f"исходных SREQ {_dash(counts['source_requirements'])}, канонических CREQ {_dash(counts['canonical_requirements'])}.", "",
+        f"требований документа {_dash(counts['source_requirements'])} (SREQ), канонических записей {_dash(counts['canonical_requirements'])} (CREQ).", "",
         *_largest_step_lines(totals),
-        *(f"- {key}: {_dash(_REVIEW_VERDICT.get(value, value) if key == 'review_verdict' else value)}" for key, value in counts.items() if not (key == "accepted" and report["policy_profile"] == execution_gate.CASES_ONLY)),  # no run by the profile: `False` there reads as a contradiction of the first line
+        *(_count_line(key, value) for key, value in counts.items() if not (key == "accepted" and report["policy_profile"] == execution_gate.CASES_ONLY)),  # no run by the profile: `False` there reads as a contradiction of the first line
         *([f"- Автоматизация частичная: {report['automation_split']['summary']}"] if report.get("automation_split") else []), "",
         "## Шаги модели", "", f"Время шага: {STEP_TIME_NOTE}.", "",
         "| Стадия | Запрос в журнале | Время шага, с | Попытки | Байты входа | Токены (оценка) | Бюджет, Б | Влезает | Байты ответа | Токены ответа (оценка) |", "|---|---|---|---|---|---|---|---|---|---|",
@@ -2400,8 +2455,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         unconfirmed = report["unconfirmed"]
         from tools.publish_test_case_bundle import plural
         cut = unconfirmed.get("without_case")
-        lines += ["## Неясности в требованиях", "", (f"- без кейсов: {len(cut)} {plural(len(cut), 'требование', 'требования', 'требований')} ({', '.join(cut)}) — ожидаемый результат не задан, "
-                  "в документе помечено неясным; вопросы аналитику — questions-for-analyst.md" if cut else
+        lines += ["## Неясности в требованиях", "", (_unclear_line(report) if cut else
                   f"- неподтверждённых условий: {unconfirmed['count']}; требования: {', '.join(unconfirmed['requirements'])}; "
                   "вопросы — в questions-for-analyst.md, прогон не останавливался"), ""]
     if report.get("generator_questions"):

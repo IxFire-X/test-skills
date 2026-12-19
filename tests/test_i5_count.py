@@ -36,7 +36,7 @@ def test_the_summary_counts_the_requirements_of_the_document_and_names_those_wit
 
 def test_the_trust_line_of_the_report_has_no_list_of_requirements_where_the_scope_line_has_it() -> None:
     trust = _facts(sources={DOC: WITH_CUT}, left_out=[_cut(), _left("SREQ-10", 4)])["summary"]["trust"]
-    assert (trust["line"].endswith("частично без кейса — U01."), trust["short"]) == (True, "Кейсы можно загружать в Zephyr после просмотра: ревьюер не проверялся нарочно подложенными ошибками.")
+    assert (trust["line"].endswith("частично без кейса — U01."), trust["short"]) == (True, "Кейсы можно загружать в Zephyr после просмотра.")
 
 
 def test_the_scope_line_counts_requirements_of_the_document_and_names_the_words_once_for_a_group() -> None:

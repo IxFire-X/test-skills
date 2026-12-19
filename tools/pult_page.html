@@ -427,7 +427,8 @@ const SETSAY = D.says.head, SETOK = D.says.ok, SETWHY = D.says.why ? D.says.why[
 const ZEPHYR = D.zephyr || [];  // какой файл грузить в Zephyr и что с его полями: слова даёт отчёт (data.zephyr), страница их не складывает
 const FACTS = [{n: D.accepted + " из " + D.written, t: "кейсов прошли проверку"}];  // почему кейсам можно верить
 if (D.sown && !D.says.why.includes(D.caught + " из " + D.sown)) FACTS.push({n: D.caught + " из " + D.sown, t: "нарочно подложенных ошибок проверка нашла"});
-FACTS.push(N.none ? {n: N.none + " из " + N.req, t: "требований остались без кейса"} : D.gaps.length ? {n: String(D.gaps.length), t: plural(D.gaps.length, "подробность", "подробности", "подробностей") + " без кейса у " + plural(D.gaps.length, "требования ", "требований ", "требований ") + D.gaps.map(code => shown(byCode.get(code))).join(", ")} : {n: String(N.req), t: plural(N.req, "требование", "требования", "требований") + (SETOK || GROUPS.some(g => g.cut_part) ? "" : ", и у каждого есть кейс")});  // у части строки кейса нет: «у каждого есть кейс» не говорим
+const PARTED = GROUPS.filter(g => g.cut_part && !g.cut);  // у этих требований кейса нет на часть строки: они названы рядом с теми, у кого его нет совсем
+FACTS.push(N.none ? {n: N.none + " из " + N.req, t: "требований без кейса" + (PARTED.length ? ", " + PARTED.map(shown).join(", ") + " — частично" : "")} : D.gaps.length ? {n: String(D.gaps.length), t: plural(D.gaps.length, "подробность", "подробности", "подробностей") + " без кейса у " + plural(D.gaps.length, "требования ", "требований ", "требований ") + D.gaps.map(code => shown(byCode.get(code))).join(", ")} : {n: String(N.req), t: plural(N.req, "требование", "требования", "требований") + (SETOK || GROUPS.some(g => g.cut_part) ? "" : ", и у каждого есть кейс")});  // у части строки кейса нет: «у каждого есть кейс» не говорим
 /* судьба прогона одной строкой: состояние и слова даёт отчёт (data.result), страница их не считает */
 const RUNSAY = D.result.line;
 const DOCS = (D.docs.length > 1 ? "Документы: " : "Документ: ") + D.docs.join(", ");
@@ -620,7 +621,8 @@ function paper(head, mark) {
   if (ask.length) out.push(el("h2", {}, "Спросить у аналитика"), table(["17mm", "", "62mm"], ["", "вопрос", "ответ"], ask.map(([g, q, i]) => tr(i ? el("small", {}, shown(g)) : code(g), [coded(up(q.ask)), q.what ? el("small", {}, coded("Документ: " + q.what)) : null], cell("ans")))));
   const read = GROUPS.filter(g => g.note.length).flatMap(g => g.note.map((n, i) => [g, n, i]));
   if (read.length) out.push(el("h2", {}, "Заметки при чтении кода"), table(["17mm", ""], ["", "заметка"], read.map(([g, n, i]) => tr(i ? el("small", {}, shown(g)) : code(g), glue(n.text)))));
-  out.push(el("h2", {}, "Все требования"), table(["17mm", "", "34mm", "44mm", "14mm"], ["", "требование", head, "что вышло", "кейсов"], GROUPS.map(g => tr(el("b", {}, shown(g)), short(g), mark(g), cell(g.div.length || g.fell.length ? "say" : "", said(g), g.cut_part ? el("small", {}, "по части строки кейса нет: " + g.cut_part) : null), cell("num", String(MAIN.filter(c => own(c) && c.reqs.includes(g.code)).length)))), "tight"));
+  out.push(el("h2", {}, "Все требования"), table(["17mm", "", "34mm", "44mm", "14mm"], ["", "требование", head, "что вышло", "кейсов"], GROUPS.map(g => tr(el("b", {}, shown(g)), short(g), mark(g), cell(g.div.length || g.fell.length ? "say" : "", said(g), g.cut_part ? el("small", {}, "частично без кейса: " + g.cut_part) : null), cell("num", String(MAIN.filter(c => own(c) && c.reqs.includes(g.code)).length)))), "tight"),
+    el("p", {cls: "near"}, "Кейсов принято " + D.accepted + ". Сумма в колонке может отличаться: один кейс бывает у нескольких требований, сквозной считается отдельно."));
   return el("section", {id: "paper"}, out);
 }
 /* лист собирается перед самой печатью и уходит сразу после неё */
@@ -705,7 +707,7 @@ function rightText(g) {
   if (g.fell.length) return [proof(g).text + ", по чтению кода расхождений нет", 2];
   if (g.unsure || g.bad) return [proof(g).text, 1];
   if (!checks(g).length && !g.wide.length) return [g.cut ? "Кейса нет: " + g.cut : "Нет ни одного кейса", 1];
-  if (g.cut_part) return ["По части этой строки кейса нет: " + g.cut_part, 2];
+  if (g.cut_part) return ["Частично без кейса: " + g.cut_part, 2];
   if (g.ask.length) return ["Спросить: " + g.ask[0].ask[0].toLowerCase() + g.ask[0].ask.slice(1), 1];
   return g.stuck.length ? [STUCK_WORD(STUCK.get(g.stuck[0].key)[0]), 1] : null;
 }
@@ -798,7 +800,7 @@ function casesOf(g) {
   return [g.main.length ? el("div", {cls: "ch"}, plural(g.main.length, "Проверяет ", "Проверяют ", "Проверяют ") + num(g.main.length, ...CASE)) : null,
     g.main.map(c => caseRow(c, redraw)),
     g.main.length ? helps.length ? el("p", {cls: "and"}, "И заодно: " + helps.slice(0, 10).map(c => c.id).join(", ") + (helps.length > 10 ? " и ещё " + (helps.length - 10) : "")) : null : nearOf(g),
-    g.cut_part ? el("p", {cls: "and"}, "По части этой строки кейса нет: " + g.cut_part + ".") : null];
+    g.cut_part ? el("p", {cls: "and"}, "Частично без кейса: " + g.cut_part + ".") : null];
 }
 const nearOf = g => { const helps = g.shared.filter(on); return el("div", {}, el("div", {cls: "ch"}, helps.length ? plural(helps.length, "Проверяет ", "Проверяют ", "Проверяют ") + num(helps.length, ...CASE) + " других требований" : "Своих кейсов нет"),
   helps.length ? [PICK ? el("p", {cls: "and"}, "Они уже в наборе, добавлять ничего не надо.") : null, ids(helps)] : el("p", {cls: "and"}, g.wide.length ? "Проверяет сквозной сценарий " + g.wide.map(c => c.id).join(", ") + "." : g.cut ? "Кейса нет: " + g.cut + "." : "Это требование не проверяет ни один кейс.")); };

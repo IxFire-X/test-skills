@@ -58,7 +58,7 @@ def test_the_report_says_in_one_line_how_many_requirements_have_no_case_and_why(
     _record(root, attempt_id, excluded=[], reason=None, proceed=True)
     assert _submit_plan(capsys, root)[0] == 0
     write_report(root.parent.parent, root.name)
-    line = f"- без кейсов: 1 требование ({FIRST}) — ожидаемый результат не задан, в документе помечено неясным; вопросы аналитику — questions-for-analyst.md"
+    line = f"- без кейса: 1 требование ({FIRST}) — ожидаемый результат не задан; строка документа не прочитана у {FIRST}; вопросы аналитику — questions-for-analyst.md"
     assert line + "\n" in (root / "report.md").read_text(encoding="utf-8")  # the end of the line: nothing about a run that did not stop follows
     assert json.loads((root / "report.json").read_text(encoding="utf-8"))["unconfirmed"]["without_case"] == [FIRST]
 

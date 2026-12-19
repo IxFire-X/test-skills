@@ -31,6 +31,7 @@ NOT_REVIEWED_LINE = "Набор ещё не проверен ревью: заг�
 _WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 _SCENE_WORDS = {"WHEN": "Когда", "THEN": "Тогда", "AND": "И", "GIVEN": "Дано"}
 _TRUSTED_CANARIES = ("ALL_CAUGHT", "MOSTLY_CAUGHT")
+LISTS = ("NO_CASE", "PART_CUT")  # the reasons that are a list of requirements: the report says them in its scope line
 
 
 def _ids(text: str, prefix: str) -> Iterator[tuple[int, int]]:
@@ -258,7 +259,7 @@ def _reason_words(reason: Mapping[str, Any], name: Callable[[str], str] = str) -
     names = [name(item) for item in reason["codes"]]  # a number by order is «№ n»: a bare «5» is no number of a document
     more = f" и ещё {len(names) - TOP}" if len(names) > TOP else ""
     if code == "PART_CUT":
-        return f"без кейса — части {'требования' if len(names) == 1 else 'требований'} {', '.join(names[:TOP])}{more}"
+        return f"частично без кейса — {', '.join(names[:TOP])}{more}"
     return f"без кейса {'осталось требование' if len(names) == 1 else 'остались требования'} {', '.join(names[:TOP])}{more}"
 
 
@@ -589,6 +590,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         reasons.append({"code": "PART_CUT", "codes": parted})
     head, why = _trust_words(reasons, canaries, name)
     line = f"{head}: {why}."
+    others = "; ".join(_reason_words(reason, name) for reason in [reason for reason in reasons if reason["code"] not in LISTS][:2])  # the report names the requirements without a case once, in its scope line: its trust line has the rest
+    short = f"{head}: {others}." if others else f"{head}." if reasons else line
     data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line}
     weight = Counter(code for code in home.values() if code != THROUGH)
     asked_codes = [row["code"] for row in rows if row["ask"]]
@@ -598,7 +601,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     asks = sum(len(row["ask"]) for row in rows)
     names = ", ".join(name(code) for code in top) + (f" и ещё {len(asked_codes) - len(top)}" if len(asked_codes) > len(top) else "")
     tail = f"(всего вопросов {asks} по {len(asked_codes)} {_plural(len(asked_codes), 'требованию', 'требованиям', 'требованиям')})"  # the questions and the requirements are told apart: «и ещё 5» counts the requirements
-    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line}, "tests_state": state,
+    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short}, "tests_state": state,
+               "scope": {"requirements": len(rows), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
                         "line": _code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
