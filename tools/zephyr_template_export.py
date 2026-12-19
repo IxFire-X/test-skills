@@ -250,12 +250,12 @@ def _template_words(project: Path, setting: str) -> str | None:
     return None if quoted_line_rule(".md", setting) else setting.replace("\\", "/")
 
 
-def _command(project: Path, run_id: str, bundle_csv: Path) -> str | None:
+def _command(project: Path, root: Path, bundle_csv: Path) -> str | None:
     """The command that builds the file by the template, as the agent runs it; ``None`` where a path of it cannot be printed for any shell."""
     from tools.run_scan import HostStop, printed  # the heavy module of scan, above this one: loaded where the command is printed
 
     try:
-        return f"{printed(sys.executable)} -m tools.zephyr_template_export --project {printed(project)} --run {run_id} --cases {printed(bundle_csv)}"
+        return f"{printed(sys.executable)} -m tools.zephyr_template_export --project {printed(project)} --run {root.name} --cases {printed(bundle_csv)}"
     except HostStop:
         return None
 
@@ -284,7 +284,7 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path) -> dict[str, Any] |
     template = _template_words(project, setting)
     if _built(Path(root), target, setting):
         return {"state": "built", "template": template, "file": _shown(project, target)}
-    command = _command(project, Path(root).name, bundle_csv)
+    command = _command(project, Path(root), bundle_csv)
     return {"state": "set", "template": template, "file": _shown(project, bundle_csv), "import_file": _shown(project, target), **({"command": command} if command else {})}
 
 
