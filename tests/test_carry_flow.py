@@ -289,7 +289,7 @@ def test_next_says_why_the_plan_is_written_anew_where_the_groups_do_not_carry(pa
     status = flows._status(pack, alone["project"], root.name, "generator", "prepare")
     assert "--reuse-from" not in status["next_command"]
     assert status["carry_reason"] == ("изменено или удалено требований: 2 из 3; кейсов прошлого прогона 3, могло бы перенестись 1 — "
-                                      "меньше половины, и требований затронуто больше половины: проще и не дороже написать заново")
+                                      "меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново. Если прошлый набор уже в Zephyr, загрузите новый, а прошлый перенесите в архив: иначе останутся две версии одних проверок")
 
 
 def test_next_says_nothing_of_the_carry_where_the_plan_carries(pack: Path, alone: dict) -> None:
