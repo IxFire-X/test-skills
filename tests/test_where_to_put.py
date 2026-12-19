@@ -19,7 +19,7 @@ def test_the_quickstart_says_any_place_and_names_the_phrase_of_doctor_before_the
 
 def test_the_guides_say_the_example_path_may_be_another_before_their_requests() -> None:
     assert PLACE in _text("HOW-TO-USE.md") and PLACE in _text("HOW-TO-USE-MODE-B.md")
-    assert "в любое место" in _text("HOW-TO-USE.md") and "любое внутри проекта" in _text("USAGE.md")
+    assert "в любое место" in _text("HOW-TO-USE.md") and "любое внутри проекта" in _text("USAGE.md") and "не модуль проекта" in _text("USAGE.md")
 
 
 def test_the_quickstart_says_in_one_line_which_folder_goes_to_gitignore() -> None:
@@ -33,7 +33,7 @@ def test_the_quickstart_gives_the_three_steps_for_the_fields_of_zephyr() -> None
 
 def test_the_agent_runs_the_command_of_the_key_before_the_report_and_may_write_one_key_of_the_settings() -> None:
     skill = _text("skills", "orchestrate", "SKILL.md")
-    assert "`zephyr_file`" in skill and "run it once before `report`" in skill
+    assert "`zephyr_file`" in skill and "Where it has `command`" in skill and "run it once before `report`" in skill
     assert "the one key projection.zephyr.template" in skill.split("---", 2)[1]
 
 
