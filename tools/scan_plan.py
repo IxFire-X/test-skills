@@ -346,7 +346,8 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
             interpreter = module_root / str(test.get("interpreter") or "")
             if not interpreter.is_file():
                 problems.append((f"интерпретатор модуля {shown_word(test.get('interpreter'), '.skillsrc: test.interpreter')} не найден",
-                                 f"создайте окружение модуля: python -m venv {run_scan.printed_or(module_root / '.venv', '<папка модуля>/.venv')} и установите его тестовые зависимости"))
+                                 f"окружение модуля готовит человек: python -m venv {run_scan.printed_or(module_root / '.venv', '<папка модуля>/.venv')}, затем библиотеки для тестов. "
+                                 "Можно прямо поручить это агенту; сам он из сети ничего не ставит. Без окружения доступны только кейсы."))
     if language == "java" and not (os.environ.get("JAVA_HOME") or shutil.which("java")):
         problems.append(("JDK не найден (нет JAVA_HOME и java в PATH)", "установите JDK и задайте JAVA_HOME"))
     if not problems:
@@ -412,8 +413,8 @@ SECTION_ADVICE = "Если требования опираются на них (
 
 
 def _docs_form(path: str, title: str) -> str:
-    """``--docs`` value of a section as a person types it: the token of ``command_token`` — or, where no shell takes the title, the place to write it by hand."""
-    return run_scan.printed_or(f"{path}#{title}", f'"{path}#…" (заголовок «{title}» с символом, который оболочка читает иначе: набери аргумент сам)')
+    """``--docs`` with the section as a person types it: the token of ``command_token`` — or, where no shell takes the title, the place to write it by hand."""
+    return "--docs " + run_scan.printed_or(f"{path}#{title}", f'"{path}#…" (заголовок «{title}» с символом, который оболочка читает иначе: набери аргумент сам)')
 
 
 def section_rows(documents: Mapping[str, str], named: Mapping[str, Sequence[str]]) -> list[dict[str, Any]]:
@@ -441,7 +442,7 @@ def section_rows(documents: Mapping[str, str], named: Mapping[str, Sequence[str]
         if target is None or any(quoted_line_rule(suffix, title) for title in said):
             fix = "если там определения или общие условия, перенесите их в названный раздел или назовите файл целиком: --docs " + run_scan.printed_or(path, path)
         else:
-            fix = SECTION_ADVICE + " ".join(f"--docs {_docs_form(path, title)}" for title in [*said, target])
+            fix = SECTION_ADVICE + " ".join(_docs_form(path, title) for title in [*said, target])
         rows.append(_row("docs:section", CASES, "WARN", f"из {path} модель увидит только названные разделы; не вошли: " + ", ".join(parts) + (f" и ещё {more}" if more > 0 else ""), fix))
     return rows
 
