@@ -298,6 +298,83 @@ def _schema_cause(details: Sequence[Mapping[str, Any]]) -> str:
     return "файл не по схеме .skillsrc"
 
 
+_VALUE_FAULTS = ("type", "enum", "const", "minimum", "maximum", "minLength", "maxLength")  # the faults of a value of a key (the others — a missing key, a key the file does not know — are faults of the shape)
+_WANTED_KIND = {"integer": ("нужно", "целое число"), "number": ("нужно", "число"), "string": ("нужна", "строка"), "boolean": ("нужно", "true или false"), "array": ("нужен", "список"), "object": ("нужен", "объект")}
+_RANGE_OF = {"limits.parts_at_once": (1, PARTS_AT_ONCE_MAX)}  # the range the code checks where the schema only says «a whole number»
+
+
+def _key_name(path: Sequence[Any]) -> str:
+    """``limits.parts_at_once``, ``modules[0].paths.source`` — the key as a person finds it in the file."""
+    name = ""
+    for step in path:
+        name += f"[{step}]" if isinstance(step, int) else ("." if name else "") + str(step)
+    return name
+
+
+def _stands(value: Any, key: str) -> str:
+    """What stands in the key, in words; the value itself only through ``shown_word`` (a value the rules read as a password or a token is hidden)."""
+    place = f".skillsrc: ключ {key}"
+    if value is None:
+        return "пусто (null)"
+    if isinstance(value, bool):
+        return f"значение {'true' if value else 'false'}"
+    if isinstance(value, str):
+        return f"строка «{shown_word(value, place)}»"
+    if isinstance(value, int):
+        return f"число {shown_word(value, place)}"
+    if isinstance(value, float):
+        return f"дробное число {shown_word(value, place)}"
+    return "список" if isinstance(value, list) else "объект"
+
+
+def _wanted(schema: Mapping[str, Any], key: str) -> tuple[str, str]:
+    """``(verb, words)`` of what must stand in the key, from the schema node of the key (the table «kind of the value -> words»)."""
+    if key in _RANGE_OF:
+        return "нужно", f"целое число от {_RANGE_OF[key][0]} до {_RANGE_OF[key][1]}"
+    if "enum" in schema:
+        return "нужно", "одно из: " + ", ".join(str(item) for item in schema["enum"])
+    if "const" in schema:
+        return "нужно", f"только {schema['const']}"
+    kind = schema.get("type")
+    kind = kind if isinstance(kind, str) else kind[0] if isinstance(kind, list) and kind else ""
+    verb, words = _WANTED_KIND.get(kind, ("нужно", "значение другого вида"))
+    low, high = schema.get("minimum", schema.get("minLength")), schema.get("maximum", schema.get("maxLength"))
+    if kind in ("integer", "number"):
+        words += f" от {low} до {high}" if low is not None and high is not None else f" не меньше {low}" if low is not None else f" не больше {high}" if high is not None else ""
+    elif kind == "string":
+        words = f"строка от {low} до {high} знаков" if low is not None and high is not None else f"строка не длиннее {high} знаков" if high is not None else "непустая строка" if low else words
+    elif kind == "array" and isinstance(schema.get("items"), Mapping) and schema["items"].get("type") == "string":
+        words = "список строк"
+    return verb, words
+
+
+def _value_fault(document: Mapping[str, Any], errors: Sequence[Any]) -> SkillsrcError | None:
+    """The refusal of the first key whose value is of the wrong kind or out of its range: the key, what stands in it, what must stand there, and the request to correct that key — the
+    other settings of the file are not to be lost for one key.  The schema holds the file as one of two shapes (the older flat and the one with modules): the faults are those of the
+    shape the file says it is (``version``).  None where no key has a wrong value (the shape is wrong: the general refusal)."""
+    branch = 1 if str(document.get("version")) == "3.0" else 0
+    found: list[Any] = []
+
+    def collect(error: Any, top: bool) -> None:
+        if error.context:
+            for child in error.context:
+                if not (top and error.validator == "oneOf" and child.schema_path and child.schema_path[0] != branch):
+                    collect(child, False)
+        elif error.validator in _VALUE_FAULTS and list(error.absolute_path):
+            found.append(error)
+
+    for error in errors:
+        collect(error, not list(error.absolute_path))
+    if not found:
+        return None
+    error = min(found, key=lambda item: tuple(str(step) for step in item.absolute_path))
+    key = shown_word(_key_name(list(error.absolute_path)), ".skillsrc: ключ")
+    verb, wanted = _wanted(error.schema if isinstance(error.schema, Mapping) else {}, key)
+    cause = f"{key}: стоит {_stands(error.instance, key)}, а {verb} {wanted}"
+    return SkillsrcError("schema_invalid", f".skillsrc: {cause}", [{"path": "/" + "/".join(map(str, error.absolute_path)), "message": cause}],
+                         fix=f"причина: {cause}. Исправьте ключ {key} в .skillsrc: {verb} {wanted}. Остальные настройки файла не трогайте, переименовывать файл не нужно.")
+
+
 def parse_skillsrc_bytes(data: bytes, schema_path: Path | None = None, *, project: Path | None = None) -> dict[str, Any]:
     """Parse and validate one exact UTF-8 manifest byte sequence; *project* is where the file lies, for the fix of an older YAML one."""
     schema_path = schema_path or Path(__file__).resolve().parents[1] / "schemas" / "skillsrc.schema.json"
@@ -333,6 +410,8 @@ def parse_skillsrc_bytes(data: bytes, schema_path: Path | None = None, *, projec
     )
     if errors:
         details = [{"path": "/" + "/".join(map(str, error.absolute_path)), "message": error.message} for error in errors]
+        if (fault := _value_fault(document, errors)) is not None:
+            raise fault
         raise SkillsrcError("schema_invalid", ".skillsrc failed schema validation", details, fix=_fix_text(_schema_cause(details), project))
     _validate_unique_module_ids(document)
     _validate_document_paths(document)
