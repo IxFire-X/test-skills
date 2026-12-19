@@ -1154,7 +1154,7 @@ if (PICK) {
   const fact = (cls, sign, head, ...rest) => el("div", {}, el("i", {cls, "aria-hidden": "true"}, sign), el("b", {}, head), el("span", {}, rest.map(x => typeof x === "string" ? glue(x) : x)));
   $("lead").replaceChildren(el("div", {}, el("h1", {}, hitNumber(HEAD.h)), el("div", {cls: "act"}, STORY && innerWidth > 860 ? el("button", {cls: "btn", type: "button", id: "b-show", on: {click: STORY.open}}, "Начать показ") : null, WALK.length ? walkButton() : null, el("span", {}, glue(RUNSAY + "." + (SUB ? " " + SUB : ""))))),
     el("div", {cls: "two"}, fact(SETOK ? "ok" : "no", SETOK ? "✓" : "!", SETSAY, SETWHY + FACTS.filter((f, i) => i || WHOLE).map(f => f.n + " " + f.t).join(", ") + "."),
-      ZEPHYR.length ? fact("", "→", "Какой файл грузить в Zephyr", ZEPHYR.join(" ")) : null,
+      ZEPHYR.length ? fact("", "→", "Какой файл грузить в Zephyr", ZEPHYR.map(line => line.replace(/\.$/, "")).join(". ") + ".") : null,
       N.ask ? fact("", "?", "По " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + " документ молчит", "Надо спросить аналитика. ", copyButton("Скопировать вопросы", askText, "link")) : null));
   $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, CODE_HEAD), el("span", {}, "кейсов"));
 }
