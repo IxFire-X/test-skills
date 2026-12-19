@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,13 @@ pytestmark = pytest.mark.contract
 
 
 RUFF = "ruff-binary"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def _outside_github_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests may run under the gate of GitHub Actions: its variable would put the plugin of the annotations into every command asserted here."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
 
 def _name(command: list[str]) -> str:
@@ -319,3 +327,116 @@ def test_ruff_only_is_refused_beside_a_flag_that_changes_the_checks(gate_root: P
     with pytest.raises(SystemExit) as stop:
         ci_gate.main(["--root", str(gate_root), "--ruff-only", *other])
     assert stop.value.code == 2
+
+
+PLAIN = [sys.executable, "-m", "pytest", "-v", "-rs"]
+
+
+def _pytest_command(gate_root: Path, monkeypatch, *extra: str) -> list[str]:
+    calls = []
+    monkeypatch.setattr(ci_gate.subprocess, "run", _runner(calls))
+    assert ci_gate.main(["--root", str(gate_root), *extra]) == 0
+    return calls[-1][0]
+
+
+def test_under_github_actions_the_tests_run_with_the_plugin_of_the_annotations(gate_root: Path, monkeypatch) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert _pytest_command(gate_root, monkeypatch) == [*PLAIN, "-p", "tools.ci_gate"]
+
+
+@pytest.mark.parametrize("value", ["", "false", "1", "True"])
+def test_without_github_actions_the_tests_run_as_before(gate_root: Path, monkeypatch, value: str) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", value)
+    assert _pytest_command(gate_root, monkeypatch) == PLAIN
+
+
+def test_the_plugin_goes_beside_the_workers_and_only_to_pytest(gate_root: Path, monkeypatch) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    calls = []
+    monkeypatch.setattr(ci_gate.subprocess, "run", _runner(calls))
+    assert ci_gate.main(["--root", str(gate_root), "--jobs", "4"]) == 0
+    assert calls[-1][0] == [*PLAIN, "-p", "tools.ci_gate", "-n", "4", "--dist", "worksteal"]
+    assert not any("tools.ci_gate" in command for command, _ in calls[:-1])
+
+
+def test_a_failed_test_is_one_error_line_that_names_the_test() -> None:
+    assert ci_gate.Annotations().error("tests/test_a.py::test_b[x]", "упал") == "::error title=tests/test_a.py%3A%3Atest_b[x]::упал"
+
+
+def test_the_name_is_escaped_as_the_commands_of_actions_ask() -> None:
+    line = ci_gate.Annotations().error("t.py::a%b\r\nc:d,e", "упал")
+    assert line == "::error title=t.py%3A%3Aa%25b%0D%0Ac%3Ad%2Ce::упал"  # % \r \n and, in a property, : and ,
+
+
+def test_the_words_after_the_name_are_escaped_as_data_where_a_colon_and_a_comma_stay() -> None:
+    assert ci_gate.Annotations().error("t.py::a", "100%\r\n a:b,c") == "::error title=t.py%3A%3Aa::100%25%0D%0A a:b,c"
+
+
+def test_a_test_that_every_worker_reports_is_named_once() -> None:
+    notes = ci_gate.Annotations()
+    assert [notes.error("t.py", "ошибка сбора") for _ in range(4)].count(None) == 3 and notes.rest() is None
+
+
+def test_at_most_thirty_tests_are_named_and_the_rest_is_counted() -> None:
+    notes = ci_gate.Annotations()
+    lines = [notes.error(f"t.py::test_{number}", "упал") for number in range(35)]
+    assert [line is None for line in lines] == [False] * 30 + [True] * 5
+    assert notes.rest() == "::error title=ещё 5::названы первые 30 упавших тестов, остальные — в журнале прогона"
+
+
+def test_thirty_failed_tests_have_no_line_of_the_rest() -> None:
+    notes = ci_gate.Annotations()
+    assert all(notes.error(f"t.py::test_{number}", "упал") for number in range(30)) and notes.rest() is None
+
+
+MINI = """import pytest
+
+
+@pytest.fixture
+def broken():
+    raise RuntimeError("SECRET-TEXT")
+
+
+def test_ok():
+    pass
+
+
+def test_fails():
+    assert 1 == 2, "SECRET-TEXT"
+
+
+@pytest.mark.parametrize("value", ["x,y", "z:w"])
+def test_param(value):
+    assert value == "z:w", "SECRET-TEXT"
+
+
+def test_error_in_setup(broken):
+    pass
+"""
+
+
+def _annotations_of(tmp_path: Path, files: dict[str, str], *workers: str) -> tuple[list[str], str]:
+    """The ``::error`` lines (and all the output) of a real pytest run of *files* with the plugin, as the gate starts it."""
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
+    done = subprocess.run([sys.executable, "-m", "pytest", "-v", "-rs", "-p", "no:cacheprovider", "-p", "tools.ci_gate", *workers], cwd=tmp_path, env=env, check=False, capture_output=True,
+                          text=True, encoding="utf-8", timeout=120)
+    return [line for line in done.stdout.splitlines() if line.startswith("::")], done.stdout
+
+
+@pytest.mark.parametrize("workers", [(), ("-n", "2")], ids=["one-process", "workers"])
+def test_a_real_run_names_each_failed_test_and_none_of_the_failure(tmp_path: Path, workers: tuple[str, ...]) -> None:
+    lines, output = _annotations_of(tmp_path, {"test_mini.py": MINI}, *workers)
+    assert sorted(lines) == sorted([
+        "::error title=test_mini.py%3A%3Atest_fails::упал",
+        "::error title=test_mini.py%3A%3Atest_param[x%2Cy]::упал",
+        "::error title=test_mini.py%3A%3Atest_error_in_setup::ошибка",
+    ]), output[-1500:]
+    assert "SECRET-TEXT" in output and not any("SECRET-TEXT" in line for line in lines)  # the text of the failure is in the log, not in a line that anyone can read
+
+
+@pytest.mark.parametrize("workers", [(), ("-n", "2")], ids=["one-process", "workers"])
+def test_a_real_run_that_cannot_collect_a_file_names_it_once(tmp_path: Path, workers: tuple[str, ...]) -> None:
+    lines, output = _annotations_of(tmp_path, {"test_broken.py": "def test(:\n"}, *workers)
+    assert lines == ["::error title=test_broken.py::ошибка сбора"], output[-1500:]
