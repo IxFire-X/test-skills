@@ -102,3 +102,11 @@ def test_a_wrapper_without_the_right_to_run_gives_the_tester_the_way_out(tmp_pat
     step, code, out = flow(run, java_answer(run))[-1]
     assert (step, code, out["code"]) == ("materialize", 2, "RUNNER_REQUEST"), out
     assert wrapper in out["human"] and "chmod" in out["human"] and "новый прогон" in out["human"], out["human"]
+
+
+@pytest.mark.parametrize("tool, wrapper", [("maven", "mvnw.cmd"), ("gradle", "gradlew.bat")])
+def test_the_fixture_gives_its_wrapper_the_right_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, wrapper: str) -> None:
+    given, real = [], Path.chmod  # a wrapper written by ``write_text`` has no right to run on Linux, and ``materialize`` refuses it there; Windows has no such right to give
+    monkeypatch.setattr(Path, "chmod", lambda self, mode, **kwargs: given.append((self.name, mode)) or real(self, mode, **kwargs))
+    java_run(tmp_path / "project", tool)
+    assert (wrapper, 0o755) in given, given
