@@ -194,6 +194,8 @@ def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any, wind
         from tools.fixes import WINDOW_CLOSED_WHY  # the table of words is read only for this closing
 
         return {"next_request": WINDOW_CLOSED_WHY}
+    if reason_code == "NOTHING_TO_AUTOMATE":  # the same request of the same documents closes the same way: the words of a new request, no command (release code review F2)
+        return {"next_request": _SECOND_PASS["NOTHING_TO_AUTOMATE"]}
     request = manifest.get("scan_request")
     if reason_code not in _SECOND_PASS or not isinstance(request, Mapping):
         return {}

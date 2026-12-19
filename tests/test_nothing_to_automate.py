@@ -45,6 +45,12 @@ def test_finish_closes_the_attempt_with_a_reason_of_its_own(tmp_path: Path, monk
     assert "автоматизировать нечего" in SECOND_PASS[closed["reason_code"]], closed  # the first line of the report and the next run say it
 
 
+def test_finish_gives_the_words_of_a_new_request_and_no_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # release code review F2: the same scan closes the same way
+    run = _run_of(tmp_path, monkeypatch, (MANUAL, MANUAL))
+    _code, closed = _cli(capsys, tmp_path, run, "finish")
+    assert "next_run" not in closed and closed["next_request"] == SECOND_PASS["NOTHING_TO_AUTOMATE"], closed
+
+
 def test_one_case_with_a_step_to_automate_keeps_the_generator_as_the_next_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _run_of(tmp_path, monkeypatch, (BLOCKER, MANUAL, READY))
     assert next_of(run) == ("automation", "prepare", "tc-to-autotest:r1")
