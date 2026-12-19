@@ -411,8 +411,8 @@ def test_the_receipt_of_every_earlier_batch_with_no_word_is_the_one_the_check_ta
     _publish_prior(run, 3, _forged_prior(run, 3, (1, 2)))
 
 
-@pytest.mark.parametrize("named, word", [((1, 2, 4), None), ((2,), "accepted"), ((1, 2), "accepted"), ((1,), None)],
-                         ids=["a later batch named", "no first batch", "the word on a whole set", "a part with no word"])
+@pytest.mark.parametrize("named, word", [((1, 2, 4), None), ((2,), "accepted"), ((1, 2), "accepted"), ((1,), None), ((1,), "first")],
+                         ids=["a later batch named", "no first batch", "the word on a whole set", "a part with no word", "a word nobody knows"])
 def test_a_receipt_that_names_what_the_journal_does_not_give_for_it_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str], named: tuple[int, ...], word: str | None) -> None:
     run = _run_with_batches_1_2_and_4_accepted(tmp_path, capsys)
     with pytest.raises(ValueError):
