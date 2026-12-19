@@ -77,11 +77,14 @@ def _naming(run_root: Path) -> tuple[str, str] | None:
     it: the file is rebuilt from the receipt after that, so a template edited later does not make a finished set «not the document's»."""
     from tools import cases_import  # the one reader of passwords: the receipt of a set must not carry one (lazy: it takes this module)
     from tools.skillsrc_manifest import name_setting, name_setting_refusal  # read only by a publication, not by every reader of the set
+    from tools.pilot_state import derive_state, frozen_skillsrc_matches
 
     kept, key = _NAMING_CACHE.get(), ("naming", str(Path(run_root)))  # one read of the file for a command, however many receipts it builds
     if kept is not None and key in kept:
         return kept[key]
-    naming = name_setting(Path(run_root).parent.parent)  # <project>/.pilot-runs/<run>
+    project = Path(run_root).parent.parent  # <project>/.pilot-runs/<run>
+    attempts = derive_state(run_root)["attempts"]  # the file counts as the other readers count it: while its bytes are those the run froze at scan
+    naming = name_setting(project, frozen=frozen_skillsrc_matches(project, run_root, attempts[-1]) if attempts else None)
     if naming is not None:
         naming = (cases_import.hide_text(naming[0]), cases_import.hide_text(naming[1]))  # hidden where the setting is read, before the receipt: the mask may have taken the title field
         refusal = name_setting_refusal({"name_template": naming[0], "system": naming[1]})

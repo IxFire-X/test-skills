@@ -176,12 +176,18 @@ def _validate_projection_name(document: Mapping[str, Any]) -> None:
         raise refusal
 
 
-def name_setting(project: Path) -> tuple[str, str] | None:
+def name_setting(project: Path, *, frozen: bool | None = None) -> tuple[str, str] | None:
     """``(template, system)`` of the name of a case from the ``.skillsrc`` of *project*, their blanks told as one space; None where there is no file or no template (off: the names stay
-    what they were).  The system is empty where the template does not use it."""
+    what they were).  The system is empty where the template does not use it.  The file is read as the other readers read it: a link, a directory or an unreadable file in its place is
+    refused (``skillsrc_file_problem``), and *frozen* — whether its bytes are those the run froze at ``scan`` (``frozen_skillsrc_matches``; None where that cannot be told) — False is a drift."""
     path = Path(project) / ".skillsrc"
+    if (problem := skillsrc_file_problem(path)) is not None:
+        raise SkillsrcError("skillsrc_unreadable", f"SKILLSRC_UNREADABLE: {problem}", fix="положите .skillsrc обычным файлом в корень проекта (не каталогом, junction или ссылкой) и начните новый прогон: scan --new-run")
     if not path.is_file():
         return None
+    if frozen is False:
+        raise SkillsrcError("skillsrc_drift", ".skillsrc изменён после scan: название кейсов читается из того файла, который прогон заморозил",
+                            fix="верните .skillsrc, каким он был при scan, или начните новый прогон: scan --new-run (новое значение возьмёт он)")
     zephyr = _zephyr_settings(load_skillsrc(path))
     template = _one_space(zephyr.get("name_template"))
     return (template, _one_space(zephyr.get("system")) if "{система}" in template else "") if template else None
