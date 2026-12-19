@@ -79,8 +79,8 @@ def stand_skip_note(project: Path, root: Path, attempt: Mapping[str, Any], repor
     if verdict != "UNKNOWN" or not any(row.get("status") == "SKIPPED" for row in report.get("execution_evidence") or []):
         return {}
     stand = module_stand(project, root, attempt)
-    return {"stand_note": f"часть тестов пропущена; если не была задана переменная {stand['service_url_env']} — задайте её и выполните "
-                          "напечатанную команду ещё раз"} if stand else {}
+    return {"stand_note": f"часть тестов пропущена; если не была задана переменная {stand['service_url_env']} — задайте её и начните новый прогон: "
+                          "результат этой попытки записан и не меняется"} if stand else {}
 
 
 def drift_warning(project: Path, root: Path, attempt: Mapping[str, Any]) -> str | None:

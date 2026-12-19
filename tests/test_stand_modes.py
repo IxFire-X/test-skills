@@ -22,7 +22,8 @@ def test_a_stand_insert_is_small(role):
 def test_ingest_names_the_variable_when_the_stand_tests_were_skipped(tmp_path, monkeypatch):
     monkeypatch.setattr(stand, "module_stand", lambda *_: {"service_url_env": "PETCLINIC_URL", "tests_only": False})
     skipped = {"execution_evidence": [{"status": "SKIPPED"}]}
-    assert "PETCLINIC_URL" in stand.stand_skip_note(tmp_path, tmp_path, {}, skipped, "UNKNOWN")["stand_note"]
+    note = stand.stand_skip_note(tmp_path, tmp_path, {}, skipped, "UNKNOWN")["stand_note"]
+    assert "PETCLINIC_URL" in note and "начните новый прогон" in note and "ещё раз" not in note  # the result of an attempt is written once: the same command again changes nothing
     assert stand.stand_skip_note(tmp_path, tmp_path, {}, skipped, "PASS") == {}
 
 
