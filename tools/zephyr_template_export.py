@@ -13,13 +13,13 @@ import csv
 import hashlib
 import io
 import json
-import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping
 
 from tools import output_guard
+from tools.confined_output import is_reparse
 from tools.fixes import fix_for
 from tools.json_cli import JsonArgumentParser
 from tools.case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, formula_safe as _formula_safe
@@ -87,7 +87,7 @@ def read_template(project: Path, relative: str) -> Template:
         current = project
         for part in parts:
             current = current / part
-            if current.is_symlink() or getattr(os.path, "isjunction", lambda _p: False)(current):
+            if is_reparse(current):  # a junction too: ``os.path.isjunction`` is of Python 3.12
                 raise ValueError
     except ValueError:
         raise ZephyrTemplateError("ZEPHYR_TEMPLATE_OUTSIDE", relative) from None
@@ -106,7 +106,10 @@ def read_template(project: Path, relative: str) -> Template:
         delimiter = detect_delimiter(text)
     except ValueError as error:
         raise ZephyrTemplateError("ZEPHYR_TEMPLATE_NOT_CSV" if str(error) == "ZEPHYR_CSV_NOT_CSV" else "ZEPHYR_TEMPLATE_DELIMITER") from None
-    rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    try:
+        rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    except csv.Error:  # a cell past the limit of the reader: no export of Zephyr
+        raise ZephyrTemplateError("ZEPHYR_TEMPLATE_NOT_CSV") from None
     header = [cell.strip() for cell in rows[0]]
     if "Name" not in header or not set(header) & set(_CUSTOM_KEYS):
         raise ZephyrTemplateError("ZEPHYR_TEMPLATE_COLUMNS")
@@ -227,7 +230,7 @@ def _recorded(root: Path) -> Mapping[str, Any]:
     """``zephyr-import.json`` of the run as it lies: what the last export said it wrote; ``{}`` where it is not there or not a record."""
     try:
         record = json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     return record if isinstance(record, dict) else {}
 
@@ -243,19 +246,24 @@ def _package_wrote(path: Path, record: Mapping[str, Any]) -> bool:
     return False
 
 
+def _to_write(root: Path, target: Path, data: bytes) -> bool:
+    """Whether *data* is to be written at *target*: not where the file holds these bytes already.  A link, a folder or a file that is not the one the package wrote is a conflict."""
+    if not target.is_symlink() and not target.exists():
+        return True
+    if not target.is_symlink() and target.is_file() and target.read_bytes() == data:
+        return False
+    if not _package_wrote(target, _recorded(root)):  # a link and a folder are none the package wrote
+        raise ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT", str(target))
+    return True
+
+
 def _install(project: Path, root: Path, target: Path, data: bytes) -> None:
     """Write the import CSV below the run through ``confined_output``: no link is followed; another file of that name is a conflict — unless it is the file the package wrote itself (the export of the template
     of before: its digest is in the record), which is replaced."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
-    if target.is_symlink() or target.exists():
-        if target.is_symlink() or not target.is_file():
-            raise ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT", str(target))
-        if target.read_bytes() == data:
-            return
-        if not _package_wrote(target, _recorded(root)):
-            raise ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT", str(target))
-    atomic_write_confined_bytes_at_root(project, root, target, data)
+    if _to_write(root, target, data):
+        atomic_write_confined_bytes_at_root(project, root, target, data)
 
 
 def template_is_set(project: Path) -> bool | None:
@@ -274,14 +282,15 @@ def _shown(project: Path, path: Path) -> str:
 
 
 def _template_words(project: Path, setting: str) -> str | None:
-    """The path of the template as a person is shown it: by its text a path inside the project, and no line the rules of secrets read as a value; else ``None`` (the words go without it)."""
+    """The path of the template as a person is shown it: by its text a path inside the project of printable characters (no line break, no mark that turns the text), and no line the rules
+    of secrets read as a value; else ``None`` (the words go without it)."""
     from tools.secret_rules import quoted_line_rule  # the one check of a text a person is shown: loaded where the path of the template is shown
 
     try:
         output_guard.project_path(project, setting)
     except output_guard.OutputRefused:
         return None
-    return None if quoted_line_rule(".md", setting) else setting.replace("\\", "/")
+    return None if not setting.isprintable() or quoted_line_rule(".md", setting) else setting.replace("\\", "/")
 
 
 def _command(project: Path, root: Path, bundle_csv: Path) -> str | None:
@@ -296,8 +305,11 @@ def _command(project: Path, root: Path, bundle_csv: Path) -> str | None:
 
 def _built(root: Path, target: Path, setting: str, second: Path | None = None) -> bool:
     """The file by the template lies beside the set (and the second file by it, where the run has one), the record of its export holds, the template it names is the one of the settings and has the bytes
-    it had: the file is the file of this template."""
+    it had, and the bytes of the file are those the record names (a record of an earlier release names none: nothing is told of them): the file is the file of this template, as the package wrote it."""
     if any(path.is_symlink() or not path.is_file() for path in (target, second) if path is not None):
+        return False
+    record = _recorded(root)
+    if any(path is not None and key in record and record[key] != _digest(path.read_bytes()) for path, key in ((target, "output_sha256"), (second, "new_output_sha256"))):
         return False
     from tools.run_report import zephyr_import_made_from  # the one reader of zephyr-import.json: its template path and its digest are judged there, never trusted from the file
 
@@ -404,6 +416,8 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld=withheld)
         second = _second_import(root, attempt_id, bundle_csv, document, receipt, template, automated, withheld)  # a repeat that wrote cases anew: its second file, by the same template, in the same call
         target = bundle_csv.with_name(base + ".zephyr-import.csv")
+        if second is not None and "data" in second:
+            _to_write(root, second["target"], second["data"])  # a conflict of the second file stops before the first is written: the record names both or neither
         _install(project, root, target, data)
         if second is not None and "data" in second:
             _install(project, root, second["target"], second["data"])

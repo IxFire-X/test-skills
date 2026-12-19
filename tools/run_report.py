@@ -1245,6 +1245,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     """The bullets of «Файлы для работы» about the file for Zephyr: the set to import — the file by the template where the template is set, the file of the export where it is not
     (``zephyr_template_export.files_to_load``, the one decision) — and, where the fields of the file of the export are empty, or the file by the template is not built, what to do.  A repeat names the
     set of this run and sends to «Что делать в Zephyr» for what of it to load; on the *page*, which has no such part, the line says it.  Nothing where the report has no ``zephyr_file`` and the set is whole: there is no block then."""
+    from tools.case_projections import escape_inline  # the path of the template goes into the report as plain text
     from tools.publish_test_case_bundle import plural  # as the lines of «Итог» take it: loaded where the words are made
     from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
 
@@ -1256,7 +1257,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
 
     whole, new = files_to_load(found) if found else (None, None)
     csv = shown(whole) if whole else (acceptance.get("files") or {}).get("csv")  # a whole set has no ``files``: its file is named by the key
-    of = f"из шаблона {template}" if template else "из вашего шаблона"
+    of = f"из шаблона {template if page else escape_inline(template)}" if template else "из вашего шаблона"  # the page writes its text as text, the report is markdown
     count = f"{accepted} {plural(accepted, 'кейс', 'кейса', 'кейсов')}" + (f" + {len(kept)} из CSV как были" if kept else "")
     fields = f"; поля — {of}" if state in ("set", "built") else ""
     carried, taken = report.get("carried_cases"), report.get("reused_set")

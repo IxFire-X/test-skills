@@ -961,7 +961,7 @@ def _own(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[s
 
 def _zephyr_template(project: Path, root: Path, attempt: Mapping[str, Any]) -> tuple[str | None, Mapping[str, Any]]:
     """``(the project path of the template of Zephyr, the settings)`` of a run: the key ``projection.zephyr.template`` of the ``.skillsrc`` the run froze, where it names a file the
-    export reads as a template (``read_template`` passes — a file of the code, a path outside the project, a file that is no CSV of fields is none); ``(None, {})`` otherwise, and
+    export reads as a template (a ``.csv`` that ``read_template`` passes — a file of the code, a path outside the project, a file that is no CSV of fields is none); ``(None, {})`` otherwise, and
     where the ``.skillsrc`` of the project is not the one the run froze."""
     from tools.run_journal import frozen_skillsrc_matches  # the journal of the run: loaded where the settings it froze are asked
     from tools.zephyr_template_export import read_template  # the commands stand above the subject: loaded where the one reader of the template is asked
@@ -970,7 +970,8 @@ def _zephyr_template(project: Path, root: Path, attempt: Mapping[str, Any]) -> t
         return None, {}
     try:
         settings = json.loads((Path(project) / ".skillsrc").read_bytes())
-        return read_template(project, settings["projection"]["zephyr"]["template"]).path, settings
+        path = read_template(project, settings["projection"]["zephyr"]["template"]).path
+        return (path, settings) if path.casefold().endswith(".csv") else (None, {})  # the first line of a source can pass for the header of an export: the name cannot
     except (AttributeError, KeyError, OSError, TypeError, ValueError):  # ``ZephyrTemplateError`` is a ``ValueError``
         return None, {}
 
@@ -1002,12 +1003,13 @@ def code_differences(project: Path, root: Path, state: Mapping[str, Any], attemp
 
     aside = task_documents(project, root) | task_documents(project, source["root"])
     template, settings = _zephyr_template(project, root, attempt)  # the template of the fields of Zephyr is read by the export alone: the cases do not rest on it
-    if template is not None:
-        aside = {*aside, template}
-        if any(row["input"] == ".skillsrc" and _by_the_template_alone(settings, row["source"]) for row in differences):
-            other, aside = [name for name in other if name != ".skillsrc"], {*aside, ".skillsrc"}
     mine = files() if files else _frozen_files(project, root, state, attempt, live=True)
     theirs = strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False))
+    if template is not None:
+        if not any(isinstance(row, tuple) and row[0] == "read" for row in (*mine.get(template, ()), *theirs.get(template, ()))):  # a file a model of either run was given is no template alone: its change stays one of the code
+            aside = {*aside, template}
+        if any(row["input"] == ".skillsrc" and _by_the_template_alone(settings, row["source"]) for row in differences):
+            other, aside = [name for name in other if name != ".skillsrc"], {*aside, ".skillsrc"}
     return list(dict.fromkeys([*other, *sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))]))  # a name once: ``.skillsrc`` is an input of the baseline and a file of the inventory
 
 

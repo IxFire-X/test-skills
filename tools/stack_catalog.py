@@ -108,7 +108,9 @@ def is_pack_copy(directory: Path) -> bool:
     that develops skills of its own has the first and not the second; neither is read through a link.  The one sign — discovery of the modules and the inventory of the project take a copy by it."""
     skill, manifest = Path(directory) / "skills" / "orchestrate" / "SKILL.md", Path(directory) / "release" / "manifest.json"
     try:
-        if not skill.is_file() or _is_reparse(skill) or not manifest.is_file() or _is_reparse(manifest) or manifest.stat().st_size > _PACK_MANIFEST_LIMIT:
+        if any(_is_reparse(place) for place in (skill.parent.parent, skill.parent, skill, manifest.parent, manifest)):  # each folder on the way too: a junction ``release`` would show a file from outside the project
+            return False
+        if not skill.is_file() or not manifest.is_file() or manifest.stat().st_size > _PACK_MANIFEST_LIMIT:
             return False
         data = json.loads(manifest.read_bytes())
     except (OSError, ValueError):
@@ -127,9 +129,9 @@ def pack_copies(root: Path, own: Path | None = None, files: Iterable[Path] | Non
     own_path = None if own is None else Path(own).resolve()
     if files is None:
         walked = set(confined_dirs(root))
-        places = [base.parent.parent for base in walked if base.name == "orchestrate" and base.parent.name == "skills"]  # a folder is walked only below the folders walked: ``skills`` is one of them
+        places = [base.parent.parent for base in walked if base.name.casefold() == "orchestrate" and base.parent.name.casefold() == "skills"]  # a folder is walked only below the folders walked: ``skills`` is one of them
     else:
-        places = [path.parent.parent.parent for path in files if path.name == "SKILL.md" and path.parent.name == "orchestrate" and path.parent.parent.name == "skills"]
+        places = [path.parent.parent.parent for path in files if path.name.casefold() == "skill.md" and path.parent.name.casefold() == "orchestrate" and path.parent.parent.name.casefold() == "skills"]
     if own_path is not None and root in own_path.parents:  # the package runs inside the project: the folders beside it are looked at too — ``.tools`` is where the package asks to be put, and the walk leaves it out
         try:
             places = [*places, *(entry for entry in itertools.islice(own_path.parent.iterdir(), SIBLINGS_LOOKED_AT) if entry.is_dir())]
