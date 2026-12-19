@@ -254,3 +254,16 @@ def test_the_requirement_edited_in_a_section_of_a_document_is_written_again_and_
     by_file = _repeat(tmp_path / "file", monkeypatch, capsys, view=False)
     assert by_file["affected"] == ["SREQ-0001"] and by_file["carried"]
     assert by_view["affected"] == by_file["affected"] and by_view["carried"] == by_file["carried"]
+
+
+def test_a_requirement_the_new_run_still_names_is_not_gone_whatever_its_cite() -> None:
+    def row(number: int, text: str, mark: str) -> dict[str, Any]:
+        return {"source_requirement_id": f"SREQ-{number:04}", "text": text, "provenance": [f"{mark}:{number + 4}"]}
+
+    source = {"source_requirements": [row(1, "Телефон — 10 цифр.", VIEW), row(2, "Поиск по фамилии.", VIEW)],
+              "source_to_canonical_mappings": [{"source_requirement_id": f"SREQ-{n:04}", "canonical_requirement_ids": [f"CREQ-{n:04}"]} for n in (1, 2)],
+              "test_cases": [{"case_id": "TC-1", "requirement_ids": ["CREQ-0001", "CREQ-0002"]}],
+              "requirements": [{"requirement_id": f"CREQ-{n:04}", "text": "", "provenance": []} for n in (1, 2)]}
+    new = [row(1, "Телефон — 10 цифр.", LATER), row(2, "Поиск по имени.", LATER)]
+    [left] = carry.carry_plan(source, new, views=(VIEWS, VIEWS))["left"]
+    assert left["gone"] == ["SREQ-0002"]  # the first stands in the new run, in the view of its own run
