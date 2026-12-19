@@ -25,8 +25,8 @@ TEXT = ("# Требования\n\n"
 LINES = {1: 9, 2: 10, 3: 11}  # requirement -> its line of the file
 
 
-def _run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, view: bool, text: str = TEXT, new_run: bool = False) -> Path:
-    """A scan of the section ``Вход`` and a marker that cites each requirement by the view of the section (``view``) or by the file."""
+def _run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, view: bool, text: str = TEXT, new_run: bool = False, worded: bool = False) -> Path:
+    """A scan of the section ``Вход`` and a marker that cites each requirement by the view of the section (``view``) or by the file; ``worded``: the marker words the mark ``TBD`` of the line away."""
     (project / "docs").mkdir(parents=True, exist_ok=True)
     (project / DOC).write_bytes(text.encode("utf-8"))
     root = Path(openspec_scan(project, monkeypatch, [f"{DOC}#{SECTION}"], new_run=new_run)["run_root"])
@@ -34,7 +34,7 @@ def _run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
     name = next((root / "doc-sections").glob("*.md")).name
     where = f"{root.relative_to(project).as_posix()}/doc-sections/{name}" if view else DOC
     lines = text.splitlines()
-    rows = [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": lines[at - 1], "provenance": [f"{where}:{at}"],
+    rows = [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": lines[at - 1].removesuffix(" TBD") if worded else lines[at - 1], "provenance": [f"{where}:{at}"],
              "digest": "sha256:" + hashlib.sha256(lines[at - 1].encode("utf-8")).hexdigest()} for n, at in LINES.items()]
     code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "context-marker:baseline"])
     assert code == 0, out
