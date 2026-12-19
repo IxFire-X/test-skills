@@ -168,7 +168,7 @@ def _check_effective_canonical(project: Path, root: Path, attempt: Mapping[str, 
         ledger_bound = False
     normalized_bundle_keys = ("document_id", "revision", "csv_profile", "json_path", "preview_path", "csv_path", "document_sha256", "preview_sha256", "csv_sha256",
                               *(("naming",) if isinstance(bundle, Mapping) and "naming" in bundle else ()),  # v7: the setting of the name the file was built by, only where there is one
-                              *(("new_only_sha256",) if isinstance(bundle, Mapping) and "new_only_sha256" in bundle else ()))  # v0.10.1: the digest of the second CSV of a repeat that carries, only where there is one
+                              *(("new_only_sha256",) if isinstance(bundle, Mapping) and "new_only_sha256" in bundle else ()))  # the digest of the second CSV of a repeat that carries, only where there is one
     normalized_bundle = {key: bundle.get(key) for key in normalized_bundle_keys} if isinstance(bundle, Mapping) else {}
     bundle_digest = "sha256:" + hashlib.sha256(_canonical_bytes(normalized_bundle)).hexdigest()
     if (

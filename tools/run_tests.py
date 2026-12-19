@@ -1108,7 +1108,7 @@ def failure_class(type_: str, text: str, main_classes: AbstractSet[str], generat
     return found, place
 
 
-# --- what a failure of pytest is (v0.10.1): the report has no ``type``; the text of a failure ends in the line ``path:N: Type`` that pytest writes after the lines of the message, which
+# --- what a failure of pytest is: the report has no ``type``; the text of a failure ends in the line ``path:N: Type`` that pytest writes after the lines of the message, which
 # stand under ``E``.  The same kinds as ``failure_class``; a trace read to its end and not decided is «unclear».  A text that has no such last line (a ``--tb`` of the project that is not the default —
 # ``short``, ``line``, ``native``, ``no`` —, a collection error, no text) is read by the head of the message alone: a check and a stand that did not answer, and nothing else — the rest has no kind, as before this fix ---
 _PY_PATH = r"(?!E )[\w.\\/~][\w .\\/:+~-]*?"  # a line of the message of the application starts with ``E ``: it is no place; the path starts with no space and no colon
