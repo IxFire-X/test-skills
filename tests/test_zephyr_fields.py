@@ -314,3 +314,32 @@ def test_the_report_of_a_real_run_carries_the_key_and_the_words(tmp_path: Path, 
     write_report(project, root.name)
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     assert report["zephyr_file"]["state"] == "none" and f"- {NONE_WORDS}" in (root / "report.md").read_text(encoding="utf-8")
+
+
+# --- ready ----------------------------------------------------------------------------------------------------------------------------------------
+
+READY_ROW = {"id": "zephyr", "block": "cases", "level": "WARN",
+             "message": "Поля Zephyr не заданы: АС, Команда и другие обязательные поля в файле будут пустыми, и Zephyr может его не принять.",
+             "fix": ("пока агент пишет кейсы, создайте в Zephyr пустой тест-кейс с заполненными обязательными полями, выгрузите его в CSV и положите в проект; "
+                     "потом скажите агенту: «возьми поля Zephyr из файла <путь к выгрузке>».")}
+
+
+def test_ready_says_before_the_run_that_the_fields_of_zephyr_are_not_set(tmp_path: Path) -> None:
+    from tools import ready
+
+    assert ready.zephyr_rows(tmp_path) == [READY_ROW]
+
+
+def test_ready_says_nothing_where_a_template_is_set(tmp_path: Path) -> None:
+    from tools import ready
+
+    (tmp_path / ".skillsrc").write_bytes(Path("tests/fixtures/projects/python-pytest/.skillsrc").read_bytes())
+    _put_template(tmp_path)
+    assert ready.zephyr_rows(tmp_path) == []
+
+
+def test_ready_says_nothing_where_the_settings_do_not_read(tmp_path: Path) -> None:
+    from tools import ready
+
+    (tmp_path / ".skillsrc").write_text("{not json", encoding="utf-8")
+    assert ready.zephyr_rows(tmp_path) == []
