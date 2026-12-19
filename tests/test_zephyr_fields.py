@@ -64,7 +64,10 @@ TWO = ("В Zephyr: набор прошлого прогона (a, 17.12.2026) у
 def test_the_two_files_of_a_repeat_are_the_files_by_the_template_where_it_is_set() -> None:
     none, built = {**NONE, "new_file": NEW_SCALE}, {**BUILT, "new_file": NEW_IMPORT}
     only_set = {**SET, "new_file": NEW_SCALE, "new_import_file": NEW_IMPORT}
-    said = lambda zephyr: _said(WHOLE, zephyr, new_only=SECOND, previous="a, 17.12.2026")  # noqa: E731
+
+    def said(zephyr: dict) -> str:
+        return _said(WHOLE, zephyr, new_only=SECOND, previous="a, 17.12.2026")
+
     assert said(none) == f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_SCALE, whole=CSV)} {NONE_WORDS}"
     assert said(built) == f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_IMPORT, whole=IMPORT)}"
     assert said(only_set) == (f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_IMPORT, whole=IMPORT)} "

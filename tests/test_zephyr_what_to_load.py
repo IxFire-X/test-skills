@@ -176,7 +176,10 @@ def test_the_second_file_by_the_template_holds_the_rows_the_whole_file_has_for_t
     only, everything = _cases(second), _cases(whole)
     assert only and len(only) < len(everything)
     assert all(case in everything for case in only)  # the fields of the template, «Автоматизирован», the steps: the rows the whole file has for them
-    header = lambda path: next(csv.reader(io.StringIO(path.read_bytes().decode("utf-8-sig"))))  # noqa: E731
+
+    def header(path: Path) -> list[str]:
+        return next(csv.reader(io.StringIO(path.read_bytes().decode("utf-8-sig"))))
+
     assert header(second) == header(whole)
 
 
