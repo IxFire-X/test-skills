@@ -450,7 +450,8 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
 
 def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources: Mapping[str, bytes], numbers: Mapping[str, Any], notes: Sequence[Mapping[str, Any]] = (),
           asked: Sequence[Mapping[str, Any]] = (), execution: Mapping[str, Any] | None = None, automation: Mapping[str, Any] | None = None,
-          tied: Mapping[tuple[str, str], Sequence[str]] | None = None, result: Mapping[str, Any] | None = None, left_out: Sequence[Mapping[str, Any]] = (), views: Mapping[str, str] | None = None) -> dict[str, Any]:
+          tied: Mapping[tuple[str, str], Sequence[str]] | None = None, result: Mapping[str, Any] | None = None, left_out: Sequence[Mapping[str, Any]] = (),
+          views: Mapping[str, str] | None = None, zephyr: Sequence[str] = ()) -> dict[str, Any]:
     """The data of the page of the acceptance and the numbers of the first lines of the report of one run.
 
     ``report``: the dict of ``run_report.build_report``; ``document``: the accepted canon (``None`` — no set, no page); ``sources``: path → bytes of the documents of the run that still are
@@ -459,7 +460,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     automation it ran — only for the requirements the tests proved; ``tied``: ``(file, method) → the ids of the cases`` the test checks (``quarantine.cases_of_tests``), for a fall that names no
     check; ``result``: ``{"state", "tests"}`` — the state of the run (``run_report.run_state``) and the words of the first line of the report about its tests: the page says them and counts none;
     ``left_out``: the requirements of the marker that the plan does not have, each with the words ``why`` (``run_report.left_out``); ``views``: the views of the sections of the run
-    (``requirement_lines.run_views``), by which a requirement cited in a view stands in its file."""
+    (``requirement_lines.run_views``), by which a requirement cited in a view stands in its file;
+    ``zephyr``: the lines of the report about the file to load into Zephyr and the fields of it (``run_report.zephyr_lines``), as they are: the page names the file in its header."""
     acceptance, canaries = report.get("acceptance") or {}, report.get("review_canaries") or {}
     if document is None:
         reviewed = (report.get("counts") or {}).get("review_verdict") is not None  # no verdict: the review did not reach the set (or is still open)
@@ -562,7 +564,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     data = {"mode": "review", "run": str(report["run_id"])[:8], "set": hashlib.sha256(mark).hexdigest()[:4], "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
-            "result": {"state": given["state"], "line": _result_line(given, state, shown)}}
+            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr)}
 
     cited = {code for codes in own.values() for code in codes}
     without = [row["code"] for row in rows if row["code"] not in cited]

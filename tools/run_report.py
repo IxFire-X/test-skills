@@ -1264,6 +1264,17 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     return [main]
 
 
+def zephyr_lines(report: Mapping[str, Any]) -> list[str]:
+    """The words of «Файлы для работы» about the file to load into Zephyr, without the dash — for the page of the acceptance, which says them in its header: the same bullets, no second text.
+    Nothing where the set is not accepted or the report has no ``zephyr_file``; the command that builds the file stays in the report (the page says the agent builds it)."""
+    acceptance = report.get("acceptance") or {}
+    found = report.get("zephyr_file")
+    if not found or acceptance.get("outcome") not in ("ACCEPTED_WHOLE", "PARTIAL"):
+        return []
+    without_command = {**report, "zephyr_file": {key: value for key, value in found.items() if key != "command"}}  # the command is for the report and the agent: a page does not carry a line of paths
+    return [line.removeprefix("- ") for line in _zephyr_bullets(without_command, acceptance, acceptance.get("restored") or [] if acceptance["outcome"] == "PARTIAL" else ())]
+
+
 def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """The CSV of an import run, its cases and how many cells code normalized; None for other runs."""
     from tools import pilot_state
@@ -2578,7 +2589,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         words, _accepted = _tests_said(report)
         facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes(warnings, known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_state(report), "tests": words}, out, run_views(root))
+                           {"state": run_state(report), "tests": words}, out, run_views(root), zephyr_lines(report))
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"

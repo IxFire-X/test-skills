@@ -336,7 +336,7 @@ def test_the_page_names_the_file_for_zephyr_in_the_words_of_the_report_for_each_
     _put_template(project)
     write_report(project, root.name)
     said = _page_data(root)["zephyr"]
-    assert said[0] == main and said[1].startswith("Поля из шаблона zephyr/stubs.csv в нём пустые: грузите published/TCDOC-pilot.r1.zephyr-import.csv, а не published/TCDOC-pilot.r1.zephyr-scale.csv. Соберите его командой: `")
+    assert said == [main, "Поля из шаблона zephyr/stubs.csv в нём пустые: грузите published/TCDOC-pilot.r1.zephyr-import.csv, а не published/TCDOC-pilot.r1.zephyr-scale.csv. Агент соберёт его следующим шагом"]
     export_import_csv(project, root.name, root / "published" / "TCDOC-pilot.r1.zephyr-scale.csv")
     write_report(project, root.name)
     assert _page_data(root)["zephyr"] == ["Набор для импорта в Zephyr: published/TCDOC-pilot.r1.zephyr-import.csv (2 кейса; поля — из шаблона zephyr/stubs.csv)"]

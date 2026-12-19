@@ -424,6 +424,7 @@ const WHOLE = D.verdict && !D.left && D.accepted === D.written;  // отчёт �
 /* итог из двух частей: работа пакета (кейсы) и приложение (код) — это разные вещи, и вместе их не складываем.
    Слова первой части даёт пакет (data.says): те же, что в отчёте; страница своих не считает */
 const SETSAY = D.says.head, SETOK = D.says.ok, SETWHY = D.says.why ? D.says.why[0].toUpperCase() + D.says.why.slice(1) + ". " : "";
+const ZEPHYR = D.zephyr || [];  // какой файл грузить в Zephyr и что с его полями: слова даёт отчёт (data.zephyr), страница их не складывает
 const FACTS = [{n: D.accepted + " из " + D.written, t: "кейсов прошли проверку"}];  // почему кейсам можно верить
 if (D.sown && !D.says.why.includes(D.caught + " из " + D.sown)) FACTS.push({n: D.caught + " из " + D.sown, t: "нарочно подложенных ошибок проверка нашла"});
 FACTS.push(N.none ? {n: N.none + " из " + N.req, t: "требований остались без кейса"} : D.gaps.length ? {n: String(D.gaps.length), t: plural(D.gaps.length, "подробность", "подробности", "подробностей") + " без кейса у " + plural(D.gaps.length, "требования ", "требований ", "требований ") + D.gaps.map(code => shown(byCode.get(code))).join(", ")} : {n: String(N.req), t: plural(N.req, "требование", "требования", "требований") + (SETOK || GROUPS.some(g => g.cut_part) ? "" : ", и у каждого есть кейс")});  // у части строки кейса нет: «у каждого есть кейс» не говорим
@@ -612,7 +613,7 @@ function paper(head, mark) {
   }
   const div = HAS.div.flatMap(g => g.div.map((d, i) => [g, d, i])), ask = HAS.ask.flatMap(g => g.ask.map((q, i) => [g, q, i]));
   const said = g => g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") + (g.ask.length ? " и вопрос" : "") : g.fell.length ? proof(g).text : g.unsure || g.bad ? proof(g).text.toLowerCase() : !MAIN.some(c => c.reqs.includes(g.code)) ? (g.cut ? "кейса нет: " + g.cut : "нет ни одного кейса") : g.ask.length ? "спросить" : g.stuck.length ? STUCK_WHY(STUCK.get(g.stuck[0].key)[0]).toLowerCase() : "замечаний нет";
-  out.push(el("h1", {}, HEAD.h), el("p", {}, el("b", {}, SETSAY + ". "), SETWHY + FACTS.map(f => f.n + " " + f.t).join(", ") + "."), el("p", {}, RUNSAY + "." + (SUB ? " " + SUB : "")));
+  out.push(el("h1", {}, HEAD.h), el("p", {}, el("b", {}, SETSAY + ". "), SETWHY + FACTS.map(f => f.n + " " + f.t).join(", ") + "."), ...ZEPHYR.map(line => el("p", {}, line)), el("p", {}, RUNSAY + "." + (SUB ? " " + SUB : "")));
   if (div.length) out.push(el("h2", {}, "Код делает иначе"), table(["17mm", "", "", "50mm"], div.some(x => x[1].topic) ? ["", "по документу", "по коду", "почему и где"] : ["", "документ ждёт", "код делает", "чем подтверждено"], div.map(([g, d, i]) => { const p = proof(g);
     if (d.topic) { const [doc, code] = halves(d); return [el("tr", {cls: "tp-r"}, el("td", {}, i ? el("small", {}, shown(g)) : el("b", {}, shown(g))), el("td", {colspan: "3"}, el("b", {}, glue(d.topic)))), tr(i || !g.line ? "" : el("small", {}, where(g)), doc, code, [glue(up(d.why || "")), el("small", {}, p && p.yes ? p.text + ": " + p.cases.map(c => c.id).join(", ") + ". " : "", d.at.map(a => [placeOf(a), " "]))])]; }
     return tr(i ? el("small", {}, shown(g)) : code(g), coded(up(d.doc)), cell("say", coded(up(d.code.replace(/^код\s+/, "")))), [i ? null : p ? [p.text, p.yes ? ": " + p.cases.map(c => c.id).join(", ") : ""] : "по чтению кода, без автотестов", el("small", {}, d.at.map(a => [placeOf(a), " "]))]); })));
@@ -1153,6 +1154,7 @@ if (PICK) {
   const fact = (cls, sign, head, ...rest) => el("div", {}, el("i", {cls, "aria-hidden": "true"}, sign), el("b", {}, head), el("span", {}, rest.map(x => typeof x === "string" ? glue(x) : x)));
   $("lead").replaceChildren(el("div", {}, el("h1", {}, hitNumber(HEAD.h)), el("div", {cls: "act"}, STORY && innerWidth > 860 ? el("button", {cls: "btn", type: "button", id: "b-show", on: {click: STORY.open}}, "Начать показ") : null, WALK.length ? walkButton() : null, el("span", {}, glue(RUNSAY + "." + (SUB ? " " + SUB : ""))))),
     el("div", {cls: "two"}, fact(SETOK ? "ok" : "no", SETOK ? "✓" : "!", SETSAY, SETWHY + FACTS.filter((f, i) => i || WHOLE).map(f => f.n + " " + f.t).join(", ") + "."),
+      ZEPHYR.length ? fact("", "→", "Какой файл грузить в Zephyr", ZEPHYR.join(" ")) : null,
       N.ask ? fact("", "?", "По " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + " документ молчит", "Надо спросить аналитика. ", copyButton("Скопировать вопросы", askText, "link")) : null));
   $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, CODE_HEAD), el("span", {}, "кейсов"));
 }
