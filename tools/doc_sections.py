@@ -91,27 +91,27 @@ def find_section(text: str, heading: str, path: str = "") -> Section:
                          "fix: --docs путь#Заголовок — точный текст заголовка без # (регистр важен)")
 
 
-_DEFINES = re.compile(r"термин|определени|сокращени|аббревиатур|общие\s+положени|глоссари|glossary|definitions?|terms|abbreviations|general\s+provisions", re.IGNORECASE)
-
-
 def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int] | None, list[tuple[int, str]]]:
-    """What a view of the *named* sections hides that the rest of the document is read by: ``(the lines of the intro, (line, heading) of the sections that define terms)``.  The intro is the
-    text before the first subsection (a heading of the second level or below) that no named section holds — and, where the chapters are headings of the first level (more than one), the text
-    before the first heading, since a chapter's own text is no intro; a defining section is one whose heading says terms, definitions, abbreviations, general provisions or a glossary and that
-    no named section overlaps.  ``None`` and ``[]`` where nothing of the kind is left out."""
+    """What a view of the *named* sections hides: ``(the lines of the intro, (line, heading) of the top-level sections no named section overlaps)``.  The intro is the text before the first
+    subsection (a heading of the second level or below) that no named section holds — and, where the chapters are headings of the first level (more than one), the text before the first
+    heading, since a chapter's own text is no intro.  The top level is the one of the chapters: the shallowest level of the headings, leaving out the title of the document — a lone first heading of the
+    first level — so it is the second level under a title, or the third where there is no second.  ``None`` and ``[]`` where nothing of the kind is left out."""
     found = headings(text)
     lines = text.removeprefix("\ufeff").splitlines()
 
     def held(first: int, last: int) -> bool:
         return any(section.first <= last and first <= section.last for section in named)
 
-    chapters = sum(1 for _line, level, _title in found if level == 1) > 1
+    firsts = sum(1 for _line, level, _title in found if level == 1)
+    chapters = firsts > 1
     first_sub = next((line for line, level, _title in found if chapters or level >= 2), len(lines) + 1)
     marks = {line for line, _level, _title in found}
     intro = [number for number in range(1, min(first_sub, len(lines) + 1)) if lines[number - 1].strip() and number not in marks and not held(number, number)]
-    defining = [(line, title) for index, (line, level, title) in enumerate(found)
-                if _DEFINES.search(title) and not held(line, next((later - 1 for later, later_level, _later in found[index + 1:] if later_level <= level), len(lines)))]
-    return ((intro[0], intro[-1]) if intro else None), defining
+    titled = firsts == 1 and found[0][1] == 1  # a lone first heading of the first level is the title of the document, not a chapter
+    top = min((level for _line, level, _title in (found[1:] if titled else found)), default=1)
+    others = [(line, title) for index, (line, level, title) in enumerate(found)
+              if level == top and not held(line, next((later - 1 for later, later_level, _later in found[index + 1:] if later_level <= level), len(lines)))]
+    return ((intro[0], intro[-1]) if intro else None), others
 
 
 def split_sections(text: str, lines: Sequence[int], cap: int, within: Sequence[Section] = ()) -> list[tuple[str | None, int]] | None:

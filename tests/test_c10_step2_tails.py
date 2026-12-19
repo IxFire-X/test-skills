@@ -119,7 +119,7 @@ def test_the_general_rules_that_hold_requirements_of_their_own_are_named(tmp_pat
 def test_the_chapters_of_a_document_without_a_second_level_are_the_sections_of_the_third(tmp_path: Path) -> None:
     row = _section_row(tmp_path, "# Требования\n\n### Платёж\n\nREQ-1 Платёж.\n\n### Возврат\n\nREQ-2 Возврат.\n", f"{DOC}#Платёж")
     assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Возврат»", row
-    assert row["fix"] == ADVICE + f"--docs {DOC}#Платёж --docs {DOC}#Возврат", row
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#Платёж" --docs "{DOC}#Возврат"', row
 
 
 def test_a_document_without_a_title_has_its_first_level_as_the_chapters(tmp_path: Path) -> None:
@@ -137,7 +137,7 @@ def test_a_left_out_title_that_the_name_of_an_entered_section_repeats_is_no_advi
     text = "# Требования\n\n## Данные\n\nREQ-1 Данные.\n\n## Сумма\n\nREQ-2 Сумма.\n\n## Данные\n\nREQ-3 Данные.\n"
     row = _section_row(tmp_path, text, f"{DOC}#Данные")  # --docs …#Данные is the first one, the one that is named already
     assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Сумма», «Данные»", row
-    assert row["fix"] == ADVICE + f'--docs {DOC}#Данные --docs {DOC}#Сумма', row
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#Данные" --docs "{DOC}#Сумма"', row
 
 
 def test_scan_says_the_same_warning_in_its_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

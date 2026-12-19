@@ -407,26 +407,42 @@ def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str]
     return rows
 
 
+SECTION_NAMES_SAID = 8  # the sections a document leaves out that ``docs:section`` names; the rest are counted
+SECTION_ADVICE = "Если требования опираются на них (общие правила, формат ошибок, данные), назовите их тоже: "
+
+
+def _docs_form(path: str, title: str) -> str:
+    """``--docs`` value of a section as a person types it: the token of ``command_token`` — or, where no shell takes the title, the place to write it by hand."""
+    return run_scan.printed_or(f"{path}#{title}", f'"{path}#…" (заголовок «{title}» с символом, который оболочка читает иначе: набери аргумент сам)')
+
+
 def section_rows(documents: Mapping[str, str], named: Mapping[str, Sequence[str]]) -> list[dict[str, Any]]:
-    """A warning for each document named by sections whose intro, or whose section of terms, the model will not see: it reads the lines of the sections named and nothing else of the file."""
+    """A warning for each document named by sections that has a part the model will not see: it reads the lines of the sections named and nothing else of the file.  The intro, and the
+    sections of the top level that no named section touches (up to ``SECTION_NAMES_SAID`` names): what a requirement leans on — the general rules, the format of errors, the data — is as
+    likely there as anywhere.  The advice is the form of ``--docs`` with the sections named and the first left out; a heading no shell takes is said without it, and one that reads as a secret is never said."""
     rows = []
     for path, titles in named.items():
         text = documents[path]
         try:
-            intro, defining = doc_sections.left_out_parts(text, [doc_sections.find_section(text, title, path) for title in titles])
+            intro, others = doc_sections.left_out_parts(text, [doc_sections.find_section(text, title, path) for title in titles])
         except doc_sections.SectionMissing:
             continue  # the docs row says it
-        if intro is None and not defining:
+        if intro is None and not others:
             continue
         suffix = PurePosixPath(path).suffix or ".md"
-        shown = [(line, None if quoted_line_rule(suffix, title) else title) for line, title in defining]  # a heading is quoted as every line of a document is: the one check of the text a person is shown
+        shown = [(line, None if quoted_line_rule(suffix, title) else title) for line, title in others]  # a heading is quoted as every line of a document is: the one check of the text a person is shown
         place = "строка" if intro and intro[0] == intro[1] else "строки"
-        parts = ([f"вступление ({place} {intro[0]}" + ("" if intro[0] == intro[1] else f"–{intro[1]}") + ")"] if intro else []) + [f"«{title}»" if title else f"заголовок в строке {line}" for line, title in shown]
-        # the section that holds the named ones (the title of the document) is no advice: it brings back what ``docs:size`` split off; only a section of terms is
-        target = shown[0][1] if shown else None
-        fix = ("если там определения или общие условия, добавьте раздел: --docs " + run_scan.printed_or(f"{path}#{target}", f'"{path}#…" (заголовок «{target}» с символом, который оболочка читает иначе: набери аргумент сам)')
-               if target else "если там определения или общие условия, перенесите их в названный раздел или назовите файл целиком: --docs " + run_scan.printed_or(path, path))
-        rows.append(_row("docs:section", CASES, "WARN", f"из {path} модель увидит только названные разделы; " + (", ".join(parts[:-1]) + " и " if len(parts) > 1 else "") + f"{parts[-1]} — нет", fix))
+        parts = ([f"вступление ({place} {intro[0]}" + ("" if intro[0] == intro[1] else f"–{intro[1]}") + ")"] if intro else []) \
+            + [f"«{title}»" if title else f"заголовок в строке {line}" for line, title in shown[:SECTION_NAMES_SAID]]
+        more = len(shown) - SECTION_NAMES_SAID
+        # the first section left out that ``--docs путь#Заголовок`` reaches: the first heading of that title is the section itself, and a heading read as a secret is not said
+        target = next((title for line, title in shown if title and doc_sections.find_section(text, title, path).first == line), None)
+        said = sorted(dict.fromkeys(titles), key=lambda title: doc_sections.find_section(text, title, path).first)
+        if target is None or any(quoted_line_rule(suffix, title) for title in said):
+            fix = "если там определения или общие условия, перенесите их в названный раздел или назовите файл целиком: --docs " + run_scan.printed_or(path, path)
+        else:
+            fix = SECTION_ADVICE + " ".join(f"--docs {_docs_form(path, title)}" for title in [*said, target])
+        rows.append(_row("docs:section", CASES, "WARN", f"из {path} модель увидит только названные разделы; не вошли: " + ", ".join(parts) + (f" и ещё {more}" if more > 0 else ""), fix))
     return rows
 
 

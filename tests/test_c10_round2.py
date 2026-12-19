@@ -53,6 +53,12 @@ def test_a_defining_heading_with_a_value_like_a_password_is_named_by_its_line_an
     assert "заголовок в строке 5" in row["message"] and row["fix"] == WHOLE_FILE, row
 
 
+def test_a_named_heading_with_a_value_like_a_password_is_not_put_in_the_form_of_the_advice(tmp_path: Path) -> None:
+    _report, [row] = _section(tmp_path, f"# Сервис\n\n## Сумма password={VALUE}\n\nREQ-1 Сумма.\n\n## Общие правила\n\nA01. Ошибка.\n", f"{DOC}#Сумма password={VALUE}")  # the docs row says the heading the person typed
+    assert VALUE not in json.dumps(row, ensure_ascii=False), row
+    assert "«Общие правила»" in row["message"] and row["fix"] == WHOLE_FILE, row
+
+
 def test_a_title_with_a_value_like_a_password_is_not_the_section_the_advice_names(tmp_path: Path) -> None:
     report, [row] = _section(tmp_path, f"# Сервис password: {VALUE}\n\nВступление.\n\n## Сумма\n\nREQ-1 Сумма.\n", f"{DOC}#Сумма")
     assert VALUE not in json.dumps(report, ensure_ascii=False), row
