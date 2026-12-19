@@ -1,0 +1,153 @@
+"""0.10.1 I6: another copy of the package inside the project is no module of the project and no file of its inventory, and ``ready`` names it in one line.
+
+The sign is exact — ``skills/orchestrate/SKILL.md`` and a ``release/manifest.json`` with the fields of the manifest of the package — so a project that develops skills of its own is not touched."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+FIELDS = {"package_version": "0.10.0", "skill_pack_digest": "sha256:" + "0" * 64, "delivery_profiles": {}, "stage_registry": {}}
+
+
+def _copy(folder: Path, *, skill: bool = True, manifest: dict | None = FIELDS) -> Path:
+    """A folder that looks like a copy of the package, with a build file of its own (what made it a module of the project)."""
+    if skill:
+        (folder / "skills" / "orchestrate").mkdir(parents=True, exist_ok=True)
+        (folder / "skills" / "orchestrate" / "SKILL.md").write_text("# skill\n", encoding="utf-8")
+    if manifest is not None:
+        (folder / "release").mkdir(parents=True, exist_ok=True)
+        (folder / "release" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (folder / "requirements.txt").write_text("pytest\n", encoding="utf-8")
+    (folder / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    (folder / "tests").mkdir(exist_ok=True)
+    (folder / "tests" / "test_x.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+    return folder
+
+
+def _project(tmp_path: Path) -> Path:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "feature.md").write_text("# Feature\n\nREQ-1. The service SHALL answer.\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_a_folder_with_the_skill_and_the_manifest_of_the_package_is_a_copy(tmp_path: Path) -> None:
+    from tools.stack_catalog import is_pack_copy
+
+    assert is_pack_copy(_copy(tmp_path / "skills" / "test-skills"))
+
+
+@pytest.mark.parametrize("kwargs", [{"manifest": None}, {"skill": False}, {"manifest": {"name": "other", "version": "1"}}])
+def test_a_project_that_develops_skills_of_its_own_is_no_copy(tmp_path: Path, kwargs: dict) -> None:
+    from tools.stack_catalog import is_pack_copy
+
+    assert not is_pack_copy(_copy(tmp_path / "mine", **kwargs))
+
+
+def test_a_manifest_that_is_no_json_is_no_copy(tmp_path: Path) -> None:
+    from tools.stack_catalog import is_pack_copy
+
+    folder = _copy(tmp_path / "mine")
+    (folder / "release" / "manifest.json").write_text("{not json", encoding="utf-8")
+    assert not is_pack_copy(folder)
+
+
+def test_the_copies_are_the_others_below_the_project_never_the_running_one_or_the_project_itself(tmp_path: Path) -> None:
+    from tools.stack_catalog import pack_copies
+
+    project = _project(tmp_path)
+    running, other = _copy(project / "skills" / "new"), _copy(project / "skills" / "old")
+    assert pack_copies(project, running) == [other.resolve()]
+    assert pack_copies(project, None) == sorted([running.resolve(), other.resolve()])
+    assert pack_copies(running, running) == []  # the project that is a copy itself: it is no copy inside the project
+    _copy(project)
+    assert project.resolve() not in pack_copies(project, running)
+
+
+def test_the_folders_left_out_in_their_place_hold_no_copy(tmp_path: Path) -> None:
+    from tools.stack_catalog import pack_copies
+
+    project = _project(tmp_path)
+    _copy(project / ".tools" / "test-skills")
+    assert pack_copies(project, None) == []
+
+
+def test_a_copy_is_no_module_of_the_project(tmp_path: Path) -> None:
+    from tools.discover_project import discover_project
+
+    project = _project(tmp_path)
+    _copy(project / "skills" / "test-skills")
+    found = discover_project(project)
+    assert [module["root"] for module in found["modules"]] == ["."] and found["modules"][0]["stack"]["language"] == "documents"
+
+
+def test_a_folder_with_a_skill_and_no_manifest_of_the_package_is_still_a_module(tmp_path: Path) -> None:
+    from tools.discover_project import discover_project
+
+    project = _project(tmp_path)
+    _copy(project / "skills" / "mine", manifest=None)
+    assert "skills/mine" in [module["root"] for module in discover_project(project)["modules"]]
+
+
+def _inventory(project: Path, running: Path | None = None) -> dict:
+    from tools.project_inventory import build_inventory
+
+    return build_inventory(project, project, skill_pack_root=running, generated_roots=(project / ".pilot-runs",))
+
+
+def test_a_copy_is_left_out_of_the_inventory_by_its_own_rule_and_named(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    _copy(project / "skills" / "test-skills")
+    inventory = _inventory(project)
+    assert not [row for row in inventory["files"] if row["project_path"].startswith("skills/")]
+    assert [row for row in inventory["exclusions"] if row["project_path"] == "skills/test-skills"] == [
+        {"project_path": "skills/test-skills", "reason_code": "SKILL_PACK", "scanner_rule_id": "skill-pack-copy-v1", "safe_label": "skill-pack-copy"}]
+
+
+def test_the_inventory_of_a_project_with_the_running_copy_only_is_what_it_was(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import tools.project_inventory as inventory_module
+
+    project = _project(tmp_path)
+    running = _copy(project / "skills" / "test-skills")
+    now = _inventory(project, running)
+    monkeypatch.setattr(inventory_module, "is_pack_copy", lambda _folder: False)  # the sign of a copy does not exist: the inventory before the change
+    assert now == _inventory(project, running) and [row["scanner_rule_id"] for row in now["exclusions"] if row["project_path"] == "skills/test-skills"] == ["skill-pack-root-v1"]
+
+
+def test_ready_names_the_other_copy_in_one_line_with_where_it_lies_and_which_runs(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    running, _other = _copy(project / "skills" / "new"), _copy(project / "skills" / "old")
+    assert _rows_for(project, running) == [{"id": "copies", "block": "cases", "level": "WARN", "message": "в проекте две копии пакета: skills/old; эта — skills/new.",
+                     "fix": "оставьте одну — ту, из которой работаете. На прогон вторая не влияет, но при обновлении их легко перепутать."}]
+
+
+def _rows_for(project: Path, running: Path) -> list[dict]:
+    from tools import ready
+
+    saved, ready.PACK = ready.PACK, running.resolve()
+    try:
+        return ready.copies_rows(project)
+    finally:
+        ready.PACK = saved
+
+
+def test_ready_names_every_other_copy_and_says_the_number(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    running = _copy(project / "a" / "new")
+    _copy(project / "b" / "old")
+    _copy(project / "c" / "older")
+    message = _rows_for(project, running)[0]["message"]
+    assert message == "в проекте 3 копии пакета: b/old; c/older; эта — a/new."
+
+
+def test_a_copy_beside_a_package_outside_the_project_is_named_too(tmp_path: Path) -> None:
+    project = _project(tmp_path / "project")
+    _copy(project / "skills" / "old")
+    outside = _copy(tmp_path / "elsewhere" / "pack")
+    assert _rows_for(project, outside)[0]["message"] == "в проекте лежит копия пакета: skills/old; работает пакет вне проекта."
+
+
+def test_one_copy_in_the_project_says_nothing(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    assert _rows_for(project, _copy(project / "skills" / "test-skills")) == []
