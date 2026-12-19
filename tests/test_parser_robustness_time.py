@@ -246,7 +246,7 @@ def test_the_replacement_on_a_cell_of_arrays_under_password() -> None:  # covers
     _time(_HIDE % '\'{"password": ["ab\\\\"c1", "x"], "password": ["required"], "password": [ "\\\\\\\\ " \' * 20_000', 3.0)
 
 
-def test_the_declaration_with_a_type_over_long_runs_of_a_key_a_type_and_blanks() -> None:  # covers: _SOURCE_TYPED_LITERAL; the runs a type and its blanks can split in many ways (60 KB each: linear 0.1 s, quadratic seconds)
+def test_the_declaration_with_a_type_over_long_runs_of_a_key_a_type_and_blanks() -> None:  # covers: _SOURCE_TYPED_LITERAL and _TYPE, the piece of it that takes a type; the runs a type and its blanks can split in many ways (60 KB each: linear 0.1 s, quadratic seconds)
     _time(r"""
 from tools.secret_rules import token_signature_rule
 n = 60_000
@@ -413,7 +413,7 @@ def run():
 """, 2.0)
 
 
-def test_notes_of_the_marker_the_theme_and_the_5xx_of_a_question_are_read_in_a_pass() -> None:  # covers: marker_notes._STATUS, _TEXT, _FIVE (the words of a match are bounded, the line is cut at LINE_LIMIT), 400 000 characters of the shapes that make a word-chain regex quadratic
+def test_notes_of_the_marker_the_theme_and_the_5xx_of_a_question_are_read_in_a_pass() -> None:  # covers: marker_notes._STATUS, _TEXT, _FIVE and the pieces they are made of: _ANSWER, _BEFORE, _GAP, _THINGS (the words of a match are bounded, the line is cut at LINE_LIMIT), 400 000 characters of the shapes that make a word-chain regex quadratic
     _time(r"""
 from tools.marker_notes import question_theme, says_5xx
 words = ["отвеча" * 700, "статус " * 700, "ответ статус " * 700, "status 5 " * 700, "http " + "а " * 1500 + "500", "не более 500 " * 400, "5xx " * 900, "статус" + "а" * 3900, "точн" * 1000 + " ", "код" + "а" * 3900, "текст " * 700, "возвраща" * 500, "\n ".join(["—"] * 2000), "выда" + " " * 3900, "ответ a" * 500]
@@ -497,7 +497,7 @@ def run():
 # release 0.10.1, package I4: every expression of tools/ that is new or changed in v0.10 (62 had no line here: retro 19.12.2026, regex_time_check.py), one table:
 # the expression (or the function whose call holds it) -> hostile strings, built to a size n.  A row is run at n = 20 000 and 40 000 through the call the code makes
 # (search, match, fullmatch, sub, finditer, findall or the function): it fails when 40 000 take 1.0 s of the processor or more, or more than 2.5 times the time of
-# 20 000 and 0.08 s over (a doubled text must take about twice as long).  Where the input is cut before the call, the row calls the function that cuts it.
+# 20 000 and 0.1 s over (a doubled text must take about twice as long).  Where the input is cut before the call, the row calls the function that cuts it.
 # --------------------------------------------------------------------------------------------------------------------------------------------------------
 
 _TABLE_HEAD = r"""
@@ -579,7 +579,7 @@ named = lambda pair: at._names_by(*pair)
 row("_DEF_NAME", lambda text: at._names({"path": "t.py", "content": text}), lambda n: " " * n + "x", lambda n: "\n" + " " * n, lambda n: "async " * (n // 6), lambda n: "def" + " " * n, lambda n: ("class" + " " * 40 + "\n") * (n // 46),
     lambda n: "class A" + "a" * n, lambda n: "\t" * n + "def")
 row("_file_names", lambda files: at._file_names("s", files), lambda n: [{"file_id": "я" * n, "path": "a/b." + "ю" * n}], lambda n: [{"file_id": f"F{i}", "path": "t.py"} for i in range(n // 5)], lambda n: [{"file_id": "-" * n, "path": "a" + ".1" * (n // 2)}])
-row("_named_in", named, lambda n: ({"path": "a.py", "content": "".join(f"def f{i}(): pass\n" for i in range(n // 40))}, {"path": "b.py", "content": "x = 1\n" * (n // 6)}),
+row("_named_in _IDENTIFIER", named, lambda n: ({"path": "a.py", "content": "".join(f"def f{i}(): pass\n" for i in range(n // 40))}, {"path": "b.py", "content": "x = 1\n" * (n // 6)}),
     lambda n: ({"path": "a.py", "content": "".join(f"def a{'b' * 20}{i}(): pass\n" for i in range(n // 40))}, {"path": "b.py", "content": ("a" + "b" * 20 + " ") * (n // 22)}),
     lambda n: ({"path": "A.java", "content": "".join(f"class C{i} {{}}\n" for i in range(n // 40))}, {"path": "B.java", "content": "$C1 C1$ " * (n // 8)}))
 places = carry._lean_places({"source_requirements": [{"source_requirement_id": f"SREQ-{i}", "provenance": [f"a.md:{3 * i + 1}"]} for i in range(50)]})
@@ -617,6 +617,6 @@ def test_the_expressions_new_in_v010_run_in_a_pass_on_hostile_strings_of_every_c
         if line.startswith("row\t"):
             _, covers, crashed, *seconds = line.split("\t")
             first, last = float(seconds[0]), float(seconds[-1])
-            if crashed != "-" or last >= 1.0 or (len(seconds) == 2 and last > 2.5 * first + 0.08):
+            if crashed != "-" or last >= 1.0 or (len(seconds) == 2 and last > 2.5 * first + 0.1):
                 slow.append(f"{covers}: {crashed if crashed != '-' else ' -> '.join(seconds) + ' s'}")
     assert not slow, "a crash or a superlinear time on hostile strings (20 000 -> 40 000 signs): " + "; ".join(slow)

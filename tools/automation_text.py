@@ -155,8 +155,21 @@ def _names(row: Mapping[str, Any]) -> set[str]:
     return {path.stem, *(_TYPE_NAME if path.suffix == ".java" else _DEF_NAME).findall(str(row["content"]))}
 
 
+_IDENTIFIER = re.compile(r"[\w$]+")
+
+
 def _named_in(names: set[str], text: str) -> bool:
-    return any(re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text) for name in names)
+    """Whether the text names one of *names* as a whole word.  A name made of the signs of a word is a word of the text when the text has it as one whole run of such signs: the runs are cut once,
+    not the whole text searched for every name (thousands of names of one file times the text of another were n squared); any other name (a file stem with a dash) is searched for."""
+    words = None
+    for name in names:
+        if _IDENTIFIER.fullmatch(name):
+            words = set(_IDENTIFIER.findall(text)) if words is None else words
+            if name in words:
+                return True
+        elif re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text):
+            return True
+    return False
 
 
 def _names_by(file: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
