@@ -316,6 +316,37 @@ def test_the_report_of_a_real_run_carries_the_key_and_the_words(tmp_path: Path, 
     assert report["zephyr_file"]["state"] == "none" and f"- {NONE_WORDS}" in (root / "report.md").read_text(encoding="utf-8")
 
 
+# --- the page of the acceptance ----------------------------------------------------------------------------------------------------------------------
+
+def _page_data(root: Path) -> dict:
+    [page] = sorted((root / "published").glob("*.priemka.html"))
+    text = page.read_text(encoding="utf-8")
+    return json.loads(text.split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
+
+
+def test_the_page_names_the_file_for_zephyr_in_the_words_of_the_report_for_each_state(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_report import write_report
+    from tools.zephyr_template_export import export_import_csv
+
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    _command(capsys, "finish", *where)
+    write_report(project, root.name)
+    main = "Набор для импорта в Zephyr: published/TCDOC-pilot.r1.zephyr-scale.csv (2 кейса)"
+    assert _page_data(root)["zephyr"] == [main, NONE_WORDS]
+    _put_template(project)
+    write_report(project, root.name)
+    said = _page_data(root)["zephyr"]
+    assert said[0] == main and said[1].startswith("Поля из шаблона zephyr/stubs.csv в нём пустые: грузите published/TCDOC-pilot.r1.zephyr-import.csv, а не published/TCDOC-pilot.r1.zephyr-scale.csv. Соберите его командой: `")
+    export_import_csv(project, root.name, root / "published" / "TCDOC-pilot.r1.zephyr-scale.csv")
+    write_report(project, root.name)
+    assert _page_data(root)["zephyr"] == ["Набор для импорта в Zephyr: published/TCDOC-pilot.r1.zephyr-import.csv (2 кейса; поля — из шаблона zephyr/stubs.csv)"]
+
+
+def test_the_page_shows_what_the_data_carries_in_its_header_and_in_its_print_view() -> None:
+    html = (Path(__file__).resolve().parents[1] / "tools" / "pult_page.html").read_text(encoding="utf-8")
+    assert html.count("D.zephyr") >= 1 and html.count("ZEPHYR") >= 3
+
+
 # --- ready ----------------------------------------------------------------------------------------------------------------------------------------
 
 READY_ROW = {"id": "zephyr", "block": "cases", "level": "WARN",
