@@ -141,9 +141,11 @@ def _written_otherwise(frozen: Mapping[str, Any], generated: Sequence[Any]) -> l
 def path_refusals(project: Path, module: Path, frozen: Mapping[str, Any], generated: Sequence[Any]) -> list[tuple[int, str]]:
     """The rows of the generated files whose path ``materialize`` refuses for good before it writes, with the kind: ``held`` (the frozen inventory holds it), ``outside`` (not
     below the test root of the module), ``unwritable`` (a link, a folder or a file no run owns lies there), ``folder_case:<how the project writes it>`` (a folder of the inventory written otherwise)
-    or ``under_file:<the file>`` (a path under a file of the inventory).  The path refusals of ``submit`` of the generator and of the write are these: both take them from ``held_indexes`` and ``_checked_target``."""
+    or ``under_file:<the file>`` (a path under a file of the inventory).  The path refusals of ``submit`` of the generator and of the write are these: both take them from ``held_indexes`` and ``_checked_target``.
+    What the inventory names comes before ``unwritable``: a path under a file is refused by Linux with ``NotADirectoryError`` where Windows reads nothing, and the refusal that names the file is the same on both."""
     test_root = str(frozen.get("test_root") or "")
     refused = [(index, "held") for index in held_indexes(frozen, generated)]
+    named = {index for index, _kind in _written_otherwise(frozen, generated)}
     for index, row in enumerate(generated):
         if any(index == known for known, _kind in refused) or not isinstance(row, Mapping) or not isinstance(row.get("path"), str):
             continue
@@ -152,6 +154,8 @@ def path_refusals(project: Path, module: Path, frozen: Mapping[str, Any], genera
         except GeneratedDeltaError:
             refused.append((index, "outside"))
             continue
+        if index in named:
+            continue  # ``under_file`` and ``folder_case`` below say more than ``unwritable``
         try:
             _checked_target(project, module, module / test_root, test_root, row["path"], False)
         except (GeneratedDeltaError, OutputConfinementError, OSError):  # a folder in the place of the file is a refusal too: ``materialize`` would stop on it
