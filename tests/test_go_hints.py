@@ -254,7 +254,7 @@ def test_the_advice_of_a_missing_environment_says_who_makes_it_and_what_is_left_
     code, scanned = _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
     venv = printed_or(project / ".venv", "<папка модуля>/.venv")
     assert code == 0 and scanned["execution_skipped"]["fix"] == (
-        f"окружение модуля готовит человек: python -m venv {venv}, затем библиотеки для тестов. Можно прямо поручить это агенту; сам он из сети ничего не ставит. "
+        f"окружение модуля готовит человек: python -m venv {venv}, затем библиотеки для тестов. Агент окружение не создаёт и библиотеки не ставит. "
         "Без окружения доступны только кейсы."), scanned
 
 

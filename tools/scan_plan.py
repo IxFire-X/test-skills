@@ -347,7 +347,7 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
             if not interpreter.is_file():
                 problems.append((f"интерпретатор модуля {shown_word(test.get('interpreter'), '.skillsrc: test.interpreter')} не найден",
                                  f"окружение модуля готовит человек: python -m venv {run_scan.printed_or(module_root / '.venv', '<папка модуля>/.venv')}, затем библиотеки для тестов. "
-                                 "Можно прямо поручить это агенту; сам он из сети ничего не ставит. Без окружения доступны только кейсы."))
+                                 "Агент окружение не создаёт и библиотеки не ставит. Без окружения доступны только кейсы."))
     if language == "java" and not (os.environ.get("JAVA_HOME") or shutil.which("java")):
         problems.append(("JDK не найден (нет JAVA_HOME и java в PATH)", "установите JDK и задайте JAVA_HOME"))
     if not problems:
