@@ -1110,7 +1110,7 @@ def failure_class(type_: str, text: str, main_classes: AbstractSet[str], generat
 
 # --- what a failure of pytest is (v0.10.1): the report has no ``type``; the text of a failure ends in the line ``path:N: Type`` that pytest writes after the lines of the message, which
 # stand under ``E``.  The same kinds as ``failure_class``; a trace read to its end and not decided is «unclear».  A text that has no such last line (a ``--tb`` of the project that is not the default —
-# ``short``, ``line``, ``native``, ``no`` —, a collection error, no text) is read by the head of the message alone: a check and a stand that did not answer, and nothing else — the rest has no kind, as in 0.10.0 ---
+# ``short``, ``line``, ``native``, ``no`` —, a collection error, no text) is read by the head of the message alone: a check and a stand that did not answer, and nothing else — the rest has no kind, as before this fix ---
 _PY_PATH = r"(?!E )[\w.\\/~][\w .\\/:+~-]*?"  # a line of the message of the application starts with ``E ``: it is no place; the path starts with no space and no colon
 _PY_LAST = re.compile(rf"({_PY_PATH}):(\d{{1,6}}): ([A-Za-z_]\w{{0,99}})")  # the last line of the text: the place of the raise and the simple name of the type
 _PY_FRAME = re.compile(rf"({_PY_PATH}):(\d{{1,6}}): (?:in [A-Za-z_]\w*|[A-Za-z_]\w*)?")  # a frame of the block: ``path:N: ``, ``path:N: in function``, ``path:N: Type``
@@ -1159,7 +1159,7 @@ def _py_heads(message: str, whole: str) -> list[str]:
 def _py_unread(message: str, whole: str) -> tuple[str, str, str | None]:
     """The kind of a failure whose text does not end in ``path:N: Type``: ``check`` where the head of the message (or of the ``E`` lines) is an ``assert`` or the type of a check, ``unclear`` with
     the type where it is a type of the network of Python at the head by its simple name (a stand that did not answer: the stand is read from the type, whose class is of no matter), else no kind —
-    the tests that stood on 0.10.0 are as they were: a name in the middle of the message, a name of a package (``requests.exceptions.ConnectionError``) or no name says nothing."""
+    what stood before this fix stays as it was: a name in the middle of the message, a name of a package (``requests.exceptions.ConnectionError``) or no name says nothing."""
     from tools.quarantine import stand_is_silent  # one rule of a silent stand: the quarantine's
 
     heads = _py_heads(message, whole)
