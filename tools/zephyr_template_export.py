@@ -45,6 +45,16 @@ _HINTS = {
 }
 
 
+NO_FIELDS = "Файл не загрузится, если в вашем Zephyr есть обязательные поля (АС, Команда…): в нём они пустые."
+THREE_STEPS = ("Создайте в Zephyr пустой кейс с заполненными обязательными полями, выгрузите его в CSV, положите в проект "
+               "и скажите агенту: «возьми поля Zephyr из файла <путь>».")
+READY_NO_FIELDS = "Поля Zephyr не заданы: АС, Команда и другие обязательные поля в файле будут пустыми, и Zephyr может его не принять."
+READY_NO_FIELDS_FIX = ("пока агент пишет кейсы, создайте в Zephyr пустой тест-кейс с заполненными обязательными полями, выгрузите его в CSV и положите в проект; "
+                       "потом скажите агенту: «возьми поля Zephyr из файла <путь к выгрузке>».")
+SCALE_SUFFIX = ".zephyr-scale.csv"
+IMPORT_SUFFIX = ".zephyr-import.csv"
+
+
 class ZephyrTemplateError(ValueError):
     def __init__(self, code: str, detail: str = "") -> None:
         self.code, self.hint = code, _HINTS[code]
@@ -214,6 +224,70 @@ def _install(project: Path, root: Path, target: Path, data: bytes) -> None:
     atomic_write_confined_bytes_at_root(project, root, target, data)
 
 
+def template_is_set(project: Path) -> bool | None:
+    """Whether the settings of the project name a template of Zephyr; ``None`` where the settings do not read (nothing is said of the fields then)."""
+    try:
+        return _template_setting(Path(project).resolve()) is not None
+    except Exception:  # noqa: BLE001 - a word about the fields never fails the command that says it: the settings are the scan's to refuse
+        return None
+
+
+def _shown(project: Path, path: Path) -> str:
+    try:
+        return path.relative_to(project).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _template_words(project: Path, setting: str) -> str | None:
+    """The path of the template as a person is shown it: by its text a path inside the project, and no line the rules of secrets read as a value; else ``None`` (the words go without it)."""
+    from tools.secret_rules import quoted_line_rule  # the one check of a text a person is shown: loaded where the path of the template is shown
+
+    try:
+        output_guard.project_path(project, setting)
+    except output_guard.OutputRefused:
+        return None
+    return None if quoted_line_rule(".md", setting) else setting.replace("\\", "/")
+
+
+def _command(project: Path, run_id: str, bundle_csv: Path) -> str | None:
+    """The command that builds the file by the template, as the agent runs it; ``None`` where a path of it cannot be printed for any shell."""
+    from tools.run_scan import HostStop, printed  # the heavy module of scan, above this one: loaded where the command is printed
+
+    try:
+        return f"{printed(sys.executable)} -m tools.zephyr_template_export --project {printed(project)} --run {run_id} --cases {printed(bundle_csv)}"
+    except HostStop:
+        return None
+
+
+def _built(root: Path, target: Path, setting: str) -> bool:
+    """The file by the template lies beside the set, the record of its export holds, the template it names is the one of the settings and has the bytes it had: the file is the file of this template."""
+    if target.is_symlink() or not target.is_file():
+        return False
+    from tools.run_report import zephyr_import_made_from  # the one reader of zephyr-import.json: its template path and its digest are judged there, never trusted from the file
+
+    return zephyr_import_made_from(root, setting)
+
+
+def zephyr_file(project: Path, root: Path, bundle_csv: Path) -> dict[str, Any] | None:
+    """Where the file for Zephyr of an accepted set stands with the fields of Zephyr: ``none`` (no template: its fields are empty), ``set`` (a template, the file by it is not built:
+    ``import_file`` is where it will be, ``command`` builds it) or ``built``; ``file`` is the file to load, from the project.  The name of the built file is made from the set, not read from the record.
+    ``None`` where the settings do not read."""
+    project = Path(project).resolve()
+    try:
+        setting = _template_setting(project)
+    except Exception:  # noqa: BLE001 - see template_is_set
+        return None
+    if setting is None:
+        return {"state": "none", "file": _shown(project, bundle_csv)}
+    target = bundle_csv.with_name(bundle_csv.name.removesuffix(SCALE_SUFFIX) + IMPORT_SUFFIX)
+    template = _template_words(project, setting)
+    if _built(Path(root), target, setting):
+        return {"state": "built", "template": template, "file": _shown(project, target)}
+    command = _command(project, Path(root).name, bundle_csv)
+    return {"state": "set", "template": template, "file": _shown(project, bundle_csv), "import_file": _shown(project, target), **({"command": command} if command else {})}
+
+
 def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str, Any]:
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
@@ -274,7 +348,19 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         record = {key: result[key] for key in ("output", "template_path", "template_digest", "columns_added", "columns_added_other", "rows", "withheld", "to_check") if key in result}
         atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
                                             json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
-        return result
+        return {**result, **_after_build(project, root, bundle_csv, _run["manifest"], state)}
+
+
+def _after_build(project: Path, root: Path, bundle_csv: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
+    """What the human is told once the file is built, in place of the words that said its fields were empty: the key and the line of ``finish`` and ``status`` as they say it now."""
+    from tools.run_facts import run_human_summary  # the line of the outcome is made there; read where the export has built the file it names
+
+    found = zephyr_file(project, root, bundle_csv)
+    if found is None or found["state"] != "built":
+        return {}
+    line = run_human_summary(project, root, str(state["attempts"][-1]["attempt_id"]), manifest, state).get("human_summary")
+    named = f"поля — из шаблона {found['template']}" if found["template"] else "поля — из вашего шаблона"
+    return {"zephyr_file": found, "human_summary": line or f"Файл для загрузки в Zephyr: {found['file']} ({named})."}
 
 
 def main(argv: list[str] | None = None) -> int:

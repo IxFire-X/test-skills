@@ -59,7 +59,7 @@ KNOWN = {
     "review_view.py": 30,
     "revision_selection.py": 5,
     "run_closure.py": 3,
-    "run_facts.py": 22,
+    "run_facts.py": 20,
     "run_journal.py": 5,
     "run_lock.py": 4,
     "run_pipeline.py": 34,

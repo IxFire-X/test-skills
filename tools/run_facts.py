@@ -200,10 +200,13 @@ def _last_refusal(root: Path, events: Sequence[Mapping[str, Any]]) -> Mapping[st
     return None
 
 
-def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, new_only: tuple[str | None, int] | None = None, previous: str | None = None) -> str:
+def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, new_only: tuple[str | None, int] | None = None, previous: str | None = None,
+                  zephyr: Mapping[str, Any] | None = None) -> str:
     """The outcome of the review of a set of cases in one line for a person (``human_summary`` of finish and status).  *new_only* — of a repeat that carries cases: its second CSV
     and the number of the cases in it (``None``, 0 where nothing was written anew): two files, and which of them to load where the earlier set is in Zephyr and where it is not;
-    *previous* — the earlier run and the day it ended (``carry.earlier_said``): its CSV has the name of this run's, so the sets are told apart by their runs, as in the report."""
+    *previous* — the earlier run and the day it ended (``carry.earlier_said``): its CSV has the name of this run's, so the sets are told apart by their runs, as in the report;
+    *zephyr* — ``zephyr_template_export.zephyr_file`` of the set: where the template is not set, the file is said to have empty fields and the steps to fill them; where it is set, the file by it is
+    the one to load, or is said to be still to build (the second file of a repeat is said only of the empty fields: the template builds the file of the whole set)."""
     total, accepted = acceptance["generated"], acceptance["accepted"]
     if acceptance["outcome"] == "REWORK":
         why = (f"ревью отклонило {acceptance['removed']} из {total} (больше допустимой доли)" if acceptance.get("reason") == "OVER_SHARE"
@@ -221,8 +224,23 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         if second is None:  # no second file, or not one: a package before wrote none and wrote cases anew; only the report counts what is new
             return f"{head}. Файл всего набора: {csv}{rejected}; что из него грузить — в report.md, раздел „Что делать в Zephyr“."
         earlier = f"набор прошлого прогона ({previous})" if previous else "прошлый набор"
-        return f"{head}. В Zephyr: {earlier} уже там — грузите {second} ({cases_said(count)}); не загружали — загрузите весь набор этого прогона: {csv}{rejected}. Оба файла сразу не грузите: будут дубли."
-    return f"{head}{',' if whole else ';'} файл для Zephyr готов: {csv}{rejected}."
+        said = f"{head}. В Zephyr: {earlier} уже там — грузите {second} ({cases_said(count)}); не загружали — загрузите весь набор этого прогона: {csv}{rejected}. Оба файла сразу не грузите: будут дубли."
+        return said + _no_fields(zephyr)
+    ready = f"{head}{',' if whole else ';'} файл для Zephyr готов: "
+    state, template = (zephyr or {}).get("state"), (zephyr or {}).get("template")
+    if state == "built":
+        return f"{ready}{zephyr['file']} (поля — из {'шаблона ' + template if template else 'вашего шаблона'}){rejected}."
+    if state == "set":
+        return (f"{ready}{csv}{rejected}. Поля из вашего шаблона{' ' + template if template else ''} в нём пока пустые: "
+                f"грузите не его, а {zephyr['import_file']} — агент соберёт его следующим шагом.")
+    return f"{ready}{csv}{rejected}.{_no_fields(zephyr)}"
+
+
+def _no_fields(zephyr: Mapping[str, Any] | None) -> str:
+    """The words after a file for Zephyr whose fields are empty (no template), with a space before them; nothing where the template is set or is not known."""
+    from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS  # the words are the template's: one place for them; loaded where a line is made
+
+    return f" {NO_FIELDS} {THREE_STEPS}" if (zephyr or {}).get("state") == "none" else ""
 
 
 def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, str]:
@@ -241,19 +259,12 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
     from tools.carry import carry_state, earlier_run_said  # the carry is above this module: up the layers only inside a function
     from tools.openspec_scope import summary_tail
-    from tools.orchestrate_test_case_revision import acceptance_summary
-    from tools.pilot_state import openspec_code_lines, read_effective_canonical_if_present
-    from tools.review_canaries import recorded_answer
+    from tools.pilot_state import openspec_code_lines
 
-    try:
-        acceptance = acceptance_summary(root, attempt_id, recorded_answer(root, attempt_id))
-        effective = read_effective_canonical_if_present(root, attempt_id) if acceptance else None
-    except (KeyError, OSError, TypeError, ValueError):  # a line for a person never fails the command
+    found = _accepted(root, attempt_id)
+    if found is None:
         return {}
-    if acceptance is None:
-        return {}
-    document = (effective or {}).get("document") or {}
-    csv = root / "published" / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv" if document else None
+    acceptance, document, csv = found
     try:
         shown = None if csv is None else csv.relative_to(Path(project).resolve()).as_posix()
     except ValueError:
@@ -261,7 +272,50 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     state = carry_state(root, attempt_id, state)  # a repeat reads its journal once for what the line says of the earlier set; a run that carries nothing reads none for it
     new_only = _new_only(project, root, attempt_id, document, state)
     previous = None if not new_only or new_only[0] is None else earlier_run_said(root, attempt_id, state)  # the earlier set is named where the second file is told of
-    return {"human_summary": summary_tail(human_summary(acceptance, shown, csv is not None and csv.is_file(), new_only, previous), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
+    present = csv is not None and csv.is_file()
+    zephyr = _zephyr_state(project, root, csv) if present and acceptance["outcome"] != "REWORK" else None
+    return {"human_summary": summary_tail(human_summary(acceptance, shown, present, new_only, previous, zephyr), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
+
+
+def _accepted(root: Path, attempt_id: str) -> tuple[Mapping[str, Any], Mapping[str, Any], Path | None] | None:
+    """The outcome of the review of the run, its document and the CSV of the set (the path it has, whether it lies there or not); ``None`` before a verdict or where the journal does not read."""
+    from tools.orchestrate_test_case_revision import acceptance_summary  # the module of the journal of the cases: read where the outcome is asked
+    from tools.pilot_state import read_effective_canonical_if_present  # the journal, taken where it is read
+    from tools.review_canaries import recorded_answer  # the answer of the review, the same
+
+    try:
+        acceptance = acceptance_summary(root, attempt_id, recorded_answer(root, attempt_id))
+        effective = read_effective_canonical_if_present(root, attempt_id) if acceptance else None
+    except (KeyError, OSError, TypeError, ValueError):  # a line for a person never fails the command
+        return None
+    if acceptance is None:
+        return None
+    document = (effective or {}).get("document") or {}
+    return acceptance, document, (root / "published" / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv" if document else None)
+
+
+def _zephyr_state(project: Path, root: Path, csv: Path | None) -> dict[str, Any] | None:
+    from tools.zephyr_template_export import zephyr_file  # the state of the template is the export's: loaded where the line or the key is made
+
+    try:
+        return None if csv is None else zephyr_file(project, root, csv)
+    except (KeyError, OSError, TypeError, ValueError):  # a word about the fields never fails the command that says it
+        return None
+
+
+def _zephyr_file(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """``{"zephyr_file": …}`` of a run that has an accepted file for Zephyr, in either mode (the line of the outcome is the mode of cases only, the key is for both); ``{}`` for a run without one."""
+    from tools.model_records import as_recorded  # as for the line: a closed run is read as it was recorded
+    from tools.pilot_state import derive_state  # the journal, taken where the key is made
+
+    state = derive_state(root) if state is None else state
+    closed = any(str(attempt["attempt_id"]) == attempt_id and attempt["state"] == "TERMINAL" for attempt in state["attempts"])
+    with as_recorded(root) if closed else contextlib.nullcontext():
+        found = _accepted(root, attempt_id)
+        if found is None or found[0]["outcome"] == "REWORK" or found[2] is None or not found[2].is_file():
+            return {}
+        zephyr = _zephyr_state(project, root, found[2])
+    return {} if zephyr is None else {"zephyr_file": zephyr}
 
 
 def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
@@ -593,5 +647,6 @@ run_numbers = _run_numbers
 quarantine_summary = _quarantine_summary
 review_notes_summary = _review_notes_summary
 run_human_summary = _human_summary
+run_zephyr_file = _zephyr_file
 style_notes = _style_notes
 report_mismatch = _report_mismatch

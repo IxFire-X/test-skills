@@ -16,7 +16,7 @@ import re
 import sys
 from collections import Counter
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, carry, execution_gate, fixes, output_guard, pult, pult_page
@@ -1217,6 +1217,53 @@ def _zephyr_import(root: Path) -> Any:
         return None
 
 
+def zephyr_import_made_from(root: Path, template: str) -> bool:
+    """Whether the run holds the record of an export that is valid (``_zephyr_import``: the template it names has the bytes it had) and was made from *template* — the template the settings name now."""
+    record = _zephyr_import(root)
+    return record is not None and str(record["template_path"]) == template.replace("\\", "/")
+
+
+def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None) -> dict[str, Any]:
+    """``zephyr_file`` of the report: where the template of Zephyr stands for the file of the accepted set (``zephyr_template_export.zephyr_file``, the key ``finish`` and ``status`` carry too);
+    nothing for a run that has no accepted file: no verdict, a set sent back, a file that is not there."""
+    if not isinstance(document, Mapping) or not acceptance or acceptance.get("outcome") == "REWORK":
+        return {}
+    try:
+        csv = root / "published" / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv"
+        if not csv.is_file():
+            return {}
+        from tools.zephyr_template_export import zephyr_file  # the state of the template is the export's: loaded where the report names it
+
+        found = zephyr_file(project, root, csv)
+    except (KeyError, OSError, TypeError, ValueError):  # a word about the fields never fails the report
+        return {}
+    return {} if found is None else {"zephyr_file": found}
+
+
+def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], kept: Sequence[Any] = ()) -> list[str]:
+    """The bullets of «Файлы для работы» about the file for Zephyr: the set to import — the file by the template where it is built, the scale file where it is not — and, where the fields of
+    that file are empty, what to do.  Nothing where the report has no ``zephyr_file`` and the set is whole: there is no block then."""
+    from tools.publish_test_case_bundle import plural  # as the lines of «Итог» take it: loaded where the words are made
+
+    found, accepted = report.get("zephyr_file"), acceptance["accepted"]
+    state, template = (found or {}).get("state"), (found or {}).get("template")
+    csv = "published/" + PurePosixPath(found["file"]).name if state in ("none", "set") else (acceptance.get("files") or {}).get("csv")  # a whole set has no ``files``: its file is named by the key
+    built = "published/" + PurePosixPath((found or {}).get("import_file") or (found or {}).get("file") or "").name
+    of = f"из шаблона {template}" if template else "из вашего шаблона"
+    count = f"{accepted} {plural(accepted, 'кейс', 'кейса', 'кейсов')}" + (f" + {len(kept)} из CSV как были" if kept else "")
+    if state == "built":
+        return [f"- Набор для импорта в Zephyr: {built} ({count}; поля — {of})"]
+    main = f"- Набор для импорта в Zephyr: {csv} ({count})"
+    if state == "none":
+        from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS  # the words of the template, as finish and ready say them
+
+        return [main, f"- {NO_FIELDS} {THREE_STEPS}"]
+    if state == "set":
+        build = f"Соберите его командой: {_code_span(found['command'])}" if found.get("command") else "Агент соберёт его следующим шагом"
+        return [main, f"- Поля {of} в нём пустые: грузите {built}, а не {csv}. {build}"]
+    return [main]
+
+
 def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """The CSV of an import run, its cases and how many cells code normalized; None for other runs."""
     from tools import pilot_state
@@ -1567,6 +1614,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **_failure_groups(status.get("quarantine") or [], execution, automation, document),
         "quarantine_unresolved": "QUARANTINE_UNRESOLVED" if status.get("quarantine_unresolved") else None,
         "zephyr_import": _zephyr_import(root),
+        **_zephyr_file_key(project, root, document, acceptance),
         "test_design": test_design_summary(document) if isinstance(document, Mapping) else None,
         "expectations": expectation_summary(document) if isinstance(document, Mapping) else None,
         "autotest_assertions": autotest_summary(automation) if isinstance(automation, Mapping) else None,
@@ -1941,7 +1989,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     lines += _label_lines(report)
     said = _review_line(report) if review else None
     if acc["outcome"] != "PARTIAL":
-        return lines + ([said, ""] if said else [])
+        return lines + ([said, ""] if said else []) + (["Файлы для работы:", *_zephyr_bullets(report, acc), ""] if acc["outcome"] == "ACCEPTED_WHOLE" and report.get("zephyr_file") else [])
     gaps, files, kept = acc["coverage_gaps"], acc["files"], acc.get("restored") or []  # kept: the cases of the CSV the export has as the human wrote them
     names = [f"{row['key'] or 'Key нет'} (строка {row['row']})" for row in kept]
     rework = rework if rework and rework["state"] != "not_started" else None  # nothing was sent back: the three rows of V6
@@ -1953,8 +2001,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               (f"Пробелы покрытия: {len(gaps)} {plural(len(gaps), 'требование осталось', 'требования остались', 'требований остались')} без принятого кейса — см. «Пробелы покрытия»." if gaps
                else "Пробелов покрытия нет: у каждого требования остался принятый кейс."),
               *([f"Из CSV отклонено ревью и вошло в выгрузку прежним: {', '.join(names)}; коды замечаний: {', '.join(sorted({code for row in kept for code in row['codes']})) or '—'}."] if kept else []), "",
-              "Файлы для работы:", f"- Набор для импорта в Zephyr: {files['csv']} ({accepted} {plural(accepted, 'кейс', 'кейса', 'кейсов')}"
-              + (f" + {len(kept)} из CSV как были" if kept else "") + ")", f"- Набор для чтения: {files['set']}",
+              "Файлы для работы:", *_zephyr_bullets(report, acc, kept), f"- Набор для чтения: {files['set']}",
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
     if gaps:
         lines += ["## Пробелы покрытия", "", "| Требование | Почему нет кейса | Что сказал ревьюер |", "|---|---|---|",

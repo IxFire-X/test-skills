@@ -151,6 +151,17 @@ def test_a_path_in_the_record_is_not_the_path_of_the_file(tmp_path: Path, capsys
     assert _state(project, run_root, bundle)["file"] == _rel(project, bundle).replace(".zephyr-scale.csv", ".zephyr-import.csv")
 
 
+def test_a_template_path_that_looks_like_a_secret_is_not_named(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    token = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2"  # a token by its signature, built in pieces
+    (project / "zephyr" / f"{token}.csv").write_bytes(_template_bytes())
+    settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    settings["projection"] = {"zephyr": {"template": f"zephyr/{token}.csv"}}
+    (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")
+    found = _state(project, run_root, bundle)
+    assert found["state"] == "set" and found["template"] is None and token not in json.dumps(found) + _said(WHOLE, found)
+
+
 def test_settings_that_do_not_read_say_nothing_about_the_fields(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, bundle = _cases_only_run(tmp_path, capsys)
     (project / ".skillsrc").write_text("{not json", encoding="utf-8")
@@ -224,15 +235,16 @@ def test_a_template_put_in_after_finish_is_said_by_status_and_the_export_says_th
     assert _command(capsys, "status", *where)["human_summary"] == result["human_summary"]
 
 
-def test_the_key_is_there_in_the_mode_with_autotests_where_no_line_is_made(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_key_is_there_in_the_mode_with_autotests_where_no_line_is_made(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import pilot_state
     from tools.run_facts import run_human_summary, run_zephyr_file
 
-    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
-    attempt_id = str(pilot_state.derive_state(run_root)["attempts"][-1]["attempt_id"])
-    manifest = {"policy_profile": "local-pilot-v1"}
-    assert run_human_summary(project, run_root, attempt_id, manifest) == {}
-    assert run_zephyr_file(project, run_root, attempt_id, manifest)["zephyr_file"]["state"] == "set"
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    _command(capsys, "finish", *where)
+    _put_template(project)
+    attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
+    assert run_human_summary(project, root, attempt_id, {"policy_profile": "local-pilot-v1"}) == {}
+    assert run_zephyr_file(project, root, attempt_id)["zephyr_file"]["state"] == "set"
 
 
 def test_a_run_without_a_verdict_has_no_key(tmp_path: Path) -> None:
@@ -241,7 +253,7 @@ def test_a_run_without_a_verdict_has_no_key(tmp_path: Path) -> None:
 
     run = _generated_run(tmp_path)
     attempt_id = str(pilot_state.derive_state(run["run_root"])["attempts"][-1]["attempt_id"])
-    assert run_zephyr_file(run["run_root"].parents[1], run["run_root"], attempt_id, {"policy_profile": "cases-only-v1"}) == {}
+    assert run_zephyr_file(run["run_root"].parents[1], run["run_root"], attempt_id) == {}
 
 
 # --- the report -----------------------------------------------------------------------------------------------------------------------------------

@@ -23,6 +23,7 @@ from tools.run_facts import (
     report_mismatch as _report_mismatch,
     review_notes_summary as _review_notes_summary,
     run_human_summary as _human_summary,
+    run_zephyr_file as _zephyr_file,
     style_notes as _style_notes,
 )
 from tools.run_lock import JournalRefusal
@@ -661,6 +662,7 @@ def cmd_finish(args: Any) -> int:
         **_quarantine_summary(root, attempt_id),
         **_review_notes_summary(root, attempt_id),
         **_human_summary(project, root, attempt_id, manifest),
+        **_zephyr_file(project, root, attempt_id),  # the state of the fields of Zephyr, in the mode of cases and in the other: the command that builds the file is in it
         **_style_notes(project, root, attempt_id),
         **_report_mismatch(root, attempt_id),
         **_automation_split(root, attempt_id),
@@ -753,6 +755,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     if attempt is not None:
         result.update(_review_notes_summary(root, str(attempt["attempt_id"])))
         result.update(_human_summary(project, root, str(attempt["attempt_id"]), run["manifest"], state))  # status writes nothing: its journal holds
+        result.update(_zephyr_file(project, root, str(attempt["attempt_id"]), state))
         from tools.review_canaries import status_fields
 
         result.update(status_fields(root, str(attempt["attempt_id"]), result))  # the canaries of the review, REVIEW_UNRELIABLE
