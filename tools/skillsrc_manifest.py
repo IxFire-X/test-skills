@@ -325,7 +325,8 @@ def _stands(value: Any, key: str) -> str:
     if isinstance(value, bool):
         return f"значение {'true' if value else 'false'}"
     if isinstance(value, str):
-        return f"строка «{shown_word(value, place)}»"
+        word = shown_word(value, place)  # read whole by the rules of the secrets, then cut: a message is not the place of a long value
+        return f"строка «{word if len(word) <= 80 or word != value else word[:79] + '…'}»"
     if isinstance(value, int):
         return f"число {shown_word(value, place)}"
     if isinstance(value, float):

@@ -69,6 +69,15 @@ def test_a_value_that_reads_as_a_password_is_not_printed() -> None:
     assert "Qwerty12345" not in shown and "значение скрыто" in shown and "limits.parts_at_once" in shown
 
 
+def test_a_long_value_is_cut_after_the_rules_of_the_secrets_read_it_whole() -> None:
+    with pytest.raises(SkillsrcError) as long_one:
+        parse_skillsrc_bytes(_with(("limits", "parts_at_once"), "x" * 100_000))
+    assert "x" * 79 + "…»" in str(long_one.value) and len(str(long_one.value)) < 300 and len(long_one.value.fix) < 600
+    with pytest.raises(SkillsrcError) as secret:  # the password stands past the cut: the value is hidden whole, not shown by its beginning
+        parse_skillsrc_bytes(_with(("limits", "parts_at_once"), "note " * 40 + "password=Qwerty12345"))
+    assert "note" not in str(secret.value) and "значение скрыто" in str(secret.value)
+
+
 def test_the_first_key_that_is_wrong_is_the_one_said_and_the_file_with_a_wrong_shape_keeps_the_general_refusal() -> None:
     document = copy.deepcopy(BASE)
     document["unknown_key"] = 1  # not a key of the file: the shape is wrong, no value of a key is
