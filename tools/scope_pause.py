@@ -879,6 +879,7 @@ def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, 
             raise ScopeRefused("SCOPE_REASON_REQUIRED", "исключение без причины: reason — слова человека; fix: допиши reason в файле ответа и повтори")
         if len(set(excluded)) == len(known):
             raise ScopeRefused("SCOPE_EMPTY", "исключены все требования — кейсам нечего покрывать; fix: оставь хотя бы одно или закрой прогон")
+        text = _shown(text)  # the words leave the package (the decision, the plan, the view of the review, the report) by the one rule of the secrets, read whole before the cut
         value: dict[str, Any] = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "exclude",
                                  "excluded": [{"source_requirement_id": item, "reason": text[:REASON_LIMIT]} for item in sorted(set(excluded))]}
     else:
