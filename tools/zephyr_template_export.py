@@ -353,12 +353,12 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
 
 def _after_build(project: Path, root: Path, bundle_csv: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
     """What the human is told once the file is built, in place of the words that said its fields were empty: the key and the line of ``finish`` and ``status`` as they say it now."""
-    from tools.run_facts import run_human_summary  # the line of the outcome is made there; read where the export has built the file it names
+    from tools.run_facts import run_outcome_facts  # the line and the key of the outcome are made there; read where the export has built the file it names
 
-    found = zephyr_file(project, root, bundle_csv)
+    facts = run_outcome_facts(project, root, str(state["attempts"][-1]["attempt_id"]), manifest, state, closed=True)  # the export is of a closed run (ZEPHYR_EXPORT_NOT_CLOSED)
+    found, line = facts.get("zephyr_file"), facts.get("human_summary")
     if found is None or found["state"] != "built":
         return {}
-    line = run_human_summary(project, root, str(state["attempts"][-1]["attempt_id"]), manifest, state).get("human_summary")
     named = f"поля — из шаблона {found['template']}" if found["template"] else "поля — из вашего шаблона"
     return {"zephyr_file": found, "human_summary": line or f"Файл для загрузки в Zephyr: {found['file']} ({named})."}
 

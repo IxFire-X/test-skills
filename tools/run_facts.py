@@ -243,27 +243,40 @@ def _no_fields(zephyr: Mapping[str, Any] | None) -> str:
     return f" {NO_FIELDS} {THREE_STEPS}" if (zephyr or {}).get("state") == "none" else ""
 
 
-def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, str]:
-    """``human_summary`` of a run of cases only, from the same outcome the report draws; nothing before the verdict of the review."""
-    if manifest.get("policy_profile") != PROFILE_CASES_ONLY:
-        return {}
-    from tools.model_records import as_recorded  # the journal is below this module: read where the closed attempt is read as it was recorded
-    from tools.pilot_state import derive_state  # the same: the journal, taken where the line is made
+def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None, closed: bool | None = None) -> dict[str, Any]:
+    """What ``finish`` and ``status`` say of the outcome of the review, from one reading of it: ``human_summary`` (a run of cases only, from the same outcome the report draws) and ``zephyr_file``
+    (either mode: where the template of Zephyr stands for the file of the set); nothing before the verdict of the review.  *closed* — the attempt is closed (``finish`` has just closed it, ``status`` reads
+    it from the journal; by the *state* where it is not said): a closed attempt is read as it was recorded, like its report — a file of the project edited since (the settings, a template) is no part of it."""
+    if closed is None:
+        from tools.run_journal import derive_state  # the journal (its owner, not the facade), taken where the line is made
 
-    state = derive_state(root) if state is None else state
-    closed = any(str(attempt["attempt_id"]) == attempt_id and attempt["state"] == "TERMINAL" for attempt in state["attempts"])
-    with as_recorded(root) if closed else contextlib.nullcontext():  # a closed run is read as it was recorded, like its report: a file of the project edited since (the settings, a template) is no part of it
-        return _human_summary_read(project, root, attempt_id, state)
+        state = derive_state(root) if state is None else state
+        closed = any(str(attempt["attempt_id"]) == attempt_id and attempt["state"] == "TERMINAL" for attempt in state["attempts"])
+
+    def read() -> dict[str, Any]:
+        found = _accepted(root, attempt_id)
+        if found is None:
+            return {}
+        acceptance, _document, csv = found
+        zephyr = _zephyr_state(project, root, csv) if csv is not None and csv.is_file() and acceptance["outcome"] != "REWORK" else None
+        line = _human_summary_read(project, root, attempt_id, state, found, zephyr) if manifest.get("policy_profile") == PROFILE_CASES_ONLY else {}
+        return {**line, **({"zephyr_file": zephyr} if zephyr is not None else {})}
+
+    facts = read()
+    if not facts and closed:  # a closed attempt whose outcome does not read as the files are today (the settings edited after the run): read as it was recorded, like its report
+        from tools.model_records import as_recorded  # the journal is below this module: read where the closed attempt is read as it was recorded
+
+        with as_recorded(root):
+            facts = read()
+    return facts
 
 
-def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
+def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
+                        zephyr: Mapping[str, Any] | None) -> dict[str, str]:
     from tools.carry import carry_state, earlier_run_said  # the carry is above this module: up the layers only inside a function
     from tools.openspec_scope import summary_tail
     from tools.pilot_state import openspec_code_lines
 
-    found = _accepted(root, attempt_id)
-    if found is None:
-        return {}
     acceptance, document, csv = found
     try:
         shown = None if csv is None else csv.relative_to(Path(project).resolve()).as_posix()
@@ -273,7 +286,6 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     new_only = _new_only(project, root, attempt_id, document, state)
     previous = None if not new_only or new_only[0] is None else earlier_run_said(root, attempt_id, state)  # the earlier set is named where the second file is told of
     present = csv is not None and csv.is_file()
-    zephyr = _zephyr_state(project, root, csv) if present and acceptance["outcome"] != "REWORK" else None
     return {"human_summary": summary_tail(human_summary(acceptance, shown, present, new_only, previous, zephyr), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
 
 
@@ -302,20 +314,6 @@ def _zephyr_state(project: Path, root: Path, csv: Path | None) -> dict[str, Any]
     except (KeyError, OSError, TypeError, ValueError):  # a word about the fields never fails the command that says it
         return None
 
-
-def _zephyr_file(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """``{"zephyr_file": …}`` of a run that has an accepted file for Zephyr, in either mode (the line of the outcome is the mode of cases only, the key is for both); ``{}`` for a run without one."""
-    from tools.model_records import as_recorded  # as for the line: a closed run is read as it was recorded
-    from tools.pilot_state import derive_state  # the journal, taken where the key is made
-
-    state = derive_state(root) if state is None else state
-    closed = any(str(attempt["attempt_id"]) == attempt_id and attempt["state"] == "TERMINAL" for attempt in state["attempts"])
-    with as_recorded(root) if closed else contextlib.nullcontext():
-        found = _accepted(root, attempt_id)
-        if found is None or found[0]["outcome"] == "REWORK" or found[2] is None or not found[2].is_file():
-            return {}
-        zephyr = _zephyr_state(project, root, found[2])
-    return {} if zephyr is None else {"zephyr_file": zephyr}
 
 
 def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
@@ -646,7 +644,6 @@ durable_status_facts = _durable_status_facts
 run_numbers = _run_numbers
 quarantine_summary = _quarantine_summary
 review_notes_summary = _review_notes_summary
-run_human_summary = _human_summary
-run_zephyr_file = _zephyr_file
+run_outcome_facts = _outcome_facts
 style_notes = _style_notes
 report_mismatch = _report_mismatch

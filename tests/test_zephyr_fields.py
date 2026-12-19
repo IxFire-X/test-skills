@@ -237,23 +237,23 @@ def test_a_template_put_in_after_finish_is_said_by_status_and_the_export_says_th
 
 def test_the_key_is_there_in_the_mode_with_autotests_where_no_line_is_made(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import pilot_state
-    from tools.run_facts import run_human_summary, run_zephyr_file
+    from tools.run_facts import run_outcome_facts
 
     project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
     _command(capsys, "finish", *where)
     _put_template(project)
     attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
-    assert run_human_summary(project, root, attempt_id, {"policy_profile": "local-pilot-v1"}) == {}
-    assert run_zephyr_file(project, root, attempt_id)["zephyr_file"]["state"] == "set"
+    facts = run_outcome_facts(project, root, attempt_id, {"policy_profile": "local-pilot-v1"}, closed=True)
+    assert "human_summary" not in facts and facts["zephyr_file"]["state"] == "set"
 
 
 def test_a_run_without_a_verdict_has_no_key(tmp_path: Path) -> None:
     from tools import pilot_state
-    from tools.run_facts import run_zephyr_file
+    from tools.run_facts import run_outcome_facts
 
     run = _generated_run(tmp_path)
     attempt_id = str(pilot_state.derive_state(run["run_root"])["attempts"][-1]["attempt_id"])
-    assert run_zephyr_file(run["run_root"].parents[1], run["run_root"], attempt_id) == {}
+    assert run_outcome_facts(run["run_root"].parents[1], run["run_root"], attempt_id, {"policy_profile": "cases-only-v1"}) == {}
 
 
 # --- the report -----------------------------------------------------------------------------------------------------------------------------------
