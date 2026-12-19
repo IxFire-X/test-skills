@@ -250,3 +250,17 @@ def test_a_neighbour_that_is_a_link_or_lies_outside_the_project_is_not_a_copy(tm
     assert pack_copies(project, running) == [] and outside.is_dir()
     inside = _copy(project / ".tools" / "a")
     assert pack_copies(project, inside) == []
+
+
+def test_the_folder_beside_a_package_that_runs_outside_the_project_is_never_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A package outside the project has neighbours that are no part of it: nothing outside the project is read to find a copy."""
+    from tools.stack_catalog import pack_copies
+
+    (tmp_path / "project").mkdir()
+    project = _project(tmp_path / "project")
+    running = _copy(tmp_path / "elsewhere" / "running")
+    listed: list[Path] = []
+    original = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda self: (listed.append(self), original(self))[1])
+    assert pack_copies(project, running) == []
+    assert running.parent not in listed
