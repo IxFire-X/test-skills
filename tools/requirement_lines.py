@@ -14,7 +14,7 @@ from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
 from tools.doc_sections import headings, resolve_spec, view_name
 from tools.model_records import named_docs, read_context_selection
 from tools.output_guard import bound_bytes
-from tools.run_store import project_of
+from tools.run_store import project_of, read_run
 from tools.scan_rules import is_source
 
 _PLACE = re.compile(r"(?P<path>.+?):(?P<line>\d+)")
@@ -142,11 +142,9 @@ def section_views(project: Path, docs: Sequence[str]) -> dict[str, str]:
 
 def run_views(root: Path) -> dict[str, str]:
     """:func:`section_views` of the run in *root* by its request as the manifest holds it; empty where it names no section or does not read.  Never raises."""
-    from tools import pilot_state
-
     try:
         root = Path(root).resolve()
-        request = pilot_state.read_run(root)["manifest"].get("scan_request") or {}
+        request = read_run(root)["manifest"].get("scan_request") or {}
         return section_views(project_of(root), request.get("docs") or []) if isinstance(request, Mapping) else {}
     except (*_UNREAD, AttributeError):
         return {}
