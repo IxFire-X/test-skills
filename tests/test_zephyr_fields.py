@@ -330,6 +330,14 @@ def test_ready_says_before_the_run_that_the_fields_of_zephyr_are_not_set(tmp_pat
     assert ready.zephyr_rows(tmp_path) == [READY_ROW]
 
 
+def test_the_check_of_ready_carries_the_row_of_the_fields(tmp_path: Path) -> None:
+    from tests.test_requirement_labels import DOC, _project
+    from tools import ready
+
+    rows = {row["id"]: row for row in ready.check(_project(tmp_path, "# Требования\n\nREQ-1 Платёж принимается.\n"), [DOC], "cases-only-v1")["checks"]}
+    assert rows["zephyr"] == READY_ROW, rows
+
+
 def test_ready_says_nothing_where_a_template_is_set(tmp_path: Path) -> None:
     from tools import ready
 

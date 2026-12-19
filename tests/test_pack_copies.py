@@ -132,6 +132,16 @@ def _rows_for(project: Path, running: Path) -> list[dict]:
         ready.PACK = saved
 
 
+def test_the_check_of_ready_carries_the_row_of_the_copy(tmp_path: Path) -> None:
+    from tools import ready
+
+    (tmp_path / "project").mkdir()
+    project = _project(tmp_path / "project")
+    _copy(project / "skills" / "old")
+    rows = {row["id"]: row for row in ready.check(project, ["docs/feature.md"], "cases-only-v1")["checks"]}
+    assert rows["copies"]["level"] == "WARN" and rows["copies"]["message"] == "в проекте лежит копия пакета: skills/old; работает пакет вне проекта.", rows
+
+
 def test_ready_names_every_other_copy_and_says_the_number(tmp_path: Path) -> None:
     project = _project(tmp_path)
     running = _copy(project / "a" / "new")

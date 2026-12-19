@@ -134,9 +134,9 @@ def test_a_heading_with_a_quote_is_named_in_the_message_and_not_put_in_the_comma
 
 
 def test_a_left_out_title_that_the_name_of_an_entered_section_repeats_is_no_advice(tmp_path: Path) -> None:
-    text = "# Требования\n\n## Данные\n\nREQ-1 Данные.\n\n## Сумма\n\nREQ-2 Сумма.\n\n## Данные\n\nREQ-3 Данные.\n"
-    row = _section_row(tmp_path, text, f"{DOC}#Данные")  # --docs …#Данные is the first one, the one that is named already
-    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Сумма», «Данные»", row
+    text = "# Требования\n\n## Данные\n\nREQ-1 Данные.\n\n## Данные\n\nREQ-2 Данные.\n\n## Сумма\n\nREQ-3 Сумма.\n"
+    row = _section_row(tmp_path, text, f"{DOC}#Данные")  # --docs …#Данные is the first one, the one that is named already: the second is left out and cannot be asked for by its name
+    assert row and row["message"] == f"из {DOC} модель увидит только названные разделы; не вошли: «Данные», «Сумма»", row
     assert row["fix"] == ADVICE + f'--docs "{DOC}#Данные" --docs "{DOC}#Сумма"', row
 
 
