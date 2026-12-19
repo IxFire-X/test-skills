@@ -41,6 +41,12 @@ def _engine_importable() -> bool:
         return False
 
 
+def next_phrase(root: Path) -> str:
+    """The words a person says to the agent after ``doctor`` passed, with the real path of the pack: where the folder lies is the person's choice, the phrase names it."""
+    return (f"Пакет цел. Скажите агенту: «Выполни {Path(root).resolve().as_posix()}/skills/orchestrate/SKILL.md. Проверь изменение OpenSpec <имя>: только ready, кейсы не пиши.» "
+            "(для обычного документа вместо «изменение OpenSpec <имя>» — «документ <путь>»).")
+
+
 def inspect_environment(root: Path) -> dict[str, object]:
     """Return the integrity of a skill pack and what it can run."""
     root = root.resolve()
@@ -105,6 +111,7 @@ def inspect_environment(root: Path) -> dict[str, object]:
         "integrity": {"valid": not missing_integrity, "missing": missing_integrity},
         **({"crlf": crlf_report} if crlf_report else {}),
         **({"for_human": f"отпечаток поставки: {fingerprint}"} if fingerprint else {}),
+        **({"next_phrase": next_phrase(root)} if ready else {}),  # what to say to the agent next, with the path this pack lies at: a person copies it
         # PT2: what the pack can run is said only by a pack that can run it; the delivery of cases has nothing to say here
         **({"languages": {
             "java": {"execution": True, "verified": False},
@@ -129,6 +136,10 @@ def main() -> int:
     args = parser.parse_args()
     report = inspect_environment(args.root)
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    if "next_phrase" in report:
+        if hasattr(sys.stderr, "reconfigure"):
+            sys.stderr.reconfigure(encoding="utf-8")
+        print(report["next_phrase"], file=sys.stderr)  # the person at the terminal reads this one; the agent reads the line of JSON
     return 0 if report["status"] == "PASS" else 2
 
 
