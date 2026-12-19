@@ -25,6 +25,12 @@ def test_a_repeat_names_the_requirements_with_fewer_cases_by_the_number_of_the_p
     assert "- Кейсов стало меньше у требований: № 2 (было 11, стало 10)" in lines
 
 
+def test_a_repeat_names_what_the_generator_was_not_able_to_write_by_the_number_of_the_page() -> None:
+    unmet = [{"requirement": "A02", "id": "SREQ-0002", "kind": "негативный"}, {"creq": "пункт требования T01", "id": "SREQ-0013"}]
+    lines = "\n".join(run_report._repeat_lines({"carried_cases": carried(unmet=unmet, unmet_count=2), **PAGE}))
+    assert "№ 2 (нет кейса вида негативный), пункт требования № 7 (нет ни одного кейса)" in lines
+
+
 def test_a_repeat_without_a_page_keeps_the_names_of_the_document() -> None:
     lines = "\n".join(run_report._repeat_lines({"carried_cases": carried(changed=["T01"], changed_ids=["SREQ-0013"])}))
     assert "Изменены требования: T01." in lines

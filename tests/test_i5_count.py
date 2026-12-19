@@ -84,11 +84,11 @@ def test_the_page_says_partly_without_a_case_in_its_three_places_and_not_the_old
 
 
 def test_the_page_names_the_requirement_partly_without_a_case_beside_the_count_of_those_without_one() -> None:
-    assert 't: "требований без кейса" + (PARTED.length ?' in TEMPLATE
+    assert 't: "требований без кейса" + (PARTED.length ?' in TEMPLATE and "const PARTED = GROUPS.filter(g => g.cut_part && !g.cut);" in TEMPLATE  # the page is pinned by its source: the mutation `PARTED = []` was open
 
 
 def test_the_page_says_under_the_table_why_the_sum_of_its_column_may_differ_from_the_cases_accepted() -> None:
-    assert "Сумма в колонке может отличаться: один кейс бывает у нескольких требований, сквозной считается отдельно." in TEMPLATE
+    assert '"Кейсов принято " + D.accepted + ". Сумма в колонке может отличаться: один кейс бывает у нескольких требований, сквозной считается отдельно."' in TEMPLATE
 
 
 def test_the_stop_names_a_mark_of_the_marker_beside_a_mark_of_the_document() -> None:
