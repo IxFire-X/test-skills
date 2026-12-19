@@ -58,9 +58,9 @@ def _one(text: str, message: str, tag: str = "failure") -> dict:
     return row
 
 
-def _kind(text: str, message: str, tag: str = "failure") -> tuple[str, str | None]:
+def _kind(text: str, message: str, tag: str = "failure") -> tuple[str | None, str | None]:
     row = _one(text, message, tag)
-    return row["failure_class"], row.get("place")
+    return row.get("failure_class"), row.get("place")
 
 
 def _silent(row: dict) -> bool:
@@ -117,13 +117,13 @@ def test_pytest_fail_is_unclear() -> None:
 
 
 @pytest.mark.parametrize("last", ["E   KeyError: 'x'", "KeyError: 'x'", f"{GEN}:12: in test_a", f"{GEN}:12: KeyError: 'x'", "", f"{GEN}:12:KeyError"])
-def test_a_text_that_does_not_end_in_the_line_of_the_place_is_unclear(last: str) -> None:
+def test_a_text_that_does_not_end_in_the_line_of_the_place_has_no_kind(last: str) -> None:
     row = _one("def test_a():\n>       d['x']\nE   KeyError: 'x'\n" + last, "KeyError: 'x'")
-    assert row["failure_class"] == "unclear" and "failure_type" not in row
+    assert "failure_class" not in row and "failure_type" not in row
 
 
-def test_a_failure_with_no_text_is_unclear() -> None:
-    assert _kind("", "")[0] == "unclear"
+def test_a_failure_with_no_text_has_no_kind() -> None:
+    assert _kind("", "")[0] is None
 
 
 def test_a_fixture_that_failed_on_set_up_is_setup() -> None:
