@@ -2465,7 +2465,6 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     lines += _scope_lines(report)
     if report.get("unconfirmed"):
         unconfirmed = report["unconfirmed"]
-        from tools.publish_test_case_bundle import plural
         cut = unconfirmed.get("without_case")
         lines += ["## Неясности в требованиях", "", (_unclear_line(report) if cut else
                   f"- неподтверждённых условий: {unconfirmed['count']}; требования: {', '.join(unconfirmed['requirements'])}; "

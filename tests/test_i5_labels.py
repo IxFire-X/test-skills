@@ -1,7 +1,7 @@
 """I5 (F6): a question of the marker that names a requirement by the mark of its document (``REQ-1``) reaches the page, and the report does not say there are no questions where one did not."""
 from __future__ import annotations
 
-from tests.test_pult_data import _document, FOUR, _facts, _requirement
+from tests.test_pult_data import _document, FOUR, _facts
 
 GAP = {"kind": "gap", "number": "U01", "numbers": ["U01"], "source": "U01 сценарий (docs/api.md:4)", "topic": "нет канала", "blocks": "проверка входа", "ask": "как проверить вход?", "text": ""}
 TEXTS = {"SREQ-1": "U01 Регистрация: логин не короче трёх знаков."}
