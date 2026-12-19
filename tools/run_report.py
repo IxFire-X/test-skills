@@ -1526,6 +1526,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"openspec_scope": found} if (found := openspec_scope_lines(pilot.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
+        **({"reused_set": taken} if not moved and canon_basis is None and (taken := _reused_set(project, root, attempt_id, document, calls)) else {}),  # a run that took the whole set of an earlier one
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **_unconfirmed(root, attempt_id, state),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
@@ -2078,6 +2079,9 @@ def _in_order(labels: Sequence[str]) -> list[str]:
     return sorted(dict.fromkeys(labels), key=lambda label: int(number) if (number := label.rpartition("-")[2]).isdigit() else 0)
 
 
+ZEPHYR_HEAD = "## Что делать в Zephyr"
+
+
 def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
     """What to do in Zephyr after a repeat, first of all (the texts of the plan of 17.12): the package does not know whether the earlier set is loaded, so it says what to load either
     way; the earlier set and this one lie under one name (the same document, the same revision), so the earlier one is named by its run and the day it ended, this one as the set of this
@@ -2095,7 +2099,7 @@ def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
         first = f"- {loaded} — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {full}."
     else:
         first = f"- {loaded} — новых кейсов нет, загружать нечего."
-    lines = ["## Что делать в Zephyr", "", first,
+    lines = [ZEPHYR_HEAD, "", first,
              f"- Не загружали — загрузите весь набор этого прогона: {full} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
 
     def said(head: str, numbers: Sequence[str], many: str, one: str) -> str:
@@ -2137,6 +2141,46 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     kinds = [word for prefix, word in _REUSED_KINDS if any(str(row["stage"]).startswith(prefix) for row in reused)]
     whence = sorted({str(row["reused_from"])[:8] for row in reused})
     return [f"- Повтор: из {'прогона' if len(whence) == 1 else 'прогонов'} {', '.join(whence)} взято без вызова модели — {', '.join(kinds)}."]
+
+
+def _taken_whole(calls: Sequence[Mapping[str, Any]]) -> str | None:
+    """The run whose set of cases this one took whole — every step of the generator and of the review answered from it, with no model call, and from one run; else None.  A batch written anew
+    or a review asked again may make another set, and then the CSV is a new one."""
+    steps = [row for row in calls if str(row["stage"]).startswith(("tc-generator:", "tc-reviewer:"))]
+    sources = {str(row.get("reused_from") or "") for row in steps}
+    taken = any(str(row["stage"]).startswith("tc-generator:") for row in steps) and any(str(row["stage"]).startswith("tc-reviewer:") for row in steps)
+    return next(iter(sources)) if taken and len(sources) == 1 and "" not in sources and all(row.get("by") == "reuse" for row in steps) else None
+
+
+def _reused_set(project: Path, root: Path, attempt_id: Any, document: Mapping[str, Any] | None, calls: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """What the report of a repeat of the whole set says of it (``_whole_zephyr_lines``): the earlier run and the day it ended, the file of the set in the folder and how many cases it has;
+    None where the run took no whole set or has no accepted one."""
+    source = _taken_whole(calls)
+    if not source or not attempt_id or not isinstance(document, Mapping) or not document.get("test_cases"):
+        return None
+    from tools.orchestrate_test_case_revision import published_dir, shown_numbers  # the review is above this module: loaded for a repeat of a whole set
+
+    try:
+        full = f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv"
+        there = (published_dir(root) / full).is_file()
+        numbers = {item for item in shown_numbers(root, str(attempt_id), document).values()}
+    except (KeyError, OSError, TypeError, ValueError):
+        there, numbers = False, set()
+    return {"run_id": source, "previous_day": carry.ended_on(project, project / ".pilot-runs" / source), "csv_cases": len(document["test_cases"]),
+            **({"csv_file": full} if there else {}), **({"csv_numbers": len(numbers)} if numbers else {})}
+
+
+def _whole_zephyr_lines(report: Mapping[str, Any]) -> list[str]:
+    """What to do in Zephyr after a repeat that took the whole set of the earlier run: it is the same set, so where it is loaded nothing is to load (a second load makes duplicates), and where it
+    is not, this file."""
+    taken = report.get("reused_set")
+    if not taken:
+        return []
+    lines = [ZEPHYR_HEAD, "", f"- Набор тот же, что в прошлом прогоне ({carry.earlier_said(str(taken['run_id']), taken.get('previous_day'))}): кейсы взяты целиком, без изменений. "
+                              "Если он уже загружен в Zephyr — загружать нечего: будут дубли."]
+    if taken.get("csv_file"):
+        lines.append(f"- Не загружали — загрузите набор этого прогона: {taken['csv_file']} ({_how_many(taken['csv_cases'], taken.get('csv_numbers'))}).")
+    return [*lines, ""]
 
 
 def _carried_part(report: Mapping[str, Any]) -> list[str]:
@@ -2244,7 +2288,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     review = _review_line(report)
     lines = [
         f"# Отчёт прогона {report['run_id']}", "", *_acceptance_lines(report, _first_lines(report), review=False),
-        *(_carried_part(report) if report.get("carried_cases") else []),
+        *(_carried_part(report) if report.get("carried_cases") else _whole_zephyr_lines(report)),
         "## О прогоне", "", f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *([review] if review else []),
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
