@@ -64,3 +64,22 @@ def test_the_request_for_the_cases_of_the_guide_has_the_same_code_line_and_the_w
     text = _text("HOW-TO-USE.md")
     assert "Напиши тест-кейсы по изменению OpenSpec <имя>. Код: src/main" in text and "Код (по желанию)" not in text
     assert "кода нет или называть его не хотите — уберите слова «Код: …» из строки" in text
+
+
+BEFORE_THE_RUN = "Лучше сделать это до первого прогона; если прогон уже идёт — после его конца."
+
+
+def test_the_guides_say_to_put_the_file_of_the_template_before_the_first_run_or_after_its_end() -> None:
+    for name in ("QUICKSTART.md", "HOW-TO-USE.md"):
+        assert BEFORE_THE_RUN in _text(name), name
+
+
+def test_no_text_of_the_package_tells_to_put_the_file_into_the_project_while_the_agent_writes_the_cases() -> None:
+    """A new file in the project after ``scan`` stops the run of cases and autotests (BASELINE_DRIFT): the advice is never «meanwhile»."""
+    names = [*ROOT.glob("*.md"), *ROOT.joinpath("skills").rglob("*.md"), *ROOT.joinpath("tools").glob("*.py")]
+    assert [path.name for path in names if "пока агент пишет" in path.read_text(encoding="utf-8").lower()] == []
+
+
+def test_after_the_fields_are_taken_the_agent_runs_the_report_again() -> None:
+    for parts in (("skills", "orchestrate", "references", "requests.md"), ("skills", "orchestrate", "references", "import.md")):
+        assert "`report` again" in _text(*parts), parts

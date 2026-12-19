@@ -383,8 +383,8 @@ def test_the_page_shows_what_the_data_carries_in_its_header_and_in_its_print_vie
 
 READY_ROW = {"id": "zephyr", "block": "cases", "level": "WARN",
              "message": "Поля Zephyr не заданы: АС, Команда и другие обязательные поля в файле будут пустыми, и Zephyr может его не принять.",
-             "fix": ("пока агент пишет кейсы, создайте в Zephyr пустой тест-кейс с заполненными обязательными полями, выгрузите его в CSV и положите в проект; "
-                     "потом скажите агенту: «возьми поля Zephyr из файла <путь к выгрузке>».")}
+             "fix": ("лучше до начала прогона: создайте в Zephyr пустой тест-кейс с заполненными обязательными полями, выгрузите его в CSV, положите в проект и скажите агенту: "
+                     "«возьми поля Zephyr из файла <путь к выгрузке>». Прогон уже идёт — положите файл после его конца: новый файл в проекте посреди прогона останавливает автотесты.")}
 
 
 def test_ready_says_before_the_run_that_the_fields_of_zephyr_are_not_set(tmp_path: Path) -> None:
@@ -414,3 +414,79 @@ def test_ready_says_nothing_where_the_settings_do_not_read(tmp_path: Path) -> No
 
     (tmp_path / ".skillsrc").write_text("{not json", encoding="utf-8")
     assert ready.zephyr_rows(tmp_path) == []
+
+
+# --- the template changed after the file by it was built ---------------------------------------------------------------------------------------------
+
+STALE = "Лежащий там файл собран по прежнему шаблону — не грузите его: агент заменит его следующим шагом."
+STALE_KEPT = "Лежащий там файл записан не пакетом или изменён после записи — не грузите его: удалите или переименуйте его, тогда агент соберёт новый."
+
+
+def _built_then_template_changed(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, tuple[str, ...], Path]:
+    """A closed run with its file by the template built; then the person exports the template again — the same name, other values."""
+    from tests.test_zephyr_template import TEMPLATE_ROW
+    from tools.zephyr_template_export import export_import_csv
+
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    _command(capsys, "finish", *where)
+    _put_template(project)
+    bundle = root / "published" / "TCDOC-pilot.r1.zephyr-scale.csv"
+    export_import_csv(project, root.name, bundle)
+    (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes(row=[*TEMPLATE_ROW[:2], "АС-9999", *TEMPLATE_ROW[3:]]))
+    return project, root, where, bundle
+
+
+def test_a_template_changed_after_the_build_is_the_state_set_and_the_file_that_lies_is_not_to_load(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root, where, _bundle = _built_then_template_changed(tmp_path, capsys, monkeypatch)
+    status = _command(capsys, "status", *where)
+    assert status["zephyr_file"]["state"] == "set" and status["zephyr_file"]["stale"] == "replace"
+    assert f"Набор для импорта в Zephyr: .pilot-runs/{root.name}/published/TCDOC-pilot.r1.zephyr-import.csv (поля — из шаблона zephyr/stubs.csv). {STALE}" in status["human_summary"]
+
+
+def test_the_report_and_the_page_say_the_same_of_the_file_that_lies(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_report import write_report
+
+    project, root, _where, _bundle = _built_then_template_changed(tmp_path, capsys, monkeypatch)
+    write_report(project, root.name)
+    assert "Лежащий там файл собран по прежнему шаблону — не грузите его: замените его командой `" in (root / "report.md").read_text(encoding="utf-8")  # the report carries the command; the page, like finish, does not
+    assert any(STALE in line for line in _page_data(root)["zephyr"])
+
+
+def test_the_export_replaces_the_file_the_package_wrote_itself_after_the_template_changed(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.zephyr_template_export import export_import_csv
+
+    project, root, where, bundle = _built_then_template_changed(tmp_path, capsys, monkeypatch)
+    target = bundle.with_name(bundle.name.replace(".zephyr-scale.", ".zephyr-import."))
+    old = target.read_bytes()
+    assert export_import_csv(project, root.name, bundle)["status"] == "ok"
+    assert target.read_bytes() != old and "АС-9999".encode("utf-8") in target.read_bytes() and "АС-4242".encode("utf-8") not in target.read_bytes()
+    key = _command(capsys, "status", *where)["zephyr_file"]
+    assert key["state"] == "built" and "stale" not in key
+
+
+def test_the_export_leaves_a_file_a_person_changed_and_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.zephyr_template_export import ZephyrTemplateError, export_import_csv
+
+    project, root, where, bundle = _built_then_template_changed(tmp_path, capsys, monkeypatch)
+    target = bundle.with_name(bundle.name.replace(".zephyr-scale.", ".zephyr-import."))
+    edited = target.read_bytes() + "\r\nправка человека\r\n".encode("utf-8")
+    target.write_bytes(edited)
+    with pytest.raises(ZephyrTemplateError) as refused:
+        export_import_csv(project, root.name, bundle)
+    assert refused.value.code == "ZEPHYR_EXPORT_CONFLICT" and "который записал не пакет или который вы изменили: пакет его не трогает" in refused.value.hint
+    assert target.read_bytes() == edited
+    key = _command(capsys, "status", *where)["zephyr_file"]
+    assert key["state"] == "set" and key["stale"] == "keep"
+    assert STALE_KEPT in _command(capsys, "status", *where)["human_summary"]
+
+
+def test_a_record_that_names_no_digest_of_the_file_proves_nothing_and_the_file_is_not_replaced(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.zephyr_template_export import ZephyrTemplateError, export_import_csv
+
+    project, root, _where, bundle = _built_then_template_changed(tmp_path, capsys, monkeypatch)
+    record = json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))
+    assert record["output_sha256"].startswith("sha256:")  # what the package wrote is named by its digest
+    (root / "zephyr-import.json").write_text(json.dumps({key: value for key, value in record.items() if key != "output_sha256"}), encoding="utf-8")  # a record of the release before
+    with pytest.raises(ZephyrTemplateError) as refused:
+        export_import_csv(project, root.name, bundle)
+    assert refused.value.code == "ZEPHYR_EXPORT_CONFLICT"

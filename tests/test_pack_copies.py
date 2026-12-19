@@ -218,3 +218,35 @@ def test_a_copy_beside_a_package_outside_the_project_is_named_too(tmp_path: Path
 def test_one_copy_in_the_project_says_nothing(tmp_path: Path) -> None:
     project = _project(tmp_path)
     assert _rows_for(project, _copy(project / "skills" / "test-skills")) == []
+
+
+def test_a_copy_beside_the_running_one_in_the_folder_the_package_asks_for_is_found(tmp_path: Path) -> None:
+    from tools.stack_catalog import pack_copies
+
+    project = _project(tmp_path)
+    running = _copy(project / ".tools" / "a")
+    other = _copy(project / ".tools" / "b")
+    _copy(project / ".tools" / "c", manifest=None)  # not a copy: no manifest of the package
+    _copy(project / ".tools" / "d" / "deeper")  # not a neighbour of the folder of the package
+    assert pack_copies(project, running) == [other.resolve()]
+
+
+def test_the_neighbours_are_looked_at_by_the_check_of_ready_too(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    running = _copy(project / ".tools" / "a")
+    _copy(project / ".tools" / "b")
+    _copy(project / "libs" / "c")
+    [row] = _rows_for(project, running)
+    assert row["id"] == "copies" and "libs/c" in row["message"] and ".tools/b" in row["message"], row
+
+
+def test_a_neighbour_that_is_a_link_or_lies_outside_the_project_is_not_a_copy(tmp_path: Path) -> None:
+    from tools.stack_catalog import pack_copies
+
+    (tmp_path / "project").mkdir()
+    project = _project(tmp_path / "project")
+    outside = _copy(tmp_path / "elsewhere" / "pack")
+    running = _copy(tmp_path / "elsewhere" / "running")  # the package runs outside the project: its neighbours are not the project's
+    assert pack_copies(project, running) == [] and outside.is_dir()
+    inside = _copy(project / ".tools" / "a")
+    assert pack_copies(project, inside) == []

@@ -184,3 +184,34 @@ def test_a_project_with_no_module_is_a_stop_of_the_plan_and_leaves_no_run(tmp_pa
     row = _stops(ready.check(project, ["docs/req.md"], "cases-only-v1"))[0]
     assert "модулей поддерживаемых стеков не найдено" in row["message"] and not (project / ".skillsrc").exists(), row
     assert fixes.FAMILY["NO_SUPPORTED_MODULE"] == "ASK_HUMAN" and fixes.fix_for("NO_SUPPORTED_MODULE")
+
+
+# ---- the chapter a subsection is named from: its other subsections are named too -------------------------------------------------------------------
+
+ORDERS = ("# Заказы и платежи\n\nВ документе описан сервис.\n\n## Заказы\n\n### Создание\n\nORD-1. Заказ создаётся.\n\n### Отмена\n\nORD-2. Заказ отменяется.\n\n"
+          "### Возврат\n\nORD-3. Деньги возвращаются.\n\n## Общие правила\n\nОшибки — в формате JSON.\n\n## Данные\n\nСумма — число.\n")
+
+
+def test_a_subsection_named_leaves_its_neighbours_in_the_chapter_named_beside_the_other_chapters(tmp_path: Path) -> None:
+    row = _section_row(tmp_path, ORDERS, f"{DOC}#Создание")
+    assert row is not None
+    assert row["message"] == (f"из {DOC} требования возьмутся только из названных разделов; не вошли: вступление (строка 3), "
+                              "«Отмена» (внутри «Заказы»), «Возврат» (внутри «Заказы»), «Общие правила», «Данные»")
+    assert row["fix"] == ADVICE + f'--docs "{DOC}#Создание" --docs "{DOC}#Отмена"' + READ_ANYWAY
+
+
+def test_a_chapter_named_whole_hides_no_subsection(tmp_path: Path) -> None:
+    row = _section_row(tmp_path, ORDERS, f"{DOC}#Заказы")
+    assert row is not None and "внутри" not in row["message"] and row["message"].endswith("«Общие правила», «Данные»")
+
+
+def test_the_neighbours_of_a_subsection_count_against_the_same_ceiling_of_eight_names(tmp_path: Path) -> None:
+    subs = "".join(f"### Подраздел {number}\n\nORD-{number}. Текст.\n\n" for number in range(1, 12))
+    row = _section_row(tmp_path, f"# Документ\n\nВведение.\n\n## Заказы\n\n{subs}", f"{DOC}#Подраздел 1")
+    assert row is not None and row["message"].count("(внутри «Заказы»)") == 8 and row["message"].endswith(" и ещё 2"), row
+
+
+def test_a_neighbour_with_a_title_that_reads_as_a_secret_is_never_said(tmp_path: Path) -> None:
+    text = "# Док\n\nВведение.\n\n## Заказы\n\n### Создание\n\nORD-1. Заказ.\n\n### token=abcdef1234567890abcdef\n\nORD-2. Заказ.\n"
+    row = _section_row(tmp_path, text, f"{DOC}#Создание")
+    assert row is not None and "abcdef1234567890abcdef" not in row["message"] + row["fix"] and "заголовок в строке 11 (внутри «Заказы»)" in row["message"], row
