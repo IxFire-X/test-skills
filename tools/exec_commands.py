@@ -1176,7 +1176,8 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
     if not repair_circle.REPAIR_OFFERED or report.get("verdict") != "FAIL":
         return None
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
-    failed = [row for row in report.get("failed_methods") or [] if isinstance(row, Mapping)]
+    java = (report.get("execution") or {}).get("adapter_id") in _java_adapters()  # the guard of the repair reads Java only, and a pytest failure has a class (v0.10.1): no row of another build is read
+    failed = [row for row in report.get("failed_methods") or [] if isinstance(row, Mapping)] if java else []
     if not repair_circle.selected_rows(failed) or _stand_fail_note(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report):
         return None
     state = derive_state(root)
