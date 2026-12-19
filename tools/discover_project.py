@@ -169,7 +169,7 @@ _COMPILER_LEVEL_FIELDS = ("release", "testRelease", "source", "testSource", "tar
 _GRADLE_LEVEL = (
     (re.compile(r"\b(?:source|target)Compatibility\s*=\s*(?:JavaVersion\.VERSION_)?['\"]?(1[._]\d+|\d+)"), "{}"),
     (re.compile(r"\blanguageVersion(?:\.set\(\s*|\s*=\s*)JavaLanguageVersion\.of\(\s*(\d+)\s*\)"), "toolchain {}"),
-    (re.compile(r"\bjvmToolchain\s*\(?\s*(\d+)\s*\)?"), "jvmToolchain {}"),
+    (re.compile(r"\bjvmToolchain\s*(?:\(\s*)?(\d+)\s*\)?"), "jvmToolchain {}"),  # not \s*\(?\s*: two runs of spaces in a row backtrack in n² (release security review N1)
     (re.compile(r"\brelease(?:\.set\(\s*|\s*=\s*)(\d+)"), "options.release {}"),
 )
 GRADLE_TOOLCHAIN = (_GRADLE_LEVEL[1][0], _GRADLE_LEVEL[2][0])  # the two forms of a toolchain: the JDK a Gradle build asks for, whatever its source level (``ready`` names it against JAVA_HOME)

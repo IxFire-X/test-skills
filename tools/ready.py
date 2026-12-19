@@ -164,6 +164,16 @@ def jdk_major(folder: str) -> int | None:
     return major if 8 <= major <= 40 else None
 
 
+def _without_block_comments(text: str) -> str:
+    """*text* with each ``/* … */`` made one space, in one pass: ``re.sub(r"/\\*.*?\\*/")`` scanned to the end from every unclosed ``/*`` (n², release security
+    review N1).  The same cut: the first ``/*``, the nearest ``*/`` after it; an unclosed ``/*`` and all after it stay as they are."""
+    parts, at = [], 0
+    while (start := text.find("/*", at)) != -1 and (end := text.find("*/", start + 2)) != -1:
+        parts += [text[at:start], " "]
+        at = end + 2
+    return "".join(parts) + text[at:]
+
+
 def jdk_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The warning of a Gradle build that asks for a JDK (``jvmToolchain N``, ``JavaLanguageVersion.of(N)``) other than the one the folder of ``JAVA_HOME`` names: Gradle takes the JDK of its
     toolchain only if the machine has it, and a build that fails for it fails on the first minute.  A warning, never a stop: Gradle finds a JDK beside ``JAVA_HOME`` too."""
@@ -180,7 +190,7 @@ def jdk_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
             text = (root / name).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for line in re.sub(r"/\*.*?\*/", " ", text, flags=re.DOTALL).splitlines():  # a comment is no setting of the build
+        for line in _without_block_comments(text).splitlines():  # a comment is no setting of the build
             line = line.split("//", 1)[0]
             if (found := next((match for pattern in GRADLE_TOOLCHAIN if (match := pattern.search(line))), None)) and int(found.group(1)) != have:
                 asked = int(found.group(1))

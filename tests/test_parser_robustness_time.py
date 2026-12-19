@@ -460,3 +460,28 @@ def run():
     for row in rows:
         named_line(row)
 """, 1.0)
+
+
+def test_the_java_level_of_a_gradle_build_is_read_in_a_pass() -> None:  # covers: discover_project._GRADLE_LEVEL, GRADLE_TOOLCHAIN (release security review 1a36e718, N1: 40 000 spaces after jvmToolchain took 20-30 s)
+    _time(r"""
+import tempfile
+from pathlib import Path
+from tools.discover_project import java_api_level
+root = Path(tempfile.mkdtemp())
+(root / "build.gradle").write_text("jvmToolchain" + " " * 40_000 + "x", encoding="utf-8")
+def run():
+    assert java_api_level(root) is None
+""", 1.0)
+
+
+def test_the_jdk_of_a_gradle_build_is_read_in_a_pass() -> None:  # covers: ready.jdk_rows() (release security review 1a36e718, N1: 14 000 unclosed comments took 20-30 s)
+    _time(r"""
+import os, tempfile
+from pathlib import Path
+from tools.ready import jdk_rows
+root = Path(tempfile.mkdtemp())
+(root / "build.gradle").write_text("/* " * 14_000 + "\n", encoding="utf-8")
+os.environ["JAVA_HOME"] = str(root / "jdk-21")
+def run():
+    assert jdk_rows(root, {"root": ".", "stack": {"language": "java", "build_tool": "gradle"}}) == []
+""", 1.0)
