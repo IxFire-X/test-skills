@@ -1109,7 +1109,8 @@ def failure_class(type_: str, text: str, main_classes: AbstractSet[str], generat
 
 
 # --- what a failure of pytest is (v0.10.1): the report has no ``type``; the text of a failure ends in the line ``path:N: Type`` that pytest writes after the lines of the message, which
-# stand under ``E``.  The same kinds as ``failure_class``; whatever is not read by this grammar is «unclear» (a ``--tb`` of the project that is not the default, a collection error, no text) ---
+# stand under ``E``.  The same kinds as ``failure_class``; a trace read to its end and not decided is «unclear».  A text that has no such last line (a ``--tb`` of the project that is not the default —
+# ``short``, ``line``, ``native``, ``no`` —, a collection error, no text) is read by the head of the message alone: a check and a stand that did not answer, and nothing else — the rest has no kind, as in 0.10.0 ---
 _PY_PATH = r"(?!E )[\w.\\/~][\w .\\/:+~-]*?"  # a line of the message of the application starts with ``E ``: it is no place; the path starts with no space and no colon
 _PY_LAST = re.compile(rf"({_PY_PATH}):(\d{{1,6}}): ([A-Za-z_]\w{{0,99}})")  # the last line of the text: the place of the raise and the simple name of the type
 _PY_FRAME = re.compile(rf"({_PY_PATH}):(\d{{1,6}}): (?:in [A-Za-z_]\w*|[A-Za-z_]\w*)?")  # a frame of the block: ``path:N: ``, ``path:N: in function``, ``path:N: Type``
@@ -1136,11 +1137,50 @@ def _py_test_file(path: str) -> bool:
     return name == "conftest.py" or name.startswith("test_") or name.endswith("_test.py") or any(part in ("tests", "test") for part in path.split("/")[:-1])
 
 
+def _py_word(head: str) -> str:
+    """The type a line starts with — ``Type`` or ``package.Type`` before the first colon, or the whole line — and ``""`` where the head is no name."""
+    word = head.partition(":")[0].strip()
+    return word if 0 < len(word) <= 200 and all(part.isidentifier() for part in word.split(".")) else ""
+
+
+def _py_heads(message: str, whole: str) -> list[str]:
+    """The heads a failure shows without its last line: the first line of the message of the report and the first line of the last run of ``E`` lines of the text."""
+    lines, found = _PY_CHAIN.split(whole)[-1].splitlines(), ""
+    for end in range(len(lines) - 1, -1, -1):
+        if lines[end].startswith("E "):
+            start = end
+            while start and lines[start - 1].startswith("E "):
+                start -= 1
+            found = lines[start][1:].strip()
+            break
+    return [head for head in dict.fromkeys((message.partition("\n")[0].strip(), found)) if head]
+
+
+def _py_unread(message: str, whole: str) -> tuple[str, str, str | None]:
+    """The kind of a failure whose text does not end in ``path:N: Type``: ``check`` where the head of the message (or of the ``E`` lines) is an ``assert`` or the type of a check, ``unclear`` with
+    the type where it is a type of the network of Python at the head by its simple name (a stand that did not answer: the stand is read from the type, whose class is of no matter), else no kind —
+    the tests that stood on 0.10.0 are as they were: a name in the middle of the message, a name of a package (``requests.exceptions.ConnectionError``) or no name says nothing."""
+    from tools.quarantine import stand_is_silent  # one rule of a silent stand: the quarantine's
+
+    heads = _py_heads(message, whole)
+    for head in heads:
+        word = _py_word(head)
+        if head.startswith("assert "):
+            return "check", "AssertionError", None
+        if word and (is_check_type(word) or head.startswith("Failed: DID NOT RAISE")):
+            return "check", word.rsplit(".", 1)[-1], None
+    for head in heads:
+        word = _py_word(head)
+        if word and "." not in word and stand_is_silent(word):
+            return "unclear", word, None
+    return "", "", None
+
+
 def python_failure_class(status: str, message: str, text: str, generated: AbstractSet[str]) -> tuple[str, str, str | None]:
     """``(class, type, place)`` of one failure of a pytest run, the kinds of ``failure_class``: ``check`` (the type is a check, or ``pytest.raises`` did not raise), ``project`` (the nearest frame of the
     last block of the trace that is no library and no test file is a file of the project; *place* ``file.py:N``), ``setup`` (a set-up helper threw ``SetupFailed`` or the text names a ``SETUP-…``, or
-    a fixture failed before the test: no check ran), ``test_code`` (that frame is a generated test), ``unclear`` (the rest: a ``pytest.fail``, a helper of the tests, a failure of a ``teardown``, a text the
-    grammar does not read; the type is then none).  *generated*: the paths of the generated files.  The type is the one the last line names, never a word of the message; a network type the test threw by
+    a fixture failed before the test: no check ran), ``test_code`` (that frame is a generated test), ``unclear`` (a trace read and not decided: a ``pytest.fail``, a helper of the tests, a failure of a
+    ``teardown``; the type is then the last line's, or none) and ``""`` — no kind — where the text has no last line (``_py_unread``).  *generated*: the paths of the generated files.  The type is the one the last line names, never a word of the message; a network type the test threw by
     its own ``raise`` is the test's expectation that did not come true, not a silent stand: no type, ``unclear``."""
     from tools.quarantine import SETUP_REF, stand_is_silent  # one rule of the reference of a set-up and of a silent stand: the quarantine's
 
@@ -1148,7 +1188,7 @@ def python_failure_class(status: str, message: str, text: str, generated: Abstra
     lines = whole.splitlines()
     last = _PY_LAST.fullmatch(lines[-1]) if lines and len(lines[-1]) <= _PY_LINE else None
     if last is None:
-        return "unclear", "", None
+        return _py_unread(message, whole)
     type_, block = last.group(3), _PY_CHAIN.split(whole)[-1].splitlines()
     if is_check_type(type_) or (type_ == "Failed" and message.startswith("Failed: DID NOT RAISE")):
         return "check", type_, None
@@ -1567,7 +1607,14 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
 
     def classed_python(case: JUnitCase) -> dict[str, Any]:
         failure, type_, place = python_failure_class(case.status, case.message, case.failure_text, paths)  # a pytest run: the kind is read from the text, the inventory of classes is none
-        return {"failure_class": failure, **({"failure_type": type_} if type_ and _plain(type_) else {}), **({"place": place} if place and _plain(place) else {})}
+        return {**({"failure_class": failure} if failure else {}), **({"failure_type": type_} if type_ and _plain(type_) else {}), **({"place": place} if place and _plain(place) else {})}
+
+    def python_group(group: Sequence[JUnitCase]) -> dict[str, Any]:
+        """The kind of a test of several reports (parameters, a failure and its teardown): the heaviest one — and none where one report has no kind and the heaviest is below ``project``: the one that was
+        not read may be a check."""
+        read = [classed_python(one) for one in group]
+        best = max((one for one in read if "failure_class" in one), key=lambda one: FAILURE_RANK[one["failure_class"]], default={})
+        return {} if not best or (len(read) > sum("failure_class" in one for one in read) and FAILURE_RANK[best["failure_class"]] < FAILURE_RANK["project"]) else best
 
     rows: list[dict[str, Any]] = []
     for row in evidence:
@@ -1579,7 +1626,7 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
         if java and case is not None and case.failure_type:
             kind = "assertion_failed" if is_check_type(case.failure_type) else "error"
         found = (max((classed(one) for one in group), key=lambda one: FAILURE_RANK[one["failure_class"]]) if classify and group else
-                 max((classed_python(one) for one in group), key=lambda one: FAILURE_RANK[one["failure_class"]]) if not java and group else {})
+                 python_group(group) if not java and group else {})
         rows.append({"nodeid": f"{row['file_id']}::{row['symbol_id']}", "kind": kind, "message": case.message if case is not None else "", **found,
                      **({"failed_rows": [item["case_id"] for item in row["rows"] if item["status"] in {"FAILED", "ERROR"}]} if row.get("rows") else {})})
     return rows
