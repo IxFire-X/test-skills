@@ -59,12 +59,12 @@ def test_a_snapshot_that_differs_from_the_build_is_refused(tmp_path: Path) -> No
         snapshots.restored(tmp_path, "t-differs", _build)
 
 
-def test_a_restored_run_is_new_files_and_status_reads_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """The run facts keep no file identity (st_ino, st_ctime): a copy with new inodes at the same path is the same run."""
-    first = (_finished_run(tmp_path) / "events.jsonl").stat().st_ino
+def test_a_restored_run_is_read_by_status(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The run facts keep no file identity (st_ino, st_ctime): a copy at the same path is the same run, whatever inodes the file system gives it (ext4 gives a freed number again, so the
+    test does not ask for a new one)."""
+    _finished_run(tmp_path)
     snapshots._HOLDER.pop("finished-run")
     run_root = _finished_run(tmp_path)
-    assert (run_root / "events.jsonl").stat().st_ino != first
     capsys.readouterr()
     assert main(["status", "--project", str(run_root.parents[1]), "--run", run_root.name]) == 0
     assert json.loads(capsys.readouterr().out)["evidence_errors"] == []
