@@ -11,7 +11,7 @@ from typing import Any, Collection, Mapping, Sequence
 
 from tools.build_context import counted_labels, numbering_view
 from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
-from tools.doc_sections import headings
+from tools.doc_sections import headings, resolve_spec, view_name
 from tools.model_records import named_docs, read_context_selection
 from tools.output_guard import bound_bytes
 from tools.run_store import project_of
@@ -126,16 +126,75 @@ def document_lines(data: bytes) -> list[str]:
     return data.decode("utf-8", errors="replace").removeprefix("\ufeff").splitlines()
 
 
-def mark_place(mark: object) -> tuple[str, int | None]:
-    """``(path, line)`` of a ``provenance`` mark — its part before « — »; the line is ``None`` where the mark names none (the path is then that whole part)."""
+def section_views(project: Path, docs: Sequence[str]) -> dict[str, str]:
+    """``{file name of a view: the path of its file}`` of the files *docs* (the ``--docs`` of a run) name by a section: the views ``scan`` writes in ``<run>/doc-sections``, one a file
+    (``view_name``: the path and every heading named of it).  The one place that tells a view of a run from the file it is a part of."""
+    from tools.run_scan import relative_to_project  # the commands take this module: up the layers only inside a function
+
+    specs: dict[str, list[str]] = {}
+    for raw in docs:
+        path, heading = resolve_spec(project, raw)
+        heads = specs.setdefault(relative_to_project(Path(project).resolve(), path), [])
+        if heading is not None and heading not in heads:
+            heads.append(heading)
+    return {view_name(path, heads): path for path, heads in specs.items() if heads}
+
+
+def run_views(root: Path) -> dict[str, str]:
+    """:func:`section_views` of the run in *root* by its request as the manifest holds it; empty where it names no section or does not read.  Never raises."""
+    from tools import pilot_state
+
+    try:
+        root = Path(root).resolve()
+        request = pilot_state.read_run(root)["manifest"].get("scan_request") or {}
+        return section_views(project_of(root), request.get("docs") or []) if isinstance(request, Mapping) else {}
+    except (*_UNREAD, AttributeError):
+        return {}
+
+
+def _view_name(path: str) -> str | None:
+    """The file name of *path* where it stands in a folder ``doc-sections``, else None."""
+    folder, _, name = path.rpartition("/")
+    return name if folder.rpartition("/")[2] == "doc-sections" else None
+
+
+def place_path(path: str, views: Mapping[str, str] | None) -> str:
+    """The file a path cites: where it is a view of a section this run built (a file of ``doc-sections`` that *views* names) the file of the document, else the path itself — what no
+    view of the run explains is no file of a document (a view of another run, of a section the run did not take)."""
+    name = _view_name(path)
+    return (views or {}).get(name, path) if name is not None else path
+
+
+def mark_place(mark: object, views: Mapping[str, str] | None = None) -> tuple[str, int | None]:
+    """``(path, line)`` of a ``provenance`` mark — its part before « — »; the line is ``None`` where the mark names none (the path is then that whole part).  A mark of the view of a
+    section (``<run>/doc-sections/<name>``, the lines are the file's) names the file of the document where *views* (:func:`run_views`) knows the view: the one translation of every reader."""
     head = str(mark).split(" — ", 1)[0].strip().replace("\\", "/")
     found = _PLACE.match(head)
-    return (found["path"], int(found["line"])) if found else (head, None)
+    return (place_path(found["path"], views), int(found["line"])) if found else (place_path(head, views), None)
 
 
-def requirement_marks(requirement: Mapping[str, Any], documents: Collection[str]) -> list[tuple[str, int]]:
+def placed(requirements: Sequence[Mapping[str, Any]], views: Mapping[str, str] | None) -> list[Mapping[str, Any]]:
+    """*requirements* with each mark of a view that *views* knows written as the mark of its file (:func:`mark_place`; the words after « — » stay): a copy of a row that has one, the row itself
+    otherwise.  For a reader that takes the rows of a run as they are — the marker, the document of the plan — and asks nothing of the views."""
+    rows: list[Mapping[str, Any]] = []
+    for row in requirements:
+        marks = row.get("provenance")
+        fixed = [_placed_mark(mark, views) for mark in marks] if views and isinstance(marks, list) else marks
+        rows.append(row if fixed == marks else {**row, "provenance": fixed})
+    return rows
+
+
+def _placed_mark(mark: object, views: Mapping[str, str] | None) -> object:
+    text = str(mark)
+    head, split, rest = text.lstrip().partition(" — ")
+    found = _PLACE.match(head.strip().replace("\\", "/"))
+    path = place_path(found["path"], views) if found else None
+    return mark if path is None or path == found["path"] else path + head.strip().replace("\\", "/")[len(found["path"]):] + split + rest
+
+
+def requirement_marks(requirement: Mapping[str, Any], documents: Collection[str], views: Mapping[str, str] | None = None) -> list[tuple[str, int]]:
     """Every ``(path, line)`` the ``provenance`` of a requirement cites in one of ``documents``, in its order, each once."""
-    places = map(mark_place, requirement.get("provenance") or [])
+    places = (mark_place(mark, views) for mark in requirement.get("provenance") or [])
     return list(dict.fromkeys((path, line) for path, line in places if line is not None and path in documents))
 
 
@@ -146,12 +205,10 @@ def mark_lines(requirements: Sequence[Mapping[str, Any]], documents: Collection[
     lines: dict[str, set[int]] = {}
     loose = False
     for requirement in requirements:
-        for path, line in map(mark_place, requirement.get("provenance") or []):
+        for path, line in (mark_place(mark, views) for mark in requirement.get("provenance") or []):
             if line is None:
                 continue
-            if path not in documents and "/doc-sections/" in path:
-                found = (views or {}).get(path.rsplit("/", 1)[1])
-                loose, path = loose or found is None, found or path
+            loose = loose or (path not in documents and "/doc-sections/" in path)
             if path in documents:
                 lines.setdefault(path, set()).add(line)
     return {path: sorted(found) for path, found in lines.items()}, loose

@@ -67,8 +67,8 @@ def test_the_stop_names_the_place_of_a_view_cite_as_of_a_file_cite(tmp_path: Pat
     for root in (by_file, by_view):
         code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
         assert code == 0, out
-        stops.append(out["result"])
-    assert f"{DOC}" in stops[0]["pause_text"] and "не названо" not in stops[1]["pause_text"]
+        stops.append(json.loads(json.dumps(out["result"], ensure_ascii=False).replace(root.name, "RUN")))  # the file of the requirements stands in the run's folder
+    assert DOC in stops[0]["pause_text"] and "не названо" not in stops[1]["pause_text"]
     assert stops[1]["pause_text"] == stops[0]["pause_text"] and stops[1]["pause_items"] == stops[0]["pause_items"]
 
 
@@ -191,3 +191,32 @@ def test_the_marker_of_a_run_holds_a_view_cite_as_the_cite_of_the_file(tmp_path:
     state = pilot_state.derive_state(root)
     marker = scope_pause.marker_of(root, state, str(state["attempts"][-1]["attempt_id"]))
     assert [row["provenance"] for row in scope_pause.requirements_of(marker)] == [[f"{DOC}:9"], [f"{DOC}:10"], [f"{DOC}:11"]]
+
+
+# ---- the joints: who hands the views of the run to the reader ---------------------------------------------------------------------------------
+
+def test_the_report_hands_the_views_of_the_run_to_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import orchestrate_test_case_revision as revision
+    from tools import run_report
+
+    seen: dict[str, Any] = {}
+    document = {"source_requirements": [{"source_requirement_id": "SREQ-1"}], "document_id": "TCDOC-x", "revision": 3}
+    monkeypatch.setattr(revision, "shown_numbers", lambda *_args: {})
+    monkeypatch.setattr(run_report, "receipt_documents", lambda *_args: {})
+    monkeypatch.setattr(run_report, "run_views", lambda _root: VIEWS)
+    monkeypatch.setattr(pult, "build", lambda *args, **_given: seen.update(args=args) or {"data": None, "reason": "NO_NUMBER"})
+    run_report._page(Path("."), {}, [], "a", {"events": []}, [], [], {"document": document, "unreadable": False})
+    assert seen["args"][11] == VIEWS
+
+
+def test_a_carry_chooses_by_the_views_of_both_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    seen: dict[str, Any] = {}
+    found = {"source": {"root": Path("theirs")}, "effective": {"document": {}}, "blocks": {}, "answers": []}
+    monkeypatch.setattr(carry, "read_source", lambda *_args, **_how: found)
+    monkeypatch.setattr(carry, "_earlier", lambda *_args: None)
+    monkeypatch.setattr(carry, "run_views", lambda root: {f"{Path(root).name}.md": DOC})
+    monkeypatch.setattr(carry, "carry_choice", lambda *args: seen.update(args=args) or {"carried": [1]})
+    got = carry.carry_from(Path("p"), Path("mine"), {}, {}, "earlier", [], own=SimpleNamespace(blocks=lambda: {}))
+    assert seen["args"][-1] == ({"theirs.md": DOC}, {"mine.md": DOC}) and got["views"] == seen["args"][-1]

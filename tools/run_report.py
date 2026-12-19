@@ -26,7 +26,7 @@ from tools.pause_text import shown_words
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
-from tools.requirement_lines import changed_document_lines, changed_documents, receipt_documents
+from tools.requirement_lines import changed_document_lines, changed_documents, receipt_documents, run_views
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_store import project_of
@@ -2531,7 +2531,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         words, _accepted = _tests_said(report)
         facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes(warnings, known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_state(report), "tests": words}, out)
+                           {"state": run_state(report), "tests": words}, out, run_views(root))
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"

@@ -27,7 +27,7 @@ from tools.canonical_document import canonical_bytes
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings
-from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents
+from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views
 from tools.schema_validation import schema_diagnostics
 
 MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run affected and over this share of the cases of the source left nothing is carried: the whole run is simpler and no dearer
@@ -159,9 +159,10 @@ def id_ranges(ids: Sequence[str]) -> str:
     return ", ".join(said)
 
 
-def requirement_print(requirement: Mapping[str, Any]) -> str:
-    """What makes a source requirement of two runs the same one: its text and the documents it comes from — computed by the code, never named by a model."""
-    return json_digest({"documents": sorted({mark_place(mark)[0] for mark in requirement["provenance"]}), "text": requirement["text"]})
+def requirement_print(requirement: Mapping[str, Any], views: Mapping[str, str] | None = None) -> str:
+    """What makes a source requirement of two runs the same one: its text and the documents it comes from — computed by the code, never named by a model.  *views*: the views of
+    the sections of the run the requirement is of (``run_views``) — a requirement cited in a view comes from its file."""
+    return json_digest({"documents": sorted({mark_place(mark, views)[0] for mark in requirement["provenance"]}), "text": requirement["text"]})
 
 
 def case_digest(case: Mapping[str, Any]) -> str:
@@ -200,20 +201,21 @@ def _divided(lines: Sequence[str], cited: Collection[int]) -> tuple[dict[int, st
     return blocks, json_digest(_lines_at(lines, [at for at in range(1, len(lines) + 1) if at not in inside]))
 
 
-def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes]) -> dict[str, list[dict[str, Any]]]:
-    """The prints of the places of *requirements* in *documents* (project path → bytes), nothing of their texts:
+def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes],
+                       views: Mapping[str, str] | None = None) -> dict[str, list[dict[str, Any]]]:
+    """The prints of the places of *requirements* in *documents* (project path → bytes), nothing of their texts; *views* — those of the run of the requirements (``run_views``):
 
     ``documents``    — by path: the print of the ``rest`` and the ``order`` the requirements stand in it;
     ``requirements`` — in their order: the print of the record, whether it stands word for word on a line it cites (``verbatim``) and the ``blocks``
                        of its lines (``_divided``); a mark that names no line of a document has none."""
     texts = {path: document_lines(documents[path]) for path in sorted(documents)}
-    places = [(row, [(path, line) for path, line in requirement_marks(row, texts) if 0 < line <= len(texts[path])]) for row in requirements]
+    places = [(row, [(path, line) for path, line in requirement_marks(row, texts, views) if 0 < line <= len(texts[path])]) for row in requirements]
     divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}) for path, lines in texts.items()}
     first = {path: [(min(line for at, line in found if at == path), index, row["source_requirement_id"])
                     for index, (row, found) in enumerate(places) if any(at == path for at, _line in found)] for path in texts}
     return {
         "documents": [{"path": path, "rest": divided[path][1], "order": [item for _line, _index, item in sorted(first[path])]} for path in texts],
-        "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row),
+        "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row, views),
                           "verbatim": any(recorded_from_line(row["text"], texts[path], line) for path, line in found),
                           "blocks": sorted(({"path": path, "digest": divided[path][0][line]} for path, line in found), key=lambda block: (block["path"], block["digest"]))}
                          for row, found in places],
@@ -250,10 +252,14 @@ def tied_groups(document: Mapping[str, Any]) -> list[tuple[list[str], list[str]]
     return list(found.values())
 
 
-def _found_again(source: Sequence[Mapping[str, Any]], requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+Views = tuple[Mapping[str, str] | None, Mapping[str, str] | None]  # the views of the sections of the source run and of the new run (``run_views``)
+
+
+def _found_again(source: Sequence[Mapping[str, Any]], requirements: Sequence[Mapping[str, Any]], views: Views | None = None) -> dict[str, str]:
     """``{id in the source → id in the new run}`` of the requirements whose print stands exactly once on both sides."""
-    old = {row["source_requirement_id"]: requirement_print(row) for row in source}
-    new = {row["source_requirement_id"]: requirement_print(row) for row in requirements}
+    theirs, mine = views or (None, None)
+    old = {row["source_requirement_id"]: requirement_print(row, theirs) for row in source}
+    new = {row["source_requirement_id"]: requirement_print(row, mine) for row in requirements}
     seen, named = Counter(old.values()), Counter(new.values())
     once = {mark: item for item, mark in new.items() if named[mark] == 1}
     return {item: once[mark] for item, mark in old.items() if seen[mark] == 1 and mark in once}
@@ -573,7 +579,7 @@ def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[s
 
 def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
                same: Callable[[str, str], bool] = lambda _old, _new: True, answers: Sequence[Mapping[str, Any]] = (),
-               earlier: Mapping[str, Any] | None = None) -> dict[str, Any]:
+               earlier: Mapping[str, Any] | None = None, views: Views | None = None) -> dict[str, Any]:
     """Which cases of *source* — an accepted canonical document — are carried into a run whose marker names *requirements*, its source requirements (``case_verdict``):
 
     ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group the cases tie, of the requirements that go and the cases
@@ -598,9 +604,10 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     ``affected`` — the requirements of the new run the generator writes, in their order;
     ``share``    — their share of the requirements of the new run; over :data:`MOST_AFFECTED` of them and of the cases of the source left, nothing is carried and every
                    requirement is affected.  *earlier* — the receipt ``carried-cases`` of the source, if it carried (``_carried_leaning``)."""
-    old = {row["source_requirement_id"]: requirement_print(row) for row in source["source_requirements"]}
-    named = {requirement_print(row) for row in requirements}
-    matched = _found_again(source["source_requirements"], requirements)
+    theirs, mine = views or (None, None)
+    old = {row["source_requirement_id"]: requirement_print(row, theirs) for row in source["source_requirements"]}
+    named = {requirement_print(row, mine) for row in requirements}
+    matched = _found_again(source["source_requirements"], requirements, views)
     changed = {item for item in old if item not in matched or not same(item, matched[item])}
     new = [row["source_requirement_id"] for row in requirements]
     replaced, unsure = _replaced([row["source_requirement_id"] for row in source["source_requirements"]], new, matched, changed)
@@ -676,15 +683,15 @@ def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matc
 
 
 def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
-                 blocks: Mapping[str, Any], answers: Sequence[Mapping[str, Any]] = (), earlier: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                 blocks: Mapping[str, Any], answers: Sequence[Mapping[str, Any]] = (), earlier: Mapping[str, Any] | None = None, views: Views | None = None) -> dict[str, Any]:
     """:func:`carry_plan` held by the documents: *source_blocks* and *blocks* are the ``requirement-blocks`` of the source and of the new run.  Nothing is
     carried — ``reason`` says why — where the set of documents, a line outside every block or the order of the shared requirements differs, over half
     is affected or the canonical document of the source does not hang together; a requirement goes only when its record stands word for word on a
     line it cites, on both sides, with the same blocks.  Nothing is carried, too, where over half of the requirements are affected and over half of the
     cases of the source stay out."""
     try:
-        reason = _documents_differ(source_blocks, blocks, _found_again(source["source_requirements"], requirements))
-        prints = {row["source_requirement_id"]: requirement_print(row) for row in source["source_requirements"]}
+        reason = _documents_differ(source_blocks, blocks, _found_again(source["source_requirements"], requirements, views))
+        prints = {row["source_requirement_id"]: requirement_print(row, (views or (None, None))[0]) for row in source["source_requirements"]}
         theirs = {row["source_requirement_id"]: row for row in source_blocks["requirements"]}
         mine = {row["source_requirement_id"]: row for row in blocks["requirements"]}
 
@@ -693,8 +700,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
             return (reason is None and before is not None and after is not None and before["print"] == prints[old]
                     and before["verbatim"] and after["verbatim"] and bool(after["blocks"]) and before["blocks"] == after["blocks"])
 
-        plan = carry_plan(source, requirements, same, answers, earlier)
-        found = _found_again(source["source_requirements"], requirements)
+        plan = carry_plan(source, requirements, same, answers, earlier, views)
+        found = _found_again(source["source_requirements"], requirements, views)
         whole = {row["source_requirement_id"] for row in requirements}
         removed = max(0, len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys()) - len(whole - set(found.values())))  # named no more, and no edit of another
         confirmed = len({new for old, new in found.items() if same(old, new)})  # the requirements that stand as they were
@@ -836,7 +843,7 @@ def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[st
         return None
     answer = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", marked[-1], state)
     documents = run_documents(root, attempt_id, state)
-    return None if None in documents.values() else requirement_blocks(answer["artifact"]["artifacts"]["analytics_documentation"]["requirements"], documents)
+    return None if None in documents.values() else requirement_blocks(answer["artifact"]["artifacts"]["analytics_documentation"]["requirements"], documents, run_views(root))
 
 
 def _marker_answers(state: Mapping[str, Any], attempt_id: str) -> list[str]:
@@ -1075,8 +1082,9 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
     if blocks is None:
         return _said(run_id, reason_for("DOC_GONE"))
     earlier = _earlier(project, found["source"])
-    choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"], earlier)
-    return {**found, "choice": choice, "earlier": earlier} if choice["carried"] else {"reason": choice["reason"], "code": choice["code"], "decided": True}  # decided: a source that reads, the choice refused
+    views = (run_views(found["source"]["root"]), run_views(root))  # a requirement cited in the view of a section stands in the file the section is of, in each of the two runs
+    choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"], earlier, views)
+    return {**found, "choice": choice, "earlier": earlier, "views": views} if choice["carried"] else {"reason": choice["reason"], "code": choice["code"], "decided": True}  # decided: a source that reads, the choice refused
 
 
 def _earlier(project: Path, source: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -1433,7 +1441,7 @@ def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequ
     fresh = [item for item in owned if item not in carried]
     canon = found["effective"]["document"]
     part = _taken(canon, row["fragment"], row["pairs"], row["case_ids"])
-    prints = {item["source_requirement_id"]: requirement_print(item) for item in canon["source_requirements"]}
+    prints = {item["source_requirement_id"]: requirement_print(item, (found.get("views") or (None, None))[0]) for item in canon["source_requirements"]}
     cut = _cut(found, plan, rows, row, batch, {"digest": batch["context_receipt_digest"]})
     needs = asked_of(row["needs"], found.get("choice", {}).get("through_with", {}), owned)  # a through case is asked for where the batch holds the other requirement of it
     fragment = row["fragment"]
@@ -1508,14 +1516,15 @@ _GLUED_NAMES = {"test_cases": "кейсов", "requirements": "канониче�
 _TECHNIQUE_KINDS = frozenset({"EP", "BVA", "DT", "PAIRWISE"})  # the techniques of a case (the schema of the canonical document; ``OTHER`` is none): a kind of these goes in ``technique``, any other in ``categories``
 
 
-def assign_fresh(order: Sequence[Mapping[str, Any]], home: Mapping[str, str], fits: Callable[[str, list[str]], bool]) -> tuple[dict[str, list[str]], list[str]]:
+def assign_fresh(order: Sequence[Mapping[str, Any]], home: Mapping[str, str], fits: Callable[[str, list[str]], bool],
+                 views: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], list[str]]:
     """Where the requirements of the new run that the code does not carry are written: ``({namespace: [ids]}, [ids of the ones for a batch of their own])``.
     *order* — the requirements of the new run in their order (``source_requirement_id``, ``provenance``), *home* — each carried one (id in the new run) and the
     namespace of its source batch.  The code cannot tell a requirement edited in place from one put in: either goes to the batch of the carried requirement before
     it in its own document, else of the one after it, none in the document — a batch of its own; so does one that *fits* does not (``fits(namespace, ids)``: the
-    batch with these written in it).  No batch is refused for it."""
+    batch with these written in it).  No batch is refused for it.  *views*: those of the run of *order* (``run_views``): the document of a requirement cited in a view is its file."""
     ids = [row["source_requirement_id"] for row in order]
-    documents = [mark_place(row["provenance"][0])[0] if row.get("provenance") else "" for row in order]
+    documents = [mark_place(row["provenance"][0], views)[0] if row.get("provenance") else "" for row in order]
     given: dict[str, list[str]] = {}
     rest: list[str] = []
     for at, item in enumerate(ids):
@@ -1972,7 +1981,7 @@ def case_numbers_said(labels: Sequence[str], limit: int = CASES_SHOWN) -> str:
     return id_ranges(list(labels)[:limit]) + (f" и ещё {len(labels) - limit}" if len(labels) > limit else "")
 
 
-def requirement_label(row: Mapping[str, Any], documents: int = 1) -> str:
+def requirement_label(row: Mapping[str, Any], documents: int = 1, views: Mapping[str, str] | None = None) -> str:
     """What the human calls a requirement: the number its document gives it («P03», «FR-12.4») where its text starts with one, else its line («строка 47», with the file where
     the run has more than one document).  The ``SREQ-n`` of the package stands in no document of the human's."""
     from tools.build_context import document_labels  # a plain reader of the numbers of a document; the context is not above this module, the import is the one place that reads them
@@ -1980,14 +1989,14 @@ def requirement_label(row: Mapping[str, Any], documents: int = 1) -> str:
     first = next(iter(str(row.get("text") or "").strip().splitlines()), "").lstrip(" \t>#*-").replace("*", "")  # under the marking of markdown («- **FR-12.4** Текст», «## FR-3», «> P03.») the number is the same
     if found := document_labels(first):
         return found[0]
-    path, line = next(((path, line) for path, line in map(mark_place, row.get("provenance") or ()) if line is not None), ("", None))
+    path, line = next(((path, line) for path, line in (mark_place(mark, views) for mark in row.get("provenance") or ()) if line is not None), ("", None))
     return "—" if line is None else f"строка {line}" + (f" ({path.rsplit('/', 1)[-1]})" if documents > 1 else "")
 
 
-def requirement_labels(rows: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """``{id of the source requirement: requirement_label}`` of *rows*."""
-    many = len({mark_place(mark)[0] for row in rows for mark in row.get("provenance") or ()}) > 1
-    return {row["source_requirement_id"]: requirement_label(row, 2 if many else 1) for row in rows}
+def requirement_labels(rows: Sequence[Mapping[str, Any]], views: Mapping[str, str] | None = None) -> dict[str, str]:
+    """``{id of the source requirement: requirement_label}`` of *rows*; *views*: those of their run (``run_views``) — the file a requirement cited in a view stands in is named."""
+    many = len({mark_place(mark, views)[0] for row in rows for mark in row.get("provenance") or ()}) > 1
+    return {row["source_requirement_id"]: requirement_label(row, 2 if many else 1, views) for row in rows}
 
 
 def old_cases_left(source: Mapping[str, Any], standing: Collection[str], removed: Collection[str]) -> tuple[list[str], list[str]]:
@@ -2194,7 +2203,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
         labels = list(dict.fromkeys(f"ТК-{numbers[case_id]}" for case_id in anew))
     except (KeyError, OSError, TypeError, ValueError):
         numbers, labels = {}, None  # the line says how many were written anew, not which
-    named = requirement_labels(accepted["source_requirements"])  # the requirements as the document of the human numbers them, never as the package
+    named = requirement_labels(accepted["source_requirements"], run_views(root))  # the requirements as the document of the human numbers them, never as the package
     owner = {name: item for item, row in ((row["source_requirement_id"], row) for row in accepted.get("source_to_canonical_mappings") or ()) for name in row["canonical_requirement_ids"]}
     fewer = [{**row, "requirement": named.get(row["requirement"], row["requirement"])} for row in fewer]
     unmet = [{"creq": f"пункт требования {named.get(owner.get(row['creq']), '—')}"} if "creq" in row else {**row, "requirement": named.get(row["requirement"], row["requirement"])} for row in unmet]
@@ -2252,7 +2261,7 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
             before = shown_numbers(source, satt, document)
         base = f"{document['document_id']}.r{document['revision']}"
         cases = earlier_split(document, recorded, standing)
-        shown = {**shown, **said(requirement_labels(document["source_requirements"]))}
+        shown = {**shown, **said(requirement_labels(document["source_requirements"], run_views(source)))}
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
         file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), None)
@@ -2430,7 +2439,8 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
         if rest:  # a requirement goes to the batch of its neighbour only where the plan of the affected ones keeps it with those that go there: one batch is what a model writes
             together = {item: number for number, batch in enumerate(basis["batches"]) for item in batch["owned_source_requirement_ids"]}
             home = {new: row["batch"]["namespace"] for row in rows for new in row["pairs"].values()}
-            given, rest = assign_fresh(scope["source_requirements"], home, lambda _namespace, owned: len({together.get(item) for item in owned}) == 1)
+            given, rest = assign_fresh(scope["source_requirements"], home, lambda _namespace, owned: len({together.get(item) for item in owned}) == 1,
+                                       (found.get("views") or (None, None))[1])
             if given and rest:
                 basis = planned(rest)
         source = rows[0]["planned"]

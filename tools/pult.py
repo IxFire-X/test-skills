@@ -17,7 +17,7 @@ from tools.build_context import counted_labels
 from tools.case_projections import step_texts
 from tools.doc_sections import headings
 from tools.names import PROFILE_CASES_ONLY
-from tools.requirement_lines import requirement_source
+from tools.requirement_lines import placed, requirement_source
 from tools.secret_rules import quoted_line_rule
 
 WIDE = 6  # a case that touches this many requirements or more is a through one: it proves no requirement alone
@@ -160,15 +160,16 @@ def _text_of(path: str, data: bytes | None) -> str:
     return "" if data is None else data.decode("utf-8", errors="replace").removeprefix("﻿")
 
 
-def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], left_out: Sequence[Mapping[str, Any]] = ()) -> list[dict[str, Any]]:
+def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], left_out: Sequence[Mapping[str, Any]] = (), views: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     """The requirements of the document in its order, one for a line of it (the marker may split a line in two: they are one requirement of the page): the number the document gives,
     the line and the section it stands under, its own words (the marker's where the document changed since) — ``HIDDEN`` where the whole text is read as a secret.
-    *left_out*: the requirements of the marker that the plan does not have, each with the words ``why`` it has no case; they stand in the order of the marker, with ``cut`` — the words."""
+    *left_out*: the requirements of the marker that the plan does not have, each with the words ``why`` it has no case; they stand in the order of the marker, with ``cut`` — the words.
+    *views*: the views of the sections of the run (``run_views``): a mark of a view is the place in its file."""
     labels = {path: dict(counted_labels(_text_of(path, data))) for path, data in sources.items()}
     heads = {path: headings(_text_of(path, data)) for path, data in sources.items()}
     groups: list[dict[str, Any]] = []
     on_line: dict[tuple[str, int], dict[str, Any]] = {}
-    ordered = sorted([*document["source_requirements"], *left_out], key=lambda item: item.get("display_order", 0))
+    ordered = sorted(placed([*document["source_requirements"], *left_out], views), key=lambda item: item.get("display_order", 0))
     recorded = dict(counted_labels("\n".join(" ".join(str(row["text"]).split()[:1]) + " " for row in ordered)))  # where the line of the document is gone: the number the words begin with, by the same rule
     for at, row in enumerate(ordered, 1):
         source = requirement_source(row, sources)
@@ -449,7 +450,7 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
 
 def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources: Mapping[str, bytes], numbers: Mapping[str, Any], notes: Sequence[Mapping[str, Any]] = (),
           asked: Sequence[Mapping[str, Any]] = (), execution: Mapping[str, Any] | None = None, automation: Mapping[str, Any] | None = None,
-          tied: Mapping[tuple[str, str], Sequence[str]] | None = None, result: Mapping[str, Any] | None = None, left_out: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+          tied: Mapping[tuple[str, str], Sequence[str]] | None = None, result: Mapping[str, Any] | None = None, left_out: Sequence[Mapping[str, Any]] = (), views: Mapping[str, str] | None = None) -> dict[str, Any]:
     """The data of the page of the acceptance and the numbers of the first lines of the report of one run.
 
     ``report``: the dict of ``run_report.build_report``; ``document``: the accepted canon (``None`` — no set, no page); ``sources``: path → bytes of the documents of the run that still are
@@ -457,13 +458,14 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     (``source_requirement_id``, ``what``, ``ask``) and of the generator (``requirement_ids``, ``ask``); ``execution`` and ``automation``: the receipt of the run of the tests and the
     automation it ran — only for the requirements the tests proved; ``tied``: ``(file, method) → the ids of the cases`` the test checks (``quarantine.cases_of_tests``), for a fall that names no
     check; ``result``: ``{"state", "tests"}`` — the state of the run (``run_report.run_state``) and the words of the first line of the report about its tests: the page says them and counts none;
-    ``left_out``: the requirements of the marker that the plan does not have, each with the words ``why`` (``run_report.left_out``)."""
+    ``left_out``: the requirements of the marker that the plan does not have, each with the words ``why`` (``run_report.left_out``); ``views``: the views of the sections of the run
+    (``requirement_lines.run_views``), by which a requirement cited in a view stands in its file."""
     acceptance, canaries = report.get("acceptance") or {}, report.get("review_canaries") or {}
     if document is None:
         reviewed = (report.get("counts") or {}).get("review_verdict") is not None  # no verdict: the review did not reach the set (or is still open)
         return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED" if reviewed else "NOT_REVIEWED"}], "line": NO_SET_LINE if reviewed else NOT_REVIEWED_LINE},
                                                               "tests_state": _tests_state(report)}}
-    rows = _requirements(document, sources, left_out)
+    rows = _requirements(document, sources, left_out, views)
     code_of = {sid: row["code"] for row in rows for sid in row["sids"]}
     by_canon: dict[str, list[str]] = {}
     for mapping in document["source_to_canonical_mappings"]:
