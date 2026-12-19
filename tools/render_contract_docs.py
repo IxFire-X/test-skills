@@ -32,6 +32,9 @@ def _table(rows: list[Mapping[str, Any]], columns: list[tuple[str, str]]) -> lis
 def _rendered_files(contract: Mapping[str, Any]) -> dict[str, str]:
     contracts = ["# Contract Reference", "", MARKER, "", "## Core Skills", ""]
     contracts.extend(f"- `{name}` — `{contract['skill_files'][name]}`" for name in contract["core_skills"])
+    autotest = [row["stage"] for row in contract["stage_registry"] if row["stage"] in contract["core_skills"] and set(row["profiles"]) == {"local-pilot-v1"}]  # the skills of the autotests: not in a delivery of cases only
+    if autotest:
+        contracts.extend(["", f"{', '.join(f'`{name}`' for name in autotest)}: in the delivery of the profile `mode-b` only (the delivery of `cases-only` has no file of them)."])
     artifact_rows = [{**row, "component_state": row.get("component_state", "-")} for row in contract["artifact_registry"]]
     schema_rows = [{**row, "component_state": row.get("component_state", "-")} for row in contract["schema_registry"]]
     stages = {row["stage"]: {**row, "profiles": ", ".join(row["profiles"])} for row in contract["stage_registry"]}

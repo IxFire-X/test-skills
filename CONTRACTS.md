@@ -11,6 +11,8 @@ Generated from `contracts/pipeline.json`. Do not edit manually.
 - `autotest-reviewer` — `skills/autotest-reviewer/SKILL.md`
 - `orchestrate` — `skills/orchestrate/SKILL.md`
 
+`tc-to-autotest`, `autotest-reviewer`: in the delivery of the profile `mode-b` only (the delivery of `cases-only` has no file of them).
+
 ## Model stage registry
 
 | Stage | Role | Role policy | Cardinality | Profiles |
