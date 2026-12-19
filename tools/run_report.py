@@ -1903,7 +1903,7 @@ def _scope_lines(report: Mapping[str, Any]) -> list[str]:
     elif "refused" in scope:
         lines += [f"- {scope['refused']['code']}: ответ человека не читается как ответ человека, охват не определён; fix: {scope['refused']['fix']}", ""]
     else:
-        lines += [f"- пробелов в разметке: {scope['gaps']}; ответ человека: {scope['answer']}",
+        lines += [f"- вопросов разметки без ответа: {scope['gaps']}; ответ человека: {scope['answer']}",
                   *(f"- вне охвата {row['source_requirement_id']}: {escape_inline(row['reason'])} (кейсы для него не пишутся)" for row in scope["out_of_scope"]),
                   *([f"- {scope['mismatch']}"] if scope.get("mismatch") else []), ""]
     return lines

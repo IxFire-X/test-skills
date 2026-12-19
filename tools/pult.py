@@ -386,12 +386,13 @@ def _proven(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]],
 
 
 def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Sequence[str], state: str, tests: Mapping[str, Any] | None, silent: Mapping[str, int], check: int,
-               accepted: bool) -> str:
+               accepted: bool, names: Sequence[str] = ()) -> str:
     """The line of the report about the code, in the numbers of the title of the page: the requirements the code does differently (*red*), those of them read in the code (*divergent*) and
     those a test fell on (*fell*); where the tests did not run the line says that the run has not proved the code.  «Прошли все автотесты» only where the report *accepted* the run, as
     ``SURE`` of the page: a flaky or a skipped test fails nothing and is no pass (verdict UNKNOWN)."""
     if red:
-        head = f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}"
+        head = (f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}"
+                + (f" ({', '.join(names[:TOP])}{f' и ещё {len(names) - TOP}' if len(names) > TOP else ''})" if names else ""))  # named: «4 из 15» was read as the four without a case
         if state != "ran":
             return head + " — по чтению кода, автотесты не запускались."
         both = sum(1 for code in divergent if code in fell)
@@ -636,7 +637,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
                         "line": _code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
-                                           given["state"] == "accepted")},
+                                           given["state"] == "accepted", [name(code) for code in red])},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else
                              f"Ещё {loose} {_plural(loose, 'вопрос', 'вопроса', 'вопросов')} {'не привязан' if loose % 10 == 1 and loose % 100 != 11 else 'не привязаны'} к требованиям: "
