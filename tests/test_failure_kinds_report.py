@@ -403,3 +403,5 @@ def test_a_check_that_quotes_a_network_exception_is_the_word_of_the_application(
         assert not stand_is_silent(name, text), name
     assert stand_is_silent("com.x.OwnerTest$SetupFailed", "SETUP-B1-001-1 failed: java.net.ConnectException: Connection refused")
     assert stand_is_silent("java.io.UncheckedIOException", "java.net.ConnectException: Connection refused")
+    assert not stand_is_silent("com.microsoft.playwright.TimeoutError", "Timeout 30000ms exceeded. waiting for locator(\"#save\")")  # a Java type of the name of a Python one: the page did not show the element, the stand answered
+    assert stand_is_silent("TimeoutError", "timed out")  # pytest names a type without its package

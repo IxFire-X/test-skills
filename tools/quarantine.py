@@ -182,7 +182,7 @@ def stand_is_silent(failure_type: str, message: str = "") -> bool:
     is the application's own answer, whatever its body quotes.  The one reading of the question to the person, of the report and of the choice of what a repair may touch.  A Python type
     (``PYTHON_NETWORK_TYPES``) says it by its name; the text of a failure that is not a set-up never does, for a message of the application may quote any word."""
     name = failure_type.rsplit(".", 1)[-1].rsplit("$", 1)[-1]
-    if name in NETWORK_TYPES or name in PYTHON_NETWORK_TYPES:
+    if name in NETWORK_TYPES or (name in PYTHON_NETWORK_TYPES and "." not in failure_type):  # a Python type comes by its simple name; ``com.microsoft.playwright.TimeoutError`` of Java is a page that did not show an element
         return True
     if name.startswith("Assertion") or name in ("ComparisonFailure", "MultipleFailuresError"):  # a check that did not hold read an answer, whatever it quotes
         return False
