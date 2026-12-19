@@ -9,7 +9,10 @@ from typing import Any
 
 import pytest
 
+from tests.helpers_project import python_project, write
+from tests.helpers_run import scan_nested
 from tools import carry, model_inputs, run_journal
+from tools.pilot_state import derive_state
 
 TEMPLATE = "zephyr/stubs.csv"
 OLD = {"version": "1", "modules": [{"id": "app", "limits": {"generator_context": "own"}}]}
@@ -88,3 +91,32 @@ def test_the_settings_of_the_project_that_are_not_the_ones_the_run_froze_name_no
 def test_a_source_that_named_another_template_is_not_proved_to_differ_by_the_key_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     before = {**OLD, "projection": {"zephyr": {"template": "zephyr/old.csv"}}}
     assert _differences(tmp_path, monkeypatch, WITH, before) == [".skillsrc"]  # the new template is set aside; what the source's settings said is only a digest
+
+
+def _two_scans(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: Any) -> list[str]:
+    """Two scans of one project (the ``.skillsrc`` the package wrote at the first), *settings* applied to it and a template written between them: what keeps the second from the code of the first."""
+    project = python_project(tmp_path, runtime=False)
+    code, first = scan_nested(project, monkeypatch)
+    assert code == 0, first
+    document = json.loads((project / ".skillsrc").read_bytes())
+    settings(document)
+    (project / ".skillsrc").write_bytes(_bytes(document))
+    write(project, TEMPLATE, "Name,АС\nзаглушка,АС-1\n")
+    code, second = scan_nested(project, monkeypatch, new_run=True)
+    assert code == 0, second
+    source_root, run_root = Path(first["run_root"]), Path(second["run_root"])
+    source_state, state = derive_state(source_root), derive_state(run_root)
+    source = {"run_id": source_root.name, "root": source_root, "state": source_state, "attempt": source_state["attempts"][-1]}
+    return carry.code_differences(project, run_root, state, state["attempts"][-1], source)
+
+
+def test_two_scans_of_a_project_whose_template_was_set_between_them_differ_by_no_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _two_scans(tmp_path, monkeypatch, lambda document: document.update(projection={"zephyr": {"template": TEMPLATE}})) == []
+
+
+def test_two_scans_of_a_project_whose_settings_changed_beside_the_template_differ_by_the_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def both(document: dict[str, Any]) -> None:
+        document.update(projection={"zephyr": {"template": TEMPLATE}})
+        document["project"]["name"] = "other"
+
+    assert _two_scans(tmp_path, monkeypatch, both) == [".skillsrc"]
