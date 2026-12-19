@@ -28,6 +28,7 @@ if __package__:
         confined_files,
         is_ignored_dir,
         manifest_language,
+        pack_copies,
     )
     from .schema_validation import StrictJsonError, load_json_strict
     from .module_ids import legacy_module_id, module_id_for
@@ -50,6 +51,7 @@ else:
         confined_files,
         is_ignored_dir,
         manifest_language,
+        pack_copies,
     )
     from schema_validation import StrictJsonError, load_json_strict
     from module_ids import legacy_module_id, module_id_for
@@ -105,10 +107,12 @@ def _own_pack_root(root: Path) -> Path | None:
     the inventory leaves it out by skill-pack-root-v1, and so does discovery: it is no module of the project."""
     pack = Path(__file__).resolve().parents[1]
     return pack if pack != root and root in pack.parents else None
-def _outside_pack(files: Sequence[Path], pack: Path | None) -> list[Path]:
-    return [path for path in files if pack is None or pack not in path.resolve().parents]
+def _outside_pack(files: Sequence[Path], pack: Path | None, root: Path | None = None) -> list[Path]:
+    """The files that are not the package's: not the running one (*pack*) and not another copy of it below *root* (``stack_catalog.pack_copies``): a copy is no module of the project."""
+    copies = pack_copies(root, pack, files) if root is not None else []
+    return [path for path in files if (pack is None or pack not in path.resolve().parents) and not any(copy in path.resolve().parents for copy in copies)]
 def find_confined_manifests(root: Path, skill_pack_root: Path | None = None) -> list[Path]:
-    found=[path for path in _outside_pack(confined_files(root), skill_pack_root) if path.name in MANIFEST_LANGUAGES or path.name in WORKSPACE_MANIFESTS]
+    found=[path for path in _outside_pack(confined_files(root), skill_pack_root, root) if path.name in MANIFEST_LANGUAGES or path.name in WORKSPACE_MANIFESTS]
     return sorted(found,key=lambda p:_rel(root,p))
 def _refs(p: Path, data: Any) -> list[str]:
     if p.name=="package.json":
@@ -497,7 +501,7 @@ def _documents_module(root: Path, skill_pack_root: Path | None = None) -> dict[s
     at the root: cases from its documents (cases-only-v1), nothing to build or run. Any source file keeps the old refusal."""
     from tools.scan_rules import SOURCE_SUFFIXES as ANY_SOURCE
 
-    files = _outside_pack(confined_files(root), skill_pack_root)
+    files = _outside_pack(confined_files(root), skill_pack_root, root)
     if any(path.suffix.lower() in ANY_SOURCE and path.suffix.lower() not in DOCUMENT_SUFFIXES for path in files):
         return None
     documents = sorted(_rel(root, path) for path in files if path.suffix.lower() in DOCUMENT_SUFFIXES)

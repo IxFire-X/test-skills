@@ -297,6 +297,37 @@ def xdist_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]
                  "до запуска тестов установите pytest-xdist в окружение модуля или уберите -n из addopts")]
 
 
+def zephyr_rows(project: Path) -> list[dict[str, Any]]:
+    """The fields of Zephyr the file for import has empty where no template is set: a line before the run, so that a person has the export made while the model writes.  Never a stop, never a question;
+    nothing where a template is set or the settings do not read."""
+    from tools.zephyr_template_export import READY_NO_FIELDS, READY_NO_FIELDS_FIX, template_is_set  # the words are the template's: one place for them, loaded where the row is made
+
+    return [_row("zephyr", CASES, "WARN", READY_NO_FIELDS, READY_NO_FIELDS_FIX)] if template_is_set(project) is False else []
+
+
+def copies_rows(project: Path) -> list[dict[str, Any]]:
+    """Another copy of the package inside the project, said in one line.  The copy is no module and no file of the project (discovery and the inventory leave it out by one sign, ``stack_catalog.is_pack_copy``);
+    the line says that it is there, where it lies and which copy runs."""
+    from tools.secret_rules import shown_word  # the one check of a text a person is shown: a folder name is such a text
+    from tools.stack_catalog import pack_copies  # the one function that finds the copies: loaded where the row is made
+
+    root = Path(project).resolve()
+    try:
+        copies = [shown_word(path.relative_to(root).as_posix(), "папка копии пакета") for path in pack_copies(root, PACK)]
+    except OSError:  # a project that cannot be walked is the scan's to refuse, not this line's
+        return []
+    if not copies:
+        return []
+    fix = "оставьте одну — ту, из которой работаете. На прогон вторая не влияет, но при обновлении их легко перепутать."
+    try:
+        here = shown_word(PACK.resolve().relative_to(root).as_posix(), "папка пакета")
+    except ValueError:
+        return [_row("copies", CASES, "WARN", f"в проекте лежит копия пакета: {'; '.join(copies)}; работает пакет вне проекта.", fix)]
+    count = len(copies) + 1
+    said = "две копии" if count == 2 else f"{count} {'копии' if count % 10 in (2, 3, 4) and count // 10 != 1 else 'копий'}"
+    return [_row("copies", CASES, "WARN", f"в проекте {said} пакета: {'; '.join(copies)}; эта — {here}.", fix)]
+
+
 def _public(row: Mapping[str, Any]) -> dict[str, Any]:
     """The row as ``ready`` prints it: the code, the text and the cause of a verdict are the business of ``scan`` (its refusal), not of the table."""
     return {key: value for key, value in row.items() if key not in ("code", "detail", "cause")}
@@ -332,6 +363,8 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
         rows.extend(jdk_rows(project, selected))
         rows.extend(xdist_rows(project, selected))
     rows.extend(plan["notes"])
+    rows.extend(zephyr_rows(project))
+    rows.extend(copies_rows(project))
     rows = [_public(row) for row in rows]
     blocked = any(row["level"] == "STOP" and row["block"] == CASES for row in rows)
     return {"status": "BLOCKED" if blocked else "READY", "project": str(project), "profile": plan["requested_profile"], "checks": rows}

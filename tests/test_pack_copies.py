@@ -142,6 +142,7 @@ def test_ready_names_every_other_copy_and_says_the_number(tmp_path: Path) -> Non
 
 
 def test_a_copy_beside_a_package_outside_the_project_is_named_too(tmp_path: Path) -> None:
+    (tmp_path / "project").mkdir()
     project = _project(tmp_path / "project")
     _copy(project / "skills" / "old")
     outside = _copy(tmp_path / "elsewhere" / "pack")

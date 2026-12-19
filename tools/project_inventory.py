@@ -25,7 +25,7 @@ from tools.drift_scan import scanner_digest
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import INCLUDABLE_RULES, directory_reason, include_mode, is_source, path_reason
 from tools.secret_rules import secret_rule as _secret_rule
-from tools.stack_catalog import MANIFEST_LANGUAGES
+from tools.stack_catalog import MANIFEST_LANGUAGES, is_pack_copy
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 
 
@@ -556,6 +556,8 @@ def _build_inventory(
                         exclusions.append(_exclusion(lexical_path, "REPARSE_ESCAPE", "reparse-policy-v1", "reparse"))
                     continue
                 root_exclusion = excluded_root(candidate)
+                if root_exclusion is None and is_pack_copy(candidate):  # another copy of the package: no code of the project (a folder the walk starts at is never judged: it is not a candidate here)
+                    root_exclusion = ("SKILL_PACK", "skill-pack-copy-v1", "skill-pack-copy")
                 if root_exclusion is not None:
                     exclusions.append(_exclusion(project_path, *root_exclusion))
                     continue

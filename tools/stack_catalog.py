@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+from typing import Iterable
 
 if __package__:
     from .confined_output import is_reparse as _is_reparse
@@ -82,6 +84,36 @@ def confined_files(root: Path) -> list[Path]:
                 continue
             found.append(path)
     return found
+PACK_MANIFEST_FIELDS = ("package_version", "skill_pack_digest", "delivery_profiles", "stage_registry")  # the fields of ``release/manifest.json`` of this package: no other file of that name has them
+_PACK_MANIFEST_LIMIT = 4 * 1024 * 1024
+
+
+def is_pack_copy(directory: Path) -> bool:
+    """A folder that holds a copy of this package: ``skills/orchestrate/SKILL.md`` and ``release/manifest.json`` that has the fields of the manifest of the package (``PACK_MANIFEST_FIELDS``).  A project
+    that develops skills of its own has the first and not the second; neither is read through a link.  The one sign — discovery of the modules and the inventory of the project take a copy by it."""
+    skill, manifest = Path(directory) / "skills" / "orchestrate" / "SKILL.md", Path(directory) / "release" / "manifest.json"
+    try:
+        if not skill.is_file() or _is_reparse(skill) or not manifest.is_file() or _is_reparse(manifest) or manifest.stat().st_size > _PACK_MANIFEST_LIMIT:
+            return False
+        data = json.loads(manifest.read_bytes())
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and all(field in data for field in PACK_MANIFEST_FIELDS)
+
+
+def pack_copies(root: Path, own: Path | None = None, files: Iterable[Path] | None = None) -> list[Path]:
+    """The folders below the project *root* that hold another copy of the package — not *own*, the one that runs, and never the project itself or a folder the project lies in.  Found among *files*
+    (the files ``confined_files`` gives, where the caller has them) by the place of ``SKILL.md``; the folders ``confined_files`` leaves out (``.tools``) are not looked into: they are no part of the project."""
+    root = Path(root).resolve()
+    kept = set()
+    for path in confined_files(root) if files is None else files:
+        if path.name == "SKILL.md" and path.parent.name == "orchestrate" and path.parent.parent.name == "skills":
+            candidate = path.parent.parent.parent.resolve()
+            if root in candidate.parents and candidate != (None if own is None else Path(own).resolve()) and is_pack_copy(candidate):
+                kept.add(candidate)
+    return sorted(kept)
+
+
 PYTHON_FRAMEWORK_MARKERS = [("django", "django"), ("rest_framework", "django"), ("djangorestframework", "django"), ("fastapi", "fastapi"), ("flask", "flask"), ("aiohttp", "aiohttp"), ("tornado", "tornado")]
 JAVA_FRAMEWORK_MARKERS = [("spring-boot-starter", "spring-boot"), ("org.springframework.boot", "spring-boot"), ("quarkus", "quarkus"), ("micronaut", "micronaut")]
 JS_FRAMEWORK_MARKERS = [('"express"', "express"), ('"next"', "nextjs"), ('"nuxt"', "nuxt"), ('"@nestjs/core"', "nestjs"), ('"fastify"', "fastify")]
