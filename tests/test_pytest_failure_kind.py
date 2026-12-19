@@ -141,6 +141,16 @@ def test_a_set_up_helper_of_the_test_is_setup() -> None:
     assert _kind(_simple("create_user()", message, f"{GEN}:5: SetupFailed"), message)[0] == "setup"
 
 
+def test_a_reference_of_a_set_up_in_the_text_of_a_test_failure_is_setup() -> None:
+    message = "RuntimeError: SETUP-user-create did not finish"
+    assert _kind(_simple("create_user()", message, f"{GEN}:5: RuntimeError"), message)[0] == "setup"
+
+
+def test_a_reference_of_a_set_up_in_the_message_of_the_project_is_no_setup() -> None:
+    message = "KeyError: 'SETUP-user-create'"
+    assert _kind(_simple("run()", message, "src/app.py:4: KeyError"), message)[0] == "project"
+
+
 def test_the_most_serious_failure_of_a_group_of_rows_is_kept() -> None:
     check, code = _simple("assert 1 == 2", "assert 1 == 2", f"{GEN}:6: AssertionError"), _simple("d['x']", "KeyError: 'x'", f"{GEN}:7: KeyError")
     rows = _rows(_case("test_a[1]", code, "KeyError: 'x'"), _case("test_a[2]", check, "assert 1 == 2"))
