@@ -97,3 +97,19 @@ def test_the_file_of_requirements_names_the_marker_as_the_one_who_marked_and_sho
     assert _table(root)["SREQ-0001"][2] == "ждёт вашего решения: " + SAID
     assert _table(root)["SREQ-0002"][2] == requirements_file.WAITING_CUT  # the mark of the document: as it was
     assert requirements_file.OTHER_WORDS_TITLE in _file(root) and "- SREQ-0001: «FR-01. Телефон владельца — 10 цифр, требует уточнения.»" in _file(root)
+
+
+def _words_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], text: str) -> str:
+    root, _said = _marked(tmp_path, monkeypatch, capsys, [(text, f"{DOC}:3"), *ROWS[1:]])
+    return _file(root)
+
+
+def test_the_words_of_the_marker_that_look_like_a_secret_are_not_shown_in_the_file_of_requirements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    text = _words_file(tmp_path, monkeypatch, capsys, "FR-01. Вход на стенд: password: gapsecret99, требует уточнения.")
+    assert "gapsecret99" not in text and f"- SREQ-0001: {requirements_file.HIDDEN_WORDS}" in text
+
+
+def test_the_words_of_the_marker_are_cut_where_they_are_long_in_the_file_of_requirements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    text = _words_file(tmp_path, monkeypatch, capsys, "FR-01. Телефон владельца, требует уточнения " + "слово " * 120)
+    (line,) = [row for row in text.splitlines() if row.startswith("- SREQ-0001: «")]
+    assert line.endswith("…»") and len(line) <= len("- SREQ-0001: «") + requirements_file.WORDS_LIMIT + 1
