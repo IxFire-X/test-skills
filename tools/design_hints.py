@@ -357,10 +357,10 @@ def technique_counts(document: Mapping[str, Any]) -> dict[str, int]:
 # The cases of an import that carry a Zephyr Key are the human's — their text and steps are not the generator's to change — and are counted neither
 # among the named nor among the cases of the batch.  The rules are fitted on one project (PQ1, Haiku): on the wave of live/v08-camp 2 of 38 batches
 # are over a threshold (Sonnet 0 of 18).
-_STATE_CLAIM = re.compile(r"не\s+(?:был[аио]?\s+)?(?:созда|сохран|измен|добав|появ|запис|удал)|остал\w*\s+(?:прежн|без\s+измен)|не\s+меня"
+_STATE_CLAIM = re.compile(r"не\s+(?:был[аио]?\s+)?(?:созда|сохран|измен|добав|появ|запис|удал)|остал\w{0,40}\s+(?:прежн|без\s+измен)|не\s+меня"
                          r"|(?:создани|сохранени|изменени|добавлени|удалени)\w{0,6}[^.;:\n]{0,40}?\s+не\s+(?:выполнен|произош|прошл|состоял)", re.IGNORECASE)
-_VISIBLE = re.compile(r"\d|прежн|по-прежнему|числ|количеств|запис\w* (?:нет|не)|не найден|пуст|в списке|в карточке|в базе нет|ровно", re.IGNORECASE)
-_VAGUE = re.compile(r"(?<!не)успешн|(?<!не)корректн|ошибк\w* пол[яе](?=\s*(?:[;.,]|$))|данные изменен\w*(?=\s*(?:[;.,]|$))", re.IGNORECASE)
+_VISIBLE = re.compile(r"\d|прежн|по-прежнему|числ|количеств|запис\w{0,40} (?:нет|не)|не найден|пуст|в списке|в карточке|в базе нет|ровно", re.IGNORECASE)
+_VAGUE = re.compile(r"(?<!не)успешн|(?<!не)корректн|ошибк\w{0,40} пол[яе](?=\s*(?:[;.,]|$))|данные изменен\w*(?=\s*(?:[;.,]|$))", re.IGNORECASE)
 QUALITY_SHARE, QUALITY_MIN = 0.25, 5
 _QUALITY_ONCE = ("; попроси генератора один раз по всем записям `quality` сразу (тот же запрос стадии, его прежний ответ и все записи), положи новый "
                  "ответ в слот, повтори --dry-run, затем submit; без прохода — сразу submit")
