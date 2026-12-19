@@ -161,6 +161,17 @@ def _text_of(path: str, data: bytes | None) -> str:
     return "" if data is None else data.decode("utf-8", errors="replace").removeprefix("﻿")
 
 
+def _holds(text: str, mark: str) -> bool:
+    """Whether *text* holds *mark* as a whole word: not as a part of a longer word or of a longer mark (``U01`` in «U01-2»)."""
+    at = 0
+    while (start := text.find(mark, at)) >= 0:
+        end = start + len(mark)
+        if not (start and (text[start - 1].isalnum() or text[start - 1] in "_-")) and not (end < len(text) and (text[end].isalnum() or text[end] in "_-")):
+            return True
+        at = start + 1
+    return False
+
+
 def _in_document_order(rows: Sequence[Mapping[str, Any]], documents: Collection[str]) -> list[Mapping[str, Any]]:
     """*rows* (in the order of the marking) in the order of the documents they are taken from — the document by its first row, the line inside it; a row that cites no line of a document stays
     after the one before it.  The marking numbers its rows by the order of its own, the plan renumbers the ones it holds: a row the plan left out is placed by its line, not by a number of another sequence."""
@@ -526,8 +537,13 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
             questions.setdefault(code, []).append({"what": plain(what), "ask": plain(question)})
 
     told = 0  # the divergences: a pair of many requirements stands under each of them and is one
+    texts = {str(row["source_requirement_id"]): str(row.get("text") or "") for row in [*document["source_requirements"], *left_out]}
+
+    def owners(token: str) -> list[str]:  # the id of the package itself, else the requirements whose words hold that mark of the document (the reading the stop gives, ``scope_pause._owners``)
+        return [token] if token in code_of else [sid for sid, text in texts.items() if token and sid in code_of and _holds(text, token)]
+
     for note in notes:
-        named = [sid for sid in dict.fromkeys(note.get("numbers") or [str(note.get("number") or "")]) if sid in code_of]
+        named = list(dict.fromkeys(sid for token in dict.fromkeys(note.get("numbers") or [str(note.get("number") or "")]) for sid in owners(token)))
         kind = note.get("kind")
         if not named:
             loose += 1
@@ -622,6 +638,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                         "line": _code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
                                            given["state"] == "accepted")},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
-                             "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else "Вопросов аналитику по требованиям нет."},
+                             "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else
+                             f"Ещё {loose} {_plural(loose, 'вопрос', 'вопроса', 'вопросов')} {'не привязан' if loose % 10 == 1 and loose % 100 != 11 else 'не привязаны'} к требованиям: "
+                             f"{'он' if loose % 10 == 1 and loose % 100 != 11 else 'они'} в questions-for-analyst.md." if loose else "Вопросов аналитику по требованиям нет."},
                "numbers": {"requirements": len(rows), "cases": len(cases), "written": generated, "accepted": accepted, "left": left, "without_case": len(without), "cut_part": len(parted)}, "loose": loose}
     return {"data": None if missing else data, "summary": summary, "said": said, "reason": "NO_NUMBER" if missing else None, **({"missing": missing} if missing else {})}

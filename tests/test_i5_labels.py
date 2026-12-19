@@ -25,3 +25,11 @@ def test_no_question_at_all_still_says_there_are_none() -> None:
 def test_a_mark_that_is_only_a_part_of_a_longer_word_names_no_requirement() -> None:
     facts = _facts(document=_document(FOUR, texts={"SREQ-1": "XU01-2 Регистрация."}), notes=[GAP])
     assert not [row for row in facts["data"]["requirements"] if row["ask"]] and facts["summary"]["loose"] == 1
+
+
+def test_the_report_names_the_file_of_the_questions_once_where_the_line_names_it() -> None:
+    from tools import run_report
+
+    line = "Ещё 1 вопрос не привязан к требованиям: он в questions-for-analyst.md."
+    lines = run_report._first_lines({"analyst_file": "questions-for-analyst.md", "page": {"facts": {"summary": {"questions": {"line": line, "top": []}}}}})
+    assert lines[0] == line

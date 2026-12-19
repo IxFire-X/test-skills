@@ -2368,7 +2368,7 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
     if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
         lines.append(f"{result['line']}.")
     lines += [summary["code"]["line"]] if (summary.get("code") or {}).get("line") else []
-    lines += [asked["line"] + (MAIN_QUESTIONS if asked["top"] else OTHER_QUESTIONS if report.get("analyst_file") else "")] if asked.get("line") else []
+    lines += [asked["line"] + (MAIN_QUESTIONS if asked["top"] else OTHER_QUESTIONS if report.get("analyst_file") and "questions-for-analyst.md" not in asked["line"] else "")] if asked.get("line") else []
     return [*lines, *_page_lines(report)]
 
 
