@@ -337,6 +337,8 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     assert lines[lines.index("## Что делать в Zephyr"):].index("- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).") < lines.index("## Подробнее о повторе")
     assert not [row for row in lines if row.startswith(("- CSV — весь набор", "- Переписаны кейсы требований"))]
     assert "TC-B" not in "\n".join(lines) and report["carried_cases"]["anew"] == ["TC-B1-0002"]  # the ids of the package stay in the record, not in the text for the person
+    changed = report["carried_cases"]  # the record keeps the ids of the requirements beside their names: the report says them by the number of the page
+    assert changed["changed_ids"] and set(changed["changed_ids"]) <= set(changed["affected"]) and len(changed["changed_ids"]) == len(changed["changed"])
     assert not [row for row in lines if row.startswith("- Повтор: из прогона")]  # the run carries by groups: the line above says it
 
 
