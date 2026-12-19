@@ -2442,7 +2442,7 @@ _PAGE_DATA = b'<script type="application/json" id="data">'  # the block the data
 
 def _own_page(name: str, data: bytes) -> bool:
     """Whether a file of ``published/`` is a page the package wrote: the name ``<document_id>.r<N>.priemka.html`` it gives (``document_id`` of the schema, no pattern to backtrack on) and the head of
-    its template — the doctype, the title in the first two thousand bytes and the block of the data (the pages of 0.10.0 have all three).  Any other ``*.priemka.html`` is the person's."""
+    its template — the doctype, the title in the first two thousand bytes and the block of the data (the pages of the release before have all three).  Any other ``*.priemka.html`` is the person's."""
     stem = name.removesuffix(".priemka.html")
     document, _, revision = stem.rpartition(".r")
     return (stem != name and len(name) <= 255 and document.startswith("TCDOC-") and len(document) > 6 and revision.isdigit() and set(document[6:]) <= _PAGE_ALPHABET

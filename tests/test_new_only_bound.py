@@ -36,7 +36,7 @@ def test_a_set_that_names_no_digest_of_the_second_file_reads_as_it_did(bundle: d
     assert not carry.new_only_changed(bundle, b"anything")
 
 
-def test_the_effective_set_of_a_repeat_names_the_digest_of_its_second_file(repeated: dict) -> None:
+def test_the_effective_set_of_a_repeat_names_the_digest_of_its_second_file(repeated: dict) -> None:  # noqa: F811  # the fixture of the module of the flow, taken by its name
     bundle = read_effective_canonical(repeated["run_root"], repeated["attempt_id"])["effective_bundle_receipt"]
     assert bundle["new_only_sha256"] == _sha(_second(repeated).read_bytes())
 
@@ -51,14 +51,14 @@ def test_the_set_a_rework_closes_names_the_digest_of_its_second_file(tmp_path: P
     assert read_effective_canonical(run["run_root"], run["attempt_id"])["effective_bundle_receipt"]["new_only_sha256"] == DIGEST
 
 
-def test_the_set_of_a_run_that_wrote_nothing_anew_names_no_second_file(repeated: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_set_of_a_run_that_wrote_nothing_anew_names_no_second_file(repeated: dict, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # the fixture of the module of the flow, taken by its name
     from tools import orchestrate_test_case_revision as orchestrate
 
     monkeypatch.setattr(carry, "write_new_only_bound", lambda *args: None)
     assert orchestrate._write_new_only(repeated["run_root"], repeated["attempt_id"], {}, "p", None) == {}
 
 
-def test_a_second_file_that_was_replaced_is_not_offered_and_the_report_says_why(repeated: dict) -> None:
+def test_a_second_file_that_was_replaced_is_not_offered_and_the_report_says_why(repeated: dict) -> None:  # noqa: F811  # the fixture of the module of the flow, taken by its name
     path = _second(repeated)
     original = path.read_bytes()
     try:
@@ -72,7 +72,7 @@ def test_a_second_file_that_was_replaced_is_not_offered_and_the_report_says_why(
     assert any(row.endswith(f"Файл {path.name} изменён после записи пакета — не загружайте его.") for row in lines) and not any(f"только новое: {path.name}" in row for row in lines)
 
 
-def test_finish_does_not_name_a_second_file_that_was_replaced(repeated: dict) -> None:
+def test_finish_does_not_name_a_second_file_that_was_replaced(repeated: dict) -> None:  # noqa: F811  # the fixture of the module of the flow, taken by its name
     path = _second(repeated)
     original = path.read_bytes()
     state = derive_state(repeated["run_root"])

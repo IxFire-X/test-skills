@@ -634,7 +634,7 @@ def run():
 """, 1.0)
 
 
-def test_the_message_of_a_failure_is_read_for_the_network_in_a_pass() -> None:  # covers: quarantine._PYTHON_NETWORK_WORD, _OS_ERROR_NUMBER (v0.10.1, I3: the message of a set-up of 1 000 000 characters)
+def test_the_message_of_a_failure_is_read_for_the_network_in_a_pass() -> None:  # covers: quarantine.PYTHON_NETWORK_TYPES, _PYTHON_NETWORK_WORD, _OS_ERROR_NUMBER (v0.10.1, I3: the message of a set-up of 1 000 000 characters)
     _time(r"""
 from tools.quarantine import stand_is_silent
 message = "SETUP-u1 " + "ConnectionErro " * 30_000 + "[Errno " * 30_000 + "[WinError 1" * 30_000

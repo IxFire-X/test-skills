@@ -2129,7 +2129,7 @@ def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], pr
 
 
 def new_only_changed(bundle: Mapping[str, Any], data: bytes) -> bool:
-    """Whether the second CSV (*data*) is another file than the one the package wrote: the bundle receipt of the effective set names its digest.  A set of 0.10.0 names none, and then
+    """Whether the second CSV (*data*) is another file than the one the package wrote: the bundle receipt of the effective set names its digest.  A set of the release before names none, and then
     nothing is told — it reads as it did."""
     named = bundle.get("new_only_sha256")
     return isinstance(named, str) and "sha256:" + hashlib.sha256(data).hexdigest() != named
