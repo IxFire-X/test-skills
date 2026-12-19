@@ -2426,11 +2426,26 @@ def _write_report(project: Path, run_id: str) -> list[str]:
         written.append(str(root / name))
     if page_name and page_data:  # beside the cases, not among the three files the answer of the command names
         atomic_write_confined_bytes_at_root(project, root, root / page_name, page_data)
-    if not page_name:  # a page of an earlier report is no page of this one
+    if not page_name:  # a page of an earlier report is no page of this one — a page the package wrote; any other file of that name is the person's
         for path in sorted((root / "published").glob("*.priemka.html")):
-            if (data := read_confined_bytes(project, root, path)) is not None:
+            if (data := read_confined_bytes(project, root, path)) is not None and _own_page(path.name, data):
                 remove_confined_bytes_if_equal(project, root, path, data)
     return written
+
+
+_PAGE_ALPHABET = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.-")  # of the ``document_id`` after ``TCDOC-`` (the schema): the first is a letter or a digit, the last is none of ``.``
+_PAGE_HEAD = "<!DOCTYPE html>"
+_PAGE_TITLE = "<title>Камертон</title>".encode("utf-8")
+_PAGE_DATA = b'<script type="application/json" id="data">'  # the block the data of the run stand in: a page of the package has it, whatever else its look has
+
+
+def _own_page(name: str, data: bytes) -> bool:
+    """Whether a file of ``published/`` is a page the package wrote: the name ``<document_id>.r<N>.priemka.html`` it gives (``document_id`` of the schema, no pattern to backtrack on) and the head of
+    its template — the doctype, the title in the first two thousand bytes and the block of the data (the pages of 0.10.0 have all three).  Any other ``*.priemka.html`` is the person's."""
+    stem = name.removesuffix(".priemka.html")
+    document, _, revision = stem.rpartition(".r")
+    return (stem != name and len(name) <= 255 and document.startswith("TCDOC-") and len(document) > 6 and revision.isdigit() and set(document[6:]) <= _PAGE_ALPHABET
+            and document[6] not in "_.-" and document[-1] != "." and data.startswith(_PAGE_HEAD.encode("ascii")) and _PAGE_TITLE in data[:2000] and _PAGE_DATA in data)
 
 
 def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, bytes | None]:

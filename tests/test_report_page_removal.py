@@ -13,6 +13,7 @@ from tools import pult_page, run_report
 HEAD_OF_0_10_0 = ('<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
                   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">\n<title>Камертон</title>').encode("utf-8")
 PAGE = pult_page.page({"run": "abcdef12"})
+DATA = b'\n<script type="application/json" id="data">{}</script>'
 
 
 @pytest.mark.parametrize("name", ["TCDOC-pilot.r1.priemka.html", "TCDOC-a.r12.priemka.html", "TCDOC-x_y-z.0.r3.priemka.html", "TCDOC-9.r1.priemka.html"])
@@ -26,13 +27,14 @@ def test_a_name_that_is_none_of_its_own_is_not(name: str) -> None:
     assert not run_report._own_page(name, PAGE)
 
 
-@pytest.mark.parametrize("data", [b"", b"<html>my page</html>", "<!DOCTYPE html>\n<html><title>Камертон</title>".encode("utf-8"), b"x" * 5000 + HEAD_OF_0_10_0, "<title>Камертон</title>".encode("utf-8")])
+@pytest.mark.parametrize("data", [b"", b"<html>my page</html>", "<!DOCTYPE html>\n<html><title>Камертон</title>".encode("utf-8"), b"x" * 5000 + HEAD_OF_0_10_0 + DATA, "<title>Камертон</title>".encode("utf-8") + DATA,
+                                  HEAD_OF_0_10_0 + b"\n<p>no data</p>"])
 def test_a_file_that_has_not_the_head_of_the_page_is_not_its_own(data: bytes) -> None:
     assert not run_report._own_page("TCDOC-pilot.r1.priemka.html", data)
 
 
 def test_a_page_written_by_0_10_0_is_its_own() -> None:
-    assert run_report._own_page("TCDOC-pilot.r1.priemka.html", HEAD_OF_0_10_0 + b"\n<style>\n</style>\n")
+    assert run_report._own_page("TCDOC-pilot.r1.priemka.html", HEAD_OF_0_10_0 + b"\n<style>\n</style>" + DATA)
 
 
 def test_the_page_the_template_gives_has_the_head_of_0_10_0() -> None:
