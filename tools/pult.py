@@ -358,9 +358,11 @@ def _proven(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]],
     return marks
 
 
-def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Sequence[str], state: str, tests: Mapping[str, Any] | None, silent: Mapping[str, int], check: int) -> str:
+def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Sequence[str], state: str, tests: Mapping[str, Any] | None, silent: Mapping[str, int], check: int,
+               accepted: bool) -> str:
     """The line of the report about the code, in the numbers of the title of the page: the requirements the code does differently (*red*), those of them read in the code (*divergent*) and
-    those a test fell on (*fell*); where the tests did not run the line says that the run has not proved the code."""
+    those a test fell on (*fell*); where the tests did not run the line says that the run has not proved the code.  «Прошли все автотесты» only where the report *accepted* the run, as
+    ``SURE`` of the page: a flaky or a skipped test fails nothing and is no pass (verdict UNKNOWN)."""
     if red:
         head = f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}"
         if state != "ran":
@@ -374,7 +376,8 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
     if state != "ran" or tests is None:
         return "По чтению кода расхождений с документом не найдено; запуском это не проверено."
     if not tests["failed"]:
-        return "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты."
+        return "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты." if accepted else \
+            "По чтению кода расхождений с документом не найдено; результат запуска автотестов не принят."
     if silent and not check:  # every fall that is named says nothing of the code: each kind in its words
         return "О коде автотесты ничего не сказали: " + "; ".join(words for kind, words in NOT_CODE_LINE.items() if silent.get(kind)) + "."
     return f"Упали автотесты ({check or tests['failed']}), но к требованиям их отнести не удалось: какой кейс, не определить."
@@ -594,7 +597,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line}, "tests_state": state,
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
-                        "line": _code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]))},
+                        "line": _code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
+                                           given["state"] == "accepted")},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else "Вопросов аналитику по требованиям нет."},
                "numbers": {"requirements": len(rows), "cases": len(cases), "written": generated, "accepted": accepted, "left": left, "without_case": len(without), "cut_part": len(parted)}, "loose": loose}
