@@ -2097,9 +2097,10 @@ def carry_state(root: Path, attempt_id: str, state: Mapping[str, Any] | None = N
     return derive_state(Path(root))
 
 
-def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> Path | None:
+def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> tuple[Path, str] | None:
     """The second CSV of a repeat that carries, beside the CSV of the set: only the cases of *effective* written anew (by the id and digest the receipt ``carried-cases`` names), in the
-    folder of the set, created once — the same bytes again are the file that is there.  None where the run carries nothing or nothing was written anew; the path where it is."""
+    folder of the set, created once — the same bytes again are the file that is there.  None where the run carries nothing or nothing was written anew; ``(path, digest of its bytes)`` where it is:
+    the digest the effective set names (``new_only_sha256``), as it names ``csv_sha256`` of the first file."""
     from tools import model_inputs  # the inputs of the steps are above this module: up the layers only inside a function
     from tools.confined_output import create_confined_bytes_exclusive  # the files of a set are above this module: the same
     from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
@@ -2116,8 +2117,34 @@ def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], pr
     if not ids:
         return None
     target = published_dir(root) / new_only_name(effective, len(ids))
-    create_confined_bytes_exclusive(project_of(root), root, target, new_only_csv(effective, ids, profile, naming))
-    return target
+    data = new_only_csv(effective, ids, profile, naming)
+    create_confined_bytes_exclusive(project_of(root), root, target, data)
+    return target, "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> Path | None:
+    """:func:`write_new_only_bound` for the caller that wants the path alone."""
+    written = write_new_only_bound(root, attempt_id, effective, profile, naming)
+    return None if written is None else written[0]
+
+
+def new_only_changed(bundle: Mapping[str, Any], data: bytes) -> bool:
+    """Whether the second CSV (*data*) is another file than the one the package wrote: the bundle receipt of the effective set names its digest.  A set of 0.10.0 names none, and then
+    nothing is told — it reads as it did."""
+    named = bundle.get("new_only_sha256")
+    return isinstance(named, str) and "sha256:" + hashlib.sha256(data).hexdigest() != named
+
+
+def new_only_file_changed(root: Path, attempt_id: str, path: Path) -> bool:
+    """Whether the file *path* of a run is a second CSV that is not the one its effective set names; False where the set does not read, names none or the file is not there."""
+    from tools.effective_canonical import read_effective_canonical_if_present  # the set a run published: above this module, up the layers only inside a function
+    from tools.run_store import project_of  # the store of the runs: the same
+
+    try:
+        record, data = read_effective_canonical_if_present(root, attempt_id), read_confined_bytes(project_of(root), root, path)
+    except (KeyError, OSError, TypeError, ValueError):
+        return False
+    return record is not None and data is not None and new_only_changed(record["effective_bundle_receipt"], data)
 
 
 def paraphrase_counts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, int] | None:
@@ -2174,10 +2201,10 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"])),
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked,
-            **_set_facts(root, accepted, numbers, len(anew)), **_earlier_facts(root, recorded, standing)}
+            **_set_facts(root, accepted, numbers, len(anew), attempt_id), **_earlier_facts(root, recorded, standing)}
 
 
-def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int) -> dict[str, Any]:
+def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int, attempt_id: str | None = None) -> dict[str, Any]:
     """The files of the set the human loads: the CSV of the whole set and its cases, and the second CSV where something was written anew (and where the file lies in the run);
     ``csv_numbers`` — the numbers the document of cases gives them, said where they are fewer than the cases (a group of parameters is one number)."""
     from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
@@ -2188,8 +2215,9 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
         lies, there = anew > 0 and (folder / name).is_file(), (folder / full).is_file()
     except OSError:
         lies = there = False
+    changed = bool(lies and attempt_id and new_only_file_changed(root, attempt_id, folder / name))  # not the file the package wrote: not offered, and the report says so
     return {**({"csv_file": full} if there else {}), "csv_cases": len(accepted["test_cases"]), "new_cases": anew,  # no file of the set in the folder: no word of what to load of it
-            **({"csv_numbers": len(set(numbers.values()))} if numbers else {}), **({"new_file": name} if lies else {})}
+            **({"csv_numbers": len(set(numbers.values()))} if numbers else {}), **({"new_file": name} if lies and not changed else {}), **({"new_changed": name} if changed else {})}
 
 
 def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str]) -> dict[str, Any]:

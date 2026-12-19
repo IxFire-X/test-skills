@@ -256,7 +256,7 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
 def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
     """Of a run that carries cases: its second CSV (the path from the project; ``None`` where there is not exactly one of the set — none written, none by a package before, two of a cut run and
     its repeat) and the number of its cases; ``None`` for a run that carries none.  The file is looked for by its name — the start of the CSV of the set — in the folder: nothing of the carry is read."""
-    from tools.carry import NEW_ONLY, carries  # the carry is above this module: up the layers only inside a function
+    from tools.carry import NEW_ONLY, carries, new_only_file_changed  # the carry is above this module: up the layers only inside a function
 
     if not document or not carries(root, attempt_id, state):
         return None
@@ -265,6 +265,8 @@ def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str,
     if len(found) != 1:  # none, or a cut run and its repeat: which one is the latest is no knowledge
         return None, 0
     path, count = found[0]
+    if new_only_file_changed(root, attempt_id, path):  # not the file the package wrote: no word of loading it (the report says why)
+        return None, 0
     try:
         return path.relative_to(Path(project).resolve()).as_posix(), count
     except ValueError:

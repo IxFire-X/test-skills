@@ -2095,8 +2095,9 @@ def _zephyr_lines(carried: Mapping[str, Any]) -> list[str]:
     loaded = f"Набор прошлого прогона ({carry.earlier_said(str(carried['run_id']), carried.get('previous_day'))}) уже загружен"
     if new_file:
         first = f"- {loaded} — загрузите только новое: {new_file} ({_how_many(new_cases, len(labels) or None)})."
-    elif new_cases:  # the file does not lie in the run: the cases are named by their numbers
-        first = f"- {loaded} — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {full}."
+    elif new_cases:  # the file does not lie in the run (or is not the one the package wrote): the cases are named by their numbers
+        first = (f"- {loaded} — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {full}."
+                 + (f" Файл {carried['new_changed']} изменён после записи пакета — не загружайте его." if carried.get("new_changed") else ""))
     else:
         first = f"- {loaded} — новых кейсов нет, загружать нечего."
     lines = [ZEPHYR_HEAD, "", first,

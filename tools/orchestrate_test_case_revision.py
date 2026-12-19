@@ -789,11 +789,13 @@ def open_rework_review(run_root: Path, attempt_id: str, *, model_id: str | None,
                               "Вернись в рабочую сессию — `submit` этой стадии.")}
 
 
-def _write_new_only(run_root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> None:
-    """The second CSV of a repeat that carries: what was written anew, beside the CSV of the set (``carry.write_new_only``); nothing for a run that carries nothing."""
-    from tools.carry import write_new_only  # the carry is above this module: up the layers only inside a function
+def _write_new_only(run_root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> dict[str, str]:
+    """The second CSV of a repeat that carries: what was written anew, beside the CSV of the set (``carry.write_new_only_bound``); nothing for a run that carries nothing.  The digest of its bytes,
+    as the key ``new_only_sha256`` the bundle receipt of the effective set takes where there is a second file (``{}`` where there is none)."""
+    from tools.carry import write_new_only_bound  # the carry is above this module: up the layers only inside a function
 
-    write_new_only(Path(run_root), attempt_id, effective, profile, naming)
+    written = write_new_only_bound(Path(run_root), attempt_id, effective, profile, naming)
+    return {} if written is None else {"new_only_sha256": written[1]}
 
 
 def _closure_ctx():
@@ -827,8 +829,8 @@ def _publish_final(run_root: Path, attempt_id: str, data: Mapping[str, Any], fin
     if partial is not None:
         shown, extras, intro = rejected_cases(candidate, partial, Path(run_root).name)
         files = write_status_files(run_root, shown, published, profile, "REJECTED-CASES", extras=extras, intro=intro, mode_b=mode_b)
-    _write_new_only(run_root, attempt_id, effective, profile, naming)
-    publish_effective_canonical(Path(run_root), attempt_id, effective, _receipt_value(receipt), str(ledger["digest"]))
+    second = _write_new_only(run_root, attempt_id, effective, profile, naming)
+    publish_effective_canonical(Path(run_root), attempt_id, effective, {**_receipt_value(receipt), **(second or {})}, str(ledger["digest"]))
     return files
 
 
@@ -1419,9 +1421,9 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
     try:
         from tools.pilot_state import publish_effective_canonical
 
-        _write_new_only(run_root, attempt_id, _plain(effective), csv_profile, candidate_receipt.naming)  # before the set is effective: no accepted set without its second file
+        second = _write_new_only(run_root, attempt_id, _plain(effective), csv_profile, candidate_receipt.naming)  # before the set is effective: no accepted set without its second file
         published_effective = publish_effective_canonical(
-            Path(run_root), attempt_id, _plain(effective), _receipt_value(publication_receipt), str(facts["reviewer_session_digest"]),
+            Path(run_root), attempt_id, _plain(effective), {**_receipt_value(publication_receipt), **(second or {})}, str(facts["reviewer_session_digest"]),
         )
         if published_effective["record"].get("document") != _plain(effective):
             raise ValueError("effective canonical read-back mismatch")

@@ -45,7 +45,7 @@ def test_the_set_of_a_run_that_wrote_nothing_anew_names_no_second_file(repeated:
     from tools import orchestrate_test_case_revision as orchestrate
 
     monkeypatch.setattr(carry, "write_new_only_bound", lambda *args: None)
-    assert orchestrate._write_new_only(repeated["run_root"], repeated["attempt_id"], {}, "p", None) is None
+    assert orchestrate._write_new_only(repeated["run_root"], repeated["attempt_id"], {}, "p", None) == {}
 
 
 def test_a_second_file_that_was_replaced_is_not_offered_and_the_report_says_why(repeated: dict) -> None:
