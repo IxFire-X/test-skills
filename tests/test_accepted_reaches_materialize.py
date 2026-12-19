@@ -5,11 +5,13 @@ that both ``submit`` took is written (exit 0); one that is refused is refused at
 A variant a ``submit`` refuses proves the other half only: the first test of each stack takes the plain answer, so that a package that refuses everything does not pass."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 
 from tests.helpers_accept import JAVA_TEST, flow, java_answer, java_run, python_answer, python_run
+from tools import execution_adapters
 
 PY_HELD = {"tests/api/test_old.py": "def test_old():\n    pass\n", "tests/test_held.py": "def test_held():\n    pass\n"}
 JAVA_HELD = {"src/test/java/x/AppTest.java": "package x;\nclass AppTest {}\n"}
@@ -78,3 +80,25 @@ def test_maven_what_submit_took_materialize_writes(tmp_path: Path, name: str) ->
 def test_gradle_what_submit_took_materialize_writes(tmp_path: Path, name: str) -> None:
     run = java_run(tmp_path / "project", "gradle", JAVA_HELD)
     _check(name, flow(run, java_answer(run, JAVA[name])), {"plain"})
+
+
+class _Linux:
+    """``os`` as ``execution_adapters`` sees it on Linux when the wrapper has no right to run: the name is ``posix``, ``os.access(X_OK)`` says no (Windows has no such check)."""
+
+    name = "posix"
+
+    @staticmethod
+    def access(_path: object, _mode: int) -> bool:
+        return False
+
+    def __getattr__(self, attribute: str) -> object:
+        return getattr(os, attribute)
+
+
+@pytest.mark.parametrize("tool, wrapper", [("maven", "mvnw"), ("gradle", "gradlew")])
+def test_a_wrapper_without_the_right_to_run_gives_the_tester_the_way_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, wrapper: str) -> None:
+    run = java_run(tmp_path / "project", tool, JAVA_HELD)
+    monkeypatch.setattr(execution_adapters, "os", _Linux())  # after the scan: the wrapper lost the right to run
+    step, code, out = flow(run, java_answer(run))[-1]
+    assert (step, code, out["code"]) == ("materialize", 2, "RUNNER_REQUEST"), out
+    assert wrapper in out["human"] and "chmod" in out["human"] and "новый прогон" in out["human"], out["human"]
