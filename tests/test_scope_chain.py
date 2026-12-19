@@ -56,7 +56,8 @@ def test_a_run_with_no_reason_ends_the_chain(tmp_path: Path, monkeypatch: pytest
     _run(tmp_path, monkeypatch, capsys, [GAP])
     code, out = submit_plan(capsys, _run(tmp_path, monkeypatch, capsys, [], EDITED))  # nothing is unclear in it: no stop was lifted there
     assert code == 0, out
-    assert _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED_AGAIN))["pending"] is True
+    third = _scope(_run(tmp_path, monkeypatch, capsys, [GAP], EDITED_AGAIN))
+    assert third["pending"] is True and third["round"] is None and third["fresh"] is None  # a plain stop of its own, not «after the edit something new stands»
 
 
 def test_a_run_begun_with_no_pause_ends_the_chain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

@@ -220,3 +220,37 @@ def test_a_carry_chooses_by_the_views_of_both_runs(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(carry, "carry_choice", lambda *args: seen.update(args=args) or {"carried": [1]})
     got = carry.carry_from(Path("p"), Path("mine"), {}, {}, "earlier", [], own=SimpleNamespace(blocks=lambda: {}))
     assert seen["args"][-1] == ({"theirs.md": DOC}, {"mine.md": DOC}) and got["views"] == seen["args"][-1]
+
+
+def test_a_fresh_requirement_goes_to_the_batch_of_the_carried_one_before_it_in_its_document_whatever_the_cite() -> None:
+    order = [{"source_requirement_id": f"SREQ-{n}", "provenance": [f"{mark}:{n}"]} for n, mark in ((1, VIEW), (2, LATER), (3, DOC))]
+    home = {"SREQ-1": "B1"}
+    assert carry.assign_fresh(order, home, lambda *_args: True, VIEWS) == ({"B1": ["SREQ-2", "SREQ-3"]}, [])
+    assert carry.assign_fresh(order, home, lambda *_args: True) == ({}, ["SREQ-2", "SREQ-3"])  # no view known: three places
+
+
+def _raw_rows(root: Path) -> list[dict[str, Any]]:
+    from tools.model_inputs import read_model_stage_artifact
+
+    state = pilot_state.derive_state(root)
+    attempt_id = str(state["attempts"][-1]["attempt_id"])
+    answer = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", carry._marker_answers(state, attempt_id)[-1], state)
+    return answer["artifact"]["artifacts"]["analytics_documentation"]["requirements"]
+
+
+def _repeat(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, view: bool) -> dict[str, Any]:
+    """The section of a document taken twice, one requirement edited between the runs: what the carry chooses, by the rows of each run's marker and the blocks of each run."""
+    first = _run(project, monkeypatch, capsys, view=view)
+    old = (_raw_rows(first), _blocks(first), requirement_lines.run_views(first))  # before the edit: a run is read by the bytes of its documents
+    second = _run(project, monkeypatch, capsys, view=view, text=TEXT.replace("логину и паролю", "почте и паролю"), new_run=True)
+    source = {"source_requirements": old[0], "source_to_canonical_mappings": [{"source_requirement_id": f"SREQ-{n:04d}", "canonical_requirement_ids": [f"CREQ-{n:04d}"]} for n in (1, 2, 3)],
+              "test_cases": [{"case_id": f"TC-{n}", "requirement_ids": [f"CREQ-{n:04d}"]} for n in (1, 2, 3)],
+              "requirements": [{"requirement_id": f"CREQ-{n:04d}", "text": "", "provenance": []} for n in (1, 2, 3)]}
+    return carry_choice(source, old[1], _raw_rows(second), _blocks(second), views=(old[2], requirement_lines.run_views(second)))
+
+
+def test_the_requirement_edited_in_a_section_of_a_document_is_written_again_and_the_others_are_carried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    by_view = _repeat(tmp_path / "view", monkeypatch, capsys, view=True)
+    by_file = _repeat(tmp_path / "file", monkeypatch, capsys, view=False)
+    assert by_file["affected"] == ["SREQ-0001"] and by_file["carried"]
+    assert by_view["affected"] == by_file["affected"] and by_view["carried"] == by_file["carried"]
