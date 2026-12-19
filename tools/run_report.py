@@ -1766,6 +1766,16 @@ def _tests_clause(report: Mapping[str, Any]) -> str:
     return (f"Автотесты: {words}. " if words else "") + f"Прогон {'принят' if accepted else 'не принят'}."
 
 
+def _held_words(stats: Mapping[str, Any], unit: str) -> str:
+    """The words of a run whose reports were read and which has no result because of a flaky or a skipped test: neither is a pass.  The way on is a new run — the result of an attempt is written
+    once (a second ``ingest`` of other reports answers ``INGEST_REPORT_CHANGED``); a test is skipped most often for want of the address of the stand."""
+    flaky, skipped = stats.get("flaky", 0), stats.get("skipped", 0)
+    if not skipped:
+        return f"нестабильных {flaky} из {unit} (упали, на повторе прошли), результат не определён"
+    return (f"нестабильных {flaky} и " if flaky else "") + (f"пропущено {skipped} из {unit}, результат не определён: пропущенный тест не считается прошедшим "
+                                                          "(чаще всего не задан адрес стенда); задайте его и начните новый прогон")
+
+
 def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
     """``(the words of the tests, whether the closing accepted the run)`` as the first line says them: no words where it says nothing of the tests, ``None`` where the closing
     says nothing of the run.  The first line and the page of the acceptance take the state of the run from here (``run_state``)."""
@@ -1788,7 +1798,7 @@ def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
     causes = f", групп похожих падений: {len(groups)}" if groups and all(group["rule"] != "unknown" for group in groups) else ""
     kinds = _kinds_clause(report.get("failure_kinds") or {})
     tests = ("тесты не запустились (сборка или окружение)" if counts.get("execution") == "NOT_RUNNABLE" else
-             f"нестабильных {stats['flaky']} из {unit} (упали, на повторе прошли), результат не определён" if counts.get("execution") == "UNKNOWN" and stats.get("flaky") else  # the reports were read: the run has no result because of them
+             _held_words(stats, unit) if counts.get("execution") == "UNKNOWN" and (stats.get("flaky") or stats.get("skipped")) else  # the reports were read: the run has no result because of them
              "результаты запуска не получены" if counts.get("execution") == "UNKNOWN" or (counts.get("execution") in {"PASS", "FAIL"} and not stats) else  # closed without reports (the numbers of such a close are zeros), no verdict or a receipt of the run that is lost
              f"прошли {stats['passed']} из {unit}" if counts.get("execution") == "PASS" and stats else
              f"упали {failed} из {unit}{kinds}{causes}" if stats else "запуск не выполнен")
