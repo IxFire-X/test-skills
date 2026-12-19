@@ -4,6 +4,7 @@ execution commands show (v0.8, C1).  Nothing here prints, runs a step or names t
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from pathlib import Path
@@ -228,6 +229,16 @@ def _human_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping
     """``human_summary`` of a run of cases only, from the same outcome the report draws; nothing before the verdict of the review."""
     if manifest.get("policy_profile") != PROFILE_CASES_ONLY:
         return {}
+    from tools.model_records import as_recorded  # the journal is below this module: read where the closed attempt is read as it was recorded
+    from tools.pilot_state import derive_state  # the same: the journal, taken where the line is made
+
+    state = derive_state(root) if state is None else state
+    closed = any(str(attempt["attempt_id"]) == attempt_id and attempt["state"] == "TERMINAL" for attempt in state["attempts"])
+    with as_recorded(root) if closed else contextlib.nullcontext():  # a closed run is read as it was recorded, like its report: a file of the project edited since (the settings, a template) is no part of it
+        return _human_summary_read(project, root, attempt_id, state)
+
+
+def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
     from tools.carry import carry_state, earlier_run_said  # the carry is above this module: up the layers only inside a function
     from tools.openspec_scope import summary_tail
     from tools.orchestrate_test_case_revision import acceptance_summary
