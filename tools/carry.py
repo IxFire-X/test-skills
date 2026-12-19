@@ -1006,7 +1006,7 @@ def code_differences(project: Path, root: Path, state: Mapping[str, Any], attemp
     mine = files() if files else _frozen_files(project, root, state, attempt, live=True)
     theirs = strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False))
     if template is not None:
-        if not any(isinstance(row, tuple) and row[0] == "read" for row in (*mine.get(template, ()), *theirs.get(template, ()))):  # a file a model of either run was given is no template alone: its change stays one of the code
+        if not any(isinstance(row, tuple) and row[0] == "read" for row in theirs.get(template, ())):  # a file the models of the source were given is no template alone: the cases may rest on it, its change stays one of the code
             aside = {*aside, template}
         if any(row["input"] == ".skillsrc" and _by_the_template_alone(settings, row["source"]) for row in differences):
             other, aside = [name for name in other if name != ".skillsrc"], {*aside, ".skillsrc"}

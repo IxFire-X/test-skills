@@ -78,6 +78,14 @@ def test_a_file_changed_after_the_package_wrote_it_is_not_built(tmp_path: Path, 
     assert export._built(tmp_path, target, TEMPLATE)
 
 
+def test_a_second_file_the_export_did_not_write_is_not_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tools.run_report.zephyr_import_made_from", lambda _root, _setting: True)
+    target, second = tmp_path / "x.zephyr-import.csv", tmp_path / "x.zephyr-import.только-новые-1.csv"
+    second.write_bytes(b"of a person")
+    _record(tmp_path, target.name, b"rows", output_sha256=export._digest(b"rows"))
+    assert export._built(tmp_path, target, TEMPLATE) and not export._built(tmp_path, target, TEMPLATE, second)
+
+
 def test_a_conflict_is_found_before_anything_is_written(tmp_path: Path) -> None:
     (tmp_path / "x.csv").write_bytes(b"of a person")
     with pytest.raises(export.ZephyrTemplateError):
@@ -92,8 +100,11 @@ def test_a_source_with_the_header_of_an_export_is_no_template_for_the_carry(tmp_
     assert _differences(tmp_path, monkeypatch, code, OLD, files=("src/app.py",), template=None) == [".skillsrc", "src/app.py"]
 
 
-def test_a_template_a_model_was_given_stays_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_template_the_models_of_the_source_were_given_stays_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _differences(tmp_path, monkeypatch, WITH, WITH) == []
-    given = {TEMPLATE: [("read", "sha256:new")]}
-    monkeypatch.setattr(carry, "_frozen_files", lambda _project, root, _state, _attempt, live: {TEMPLATE: [("read", "sha256:old")]} if root == "theirs" else given)
-    assert carry.code_differences(tmp_path, "mine", {}, {}, {"run_id": "earlier", "root": "theirs", "state": {}, "attempt": {}}) == [TEMPLATE]
+    source: dict[str, list] = {TEMPLATE: [("read", "sha256:old")]}
+    monkeypatch.setattr(carry, "_frozen_files", lambda _project, root, _state, _attempt, live: source if root == "theirs" else {TEMPLATE: [("read", "sha256:new")]})
+    earlier = {"run_id": "earlier", "root": "theirs", "state": {}, "attempt": {}}
+    assert carry.code_differences(tmp_path, "mine", {}, {}, earlier) == [TEMPLATE]
+    source.clear()  # the source had no such file: it is set between the two runs and only the new one reads it (a module at the root of the project)
+    assert carry.code_differences(tmp_path, "mine", {}, {}, earlier) == []

@@ -309,6 +309,8 @@ def _built(root: Path, target: Path, setting: str, second: Path | None = None) -
     if any(path.is_symlink() or not path.is_file() for path in (target, second) if path is not None):
         return False
     record = _recorded(root)
+    if second is not None and "output_sha256" in record and "new_output_sha256" not in record:  # the export wrote no second file: the one that lies is somebody's
+        return False
     if any(path is not None and key in record and record[key] != _digest(path.read_bytes()) for path, key in ((target, "output_sha256"), (second, "new_output_sha256"))):
         return False
     from tools.run_report import zephyr_import_made_from  # the one reader of zephyr-import.json: its template path and its digest are judged there, never trusted from the file
