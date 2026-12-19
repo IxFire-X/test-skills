@@ -415,7 +415,7 @@ def test_the_receipt_of_every_earlier_batch_with_no_word_is_the_one_the_check_ta
                          ids=["a later batch named", "no first batch", "the word on a whole set", "a part with no word"])
 def test_a_receipt_that_names_what_the_journal_does_not_give_for_it_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str], named: tuple[int, ...], word: str | None) -> None:
     run = _run_with_batches_1_2_and_4_accepted(tmp_path, capsys)
-    with pytest.raises(ValueError, match="invalid"):
+    with pytest.raises(ValueError):
         _publish_prior(run, 3, _forged_prior(run, 3, named, word))
 def test_at_one_batch_the_capabilities_are_those_of_every_earlier_batch_and_the_receipt_has_no_new_word(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = build_run(tmp_path)
@@ -424,6 +424,17 @@ def test_at_one_batch_the_capabilities_are_those_of_every_earlier_batch_and_the_
     assert _prepare(capsys, run, 3)[0] == 0
     prior = _receipt_of(run, 3)
     assert [row["batch_id"] for row in prior["fragment_digests"]] == [row["batch_id"] for row in run["plan"]["batches"][:2]] and "composition" not in prior
+
+
+def test_at_one_batch_a_request_before_the_batch_before_it_is_answered_is_refused_by_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The limit still says how a batch is asked: at one batch the earlier batches are every one of them, in waves those accepted."""
+    from tools import model_inputs
+
+    run = build_run(tmp_path)
+    _go(capsys, run, 1)
+    state = pilot_state.derive_state(run["root"])
+    with pytest.raises(ValueError, match="по очереди.*" + run["plan"]["batches"][1]["batch_id"]):
+        model_inputs._prior_capabilities_value(run["project"], run["root"], state, run["attempt_id"], run["plan"]["batches"][2]["batch_id"], model_inputs.BY_LIMIT)
 
 
 def test_the_second_batch_takes_the_first_one_in_either_way(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -447,7 +458,7 @@ def test_a_limit_changed_after_the_request_does_not_break_the_run(tmp_path: Path
     monkeypatch.setattr(pilot_state, "frozen_skillsrc_matches", lambda *_args: False)  # the file is no longer the one the run froze
     batch_id = run["plan"]["batches"][2]["batch_id"]  # the receipt is read afresh and still says what it took
     assert read_attempt_receipt(run["root"], run["attempt_id"], f"prior-capabilities-{batch_id}", "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"]["composition"] == "accepted"
-    for index in (3, 2):
+    for index in (2, 3):  # at limit 1 the third waits for the second: it is answered first, and the receipt of the third still names the first only
         write_slot(run["root"], _stage(run, index), run["values"][index - 1])
         code, said = stage_call(capsys, "submit", run["root"], _stage(run, index))
         assert code == 0, json.dumps(said, ensure_ascii=False)[:1500]

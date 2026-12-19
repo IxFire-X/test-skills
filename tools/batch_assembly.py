@@ -635,13 +635,13 @@ def _capabilities_of(fragments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [capabilities[key] for key in sorted(capabilities)]
 
 
-PRIOR_FIRST = "first"  # the batches go in waves: the capabilities a later batch reads are those of the first batch only (the receipt says it; no word, every earlier batch)
+PRIOR_ACCEPTED = "accepted"  # the batches go in waves: a later batch reads the capabilities of the earlier batches accepted when it was asked (the receipt says it when one is missing; no word, every earlier batch)
 
 
 def prior_capabilities(plan: dict[str, Any], batch_id: str, fragments: list[dict[str, Any]], composition: str | None = None) -> dict[str, Any]:
-    """The fifth tc-generator input of batch k>=2 — the operation capabilities of the accepted batches 1..k-1; *composition* ``first`` (batches in waves, k>=3): of the first batch
-    alone, and the value says so."""
-    if composition not in (None, PRIOR_FIRST):
+    """The fifth tc-generator input of batch k>=2 — the operation capabilities of the accepted batches 1..k-1; *composition* ``accepted`` (batches in waves, k>=3): of those of them
+    among *fragments* (the first must be one), and the value says so when an earlier batch is not — with every earlier batch it is the value of the batches in turn, byte for byte."""
+    if composition not in (None, PRIOR_ACCEPTED):
         raise BatchAssemblyError("BATCH_PARTITION_CONFLICT", f"unknown composition of the prior capabilities: {composition}")
     batches = _plan_batches(plan)
     batch = batches.get(batch_id)
@@ -650,12 +650,14 @@ def prior_capabilities(plan: dict[str, Any], batch_id: str, fragments: list[dict
     if batch["ordinal"] == 1:
         raise BatchAssemblyError("BATCH_PARTITION_CONFLICT", "the first batch has no earlier capabilities: its input is the four digests")
     earlier = _earlier_fragments(plan, batches, batch, fragments, strict=composition is None)
-    if composition == PRIOR_FIRST:
-        earlier = [item for item in earlier if batches[item["batch_id"]]["ordinal"] == 1]
+    said = None
+    if composition == PRIOR_ACCEPTED:
+        earlier = [item for item in earlier if batches[item["batch_id"]]["ordinal"] < batch["ordinal"]]
+        said = composition if len(earlier) < sum(item["ordinal"] < batch["ordinal"] for item in batches.values()) else None
     return with_digest({
         "schema_version": "1.0.0", "plan_digest": plan["digest"], "batch_id": batch_id,
         "fragment_digests": [{"batch_id": item["batch_id"], "digest": item["digest"]} for item in earlier],
-        "operation_capabilities": _capabilities_of(earlier), **({"composition": composition} if composition else {}),
+        "operation_capabilities": _capabilities_of(earlier), **({"composition": said} if said else {}),
     })
 
 

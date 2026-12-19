@@ -262,15 +262,15 @@ def _check_batch_skeleton(project: Path, root: Path, attempt: Mapping[str, Any],
 
 
 def _check_prior_capabilities(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:  # the value is the one the journal gives for what the receipt says it took, nothing else
-    from tools.batch_assembly import PRIOR_FIRST  # the batches are a layer above the journal: taken at the call
+    from tools.batch_assembly import PRIOR_ACCEPTED  # the batches are a layer above the journal: taken at the call
 
     taken = receipt.get("prior_capabilities")
-    composition = taken.get("composition") if isinstance(taken, Mapping) else None  # none: every earlier batch; the receipt of the batches in waves says «first»
+    composition = taken.get("composition") if isinstance(taken, Mapping) else None  # none: every earlier batch; the receipt of the batches in waves says «accepted» when one is missing
     if (
         set(receipt) != common | {"prior_capabilities"}
         or not identity_matches
-        or composition not in (None, PRIOR_FIRST)
-        or taken != _prior_capabilities_value(project, root, state, str(attempt["attempt_id"]), kind[len(_PRIOR_KIND):], composition)
+        or composition not in (None, PRIOR_ACCEPTED)
+        or taken != _prior_capabilities_value(project, root, state, str(attempt["attempt_id"]), kind[len(_PRIOR_KIND):], composition, _named_batches(taken))
     ):
         raise ValueError(f"invalid {kind} receipt")
 
@@ -364,22 +364,28 @@ def _accepted_fragment(project: Path, root: Path, state: Mapping[str, Any], atte
     return dict(_read_model_stage_artifact_with_state(project, root, state, attempt_id, stage, str(answers[-1]["artifact_digest"]))["artifact"]) if answers else None
 
 
-def _took_the_first(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, batch_id: str) -> bool:
-    """The receipt of the capabilities of the batch (the check of it is its own) says it took the first batch's only: the batches go in waves."""
-    from tools.batch_assembly import PRIOR_FIRST  # the same: the name of the composition is the batches'
+def _named_batches(taken: object) -> list[str] | None:
+    """The batches a value of prior capabilities names (``fragment_digests``), None for one that says no word of composition: it names every earlier batch, the journal gives them."""
+    rows = taken.get("fragment_digests") if isinstance(taken, Mapping) and taken.get("composition") else None
+    return [str(row.get("batch_id")) for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else None
+
+
+def _took_in_waves(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, batch_id: str) -> bool:
+    """The receipt of the capabilities of the batch (the check of it is its own) says an earlier batch was not accepted when it was asked: the batches go in waves."""
+    from tools.batch_assembly import PRIOR_ACCEPTED  # the same: the name of the composition is the batches'
 
     try:
         taken = _read_attempt_receipt_with_state(project, root, state, attempt_id, _PRIOR_KIND + batch_id, "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"]
     except (ValueError, OSError, KeyError):
         return False
-    return taken.get("composition") == PRIOR_FIRST
+    return taken.get("composition") == PRIOR_ACCEPTED
 
 
 def _accepted_earlier_fragments(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, plan: Mapping[str, Any],
                                 batch_id: str, *, line: bool = False) -> list[dict[str, Any]]:
     """The accepted fragments (submit) of the other batches of the plan, in plan order: those before *batch_id* — one missing is refused by name — and those after it that were
-    accepted first (the batches go in waves).  The batches go one after another unless the receipt of the batch says it took the first's capabilities only: then the first is the one
-    that must be there.  *line*: one after another whatever the receipt says (the check of the receipt itself)."""
+    accepted first (the batches go in waves).  The batches go one after another unless the receipt of the batch says an earlier batch was not accepted when it was asked: then the first
+    is the one that must be there.  *line*: one after another whatever the receipt says (the check of the receipt itself)."""
     rows = [row for row in plan.get("batches") or [] if isinstance(row, Mapping)]
     current = next((row for row in rows if row.get("batch_id") == batch_id), None)
     if current is None:
@@ -392,7 +398,7 @@ def _accepted_earlier_fragments(project: Path, root: Path, state: Mapping[str, A
             fragments.append(fragment)
         elif _batch_ordinal(row) < _batch_ordinal(current):
             missing.append(row)
-    if missing and (line or any(_batch_ordinal(row) == 1 for row in missing) or not _took_the_first(project, root, state, attempt_id, batch_id)):
+    if missing and (line or any(_batch_ordinal(row) == 1 for row in missing) or not _took_in_waves(project, root, state, attempt_id, batch_id)):
         names = ", ".join(f"{row.get('namespace', '')} {row['batch_id']}".strip() for row in missing)
         raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: пачки идут по очереди — сначала принятый ответ (submit) пачки "
                                   f"{names}, потом {current.get('namespace', '')} {batch_id}")
@@ -402,10 +408,12 @@ def _accepted_earlier_fragments(project: Path, root: Path, state: Mapping[str, A
 BY_LIMIT = "by-limit"  # not a composition: the request has none written yet, the run's limit says it (``_composition_of``)
 
 
-def _prior_capabilities_value(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, batch_id: str, composition: str | None = None) -> Mapping[str, Any]:
-    """The capabilities of the accepted batches before *batch_id*, built by code from the published plan and the journal; *composition* ``first`` — of the first batch alone, ``BY_LIMIT`` —
-    the one the run's limit says for this batch (a request not yet written)."""
-    from tools.batch_assembly import PRIOR_FIRST, BatchAssemblyError, prior_capabilities
+def _prior_capabilities_value(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, batch_id: str, composition: str | None = None,
+                              named: Sequence[str] | None = None) -> Mapping[str, Any]:
+    """The capabilities of the accepted batches before *batch_id*, built by code from the published plan and the journal; *composition* ``accepted`` — of the earlier batches the
+    journal has an answer of (the first must be one), those *named* alone when a receipt says which it took; ``BY_LIMIT`` — the one the run's limit says for this batch (a request not
+    yet written)."""
+    from tools.batch_assembly import PRIOR_ACCEPTED, BatchAssemblyError, prior_capabilities
 
     plan = _generator_input(project, root, state, attempt_id, "plan")
     batch = next((row for row in plan["batches"] if row.get("batch_id") == batch_id), None)
@@ -415,15 +423,14 @@ def _prior_capabilities_value(project: Path, root: Path, state: Mapping[str, Any
         raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: {batch_id} — первая пачка, у неё четыре входа, capabilities прошлых пачек нет")
     if composition == BY_LIMIT:
         composition = _composition_of(project, root, state, attempt_id, batch)
-    if composition == PRIOR_FIRST:
+    if composition == PRIOR_ACCEPTED:
+        rows = [row for row in plan["batches"] if _batch_ordinal(row) < _batch_ordinal(batch) and (named is None or row.get("batch_id") in named)]
+        answers = {row["batch_id"]: _accepted_fragment(project, root, state, attempt_id, row) for row in rows}
         first = next(row for row in plan["batches"] if _batch_ordinal(row) == 1)
-        fragment = _accepted_fragment(project, root, state, attempt_id, first)
-        if _batch_ordinal(batch) < 3:  # for the second batch the first is every earlier one: it has no such word
-            raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: {batch_id} — вторая пачка, состав «first» у неё не бывает")
-        if fragment is None:
+        if answers.get(first["batch_id"]) is None:
             raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: пачки идут по очереди — сначала принятый ответ (submit) пачки {first.get('namespace', '')} {first['batch_id']}, "
                                       f"потом {batch.get('namespace', '')} {batch_id}")
-        fragments = [fragment]
+        fragments = [fragment for fragment in answers.values() if fragment is not None]
     else:
         fragments = _accepted_earlier_fragments(project, root, state, attempt_id, plan, batch_id, line=True)
     try:
@@ -433,13 +440,14 @@ def _prior_capabilities_value(project: Path, root: Path, state: Mapping[str, Any
 
 
 def _composition_of(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, batch: Mapping[str, Any]) -> str | None:
-    """What the request of the batch takes: from the third batch on, the first's capabilities only when the run froze ``limits.parts_at_once`` above 1 (the batches go in waves), else every earlier batch's."""
+    """What the request of the batch takes: from the third batch on, the earlier batches accepted when it is asked, when the run froze ``limits.parts_at_once`` above 1 (the batches go
+    in waves; with every earlier batch accepted that is what the batches in turn take, byte for byte), else every earlier batch's (one missing is refused)."""
     from tools import step_size  # the limits of the run are a layer above the journal: taken at the call
-    from tools.batch_assembly import PRIOR_FIRST  # the same: the name of the composition is the batches'
+    from tools.batch_assembly import PRIOR_ACCEPTED  # the same: the name of the composition is the batches'
 
     if _batch_ordinal(batch) < 3:
         return None
-    return PRIOR_FIRST if step_size.run_parts_at_once(project, root, state, attempt_id) > 1 else None
+    return PRIOR_ACCEPTED if step_size.run_parts_at_once(project, root, state, attempt_id) > 1 else None
 
 
 def _imported_cases(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any] | None:
@@ -532,8 +540,9 @@ def publish_prior_capabilities(run_root: Path, attempt_id: str, batch_id: str) -
             prior = _read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"]
         except (ValueError, OSError, KeyError):
             prior = None  # the file is there, its publication is not — below it is finished (same bytes) or refused (other bytes)
-    # what the receipt says it took stands as it was written (a limit changed since does not change it); a first one takes what the run froze
-    value = _prior_capabilities_value(project, root, state, attempt_id, batch_id, prior.get("composition") if prior is not None else BY_LIMIT)
+    # what the receipt says it took stands as it was written (the batches it names, a limit changed since does not change it); a first one takes what the run froze and the journal has
+    value = _prior_capabilities_value(project, root, state, attempt_id, batch_id, prior.get("composition") if prior is not None else BY_LIMIT,
+                                      _named_batches(prior) if prior is not None else None)
     if target.exists():
         if prior is not None and prior != value:
             raise ValueError(f"GENERATOR_INPUT_CONFLICT: the batch {batch_id} already has other prior capabilities; another one needs "
