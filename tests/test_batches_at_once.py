@@ -669,7 +669,7 @@ def _guide(name: str) -> str:
 def test_usage_tells_the_key_its_range_its_default_and_how_to_turn_it_on() -> None:
     text = _guide("USAGE.md")
     assert "`limits.parts_at_once`, число от 1 до 10, по умолчанию 1" in text and '"limits": {"parts_at_once": 3}' in text
-    assert "возьмёт новый прогон — `scan --new-run`" in text
+    assert "возьмёт новый прогон — `scan --new-run`" in text and "Правка `.skillsrc` посреди прогона (любого ключа) его останавливает" in text
 
 
 def test_usage_tells_what_the_waves_give_and_what_they_cost() -> None:
@@ -680,6 +680,11 @@ def test_usage_tells_what_the_waves_give_and_what_they_cost() -> None:
 
 def test_how_to_use_says_the_run_stays_with_the_main_agent_when_the_batches_go_at_once() -> None:
     assert "основной агент отдаёт субагентам только части разметки и пачки кейсов — сам прогон остаётся за ним" in _guide("HOW-TO-USE.md")
+
+
+def test_how_to_use_tells_how_to_turn_it_on_without_a_file_outside_the_delivery() -> None:  # release code review F5: USAGE.md is in no delivery
+    text = _guide("HOW-TO-USE.md")
+    assert '"limits": {"parts_at_once": 3}' in text and "USAGE.md" not in text
 
 
 def test_the_schema_says_the_limit_holds_the_batches_of_the_generator() -> None:

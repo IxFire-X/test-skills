@@ -256,3 +256,8 @@ def test_in_the_delivery_of_mode_b_the_skill_leads_to_a_file_that_is_there(tmp_p
     assert "`references/mode-b.md`" in skill and (pack / "skills" / "orchestrate" / "references" / "mode-b.md").is_file()
     assert (pack / "skills" / "tc-to-autotest" / "SKILL.md").is_file() and (pack / "skills" / "autotest-reviewer" / "SKILL.md").is_file()
     assert not (copy_profile(tmp_path / "cases", "cases-only") / "skills" / "orchestrate" / "references" / "mode-b.md").exists()
+
+
+def test_how_to_use_names_the_page_of_the_acceptance() -> None:  # release code review F7: the page was named only in HOW-TO-USE-MODE-B, which cases-only has not
+    text = " ".join((ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8").split())
+    assert "| `published/<документ>.r<ревизия>.priemka.html` | страница приёмки:" in text
