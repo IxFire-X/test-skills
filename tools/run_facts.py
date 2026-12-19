@@ -265,7 +265,7 @@ def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str,
     if len(found) != 1:  # none, or a cut run and its repeat: which one is the latest is no knowledge
         return None, 0
     path, count = found[0]
-    if new_only_file_changed(root, attempt_id, path):  # not the file the package wrote: no word of loading it (the report says why)
+    if new_only_file_changed(root, attempt_id, path, state):  # not the file the package wrote: no word of loading it (the report says why)
         return None, 0
     try:
         return path.relative_to(Path(project).resolve()).as_posix(), count

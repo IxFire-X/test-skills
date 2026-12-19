@@ -2135,13 +2135,15 @@ def new_only_changed(bundle: Mapping[str, Any], data: bytes) -> bool:
     return isinstance(named, str) and "sha256:" + hashlib.sha256(data).hexdigest() != named
 
 
-def new_only_file_changed(root: Path, attempt_id: str, path: Path) -> bool:
-    """Whether the file *path* of a run is a second CSV that is not the one its effective set names; False where the set does not read, names none or the file is not there."""
-    from tools.effective_canonical import read_effective_canonical_if_present  # the set a run published: above this module, up the layers only inside a function
+def new_only_file_changed(root: Path, attempt_id: str, path: Path, state: Mapping[str, Any] | None = None) -> bool:
+    """Whether the file *path* of a run is a second CSV that is not the one its effective set names; False where the set does not read, names none or the file is not there.  With the *state*
+    of the journal the caller holds, the set is read against it and the journal is not read once more."""
+    from tools.effective_canonical import read_effective_canonical_if_present, read_effective_canonical_with_state  # the set a run published: above this module, up the layers only inside a function
     from tools.run_store import project_of  # the store of the runs: the same
 
     try:
-        record, data = read_effective_canonical_if_present(root, attempt_id), read_confined_bytes(project_of(root), root, path)
+        record = read_effective_canonical_if_present(root, attempt_id) if state is None else read_effective_canonical_with_state(project_of(root), root, state, attempt_id)
+        data = read_confined_bytes(project_of(root), root, path)
     except (KeyError, OSError, TypeError, ValueError):
         return False
     return record is not None and data is not None and new_only_changed(record["effective_bundle_receipt"], data)
@@ -2201,10 +2203,10 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"])),
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked,
-            **_set_facts(root, accepted, numbers, len(anew), attempt_id), **_earlier_facts(root, recorded, standing)}
+            **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing)}
 
 
-def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int, attempt_id: str | None = None) -> dict[str, Any]:
+def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The files of the set the human loads: the CSV of the whole set and its cases, and the second CSV where something was written anew (and where the file lies in the run);
     ``csv_numbers`` — the numbers the document of cases gives them, said where they are fewer than the cases (a group of parameters is one number)."""
     from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
@@ -2215,7 +2217,7 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
         lies, there = anew > 0 and (folder / name).is_file(), (folder / full).is_file()
     except OSError:
         lies = there = False
-    changed = bool(lies and attempt_id and new_only_file_changed(root, attempt_id, folder / name))  # not the file the package wrote: not offered, and the report says so
+    changed = bool(lies and attempt_id and new_only_file_changed(root, attempt_id, folder / name, state))  # not the file the package wrote: not offered, and the report says so
     return {**({"csv_file": full} if there else {}), "csv_cases": len(accepted["test_cases"]), "new_cases": anew,  # no file of the set in the folder: no word of what to load of it
             **({"csv_numbers": len(set(numbers.values()))} if numbers else {}), **({"new_file": name} if lies and not changed else {}), **({"new_changed": name} if changed else {})}
 
