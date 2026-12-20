@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import datetime
 import json
+import shutil
 from pathlib import Path
+from typing import Iterator
 
 import pytest
 
@@ -42,6 +44,17 @@ def self_source(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     finally:
         patch.undo()
     return run
+
+
+@pytest.fixture(autouse=True)
+def alone(request: pytest.FixtureRequest) -> Iterator[None]:
+    """A test leaves the project of the module as it found it, the accepted run alone: the scan answers about the newest earlier run, and the workers of a parallel run take the tests in any order."""
+    yield
+    for name in {"source", "self_source"} & set(request.fixturenames):
+        kept = request.getfixturevalue(name)["run_root"]
+        for run in Path(kept).parent.iterdir():
+            if run.is_dir() and run.name != Path(kept).name:
+                shutil.rmtree(run)
 
 
 def _scan(pack: Path, project: Path) -> dict:
