@@ -1,0 +1,169 @@
+"""What comes next, in the answer of ``prepare`` and ``submit`` and in their refusal (v0.9, B4): the agent goes on from the answer it holds instead of asking
+``status`` between the steps.  A call that recorded an answer says it as ``status`` does, by the same function — the comparison of the project with the
+frozen inventory too, where the gates of the run close the attempt for good (mode B) and this answer is the last point to bring the files back;
+a cases-only run is not compared in the answer of a step: its files of the context are caught by ``CONTEXT_DRIFTED``, ``status`` and ``finish`` name
+the rest.  A request just opened waits for the answer: ``submit`` of the same stage, nothing read of the project.  Only reads."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any, Mapping
+
+from tools import output_guard, stages, step_size
+from tools.json_cli import UNTOUCHED_RUN, jsonl_rows as json_rows, spent_stages
+from tools.model_steps import read_model_request
+from tools.run_journal import closure_cache, derive_state
+
+# what ``status`` says of the way on, as it says it
+_KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning", "next_command_add", "carry_reason", "close_now", "repair_note", "ready")
+_RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNREADABLE:")  # warnings of ``status`` that no answer of a step carries
+NO_MODEL_NOTE = ("без --model-id в отчёте у этого шага не будет модели; не повторяй prepare ради --model-id: запрос от повторного prepare не меняется; "
+                 "у следующих prepare называй --model-id <ID модели твоей сессии>")
+MODEL_ID_ADVICE = "добавь --model-id с ID модели твоей сессии к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
+REVIEWER_ID_ADVICE = "добавь --model-id с ID модели той сессии, что делает ревью, к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
+_MODEL_STATES = tuple(stages.state_of(role) for role in stages.ROLES)  # the steps a model answers (what the table of the stages names); the plan and the scope pause take no model
+SESSION_ADVICE = ("Эта сессия агента уже прочитала {size} КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию "
+                  "и напишите: «продолжай test-skills {run_id}»")
+_CODE_LABEL = re.compile(r"tc-generator-(B[1-9][0-9]*|rework-[1-9][0-9]*)|tc-to-autotest-r[1-9][0-9]*|autotest-review-self-r[1-9][0-9]*|openspec-[0-9a-f]{12}")  # the labels the code gives a step when the host names none, in the very form it writes them (a batch B<n>, a revision r<n>, twelve hex digits of the attempt)
+
+
+def code_label(label: str) -> bool:
+    """Whether *label* is one the code gave a step itself — never a label of the host that only begins like it (``tc-generator-main``)."""
+    return _CODE_LABEL.fullmatch(label) is not None
+
+
+def model_id_advice(found: Mapping[str, Any]) -> str | None:
+    """The advice to add ``--model-id`` where ``next_command`` is a ``prepare`` of a step a model answers (not the plan, not a step of the code, not a step taken from an earlier run); the code never writes the id itself."""
+    step = found.get("next") or {}
+    if step.get("verb") != "prepare" or "answer_slot" not in found or not found.get("next_command") or " --reuse-from " in found["next_command"] or step.get("stage") in ("plan", "scope") or found.get("state") not in _MODEL_STATES:
+        return None
+    return REVIEWER_ID_ADVICE if found["state"] in ("review", "automation_review") else MODEL_ID_ADVICE
+
+
+def compares_project(run_root: Path) -> bool:
+    """Whether the answer of a step compares the project with the baseline: only for an attempt of mode B (``materialize`` refuses a changed project
+    for good).  A cases-only attempt is not stopped by it, so the inventory is not built; what cannot be read compares, as before."""
+    try:
+        return stages.stops_on_drift(derive_state(output_guard.existing_run(run_root)[1])["attempts"][-1]["policy_profile"])
+    except Exception:  # not readable: the stricter way
+        return True
+
+
+def _as_status(run_root: Path, compare: bool = True) -> dict[str, Any]:
+    """The next step as ``status`` says it; ``{}`` where that cannot be read — the answer of the step stands without it and the agent asks ``status``.
+    ``compare`` false: without the comparison of the project; true: where ``compares_project`` says so."""
+    try:
+        from tools.run_pipeline import status_result  # up the layers: the command ``status`` computes it
+
+        project, root = output_guard.existing_run(run_root)
+        with closure_cache():  # the closure of the command when it has one: what it read is not read and checked again
+            found = status_result(project, root.name, compare and compares_project(run_root))
+    except Exception:  # whatever fails here, an answer that was recorded stays a success and a refusal stays itself
+        return {}
+    warnings = [row for row in found.get("warnings") or [] if str(row).startswith(_RUN_WARNINGS)]
+    return {**{key: found[key] for key in _KEYS if key in found}, **({"run_warnings": warnings} if warnings else {})}
+
+
+def _joined(result: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, Any]:
+    return {**result, **{key: value for key, value in found.items() if key not in result}}  # a step that already says who it waits for keeps its word
+
+
+def _measured(root: Path) -> dict[str, int]:
+    """The input bytes of each measured step: the last row of ``step-sizes.jsonl`` per step is the one that stands."""
+    sizes: dict[str, int] = {}
+    for row in json_rows(root / step_size.RECORD):
+        if isinstance(row, dict) and isinstance(row.get("bytes"), int) and isinstance(row.get("step"), str):
+            sizes[row["step"]] = row["bytes"]
+    return sizes
+
+
+def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str, sizes: Mapping[str, int]) -> list[tuple[str, str | None, int]]:
+    """``(stage, label of the session, input bytes)`` of the answered model steps of the attempt in the order of the journal; the label is None for a step the host named no session
+    (the code's own label stands in its place) and for a step answered from another run (no model read it here).  ``[]`` when the step answered last has no label: nothing is
+    said for it, and the requests of the earlier steps are not read.  A review whose label occurs in no other role is the session of an independent reviewer: it is not in the sum of the session of the agent,
+    and when it is the step answered last, nothing is said for it either."""
+    events = [row for row in state["events"] if row.get("attempt_id") == attempt_id]
+    answered = [str(row["stage_instance_id"]) for row in events if row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("stage_instance_id") in sizes]
+
+    def label_of(stage: str) -> str | None:
+        asked = [row for row in events if row["event_type"] == "MODEL_REQUESTED" and row.get("stage_instance_id") == stage]
+        request = read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"])) if asked else {}
+        label = request.get("invocation_id")
+        own = not isinstance(label, str) or label == stage.replace(":", "-") or code_label(label) or "reuse" in request
+        return None if own else str(label)
+
+    if not answered or label_of(answered[-1]) is None:
+        return []
+    labels = {stage: label_of(stage) for stage in answered}
+    others = {label for stage, label in labels.items() if label is not None and stage.partition(":")[0] not in step_size.REVIEW_ANSWER_BYTES}  # the labels of the session of the agent: the steps of the other roles
+    alone = {stage for stage in answered if stage.partition(":")[0] in step_size.REVIEW_ANSWER_BYTES and labels[stage] not in others}  # a review whose label no other role has: the session of an independent reviewer, not of the agent
+    return [] if answered[-1] in alone else [(stage, labels[stage], sizes[stage]) for stage in answered if stage not in alone]
+
+
+def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
+    """The sentence for the human when the answered steps of one session (the label ``--invocation-id`` of ``prepare`` names) have taken the sum of their input over a multiple of
+    ``step_size.SESSION_ADVICE_BYTES`` — once for each multiple, at the answer that crosses it, and only where a model step comes next.  A step with no label of the host is no one's
+    session, and the package keeps silent; ``status`` does not say it (it is read again at every ask)."""
+    step = found.get("next") or {}
+    if step.get("verb") != "prepare" or found.get("state") not in _MODEL_STATES or step.get("stage") in ("plan", "scope") or " --reuse-from " in str(found.get("next_command")):
+        return None
+    try:
+        project, root = output_guard.existing_run(run_root)
+        sizes = _measured(root)
+        if sum(sizes.values()) < step_size.SESSION_ADVICE_BYTES:  # no session can have read more than all the steps together: the journal is not opened below the number
+            return None
+        with closure_cache():  # the journal is read once for the answer, as ``_as_status`` does
+            state = derive_state(root)
+            rows = _session_rows(root, state, str(state["attempts"][-1]["attempt_id"]), sizes)
+        total = step_size.session_crossed(rows, step_size.SESSION_ADVICE_BYTES)
+    except (OSError, ValueError, KeyError, IndexError, TypeError):  # an advice is never a reason to refuse an answer that was recorded
+        return None
+    return None if total is None else SESSION_ADVICE.format(size=total // 1000, run_id=root.name)
+
+
+def after_submit(run_root: Path, result: Mapping[str, Any], advise: bool = True) -> dict[str, Any]:
+    """*advise* False: the call answered nothing new (a repeat, a reuse) — the advice of a session is said by the call that took the answer."""
+    found = _as_status(run_root)
+    advice = session_advice(run_root, found) if advise and not result.get("answered") else None  # a repeat of a submit answered nothing new: the call that took the answer said it
+    return _joined(result, {**found, **({"session_advice": advice} if advice else {})})
+
+
+def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_id: str | None) -> dict[str, Any]:
+    """A call that waits for an answer in its slot is followed by ``submit`` of its stage; one that answered the stage itself (a reuse, the code, a
+    repeat) says what ``status`` says.  ``note``: the request was opened without ``--model-id``."""
+    if "answer_slot" not in result or result.get("answered") or result.get("stop") is False:  # a step that has no stop in force (scope) is followed by what ``status`` says
+        return after_submit(run_root, result, advise=False)
+    try:
+        project, root = output_guard.existing_run(run_root)
+        attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
+        if stage in spent_stages(root, attempt_id):  # the one retry was refused: ``status`` names the way out
+            return after_submit(run_root, result, advise=False)
+        step = {"verb": "submit", "stage": stage}
+        if stage == "plan" and (said := _as_status(run_root, False)).get("state") == "scope_pause":  # a pause of the scope: ``status`` names the step, the answer does not make one up
+            return {**result, **said}
+        found: dict[str, Any] = {"state": stages.state_of(stage), "waiting_for": "model", "next": step}
+        from tools.run_scan import next_command  # up the layers
+
+        if command := next_command(project, root, step):
+            found["next_command"] = command
+        if model_id is None and "request_digest" in result and read_model_request(root, attempt_id, stage, str(result["request_digest"])).get("model_id") is None:
+            found["note"] = NO_MODEL_NOTE
+    except Exception:  # as in ``_as_status``
+        return dict(result)
+    return _joined(result, found)
+
+
+def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None) -> str | None:
+    """The command for a refusal of ``prepare`` or ``submit``, only where it is another step than the refused one: a refused answer is mended as its
+    ``fix`` says (``status`` would repeat the refused command, without ``--transport-attempts 2``)."""
+    if code in UNTOUCHED_RUN:  # ``status`` would meet the same run: a second wait for a busy lock, to say nothing
+        return None
+
+    def other(compare: bool) -> str | None:
+        found = _as_status(run_root, compare)
+        step = found.get("next") or {}
+        return None if (step.get("verb"), step.get("stage")) == (command, stage) else found.get("next_command")
+
+    found = other(False)  # the project is compared only where there is a command to name: a changed file takes it away, it never gives one
+    return found and (other(True) if compares_project(run_root) else found)
