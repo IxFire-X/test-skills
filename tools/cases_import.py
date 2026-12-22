@@ -1016,8 +1016,8 @@ def run_skeleton(root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | Non
 
 def _recorded_skeleton(root: Path, attempt_id: str) -> Any:
     """The skeleton the receipt of the attempt holds, as the file says it (the journal is not asked: its check of the receipt calls ``run_skeleton``); else None."""
-    from tools.confined_output import read_confined_bytes  # both wait: a run is read only where one recorded the skeleton
-    from tools.run_receipts import receipt_target  # run_receipts is above this module: a top import would close a cycle
+    from tools.confined_output import read_confined_bytes  # both wait for the one caller of a run: reading a CSV needs neither
+    from tools.run_receipts import receipt_target  # the place of the receipt, read as it stands: no check of the journal, which would come back here
 
     root = Path(root).resolve()
     try:
