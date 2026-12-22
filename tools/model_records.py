@@ -242,8 +242,8 @@ def _validate_context_marker_sources(
                  for stage, _request, response in batches]
         from tools.cases_import import run_marker_requirements
 
-        derived = run_marker_requirements(root, attempt, answer)  # an import with documents
-        if dict(value) != merge_marker_artifacts(answer, parts, derived):
+        # an import with documents; False: a marker merged before the headers of HTTP were read
+        if not any(dict(value) == merge_marker_artifacts(answer, parts, run_marker_requirements(root, attempt, answer, headers)) for headers in (True, False)):
             raise ValueError("merged context-marker artifact differs from the merge of its parts")
         from tools.cases_import import is_code_requirements
 

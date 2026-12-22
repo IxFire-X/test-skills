@@ -399,10 +399,11 @@ def _document_form(marked: bytes, settings: bool, loose: frozenset[str]) -> bool
 _ASSIGNED = re.compile(r"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*['\"]?(?P<value>[A-Za-z0-9_./+=-]{8,})")
 
 
-def assigned_spans(text: str) -> list[tuple[int, int]]:
+def assigned_spans(text: str, headers: bool = True) -> list[tuple[int, int]]:
     """The spans of the values the content rules read as set to a key in the text of one cell of a CSV (a key may stand in its plain quotes):
-    the signature of tokens, ``_document_form``, ``_loose_form`` and ``header_spans`` — what a replacement of the value must take out."""
-    return [*(match.span("value") for match in _ASSIGNED.finditer(text)), *_document_spans(text, True), *_loose_spans(text, True), *header_spans(text)]
+    the signature of tokens, ``_document_form``, ``_loose_form`` and ``header_spans`` — what a replacement of the value must take out.  ``headers``
+    False: the rules before the headers of HTTP, by which a run made before them wrote its cases."""
+    return [*(match.span("value") for match in _ASSIGNED.finditer(text)), *_document_spans(text, True), *_loose_spans(text, True), *(header_spans(text) if headers else ())]
 
 
 def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False, place: str | None = None,

@@ -10,13 +10,16 @@ import pytest
 
 from tests import helpers_mode_b
 from tests.helpers_project import CSV
-from tests.helpers_run import batch_stage, csv_to_generator
+from tests.helpers_run import batch_stage, csv_scan, csv_to_generator, docs_csv_project, links_answer
 from tests.p4_flow import flow_args
 from tests.test_phase2_scan import _project
 from tests.test_scan_exclusions import _write
+from tests.test_stage_steps import PLAN, REQUIREMENTS, SUBJECT, _answer_the_part, _call, _put
 from tests.test_task_docs_context import _scan
 from tools import api, project_inventory, repair_circle, run_journal, run_pipeline, run_scan, secret_rules, stages
+from tools.cases_import import is_code_requirements, requirements_answer
 from tools.exec_commands import cmd_materialize
+from tools.pilot_state import derive_state
 
 UPDATED = "пакет обновился, правила стали строже"
 FORM = 'def make(db):\n    db.set_password("Qw3rty' + 'Zx9")\n'  # only the new rules read a secret in it
@@ -28,6 +31,9 @@ def _no_new_form(former: pytest.MonkeyPatch) -> None:
 
 def _no_route(former: pytest.MonkeyPatch) -> None:
     former.setattr(secret_rules, "_LOOSE_CODE", frozenset())
+
+
+COOKIE = "при Cookie: JSESSIONID=" + "9F8E7D6C5B4A32" + "10FEDCBA"
 
 
 def _no_headers(former: pytest.MonkeyPatch) -> None:
@@ -113,13 +119,34 @@ def test_a_former_run_under_repair_is_closed_and_not_called_changed() -> None:
     assert said["state"] == "closure" and said["recovery"].startswith(UPDATED) and "изменил" not in said["recovery"]
 
 
-def test_a_former_import_with_a_cookie_goes_on_and_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    text = CSV.replace("аргументами «a» и «b»", "заголовком Cookie: JSESSIONID=" + "9F8E7D6C5B4A32" + "10FEDCBA")
+@pytest.mark.parametrize("where", ["аргументами «a» и «b»", "значения через двоеточие"], ids=["a step", "an objective"])
+def test_a_former_import_with_a_cookie_goes_on_and_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                               where: str) -> None:
+    text = CSV.replace(where, COOKIE)
     with monkeypatch.context() as former:
         _former(former, _no_headers)
         run = csv_to_generator(tmp_path, former, text)
     root, project = run["root"], run["project"]
+    attempt = derive_state(root)["attempts"][-1]
+    assert is_code_requirements(root, attempt, requirements_answer(root, run["attempt_id"]))  # by it the merged marker is not read as OpenSpec
     assert api.main(["prepare", "--run-root", str(root), "--stage", batch_stage(run)]) == 0, capsys.readouterr().out
     finished = _answer(capsys, lambda: run_pipeline.cmd_finish(SimpleNamespace(project=str(project), run=root.name, abandon="LEFT_BEFORE_REVIEW")))
     report = _answer(capsys, lambda: run_pipeline.cmd_report(SimpleNamespace(project=str(project), run=root.name)))
     assert finished["status"] == "ok" and report["status"] == "ok", (finished, report)
+
+
+def test_a_former_import_with_documents_keeps_its_merged_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    with monkeypatch.context() as former:
+        _former(former, _no_headers)
+        project = docs_csv_project(tmp_path)
+        csv = project / "cases" / "zephyr.csv"
+        csv.write_bytes(csv.read_bytes().replace("с пустой правой частью".encode(), COOKIE.encode()))  # a case no document asks for: its requirement is its objective
+        _code, scan = csv_scan(project, former, docs=["docs/req.md"])
+        root, attempt_id = Path(scan["run_root"]), scan["attempt_id"]
+        assert _call(capsys, "prepare", root, REQUIREMENTS)[0] == 0
+        _put(root, REQUIREMENTS, links_answer())
+        assert _call(capsys, "submit", root, REQUIREMENTS)[0] == 0
+        _answer_the_part(capsys, root, attempt_id)  # the merged marker is written here
+    _put(root, PLAN, SUBJECT)
+    code, out = _call(capsys, "submit", root, PLAN)
+    assert code == 0 and out["result"]["plan"]["batches"], out

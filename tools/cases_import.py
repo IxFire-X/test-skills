@@ -191,11 +191,11 @@ def _whole(text: str, marks: dict[str, list[int]], start: int, end: int) -> tupl
     return start, len(text) if stop is None else stop
 
 
-def _hide_cell(text: str, titled: bool) -> tuple[str, list[str], list[str]]:
+def _hide_cell(text: str, titled: bool, headers: bool = True) -> tuple[str, list[str], list[str]]:
     """``text`` with each value the rules of the cells or of documents read as a password replaced by ``HIDDEN`` (two findings, or a pair that
     overlap, are one), the values it replaced, and of them the values to look for in the other cells: not a code of an error in an array
     (``["required"]``), replaced in its own cell and a word of the others."""
-    spans = [(start, end) for _key, start, end in _cell_values(text, titled)] + assigned_spans(text)
+    spans = [(start, end) for _key, start, end in _cell_values(text, titled)] + assigned_spans(text, headers)
     merged: list[list[int]] = []
     marks: dict[str, list[int]] = {}
     for start, end in sorted(_whole(text, marks, start, end) for start, end in spans if not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*"))):
@@ -247,7 +247,7 @@ def _elsewhere(values: Collection[str]) -> set[str]:
     return {value for value in values if len(value) >= MIN_ELSEWHERE and value not in HIDDEN}
 
 
-def hide_passwords(cases: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[tuple[int, str]], list[str]]:
+def hide_passwords(cases: list[dict[str, Any]], headers: bool = True) -> tuple[list[dict[str, Any]], list[tuple[int, str]], list[str]]:
     """``(the cases with every password of a cell replaced by HIDDEN, one place (row, column) per replacement, the values replaced)``.  A first pass
     takes what the rules of the cells and of documents read in each cell; a second the same values in the other cells of the file, where no word
     «пароль» stands (a value of ``MIN_ELSEWHERE`` signs or more, by one expression, its borders neither a letter nor a digit).  Done twice it
@@ -256,7 +256,7 @@ def hide_passwords(cases: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], l
     values: list[str] = []
 
     def first(row: int, column: str, text: str, titled: bool) -> str:
-        hidden, found, searched = _hide_cell(text, titled)
+        hidden, found, searched = _hide_cell(text, titled, headers)
         places.extend([(row, column)] * len(found))
         values.extend(searched)
         return hidden
@@ -538,7 +538,7 @@ def _cells(cases: list[dict[str, Any]], case_columns: tuple[str, ...]) -> list[t
     return sorted(cells, key=lambda cell: cell[0])
 
 
-def read_cases(data: bytes, hide: bool = True) -> list[dict[str, Any]]:
+def read_cases(data: bytes, hide: bool = True, headers: bool = True) -> list[dict[str, Any]]:
     """The cases of the CSV with the passwords of their cells replaced (``hide_passwords``): the one reader of everything the package passes on;
     ``hide=False`` is for the check of the file alone (``refuse_secrets``).  A v4 export of the package is refused by the one check of the reference
     and import readers (``require_human_csv``).
@@ -565,7 +565,7 @@ def read_cases(data: bytes, hide: bool = True) -> list[dict[str, Any]]:
                        for text in expectations if service_expected(_BLANKS.split(text)[0])]
     if errors:
         raise CasesImportError("ZEPHYR_CSV_ROWS", "; ".join(errors), "" if cases else "no-cases")
-    return hide_passwords(cases)[0] if hide else cases
+    return hide_passwords(cases, headers)[0] if hide else cases
 
 
 def source_requirements(path: str, data: bytes, cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -684,7 +684,7 @@ def require_case_links(cases: list[dict[str, Any]], requirements: list[Mapping[s
                                                               for cause, rows in list(by_cause.items())[:12]))
 
 
-def marker_requirements(path: str, data: bytes, requirements: list[Mapping[str, Any]], links: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def marker_requirements(path: str, data: bytes, requirements: list[Mapping[str, Any]], links: list[Mapping[str, Any]], headers: bool = True) -> list[dict[str, Any]]:
     """The requirements of the merged marker of an import with documents — every requirement of the answer in its
     order (one no case links stays: new cases are written for it), then one per case linked to none (text the objective,
     else the name, provenance ``<csv>#строка N``); ``display_order`` 1..N again, as the plan requires."""
@@ -693,7 +693,7 @@ def marker_requirements(path: str, data: bytes, requirements: list[Mapping[str, 
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
     outside = [{"source_requirement_id": f"{OUTSIDE}{case['row']}", "text": case["objective"] if case["objective"].strip() else case["title"],
                 "provenance": [f"{path}#строка {case['row']}"], "digest": digest}
-               for case in read_cases(data) if not by_row[case["row"]]["source_requirement_ids"]]
+               for case in read_cases(data, headers=headers) if not by_row[case["row"]]["source_requirement_ids"]]
     return [{**item, "display_order": number} for number, item in enumerate([*kept, *outside], start=1)]
 
 
@@ -776,7 +776,7 @@ def _labelled(management: Mapping[str, Any], link: Mapping[str, Any]) -> Mapping
 
 
 def imported_value(path: str, data: bytes, links: list[Mapping[str, Any]] | None = None,
-                   requirements: list[Mapping[str, Any]] | None = None) -> dict[str, Any]:
+                   requirements: list[Mapping[str, Any]] | None = None, headers: bool = True) -> dict[str, Any]:
     """The skeleton of the import: the human fields of every case as the CSV has them (one exception: the label ``OBSOLETE_LABEL`` that code
     puts on a case with the verdict ``obsolete``), one source requirement per case.
 
@@ -787,7 +787,7 @@ def imported_value(path: str, data: bytes, links: list[Mapping[str, Any]] | None
     «вне документов» requirement) and the skeleton names the ``gaps``; without links it is the skeleton of stage 1."""
     from tools.batch_assembly import with_digest
 
-    cases, places, _values = hide_passwords(read_cases(data, hide=False))  # what the model and the files of the run get is hidden
+    cases, places, _values = hide_passwords(read_cases(data, hide=False), headers)  # what the model and the files of the run get is hidden
     by_row = {link["row"]: link for link in links or []}
     rows = []
     normalized: list[dict[str, Any]] = []  # the cells code fills in one way only; the check compares with them
@@ -913,11 +913,11 @@ def cases_path(root: Path) -> str | None:
     return str(value) if value else None
 
 
-def requirements_artifact(path: str, data: bytes) -> dict[str, Any]:
+def requirements_artifact(path: str, data: bytes, headers: bool = True) -> dict[str, Any]:
     """The answer of ``context-marker:requirements`` code builds from the CSV of an import: one requirement per case."""
     return {
         "schema_version": "5.0.0", "stage": "context-marker",
-        "artifacts": {"analytics_documentation": {"requirements": source_requirements(path, data, read_cases(data))},
+        "artifacts": {"analytics_documentation": {"requirements": source_requirements(path, data, read_cases(data, headers=headers))},
                       "source_code_and_diff": {"sources": [REQUIREMENTS_PLACEHOLDER]}},
         "warnings": [],
     }
@@ -936,7 +936,7 @@ def is_code_requirements(root: Path, attempt: Mapping[str, Any], value: Mapping[
         found = run_csv(root, attempt)
     except (CasesImportError, OSError, ValueError):
         return False
-    return found is not None and dict(value) == requirements_artifact(*found)
+    return found is not None and any(dict(value) == requirements_artifact(*found, headers=headers) for headers in (True, False))  # False: a run made before the headers
 
 
 def cases_view(root: Path) -> Path:
@@ -999,23 +999,41 @@ def answer_links(answer: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], li
 
 
 def run_skeleton(root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The skeleton of an import run as its CSV (and, with documents, the links of the requirements answer) gives it."""
+    """The skeleton of an import run as its CSV (and, with documents, the links of the requirements answer) gives it.  A run that recorded it by the rules
+    before the headers of HTTP goes on with what it recorded: every reader of the run gets one skeleton."""
     found = run_csv(root, attempt)
     if found is None:
         return None
-    if not docs_run(root):
-        return imported_value(*found)
-    requirements, links = answer_links(requirements_answer(root, str(attempt["attempt_id"])))
-    return imported_value(*found, links=links, requirements=requirements)
+    given: dict[str, Any] = {}
+    if docs_run(root):
+        given["requirements"], given["links"] = answer_links(requirements_answer(root, str(attempt["attempt_id"])))
+    value, recorded = imported_value(*found, **given), _recorded_skeleton(root, str(attempt["attempt_id"]))
+    if recorded is None or recorded == value:
+        return value
+    former = imported_value(*found, **given, headers=False)  # code computes both: a file of the run only chooses between them
+    return former if recorded == former else value
 
 
-def run_marker_requirements(root: Path, attempt: Mapping[str, Any], answer: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+def _recorded_skeleton(root: Path, attempt_id: str) -> Any:
+    """The skeleton the receipt of the attempt holds, as the file says it (the journal is not asked: its check of the receipt calls ``run_skeleton``); else None."""
+    from tools.confined_output import read_confined_bytes
+    from tools.run_receipts import receipt_target
+
+    root = Path(root).resolve()
+    try:
+        data = read_confined_bytes(project_of(root), root, receipt_target(root, attempt_id, "imported-cases"))
+        return None if data is None else json.loads(data).get("imported")
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def run_marker_requirements(root: Path, attempt: Mapping[str, Any], answer: Mapping[str, Any], headers: bool = True) -> list[dict[str, Any]] | None:
     """The requirements of the merged marker of an import with documents; None for any other run (the answer's own)."""
     if not docs_run(root):
         return None
     found = run_csv(root, attempt)
     requirements, links = answer_links(answer)
-    return marker_requirements(*found, requirements, links)
+    return marker_requirements(*found, requirements, links, headers)
 
 
 def check_requirements_answer(root: Path, attempt: Mapping[str, Any], value: Mapping[str, Any], scope: Any = None) -> None:
