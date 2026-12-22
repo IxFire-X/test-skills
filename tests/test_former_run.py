@@ -123,6 +123,17 @@ def test_a_former_run_of_a_nested_module_says_updated_of_a_build_file_of_the_roo
     assert closed["reason"] == "BASELINE_DRIFT" and UPDATED in closed["message"], closed
 
 
+def test_a_parent_build_file_with_a_secret_is_left_out_once_by_a_check_and_refused_by_a_scan(tmp_path: Path) -> None:
+    module = tmp_path / "services" / "api"
+    module.mkdir(parents=True)
+    build = tmp_path / "build.gradle"
+    build.write_text("publishing { password 'Qw3rty" + "Zx9' }\n", encoding="utf-8")
+    found = project_inventory.build_inventory(tmp_path, module, proved_dependency_files=[build], of_baseline=True)
+    assert [row["project_path"] for row in found["exclusions"]] == ["build.gradle"] and not found["files"]
+    with pytest.raises(project_inventory.InventoryError, match="local dependency is unsafe"):
+        project_inventory.build_inventory(tmp_path, module, proved_dependency_files=[build])
+
+
 @pytest.mark.parametrize("rules, name, text", [
     (_no_new_form, "src/api_client.py", FORM),  # this version takes less
     (_no_route, "src/routes.py", 'TOKEN = "/api/v1/token"\n'),  # and here more
