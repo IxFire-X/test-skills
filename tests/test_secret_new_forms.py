@@ -106,3 +106,16 @@ def test_a_new_form_in_a_document_stays_in_the_inventory(name: str) -> None:
 
 def test_a_pass_of_a_specification_stays_in_the_inventory() -> None:
     assert _rule("api/openapi.yaml", f"openapi: 3.0.0\nexample:\n  pass: {V}\n") is None
+
+
+@pytest.mark.parametrize("name", ["src/a.py", "src/Cfg.java"])
+def test_a_backtick_is_no_string_of_python_or_java(name: str) -> None:
+    assert _rule(name, f'HELP = "set password: `{V}`";') is None
+
+
+def test_a_pass_under_four_signs_is_no_password() -> None:
+    assert _rule("app.yml", "db:\n  pass: Zx9\n") is None
+
+
+def test_a_comment_after_a_pass_of_a_setting_does_not_hide_it() -> None:
+    assert _rule("app.yml", f"db:\n  pass: {V} # of the stand\n") == PASSWORD
