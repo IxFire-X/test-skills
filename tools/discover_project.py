@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only deterministic inventory of runnable project modules."""
 from __future__ import annotations
-import hashlib, json, re, tomllib, xml.etree.ElementTree as ET
+import fnmatch, hashlib, json, posixpath, re, tomllib, xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -89,20 +89,25 @@ def _parse(p: Path) -> Any:
     if p.name == "pom.xml": return ET.fromstring(text)
     return text
 def _xml_name(element: ET.Element) -> str: return element.tag.rsplit("}", 1)[-1]
-def _safe_module_ref(value: Any) -> bool:
+def _safe_module_ref(value: Any, depth: int = 0) -> bool:
+    """A module of a pom by a relative path that stays in the project; ``depth``: the folders between the root and the pom (a flat layout names ``../core``)."""
     if not isinstance(value, str): return False
     value=value.strip()
     if not value or "\\" in value or value.startswith("/") or re.match(r"^[A-Za-z]:",value): return False
-    return not any(part in {"", ".", ".."} or any(char in part for char in ':*?"<>|') for part in value.split("/"))
+    for part in value.split("/"):
+        if part in {"", "."} or any(char in part for char in ':*?"<>|'): return False
+        depth += -1 if part == ".." else 1
+        if depth < 0: return False
+    return True
 def _maven_refs(data: ET.Element) -> list[str]:
     return [module.text.strip() for modules in data if _xml_name(modules)=="modules" for module in modules if _xml_name(module)=="module"]
-def _validate_maven(data: ET.Element) -> None:
+def _validate_maven(data: ET.Element, depth: int = 0) -> None:
     if _xml_name(data)!="project": raise ValueError
     for modules in data:
         if _xml_name(modules)!="modules": continue
         if modules.text and not modules.text.isspace(): raise ValueError
         for module in modules:
-            if _xml_name(module)!="module" or list(module) or not _safe_module_ref(module.text): raise ValueError
+            if _xml_name(module)!="module" or list(module) or not _safe_module_ref(module.text, depth): raise ValueError
             if module.tail and not module.tail.isspace(): raise ValueError
 def _own_pack_root(root: Path) -> Path | None:
     """The folder of this skill pack when it lies inside the project (HOW-TO-USE allows it beside the project's files) —
@@ -123,20 +128,34 @@ def _refs(p: Path, data: Any) -> list[str]:
     if p.name.startswith("settings.gradle") or p.name.startswith("build.gradle"): return [x.replace(":","/").lstrip("/") for x in re.findall(r"include\s*[('\"]+\s*([^'\")]+)",data)]
     if p.name=="go.work": return re.findall(r"\./[^\s)]+",data)
     return []
-def _safe_parse(root: Path, manifests: Sequence[Path]) -> tuple[dict[Path,Any],list[str]]:
-    parsed={}; errors=[]
+SAMPLE_BUILD = "файл сборки не разобран"  # ``ready`` shows the warnings that carry it
+_SAMPLE_FOLDERS = frozenset({"testdata", "fixtures", "examples"})
+def _sample_build(rel: str) -> bool:
+    """A build file under ``src/test`` or in a folder of test data or examples: a sample the project reads, not a build of it."""
+    folders = rel.casefold().split("/")[:-1]
+    return not _SAMPLE_FOLDERS.isdisjoint(folders) or ("src", "test") in zip(folders, folders[1:])
+def _safe_parse(root: Path, manifests: Sequence[Path]) -> tuple[dict[Path,Any],list[str],list[str]]:
+    """``(what reads, errors, warnings)``: a sample that does not read and no build names as its module warns."""
+    parsed={}; failed=[]
     for p in manifests:
         try:
             value=_parse(p)
             if p.name in {"package.json","pyproject.toml"} and not isinstance(value,dict): raise ValueError
-            if p.name=="pom.xml": _validate_maven(value)
+            if p.name=="pom.xml": _validate_maven(value, len(p.relative_to(root).parts) - 1)
             if p.name=="package.json" and "workspaces" in value:
                 work=value["workspaces"]
                 refs=work.get("packages") if isinstance(work,dict) else work
                 if not isinstance(refs,list) or not all(isinstance(item,str) for item in refs): raise ValueError
             parsed[p]=value
-        except (json.JSONDecodeError, tomllib.TOMLDecodeError, ET.ParseError, StrictJsonError, ValueError): errors.append(f"invalid manifest: {_rel(root,p)}")
-    return parsed,errors
+        except (json.JSONDecodeError, tomllib.TOMLDecodeError, ET.ParseError, StrictJsonError, ValueError): failed.append(p)
+    named = [posixpath.normpath(posixpath.join(_rel(root, p.parent), ref)) for p, data in parsed.items() for ref in _refs(p, data)]  # the folders (or workspace patterns) builds name
+    errors=[]; warnings=[]
+    for p in failed:
+        rel = _rel(root, p)
+        if _sample_build(rel) and not any(fnmatch.fnmatchcase(_rel(root, p.parent), ref) for ref in named):
+            warnings.append(f"{''.join(c if c.isprintable() else '?' for c in rel)}: {SAMPLE_BUILD} — образец среди тестовых данных или примеров, модулем не считается")
+        else: errors.append(f"invalid manifest: {rel}")
+    return parsed,errors,warnings
 def _id(rel: str) -> str:
     return module_id_for(rel)
 def _declared_legacy_ids(root: Path) -> dict[str,str]:
@@ -359,7 +378,7 @@ def _source_question(module: dict[str, Any]) -> dict[str, Any]:
         ],
     }
 def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
-    parsed,errors=_safe_parse(root,manifests)
+    parsed,errors,samples=_safe_parse(root,manifests)
     by={}
     for p in parsed:
         if p.name not in WORKSPACE_MANIFESTS: by.setdefault(p.parent,[]).append(p)
@@ -422,7 +441,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[s
     # A folder with one manifest of another stack and no source folder (`examples/package.json` beside a Python package) is no module.
     sourced={m["stack"].get("language") for m in modules if m["_source_ready"] and not m.get("_auto_root")}  # the root taken by itself is no source folder of its own
     foreign=[m for m in modules if sourced and (not m.get("paths") or m.get("_auto_root")) and len(m["detected_from"])==1 and m["stack"].get("language") not in sourced|{None}]
-    warnings=[f"{m['root']}: найден по {m['detected_from'][0]}, исходников нет — модулем не считается; нужен — объявите его в .skillsrc" for m in foreign]
+    warnings=samples+[f"{m['root']}: найден по {m['detected_from'][0]}, исходников нет — модулем не считается; нужен — объявите его в .skillsrc" for m in foreign]
     for m in foreign:
         qs=[q for q in qs if not q["field"].startswith(f"modules.{m['id']}.")]; unresolved={f for f in unresolved if not f.startswith(f"modules.{m['id']}.")}
     return [m for m in modules if m not in foreign],qs,warnings,errors,unresolved

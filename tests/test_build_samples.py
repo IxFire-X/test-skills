@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import ready
+from tools import ready, run_pipeline
 from tools.discover_project import discover_project
 
 POM = '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>{name}</artifactId><version>1</version>{more}</project>'
@@ -69,3 +69,11 @@ def test_ready_names_the_build_file_of_the_samples_it_left_out(tmp_path: Path) -
     report = ready.check(project, ["docs/r.md"], "cases-only-v1", None)
     said = [row for row in report["checks"] if "src/test/resources/fx/package.json" in row["message"]]
     assert report["status"] == "READY" and [row["level"] for row in said] == ["WARN"], report["checks"]
+
+
+def test_scan_says_the_build_file_of_the_samples_it_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, {"src/test/resources/fx/package.json": TWICE, "docs/r.md": "FR-1. Returns a list.\n"})
+    printed: list[dict] = []
+    monkeypatch.setattr(run_pipeline, "_print", printed.append)
+    code = run_pipeline.main(["scan", "--project", str(project), "--profile", "cases-only-v1", "--docs", "docs/r.md"])
+    assert code == 0 and [line for line in printed[-1].get("warnings", []) if "src/test/resources/fx/package.json" in line], printed[-1]

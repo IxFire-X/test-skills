@@ -535,9 +535,13 @@ def module_unknown(modules: Sequence[Mapping[str, Any]], module_id: str | None) 
             f"--module {run_scan.printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids))
 
 
-def check_module(project: Path, module_id: str | None, autotests: bool = True, code: str | None = None) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
+def check_module(project: Path, module_id: str | None, autotests: bool = True, code: str | None = None,
+                 samples: list[str] | None = None) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
+    """``samples`` receives the lines about the build files of test data and examples that the look at the project could not read."""
     held: list[dict[str, Any]] | None = None
     discovery = None if (Path(project) / ".skillsrc").is_file() else discover_project.discover_project(Path(project).resolve())  # the project is looked at once: for the question and for the choice
+    if samples is not None and discovery is not None:
+        samples.extend(line for line in discovery.get("warnings") or [] if discover_project.SAMPLE_BUILD in line)
     if module_id is None and discovery is None:  # the file is read once for the question and for the choice
         try:
             held = _modules(project, None)
@@ -893,8 +897,9 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
     no_module = any(row["id"] == "skillsrc" and (row.get("details") or {}).get("no_module") for row in out)  # the skillsrc row said it; no second stop
     if skillsrc_stopped or no_module:
         return
+    samples: list[str] = []
     try:
-        module_row, selected = check_module(project, module, requested == PROFILE_LOCAL_PILOT, target)
+        module_row, selected = check_module(project, module, requested == PROFILE_LOCAL_PILOT, target, samples)
     except (OSError, ValueError) as error:  # .skillsrc that does not read, a question of init no answer is given to: the questions of .skillsrc are ready's, scan asks its own
         if not full:
             plan["halt"] = "module"
@@ -902,6 +907,9 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if isinstance(error, init_skillsrc.NeedsInput) else f".skillsrc не читается: {type(error).__name__}: {shown_word(error, '.skillsrc: текст ошибки разбора')}"
         module_row, selected = _row("module", CASES, "STOP", said, _init_command(project, module, requested == PROFILE_LOCAL_PILOT, target)), None
     out.append(module_row)
+    if samples:
+        out.append(_row("build:samples", CASES, "WARN", "; ".join(samples[:5]) + (f" …и ещё {len(samples) - 5}" if len(samples) > 5 else ""),
+                        "если это настоящий модуль, поправьте файл или объявите модуль в .skillsrc"))
     plan["module"] = selected
     if selected is None:
         return
