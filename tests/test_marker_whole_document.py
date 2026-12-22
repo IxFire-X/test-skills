@@ -1,0 +1,84 @@
+"""A document taken by a section (``--docs file#Section``): the step that reads the documents reads the whole file beside the view of the section, so it does not ask the
+analyst about what the next section says.  The requirements stay those of the section; a file the step cannot hold leaves the section alone, and the run says so."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.helpers_run import api_with_capsys, openspec_scan
+from tests.test_section_place import DOC, SECTION, TEXT
+from tests.test_task_docs_context import _write
+from tools import run_scan, step_size
+from tools.context_marker_parts import plan
+
+READS_DOCUMENTS = ("context-marker:baseline", "context-marker:requirements")
+NEIGHBOUR = TEXT.replace("LIST-1. Список отдаёт страницы по 20 записей.\n", "LIST-1. Список отдаёт страницы по 20 записей.\n" + "Про соседа.\n" * 2000)  # the section beside weighs the file down
+
+
+def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, *, text: str = NEIGHBOUR, parts: bool = False, budget: int | None = None) -> Path:
+    """A scan of the section ``Вход`` of *text*; ``parts``: more context than one batch holds, the marker goes in parts; ``budget``: the input of a step."""
+    _write(project, DOC, text)
+    if budget is not None:
+        _write(project, ".skillsrc", json.dumps({"project": {"name": "p", "language": "python"}, "limits": {"step_input_bytes": budget}}))
+    if parts:
+        monkeypatch.setattr(run_scan, "_SCAN_CONTEXT_BYTE_BUDGET", 4000)
+        for index in range(4):
+            _write(project, f"openspec/specs/a{index}/spec.md", "## Requirements\n### Requirement: R\nText.\n#### Scenario: S\n- WHEN a\n- THEN b\n" + "x " * 1500)
+    return Path(openspec_scan(project, monkeypatch, [f"{DOC}#{SECTION}"])["run_root"])
+
+
+def _prepared(capsys: pytest.CaptureFixture[str], root: Path, stage: str) -> tuple[dict[str, Any], list[Path]]:
+    """``read`` of the answer of ``prepare`` and the files of its list."""
+    capsys.readouterr()
+    code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", stage])
+    assert code == 0, out
+    read = out["result"]["read"]
+    return read, [Path(row["path"]) for row in json.loads(Path(read["list_path"]).read_text(encoding="utf-8"))["files"]]
+
+
+def _view(root: Path) -> Path:
+    return next((root / "doc-sections").glob("*.md"))
+
+
+@pytest.mark.parametrize("stage", READS_DOCUMENTS)
+def test_the_marker_reads_the_whole_file_beside_the_view_of_the_section(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stage: str) -> None:
+    parts = stage.endswith("requirements")
+    root = _scan(tmp_path, monkeypatch, text=TEXT, parts=parts)
+    read, files = _prepared(capsys, root, stage)
+    assert files.index(tmp_path / DOC) == files.index(_view(root)) + 1
+    assert "note" not in read
+
+
+def test_the_step_size_of_the_marker_counts_the_whole_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _scan(tmp_path, monkeypatch)
+    read, _files = _prepared(capsys, root, "context-marker:baseline")
+    size = (tmp_path / DOC).stat().st_size
+    assert read["bytes"] > size  # the answer of prepare
+    assert tmp_path / DOC in step_size.journal_files(tmp_path, root.name, "context-marker", None)  # the journal before the call
+    assert plan(root)["parts"][0]["bytes"]["requirements"] > size  # the step as status and the parts plan it
+
+
+def test_a_file_the_step_cannot_hold_stays_the_section_and_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _scan(tmp_path, monkeypatch, budget=40_000)  # the role, the inventory and the view fit; the file of some 45 KB does not
+    size = (tmp_path / DOC).stat().st_size
+    read, files = _prepared(capsys, root, "context-marker:baseline")
+    assert _view(root) in files and tmp_path / DOC not in files
+    assert read["note"] == (f"Документ {DOC} целиком ({round(size / 1024)} КБ) в шаг разметки не помещается: она читает только названный раздел "
+                            "и может спросить о том, что написано в соседнем.")
+
+
+def test_a_code_part_of_the_marker_reads_no_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _scan(tmp_path, monkeypatch, text=TEXT, parts=True)
+    _prepared(capsys, root, "context-marker:requirements")
+    line = TEXT.splitlines()[8]
+    answer = {"schema_version": "5.0.0", "stage": "context-marker", "warnings": [], "artifacts": {
+        "analytics_documentation": {"requirements": [{"source_requirement_id": "SREQ-0001", "display_order": 1, "text": line, "provenance": [f"{DOC}:9"], "digest": "sha256:" + "0" * 64}]},
+        "source_code_and_diff": {"sources": ["(none) — no authorized source files"]}}}
+    (root / "incoming" / "context-marker-requirements.json").write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
+    code, out = api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", "context-marker:requirements"])
+    assert code == 0, out
+    _read, files = _prepared(capsys, root, "context-marker:batch-001")
+    assert tmp_path / DOC not in files and not any(path.parent.name == "doc-sections" for path in files)
