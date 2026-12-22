@@ -11,7 +11,7 @@ import pytest
 
 from tests.helpers_project import ADD, BASE, PROPOSAL, openspec_project, write
 from tests.test_task_docs_context import _context_paths
-from tools import api, run_pipeline
+from tools import api, run_pipeline, run_scan, scan_plan
 
 CHANGE = "openspec/changes/add-search"
 OTHER = "openspec/specs/pets/spec.md"  # an area the change does not touch
@@ -99,3 +99,25 @@ def test_a_renamed_requirement_of_an_area_with_no_specification_says_there_is_no
 @pytest.mark.parametrize("target", ["../project/src/main", "openspec/../../src"])
 def test_a_target_outside_the_module_is_still_refused(tmp_path: Path, target: str) -> None:
     assert _scan(_project(tmp_path), "--target", target, expect=2)["code"] == "SOURCE_TARGET_INVALID"
+
+
+def test_ready_previews_the_same_context_as_scan_takes(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    plan = scan_plan.build_plan(project, [CHANGE], profile="cases-only-v1", target="src/main")
+    ids, _skipped, _budget, _templates = run_scan.context_preview(plan["inventory"], project, project, plan["docs"], "src/main")
+    by_id = {item["opaque_id"]: item["project_path"] for item in plan["inventory"]["files"]}
+    assert BASE in {by_id[opaque] for opaque in ids}
+
+
+def test_a_file_of_the_change_that_is_no_document_stays_with_a_target(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    write(project, f"{CHANGE}/.openspec.yaml", "schema: spec-driven\n")
+    assert f"{CHANGE}/.openspec.yaml" in _context_paths(_scan(project, "--target", "src/main"))
+
+
+def test_a_modified_requirement_of_an_area_with_no_specification_says_there_is_none(tmp_path: Path) -> None:
+    project = _project(tmp_path, "## MODIFIED Requirements\n### Requirement: Fax\nKeep a fax twice.\n#### Scenario: Ok\n- WHEN saved\n- THEN shown\n")
+    (project / BASE).unlink()
+    payload = _scan(project, expect=2)
+    assert payload["code"] == "OPENSPEC_SOURCE_CONFLICT" and "не прочитана" in payload["message"] and "MODIFIED is not in the baseline" not in payload["message"], payload
+

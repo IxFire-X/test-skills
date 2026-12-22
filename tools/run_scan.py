@@ -668,6 +668,16 @@ def _filter_context(inventory: Mapping[str, Any], project: Path, selected_ids: l
         "ids": [item["opaque_id"] for item in came], "paths": [item["project_path"] for item in came], "bytes": sum(int(item["size"]) for item in came), "unfound": found["unfound"]}
 
 
+def _uncut_ids(inventory: Mapping[str, Any], documents: Sequence[str], target: str | None) -> list[str]:
+    """The ids of the change and its specifications that ``--target`` has cut off (``build_context.openspec_uncut``); none without ``--target``: the whole module is there."""
+    if target is None:
+        return []
+    from tools.build_context import openspec_uncut  # the context module is above scan's helpers: read only where --target cuts
+
+    by_path = {str(item["project_path"]): str(item["opaque_id"]) for item in inventory["files"]}
+    return [by_path[path] for path in openspec_uncut(list(documents), list(by_path))]
+
+
 def _without_cases_csv(ids: list[str], inventory: Mapping[str, Any], *paths: str | None) -> list[str]:
     """The CSV of ``--cases`` (the model gets its skeleton) and of ``--reference`` (a hint) is never context of a model; the inventory keeps it."""
     named = {str(item["opaque_id"]) for item in inventory["files"] if item["project_path"] in paths and item["project_path"]}
@@ -680,6 +690,7 @@ def context_preview(inventory: Mapping[str, Any], project: Path, module_root: Pa
     task_ids, other_task_ids, _summary, _warnings = _task_document_scope(inventory, project, docs, module_root=module_root, cases=bool(cases))
     selected = [opaque for opaque in _context_scope_ids(inventory, project, module_root, target) if opaque not in other_task_ids]
     selected += [opaque for opaque in task_ids if opaque not in selected]
+    selected += [opaque for opaque in _uncut_ids(inventory, _summary.get("task_documents", []), target) if opaque not in selected]
     selected = _without_cases_csv(selected, inventory, cases and relative_to_project(project.resolve(), cases))
     budget = _scan_context_budget(inventory, project)
     kept, skipped, templates = _filtered_context(inventory, project, module_root, selected, task_ids, budget, own_tests(project, inventory)[0])
@@ -1103,6 +1114,7 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
     # the task document of --docs always goes to the model; the other tasks of to_do do not.
     selected_ids = [opaque for opaque in selected_ids if opaque not in other_task_ids]
     selected_ids += [opaque for opaque in task_ids if opaque not in selected_ids]
+    selected_ids += [opaque for opaque in _uncut_ids(frozen_inventory, context_summary.get("task_documents", []), getattr(args, "target", None)) if opaque not in selected_ids]
     context_summary["document_sections"] = _write_section_views(project, run_root, getattr(args, "docs", None), frozen_inventory)
     by_id = {str(item["opaque_id"]): str(item["project_path"]) for item in frozen_inventory["files"]}
     reference = _reference_cases(project, getattr(args, "reference", None))

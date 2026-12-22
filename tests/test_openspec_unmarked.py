@@ -29,9 +29,9 @@ def test_a_modified_on_a_baseline_without_requirements_has_its_own_cause_naming_
     assert said.startswith("MODIFIED on an unmarked baseline") and "owners" in said
 
 
-def test_a_modified_in_an_area_without_a_spec_keeps_the_old_cause(tmp_path: Path) -> None:
+def test_a_modified_in_an_area_whose_spec_the_run_does_not_read_says_so(tmp_path: Path) -> None:
     project = _project(tmp_path, PROSE, MODIFY + SEARCH)
-    assert _said(_entries(project, [DELTA])).startswith("MODIFIED is not in the baseline")
+    assert _said(_entries(project, [DELTA])).startswith("спецификация области owners не прочитана")  # v0.11: the author is not blamed for a spec the run has not read
 
 
 def test_the_scan_stop_says_the_baseline_is_not_marked_not_to_check_the_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

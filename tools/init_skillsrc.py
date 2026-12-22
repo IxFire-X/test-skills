@@ -510,7 +510,7 @@ def _is_tests_only(question: Mapping[str, Any]) -> bool:
 
 def _context_candidates(root: Path, modules: Mapping[str, Mapping[str, Any]], module_id: str) -> list[str]:
     """The folders of the other modules a tests-only module may read the application's code from."""
-    from tools.project_inventory import context_root_problem
+    from tools.project_inventory import context_root_problem  # the inventory is above init: read where a folder of a sibling is judged
 
     module_root = root / str((modules.get(module_id) or {}).get("root") or ".")
     return sorted(str(other.get("root")) for other_id, other in modules.items() if other_id != module_id
@@ -580,7 +580,7 @@ def for_cases_only(root: Path, discovery: Mapping[str, Any], selected: str | Non
     """*discovery* without the questions a run of cases only has no use for, of the module of the task (*selected*; all of them when none is named): the build tool and the test
     runner; the folder of the code where the request named it (*code*) or, for a module with tests only, where there is no other folder to choose.  The address of the stand is
     asked by ``_tests_only_context`` alone, which is told the same."""
-    from tools.module_ids import current_id
+    from tools.module_ids import current_id  # read only where a module is named
 
     modules = {str(module.get("id")): module for module in discovery.get("modules", []) if isinstance(module, Mapping)}
     chosen = None if selected is None else current_id(list(modules.values()), selected)
@@ -600,7 +600,7 @@ def for_cases_only(root: Path, discovery: Mapping[str, Any], selected: str | Non
 
 def _of_the_task(found: list[tuple[str, str]], discovery: Mapping[str, Any], selected: str | None) -> list[tuple[str, str]]:
     """The rows of *found* that are of the module of the task (all when none is named)."""
-    from tools.module_ids import current_id
+    from tools.module_ids import current_id  # read only where a module is named
 
     chosen = None if selected is None else current_id([module for module in discovery.get("modules", []) if isinstance(module, Mapping)], selected)
     return [row for row in found if chosen is None or row[0] == chosen]
@@ -608,7 +608,7 @@ def _of_the_task(found: list[tuple[str, str]], discovery: Mapping[str, Any], sel
 
 def _unasked_builds(discovery: Mapping[str, Any], existing: Mapping[str, Any] | None, selected: str | None) -> list[tuple[str, list[tuple[str, str]]]]:
     """``(module id, [(tool, its file)])`` of the modules of the task with two build tools and none written in ``.skillsrc``."""
-    from tools.module_ids import current_id
+    from tools.module_ids import current_id  # read only where a module is named
 
     written = {str(module.get("id")): module for module in (normalize_skillsrc(existing)["modules"] if existing is not None else [])}
     modules = [module for module in discovery.get("modules", []) if isinstance(module, Mapping)]

@@ -510,6 +510,20 @@ def openspec_change_only(docs: list[str], paths: list[str], cases: bool = False)
     return sorted(path for path in areas if path in paths and path not in docs)
 
 
+def openspec_uncut(docs: list[str], paths: list[str]) -> list[str]:
+    """Of ``paths`` (the inventory) what ``--target`` may not cut out of the context: the files of the change ``docs`` selects and ``openspec/specs`` of the areas its deltas change — the cases are written from
+    them, ``--target`` narrows the code alone."""
+    selected = openspec_selected_changes(docs)
+    areas = {match.group(4) for path in paths if (match := _OPENSPEC_PATH.fullmatch(path)) and match.group(3) in selected}
+    folders = tuple([f"openspec/changes/{name}/" for name in selected] + [f"openspec/specs/{area}/" for area in areas])
+    return sorted(path for path in paths if path.startswith(folders)) if folders else []
+
+
+def _unread(area: str, path: str) -> "RequirementConflict":
+    """A change compared with a specification the run does not read: no fault of its author, and the refusal says which file is not there."""
+    return RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"спецификация области {area} не прочитана (openspec/specs/{area}/spec.md): сверить изменение не с чем — {path}", "baseline-unread")
+
+
 _ARCHIVE_DELTA = re.compile(r"^openspec/changes/archive/([^/]+)/specs/(.+)/spec\.md$")
 
 
@@ -685,6 +699,8 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
             applied[path.split("/")[2]] += 1
             changed[new_key] = ("RENAMED", baseline[new_key]["text"])
             continue
+        if key[0] not in based:
+            raise _unread(key[0], path)
         if key not in baseline or new_key in baseline:
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"rename does not match baseline: {path} — {key[1]} -> {new_name}{_close(baseline, key)}", "rename-mismatch")
         row = baseline.pop(key)
@@ -708,6 +724,8 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
                              + (f"; ближайшие: {', '.join(f'«{name}»' + _at(baseline, key[0], name) for name in names)}" if names else "")))
             seen.add(key)
             continue
+        if operation == "MODIFIED" and have is None and key[0] not in based:
+            raise _unread(key[0], row["path"])
         if operation == "MODIFIED" and have is None:
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"MODIFIED is not in the baseline: {where}{_close(baseline, key)}", "modified-missing")
         if operation == "ADDED" and have is not None and not _same(have["text"], row["text"]) and key[0] in based_only:

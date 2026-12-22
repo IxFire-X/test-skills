@@ -128,7 +128,7 @@ def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, 
 
         choice = module_choice(project) if module is None else None  # several modules and none named: that is the answer asked for, not a question about one of them
         if choice is None and status == "needs_input" and receipt.get("questions"):
-            from tools.init_skillsrc import answers_hint
+            from tools.init_skillsrc import answers_hint  # the words of the question are init's; loaded only where a scan waits for an answer
 
             choice = answers_hint(project, receipt["questions"], module)  # what is asked and how to answer it
         _print(_durable_status(project, run_root, stage="skillsrc", status=status, reason=status, **({"fix": choice} if choice else {})))
