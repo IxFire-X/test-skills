@@ -100,10 +100,11 @@ def _pack_root_in(root: Path) -> Path | None:
         return None
 
 
-def _init_command(project: Path, module: str | None = None) -> str:
+def _init_command(project: Path, module: str | None = None, autotests: bool = True, code: str | None = None) -> str:
     """The command that writes ``.skillsrc``; a module the rules read as a secret is left out of it (the command then names no module: the person adds the one the file holds)."""
     named = module if module and quoted_line_rule("", module) is None else None
-    return f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + (f" --module {run_scan.printed(named)}" if named else "")
+    return (f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + (f" --module {run_scan.printed(named)}" if named else "")
+            + init_skillsrc.request_words(autotests, code))
 
 
 def _id(module: Mapping[str, Any]) -> str:
@@ -165,8 +166,17 @@ def check_skillsrc(project: Path, module: str | None = None, autotests: bool = T
     """Validity of .skillsrc and its drift from the project, through the existing init flow (no write)."""
     builds: list[tuple[str, list[tuple[str, str]]]] = []
     taken: list[tuple[str, str]] = []
-    rows = _skillsrc_rows(project, module, autotests, code, builds, taken)
-    return rows + [_code_folder_row(name, folder) for name, folder in taken] + [_build_tool_row(name, files) for name, files in builds]
+    offered: list[tuple[str, list[str]]] = []
+    rows = _skillsrc_rows(project, module, autotests, code, builds, taken, offered)
+    return (rows + [_code_folder_row(name, folder) for name, folder in taken] + [_module_folders_row(name, folders) for name, folders in offered]
+            + [_build_tool_row(name, files) for name, files in builds])
+
+
+def _module_folders_row(module: str, folders: Sequence[str]) -> dict[str, Any]:
+    """A module of tests with folders of its own beside them: whether the application is there is the person's word, and the answer for it is said."""
+    name, said = shown_word(module, ".skillsrc: id модуля"), [shown_word(folder, "папка кода") for folder in folders]
+    return _row("skillsrc:module-folders", CASES, "WARN", f"Если приложение лежит в самом модуле {name} (папки с кодом: {', '.join(said)}), ответьте вместо этого "
+                f"{{\"module:{name}:paths.source\": \"{','.join(said)}\"}}.")
 
 
 def _code_folder_row(module: str, folder: str) -> dict[str, Any]:
@@ -183,7 +193,8 @@ def _build_tool_row(module: str, files: Sequence[tuple[str, str]]) -> dict[str, 
     return _row("skillsrc:build-tool", EXECUTION, "OK", f"Сборщик: {where}в проекте есть и {said}. Для кейсов это неважно — не спрашиваю. Для автотестов уточнить, какой из них рабочий.")
 
 
-def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]]) -> list[dict[str, Any]]:
+def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]],
+                   offered: list[tuple[str, list[str]]]) -> list[dict[str, Any]]:
     unreadable = skillsrc_manifest.skillsrc_file_problem(Path(project) / ".skillsrc")  # the scan's SKILLSRC_UNREADABLE, seen here first
     if unreadable is not None:
         return [_row("skillsrc", CASES, "STOP", f"SKILLSRC_UNREADABLE: {unreadable}", fixes.fix_for("SKILLSRC_UNREADABLE"))]
@@ -197,17 +208,18 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
     if legacy is not None:
         keys = legacy or ["в файле нет limits, review, service_url_env, paths.include, projection — переносить нечего"]
         return [_row("skillsrc", CASES, "STOP", ".skillsrc в старом формате YAML: пакет читает JSON",
-                     "переименуйте .skillsrc в .skillsrc.yaml.bak, создайте новый: " + _init_command(project, module) + " --write; затем перенесите в него "
+                     "переименуйте .skillsrc в .skillsrc.yaml.bak, создайте новый: " + _init_command(project, module, autotests, code) + " --write; затем перенесите в него "
                      "значения этих ключей (в JSON): " + " | ".join(keys), {"legacy_yaml_keys": keys})]
     receipt = init_skillsrc.ensure_skillsrc(Path(project), {}, write=False, selected_module=module, autotests=autotests, code=code)
     builds.extend(receipt.get("_builds") or [])
     taken.extend(receipt.get("_taken") or [])
+    offered.extend(receipt.get("_offered") or [])
     status = receipt.get("status")
     if receipt.get("_appended") and status in {"preview", "needs_input"}:  # the file has no module of the task: scan adds it, the written ones stay
         if status == "preview":
             return [_row("skillsrc", CASES, "OK", f".skillsrc валиден; модуля {shown_word(receipt['_appended'], '--module')} в нём нет — первый scan допишет его по проекту, записанные модули не тронет")]
         return [_row("skillsrc", CASES, "STOP", f"в .skillsrc нет модуля {shown_word(receipt['_appended'], '--module')}: " + _question_text(receipt.get("questions")),
-                     init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module), {"questions": receipt.get("questions")})]
+                     init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module, autotests, code), {"questions": receipt.get("questions")})]
     if module is None and (status == "conflict" or status == "needs_input" and not (Path(project) / ".skillsrc").is_file()) and module_choice(project):
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
     if status == "error" and receipt.get("_fix") and stack_catalog.NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop, with or without a .skillsrc: no module of a supported stack
@@ -216,7 +228,7 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
         return [_row("skillsrc", CASES, "OK", ".skillsrc нет — первый scan создаст его по проекту")] if status in {"preview", "created"} else \
             [_row("skillsrc", CASES, "STOP", ".skillsrc не создаётся: " + (_question_text(receipt.get("questions")) if status == "needs_input"
                                                                          else f"{status} {shown_word(receipt.get('errors') or receipt.get('questions'), '.skillsrc: вопросы разбора')}"),
-                  init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module) if status == "needs_input" else _init_command(project, module))]
+                  init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module, autotests, code) if status == "needs_input" else _init_command(project, module, autotests, code))]
     if status in {"unchanged", "preview"}:
         return [_row("skillsrc", CASES, "OK", ".skillsrc валиден и совпадает с проектом")]
     proposal = receipt.get("proposal")
@@ -224,7 +236,7 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
         diff = proposal.get("structural_diff")
         approval = {"approval_id": "ready-" + str(proposal["proposed_digest"]).removeprefix("sha256:")[:12],
                     "original_digest": proposal["original_digest"], "proposed_digest": proposal["proposed_digest"]}
-        fix = ("сохраните approval в файл и подтвердите замену: " + _init_command(project, module)
+        fix = ("сохраните approval в файл и подтвердите замену: " + _init_command(project, module, autotests, code)
                + ' --write --replacement-approval <файл approval> --immutable-evidence-dir <каталог для копии прежнего .skillsrc>')
         changed = {str(row.get("path")) for row in diff or [] if isinstance(row, Mapping)}
         before, after = _test_change(project)
@@ -239,11 +251,11 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
         return [_row("skillsrc", CASES, "OK", ".skillsrc валиден; scan возьмёт его как есть (обнаружение по проекту не однозначно)",
                      None, {"questions": receipt.get("questions")})]
     if status == "conflict":
-        return [_row("skillsrc", CASES, "STOP", f".skillsrc требует ответа ({status})", init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module),
+        return [_row("skillsrc", CASES, "STOP", f".skillsrc требует ответа ({status})", init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module, autotests, code),
                      {"questions": receipt.get("questions")})]
     if receipt.get("_fix"):  # a foreign file — what is wrong in it (the key or the line) and the way out
         return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {shown_word(receipt.get('_message'), '.skillsrc: текст ошибки разбора')}", str(receipt["_fix"]))]
-    return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {', '.join(map(str, receipt.get('errors') or [status]))}", _init_command(project, module) + " --write")]
+    return [_row("skillsrc", CASES, "STOP", f".skillsrc невалиден: {', '.join(map(str, receipt.get('errors') or [status]))}", _init_command(project, module, autotests, code) + " --write")]
 
 
 def _test_change(project: Path) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
@@ -285,7 +297,7 @@ def proposed_modules(project: Path, selected: str | None = None, known_only: boo
     if known_only and selected is not None:
         if module_ids.select(discovery.get("modules", []), selected) is None:  # a name the project does not know: no question about the others, select_module says so
             return []
-    discovery, _taken = init_skillsrc.with_code_folders(root, discovery, not autotests)  # as the first scan writes it: of cases only, the one folder of code is its sources
+    discovery, _taken, _offered = init_skillsrc.with_code_folders(root, discovery, not autotests)  # as the first scan writes it: of cases only, the one folder of code is its sources
     if not autotests:  # and what only autotests need is not asked
         discovery = init_skillsrc.for_cases_only(root, discovery, selected, code)
     discovery, _omitted = init_skillsrc.omit_foreign_open(discovery, selected)  # a module outside the task with a question is not written
@@ -872,7 +884,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         except skillsrc_manifest.SkillsrcError as error:
             out.append(stop_of(error, "skillsrc"))
         except (OSError, ValueError) as error:  # a file that does not read, an answer init cannot give
-            out.append(_row("skillsrc", CASES, "STOP", f"{type(error).__name__}: {shown_word(error, '.skillsrc: текст ошибки разбора')}", _init_command(project, module)))
+            out.append(_row("skillsrc", CASES, "STOP", f"{type(error).__name__}: {shown_word(error, '.skillsrc: текст ошибки разбора')}", _init_command(project, module, requested == PROFILE_LOCAL_PILOT, target)))
     no_module = any(row["id"] == "skillsrc" and (row.get("details") or {}).get("no_module") for row in out)  # the skillsrc row said it; no second stop
     if skillsrc_stopped or no_module:
         return
@@ -883,7 +895,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
             plan["halt"] = "module"
             return
         said = "модуль назвать нельзя, пока нет ответа на вопрос строки skillsrc" if isinstance(error, init_skillsrc.NeedsInput) else f".skillsrc не читается: {type(error).__name__}: {shown_word(error, '.skillsrc: текст ошибки разбора')}"
-        module_row, selected = _row("module", CASES, "STOP", said, _init_command(project, module)), None
+        module_row, selected = _row("module", CASES, "STOP", said, _init_command(project, module, requested == PROFILE_LOCAL_PILOT, target)), None
     out.append(module_row)
     plan["module"] = selected
     if selected is None:

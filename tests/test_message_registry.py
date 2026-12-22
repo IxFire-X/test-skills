@@ -80,6 +80,8 @@ ROWS = (
       Q + "test_the_row_of_an_older_yaml_does_not_print_a_secret_of_it", Q + "test_an_interpreter_that_is_a_secret_is_not_in_the_row_of_the_build", Q + "test_a_wrapper_that_is_a_secret_is_not_in_the_facts_of_the_build",
       Q + "test_a_module_that_is_a_secret_is_left_out_of_the_command_that_writes_the_file"),
      "fields, ids, lines and error texts of .skillsrc, the interpreter, the wrapper; a secret module is left out of the command (quoted_line_rule); the rest: the project path, codes, digests, the tail of the questions in details (ids of folders: debt, file names)", 37),
+    ("closed", "scan_plan:_module_folders_row", "shown_word", ("test_first_run_review::test_the_folders_of_the_module_are_offered_and_their_answer_is_taken",),
+     "the id of a module and the names of its folders, each through shown_word, and the answer built of them", 4),
     ("closed", "scan_plan:_code_folder_row", "shown_word", ("test_code_folder::test_one_folder_of_code_is_taken_and_said",),
      "the id of a module and the name of its one folder of code, both through shown_word", 3),
     ("closed", "scan_plan:_build_tool_row", "shown_word", ("test_first_run_questions::test_the_row_of_two_build_files_does_not_print_an_id_that_is_a_secret",),

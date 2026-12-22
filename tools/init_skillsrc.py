@@ -12,6 +12,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable, Mapping
 
 from tools.digests import digest_bytes as _digest
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 
 if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
@@ -523,6 +524,7 @@ def _code_folder(root: Path, base: str, code: str | None) -> bool:
 
 NOT_THE_CODE = frozenset({"tests", "test", "testing", "docs", "doc", "documentation", "examples", "example", "samples", "scripts", "benchmarks", "benchmark", "tools", "ci", "migrations", "fixtures", "e2e"})
 NOT_LOOSE_CODE = frozenset({"setup.py", "conftest.py", "manage.py", "noxfile.py", "fabfile.py", "__init__.py"})  # files of a module root that are no code of the application
+BESIDE_TESTS = frozenset({"helpers", "helper", "pages", "pageobjects", "page_objects", "pom", "support", "steps", "utils"})  # beside the tests of a module: the tests' own code, not the application
 
 
 def _code_folders(root: Path, module: Mapping[str, Any], modules: list[Any]) -> tuple[list[str], bool]:
@@ -546,19 +548,29 @@ def _code_folders(root: Path, module: Mapping[str, Any], modules: list[Any]) -> 
     return folders, loose
 
 
-def with_code_folders(root: Path, discovery: Mapping[str, Any], take: bool, answered: Iterable[str] = ()) -> tuple[dict[str, Any], list[tuple[str, str]]]:
+def with_code_folders(root: Path, discovery: Mapping[str, Any], take: bool, answered: Iterable[str] = ()) -> tuple[dict[str, Any], list[tuple[str, str]], list[tuple[str, list[str]]]]:
     """*discovery* with the folders of code of the modules whose sources it did not find (``app`` of a FastAPI backend).  *take* (a run of cases only): one folder and no code beside it is taken (``paths.source``)
-    and said — ``(module, folder)``.  Else the question stays and names the folders of this module (never a module of tests only: its code is here); no code at all leaves it as it was.  A question the person
-    has answered (*answered*) is left as it is: the answer wins."""
+    and said — ``(module, folder)``.  Else the question stays and names the folders of this module; no code at all leaves it as it was.  A module with tests beside another module with sources is a module of
+    tests unless its build names a web framework: its question stays as discovery asked it (the stand, the code of the application) and its folders are offered beside — ``(module, folders)``.
+    A question the person has answered (*answered*) is not answered for them."""
     modules = copy.deepcopy(list(discovery.get("modules", [])))
     by_id = {str(module.get("id")): module for module in modules if isinstance(module, dict)}
     questions: list[Any] = []
     taken: list[tuple[str, str]] = []
+    offered: list[tuple[str, list[str]]] = []
     for question in discovery.get("questions", []):
         field = str(question.get("field", "")) if isinstance(question, Mapping) else ""
         module = by_id.get(field.split(".")[1]) if field.endswith(".paths.source") else None
         folders, loose = _code_folders(root, module, modules) if module is not None else ([], False)
-        if take and len(folders) == 1 and not loose and str(question.get("id")) not in set(answered):  # an answer of the person wins
+        tested = module is not None and bool((module.get("paths") or {}).get("tests"))
+        framework = (module.get("stack") or {}).get("framework") if module is not None else None
+        if tested:
+            folders = [name for name in folders if name.casefold() not in BESIDE_TESTS or name == "pages" and framework in {"nextjs", "nuxt"}]  # the pages of those are the application
+        if tested and framework in {None, "unknown"} and any(other is not module and (other.get("paths") or {}).get("source") for other in modules):
+            if folders:
+                offered.append((str(module["id"]), folders))
+            questions.append(question)
+        elif take and len(folders) == 1 and not loose and str(question.get("id")) not in set(answered):  # an answer of the person wins
             module["paths"] = {**(module.get("paths") or {}), "source": folders}
             taken.append((str(module["id"]), folders[0]))
         elif folders or loose:
@@ -566,13 +578,13 @@ def with_code_folders(root: Path, discovery: Mapping[str, Any], take: bool, answ
             questions.append({**question, "options": options})
         else:
             questions.append(question)
-    return {**discovery, "modules": modules, "questions": questions}, taken
+    return {**discovery, "modules": modules, "questions": questions}, taken, offered
 
 
 _ONLY_AUTOTESTS = (".stack.build_tool", ".test.framework")  # cases are written and reviewed with no build and no run: neither is asked, so neither is written
 
 
-def for_cases_only(root: Path, discovery: Mapping[str, Any], selected: str | None, code: str | None) -> dict[str, Any]:
+def for_cases_only(root: Path, discovery: Mapping[str, Any], selected: str | None, code: str | None, answered: Iterable[str] = ()) -> dict[str, Any]:
     """*discovery* without the questions a run of cases only has no use for, of the module of the task (*selected*; all of them when none is named): the build tool and the test
     runner; the folder of the code where the request named it (*code*) or, for a module with tests only, where there is no other folder to choose.  The address of the stand is
     asked by ``_tests_only_context`` alone, which is told the same."""
@@ -584,7 +596,7 @@ def for_cases_only(root: Path, discovery: Mapping[str, Any], selected: str | Non
     for question in discovery.get("questions", []):
         field = str(question.get("field", "")) if isinstance(question, Mapping) else ""
         parts = field.split(".")
-        if len(parts) >= 4 and parts[0] == "modules" and (chosen is None or parts[1] == chosen):
+        if len(parts) >= 4 and parts[0] == "modules" and (chosen is None or parts[1] == chosen) and str(question.get("id")) not in set(answered):  # an answered question is left for its answer
             base = str((modules.get(parts[1]) or {}).get("root") or ".")
             if field.endswith(_ONLY_AUTOTESTS):
                 continue
@@ -634,7 +646,7 @@ def _tests_only_context(root: Path, discovery: Mapping[str, Any], answers: Mappi
     for question in discovery.get("questions", []):
         field = str(question.get("field", "")) if isinstance(question, Mapping) else ""
         options = question.get("options") if isinstance(question, Mapping) else None
-        if not (isinstance(question, Mapping) and _is_tests_only(question)):
+        if not (isinstance(question, Mapping) and _is_tests_only(question)) or str(question.get("id")) in rest:  # answered with folders of the module itself: _answered_sources takes it
             questions.append(question)
             continue
         module_id = field.split(".")[1]
@@ -702,7 +714,15 @@ def _answered_sources(root: Path, discovery: Mapping[str, Any], answers: Mapping
     return {**discovery, "questions": questions}, rest, chosen
 
 
-def answers_hint(project: Path, questions: list[Any], module: str | None = None) -> str:
+def request_words(autotests: bool, code: str | None) -> str:
+    """The flags of the request the answers are for: init asks and writes by them, so the printed command carries them."""
+    from tools.run_scan import printed_or  # the command layer, read only where a command is printed
+
+    shown = printed_or(code, "") if code else ""  # a folder no shell takes as it is stays out of the advice
+    return ("" if autotests else f" --profile {PROFILE_CASES_ONLY}") + (f" --target {shown}" if shown else "")
+
+
+def answers_hint(project: Path, questions: list[Any], module: str | None = None, autotests: bool = True, code: str | None = None) -> str:
     """What a stop that waits for answers prints: the file, its format and the command (the file lies inside the project)."""
     from tools.run_pipeline import printed
 
@@ -714,7 +734,7 @@ def answers_hint(project: Path, questions: list[Any], module: str | None = None)
         example = NO_CODE[0]  # an answer the module takes: never a folder of another module
     return (f'файл ответов — JSON-объект {{"<id вопроса>": "<id варианта или путь>"}}, например {{"{first["id"]}": "{example}"}}; сохраните его внутри проекта '
             f'(например .pilot-runs/init/answers.json) и повторите: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}'
-            + (f" --module {printed(module)}" if module else "") + " --answers <файл> --write")
+            + (f" --module {printed(module)}" if module else "") + request_words(autotests, code) + " --answers <файл> --write")
 
 
 def not_selected_defaults(discovery: Mapping[str, Any], selected_module: str | None) -> tuple[dict[str, str], list[str]]:
@@ -801,19 +821,22 @@ def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, 
     notes: list[str] = []
     builds: list[tuple[str, list[tuple[str, str]]]] = []
     taken: list[tuple[str, str]] = []
+    offered: list[tuple[str, list[str]]] = []
     receipt = _ensure_skillsrc(project_dir, answers, write, replacement_approval=replacement_approval,
-                               immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes, autotests=autotests, code=code, builds=builds, taken=taken)
+                               immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes, autotests=autotests, code=code, builds=builds, taken=taken, offered=offered)
     if builds:
         receipt["_builds"] = builds
     if taken:
         receipt["_taken"] = taken
+    if offered:
+        receipt["_offered"] = offered
     if notes and receipt.get("status") in {"created", "updated", "preview", "unchanged"}:
         receipt["warnings"] = list(receipt.get("warnings") or []) + notes
     return receipt
 
 
 def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str],
-                     autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]]) -> dict[str, Any]:
+                     autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]], offered: list[tuple[str, list[str]]]) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
     try:
         discovery = discover_project(root)
@@ -853,11 +876,14 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     working_discovery = copy.deepcopy(discovery)
     if not autotests:
         builds.extend(_unasked_builds(discovery, existing, selected_module))
+    stand_unasked: set[str] = set()  # modules of tests whose stand a run of cases only does not ask: no level of their tests is written
     if existing is None or module_absent(existing, selected_module):  # only what is about to be written: a file that is there is read as it is
-        working_discovery, found = with_code_folders(root, working_discovery, not autotests, answers)
+        working_discovery, found, beside = with_code_folders(root, working_discovery, not autotests, answers)
         taken.extend(_of_the_task(found, discovery, selected_module))
+        offered.extend(_of_the_task(beside, discovery, selected_module))
         if not autotests:
-            working_discovery = for_cases_only(root, working_discovery, selected_module, code)
+            stand_unasked = {str(question["field"]).split(".")[1] for question in working_discovery.get("questions", []) if isinstance(question, Mapping) and _is_tests_only(question)}
+            working_discovery = for_cases_only(root, working_discovery, selected_module, code, answers)
     declared_existing = {
         str(module.get("id"))
         for module in existing_modules
@@ -918,6 +944,8 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     try:
         proposed = compile_skillsrc(working_discovery, effective_answers, root, notes)
         for module in proposed.get("modules") or []:  # the answered context roots of a tests-only module
+            if isinstance(module, dict) and module.get("id") in stand_unasked and module.get("id") not in stand:
+                module.pop("test", None)  # the next request for autotests asks for the stand: a level written now would be taken as the person's word
             if isinstance(module, dict) and module.get("id") in context_paths:
                 module.setdefault("paths", {})["context"] = list(context_paths[module["id"]])
             if isinstance(module, dict) and module.get("id") in source_paths:
@@ -1009,7 +1037,7 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     from tools.json_cli import JsonArgumentParser  # the parser of the package: a path on a share is refused while it is read
 
-    parser = JsonArgumentParser(); parser.add_argument("--project", required=True); parser.add_argument("--write", action="store_true"); parser.add_argument("--answers"); parser.add_argument("--module"); parser.add_argument("--replacement-approval"); parser.add_argument("--immutable-evidence-dir"); parser.add_argument("--output")
+    parser = JsonArgumentParser(); parser.add_argument("--project", required=True); parser.add_argument("--write", action="store_true"); parser.add_argument("--answers"); parser.add_argument("--module"); parser.add_argument("--profile", choices=(PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT)); parser.add_argument("--target"); parser.add_argument("--replacement-approval"); parser.add_argument("--immutable-evidence-dir"); parser.add_argument("--output")
     args = parser.parse_args(); root = Path(args.project)
     output_target: ConfinedOutputTarget | None = None
     try:
@@ -1025,7 +1053,8 @@ def main() -> int:
     except (OSError, StrictJsonError, ValueError) as error:
         print(json.dumps({"status": "error", "errors": [_sanitize(str(error))]}, ensure_ascii=False)); return 2
     try:
-        report = ensure_skillsrc(root, answers, args.write, replacement_approval=approval, immutable_evidence_dir=Path(args.immutable_evidence_dir) if args.immutable_evidence_dir else None, selected_module=args.module)
+        report = ensure_skillsrc(root, answers, args.write, replacement_approval=approval, immutable_evidence_dir=Path(args.immutable_evidence_dir) if args.immutable_evidence_dir else None, selected_module=args.module,
+                                 autotests=args.profile != PROFILE_CASES_ONLY, code=args.target)
     except (OSError, TypeError, ValueError, KeyError):
         report = _receipt("error", root.resolve(), False, [], [], ["read_error"], hashlib.sha256(b"").hexdigest(), 2)
     public_report = _public_report(report)
@@ -1041,7 +1070,7 @@ def main() -> int:
         finally:
             output_target.close()
     if public_report["status"] == "needs_input" and public_report.get("questions") and "fix" not in public_report:
-        public_report["fix"] = answers_hint(root, public_report["questions"], args.module)
+        public_report["fix"] = answers_hint(root, public_report["questions"], args.module, args.profile != PROFILE_CASES_ONLY, args.target)
     print(json.dumps(public_report, ensure_ascii=False, indent=2))
     return 0 if public_report["status"] in {"preview", "created", "updated", "unchanged"} else 3 if public_report["status"] in {"needs_input", "conflict"} else int(report.get("_exit_code", 1))
 

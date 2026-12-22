@@ -14,7 +14,7 @@ from tools import init_skillsrc, ready
 
 DOC = "docs/req.md"
 TEXT = "# Требования\n\nFR-1. Система возвращает список.\n"
-PROJECT = "[project]\nname = 'x'\ndependencies = ['pytest']\n"  # the test runner is in the build file: it is no question here
+PROJECT = "[project]\nname = 'x'\ndependencies = ['fastapi', 'pytest']\n"  # an application: its build names a web framework; the test runner is no question
 
 
 def _backend(tmp_path: Path, *folders: str, loose: bool = False) -> Path:

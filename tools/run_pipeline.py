@@ -121,7 +121,7 @@ def _skillsrc_stamp(project: Path) -> tuple[str | None, bool]:
     return written, (project / ".pilot-runs").is_dir()
 
 
-def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, Any], module: str | None = None) -> int | None:
+def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, Any], module: str | None = None, autotests: bool = True, code: str | None = None) -> int | None:
     status = receipt.get("status")
     if status in {"needs_input", "conflict"}:
         from tools.scan_plan import module_choice
@@ -130,7 +130,7 @@ def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, 
         if choice is None and status == "needs_input" and receipt.get("questions"):
             from tools.init_skillsrc import answers_hint  # the words of the question are init's; loaded only where a scan waits for an answer
 
-            choice = answers_hint(project, receipt["questions"], module)  # what is asked and how to answer it
+            choice = answers_hint(project, receipt["questions"], module, autotests, code)  # what is asked and how to answer it
         _print(_durable_status(project, run_root, stage="skillsrc", status=status, reason=status, **({"fix": choice} if choice else {})))
         return 3
     if status not in {"created", "updated", "unchanged"}:
@@ -300,7 +300,7 @@ def _scan(args: Any) -> int:
             cut_runs.append(f"{open_root.name} ({outcome})")
     run, receipt = _init_skillsrc_run(project, args, request)
     run_root = Path(str(run["run_root"]))
-    stopped = _skillsrc_receipt_exit(project, run_root, receipt, getattr(args, "module", None))
+    stopped = _skillsrc_receipt_exit(project, run_root, receipt, getattr(args, "module", None), run["manifest"].get("requested_policy_profile", run["manifest"]["policy_profile"]) != PROFILE_CASES_ONLY, getattr(args, "target", None))
     if stopped is not None:
         return stopped
     scope: dict[str, Any] = {"module": None, "parent_files": None, "dependency_files": []}
