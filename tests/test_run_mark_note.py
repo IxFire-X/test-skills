@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 
+from tests.helpers_canon import grouped
 from tests.test_requirement_traceability import canonical_fixture
 from tools.case_projections import render_html_preview, render_markdown, render_zephyr_csv
 
@@ -32,3 +33,11 @@ def test_the_csv_and_the_page_of_the_set_are_as_before() -> None:
     document = _marked()
     assert NOTE not in render_zephyr_csv(document).payload.decode("utf-8-sig")
     assert NOTE not in render_html_preview(document).payload.decode("utf-8")  # the receipt of the set holds these bytes: a review opened by the version before must still end
+
+
+def test_the_expected_result_of_a_group_says_its_value_is_the_one_of_the_table() -> None:  # № 144, r04, r09, r10: the name of the input parameter stood where a value was expected
+    text = render_markdown(grouped()).payload.decode("utf-8")
+    case = text.split("## ТК-1.", 1)[1].split("## ТК-2.", 1)[0]
+    assert "Карточка показывает <значение из таблицы вариантов> PilotLifecycle" in case, case
+    assert 'firstName="<имя>"' in case and "Параметр «имя»: кейс на каждую строку." in case, case  # the data keeps the name of the parameter the table is headed by
+    assert "\ue000" not in text and "\ue001" not in text
