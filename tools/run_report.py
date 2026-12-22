@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, execution_gate, fixes, output_guard, pult, pult_page
+from tools import call_trace, carry, case_selection, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
 from tools.marker_notes import marker_notes, parse_note
 from tools.pause_text import shown_words
@@ -1251,6 +1251,11 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
 
     found, accepted = report.get("zephyr_file"), acceptance["accepted"]
     state, template = (found or {}).get("state"), (found or {}).get("template")
+    choice = (found or {}).get("choice")  # the cases the person took out (``case_selection``): the file of the choice, its count and who is not in it
+    if choice and choice["state"] == "broken":
+        return [f"- {choice['words']}"]
+    if choice and choice["state"] == "applied":
+        accepted, kept = choice["kept"], ()
 
     def shown(path: str) -> str:
         return "published/" + PurePosixPath(path).name
@@ -1260,13 +1265,15 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     of = f"из шаблона {template if page else escape_inline(template)}" if template else "из вашего шаблона"  # the page writes its text as text, the report is markdown
     count = f"{accepted} {plural(accepted, 'кейс', 'кейса', 'кейсов')}" + (f" + {len(kept)} из CSV как были" if kept else "")
     fields = f"; поля — {of}" if state in ("set", "built") else ""
-    carried, taken = report.get("carried_cases"), report.get("reused_set")
+    carried, taken = case_selection.as_chosen(report.get("carried_cases"), choice), report.get("reused_set")
     if page and (carried or taken):
         lead = _page_repeat_line(carried, taken, shown(whole) if whole else csv, shown(new) if new and carried and carried.get("new_file") else None)
     elif carried or taken:
         lead = f"Весь набор этого прогона: {csv} ({count}{fields}). Что из него грузить — ниже, в „Что делать в Zephyr“."
     else:
         lead = f"Набор для импорта в Zephyr: {csv} ({count}{fields})"
+    if choice:
+        lead = f"{lead if lead.endswith('.') else lead + '.'} {choice['words']}"
     if state == "none":
         return [f"- {lead}", f"- {NO_FIELDS} {THREE_STEPS}"]
     if state == "set":
@@ -2237,6 +2244,10 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
     only what the code counted: a path only where the file lies, «written anew» only where something was."""
     from tools.zephyr_template_export import NEW_CHANGED, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
 
+    choice = (found or {}).get("choice")
+    if choice and choice["state"] == "broken":
+        return [ZEPHYR_HEAD, "", f"- {choice['words']}", ""]
+    carried = case_selection.as_chosen(carried, choice)
     full = carried.get("csv_file")
     if not full:
         return []
@@ -2257,6 +2268,8 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
              f"- Не загружали — загрузите весь набор этого прогона: {whole} ({_how_many(carried['csv_cases'], carried.get('csv_numbers'))})." + (" Оба файла сразу не грузите: будут дубли." if new_file else "")]
     if found and found["state"] == "set":
         lines.append(f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}")
+    if choice:
+        lines.append(f"- {choice['words']}")
 
     def said(head: str, numbers: Sequence[str], many: str, one: str) -> str:
         return f"- {head}: {carry.case_numbers_said(numbers)} прошлого набора — {one if len(numbers) == 1 else many}"
@@ -2334,10 +2347,16 @@ def _whole_zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     from tools.zephyr_template_export import files_to_load, not_built_words  # the decision and the words of the template, as finish and ready say them
 
     found = report.get("zephyr_file")
+    choice = (found or {}).get("choice")
+    if choice and choice["state"] == "broken":
+        return [ZEPHYR_HEAD, "", f"- {choice['words']}", ""]
     lines = [ZEPHYR_HEAD, "", "- " + carry.WHOLE_TAKEN.format(earlier=carry.earlier_said(str(taken["run_id"]), taken.get("previous_day")))]
     if taken.get("csv_file"):
         name = PurePosixPath(files_to_load(found)[0]).name if found else taken["csv_file"]
-        lines.append(f"- Не загружали — загрузите набор этого прогона: {name} ({_how_many(taken['csv_cases'], taken.get('csv_numbers'))}).")
+        count = _how_many(choice["kept"], None) if choice and choice["state"] == "applied" else _how_many(taken["csv_cases"], taken.get("csv_numbers"))
+        lines.append(f"- Не загружали — загрузите набор этого прогона: {name} ({count}).")
+    if choice:
+        lines.append(f"- {choice['words']}")
     if found and found["state"] == "set":
         lines.append(f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}")
     return [*lines, ""]
