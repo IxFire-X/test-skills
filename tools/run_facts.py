@@ -226,9 +226,23 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     choice = (zephyr or {}).get("choice")
     if choice and choice["state"] == "broken":  # the file of the choice is not the one the package wrote: no file is offered
         return f"{head}. {choice['words']}"
-    if choice and choice["state"] == "applied":  # the person took cases out: every word of the file says how many are in it and which are not; a choice carried from an earlier run comes first
-        ready = "Набор для импорта в Zephyr" if state == "set" else "Файл для Zephyr готов"
-        said = f"{ready}: {load}{'' if state == 'none' else ' ' + fields}{rejected}.{after}" + (f" Если прошлый набор уже в Zephyr — грузите только новое: {load_new}." if load_new else "")
+    if choice and choice["state"] == "applied":  # the person took cases out: the words of the choice stand beside those of a repeat; a choice carried from an earlier run comes first
+        from tools.carry import WHOLE_TAKEN, cases_said  # the words of a repeat are the carry's; the module is above this one: up the layers only inside a function
+
+        fields_said = "" if state == "none" else " " + fields
+        whole_said = f"{load}{fields_said}{rejected}"
+        earlier = f"набор прошлого прогона ({previous})" if previous else "прошлый набор"
+        if whole_taken:
+            said = f"{WHOLE_TAKEN.format(earlier=previous or 'прошлый прогон')} Не загружали — загрузите набор этого прогона: {whole_said}.{after}"
+        elif new_only is not None and load_new:
+            said = (f"В Zephyr: {earlier} уже там — грузите {load_new} ({cases_said(choice['new'])}); не загружали — загрузите весь набор этого прогона: {whole_said}. "
+                    f"Оба файла сразу не грузите: будут дубли.{after}")
+        elif new_only is not None and new_only[0] is not None:  # every case written anew was taken out
+            said = f"В Zephyr: {earlier} уже там — новых кейсов в файле нет, загружать нечего; не загружали — загрузите весь набор этого прогона: {whole_said}.{after}"
+        elif new_only is not None:
+            said = f"Файл всего набора: {whole_said}; что из него грузить — в report.md, раздел „Что делать в Zephyr“.{after}"
+        else:
+            said = f"{'Набор для импорта в Zephyr' if state == 'set' else 'Файл для Zephyr готов'}: {whole_said}.{after}"
         return f"{choice['words']} {head}. {said}" if choice["carried"] else f"{head}. {choice['words']} {said}"
     if whole_taken:
         from tools.carry import WHOLE_TAKEN  # the words of the report: the carry's; the module is above this one: up the layers only inside a function
