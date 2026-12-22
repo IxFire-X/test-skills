@@ -419,3 +419,10 @@ def test_the_status_422_is_an_outcome(tmp_path: Path, status: str) -> None:
 def test_a_java_character_is_no_path_of_a_call(tmp_path: Path) -> None:
     text = "class OwnerTest {\n  @Test\n  void counts() {\n    new Owner();\n    counts.get('/');\n  }\n}\n"
     assert set(_map_of(tmp_path, "src/test/java/OwnerTest.java", text)) == {"Owner"}
+
+
+def test_the_coverage_reads_a_python_call_in_single_quotes(tmp_path: Path) -> None:
+    from tools.existing_tests import call_pairs
+
+    rows = [_write(tmp_path, "tests/test_users.py", "def test_users(client):\n    r = client.get('/users')\n    assert r.status_code == 200\n")]
+    assert list(call_pairs(tmp_path, {"files": rows})) == ["GET /users"]

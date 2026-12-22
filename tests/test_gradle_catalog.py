@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_project import junction
-from tools.discover_project import discover_project, junit_params_available
+from tools.discover_project import discover_project, junit_params_available, module_test_evidenced
 
 CATALOG = """[versions]
 junit = "5.10.2"
@@ -75,3 +75,9 @@ def test_a_catalog_behind_a_link_is_not_read(tmp_path: Path) -> None:
     project = _project(tmp_path / "project", "testImplementation(libs.junit.jupiter)", catalog=None)
     junction(project / "gradle", outside)
     assert junit_params_available(project, project_root=project) is False
+
+
+def test_the_framework_of_a_catalog_is_seen_in_the_module_s_build(tmp_path: Path) -> None:
+    project = _project(tmp_path, "testImplementation(libs.junit.jupiter)")
+    module = {"stack": {"language": "java"}, "test": {"framework": "junit5"}, "detected_from": ["build.gradle.kts"]}
+    assert module_test_evidenced(project, module) is True
