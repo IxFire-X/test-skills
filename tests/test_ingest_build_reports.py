@@ -8,6 +8,9 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_accept import cli, flow, java_answer, java_run
+from tests.helpers_mode_b import prepared_project
+from tests.test_p4_ingest import _human_run, _materialize
+from tests.test_p4_ingest import _ingest as _pytest_ingest
 from tools import run_tests
 from tools.run_tests import RunnerCompatibility
 
@@ -178,3 +181,72 @@ def test_words_from_a_report_are_one_visible_line() -> None:
 def test_a_secret_in_a_report_name_is_not_shown() -> None:
     _statuses, errors = _match(_java(), _suite(_case("password=Qx7!vRt9pLm2")))
     assert not any("Qx7" in error for error in errors) and any("значение скрыто" in error for error in errors), errors
+
+
+# --- pytest writes two rows for a test whose check failed and whose tear-down failed too ---
+
+PY_CLASS = "tests.test_g"
+CHECK = '<failure message="AssertionError: assert 1 == 2">E   assert 1 == 2&#10;&#10;tests/test_g.py:5: AssertionError</failure>'
+DOWN = '<error message="failed on teardown with &quot;RuntimeError: still busy&quot;">E   RuntimeError: still busy&#10;&#10;tests/test_g.py:9: RuntimeError</error>'
+
+
+def _python(path: str = "tests/test_g.py") -> RunnerCompatibility:
+    pair = ("FILE-1", "SYMBOL-1")
+    bindings = {pair: {"path": Path(path), "relative_path": path, "node": path, "locator": {"kind": "python_module_function", "function_name": "test_one"}}}
+    return RunnerCompatibility("READY", (pair,), bindings, {"FILE-1": "sha256:0"}, ())
+
+
+def _row(body: str = "", classname: str = PY_CLASS, name: str = "test_one") -> str:
+    return _case(name, body, classname)
+
+
+def test_failure_and_teardown_are_one_failed() -> None:
+    statuses, errors = _match(_python(), _suite(_row(CHECK), _row(DOWN)), java=False)
+    assert errors == [] and statuses == {"SYMBOL-1": "FAILED"}
+
+
+def test_the_tear_down_is_said_beside_the_failed_check() -> None:
+    data = {Path("a.xml"): _suite(_row(CHECK), _row(DOWN))}
+    evidence, _errors = run_tests.records_from_snapshots(data, _python(), "RUN-1", {"source_digest": "s"}, java=False)
+    failed = run_tests._failed_methods(data, _python(), evidence, java=False)
+    assert [(row["kind"], row["failure_class"]) for row in failed] == [("assertion_failed", "check")], failed
+    assert "assert 1 == 2" in failed[0]["message"] and "RuntimeError: still busy" in failed[0]["message"], failed
+
+
+@pytest.mark.parametrize("bodies", [("", DOWN), (SKIPPED, DOWN), (CHECK, DOWN, DOWN), (CHECK, CHECK), (CHECK, ERROR), (DOWN, DOWN)],
+                         ids=["passed", "skipped", "three rows", "two failures", "another error", "two errors"])
+def test_no_other_pair_of_one_name_is_taken(bodies: tuple[str, ...]) -> None:
+    errors = _match(_python(), _suite(*(_row(body) for body in bodies)), java=False)[1]
+    assert "duplicate JUnit testcase identity" in errors, errors
+
+
+def test_a_java_pair_of_one_name_is_not_taken() -> None:
+    errors = _match(_java(("one",)), _suite(_case("one", CHECK), _case("one", DOWN)))[1]
+    assert "duplicate JUnit testcase identity" in errors, errors
+
+
+TWICE = '''import pytest
+
+from sample import combine
+
+
+@pytest.fixture
+def stand():
+    yield "x"
+    raise RuntimeError("stand is still busy")
+
+
+@pytest.mark.native
+def test_selected(stand, plugin_value: str, conftest_value: str) -> None:
+    assert combine(plugin_value, conftest_value) == "wrong"
+'''
+
+
+def test_ingest_takes_a_real_run_whose_check_and_tear_down_failed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = prepared_project(tmp_path, generated_content=TWICE)
+    _human_run(project, _materialize(project, run_root, capsys))
+    _code, out = _pytest_ingest(project, run_root, capsys)
+    assert out.get("verdict") == "FAIL", out
+    assert cli("report", "--project", str(project), "--run", run_root.name)[0] == 0
+    said = (run_root / "report.md").read_text(encoding="utf-8")
+    assert "возможный дефект приложения" in said and "stand is still busy" in said, said[-2000:]
