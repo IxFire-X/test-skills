@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import helpers_mode_b
 from tests.helpers_accept import cli, flow, java_answer, java_run
 from tests.helpers_mode_b import prepared_project
 from tests.test_p4_ingest import _human_run, _materialize
@@ -311,3 +312,90 @@ def test_the_line_of_an_import_error_goes_through_the_secret_rules() -> None:
                          ids=["a class name", "another file", "a part of the name", "another message", "a failure"])
 def test_no_other_row_is_called_a_file_that_does_not_import(row: dict[str, str]) -> None:
     assert not any(error.startswith(run_tests.COLLECTION) for error in _collection("E   ImportError: x", **row))
+
+
+# --- settings of pytest above the module put a tail of the path of the module before the names ---
+
+def _in_svc(*files: str) -> RunnerCompatibility:
+    """The module ``/x/proj/svc`` with one reviewed test ``test_one`` in each of *files*."""
+    pairs = tuple((f"FILE-{number}", "SYMBOL-1") for number in range(1, len(files) + 1))
+    bindings = {pair: {"path": Path("/x/proj/svc") / path, "relative_path": path, "node": path, "locator": {"kind": "python_module_function", "function_name": "test_one"}}
+                for pair, path in zip(pairs, files)}
+    return RunnerCompatibility("READY", pairs, bindings, {pair[0]: "sha256:0" for pair in pairs}, ())
+
+
+def _refused(compat: RunnerCompatibility, *rows: str) -> list[str]:
+    return _match(compat, _suite(*rows), java=False)[1]
+
+
+@pytest.mark.parametrize("classname", ["tests.test_g", "svc.tests.test_g", "proj.svc.tests.test_g", "x.proj.svc.tests.test_g"])
+def test_a_tail_of_the_path_of_the_module_is_accepted(classname: str) -> None:
+    assert _refused(_in_svc("tests/test_g.py"), _row(classname=classname)) == []
+
+
+@pytest.mark.parametrize("classname", ["other.tests.test_g", "vc.tests.test_g", "Svc.tests.test_g", "proj.tests.test_g", "svc.proj.tests.test_g", "svc.svc.tests.test_g", "svc/tests.test_g"])
+def test_a_foreign_or_partial_prefix_is_refused(classname: str) -> None:
+    assert _refused(_in_svc("tests/test_g.py"), _row(classname=classname))
+
+
+def test_one_prefix_for_the_whole_report() -> None:
+    compat = _in_svc("tests/test_g.py", "svc/tests/test_g.py")
+    bare, under, twice = (_row(classname=name) for name in ("tests.test_g", "svc.tests.test_g", "svc.svc.tests.test_g"))
+    assert _refused(compat, bare, under) == []  # no prefix: each file under its own name
+    assert _refused(compat, under, twice) == []  # the settings above: both under one prefix
+    for alone in (bare, under, twice):
+        assert "missing required pair" in _refused(compat, alone), alone
+    assert _refused(compat, bare, twice)  # two prefixes in one report
+
+
+@pytest.mark.parametrize("file, taken", [("svc/tests/test_g.py", True), ("tests/test_g.py", False), ("proj/svc/tests/test_g.py", False)])
+def test_a_file_of_a_row_stands_under_the_same_prefix(file: str, taken: bool) -> None:
+    row = f'<testcase name="test_one" classname="svc.tests.test_g" file="{file}" time="0"/>'
+    assert (_refused(_in_svc("tests/test_g.py"), row) == []) is taken
+
+
+def test_the_prefix_reads_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    compat, data = _in_svc("tests/test_g.py"), _suite(_row(classname="proj.svc.tests.test_g"))
+    parsed = run_tests.parse_junit_bytes(data)
+
+    def touched(*args: object, **kwargs: object) -> None:
+        raise AssertionError(f"the disk was asked: {args[:1]}")
+
+    with monkeypatch.context() as patch:
+        for target in ("os.stat", "os.lstat", "builtins.open", "io.open", "os.path.realpath", "os.scandir", "os.listdir"):
+            patch.setattr(target, touched)
+        _rows, errors = run_tests.match_junit_cases(parsed, compat, "RUN-1", {"source_digest": "s"}, False, strict=True)
+    assert errors == []
+
+
+def test_the_words_of_a_failure_are_found_under_the_prefix() -> None:
+    data = {Path("a.xml"): _suite(_row(CHECK, "proj.svc.tests.test_g"))}
+    compat = _in_svc("tests/test_g.py")
+    evidence, _errors = run_tests.records_from_snapshots(data, compat, "RUN-1", {"source_digest": "s"}, java=False)
+    failed = run_tests._failed_methods(data, compat, evidence, java=False)
+    assert [row["failure_class"] for row in failed] == ["check"] and "assert 1 == 2" in failed[0]["message"], failed
+
+
+def test_a_file_that_does_not_import_is_named_under_the_prefix() -> None:
+    errors = _collection("E   ImportError: x", name="svc.tests.test_g")
+    assert not any(error.startswith(run_tests.COLLECTION) for error in errors), errors  # the module of _python() is no "svc"
+    body = '<error message="collection failure">E   ImportError: x</error>'
+    errors = _refused(_in_svc("tests/test_g.py"), _case("svc.tests.test_g", body, ""))
+    assert any(error.startswith(run_tests.COLLECTION) for error in errors), errors
+
+
+def test_settings_above_the_project_are_accepted(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    real = helpers_mode_b.module_python
+
+    def above(project: Path) -> object:
+        made = real(project)
+        (project / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0"\n', encoding="utf-8")
+        (project.parent / "pytest.ini").write_text("[pytest]\naddopts = -p project_plugin --strict-markers\npythonpath = project/src\nmarkers =\n    native: a marker\n", encoding="utf-8")
+        return made
+
+    monkeypatch.setattr(helpers_mode_b, "module_python", above)
+    project, run_root, _attempt_id = prepared_project(tmp_path)
+    done = _human_run(project, _materialize(project, run_root, capsys))
+    assert 'classname="project.tests.test_generated"' in (project / "test-results" / "pytest.xml").read_text(encoding="utf-8"), done.stdout[-1500:]
+    _code, out = _pytest_ingest(project, run_root, capsys)
+    assert out.get("status") == "ok" and out.get("verdict") == "PASS", out
