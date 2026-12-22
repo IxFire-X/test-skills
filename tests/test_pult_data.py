@@ -714,3 +714,9 @@ def test_the_mark_of_a_quote_changes_no_count() -> None:
     plain, quoted = _facts(), _facts(sources={DOC: QUOTED})
     assert quoted["summary"]["numbers"] == plain["summary"]["numbers"]
     assert [row["line"] for row in quoted["data"]["requirements"]] == [row["line"] for row in plain["data"]["requirements"]]
+
+
+def test_a_case_taken_out_of_the_set_is_named_by_its_number_too() -> None:  # v0.11, № 144: «TC-B1-009» in the answer, «ТК-9» in the files
+    said = _facts(numbers={"TC-1": 1, "TC-2": 2, "TC-3": 3, "TC-4": 4, "TC-9": 9})["said"]
+    assert said["TC-"]["TC-9"] == "ТК-9" and said["TC-"]["TC-1"] == "ТК-1"
+
