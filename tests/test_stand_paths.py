@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from tests.helpers_accept import flow, python_answer, python_run
-from tools import exec_commands, existing_tests, stand
+from tools import existing_tests, stand
 
 
 def _document(*paths: str) -> dict[str, Any]:

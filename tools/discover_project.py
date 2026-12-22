@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only deterministic inventory of runnable project modules."""
 from __future__ import annotations
-import hashlib, json, os, re, tomllib, xml.etree.ElementTree as ET
+import hashlib, json, re, tomllib, xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 

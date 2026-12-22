@@ -819,7 +819,10 @@ _OWN_TESTS_NOTE = ("тесты прошлых прогонов лежат в п�
 def _stand_paths_note(project: Path, root: Path, attempt: Mapping[str, Any]) -> dict[str, str]:
     """The line of ``materialize`` for a module at a stand: the paths of the cases and of the project's own tests differ by one first segment (``existing_tests.prefix_difference``) — the person checks the address before the
     build.  The value of the variable is not read and nothing is sent; a run whose files do not read gets no line, never a failure."""
-    from tools import existing_tests, pilot_state, stand  # modules of the mode-B delivery, as _stand_fail_note's
+    from tools import existing_tests, stand  # modules of the mode-B delivery, as _stand_fail_note's
+    from tools.effective_canonical import read_effective_canonical  # the journal by its owners, read where the line is made
+    from tools.model_inputs import context_receipts  # the same
+    from tools.run_journal import derive_state, frozen_inventory  # the same
     from tools.secret_rules import shown_word  # the name of the variable and the segment are words of the project
 
     module = stand.module_stand(project, root, attempt)
@@ -827,9 +830,9 @@ def _stand_paths_note(project: Path, root: Path, attempt: Mapping[str, Any]) -> 
         return {}
     try:
         attempt_id = str(attempt["attempt_id"])
-        receipts = pilot_state.context_receipts(root, attempt_id, pilot_state.derive_state(root))
-        inventory = pilot_state.frozen_inventory(project, root, str(receipts[0]["inventory_digest"]))
-        document = pilot_state.read_effective_canonical(root, attempt_id)["document"]
+        receipts = context_receipts(root, attempt_id, derive_state(root))
+        inventory = frozen_inventory(project, root, str(receipts[0]["inventory_digest"]))
+        document = read_effective_canonical(root, attempt_id)["document"]
         found = existing_tests.prefix_difference(document, existing_tests.call_pairs(project, inventory))
     except (KeyError, IndexError, OSError, TypeError, ValueError):
         return {}

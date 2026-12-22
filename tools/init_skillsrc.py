@@ -538,7 +538,8 @@ def _code_folders(root: Path, module: Mapping[str, Any], modules: list[Any]) -> 
     for entry in entries:
         name, parents = entry.name, _parts(root, base)
         here = "/".join((*parents, name))
-        if (name.casefold() not in NOT_THE_CODE and name != "src" and not name.startswith(".")  # ``src`` is judged by discovery: it is here only when it holds tests alone and _usable_dir(root, entry) and not is_ignored_dir(parents, name)
+        # ``src`` is judged by discovery: here it can only be a folder that holds tests alone.  A link or a folder left out by its name is not opened.
+        if (name.casefold() not in NOT_THE_CODE and name != "src" and not name.startswith(".") and _usable_dir(root, entry) and not is_ignored_dir(parents, name)
                 and not any(other == here or other.startswith(here + "/") for other in others) and _source_dir_has_code(root, entry, suffixes)):
             folders.append(name)
     loose = any(entry.suffix in suffixes and entry.name not in NOT_LOOSE_CODE and not _is_reparse(entry) and _ok(root, entry) and entry.is_file() for entry in entries)
