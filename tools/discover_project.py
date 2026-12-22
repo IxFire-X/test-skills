@@ -202,26 +202,26 @@ def _java_version(value: str | None) -> int | None:
     """``1.8``/``8``/``VERSION_1_8`` → 8; anything else (an unresolved property) → None."""
     match = re.fullmatch(r"\s*(?:1[._])?(\d+)\s*", value or "")
     return int(match.group(1)) if match and int(match.group(1)) >= 5 else None
-def _pom_levels(pom: Path, inherited: Mapping[str, str], external: str | None = None) -> tuple[list[tuple[int, str]], dict[str, str]]:
-    """Java levels a pom states: compiler properties and plugin configuration, animal-sniffer java1N when it checks test classes;
-    under an external parent (``external``: its artifactId) also ``java.version``/``java.release.version`` — the convention of
-    spring-boot-starter-parent, mybatis-parent and their like, which pass it to the compiler."""
-    data = ET.fromstring(_read(pom))
-    own = {_xml_name(item): (item.text or "").strip() for block in data if _xml_name(block) == "properties" for item in block}
-    properties = {**inherited, **own}
+_SHADOWED = {"source": "release", "target": "release", "testSource": "testRelease", "testTarget": "testRelease"}  # javac drops the first name when the second is set
+def _pom_levels(pom: Path, data: ET.Element, own: Mapping[str, str], properties: Mapping[str, str], external: str | None) -> list[tuple[str | None, str, int, str, bool]]:
+    """Java levels a pom states, as ``(field, kind, level, evidence, in a profile)``: compiler properties and plugin settings, animal-sniffer java1N when it checks
+    test classes (no field); under an external parent (``external``: its artifactId) also ``java.version``/``java.release.version`` — the convention of
+    spring-boot-starter-parent, mybatis-parent and their like, which pass it to the compiler as the release.  ``properties``: those of the whole chain."""
     def resolve(text: str | None) -> str | None:
         for _ in range(3):
             match = re.fullmatch(r"\s*\$\{([^}]+)\}\s*", text or "")
             if not match: return text
             text = properties.get(match.group(1))
         return None
-    levels: list[tuple[int, str]] = []
-    for name in ("maven.compiler." + field for field in _COMPILER_LEVEL_FIELDS):
+    stated: list[tuple[str | None, str, int, str, bool]] = []
+    for field in _COMPILER_LEVEL_FIELDS:
+        name = "maven.compiler." + field
         level = _java_version(resolve(own.get(name)))
-        if level is not None: levels.append((level, f"{pom.name}: {name}={properties[name]}"))
+        if level is not None: stated.append((field, "property", level, f"{pom.name}: {name}={own[name]}", False))
     for name in ("java.version", "java.release.version") if external else ():
         level = _java_version(resolve(own.get(name)))
-        if level is not None: levels.append((level, f"{pom.name}: {name}={own[name]} (родитель {external})"))
+        if level is not None: stated.append(("release", "property", level, f"{pom.name}: {name}={own[name]} (родитель {external})", False))
+    profiled = {node for child in data if _xml_name(child) == "profiles" for node in child.iter()}
     for plugin in (node for node in data.iter() if _xml_name(node) == "plugin"):
         artifact = next(((child.text or "").strip() for child in plugin if _xml_name(child) == "artifactId"), "")
         configurations = [node for node in plugin.iter() if _xml_name(node) == "configuration"]
@@ -229,7 +229,7 @@ def _pom_levels(pom: Path, inherited: Mapping[str, str], external: str | None = 
             for configuration in configurations:
                 for item in configuration:
                     level = _java_version(resolve(item.text)) if _xml_name(item) in _COMPILER_LEVEL_FIELDS else None
-                    if level is not None: levels.append((level, f"{pom.name}: maven-compiler-plugin {_xml_name(item)}={(item.text or '').strip()}"))
+                    if level is not None: stated.append((_xml_name(item), "setting", level, f"{pom.name}: maven-compiler-plugin {_xml_name(item)}={(item.text or '').strip()}", plugin in profiled))
         elif artifact == "animal-sniffer-maven-plugin":
             plugin_level = [item for item in plugin if _xml_name(item) == "configuration"]
             for configuration in configurations:
@@ -237,8 +237,23 @@ def _pom_levels(pom: Path, inherited: Mapping[str, str], external: str | None = 
                     name = next(((child.text or "").strip() for child in signature if _xml_name(child) == "artifactId"), "")
                     match = re.fullmatch(r"java1(\d)", name)
                     tests = any((node.text or "").strip() == "true" for scope in [configuration, *plugin_level] for node in scope.iter() if _xml_name(node) == "checkTestClasses")
-                    if match and tests: levels.append((int(match.group(1)), f"{pom.name}: animal-sniffer {name} (checkTestClasses)"))
-    return levels, properties
+                    if match and tests: stated.append((None, "signature", int(match.group(1)), f"{pom.name}: animal-sniffer {name} (checkTestClasses)", False))
+    return stated
+def _levels_in_force(stated: Sequence[tuple[int, str, str | None, str, int, str, bool]]) -> list[tuple[int, str]]:
+    """The levels the tests of the module are built at, of ``(depth, prefix, field, kind, level, evidence, in a profile)`` — the larger depth is the nearer pom.
+    What a nearer pom states replaces the farther one (a plugin setting beats a property, not the other way), a profile replaces nothing (it may be off),
+    and tests take ``testRelease`` / ``testSource`` where the build states them."""
+    nearest: dict[tuple[str, str], int] = {}
+    for depth, _prefix, field, kind, _level, _evidence, profile in stated:
+        if field and not profile: nearest[field, kind] = max(depth, nearest.get((field, kind), depth))
+    def beyond(depth: int, field: str, kinds: tuple[str, ...]) -> bool:
+        return any(nearest.get((field, kind), depth) > depth for kind in kinds)
+    kept = [row for row in stated if row[2] is None or not (
+        beyond(row[0], row[2], ("setting",) if row[3] == "setting" else ("setting", "property")) or (row[2] in _SHADOWED and beyond(row[0], _SHADOWED[row[2]], ("setting", "property"))))]
+    own_tests = {row[2] for row in kept if not row[6]}
+    if "testRelease" in own_tests: kept = [row for row in kept if row[2] in (None, "testRelease")]
+    elif "testSource" in own_tests: kept = [row for row in kept if row[2] not in ("source", "target")]
+    return [(row[4], row[1] + row[5]) for row in kept]
 _PROJECT_MARKERS = (".skillsrc", ".pilot-runs", ".git")
 def project_root_of(module_root: Path) -> Path | None:
     """The project a module lies in — the nearest directory (the module itself included) that holds a marker of the package or of git; None without one."""
@@ -302,16 +317,20 @@ def java_api_level(module_root: Path, project_root: Path | None = None) -> dict[
     Read from the build files only, never by running them: Maven ``maven.compiler.release/source/target`` (and ``test*``)
     in properties or the compiler plugin, an animal-sniffer ``java1N`` signature that checks test classes, the parent poms
     of the reactor that list this module; Gradle ``sourceCompatibility``/``targetCompatibility``, toolchain, ``release``.
-    Several values (profiles, executions) give the lowest: an API allowed by it compiles under every one of them."""
+    What the module's pom states replaces its parents' (``_levels_in_force``).  Several values (profiles, executions) give the lowest: an API allowed by it
+    compiles under every one of them."""
     root = Path(module_root).resolve()
-    levels: list[tuple[int, str]] = []
     chain, external = _reactor_chain(root, project_root)
+    poms: list[tuple[Path, ET.Element, dict[str, str]]] = []
     properties: dict[str, str] = {}
-    for index, pom in enumerate(reversed(chain)):
-        try: found, properties = _pom_levels(pom, properties, external)
+    for pom in reversed(chain):
+        try: data = ET.fromstring(_read(pom))
         except ET.ParseError: continue
-        prefix = "" if index == len(chain) - 1 else f"{pom.parent.name}/"
-        levels += [(level, prefix + evidence) for level, evidence in found]
+        own = {_xml_name(item): (item.text or "").strip() for block in data if _xml_name(block) == "properties" for item in block}
+        properties.update(own)
+        poms.append((pom, data, own))
+    levels = _levels_in_force([(depth, "" if pom == chain[0] else f"{pom.parent.name}/", *row)
+                               for depth, (pom, data, own) in enumerate(poms) for row in _pom_levels(pom, data, own, properties, external)])
     for name in ("build.gradle", "build.gradle.kts"):
         text = _read(root / name) if (root / name).is_file() else ""
         for pattern, label in _GRADLE_LEVEL:
