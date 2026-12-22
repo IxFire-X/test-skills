@@ -12,7 +12,7 @@ import pytest
 from tests.helpers import answer_stage, prepare_stage, submit_stage
 from tests.test_batch_assembly import _context_receipt, _fragment, _header, _plan
 from tests.test_batch_journal import _run
-from tools import next_step, pilot_state
+from tools import next_step, pilot_state, stage_steps
 from tools.batch_assembly import BatchAssemblyError, assemble_candidate, canonical_bytes, fill_fragment_mechanics
 from tools.batch_assembly import normalize_fragment, validate_fragment
 from tools.canonical_document import validate_canonical_document_all
@@ -350,6 +350,7 @@ def test_the_context_digest_named_by_the_answer_never_picks_the_receipt_the_code
     stage = f"tc-generator:{fragments[0]['batch_id']}"
     assert prepare_stage(root, stage)[0] == 0  # prepare reads the receipts of the attempt for the list of reading; the spy is for the answer
     monkeypatch.setattr(next_step, "of_refusal", lambda *_args: None)  # and so does the next step of a refusal, read as status reads it
+    monkeypatch.setattr(stage_steps, "context_receipts", lambda *_args: [])  # and the check of a changed file reads every receipt of the attempt, whatever the answer names
     asked: list[str] = []
     real = pilot_state.read_context_selection
 
