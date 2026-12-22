@@ -3,12 +3,13 @@ taken and said; several are named by the question, all of them folders of this m
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.helpers_project import write
+from tests.helpers_project import junction, write
 from tools import init_skillsrc, ready
 
 DOC = "docs/req.md"
@@ -104,3 +105,22 @@ def test_a_folder_that_holds_another_module_is_no_code_of_the_outer_one(tmp_path
     modules = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))["modules"]
     assert next(module for module in modules if module["id"] == "root")["paths"]["source"] == ["app"]
 
+
+@pytest.mark.parametrize("left_out", ["venv", "node_modules", "build", "__pycache__"])
+def test_a_folder_left_out_by_its_name_is_no_folder_of_code(tmp_path: Path, left_out: str) -> None:
+    project = _backend(tmp_path, "app")
+    write(project, f"backend/{left_out}/lib.py", "X = 1\n")
+    assert init_skillsrc.ensure_skillsrc(project, {}, write=True, selected_module="backend", autotests=False)["status"] == "created"
+    assert _source(project) == ["app"]
+
+
+def test_a_junction_beside_the_code_is_no_folder_of_it_and_is_not_opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _backend(tmp_path, "app")
+    write(tmp_path / "outside", "lib.py", "X = 1\n")
+    junction(project / "backend" / "linked", tmp_path / "outside")
+    opened: list[str] = []
+    real = os.scandir
+    monkeypatch.setattr(os, "scandir", lambda path=".": (opened.append(os.fspath(path)), real(path))[1])
+    assert init_skillsrc.ensure_skillsrc(project, {}, write=True, selected_module="backend", autotests=False)["status"] == "created"
+    assert _source(project) == ["app"]
+    assert not [path for path in opened if Path(path).name == "linked"], opened
