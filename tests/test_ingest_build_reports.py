@@ -1,0 +1,167 @@
+"""Reports of a build that are true are taken by ``ingest``; what can not be a pass never becomes one.
+
+The shapes are those of real runs of Surefire 2.22.2-3.6.0, Gradle 9 and pytest 9, with the names made neutral."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.helpers_accept import cli, flow, java_answer, java_run
+from tools import run_tests
+from tools.run_tests import RunnerCompatibility
+
+CLASS = "demo.StandTest"
+SKIPPED = '<skipped message="no stand"/>'
+ERROR = '<error message="stand is down" type="java.lang.IllegalStateException">java.lang.IllegalStateException: stand is down</error>'
+FAILURE = '<failure message="real" type="org.opentest4j.AssertionFailedError">org.opentest4j.AssertionFailedError: real</failure>'
+FLAKY = '<flakyFailure message="x" type="java.lang.AssertionError"/>'
+CLASS_ROW_NAMES = ("", CLASS, "initializationError", "executionError")  # Surefire 3.5, 2.22.2; Surefire 3.6 and Gradle
+
+
+def _case(name: str, body: str = "", classname: str = CLASS) -> str:
+    return f'<testcase name="{name}" classname="{classname}" time="0">{body}</testcase>'
+
+
+def _suite(*cases: str) -> bytes:
+    return f'<testsuite name="s" tests="{len(cases)}">{"".join(cases)}</testsuite>'.encode("utf-8")
+
+
+def _java(methods: tuple[str, ...] = ("one", "two"), groups: dict[str, list[str]] | None = None) -> RunnerCompatibility:
+    pairs = tuple((CLASS, method) for method in methods)
+    bindings = {pair: {"path": Path("x"), "relative_path": "x", "node": pair[1], "locator": {"kind": "java_class_method", "class_fqn": CLASS, "method_name": pair[1]},
+                       **({"param_rows": groups[pair[1]]} if groups and pair[1] in groups else {})} for pair in pairs}
+    return RunnerCompatibility("READY", pairs, bindings, {CLASS: "sha256:0"}, ())
+
+
+def _match(compat: RunnerCompatibility, data: bytes, java: bool = True) -> tuple[dict[str, str], list[str]]:
+    rows, errors = run_tests.records_from_snapshots({Path("a.xml"): data}, compat, "RUN-1", {"source_digest": "s"}, java=java)
+    return {row["symbol_id"]: row["status"] for row in rows}, errors
+
+
+# --- a row a build writes for a whole class ---
+
+@pytest.mark.parametrize("name", CLASS_ROW_NAMES)
+def test_a_class_row_marks_every_test_of_the_class(name: str) -> None:
+    statuses, errors = _match(_java(), _suite(_case(name, ERROR)))
+    assert errors == [] and statuses == {"one": "ERROR", "two": "ERROR"}
+
+
+@pytest.mark.parametrize("name", CLASS_ROW_NAMES)
+def test_a_skipped_class_row_is_unknown_never_pass(name: str) -> None:
+    statuses, errors = _match(_java(), _suite(_case(name, SKIPPED)))
+    assert errors == [] and statuses == {"one": "SKIPPED", "two": "SKIPPED"}
+
+
+@pytest.mark.parametrize("name", CLASS_ROW_NAMES)
+@pytest.mark.parametrize("body", ["", SKIPPED, FAILURE, ERROR, FLAKY], ids=["passed", "skipped", "failure", "error", "flaky"])
+def test_a_class_row_never_passes_a_test(name: str, body: str) -> None:
+    statuses, errors = _match(_java(), _suite(_case(name, body)))
+    assert "PASSED" not in statuses.values() and (errors or statuses), (statuses, errors)
+    if body in ("", FLAKY):  # a row that says nothing bad is not the class row of the build: refused
+        assert errors, statuses
+
+
+def test_a_failed_check_of_a_test_stays_failed_beside_a_class_error() -> None:
+    statuses, errors = _match(_java(), _suite(_case("one"), _case("two", FAILURE), _case("executionError", ERROR)))
+    assert errors == [] and statuses == {"one": "ERROR", "two": "FAILED"}
+
+
+@pytest.mark.parametrize("data", [
+    _suite(_case("initializationError", ERROR, "demo.Other")),
+    _suite(_case("", ERROR, "demo.Other"), _case("one"), _case("two")),
+    _suite(_case("setUp", ERROR), _case("one"), _case("two")),
+    _suite(_case("demo.Other", ERROR), _case("one"), _case("two")),
+], ids=["another class", "empty name of another class", "a fifth name", "the name of another class"])
+def test_a_foreign_row_is_no_class_row(data: bytes) -> None:
+    assert _match(_java(), data)[1]
+
+
+def test_a_group_gets_the_class_status_on_every_case_id() -> None:
+    compat = _java(("one",), {"one": ["TC-1", "TC-2"]})
+    rows, errors = run_tests.records_from_snapshots({Path("a.xml"): _suite(_case("initializationError", ERROR))}, compat, "RUN-1", {"source_digest": "s"}, java=True)
+    assert errors == [] and rows[0]["status"] == "ERROR"
+    assert [(row["case_id"], row["status"]) for row in rows[0]["rows"]] == [("TC-1", "ERROR"), ("TC-2", "ERROR")]
+
+
+def test_a_part_of_a_group_with_a_class_row_is_refused() -> None:
+    compat = _java(("one",), {"one": ["TC-1", "TC-2"]})
+    _statuses, errors = _match(compat, _suite(_case("one()[1]"), _case("executionError", ERROR)))
+    assert any("parameterized rows do not match" in error for error in errors), errors
+
+
+def test_a_test_named_execution_error_is_its_own_test() -> None:
+    statuses, errors = _match(_java(("executionError", "two")), _suite(_case("executionError"), _case("two")))
+    assert errors == [] and statuses == {"executionError": "PASSED", "two": "PASSED"}
+
+
+def test_a_class_row_gives_every_failed_method_its_words() -> None:
+    compat = _java()
+    data = {Path("a.xml"): _suite(_case("", ERROR))}
+    evidence, _errors = run_tests.records_from_snapshots(data, compat, "RUN-1", {"source_digest": "s"}, java=True)
+    failed = run_tests._failed_methods(data, compat, evidence, java=True)
+    assert [row["kind"] for row in failed] == ["error", "error"] and all(row["message"] == "stand is down" for row in failed), failed
+
+
+# --- the whole way: materialize, the reports of a build, ingest ---
+
+def _maven(tmp_path: Path) -> tuple[dict, str]:
+    """A Maven module with the accepted test ``sample.ProductsTest#products`` in it; the word of the printed command."""
+    run = java_run(tmp_path / "project", "maven")
+    log = flow(run, java_answer(run))
+    assert log[-1][0] == "materialize" and log[-1][1] == 0, log[-1]
+    word = next(token for token in log[-1][2]["command"] if token.startswith("-Dpilot.run=")).partition("=")[2]
+    return run, word
+
+
+def _surefire(run: dict, word: str, *cases: str) -> None:
+    body = f'<properties><property name="pilot.run" value="{word}"/></properties>{"".join(cases)}'
+    path = run["project"] / "target" / "surefire-reports" / "TEST-sample.ProductsTest.xml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'<testsuite name="sample.ProductsTest" tests="{len(cases)}">{body}</testsuite>', encoding="utf-8")
+
+
+def _ingest(run: dict, *extra: str) -> tuple[int, dict]:
+    return cli("ingest", "--project", str(run["project"]), "--run", run["root"].name, *extra)
+
+
+@pytest.mark.parametrize("name", ["", "sample.ProductsTest", "initializationError"])
+def test_ingest_takes_a_class_that_failed_in_its_set_up(tmp_path: Path, name: str) -> None:
+    run, word = _maven(tmp_path)
+    _surefire(run, word, _case(name, ERROR, "sample.ProductsTest"))
+    code, out = _ingest(run)
+    assert out.get("reason") != "INGEST_REPORT_MISMATCH" and out["verdict"] == "FAIL", (code, out)
+
+
+def test_ingest_takes_a_class_skipped_whole_as_unknown(tmp_path: Path) -> None:
+    run, word = _maven(tmp_path)
+    _surefire(run, word, _case("sample.ProductsTest", SKIPPED, "sample.ProductsTest"))
+    _code, out = _ingest(run)
+    assert out["verdict"] == "UNKNOWN", out
+
+
+def test_a_report_named_by_text_gets_the_class_and_the_name_in_the_words(tmp_path: Path) -> None:
+    run, word = _maven(tmp_path)
+    _surefire(run, word, _case("lists the products", "", "sample.ProductsTest"))
+    _code, out = _ingest(run)
+    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "@DisplayName" not in out["fix"], out
+    assert "sample.ProductsTest" in out["fix"] and "lists the products" in out["fix"] and "Повторный запуск даст то же" in out["fix"], out["fix"]
+
+
+def test_a_mismatch_names_the_way_to_close_without_a_result_and_it_works(tmp_path: Path) -> None:
+    run, word = _maven(tmp_path)
+    _surefire(run, word, _case("another", "", "sample.Another"))
+    _code, out = _ingest(run)
+    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "--no-reports --reason RESULT_UNAVAILABLE" in out["fix"], out
+    code, closed = _ingest(run, "--no-reports", "--reason", "RESULT_UNAVAILABLE")  # the advice, done literally
+    assert closed["verdict"] == "UNKNOWN", (code, closed)
+    assert (run["project"] / "src/test/java/sample/ProductsTest.java").is_file()  # the tests stay
+
+
+def test_words_from_a_report_are_one_visible_line(tmp_path: Path) -> None:
+    run, word = _maven(tmp_path)
+    _surefire(run, word, _case("a&#10;b&#8238;c" + "x" * 300, "", "sample.ProductsTest"), _case("Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345", "", "sample.ProductsTest"))
+    _code, out = _ingest(run)
+    said = out["message"] + out["fix"]
+    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "‮" not in said and "abcdefghijklmnopqrstuvwxyz" not in said, said
+    assert "x" * 201 not in said, said
