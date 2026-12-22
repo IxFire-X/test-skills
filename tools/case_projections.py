@@ -859,6 +859,10 @@ def render_markdown(document: dict[str, Any], profile: str = _PROFILE) -> Projec
     raise ValueError("historical Markdown projections are verification-only through an explicit bundle receipt")
 
 
+RUN_MARK = "<метка прогона>"  # what the generator writes where the tester puts a word of their own (shared-data.md)
+RUN_MARK_NOTE = f"{RUN_MARK} — подставьте любое своё слово или дату: так данные разных прогонов не пересекутся."
+
+
 def _render_markdown_validated(document: dict[str, Any], profile: str, extras: dict[str, Any] | None = None) -> Projection:
     """Render Markdown after the public facade has accepted the canonical document."""
     if profile in _HUMAN_PROFILES:
@@ -887,6 +891,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         *([] if current else [f"**Автор:** {escape_inline(metadata['author'])}"]),
         f"**Дата:** {esc(metadata['date'])}",
         *([f"**Кейсов:** {_case_count(document, shown, extras)}"] if current else []),
+        *(["", RUN_MARK_NOTE] if current and RUN_MARK in json.dumps(document["test_cases"], ensure_ascii=False) else []),  # the .md alone: the receipt of a set holds the bytes of its .html
     ]
     if common:
         lines.extend(["", "**Общие предусловия:**", *("- " + esc(item) for item in _common_tailed(shown, common, extras))])
