@@ -21,6 +21,12 @@ def _generator(run: dict, *flags: str) -> tuple[int, dict]:
     return submit_stage(run["root"], GENERATOR, None)
 
 
+def _after_a_review(run: dict, *flags: str) -> tuple[int, dict]:
+    """The generator, then an independent review that sends the work back: a model step comes next, and the advice held before the review is said there."""
+    assert _generator(run, *flags)[0] == 0
+    return run_reviewer(run, "ТРЕБУЕТ ДОРАБОТКИ")
+
+
 def test_the_number_of_the_advice_is_the_one_of_the_skill() -> None:
     assert step_size.SESSION_ADVICE_BYTES == 250_000
 
@@ -28,7 +34,7 @@ def test_the_number_of_the_advice_is_the_one_of_the_skill() -> None:
 def test_advice_comes_once_when_the_sum_crosses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_autotest_run(tmp_path)
     monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
-    code, out = _generator(run, "--invocation-id", "generator-session")
+    code, out = _after_a_review(run, "--invocation-id", "generator-session")
     advice = out["result"]["session_advice"]
     assert code == 0 and advice.startswith("Эта сессия агента уже прочитала ") and " КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию" in advice
     assert f"«продолжай test-skills {Path(run['root']).name}»" in advice
@@ -37,7 +43,7 @@ def test_advice_comes_once_when_the_sum_crosses(tmp_path: Path, monkeypatch: pyt
 def test_a_label_of_the_host_that_begins_like_one_of_the_code_is_the_session_of_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_autotest_run(tmp_path)
     monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
-    code, out = _generator(run, "--invocation-id", "tc-generator-main")  # the host named its session so: the code never writes «main» into a label
+    code, out = _after_a_review(run, "--invocation-id", "tc-generator-main")  # the host named its session so: the code never writes «main» into a label
     assert code == 0 and out["result"]["session_advice"].startswith("Эта сессия агента уже прочитала "), out
 
 
@@ -77,17 +83,52 @@ def test_the_sum_counts_one_label_and_one_crossing() -> None:
     assert session_crossed([("a", None, 900)], 200) is None  # no label of its own
 
 
+def test_before_a_review_the_advice_is_not_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_autotest_run(tmp_path)
+    monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
+    code, out = _generator(run, "--invocation-id", "generator-session")  # the sum crosses the number here, and the review comes next: it is read in a context of its own
+    assert code == 0 and out["result"]["next"]["stage"].startswith("autotest-reviewer") and "session_advice" not in out["result"], out
+
+
 def test_a_repeated_submit_is_silent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_autotest_run(tmp_path)
     monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
-    assert "session_advice" in _generator(run, "--invocation-id", "generator-session")[1]["result"]
-    code, again = submit_stage(run["root"], GENERATOR, None)
+    assert "session_advice" in _after_a_review(run, "--invocation-id", "generator-session")[1]["result"]
+    code, again = submit_stage(run["root"], "autotest-reviewer:r1", None)
     assert code == 0 and again["result"]["answered"] is True and "session_advice" not in again["result"], again
 
 
-def test_a_review_with_a_label_of_its_own_is_no_session_of_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_with_no_step_of_a_model_after_the_review_nothing_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_autotest_run(tmp_path)
     monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
-    assert "session_advice" in _generator(run, "--invocation-id", "generator-session")[1]["result"]  # the session of the agent crossed the number here
-    code, out = run_reviewer(run, "ТРЕБУЕТ ДОРАБОТКИ")  # the independent reviewer (a label no other role has) sends the work back: a model step comes next
-    assert code == 0 and out["result"]["next"]["verb"] == "prepare" and "session_advice" not in out["result"], out
+    assert _generator(run, "--invocation-id", "generator-session")[0] == 0
+    code, out = run_reviewer(run)  # accepted: what comes next is no step of a model
+    assert code == 0 and "session_advice" not in out["result"], out
+
+
+@pytest.mark.parametrize("rows, answered, limit, said", [
+    ([("tc-generator:B1", "g", 300)], ["tc-generator:B1"], 200, 300),  # the last step crossed
+    ([("tc-generator:B1", "g", 300)], ["tc-generator:B1", "tc-reviewer:canonical"], 200, 300),  # held before the review, said after it
+    ([("tc-generator:B1", "g", 300)], ["tc-generator:B1", "tc-reviewer:canonical", "tc-reviewer:rework-1"], 200, 300),
+    ([("tc-generator:B1", "g", 300), ("tc-generator:rework-1", "g", 10)], ["tc-generator:B1", "tc-reviewer:canonical", "tc-generator:rework-1"], 200, None),  # said once: a step followed
+    ([("context-marker:baseline", "g", 300), ("tc-generator:B1", "g", 10)], ["context-marker:baseline", "tc-generator:B1"], 200, None),  # it crossed at an earlier step, which said it
+    ([("tc-generator:B1", "g", 100)], ["tc-generator:B1", "tc-reviewer:canonical"], 200, None),
+], ids=["last-step", "held", "held-through-two", "said-once", "earlier", "below"])
+def test_the_sum_held_before_a_review_is_said_at_the_next_step_of_a_model(rows: list, answered: list, limit: int, said: int | None) -> None:
+    from tools.next_step import held_total
+
+    assert held_total(rows, answered, limit) == said
+
+
+def test_a_review_with_a_label_of_its_own_adds_nothing_to_the_session_of_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_autotest_run(tmp_path)
+    monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)
+    code, out = _after_a_review(run, "--invocation-id", "generator-session")
+    size = int(out["result"]["session_advice"].split("прочитала ", 1)[1].split(" КБ", 1)[0])
+    assert code == 0 and size == _generator_bytes(run) // 1000, (size, out)
+
+
+def _generator_bytes(run: dict) -> int:
+    from tools.next_step import _measured
+
+    return _measured(Path(run["root"]))[GENERATOR]
