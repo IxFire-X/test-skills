@@ -16,7 +16,7 @@ from typing import Iterator
 from tools.scan_rules import SECRET_DIRS, is_source, shown_quotes
 
 _PRIVATE_SUFFIXES = frozenset({".cer", ".crt", ".der", ".kdbx", ".key", ".p12", ".pfx", ".pem", ".ppk"})
-_PRIVATE_NAMES = frozenset({"id_dsa", "id_ecdsa", "id_ed25519", "id_rsa"})
+_PRIVATE_NAMES = frozenset({".netrc", ".pgpass", "_netrc", "id_dsa", "id_ecdsa", "id_ed25519", "id_rsa", "pgpass.conf"})  # «machine … password», «host:port:db:user:password»
 # the plural too (secrets.json, passwords.txt, api_keys.yaml) — but not «tokens»: tokens.json is the common name of design tokens.
 _SECRET_NAME = re.compile(r"(?:^|[._-])(credentials?|passwords?|passwd|private|secrets?|token|api[_-]?keys?)(?:$|[._-])", re.I)
 # the form of «scheme://user:password@» for text (str), where the old ``[A-Za-z][A-Za-z0-9+.-]*://…`` was still written: one attempt per
@@ -163,6 +163,79 @@ def _header_in(contents: bytes, *, code: bool) -> bool:
     return False
 
 
+# The forms of a password v0.11 reads beside the «key = value» above.  A call that sets a password, «pass» as a whole word of a name, a value in
+# backticks; of a build, a Dockerfile and SQL — the lines they write it in; of a kubeconfig — its key.  Read in the inventory of the files they stand in
+# (a document keeps its examples) and in every line a person is shown; the guards of a journal read as before.
+_SET = rb"""(['"`])(?P<value>(?:(?!\$\{)[^'"`\s]){8,})\1"""  # a value in quotes, 8 signs and no blank
+_PASSWORD_CALLS = (
+    re.compile(rb"(?i)(?:\b(?:set|with)\w*?|\.)(?:password|passwd|pwd)[ \t]*\([ \t]*" + _SET + rb"[ \t]*\)"),  # setPassword("v"), .password("v")
+    re.compile(rb"""(?i)\.(?:put|set|setproperty|param)\([ \t]*['"][\w.-]*(?:password|passwd|pwd)['"][ \t]*,[ \t]*""" + _SET),  # put("password", "v")
+    re.compile(rb"""(?i)\bgetConnection\([^()\r\n]{0,200}?,[ \t]*['"][^'"\r\n]*['"][ \t]*,[ \t]*""" + _SET + rb"[ \t]*\)"),  # (url, user, "v")
+)
+_PASS_VARIABLE = re.compile(rb"""(?:(?<![A-Za-z])(?:pass|PASS)|(?<=[a-z0-9])Pass)(?![A-Za-z])['"]?[ \t]*(?::=|[:=])[ \t]*""" + _SET)  # dbPass = "v"
+_TICKS = re.compile(rb"""(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['"]?[ \t]*[:=][ \t]*(`)(?P<value>(?:(?!\$\{)[^`\r\n]){8,})`""")
+_TICK_SUFFIXES = frozenset({".js", ".jsx", ".ts", ".tsx", ".go"})  # the languages where backticks hold a string
+_FORM_WORD = re.compile(rb"(?i)pass|pwd|getconnection|`")  # a line with none of them has no such form
+_COMMENT_LINE = re.compile(rb"[ \t]*(?://|/\*|\*(?!\w)|#|--|<!--)")
+_EXAMPLE_VALUES = frozenset({b"password", b"secret", b"changeme"})  # «setPassword("password")» of a test: a new form says nothing of exactly these
+_BUILD_PASSWORD = re.compile(rb"""(?<![\w.])password(?:[ \t]*=[ \t]*|[ \t]+)(['"])(?P<value>[^'"$\r\n]{4,})\1""")  # password 'v' of build.gradle
+_IMAGE_PASSWORD = re.compile(rb"(?im)^[ \t]*(?:ENV|ARG)[ \t]+\w*(?:PASSWORD|PASSWD|PWD|PASS|SECRET|TOKEN)(?:[ \t]*=[ \t]*|[ \t]+)(?P<value>[^\s$=<{]{4,})[ \t\r]*$")
+_SQL_PASSWORD = re.compile(rb"(?i)\b(?:identified[ \t]+by|password)[ \t]+'(?P<value>[^'$<{\r\n]{4,})'")
+_CLIENT_KEY = re.compile(rb"client-key-data[ \t]*:[ \t]*[A-Za-z0-9+/=]{40,}")  # the private key of a kubeconfig, in base64
+_PASS_SETTING = re.compile(rb"""(?m)^[ \t]*(?:-[ \t]+|export[ \t]+)?(['"]?)(?:(?i:pass)|(?>[\w.-]*?(?:[_.-](?i:pass)|(?<=[a-z0-9])Pass)(?![\w.-])))\1[ \t]*[:=][ \t]*(?P<value>[^\r\n]*)""")
+_PASS_MEMBER = re.compile(rb"""(?<=")(?:(?i:pass)|(?>[\w.-]*?(?:[_.-](?i:pass)|(?<=[a-z0-9])Pass)(?=")))"[ \t\r\n]*:[ \t\r\n]*(?P<value>"(?:[^"\\]|\\.)*+")""")
+_NUMBER = re.compile(rb"[+-]?\d[\d_.,]*%?|null|~")
+
+
+def _no_value(value: bytes) -> bool:
+    """A stub or a placeholder of a new form: «xxxxxxxx», «********», «<password>», «{{ x }}», «$NAME», a dotted name of a property."""
+    return not value.strip(b"xX*.-_") or bool(_NO_VALUE.fullmatch(value.decode("utf-8", "replace")) or _PROPERTY_NAME.fullmatch(value))
+
+
+def _set_in_code(contents: bytes, *, ticks: bool) -> bool:
+    """A call that sets a password, a «pass» variable, a value in backticks — line by line: a call in a line of a comment is not read."""
+    for line in contents.split(b"\n"):
+        if not _FORM_WORD.search(line):
+            continue
+        values = [] if _COMMENT_LINE.match(line) else [match["value"] for call in _PASSWORD_CALLS for match in call.finditer(line)
+                                                        if match["value"] not in _EXAMPLE_VALUES]
+        values += [match["value"] for match in _PASS_VARIABLE.finditer(line)]
+        values += [match["value"] for match in _TICKS.finditer(line)] if ticks else []
+        if not all(map(_no_value, values)):
+            return True
+    return False
+
+
+def _pass_of_setting(contents: bytes, suffix: str) -> bool:
+    """«pass: v» of a setting, «"dbPass": "v"» of a JSON: a string of 4 signs with no blank — not a flag, a number or a share of a report."""
+    for match in (_PASS_MEMBER if suffix == ".json" else _PASS_SETTING).finditer(contents):
+        value = match["value"].strip()
+        quoted = len(value) > 1 and value[:1] == value[-1:] and value[:1] in (b"'", b'"')
+        value = value[1:-1] if quoted else value.split(b" #")[0].strip()  # a comment of YAML stands after a blank
+        if len(value) >= 4 and not any(byte in value for byte in b" \t") and secret_value(value) and not _no_value(value) \
+                and not _NUMBER.fullmatch(value):
+            return True
+    return False
+
+
+def _new_form(path: Path, contents: bytes, place: str | None) -> str | None:
+    """The rule of the forms above; ``place``: where ``contents`` stand — ``"code"``, ``"settings"``, ``"shown"`` (a line a person is shown), None."""
+    name, suffix = path.name.casefold(), path.suffix.casefold()
+    if (place in ("settings", "shown") or not suffix) and _CLIENT_KEY.search(contents):
+        return "private-key-pem-v1"
+    if place in ("code", "shown") and _set_in_code(contents, ticks=place == "shown" or suffix in _TICK_SUFFIXES):
+        return "token-assignment-v1"
+    built = [_BUILD_PASSWORD] if suffix == ".gradle" else []
+    built += [_IMAGE_PASSWORD] if name.startswith("dockerfile") or suffix == ".dockerfile" or place == "shown" else []
+    built += [_SQL_PASSWORD] if suffix == ".sql" or place == "shown" else []
+    if any(not _no_value(match["value"]) and secret_value(match["value"]) for form in built for match in form.finditer(contents)):
+        return "password-assignment-v1"
+    if (place in ("settings", "shown") and (suffix in _CONFIG_SUFFIXES or suffix == ".json") and not _MESSAGE_BUNDLE.match(path.name)
+            and _pass_of_setting(contents, suffix)):
+        return "password-assignment-v1"
+    return None
+
+
 def token_signature_rule(contents: bytes, *, source: bool = False, settings: bool = False, headers: bool | None = None) -> str | None:
     """Return the existing scanner rule for a credential-like byte sequence; ``settings``: a settings file, where the key may be quoted;
     ``headers``: read the headers of HTTP too — by default where the text is a line of code (``source``)."""
@@ -262,10 +335,10 @@ def assigned_spans(text: str) -> list[tuple[int, int]]:
     return [*(match.span("value") for match in _ASSIGNED.finditer(text)), *_document_spans(text, True), *_loose_spans(text, True), *header_spans(text)]
 
 
-def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False, headers: str | None = None) -> str | None:
+def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False, place: str | None = None) -> str | None:
     """The content rules in their order: the token signature, as written and with the quotes the format hides shown; the password of a settings
-    file; a key in such quotes (not in a spec) and, of a document, ``_document_form`` and ``_loose_form``; a token of a header (``headers``:
-    ``"code"`` or ``"any"``).  Those come last: a file keeps the rule it had."""
+    file; a key in such quotes (not in a spec) and, of a document, ``_document_form`` and ``_loose_form``; the new forms and the tokens of the
+    headers (``place``: as ``_new_form``'s).  Those two come last: a file keeps the rule it had."""
     rule_id = token_signature_rule(contents, source=source, settings=settings, headers=False) or token_signature_rule(shown_quotes(path.suffix, contents))
     if rule_id is None and _has_password(path, contents):
         rule_id = "password-assignment-v1"
@@ -274,7 +347,9 @@ def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, 
         if not spec and _HIDDEN_KEY.search(marked) or not source and (
                 _document_form(marked or contents, settings) or _loose_form(marked or contents, settings)):
             rule_id = "token-assignment-v1"
-    if rule_id is None and headers and any(_header_in(text, code=headers == "code") for text in (contents, shown_quotes(path.suffix, contents)) if text):
+    if rule_id is None:
+        rule_id = _new_form(path, contents, place)
+    if rule_id is None and place and any(_header_in(text, code=place == "code") for text in (contents, shown_quotes(path.suffix, contents)) if text):
         rule_id = "token-assignment-v1"
     return rule_id
 
@@ -283,7 +358,7 @@ def quoted_line_rule(suffix: str, line: str) -> str | None:
     """``_content_rule`` for a line quoted from a document of ``suffix``, judged as the inventory judges a file of that suffix and no stricter:
     the one check of a text a person is shown."""
     return _content_rule(Path("line" + suffix), line.encode("utf-8", errors="replace"), source=False, settings=suffix.casefold() in _SETTINGS_SUFFIXES,
-                         headers="any")
+                         place="shown")
 
 
 def shown_word(text: object, place: str) -> str:
@@ -308,8 +383,8 @@ def secret_rule(path: Path, contents: bytes, project_path: str | None = None) ->
         return "secret-filename-v1", "credential-material"
     spec = path.suffix.casefold() in _SETTINGS_SUFFIXES and bool(_OPENAPI.search(contents[:4096]))  # a spec is a document: its examples stay
     suffix = path.suffix.casefold()
-    headers = "code" if is_source(path.name) or suffix == ".gradle" else "any" if suffix in _HEADER_SETTINGS and not spec else None
-    rule_id = _content_rule(path, contents, source=is_source(path.name), settings=suffix in _SETTINGS_SUFFIXES and not spec, spec=spec, headers=headers)
+    place = "code" if is_source(path.name) or suffix == ".gradle" else "settings" if suffix in _HEADER_SETTINGS and not spec else None
+    rule_id = _content_rule(path, contents, source=is_source(path.name), settings=suffix in _SETTINGS_SUFFIXES and not spec, spec=spec, place=place)
     return None if rule_id is None else (rule_id, "token-signature")
 
 
