@@ -27,9 +27,10 @@ from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_views
+from tools.project_inventory import frozen_digests
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_store import project_of
+from tools.run_store import project_of, run_project_move
 from tools.stages import ROLES
 
 GUARANTEE = ("без кода, текста спеки и ответов модели; из кейсов — только строка предусловия, если её подготовка не удалась; "
@@ -1459,33 +1460,26 @@ def _read_past_the_room(project: Path, root: Path, state: Mapping[str, Any], att
 
 
 def _same_file(project: Path, name: str, digest: str | None) -> bool:
-    """Whether the file of the project is the one the run recorded — no link on the way, its bytes by sha256; absent where the run took it out (*digest* ``None``)."""
-    from tools.confined_output import is_reparse
-
-    path = project
-    for part in name.split("/"):
-        if part in {"", ".", ".."} or ":" in part or "\\" in part:
-            return False
-        path /= part
-        if is_reparse(path):
-            return False
-    if digest is None:
-        return not path.exists()
+    """Whether the file of the project is the one the run recorded — its bytes by sha256, by the guarded reader of a project path (no link on the way); absent where the run took
+    it out (*digest* ``None``)."""
     try:
-        return path.is_file() and "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() == digest
-    except OSError:
+        if digest is None:
+            output_guard.project_file(project, name)  # a file that is there was not taken out
+            return False
+        return output_guard.bound_bytes(project, name, digest) is not None
+    except FileNotFoundError:
+        return digest is None
+    except (OSError, ValueError):
         return False
 
 
 def _tests_left(root: Path, attempt: Mapping[str, Any]) -> dict[str, str | None]:
     """The tests the run wrote and what it left of them: the digest of the file (the quarantined one where the run marked it), ``None`` where it took the file out."""
-    from tools import pilot_state as pilot
-
     module = "" if attempt["module"] == "." else str(attempt["module"]).rstrip("/") + "/"
 
     def files(kind: str, key: str) -> Sequence[Mapping[str, Any]]:
         try:
-            return pilot.read_attempt_receipt(root, str(attempt["attempt_id"]), kind, "ARTIFACT_PUBLISHED")["record"][key]["files"]
+            return read_attempt_receipt(root, str(attempt["attempt_id"]), kind, "ARTIFACT_PUBLISHED")["record"][key]["files"]
         except KeyError:
             return []
 
@@ -1502,16 +1496,10 @@ def _elsewhere(project: Path, root: Path, attempt: Mapping[str, Any] | None, ran
     """``None`` for a run read in the folder it was made in; else ``{"changed": N, "ran"}`` — how many files of the run differ here: the files of the inventory its last attempt
     froze and the tests it wrote.  The same names may be another project's, so the result of the run is shown only where none differs; N is ``None`` where the files of the run can
     not be read back, which shows no result either."""
-    from tools import pilot_state as pilot
-    from tools.project_inventory import read_execution_baseline, read_inventory_receipt
-
-    if pilot.run_project_move(project, root) is None:
+    if run_project_move(project, root) is None:
         return None
     try:
-        baseline = read_execution_baseline(project, root, root / "baselines" / (str(attempt["baseline_digest"]).removeprefix("sha256:") + ".json"))
-        inventory = read_inventory_receipt(project, root, root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
-        expected: dict[str, str | None] = {str(row["project_path"]): str(row["content_digest"]) for row in inventory["files"]}
-        expected.update(_tests_left(root, attempt))
+        expected: dict[str, str | None] = {**frozen_digests(project, root, str(attempt["baseline_digest"])), **_tests_left(root, attempt)}
     except (KeyError, OSError, TypeError, ValueError):
         return {"changed": None, "ran": ran}
     return {"changed": sum(not _same_file(project, name, digest) for name, digest in expected.items()), "ran": ran}

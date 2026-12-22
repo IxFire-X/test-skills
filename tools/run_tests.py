@@ -1361,8 +1361,8 @@ def class_row_of(case: JUnitCase, bindings: Mapping[tuple[str, str], Mapping[str
 def report_word(text: str, limit: int = 200) -> str:
     """A name or a line of a report as a message may carry it: one visible line of at most *limit* characters, in quotes, and not shown where the secret rules read it
     (the rules of the runner output, asked of the whole line before it is cut)."""
-    from tools.execution_journal import canonical_runner_output
-    from tools.repair_circle import visible
+    from tools.execution_journal import canonical_runner_output  # at the call: the secret rules of a written output are needed only to quote a report
+    from tools.repair_circle import visible  # at the call: the visible form of a name of a report
 
     line = " ".join(visible(str(text)).split())
     if canonical_runner_output(line, limit=100_000) == b"<redacted>":

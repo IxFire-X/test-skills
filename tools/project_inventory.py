@@ -1180,6 +1180,14 @@ def read_inventory_receipt(project_root: Path, run_root: Path, path: Path) -> di
     return receipt
 
 
+def frozen_digests(project_root: Path, run_root: Path, baseline_digest: str) -> dict[str, str]:
+    """``{project_path: content_digest}`` of the files of the inventory that the baseline *baseline_digest* of an attempt froze; only reads."""
+    run_root = Path(run_root)
+    baseline = read_execution_baseline(project_root, run_root, run_root / "baselines" / (str(baseline_digest).removeprefix("sha256:") + ".json"))
+    inventory = read_inventory_receipt(project_root, run_root, run_root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
+    return {str(row["project_path"]): str(row["content_digest"]) for row in inventory["files"]}
+
+
 def build_exclusion_receipt(inventory: Mapping[str, Any]) -> dict[str, Any]:
     """Project safe exclusions into a separate immutable-artifact payload."""
     _inventory_index(inventory)

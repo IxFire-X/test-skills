@@ -315,13 +315,11 @@ def test_a_name_that_leaves_the_project_is_not_read(tmp_path: Path, name: str) -
 
 
 def test_what_the_run_left_of_its_tests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import pilot_state
-
     written = [{"path": name, "content_digest": "sha256:" + name, "materialization": how}
                for name, how in (("kept.py", "MATERIALIZED"), ("marked.py", "MATERIALIZED"), ("out.py", "MATERIALIZED"), ("never.py", "NOT_MATERIALIZED"))]
     closed = [{"path": "marked.py", "disposition": "QUARANTINED", "quarantined_digest": "sha256:q"}, {"path": "out.py", "disposition": "CLEANED"}]
     records = {"generated-delta": {"delta": {"files": written}}, "disposition-receipt": {"payload": {"files": closed}}}
-    monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda root, attempt_id, kind, *args: {"record": records[kind]})
+    monkeypatch.setattr(run_report, "read_attempt_receipt", lambda root, attempt_id, kind, *args: {"record": records[kind]})
     assert run_report._tests_left(tmp_path, {"module": "api", "attempt_id": "a"}) == {"api/kept.py": "sha256:kept.py", "api/marked.py": "sha256:q", "api/out.py": None}
 
 

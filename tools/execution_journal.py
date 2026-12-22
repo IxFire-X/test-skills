@@ -18,6 +18,7 @@ from tools.confined_output import create_confined_bytes_exclusive, read_confined
 from tools.digests import json_digest
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.secret_rules import URL_CREDENTIALS_TEXT, token_signature_rule
+from tools.run_store import moved_recorded
 from tools.schema_validation import ReceiptSchemaError, schema_diagnostics
 from tools.pilot_state import (  # noqa: F401  (a name per line of the journal this module reads)
     DIGEST as _DIGEST,
@@ -374,7 +375,6 @@ def _validate_closed_execution_request(
         "execution_adapters", "GRADLE", "MAVEN", "SYSTEM_MAVEN", "PYTEST", "SAFE_ENVIRONMENT_LABELS", "command_for", "request_digest",
     )
     from tools.project_inventory import module_runtime_path, read_execution_baseline, system_maven_path
-    from tools.run_store import moved_recorded
 
     execution = payload["execution"]
     environment = payload["environment"]

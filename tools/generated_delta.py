@@ -25,6 +25,7 @@ from tools.canonical_document import validate_canonical_document
 from tools.digests import digest_bytes, json_bytes as _bytes
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.pilot_state import ReceiptFileUnbound, closure_cached as _closure_cached
+from tools.run_store import moved_recorded, project_of
 from tools.schema_validation import ReceiptSchemaError
 
 
@@ -480,7 +481,6 @@ def materialization_refusal(run_root: Path, attempt_id: str) -> str | None:
     """Materialize's refusal to write the accepted automation of an open attempt, or None (only reads)."""
     from tools.pilot_state import derive_state, read_effective_canonical, read_run
     from tools.project_inventory import read_execution_baseline
-    from tools.run_store import moved_recorded, project_of
 
     inputs = journal_automation(run_root, attempt_id)
     if inputs is None:
