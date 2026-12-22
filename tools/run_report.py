@@ -1441,19 +1441,21 @@ def _boundary_fresh(pilot: Any, root: Path, attempt_id: str, revision: int) -> b
         return None
 
 
-def _read_past_the_room(pilot: Any, root: Path, attempt_id: Any) -> int | None:
-    """The KiB of project files the reviewer read through ``evidence``, when they are more than the room of one context batch; else None."""
-    from tools.run_scan import scan_context_budget  # run_scan stands above the report
+_ROOM_BEFORE = 256 * 1024  # the room of the evidence of a review before v0.11 (the default of limits.context_batch_bytes): a list past it is said
+
+
+def _read_past_the_room(project: Path, root: Path, state: Mapping[str, Any], attempt_id: Any) -> int | None:
+    """The KiB of project files the reviewer read through ``evidence``, when they are more than 256 KiB; else None.  From the ledger of *state*, as the report read it."""
+    from tools.review_ledger import read_reviewer_session_ledger_with_state  # the reader that takes the journal already read
 
     if not attempt_id:
         return None
     try:
-        events = pilot.read_reviewer_session_ledger(root, str(attempt_id))["events"]
+        events = read_reviewer_session_ledger_with_state(project, root, state, str(attempt_id))["events"]
         read = sum(int(event["byte_count"]) for event in events if event.get("event_type") == "EVIDENCE_PROVIDED")
-        room = scan_context_budget({}, root.parent.parent)
     except (OSError, KeyError, TypeError, ValueError):  # no ledger, or one the journal does not stand behind: no line
         return None
-    return (read + 1023) // 1024 if read > room else None
+    return (read + 1023) // 1024 if read > _ROOM_BEFORE else None
 
 
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
@@ -1590,7 +1592,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         review = None
     if reviewed_from:
         review = "; ".join(filter(None, [review, f"ревью из прогона {reviewed_from}"]))
-    if read := _read_past_the_room(pilot, root, attempt_id):
+    if read := _read_past_the_room(project, root, state, attempt_id):
         review = "; ".join(filter(None, [review, f"ревьюер прочёл {read} КБ файлов проекта"]))
     if any(_boundary_fresh(pilot, root, attempt_id, revision) is False for revision in (1, 2) if attempt_id):  # the automation was reviewed in the session that wrote it
         review = "; ".join(filter(None, [review, "автотесты проверены в той же сессии (SELF); независимость не засчитана"]))
