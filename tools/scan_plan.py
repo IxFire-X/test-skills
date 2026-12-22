@@ -159,8 +159,22 @@ def _question_text(questions: Any) -> str:
     return f"пакет не смог сам выбрать, чем запускать тесты модуля {shown_word(field.removeprefix('modules.').removesuffix('.test.framework'), '.skillsrc: id модуля')}. Скажите агенту вариант из списка: {options}."
 
 
-def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, Any]]:
+def check_skillsrc(project: Path, module: str | None = None, autotests: bool = True, code: str | None = None) -> list[dict[str, Any]]:
     """Validity of .skillsrc and its drift from the project, through the existing init flow (no write)."""
+    builds: list[tuple[str, list[tuple[str, str]]]] = []
+    rows = _skillsrc_rows(project, module, autotests, code, builds)
+    return rows + [_build_tool_row(name, files) for name, files in builds]
+
+
+def _build_tool_row(module: str, files: Sequence[tuple[str, str]]) -> dict[str, Any]:
+    """A run of cases only is not asked which of two build tools of a module works: the person is told there are two."""
+    named = sorted(files, key=lambda item: (item[0] != "maven", item))
+    said = ", и ".join(f"{dict(maven='Maven', gradle='Gradle').get(tool, tool)} ({shown_word(path, 'файл сборки')})" for tool, path in named)
+    where = "" if module == "root" else f"модуль {shown_word(module, '.skillsrc: id модуля')}: "
+    return _row("skillsrc:build-tool", EXECUTION, "OK", f"Сборщик: {where}в проекте есть и {said}. Для кейсов это неважно — не спрашиваю. Для автотестов уточнить, какой из них рабочий.")
+
+
+def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]]) -> list[dict[str, Any]]:
     unreadable = skillsrc_manifest.skillsrc_file_problem(Path(project) / ".skillsrc")  # the scan's SKILLSRC_UNREADABLE, seen here first
     if unreadable is not None:
         return [_row("skillsrc", CASES, "STOP", f"SKILLSRC_UNREADABLE: {unreadable}", fixes.fix_for("SKILLSRC_UNREADABLE"))]
@@ -176,7 +190,8 @@ def check_skillsrc(project: Path, module: str | None = None) -> list[dict[str, A
         return [_row("skillsrc", CASES, "STOP", ".skillsrc в старом формате YAML: пакет читает JSON",
                      "переименуйте .skillsrc в .skillsrc.yaml.bak, создайте новый: " + _init_command(project, module) + " --write; затем перенесите в него "
                      "значения этих ключей (в JSON): " + " | ".join(keys), {"legacy_yaml_keys": keys})]
-    receipt = init_skillsrc.ensure_skillsrc(Path(project), {}, write=False, selected_module=module)
+    receipt = init_skillsrc.ensure_skillsrc(Path(project), {}, write=False, selected_module=module, autotests=autotests, code=code)
+    builds.extend(receipt.get("_builds") or [])
     status = receipt.get("status")
     if receipt.get("_appended") and status in {"preview", "needs_input"}:  # the file has no module of the task: scan adds it, the written ones stay
         if status == "preview":
@@ -235,23 +250,24 @@ def _test_change(project: Path) -> tuple[Mapping[str, Any] | None, Mapping[str, 
     return None, None
 
 
-def _modules(project: Path, selected: str | None = None, discovery: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+def _modules(project: Path, selected: str | None = None, discovery: Mapping[str, Any] | None = None, autotests: bool = True, code: str | None = None) -> list[dict[str, Any]]:
     path = Path(project) / ".skillsrc"
     if path.is_file():
         document = skillsrc_manifest.load_skillsrc(path)
         written = list(skillsrc_manifest.normalize_skillsrc(document)["modules"])
         if init_skillsrc.module_absent(document, selected):  # the module of the task the file lacks: the one scan adds
 
-            chosen = module_ids.select(proposed_modules(project, selected, known_only=True), str(selected))
+            chosen = module_ids.select(proposed_modules(project, selected, known_only=True, autotests=autotests, code=code), str(selected))
             written += [chosen] if chosen is not None else []
         return written
-    return proposed_modules(project, selected, discovery=discovery)
+    return proposed_modules(project, selected, discovery=discovery, autotests=autotests, code=code)
 
 
 run_modules = _modules  # the modules of a run as ready and scan see them (public name for run_scan)
 
 
-def proposed_modules(project: Path, selected: str | None = None, known_only: bool = False, discovery: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+def proposed_modules(project: Path, selected: str | None = None, known_only: bool = False, discovery: Mapping[str, Any] | None = None, autotests: bool = True,
+                     code: str | None = None) -> list[dict[str, Any]]:
     """The modules the first scan would write into a missing .skillsrc; ``known_only``: none when ``selected`` is no module of the project; ``discovery``: the look at the project
     the caller has taken already."""
     root = Path(project).resolve()
@@ -259,6 +275,8 @@ def proposed_modules(project: Path, selected: str | None = None, known_only: boo
     if known_only and selected is not None:
         if module_ids.select(discovery.get("modules", []), selected) is None:  # a name the project does not know: no question about the others, select_module says so
             return []
+    if not autotests:  # as the first scan writes it: what only autotests need is not asked
+        discovery = init_skillsrc.for_cases_only(root, discovery, selected, code)
     discovery, _omitted = init_skillsrc.omit_foreign_open(discovery, selected)  # a module outside the task with a question is not written
     return list(skillsrc_manifest.normalize_skillsrc(init_skillsrc.compile_skillsrc(discovery, init_skillsrc.not_selected_defaults(discovery, selected)[0], root))["modules"])
 
@@ -489,7 +507,7 @@ def module_unknown(modules: Sequence[Mapping[str, Any]], module_id: str | None) 
             f"--module {run_scan.printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids))
 
 
-def check_module(project: Path, module_id: str | None) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
+def check_module(project: Path, module_id: str | None, autotests: bool = True, code: str | None = None) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
     held: list[dict[str, Any]] | None = None
     discovery = None if (Path(project) / ".skillsrc").is_file() else discover_project.discover_project(Path(project).resolve())  # the project is looked at once: for the question and for the choice
     if module_id is None and discovery is None:  # the file is read once for the question and for the choice
@@ -502,7 +520,7 @@ def check_module(project: Path, module_id: str | None) -> tuple[dict[str, Any], 
     choice = module_choice(project, held, discovery) if module_id is None else None
     if choice:
         return verdict("module", "STOP", "MODULE_REQUIRED", choice, "повторите команду с --module <id> из этого списка"), None
-    modules = held if held is not None else _modules(project, module_id, discovery)
+    modules = held if held is not None else _modules(project, module_id, discovery, autotests, code)
     module, problem = select_module(modules, module_id)
     if module is None:
         if problem == "module_unknown" or (module_id is not None and modules):
@@ -839,7 +857,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
     skillsrc_stopped = any(row["level"] == "STOP" and row["id"] == "skillsrc" for row in out)
     if full and not skillsrc_stopped:
         try:
-            out.extend(check_skillsrc(project, module))
+            out.extend(check_skillsrc(project, module, requested == PROFILE_LOCAL_PILOT, target))
         except skillsrc_manifest.SkillsrcError as error:
             out.append(stop_of(error, "skillsrc"))
         except (OSError, ValueError) as error:  # a file that does not read, an answer init cannot give
@@ -848,7 +866,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
     if skillsrc_stopped or no_module:
         return
     try:
-        module_row, selected = check_module(project, module)
+        module_row, selected = check_module(project, module, requested == PROFILE_LOCAL_PILOT, target)
     except (OSError, ValueError) as error:  # .skillsrc that does not read, a question of init no answer is given to: the questions of .skillsrc are ready's, scan asks its own
         if not full:
             plan["halt"] = "module"

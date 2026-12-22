@@ -71,7 +71,8 @@ def test_cases_ask_nothing_only_autotests_need(tmp_path: Path, monkeypatch: pyte
     project = make(tmp_path)
     assert _stops(_ready(project)) == []
     module = _scan_ok(project, monkeypatch)
-    assert "test" not in module and "service_url_env" not in module and "build_tool" not in module["stack"] | {}, module
+    assert "test" not in module and "service_url_env" not in module, module
+    assert (project / "build.gradle").is_file() == ("build_tool" not in module["stack"]), module  # two build tools: none is guessed; one: it stands
 
 
 def test_ready_says_which_build_files_there_are(tmp_path: Path) -> None:
@@ -94,11 +95,12 @@ def test_autotests_still_ask(tmp_path: Path, make) -> None:
     assert [row["id"] for row in _stops(_ready(make(tmp_path), "local-pilot-v1"))] == ["skillsrc", "module"]
 
 
-@pytest.mark.parametrize("target", ["..", "../project/server", "missing", "linked", "pom.xml"])
+@pytest.mark.parametrize("target", ["..", "../project/server", "missing", "linked", "pom.xml", "ABSOLUTE"])
 def test_a_folder_outside_or_through_a_link_does_not_answer(tmp_path: Path, target: str) -> None:
     project = no_source(tmp_path)
     write(tmp_path / "outside", "Main.java", "class Main {}\n")
     junction(project / "linked", tmp_path / "outside")
+    target = str(project / "server") if target == "ABSOLUTE" else target
     assert [row["id"] for row in _stops(_ready(project, target=target))][:1] == ["skillsrc"]
     assert init_skillsrc.ensure_skillsrc(project, {}, write=False, autotests=False, code=target)["status"] == "needs_input"
 
@@ -117,3 +119,33 @@ def test_a_module_outside_the_task_keeps_its_question(tmp_path: Path) -> None:
 def test_scan_says_the_question_it_waits_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     code, answer = _scan(no_source(tmp_path), monkeypatch, docs=[DOC])
     assert code == 3 and "module:root:paths.source" in answer.get("fix", ""), answer
+
+
+def test_the_row_of_two_build_files_does_not_print_an_id_that_is_a_secret(tmp_path: Path) -> None:
+    token = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2"  # built in pieces
+    project = tmp_path / "project"
+    write(project, DOC, TEXT)
+    write(project, f"{token}/pom.xml", POM)
+    write(project, f"{token}/build.gradle", "plugins { id 'java' }\n")
+    write(project, f"{token}/src/main/java/a/Main.java", "package a; class Main {}\n")
+    report = ready.check(project, [DOC], "cases-only-v1", None, None, None, None)
+    rows = [row for row in report["checks"] if row["id"] == "skillsrc:build-tool"]
+    assert len(rows) == 1 and token not in rows[0]["message"], rows
+
+
+def test_a_written_build_tool_is_not_asked_about_again(tmp_path: Path) -> None:
+    project = both_builds(tmp_path)
+    answers = {"module:root:stack.build_tool": "maven", "module:root:test.framework": "junit5"}  # what the person said when autotests were asked for
+    assert init_skillsrc.ensure_skillsrc(project, answers, write=True)["status"] == "created"
+    assert [(row["id"], row["level"]) for row in _ready(project)["checks"] if row["id"].startswith("skillsrc")] == [("skillsrc", "OK")]
+
+
+def test_cases_with_another_module_to_read_ask_where_the_code_is_not_the_stand(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    write(project, DOC, TEXT)
+    write(project, "app/pom.xml", POM)
+    write(project, "app/src/main/java/a/Main.java", "package a; class Main {}\n")
+    write(project, "autotests/pom.xml", POM)
+    write(project, "autotests/src/test/java/a/MainTest.java", "package a; class MainTest {}\n")
+    receipt = init_skillsrc.ensure_skillsrc(project, {}, write=False, selected_module="autotests", autotests=False)
+    assert [question["field"] for question in receipt["questions"]] == ["modules.autotests.paths.context"], receipt

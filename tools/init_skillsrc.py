@@ -502,7 +502,72 @@ STAND_IMPACT = ("Тесты модуля ходят в поднятый стен
                 "SpringBootTest в сборке проекта) — стенда нет")
 
 
-def _tests_only_context(root: Path, discovery: Mapping[str, Any], answers: Mapping[str, str], declared: set[str]
+def _is_tests_only(question: Mapping[str, Any]) -> bool:
+    """The ``paths.source`` question of a module that has tests and no sources of its own."""
+    return str(question.get("field", "")).endswith(".paths.source") and any(
+        str(item).endswith(":tests-only") for option in question.get("options") or [] if isinstance(option, Mapping) for item in option.get("evidence") or [])
+
+
+def _context_candidates(root: Path, modules: Mapping[str, Mapping[str, Any]], module_id: str) -> list[str]:
+    """The folders of the other modules a tests-only module may read the application's code from."""
+    from tools.project_inventory import context_root_problem
+
+    module_root = root / str((modules.get(module_id) or {}).get("root") or ".")
+    return sorted(str(other.get("root")) for other_id, other in modules.items() if other_id != module_id
+                  and (other.get("paths") or {}).get("source") and context_root_problem(root, module_root, str(other.get("root"))) is None)
+
+
+def _code_folder(root: Path, base: str, code: str | None) -> bool:
+    """*code* (the ``--target`` of the request) names a folder of the module: relative to its root, inside the project, through no link — the rule ``scan --target`` judges it by."""
+    if code is None:
+        return False
+    relative = code.replace("\\", "/").strip().rstrip("/")
+    folder = _resolve_explicit_target(root, relative if base == "." else f"{base}/{relative}")
+    return folder is not None and folder.is_dir()
+
+
+_ONLY_AUTOTESTS = (".stack.build_tool", ".test.framework")  # cases are written and reviewed with no build and no run: neither is asked, so neither is written
+
+
+def for_cases_only(root: Path, discovery: Mapping[str, Any], selected: str | None, code: str | None) -> dict[str, Any]:
+    """*discovery* without the questions a run of cases only has no use for, of the module of the task (*selected*; all of them when none is named): the build tool and the test
+    runner; the folder of the code where the request named it (*code*) or, for a module with tests only, where there is no other folder to choose.  The address of the stand is
+    asked by ``_tests_only_context`` alone, which is told the same."""
+    from tools.module_ids import current_id
+
+    modules = {str(module.get("id")): module for module in discovery.get("modules", []) if isinstance(module, Mapping)}
+    chosen = None if selected is None else current_id(list(modules.values()), selected)
+    questions: list[Any] = []
+    for question in discovery.get("questions", []):
+        field = str(question.get("field", "")) if isinstance(question, Mapping) else ""
+        parts = field.split(".")
+        if len(parts) >= 4 and parts[0] == "modules" and (chosen is None or parts[1] == chosen):
+            base = str((modules.get(parts[1]) or {}).get("root") or ".")
+            if field.endswith(_ONLY_AUTOTESTS):
+                continue
+            if field.endswith(".paths.source") and (_code_folder(root, base, code) or _is_tests_only(question) and not _context_candidates(root, modules, parts[1])):
+                continue
+        questions.append(question)
+    return {**discovery, "questions": questions}
+
+
+def _unasked_builds(discovery: Mapping[str, Any], existing: Mapping[str, Any] | None, selected: str | None) -> list[tuple[str, list[tuple[str, str]]]]:
+    """``(module id, [(tool, its file)])`` of the modules of the task with two build tools and none written in ``.skillsrc``."""
+    from tools.module_ids import current_id
+
+    written = {str(module.get("id")): module for module in (normalize_skillsrc(existing)["modules"] if existing is not None else [])}
+    modules = [module for module in discovery.get("modules", []) if isinstance(module, Mapping)]
+    chosen = None if selected is None else current_id(modules, selected)
+    found: list[tuple[str, list[tuple[str, str]]]] = []
+    for question in discovery.get("questions", []):
+        parts = str(question.get("field", "")).split(".") if isinstance(question, Mapping) else []
+        if parts[2:] == ["stack", "build_tool"] and (chosen is None or parts[1] == chosen) and not ((written.get(parts[1]) or {}).get("stack") or {}).get("build_tool"):
+            found.append((parts[1], [(str(option.get("id")), str(evidence).removesuffix(":build-tool"))
+                                     for option in question.get("options") or [] if isinstance(option, Mapping) for evidence in option.get("evidence") or []]))
+    return found
+
+
+def _tests_only_context(root: Path, discovery: Mapping[str, Any], answers: Mapping[str, str], declared: set[str], autotests: bool = True
                         ) -> tuple[dict[str, Any], dict[str, str], dict[str, list[str]], dict[str, str | None]]:
     """The ``paths.source`` question of a tests-only module becomes, in mode B, ``service_url_env`` (a variable name, or ``no-stand``:
     ``in-process``, nothing more to ask) and then ``paths.context``; an answer (option IDs or paths from the project root, comma-separated,
@@ -518,9 +583,7 @@ def _tests_only_context(root: Path, discovery: Mapping[str, Any], answers: Mappi
     for question in discovery.get("questions", []):
         field = str(question.get("field", "")) if isinstance(question, Mapping) else ""
         options = question.get("options") if isinstance(question, Mapping) else None
-        tests_only = field.endswith(".paths.source") and any(
-            str(item).endswith(":tests-only") for option in options or [] if isinstance(option, Mapping) for item in option.get("evidence") or [])
-        if not tests_only:
+        if not (isinstance(question, Mapping) and _is_tests_only(question)):
             questions.append(question)
             continue
         module_id = field.split(".")[1]
@@ -528,7 +591,7 @@ def _tests_only_context(root: Path, discovery: Mapping[str, Any], answers: Mappi
             continue
         module_root = root / str((modules.get(module_id) or {}).get("root") or ".")
         stand_id, question_id = f"module:{module_id}:service_url_env", f"module:{module_id}:paths.context"
-        if execution_available() and stand_id not in rest:  # the cases-only delivery has no autotests: no stand to name
+        if autotests and execution_available() and stand_id not in rest:  # no autotests (the cases-only delivery, a run of cases only): no stand to name
             evidence = sorted({str(item) for option in options or [] if isinstance(option, Mapping) for item in option.get("evidence") or []})
             questions.append({"id": stand_id, "field": f"modules.{module_id}.service_url_env", "impact": STAND_IMPACT,
                               "options": [{"id": "no-stand", "value": "no-stand", "evidence": evidence}]})
@@ -551,8 +614,7 @@ def _tests_only_context(root: Path, discovery: Mapping[str, Any], answers: Mappi
                 raise InitError("context_root_invalid", "; ".join(problems) or "paths.context: пустой ответ")
             context[module_id] = chosen
             continue
-        candidates = sorted(str(other.get("root")) for other_id, other in modules.items() if other_id != module_id
-                            and (other.get("paths") or {}).get("source") and context_root_problem(root, module_root, str(other.get("root"))) is None)
+        candidates = _context_candidates(root, modules, module_id)
         questions.append({"id": question_id, "field": f"modules.{module_id}.paths.context", "impact": CONTEXT_IMPACT + NO_CODE[1],
                           "options": [{"id": item, "value": item, "evidence": [f"{item}:sources"]} for item in candidates]
                           + [{"id": NO_CODE[0], "value": NO_CODE[0], "evidence": []}]})
@@ -678,16 +740,22 @@ def module_absent(document: Mapping[str, Any] | None, selected_module: str | Non
         return False
 
 
-def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None = None, immutable_evidence_dir: Path | None = None, selected_module: str | None = None) -> dict[str, Any]:
+def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None = None, immutable_evidence_dir: Path | None = None, selected_module: str | None = None,
+                    autotests: bool = True, code: str | None = None) -> dict[str, Any]:
+    """*autotests* False — a run of cases only: what only autotests need is not asked (``for_cases_only``); *code* — the folder of the code the request named."""
     notes: list[str] = []
+    builds: list[tuple[str, list[tuple[str, str]]]] = []
     receipt = _ensure_skillsrc(project_dir, answers, write, replacement_approval=replacement_approval,
-                               immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes)
+                               immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes, autotests=autotests, code=code, builds=builds)
+    if builds:
+        receipt["_builds"] = builds
     if notes and receipt.get("status") in {"created", "updated", "preview", "unchanged"}:
         receipt["warnings"] = list(receipt.get("warnings") or []) + notes
     return receipt
 
 
-def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str]) -> dict[str, Any]:
+def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str],
+                     autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]]) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
     try:
         discovery = discover_project(root)
@@ -725,6 +793,10 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             receipt.update(_message=str(error), _fix=str(error.fix))
         return receipt
     working_discovery = copy.deepcopy(discovery)
+    if not autotests:
+        builds.extend(_unasked_builds(discovery, existing, selected_module))
+        if existing is None or module_absent(existing, selected_module):  # only what is about to be written: a file that is there is read as it is
+            working_discovery = for_cases_only(root, working_discovery, selected_module, code)
     declared_existing = {
         str(module.get("id"))
         for module in existing_modules
@@ -734,7 +806,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         or module.get("service_url_env") or (module.get("test") or {}).get("level")  # a tests-only module answered without either
     }
     try:
-        working_discovery, answers, context_paths, stand = _tests_only_context(root, working_discovery, answers, declared_existing)
+        working_discovery, answers, context_paths, stand = _tests_only_context(root, working_discovery, answers, declared_existing, autotests)
         working_discovery, answers, source_paths = _answered_sources(root, working_discovery, answers, declared_existing)
     except InitError as error:
         receipt = _receipt("error", root, False, modules, [], [error.code], fingerprint, _input_exit_code(error.code))

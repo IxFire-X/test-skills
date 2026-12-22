@@ -27,14 +27,14 @@ line to the human (with `hint`), go on; do not split or rewrite the answer. `MOD
 
 ## 0. Readiness
 
-`python -m tools.ready --project <abs> --docs <path> [--docs …] --profile cases-only-v1 [--module <ID>]` only reads: show the human the table, fix every `СТОП`
+`python -m tools.ready --project <abs> --docs <path> [--docs …] --profile cases-only-v1 [--module <ID>] [--target <folder of «Код:»>]` only reads: show the human the table, fix every `СТОП`
 by its `fix` (show the human the command that installs dependencies, do not run it yourself); code 0 — you may start. A project with documents only:
 one module `root` with the root `.` and `stack.language: documents`, `.skillsrc` is created by itself; the only mode is `cases-only-v1`, all steps `manual_only`, the outcome `coverage: MANUAL_ONLY`, `accepted: false` is the norm, not an error.
 
 ## 1. Run and review mode
 
 Scope for OpenSpec — [openspec.md](references/openspec.md). Each gap goes into `warnings` in four parts: the requirement and its source; the missing condition;
-the blocked checks; the question. An undefined requirement stays in the set; a substantial gap forbids claiming the full scope. `python -m tools.run_pipeline scan --project <abs> --docs <path> [--docs …] --profile <profile> [--module <ID>]` creates the run (`run_id` is the last line of the output; do not write the run's files and events by hand).
+the blocked checks; the question. An undefined requirement stays in the set; a substantial gap forbids claiming the full scope. `python -m tools.run_pipeline scan --project <abs> --docs <path> [--docs …] --profile <profile> [--module <ID>] [--target <folder of «Код:»>]` creates the run (`run_id` is the last line of the output; do not write the run's files and events by hand).
 `SCAN_RUN_IN_PROGRESS` — go on by `fix`; `--new-run` — only at the human's request or if `fix` names it. An open run with changed project files (drift) is not continued by `scan`: it starts a new one and names the old in `abandoned_runs`.
 Do not search for documentation of outside dependencies yourself and do not save it into the project tree: take what the human gave; if it is not enough — one line to the human.
 

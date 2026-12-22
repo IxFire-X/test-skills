@@ -550,6 +550,7 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     if (project / ".skillsrc").is_file():
         binding = _read_skillsrc_binding(project / ".skillsrc")[0]  # an input that is refused is refused before the run exists — no orphan run without MODULE_SELECTED
     profile = getattr(args, "profile", PROFILE_LOCAL_PILOT)
+    asked = {"autotests": profile == PROFILE_LOCAL_PILOT, "code": getattr(args, "target", None)}  # before the lowering: a request for autotests keeps its questions
     planned = getattr(args, "plan_mode", None)  # the plan of the scan has worked the mode out: the run takes it as it is (a run made without a plan works it out)
     skipped = (planned["skipped"] if planned else _execution_skipped(project, args)) if profile == PROFILE_LOCAL_PILOT else None
     if skipped is not None:
@@ -572,11 +573,11 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     if (project / ".skillsrc").is_file():
         receipt = {"status": "unchanged"}
         if module_absent(binding, getattr(args, "module", None)):  # the file lacks the module of the task: it is added (a name the project does not know stays MODULE_UNKNOWN)
-            added = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None))
+            added = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None), **asked)
             receipt = added if added.get("_appended") else receipt
     else:
-        # ``--target`` is C-lite context scope, not an instruction to mutate .skillsrc.
-        receipt = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None))
+        # ``--target`` is C-lite context scope, not an instruction to mutate .skillsrc: it only answers the question of where the code is, nothing of it is written.
+        receipt = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None), **asked)
     return run, receipt
 
 
