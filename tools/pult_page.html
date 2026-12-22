@@ -520,7 +520,7 @@ function swapNode(old, next) {
 }
 const scenesOf = r => r.scenes.map(([name, lines]) => el("span", {cls: "scene"}, el("b", {}, name), lines.map(l => el("span", {}, coded(l)))));
 const textOf = r => [r.name ? null : el("strong", {}, coded(r.lead)), r.name ? coded(r.lead) : null, r.rest || r.name ? " " : null, blocks(r.rest).map((b, i) => i ? el("span", {cls: "para"}, coded(b)) : coded(b)), scenesOf(r)];
-const where = r => r.line ? (D.docs.length > 1 && r.doc ? r.doc + ", " : "") + "строка " + r.line : "";
+const where = r => r.line ? (D.docs.length > 1 && r.doc ? r.doc + ", " : "") + "строка " + r.line + (r.quote ? " · цитата" : "") : "";
 const file = path => path.split("/").pop();
 const placeOf = at => el("code", {cls: "at", title: at}, file(at));
 /* чем подтверждено расхождение. Считаем кейсы, а не автотесты: рядом стоит список кейсов, и число должно с ним сходиться */
@@ -794,7 +794,8 @@ const bigText = (text, small) => el("p", {cls: "w" + (small || text.length > 105
 const ids = cases => el("span", {cls: "ids"}, cases.map(c => el("button", {type: "button", title: c.title, on: {click: () => toCase(c)}}, c.id)));
 const evidence = (g, d, last) => { const p = proof(g); return el("div", {cls: "ev"}, last ? p ? p.yes ? el("p", {}, p.text + " ", ids(p.cases), p.why.length ? " " + up(p.why.join("; ")) : null) : el("p", {}, p.text) : el("p", {}, "Названо по чтению кода, без автотестов") : null, el("div", {}, d.at.map(placeOf))); };
 const redraw = c => { const old = $("c-" + c.key); if (old) swapNode(old, PICK ? caseLine(c, (old.querySelector(":scope>.p") || {}).textContent) : caseRow(c, redraw)); };
-const saidOf = g => el("div", {cls: "said"}, g.name ? el("h3", {}, g.name) : null, textOf(g), g.line ? el("span", {cls: "src-line"}, "В документе: " + where(g)) : null);
+const saidOf = g => el("div", {cls: "said"}, g.name ? el("h3", {}, g.name) : null, textOf(g), g.line ? el("span", {cls: "src-line"}, "В документе: " + where(g)) : null,
+  g.quote ? el("span", {cls: "src-line"}, "Эта строка в документе оформлена цитатой — например, пересказ письма. Проверьте, что это действующее требование.") : null);
 function casesOf(g) {
   const helps = g.shared.filter(on);
   return [g.main.length ? el("div", {cls: "ch"}, plural(g.main.length, "Проверяет ", "Проверяют ", "Проверяют ") + num(g.main.length, ...CASE)) : null,

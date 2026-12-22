@@ -17,7 +17,7 @@ from tools.build_context import counted_labels
 from tools.case_projections import step_texts
 from tools.doc_sections import headings
 from tools.names import PROFILE_CASES_ONLY
-from tools.requirement_lines import placed, requirement_marks, requirement_source
+from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
 
 WIDE = 6  # a case that touches this many requirements or more is a through one: it proves no requirement alone
@@ -193,6 +193,7 @@ def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], lef
     *views*: the views of the sections of the run (``run_views``): a mark of a view is the place in its file."""
     labels = {path: dict(counted_labels(_text_of(path, data))) for path, data in sources.items()}
     heads = {path: headings(_text_of(path, data)) for path, data in sources.items()}
+    quoted = {path: {at for at, text in enumerate(document_lines(data), 1) if text.lstrip().startswith(">")} for path, data in sources.items() if data is not None}  # the lines of a quote: a letter told anew, a note
     groups: list[dict[str, Any]] = []
     on_line: dict[tuple[str, int], dict[str, Any]] = {}
     ordered = _in_document_order(sorted(placed([*document["source_requirements"], *left_out], views), key=lambda item: item.get("display_order", 0)), sources)
@@ -226,12 +227,14 @@ def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], lef
             if words.startswith("### "):
                 name, words, scenes = _openspec(words)
             else:
-                words = _without_label(source["text"] or words, label)
+                text = source["text"] or words
+                words = _without_label(text.lstrip(">").lstrip() if line in quoted.get(source["path"], ()) else text, label)  # the sign of a quote is markup
             lead, rest = _thought(words)
         levels = sorted({level for _line, level, _title in heads.get(source["path"], []) if level > 1})
         part = next((_shown(_unnumber(title)) for at, level, title in reversed(heads.get(source["path"], [])) if levels and level == levels[0] and line and at <= line), "")  # a title is a line of somebody's text
         said = _shown("; ".join(dict.fromkeys(group["left"]))) if group["left"] else ""  # a line the plan holds in part is held: what of it is left out is said beside its cases
         rows.append({"sids": group["sids"], "label": label, "name": name, "lead": lead, "rest": rest, "scenes": scenes, "line": line, "part": part, "doc": str(source["path"] or ""),
+                     **({"quote": True} if line in quoted.get(source["path"], ()) else {}),
                      **({"cut": said} if said and not group["kept"] else {"cut_part": said} if said else {})})
     counted = Counter(row["label"] for row in rows if row["label"])
     parts = _tidy([row["part"] for row in rows])
