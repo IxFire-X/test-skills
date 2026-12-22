@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from tools.stack_catalog import walk_confined
 from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, fix_for
 from tools.json_cli import one_closure as _one_closure
 from tools.names import PROFILE_LOCAL_PILOT
@@ -686,11 +687,10 @@ def _report_files(location: Path, allowed: Sequence[Path]) -> list[tuple[Path, o
     found: list[tuple[Path, os.stat_result]] = []
     candidates = [location] if location.is_file() else []
     if location.is_dir():
-        for directory, names, files in os.walk(location, followlinks=False):
-            for name in [*names, *files]:
-                if _link(Path(directory) / name):
-                    raise HostStop("INGEST_REPORT_OUTSIDE_MODULE", f"в каталоге отчётов ссылка: {Path(directory) / name}")
-            candidates.extend(Path(directory) / name for name in files)
+        for directory, _folders, files, links in walk_confined(location):
+            if links:
+                raise HostStop("INGEST_REPORT_OUTSIDE_MODULE", f"в каталоге отчётов ссылка: {directory / sorted(links)[0]}")
+            candidates.extend(directory / name for name in files)
     for path in sorted(candidates):
         if path.suffix.lower() != ".xml":
             continue

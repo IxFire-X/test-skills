@@ -5,8 +5,9 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import stat
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Callable, Iterable, Iterator
 
 if __package__:
     from .confined_output import is_reparse as _is_reparse
@@ -60,38 +61,65 @@ FOREIGN_STACK_SIGNS = (("*.csproj", ".NET"), ("*.fsproj", ".NET"), ("*.vbproj", 
                        ("build.sbt", "Scala"), ("pubspec.yaml", "Dart"))
 
 
+def walk_confined(top: Path, onerror: Callable[[OSError], None] | None = None) -> Iterator[tuple[Path, list[str], list[str], list[str]]]:
+    """``os.walk`` of *top* that follows no link: each entry is told by its own record before any call that could follow it — a symbolic link or a reparse point (a junction) is neither a folder nor a file here,
+    and nor is one whose ``stat`` fails: both come in ``links``, to be left alone or named.  Yields ``(folder, folders, files, links)`` top-down; the caller may prune or order ``folders`` in place."""
+    pending = [Path(top)]
+    while pending:
+        folder = pending.pop()
+        try:
+            with os.scandir(folder) as found:
+                entries = list(found)
+        except OSError as error:
+            if onerror is not None:
+                onerror(error)
+            continue
+        folders: list[str] = []
+        files: list[str] = []
+        links: list[str] = []
+        for entry in entries:
+            try:
+                details = entry.stat(follow_symlinks=False)
+                linked = entry.is_symlink() or bool(getattr(details, "st_file_attributes", 0) & 0x400)
+            except OSError:
+                links.append(entry.name)
+                continue
+            (links if linked else folders if stat.S_ISDIR(details.st_mode) else files).append(entry.name)
+        yield folder, folders, files, links
+        pending.extend(folder / name for name in reversed(folders))
+
+
+def through_link(root: Path, path: Path) -> bool:
+    """A symbolic link or a junction on the way from *root* down to *path*: each folder is told by its own record before anything behind it is asked.  A path that is not below *root* by its words is none of
+    this question — it is outside the project and refused as that."""
+    try:
+        parts = Path(path).relative_to(root).parts
+    except ValueError:
+        return False
+    step = Path(root)
+    for part in parts:
+        step = step.parent if part == ".." else step / part
+        if part != ".." and _is_reparse(step):
+            return True
+    return False
+
+
 def _walk(root: Path) -> Iterator[tuple[Path, list[str]]]:
     """``(folder, names of its files)`` of the walk below *root* without following links, the folders left out in their place (``tools.scan_rules``) and the links never entered: the one walk of
     ``confined_files`` and of ``confined_dirs``."""
-    for current, dirs, files in os.walk(root, followlinks=False):
-        base = Path(current)
+    for base, dirs, files, _links in walk_confined(root):
         try:
             parents = base.relative_to(root).parts
         except ValueError:
             parents = ()
-        dirs[:] = sorted(name for name in dirs if not is_ignored_dir(parents, name) and not _is_reparse(base / name))
+        dirs[:] = sorted(name for name in dirs if not is_ignored_dir(parents, name))
         yield base, sorted(files)
 
 
 def confined_files(root: Path) -> list[Path]:
-    """Walk root without following links, skipping directories left out in their place (tools.scan_rules)."""
-    root = Path(root)
-    try:
-        resolved_root = root.resolve()
-    except OSError:
-        return []
-    found: list[Path] = []
-    for base, files in _walk(root):
-        for name in files:
-            path = base / name
-            if _is_reparse(path):
-                continue
-            try:
-                path.resolve().relative_to(resolved_root)
-            except (OSError, ValueError):
-                continue
-            found.append(path)
-    return found
+    """Walk root without following links, skipping directories left out in their place (tools.scan_rules).  No file is resolved: a path made of folders that are no links and a name that is no link
+    cannot lead out of the root."""
+    return [base / name for base, files in _walk(Path(root)) for name in files]
 
 
 def confined_dirs(root: Path) -> list[Path]:

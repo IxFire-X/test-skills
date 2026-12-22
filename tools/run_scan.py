@@ -18,6 +18,7 @@ from typing import Any, Mapping, Sequence
 
 from tools import execution_gate, run_lock
 from tools.confined_output import is_reparse as _is_reparse, read_confined_bytes
+from tools.stack_catalog import through_link, walk_confined
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.existing_tests import own_tests
 from tools.fixes import fix_for
@@ -104,6 +105,8 @@ def _slug(target: str | None, docs: list[str] | None) -> str:
 
 
 def _confined(project: Path, candidate: Path) -> Path:
+    if through_link(project, candidate) or through_link(project.resolve(), candidate):  # before anything follows it: a link to a share asks to sign in there
+        raise ValueError("a link on the way")
     resolved = candidate.resolve()
     resolved.relative_to(project.resolve())
     return resolved
@@ -254,10 +257,12 @@ def _input_files(project: Path, paths: Sequence[str] | None, flag: str, *, outsi
     for raw in paths or []:
         _local_input(raw, flag)
         candidate = Path(raw)
+        absolute = candidate if candidate.is_absolute() else project / candidate
         try:
-            confined = _confined(project, candidate if candidate.is_absolute() else project / candidate)
+            confined = _confined(project, absolute)
         except ValueError:
-            raise HostStop("SNAPSHOT_DOCS", f"{raw} вне проекта" if flag == "--docs" else f"{flag.removeprefix('--')} path is outside the project: {raw}",
+            linked = " или путь идёт через ссылку" if through_link(project, absolute) else ""
+            raise HostStop("SNAPSHOT_DOCS", f"{raw} вне проекта{linked}" if flag == "--docs" else f"{flag.removeprefix('--')} path is outside the project: {raw}",
                            fix=outside_fix or ("положите документ внутрь проекта и укажите путь от его корня" if flag == "--docs" else f"укажите {flag} путём внутри проекта")) from None
         if not os.path.lexists(confined):  # no such path: a typo, or an area a change only adds — not the link the table's fix is about
             raise HostStop("SNAPSHOT_DOCS", f"{raw} не найден" if flag == "--docs" else f"{flag.removeprefix('--')} path does not exist: {raw}", fix=_missing_path_fix(project, confined, flag))
@@ -314,9 +319,9 @@ def expand_docs(project: Path, docs: list[str] | None) -> list[str]:
         files = None
         folder = confined.relative_to(root).as_posix()
         if openspec_dir_files(folder, []) is not None and not _is_reparse(path):  # the rule of the folder and the link first: no walk of what is no folder of OpenSpec
-            for current, dirs, names in os.walk(confined, followlinks=False):
-                dirs[:] = sorted(name for name in dirs if not _is_reparse(Path(current) / name))
-                found += [(Path(current) / name).relative_to(root).as_posix() for name in sorted(names) if not _is_reparse(Path(current) / name)]
+            for current, dirs, names, _links in walk_confined(confined):
+                dirs[:] = sorted(dirs)
+                found += [(current / name).relative_to(root).as_posix() for name in sorted(names)]
             files = openspec_dir_files(folder, found)
         if not files:
             raise HostStop("SNAPSHOT_DOCS", f"в папке {raw} нет файлов OpenSpec для прогона (или это не папка, которую код раскрывает)",
@@ -619,7 +624,7 @@ def _context_scope_ids(inventory: Mapping[str, Any], project: Path, module_root:
     if not raw or candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts) or ":" in raw:
         raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target must stay inside selected module")
     target_path = module_root / Path(*candidate.parts)
-    if _is_reparse(target_path) or not target_path.exists():
+    if through_link(module_root, target_path) or not target_path.exists():
         raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target is missing or a reparse point")
     try:
         target_rel = target_path.resolve().relative_to(project.resolve()).as_posix()

@@ -17,13 +17,13 @@ if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
     from .discover_project import SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
     from .schema_validation import StrictJsonError, load_json_strict
-    from .stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text
+    from .stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
     from .skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 else:
     from confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
     from discover_project import SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
     from schema_validation import StrictJsonError, load_json_strict
-    from stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text
+    from stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
     from skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 
 
@@ -429,18 +429,13 @@ def _resolve_explicit_target(root: Path, value: str | None) -> Path | None:
     ):
         return None
     candidate = root / raw
+    if through_link(root, candidate):  # before anything follows it
+        return None
     try:
         resolved = candidate.resolve(strict=True)
         resolved.relative_to(root)
     except (OSError, ValueError):
         return None
-    probe = candidate
-    while True:
-        if _is_reparse(probe):
-            return None
-        if probe == root:
-            break
-        probe = probe.parent
     return resolved
 
 

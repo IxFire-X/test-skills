@@ -12,6 +12,7 @@ else:
 
 if __package__:
     from .stack_catalog import (
+        walk_confined,
         GO_FRAMEWORK_MARKERS,
         GO_TEST_MARKERS,
         JAVA_FRAMEWORK_MARKERS,
@@ -35,6 +36,7 @@ if __package__:
     from .confined_output import is_reparse as _is_reparse
 else:
     from stack_catalog import (
+        walk_confined,
         GO_FRAMEWORK_MARKERS,
         GO_TEST_MARKERS,
         JAVA_FRAMEWORK_MARKERS,
@@ -302,8 +304,7 @@ def java_api_level(module_root: Path, project_root: Path | None = None) -> dict[
     lowest = min(level for level, _evidence in levels)
     return {"level": lowest, "evidence": list(dict.fromkeys(evidence for level, evidence in levels if level == lowest))[:3]}
 def _source_dir_has_code(root: Path, directory: Path, suffixes: frozenset[str]) -> bool:
-    for current, directories, files in os.walk(directory, followlinks=False):
-        parent = Path(current)
+    for parent, directories, files, _links in walk_confined(directory):
         directories[:] = sorted(name for name in directories if not is_ignored_dir(_parts(root, parent), name) and _usable_dir(root, parent / name))
         for name in sorted(files):
             path = parent / name

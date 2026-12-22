@@ -25,7 +25,7 @@ from tools.drift_scan import scanner_digest
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import INCLUDABLE_RULES, directory_reason, include_mode, is_source, path_reason
 from tools.secret_rules import secret_rule as _secret_rule
-from tools.stack_catalog import MANIFEST_LANGUAGES, is_pack_copy
+from tools.stack_catalog import MANIFEST_LANGUAGES, is_pack_copy, walk_confined
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 
 
@@ -432,15 +432,16 @@ def tree_stamp(project_root: Path, skip: Iterable[Path]) -> tuple[tuple[str, int
     root = Path(project_root).resolve()
     skipped = {Path(path).resolve() for path in skip}
     stamp: list[tuple[str, int, int]] = []
-    for current, directories, files in os.walk(root, followlinks=False):
-        base = Path(current)
-        directories[:] = sorted(name for name in directories if name != ".git" and not _is_reparse(base / name) and (base / name).resolve() not in skipped)
-        for name in sorted(files):
+    for base, directories, files, links in walk_confined(root):
+        directories[:] = sorted(name for name in directories if name != ".git" and (base / name).resolve() not in skipped)
+        for name in sorted([*files, *links]):
             try:
-                stat = (base / name).stat(follow_symlinks=False)
+                details = (base / name).stat(follow_symlinks=False)
             except OSError:
                 continue
-            stamp.append(((base / name).relative_to(root).as_posix(), stat.st_mtime_ns, stat.st_size))
+            if name in links and getattr(details, "st_file_attributes", 0) & 0x10:  # a link to a folder: nothing of it is looked at
+                continue
+            stamp.append(((base / name).relative_to(root).as_posix(), details.st_mtime_ns, details.st_size))
     return tuple(stamp)
 
 
@@ -543,13 +544,16 @@ def _build_inventory(
     passages: dict[Path, tuple[str, str]] = {}
     def walk(start: Path, origin: str | None) -> None:
         """One walk of the module or of a context root: the same exclusions, secrets and binaries rules."""
-        for current, dir_names, file_names in os.walk(start, topdown=True, followlinks=False, onerror=walk_error):
-            current_path = Path(current)
+        for current_path, dir_names, file_names, link_names in walk_confined(start, onerror=walk_error):
             passage = passages.get(current_path)
+            for name in link_names:  # a link is not followed: it is named as left out, by its words alone
+                lexical_path = _lexical_rel(project_root, current_path / name)
+                if lexical_path is not None:
+                    exclusions.append(_exclusion(lexical_path, "REPARSE_ESCAPE", "reparse-policy-v1", "reparse"))
             admitted_dirs: list[str] = []
             for name in sorted(dir_names):
                 candidate = current_path / name
-                project_path = None if _is_reparse(candidate) else _safe_rel(project_root, candidate)  # a link first: nothing is resolved before it is told
+                project_path = _safe_rel(project_root, candidate)
                 if project_path is None:
                     lexical_path = _lexical_rel(project_root, candidate)
                     if lexical_path is not None:
@@ -579,7 +583,7 @@ def _build_inventory(
             dir_names[:] = admitted_dirs
             for name in sorted(file_names):
                 path = current_path / name
-                project_path = None if _is_reparse(path) else _safe_rel(project_root, path)  # a link first: nothing is resolved before it is told
+                project_path = _safe_rel(project_root, path)
                 if project_path is None:
                     lexical_path = _lexical_rel(project_root, path)
                     if lexical_path is not None:
