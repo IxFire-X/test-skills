@@ -102,6 +102,7 @@ ROWS = (
     ("carrier", "scan_plan:verdict", "", (), "the detail and the fix of a stop are judged where the stop is raised", 3),
     ("id", "run_scan:project_not_found,printed,_next_command,_local_input,_missing_path_fix,_input_files,expand_docs,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_command,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
      "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids", 63),
+    ("id", "run_scan:refuse_long_root", "", (), "the length of the path of the project and the most there is room for: two numbers, never the path", 4),
     ("id", "run_scan:_durable_status,_section_entry,_init_skillsrc_run,_open_run_of,_scan_cut,_name_fix", "", (), "a count, a run id, a number of lines, a closed word of the rule of a file name, a folder of the closed list SECRET_DIRS", 11),
     ("id", "scan_plan:check_openspec_base,_docs_id,_doc_rows,_each_document,early_document_verdicts,check_scan,check_context", "", (), "paths of --docs, names of OpenSpec folders (debt: file names), rule ids, counts, sizes, the closed list of suffixes", 32),
     ("debt", "cases_import:_verdict_errors,require_case_links", "", (), "v0.10: ids of the model answer returned in IMPORT_CASE_LINKS (answers are not scanned)", 8),
