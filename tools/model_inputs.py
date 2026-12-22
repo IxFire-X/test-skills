@@ -89,11 +89,12 @@ def _label_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts
 
 
 def _label_found(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], read: Mapping[str, str] | None = None,
-                 named: Mapping[str, Sequence[str]] | None = None) -> dict[str, list[str]]:
-    """The labels of the plain documents ``--docs`` names (``tools.build_context.document_label_counts``) — of the named sections of a file, not of the whole file."""
-    from tools.build_context import document_label_counts
+                 named: Mapping[str, Sequence[str]] | None = None, *, marked: bool = False) -> dict[str, list[str]]:
+    """The labels of the plain documents ``--docs`` names (``tools.build_context.document_label_counts``) — of the named sections of a file, not of the whole file; *marked* —
+    with those a table, bold or a no-break space hides (``label_counts_with_marked``)."""
+    from tools.build_context import document_label_counts, label_counts_with_marked
 
-    return document_label_counts(_label_texts(project, root, attempt, receipts, read, named), project)
+    return (label_counts_with_marked if marked else document_label_counts)(_label_texts(project, root, attempt, receipts, read, named), project)
 
 
 def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:
@@ -1371,7 +1372,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     csv_only = not request.get("docs") and request.get("cases")  # an import without documents: its requirements are the cases of the CSV, a warning only — the step budget is the guard
     language, lines = _autotest_language(root, attempt) if automation else None, _requirement_lines(found["placed"])
     size = csv_import_size(project, count) if csv_only else large_document(project, texts, named, automation, count, openspec, language, lines)
-    found_labels = {} if csv_only or not named or count < BLOAT_MIN_ROWS else _label_found(project, root, attempt, receipts, texts, named)  # the texts and the sections the plan already holds
+    found_labels = {} if csv_only or not named or count < BLOAT_MIN_ROWS else _label_found(project, root, attempt, receipts, texts, named, marked=True)  # the texts and the sections the plan already holds
     bloat = bloated_marker(sum(len(rows) for path, rows in lines.items() if path in found_labels), found_labels)  # more rows of the numbered documents than they have numbered statements: a marker that took paragraphs for requirements, whatever the size
     if bloat and size:  # the estimate by the rows of such a marker is the estimate of its extra rows: the numbers of the document say whether the document itself is large
         size = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec, language, lines)

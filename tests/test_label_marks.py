@@ -21,12 +21,12 @@ NAMED = "номера в таблице, жирным или с неразрыв
 
 
 def test_labels_in_a_table_in_bold_in_a_quote_and_before_a_no_break_space_are_found() -> None:
-    text = "| FR-1 | а |\n| **FR-2** | б |\n**ER-1.** в\n- **ER-2**: г\n1. __US-1__ д\n> US-2 е\nAC-1 ж\nAC-2. з\n"
+    text = "| FR-1 | а |\n| **FR-2** | б |\n**ER-1.** в\n- **ER-2**: г\n1. __US-1__ д\n> US-2 е\nAC-1\xa0ж\nAC-2.\xa0з\n"
     assert build_context.marked_labels(text) == [(1, "FR-1"), (2, "FR-2"), (3, "ER-1"), (4, "ER-2"), (5, "US-1"), (6, "US-2"), (7, "AC-1"), (8, "AC-2")]
 
 
-@pytest.mark.parametrize("text", ["**UTF-8** кодировка\n| SHA-256 | хеш |\n", "| MP3 | звук |\n**H2** база\n", "A4 формат\nA5 формат\n", "## FR-1 Заголовок\n## FR-2 Заголовок\n"],
-                         ids=["names", "one of its letters", "no mark", "headings"])
+@pytest.mark.parametrize("text", ["**UTF-8** кодировка\n| SHA-256 | хеш |\n", "| MP3 | звук |\n**H2** база\n", "A4 формат\nA5 формат\n", "## FR-1 Заголовок\n## FR-2 Заголовок\n",
+                                  "| int32 | целое |\n| int64 | длинное |\n"], ids=["names", "one of its letters", "no mark", "headings", "types in small letters"])
 def test_a_name_alone_of_its_letters_a_line_without_a_mark_and_a_heading_are_no_labels(text: str) -> None:
     assert build_context.marked_labels(text) == []
 

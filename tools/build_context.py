@@ -92,6 +92,8 @@ def extract_inventory(analytics: str, id_pattern: str | re.Pattern[str] | None =
 
 
 _LABEL = re.compile(r"^ {0,3}(?:[-*]\s+)?(?:([^\W\d_]{1,4}[-_]\d{1,5}(?:\.\d{1,3}){0,2})[.):]?|([^\W\d_]{1,3}\d{1,3})[.):]|(\d{1,3}(?:\.\d{1,3}){1,3})\.?)(?=[ \t])", re.M)  # FR-01 REQ-1001 BR-3.1 FR-12.4. ТР-3: · D01. U12) FR3: · 1.2.3. 2.10; not a heading, not «1.», not a date
+# what ``_LABEL`` does not read: a label of capital letters in the first cell of a table row, in bold, in a quote or before a no-break space (``marked_labels``)
+_MARKED = re.compile(r"^ {0,3}(?:>[ \t]?)?(?:(?:[-*+]|\d{1,3}[.)])[ \t]+)?(?:\|[ \t]*)?(?:\*\*|__)?([^\W\d_]{1,4}[-_]?\d{1,5}(?:\.\d{1,3}){0,2})[.):]?(?:\*\*|__)?[.):]?(?=[ \t\xa0|]|$)", re.M)
 LABELS_MIN = 8
 BLOAT_MIN_ROWS = -(-LABELS_MIN * 6 // 5)  # a marker is bloated at 1.2 times the numbers, and documents with fewer than LABELS_MIN numbers have none to count: under this many rows the question is not asked
 
@@ -336,6 +338,35 @@ def _ranges(numbers: list[int], shown: int = 12) -> str:
     return ", ".join(texts[:shown]) + (f" и ещё {len(texts) - shown}" if len(texts) > shown else "") if texts else "нет"
 
 
+def marked_labels(text: str) -> list[tuple[int, str]]:
+    """``(line, label)`` of the labels the plain reading (``counted_labels``) does not see and the model takes for requirements all the same: in the first cell of a table row, in bold,
+    in a quote, before a no-break space.  A label alone of its letters is a name (``UTF-8``, ``MP3``), not a numbering; so is one of small letters (``int64``)."""
+    plain = counted_labels(text)
+    taken = {line for line, _label in plain}
+    ends = [match.start() for match in re.finditer("\n", text)]
+    found = []
+    for match in _MARKED.finditer(text):
+        line, mark = bisect.bisect_left(ends, match.start()) + 1, match.group()
+        if line not in taken and _NAME.match(match.group(1)).group().isupper() and ("|" in mark or "**" in mark or "__" in mark or mark.lstrip().startswith(">") or text[match.end():match.end() + 1] == "\xa0"):
+            found.append((line, match.group(1)))
+    series = Counter(match.group() for label in {label for _line, label in [*plain, *found]} if (match := _NAME.match(label)))
+    return [(line, label) for line, label in found if series[_NAME.match(label).group()] > 1]
+
+
+def _plain_documents(documents: Mapping[str, str]) -> dict[str, str]:
+    return {path: text for path, text in documents.items() if not _OPENSPEC_PATH.fullmatch(path) and not path.startswith("openspec/")}
+
+
+def label_counts_with_marked(documents: dict[str, str], project: Path) -> dict[str, list[str]]:
+    """``document_label_counts`` with the labels of ``marked_labels``: what a warning about the number of the requirements counts.  The refusal of a marker counts the plain ones
+    alone — a table of error codes looks like labels."""
+    if _project_id_pattern(project) is not None:
+        return {}
+    found = {path: list(dict.fromkeys(label for _line, label in sorted([*counted_labels(text), *marked_labels(text)]))) for path, text in _plain_documents(documents).items()}
+    found = {path: labels for path, labels in found.items() if labels}
+    return found if sum(len(labels) for labels in found.values()) >= LABELS_MIN else {}
+
+
 def numbering_view(documents: Mapping[str, str], project: Path) -> str | None:
     """What the step of the marker reads beside the documents, built by code: of each plain document with numbers (``document_label_counts``: LABELS_MIN, no OpenSpec,
     no ``id_pattern``) the numbered statements and the lines without a number — context, not requirements (a statement runs from its label to the next label or heading)."""
@@ -343,16 +374,24 @@ def numbering_view(documents: Mapping[str, str], project: Path) -> str | None:
     if not found:
         return None
     rows = ["Номера документа, как их читает код: требование — пункт с номером; строки без номера — контекст, не требования.", ""]
-    for path in sorted(found):
+    marked = {path: rows_ for path, text in _plain_documents(documents).items() if (rows_ := marked_labels(text))}
+    for path in sorted({*found, *marked}):
+        hidden = marked.get(path, [])
+        apart = (f"строки {_ranges([line for line, _label in hidden])} — номера в таблице, жирным или с неразрывным пробелом ({hidden[0][1]}…{hidden[-1][1]}): это тоже требования"
+                 if hidden else "")
+        if path not in found:
+            rows.append(f"- {path}: {apart}")
+            continue
         text = documents[path]
         lines = text.split("\n")
         starts = sorted({text.count("\n", 0, match.start()) + 1 for match in _LABEL.finditer(text)})
         heads = {number for number, line in enumerate(lines, start=1) if line.startswith("#")}
         stops = sorted({*starts, *heads})
         spans = [(start, next((stop for stop in stops if stop > start), len(lines) + 1) - 1) for start in starts]
-        outside = [number for number, line in enumerate(lines, start=1) if line.strip() and number not in heads and not any(first <= number <= last for first, last in spans)]
+        outside = [number for number, line in enumerate(lines, start=1)
+                   if line.strip() and number not in heads and number not in {line_ for line_, _label in hidden} and not any(first <= number <= last for first, last in spans)]
         labels = found[path]
-        rows.append(f"- {path}: пунктов с номерами {len(labels)}: {labels[0]}…{labels[-1]} (строки {starts[0]}–{spans[-1][1]}); строки без номера: {_ranges(outside)}")
+        rows.append(f"- {path}: пунктов с номерами {len(labels)}: {labels[0]}…{labels[-1]} (строки {starts[0]}–{spans[-1][1]}); строки без номера: {_ranges(outside)}" + (f"; {apart}" if apart else ""))
     return "\n".join(rows) + "\n"
 
 

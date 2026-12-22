@@ -118,7 +118,7 @@ def _outside_sections(project: Path, root: Path, attempt: Mapping[str, Any], rec
 
 def _check_requirement_labels(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], receipts: Sequence[str], value: Mapping[str, Any]) -> str | None:
     """tails13: the requirements of a plain document are its numbered statements — an answer of fewer than half as many rows as the labels is refused, of fewer rows than labels
-    gives the warning (returned).  Not for a project with ``requirements.id_pattern``, not for OpenSpec."""
+    (with those of a table or bold, which refuse nothing) gives the warning (returned).  Not for a project with ``requirements.id_pattern``, not for OpenSpec."""
     from tools.build_context import label_refusal, label_warning
 
     rows = (((value.get("artifacts") or {}).get("analytics_documentation") or {}).get("requirements"))
@@ -132,14 +132,14 @@ def _check_requirement_labels(project: Path, root: Path, state: Mapping[str, Any
     why = label_refusal(len(rows), found)
     if why:
         raise ValueError(f"CONTEXT_MARKER_REQUIREMENT_LABELS: {why}; отдай исправленный ответ единственным повтором стадии (--transport-attempts 2), ничего не записано")
-    return label_warning(len(rows), found)
+    return label_warning(len(rows), _label_found(project, root, attempt, receipts, marked=True))
 
 
 def requirement_label_counts(run_root: Path, attempt_id: str, requirements: int) -> dict[str, Any] | None:
     """For the report: ``{"documents": [{"path", "labels"}], "requirements": n}`` where the marker has fewer requirements than its documents have labels (the warning of the submit), else None."""
     project, root = _run_root(run_root)
     state = derive_state(root)
-    found = _label_found(project, root, _attempt_of(state, attempt_id), _published_context_receipts(state, attempt_id, "context-marker:baseline"))
+    found = _label_found(project, root, _attempt_of(state, attempt_id), _published_context_receipts(state, attempt_id, "context-marker:baseline"), marked=True)
     if sum(len(labels) for labels in found.values()) <= requirements:
         return None
     return {"documents": [{"path": path, "labels": len(labels)} for path, labels in sorted(found.items())], "requirements": requirements}
