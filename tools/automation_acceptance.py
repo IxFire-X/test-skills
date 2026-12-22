@@ -74,7 +74,8 @@ def _runner(c: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     found = execution_gate.load_mode_b("run_tests").validate_artifact_runner_compatibility(
         c["project"] / str(c["attempt"]["module"]), c["language"], c["document"], c["value"], materialized=False, project_root=c["project"])
-    return list(found.diagnostics)
+    gradle = c["frozen"]["adapter_id"] == execution_gate.load_mode_b("execution_adapters").GRADLE
+    return list(found.diagnostics) + (execution_gate.load_mode_b("run_tests").gradle_name_rows(c["value"]["artifacts"]["generated_files"]) if gradle else [])
 
 
 def _command(c: dict[str, Any]) -> list[dict[str, Any]]:
@@ -153,8 +154,8 @@ TABLE = (
          "AUTOMATION_UNKNOWN_MANUAL_STEP AUTOMATION_UNKNOWN_SETUP AUTOMATION_UNKNOWN_STEP AUTOMATION_UNKNOWN_SYMBOL", "134", "model", _relations),
     _row("blocked", "AUTOMATION_BLOCKED_PARTIAL", "1", "model", _blocked, fresh=True),
     _row("token", "AUTOMATION_PLACEHOLDER_LITERAL", "1", "model", _token),
-    _row("runner", "RUNNER_INPUT_TOO_LARGE RUNNER_LANGUAGE_FRAMEWORK RUNNER_FILE_CONFINEMENT RUNNER_CLASS_DISPLAY_NAME RUNNER_API_LEVEL RUNNER_LOCATOR RUNNER_NOT_A_TEST RUNNER_PARAM_ROWS "
-         "RUNNER_PARAMS_UNAVAILABLE RUNNER_COMPATIBILITY", "134", "model", _runner, needs="relations"),
+    _row("runner", "RUNNER_INPUT_TOO_LARGE RUNNER_LANGUAGE_FRAMEWORK RUNNER_FILE_CONFINEMENT RUNNER_CLASS_DISPLAY_NAME RUNNER_API_LEVEL RUNNER_GRADLE_TEST_NAME RUNNER_LOCATOR RUNNER_NOT_A_TEST "
+         "RUNNER_PARAM_ROWS RUNNER_PARAMS_UNAVAILABLE RUNNER_COMPATIBILITY", "134", "model", _runner, needs="relations"),
     _row("command", "RUNNER_COMMAND_TOO_LONG RUNNER_COMMAND_NOT_PRINTABLE RUNNER_REQUEST", "13", "model", _command, needs="runner"),
     _row("paths", "MATERIALIZATION_CONFLICT", "13", "model", _paths),
     _row("components", "MATERIALIZATION_CONFLICT", "13", "model", _components, fresh=True),

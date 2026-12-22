@@ -654,3 +654,13 @@ def run():
             except SelectionRefused:
                 pass
 """, 0.5)
+
+
+def test_the_java_rules_of_the_submit_are_read_in_a_pass() -> None:  # covers: run_tests._GRADLE_RENAMING and the rule of Stream.toList() (v0.11, a file of 200 000 characters)
+    _time(r"""
+from tools.run_tests import _java_api_level_diagnostics, gradle_name_rows
+text = "class T { void t() { a.stream()" + ".map(x -> x) " * 8_000 + "@ a . " * 8_000 + "toList() } }"
+def run():
+    gradle_name_rows([{"content": text}])
+    _java_api_level_diagnostics("/f", text, {"level": 8, "evidence": ["pom.xml"]})
+""", 2.0)

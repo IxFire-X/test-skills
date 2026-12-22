@@ -238,6 +238,17 @@ def _java_display_name(text: str) -> bool:
     return _CLASS_DISPLAY_ANNOTATION.search(_mask_java_noncode(text)) is not None
 
 
+# Gradle names a repetition and a dynamic test by its display name ("repetition 1 of 2", the name a factory gave), never by the method: no report of it can be matched.
+_GRADLE_RENAMING = re.compile(r"@\s*(?:[\w$]+\s*\.\s*)*(?:RepeatedTest|TestFactory)\b")
+
+
+def gradle_name_rows(files: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """The rows of ``submit`` for a Java module of Gradle: the generated files whose tests its report does not name by their method (comments and strings are not read)."""
+    words = "Gradle пишет в отчёт повторы и динамические тесты не по имени метода — отчёт не сопоставится: замени @RepeatedTest / @TestFactory на @Test"
+    return [_diag(f"/artifacts/generated_files/{index}/content", "RUNNER_GRADLE_TEST_NAME", words) for index, row in enumerate(files)
+            if _GRADLE_RENAMING.search(_mask_java_noncode(str(row.get("content") or "")))]
+
+
 def python_test_ids(body: Sequence[ast.stmt], prefix: str = "") -> set[str]:
     """The pytest node ids of a parsed file by the default collection (``test*`` functions, ``Test*`` classes, and the classes of a ``*TestCase`` base under any name):
     the one owner of what a generated Python test is (``exec_commands`` selects by it)."""
@@ -401,7 +412,7 @@ _JAVA_API_RULES = (
     (r'"\s*\.\s*formatted\s*\(', 15, "String.formatted", "String.format", None, None),
     (r"\binstanceof\s+[\w.]+(?:<[^<>]*>)?\s+[a-z_$][\w$]*\s*[)&|;?:]", 16, "instanceof с переменной", "instanceof и явное приведение", None, None),
     (r"\brecord\s+[A-Z][\w$]*\s*[(<]", 16, "record", "обычный класс", None, None),
-    (r"\.\s*stream\s*\(\s*\)[^;]*\.\s*toList\s*\(\s*\)", 16, "Stream.toList()", "collect(Collectors.toList())", None, None),
+    (r"\.\s*stream\s*\(\s*\)(?:(?!\.\s*stream\s*\()[^;])*?(?<=\))\s*\.\s*toList\s*\(\s*\)", 16, "Stream.toList()", "collect(Collectors.toList())", None, None),
     (r"\bsealed\s+(?:class|interface)\b", 17, "sealed", "обычный класс", None, None),
 )
 _JAVA_TEXT_BLOCK = re.compile(r'"""[ \t]*\r?\n')
