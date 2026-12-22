@@ -562,6 +562,7 @@ def _spent_retry(tmp_path: Path, capsys: pytest.CaptureFixture[str], *extra: str
     _call(capsys, "prepare", run["root"], run["stages"][0])
     _put(run["root"], run["stages"][0], bad)
     assert _call(capsys, "submit", run["root"], run["stages"][0])[0] == 2
+    _put(run["root"], run["stages"][0], {**bad, "namespace": "B8"})  # another answer: the very same file would spend nothing
     return (run, *_call(capsys, "submit", run["root"], run["stages"][0], "--transport-attempts", "2", *extra))
 
 
@@ -1003,8 +1004,8 @@ def _spent_review(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[d
 
     run = opened_review(tmp_path)
     answer = canary_answer(run)
-    answer["artifacts"]["validation_report"]["candidate"]["document_sha256"] = "sha256:" + "0" * 64
-    for extra in ((), ("--transport-attempts", "2")):
+    for digit, extra in (("0", ()), ("1", ("--transport-attempts", "2"))):  # two answers: the very same file would spend nothing
+        answer["artifacts"]["validation_report"]["candidate"]["document_sha256"] = "sha256:" + digit * 64
         _put(run["run_root"], "tc-reviewer:canonical", answer)
         code, out = _call(capsys, "submit", run["run_root"], "tc-reviewer:canonical", *extra)
         assert code == 2
