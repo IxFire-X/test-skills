@@ -264,7 +264,16 @@ def role_files(role: str, modes: tuple[str, ...] = ()) -> list[Path]:
 def _requirement_files(project: Path, root: Path) -> list[Path]:
     """The documents a requirements digest stands for: ``--docs`` of the run's scan request (the baseline keeps only the
     digest of their projection, ``run_pipeline`` requirement) and, in an import with documents, the CSV whose cases the
-    requirements step links (without documents that step is answered by code from the CSV)."""
+    requirements step links (without documents that step is answered by code from the CSV).  A file named by a section
+    stands as the view of the section and, right beside it, itself (:func:`_section_files`)."""
+    return _section_files(project, root)[0]
+
+
+def _section_files(project: Path, root: Path) -> tuple[list[Path], list[tuple[str, int]]]:
+    """``(files, left out)`` of :func:`_requirement_files`.  The step reads the whole file of a section beside its view, so it
+    does not ask about what the next section says — where the role, the view of the inventory, the documents with that file
+    and their numbers stay within the budget of a step as the run froze it; else the view alone, and the row ``(path,
+    bytes)`` of the file says so (:func:`compact_inputs`).  The map of the code is not counted: it is the same without the file."""
     from tools.cases_import import docs_run, requirement_csv
     from tools.pilot_state import read_run
 
@@ -287,7 +296,32 @@ def _requirement_files(project: Path, root: Path) -> list[Path]:
     files = [root / "doc-sections" / view_name(item, headings[item]) if isinstance(item, str) else item for item in files]
     if docs_run(root):
         files.append(requirement_csv(project, root))  # the CSV, or the view of its cases where a value is hidden
-    return list(dict.fromkeys(files))
+    files = list(dict.fromkeys(files))
+    if not headings:
+        return files, []
+    from tools.build_context import numbering_view
+    from tools.pilot_state import derive_state, frozen_baseline
+
+    wholes = {root / "doc-sections" / view_name(rel, names): project / rel for rel, names in headings.items()}
+    state = derive_state(root)
+    attempt = state["attempts"][-1]
+    budget = step_budget(project, run_limits(project, root, state, str(attempt["attempt_id"]))[0])
+    texts = {str(path): path.read_text(encoding="utf-8", errors="replace") for path in files if path.suffix != ".csv" and path.is_file()}
+    total = (sum(path.stat().st_size for path in [*role_files("context-marker"), *files] if path.is_file()) + len((numbering_view(texts, project) or "").encode("utf-8"))
+             + len(inventory_view_bytes(project, root, str(frozen_baseline(root, attempt)["inventory_digest"]))))
+    held, left = [], []
+    for path in files:
+        held.append(path)
+        whole = wholes.get(path)
+        if whole is None or not whole.is_file():
+            continue
+        size = whole.stat().st_size
+        if total + size <= budget:
+            held.append(whole)
+            total += size
+        else:
+            left.append(("".join(sign if sign.isprintable() else repr(sign)[1:-1] for sign in whole.relative_to(project).as_posix()), size))
+    return held, left
 
 
 def requirements_read_bytes(project: Path, root: Path, attempt_id: str, state: Any) -> int:
@@ -963,6 +997,10 @@ def compact_inputs(run_root: Path, stage: str, found: Mapping[str, Any]) -> dict
         by_basis[str(row.get("basis") or "файл")] = by_basis.get(str(row.get("basis") or "файл"), 0) + 1
     summary = {"count": len(files), "bytes": sum({row["path"]: int(row["bytes"]) for row in files}.values()), "by_basis": by_basis,
                "head": [row["path"] for row in files[:LIST_HEAD]], "list_path": str(target)}
+    if stage.startswith("context-marker:") and any(Path(row["path"]).parent == root / "doc-sections" for row in files):  # the step that reads the documents
+        if left := _section_files(project, root)[1]:
+            summary["note"] = " ".join(f"Документ {path} целиком ({round(size / 1024)} КБ) в шаг разметки не помещается: она читает только названный раздел "
+                                       "и может спросить о том, что написано в соседнем." for path, size in left)
     return {**{key: value for key, value in found.items() if key != "files"}, "files_summary": summary}
 
 

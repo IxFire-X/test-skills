@@ -136,8 +136,8 @@ def test_the_scan_gives_the_model_the_view_as_the_requirements_and_the_file_whol
     view = project / rows[0]["view"]
     assert view.is_file() and view.relative_to(run_root).parts[0] == "doc-sections"
     assert view.read_text(encoding="utf-8").splitlines()[6] == "REQ-1 Оплата картой."  # line 7 of the source file
-    # the requirements step reads the view, not the file; the file itself is context of the other steps (sections: the rest of the document is context)
-    assert step_size.journal_files(project, run_root.name, "context-marker:requirements", None) == [view]
+    # the requirements step reads the view and the file beside it (the rest of the document is context: a question is not asked about what the next section says)
+    assert step_size.journal_files(project, run_root.name, "context-marker:requirements", None) == [view, project / DOCS]
     state = pilot_state.derive_state(run_root)
     attempt_id = state["attempts"][-1]["attempt_id"]
     receipts = [pilot_state.read_context_selection(run_root, attempt_id, str(event["artifact_digest"]))
