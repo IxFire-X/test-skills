@@ -120,3 +120,33 @@ def test_the_report_says_nothing_of_a_list_the_room_holds(tmp_path: Path) -> Non
     assert _open(run)[0] == 0
     assert _select_verdict(run, _evidence_verdict(run, "src/extra.py"))[0] == 0
     assert WORDS not in str(build_report(run["run_root"].parent.parent, run["run_root"].name)[0]["review"])
+
+
+def _extra(run: dict) -> Path:
+    return run["run_root"].parent.parent / "src" / "extra.py"
+
+
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_file_changed_while_the_reviewer_worked_is_named_and_the_same_answer_is_taken_once_it_is_back(tmp_path: Path, gone: bool) -> None:
+    run = helpers_run.generated_run(tmp_path)
+    assert _open(run)[0] == 0
+    answer = _evidence_verdict(run, "src/extra.py")
+    kept = _extra(run).read_bytes()
+    _extra(run).unlink() if gone else _extra(run).write_bytes(kept + b"# changed\n")
+    for flags in (("--dry-run",), ()):
+        code, refused = _select_verdict(run, answer, *flags)
+        assert code == 2 and refused["code"] == "REVIEWER_EVIDENCE_CHANGED" and "src/extra.py" in refused["message"], refused
+        assert refused["family"] == "ASK_HUMAN" and "--abort" not in refused["fix"], refused  # no retry is spent, the review is not thrown away
+    assert "EVIDENCE_PROVIDED" not in _ledger_events(run)
+    _extra(run).write_bytes(kept)
+    code, taken = _select_verdict(run, answer)
+    assert code == 0, taken
+
+
+def test_the_changed_file_taken_out_of_evidence_lets_the_review_pass(tmp_path: Path) -> None:
+    run = helpers_run.generated_run(tmp_path)
+    assert _open(run)[0] == 0
+    _extra(run).write_bytes(_extra(run).read_bytes() + b"# changed\n")
+    assert _select_verdict(run, _evidence_verdict(run, "src/extra.py"))[1]["code"] == "REVIEWER_EVIDENCE_CHANGED"
+    code, taken = _select_verdict(run, _evidence_verdict(run))
+    assert code == 0, taken
