@@ -114,6 +114,33 @@ def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts
     return texts
 
 
+def quote_sources(project: Path, root: Path, attempt_id: str, plan: Mapping[str, Any]) -> tuple[str, str] | None:
+    """``(documents, code)`` of the files the plan's context receipts hold, for ``design_hints.quoted_from_code``: only what the run already read, each file by the bytes
+    of its receipt.  A document — by its suffix, a file of ``--docs`` or an API contract; the texts of the requirements go with the documents.  None: no document."""
+    from tools.api_contract import is_api_contract
+    from tools.batch_assembly import _DOCUMENT_SUFFIXES
+    from tools.output_guard import OutputRefused, bound_bytes
+
+    named, documents, code = set(_named_docs(project, root)), {}, {}
+    for digest in plan["context_receipt_digests"]:
+        for item in read_context_selection(root, attempt_id, digest)["files"]:
+            path = item["project_path"].replace("\\", "/")
+            try:
+                raw = bound_bytes(project, path, item["content_digest"])
+            except (OSError, OutputRefused):  # gone or no plain file: no check here, its drift stops the stage
+                continue
+            if raw is None:
+                continue
+            suffix = Path(path).suffix.lower()
+            if path in named or suffix in _DOCUMENT_SUFFIXES or is_api_contract(project, path):
+                documents[path] = raw.decode("utf-8", errors="replace")
+            elif suffix != ".csv":  # a file of ready cases or of data says nothing about the code
+                code[path] = raw.decode("utf-8", errors="replace")
+    if not documents:
+        return None
+    return "\n".join([*documents.values(), *(str(row["text"]) for row in plan["source_requirements"])]), "\x00".join(code.values())
+
+
 OPENSPEC_MODEL_ID = "controller:openspec-marker"
 
 

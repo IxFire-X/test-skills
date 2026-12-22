@@ -16,7 +16,7 @@ import itertools
 import json
 import re
 from collections import Counter
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 HINT_LIMIT = 50
 HINT_BYTES = 4096
@@ -362,6 +362,11 @@ _STATE_CLAIM = re.compile(r"не\s+(?:был[аио]?\s+)?(?:созда|сохр
 _VISIBLE = re.compile(r"\d|прежн|по-прежнему|числ|количеств|запис\w{0,40} (?:нет|не)|не найден|пуст|в списке|в карточке|в базе нет|ровно", re.IGNORECASE)
 _VAGUE = re.compile(r"(?<!не)успешн|(?<!не)корректн|ошибк\w{0,40} пол[яе](?=\s*(?:[;.,]|$))|данные изменен\w*(?=\s*(?:[;.,]|$))", re.IGNORECASE)
 QUALITY_SHARE, QUALITY_MIN = 0.25, 5
+# Q — an expectation quotes a text taken from the code (v0.11 В11, R&D-154: 94 of 11 901 cases, 59 % right).  Not under the thresholds above: one case is enough,
+#     the tester reads the document and not the code.
+_QUOTE = re.compile(r'«([^«»\n]*)»|“([^“”\n]*)”|„([^„“”\n]*)[“”]|"([^"\n]*)"')
+_CODE_TAKEN = re.compile(r"сейчас|из\s+кода|по\s+исходн\w{0,4}\s+код|в\s+(?:этом|данном)\s+компоненте|currently|characteri[sz]"
+                         r"|(?:текущ|current)\w{0,6}\s+(?:\w{1,20}\s+){0,2}?(?:компонент|реализац|верси|поведени|сообщени|текст|код|component|implementation|behaviou?r|message|text|version)", re.IGNORECASE)
 _QUALITY_ONCE = ("; попроси генератора один раз по всем записям `quality` сразу (тот же запрос стадии, его прежний ответ и все записи), положи новый "
                  "ответ в слот, повтори --dry-run, затем submit; без прохода — сразу submit")
 QUALITY_FIX = "в этих кейсах ожидание обещает, что запись не создана или не изменилась, а шага проверки нет: допиши после отказа шаг чтения (GET по id из ответа, список или поиск по уникальному значению из данных кейса); обещание не убирай и не переписывай другими словами; если у операции такого чтения нет, оставь обещание и оформи проверку как ручную (`manual_only` с причиной)" + _QUALITY_ONCE
@@ -373,6 +378,10 @@ QUALITY_HUMAN_R2 = ("Код нашёл кейсы, где ожидание го�
 QUALITY_FIX_R1 = "в этих кейсах ожидание расплывчатое: назови поле, значение или код ответа вместо «успешно», «корректно», «ошибка поля»" + _QUALITY_ONCE
 QUALITY_HUMAN_R1 = ("Код нашёл кейсы с расплывчатым ожиданием («успешно», «корректно», «ошибка поля» без названия поля, «данные изменены» без значений): "
                     "{found} из {cases} кейсов пачки. Агент один раз попросит генератор уточнить их до ревью.")
+QUALITY_FIX_Q = ("в этих кейсах ожидание цитирует текст (поле `text`), который код нашёл только в коде проекта: если его нет ни в документе, ни в данных кейса, напиши "
+                 "наблюдаемый результат без цитаты; остальное не меняй" + _QUALITY_ONCE)
+QUALITY_HUMAN_Q = ("Код нашёл в {found} из {cases} кейсов пачки текст в кавычках, которого нет в документах: он есть только в коде. "
+                   "Агент один раз попросит генератора заменить его тем, что говорит документ.")
 QUALITY_FIX_SIZE = ("набор не вместится в ревью: вход с ролью и ответом по расчёту {bytes} Б при пределе {limit} Б. Сведи кейсы, которые различаются только значениями одного параметра, "
                     "в `param_group` (в виде ревью группа показана один раз); кейсы и проверки не выбрасывай и не объединяй; сводить нечего — оставь ответ как есть" + _QUALITY_ONCE
                     + ". Строку `human` этой записи скажи человеку дословно")
@@ -405,6 +414,49 @@ def _unseen_state(case: Mapping[str, Any]) -> str | None:
 def _vague_text(case: Mapping[str, Any]) -> str | None:
     """R1: the id of the first step whose expectation is vague."""
     return next((step.get("step_id") for step in case.get("steps") or [] if any(_VAGUE.search(text) for text in _expectation_texts(step))), None)
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.lower().replace("ё", "е").split())
+
+
+def _strings(value: Any, skip: tuple[str, ...]) -> Iterable[str]:
+    """Every text under *value*, the keys of *skip* left out."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (Mapping, list)):
+        for key, item in value.items() if isinstance(value, Mapping) else enumerate(value):
+            if key not in skip:
+                yield from _strings(item, skip)
+
+
+def _quotes(text: str) -> Iterable[tuple[str, str]]:
+    """``(quote, its plain form)`` of the quoted texts of two words or more — a file name, a code or a key is one word; no address, no placeholder of a value."""
+    for match in _QUOTE.finditer(text):
+        quote = next(group for group in match.groups() if group is not None).strip()
+        plain = _plain(quote)
+        if len(quote) <= 120 and " " in plain and re.search(r"[a-zа-я]{3}", plain) and not re.search(r"[<{]|метк", plain) and not plain.startswith(("/", "http")):
+            yield quote, plain
+
+
+def quoted_from_code(fragment: Mapping[str, Any], sources: Callable[[], tuple[str, str] | None]) -> dict[str, Any] | None:
+    """The entry Q of ``quality``: quotes of expectations that no document has, the case does not give and the code of the context has word for word.  *sources*
+    (``model_inputs.quote_sources``) is read only when a quote is there to look up; a case that says itself its text is the current one of the code is left as it is."""
+    cases = [case for case in fragment.get("test_cases") or [] if not _imported(case)]
+    asked: dict[tuple[Any, Any, str], str] = {}
+    for case in cases:
+        if any(_CODE_TAKEN.search(text) for text in _strings(case, ("inputs", "test_data"))):
+            continue
+        own = _plain(" ".join(_strings(case, ("expectations", "title", "objective"))))
+        asked.update(((case.get("case_id"), step.get("step_id"), quote), plain) for step in case.get("steps") or []
+                     for text in _expectation_texts(step) for quote, plain in _quotes(text) if plain not in own)
+    if not asked or (read := sources()) is None:
+        return None
+    documents, code = (_plain(part) for part in read)
+    rows = [{"case_id": case_id, "step_id": step_id, "text": quote} for (case_id, step_id, quote), plain in asked.items() if plain not in documents and plain in code]
+    if not rows:
+        return None
+    return {"rule": "Q", "code": "TEXT_FROM_CODE", "cases": rows, "fix": QUALITY_FIX_Q, "human": QUALITY_HUMAN_Q.format(found=len({row["case_id"] for row in rows}), cases=len(cases))}
 
 
 def quality_pass(fragment: Mapping[str, Any]) -> list[dict[str, Any]] | None:
