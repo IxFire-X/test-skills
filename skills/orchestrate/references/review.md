@@ -10,12 +10,12 @@ do not read the canary map and do not show it to the reviewer. The case reviewer
 
 **Reviewer subagent.** In the task name `answer_slot` and `reviewer_view` (the view of the cases) and allow it to read the project files. Do not give it: the generator's dialogue and reasoning, the canary map,
 `nonce`, other runs. The package commands of the reviewer role (for cases — `python -m tools.review_edits`) are allowed to the subagent: they only read and print; give no others (`prepare` builds the view). Do not close the run files with a blanket ban: the provenance check is required; but do not give it `incoming/tc-generator-*` (the generator's output) or its copies in `model-stage-artifacts/`. Project files beyond the package — the top-level key `evidence: ["path", …]`
-of the answer file (paths from the attempt's inventory — `review-views/<digest>.inventory-view.json` — relative to the project root, with `/`; they do not fit into the budget — `REVIEW_CONTEXT_LIMIT`). The answer schema does not list this key: the code takes it out before the schema check, do not remove the key. The key is only in the case review (`tc-reviewer:canonical`); the rework and autotest reviews have none, their schema rejects it. No files read beyond the package — do not write the key: an empty list is rejected.
+of the answer file (paths from the attempt's inventory — `review-views/<digest>.inventory-view.json` — relative to the project root, with `/`; name every file you read — the session holds them all). The answer schema does not list this key: the code takes it out before the schema check, do not remove the key. The key is only in the case review (`tc-reviewer:canonical`); the rework and autotest reviews have none, their schema rejects it. No files read beyond the package — do not write the key: an empty list is rejected.
 
 One logical stage invocation: `transport_attempts` 1 or 2; a repeat — for each model stage, only on a schema or validation error of the answer,
 check the input with the same `step_size`; there is no third attempt — stop. In the session zero or more C-lite `EVIDENCE_REQUESTED/EVIDENCE_PROVIDED` are allowed;
-per-batch/hierarchical reviewers, a second session and more than one authoritative verdict are forbidden. The budget is not enough for the evidence — `submit --abort REVIEW_CONTEXT_LIMIT`;
-the answer failed the check twice and the session waits for a verdict — the same with `REVIEW_UNUSABLE`; then `finish`.
+per-batch/hierarchical reviewers, a second session and more than one authoritative verdict are forbidden. The review does not fit the model window — `status` names `submit --abort REVIEW_CONTEXT_LIMIT`;
+the answer failed the check twice and the session waits for a verdict — `submit --abort REVIEW_UNUSABLE`; then `finish`.
 
 **Outcome and verdict.** The outcome (`ACCEPTED_WHOLE`/`PARTIAL`/`REWORK`) is decided by the BLOCKING findings on the real cases of the set. A finding on a control error (a canary) does not reject a case, so the reviewer's verdict «ТРЕБУЕТ ДОРАБОТКИ» with the outcome `ACCEPTED_WHOLE` is consistent: it is not your error and no reason to repeat the review.
 

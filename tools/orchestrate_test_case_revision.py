@@ -358,8 +358,9 @@ def reviewer_session_start(
 ) -> dict[str, Any]:
     """The session start of the reviewer, from the review inputs of the journal; writes nothing.
 
-    Budget rule: ``context_budget_bytes = base_package_byte_count + .skillsrc limits.context_batch_bytes`` (256 KiB by
-    default) — the whole review package plus room for C-lite evidence of one context batch. ``fresh_context`` and the
+    Budget rule: ``context_budget_bytes = base_package_byte_count + room``, the room of C-lite evidence being ``.skillsrc
+    limits.context_batch_bytes`` (256 KiB by default) or, where larger, every file of the inventory at once (``_nameable_bytes``):
+    the reviewer reads before it names, so no list of its files is turned away for its size. ``fresh_context`` and the
     reviewer invocation are the host's statement; the generator invocation is ``_generator_label``'s;
     the code computes ``distinct_invocations``, the evidence digest and the budget."""
     from tools.pilot_state import require_fresh_context_statement
@@ -377,12 +378,17 @@ def reviewer_session_start(
     isolation = {"fresh_context": fresh_context, "distinct_invocations": generator != reviewer,
                  "role_policy": "canonical-reviewer-v1"}
     isolation["evidence_digest"] = _host_isolation_digest(isolation)
-    reserve = _scan_context_budget({}, project_of(Path(run_root).resolve()))
+    reserve = max(_scan_context_budget({}, project_of(Path(run_root).resolve())), _nameable_bytes(inventory_receipt))
     return {
         "session_id": f"review-{attempt_id}", "generator_role": "generator", "reviewer_role": "canonical-reviewer",
         "generator_invocation_id": generator, "reviewer_invocation_id": reviewer, "host_isolation": isolation,
         "context_budget_bytes": package["base_package_byte_count"] + reserve,
     }
+
+
+def _nameable_bytes(inventory: Mapping[str, Any]) -> int:
+    """The bytes of every file a reviewer may name in ``evidence``: the files of the attempt inventory."""
+    return sum(int(row.get("size") or 0) for row in inventory.get("files") or ())
 
 
 @_closure_cached
@@ -403,7 +409,8 @@ def open_reviewer_session(run_root: Path, attempt_id: str, package_binding: Mapp
     if type(budget) is not int or budget < package["base_package_byte_count"]:  # refuse now, not after the review
         raise ValueError(
             f"REVIEW_CONTEXT_LIMIT: context_budget_bytes {budget} is smaller than the review package "
-            f"({package['base_package_byte_count']} bytes); open the review with tools.api prepare --stage tc-reviewer:canonical (budget = the package + .skillsrc limits.context_batch_bytes)"
+            f"({package['base_package_byte_count']} bytes); fix: сессия не открыта, прочитанного ещё нет — проверьте limits.context_batch_bytes в .skillsrc и повторите "
+            "tools.api prepare --stage tc-reviewer:canonical (запас = пакет ревью + место для файлов)"
         )
     facts = {
         **start,
@@ -990,9 +997,10 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     package = session["package_binding"]
     events = list(session["events"])
     provided = [event for event in events if event.get("event_type") == "EVIDENCE_PROVIDED"]
-    remaining = session["context_budget_bytes"] - package["base_package_byte_count"] - sum(event["byte_count"] for event in provided)
-    if remaining <= 0:
-        raise ValueError("REVIEW_CONTEXT_LIMIT: no context budget is left for evidence; abort the session with REVIEW_CONTEXT_LIMIT")
+    room = session["context_budget_bytes"] - package["base_package_byte_count"]
+    remaining = room - sum(event["byte_count"] for event in provided)
+    if room <= 0:
+        raise ValueError("REVIEW_CONTEXT_LIMIT: no context budget is left for evidence")
     attempt = next(row for row in derive_state(Path(run_root))["attempts"] if row["attempt_id"] == attempt_id)
     inventory = read_inventory_receipt(project_of(run_root), Path(run_root), Path(run_root) / "inventories" / (package["inventory_digest"].removeprefix("sha256:") + ".json"))
     by_path = {item["project_path"]: item["opaque_id"] for item in inventory["files"]}
@@ -1001,8 +1009,8 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     if not paths or unknown:
         raise ValueError(f"REVIEWER_EVIDENCE_PATH_UNKNOWN: not in the attempt inventory: {unknown}")
     try:
-        batches = select_context_batches(inventory, Path(attempt["project"]), [by_path[path] for path in paths],
-                                         byte_budget=remaining, include_closed_manifests=False)
+        batches = select_context_batches(inventory, Path(attempt["project"]), [by_path[path] for path in paths],  # the whole room: the files given before are told apart below
+                                         byte_budget=room, include_closed_manifests=False)
     except ContextSelectionError as error:
         raise ValueError(f"REVIEW_CONTEXT_LIMIT: the evidence does not fit the remaining {remaining} bytes ({error})") from error
     if len(batches) != 1:
@@ -1013,6 +1021,8 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
         return {}
     if selected["digest"] in package["context_receipt_digests"]:
         raise ValueError("REVIEWER_EVIDENCE_DUPLICATE: these files were already given to the reviewer")
+    if selected["byte_count"] > remaining:
+        raise ValueError(f"REVIEW_CONTEXT_LIMIT: the evidence does not fit the remaining {remaining} bytes")
     if dry_run:
         return {}
     receipt = publish_context_selection(Path(run_root), attempt_id, selected)

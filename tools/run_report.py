@@ -1441,6 +1441,21 @@ def _boundary_fresh(pilot: Any, root: Path, attempt_id: str, revision: int) -> b
         return None
 
 
+def _read_past_the_room(pilot: Any, root: Path, attempt_id: Any) -> int | None:
+    """The KiB of project files the reviewer read through ``evidence``, when they are more than the room of one context batch; else None."""
+    from tools.run_scan import scan_context_budget
+
+    if not attempt_id:
+        return None
+    try:
+        events = pilot.read_reviewer_session_ledger(root, str(attempt_id))["events"]
+        read = sum(int(event["byte_count"]) for event in events if event.get("event_type") == "EVIDENCE_PROVIDED")
+        room = scan_context_budget({}, root.parent.parent)
+    except (OSError, KeyError, TypeError, ValueError):  # no ledger, or one the journal does not stand behind: no line
+        return None
+    return (read + 1023) // 1024 if read > room else None
+
+
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
     """The report and the marker warnings of the run (the warnings feed only the analyst questions).  ``kept``: filled with the human's cases the export keeps
     (by CSV row) with their title and the reviewer's words — the one computation of the outcome serves the report and the analyst's file."""
@@ -1575,6 +1590,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         review = None
     if reviewed_from:
         review = "; ".join(filter(None, [review, f"ревью из прогона {reviewed_from}"]))
+    if read := _read_past_the_room(pilot, root, attempt_id):
+        review = "; ".join(filter(None, [review, f"ревьюер прочёл {read} КБ файлов проекта"]))
     if any(_boundary_fresh(pilot, root, attempt_id, revision) is False for revision in (1, 2) if attempt_id):  # the automation was reviewed in the session that wrote it
         review = "; ".join(filter(None, [review, "автотесты проверены в той же сессии (SELF); независимость не засчитана"]))
     scope = _scope(root, attempt_id, state)

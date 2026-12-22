@@ -28,7 +28,8 @@ REVIEW_CHAIN = ("ревью — `tools.api prepare --run-root <run> --stage tc-r
 
 FIXES: dict[str, str] = {
     # --- the review layer (moved from orchestrate_test_case_revision._FIXES) ---
-    "REVIEW_CONTEXT_LIMIT": "бюджет сессии меньше пакета ревью: сессия ещё ждёт вердикта — закрой её `tools.api submit --run-root <run> --stage tc-reviewer:canonical "
+    "REVIEW_CONTEXT_LIMIT": "прочитанные файлы больше запаса этой сессии — так бывает только у ревью, открытого прежней версией пакета (новое вмещает все файлы inventory): "
+                            "сессия ещё ждёт вердикта — закрой её `tools.api submit --run-root <run> --stage tc-reviewer:canonical "
                             "--abort REVIEW_CONTEXT_LIMIT`; вердикт уже записан — начни новый прогон (scan --new-run) и открой ревью заново командой `tools.api prepare --stage tc-reviewer:canonical`",
     "REVIEWER_PROTOCOL": "входы не совпадают с журналом: повтори `tools.api prepare` / `submit` со стадией `tc-reviewer:canonical` — код берёт входы из журнала",
     "ORCHESTRATION_INPUT": "входы ревью не прошли проверку: их перечень называет diagnostics; файлов у агента нет — повтори `tools.api submit --stage tc-reviewer:canonical`",
@@ -349,7 +350,7 @@ FIXES: dict[str, str] = {
                                       "`submit --stage tc-reviewer:canonical --abort REVIEW_CONTEXT_LIMIT`",
     "REVIEWER_EVIDENCE_PATH_UNKNOWN": "этого файла нет в inventory попытки: `evidence` — только пути файлов проекта из inventory, относительно корня проекта и с `/` (`src/файл.py`) (файлы запросов и ответов прогона, например из model-stage-artifacts, туда не входят; уже выданные называет `status`); пустой `evidence` — убери ключ",
     "REVIEWER_EVIDENCE_DUPLICATE": "эти файлы уже выданы ревьюеру: не проси их снова, а новые пути — отдельным запросом",
-    "REVIEWER_ABORT_REASON_INVALID": "`submit --abort` — REVIEW_CONTEXT_LIMIT (не хватило бюджета на evidence) или REVIEW_UNUSABLE "
+    "REVIEWER_ABORT_REASON_INVALID": "`submit --abort` — REVIEW_CONTEXT_LIMIT (ревью не помещается в окно модели) или REVIEW_UNUSABLE "
                                      "(ответ дважды не прошёл проверку)",
     "REVIEW_UNUSABLE": "ревью не может закончиться вердиктом: закрой сессию `submit --stage tc-reviewer:canonical --abort REVIEW_UNUSABLE`, затем `finish`; "
                        "следующий заход — команда `next_run` из его вывода",

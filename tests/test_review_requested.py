@@ -86,7 +86,10 @@ def test_evidence_beyond_the_budget_is_refused_as_context_limit_and_the_abort_cl
     from tools import run_scan
 
     run = _generated_run(tmp_path)
-    monkeypatch.setattr(run_scan, "scan_context_budget", lambda _inventory, project: 0)  # the budget is exactly the package: no room for evidence
+    from tools import orchestrate_test_case_revision as review
+
+    monkeypatch.setattr(run_scan, "scan_context_budget", lambda _inventory, project: 0)  # the budget is exactly the package: no room for evidence,
+    monkeypatch.setattr(review, "_nameable_bytes", lambda _inventory: 0)  # as a session an earlier version of the package opened
     assert _open(run)[0] == 0
     code, refused = _select_verdict(run, _evidence_verdict(run, "src/extra.py"))
     assert code == 2 and refused["code"] == "REVIEW_CONTEXT_LIMIT", refused
@@ -101,7 +104,10 @@ def test_a_budget_below_the_package_is_refused_at_prepare(tmp_path: Path, monkey
     from tools import run_scan
 
     run = _generated_run(tmp_path)
+    from tools import orchestrate_test_case_revision as review
+
     monkeypatch.setattr(run_scan, "scan_context_budget", lambda _inventory, project: -1)
+    monkeypatch.setattr(review, "_nameable_bytes", lambda _inventory: -1)  # nor any file to hold
     before = _journal(run["run_root"])
     code, refused = _open(run)
     assert code == 2 and refused["code"] == "REVIEW_CONTEXT_LIMIT" and "smaller than the review package" in refused["message"] and refused["fix"], refused
