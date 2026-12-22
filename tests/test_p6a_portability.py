@@ -430,3 +430,9 @@ def test_a_report_that_hides_the_result_does_not_call_the_run_not_made(tmp_path:
     _facts, text = _report(project, run_id, capsys)
     assert "Код расходится с документом" in text and "запуск тестов был, но его результат здесь не показан" in text, text[:1500]
     assert [words for words in NOT_RUN_WORDS if words in text] == []
+
+
+def test_a_moved_run_that_was_never_run_keeps_its_line_of_not_run_yet() -> None:
+    line = "Прогон ещё не закончен: автотесты написаны, ещё не запускались"
+    facts = {"summary": {"tests_state": "pending"}, "data": {"result": {"state": "open", "line": line}}}
+    assert f"{line}." in run_report._first_lines({"moved_run": {"changed": 1, "ran": False}, "page": {"facts": facts}})
