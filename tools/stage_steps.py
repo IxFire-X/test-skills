@@ -159,7 +159,8 @@ def _candidate(root: Path, document: Mapping[str, Any], receipt: Mapping[str, An
 def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _extra: Any) -> dict[str, Any] | None:
     """Before the write of the answer that completes the set — the last one by the order of the plan, one after another, whichever it is when the batches go in waves: the
     candidate of all the batches — a refusal leaves the answer unwritten, so the one retry is still there.  The same ``assemble_candidate`` the review reads from the journal
-    (``journal_assembly``).  A dry run of any batch also says ``quality`` (``design_hints.quality_pass``): never a refusal — the agent may ask the generator once before the batch is written."""
+    (``journal_assembly``).  A dry run of any batch also says ``quality`` (``design_hints.quality_pass``; of the completing answer also ``review_fit``): never a refusal —
+    the agent may ask the generator once before the batch is written."""
     state = pilot_state.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     _stand_address(root, state, value)
@@ -169,7 +170,13 @@ def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _
     if stage not in {_batch_stage(batch) for batch in plan["batches"]} or any(_batch_stage(batch) not in answered for batch in plan["batches"] if _batch_stage(batch) != stage):
         return quality or None  # not a batch (the rework is answered after the set), or the set is not whole by this answer
     earlier = pilot_state.accepted_earlier_fragments(project_of(root), root, state, attempt_id, plan, stage.split(":", 1)[1])
-    return {**_candidate(root, *batch_assembly.assemble_candidate(dict(header), dict(plan), [*earlier, dict(value)])), **quality}
+    document, receipt = batch_assembly.assemble_candidate(dict(header), dict(plan), [*earlier, dict(value)])
+    if dry_run:
+        from tools import review_fit  # the view of the review is built only for a dry run of the completing answer
+
+        if (size := review_fit.window_note(root, state, attempt_id, document)) is not None:
+            quality = {"quality": [size, *quality.get("quality", [])]}
+    return {**_candidate(root, document, receipt), **quality}
 
 
 def _modes(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, summary: Mapping[str, Any]) -> tuple[str, ...]:

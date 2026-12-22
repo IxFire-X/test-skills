@@ -818,6 +818,11 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     return data, grouping, reference
 
 
+def candidate_view(root: Path, state: Mapping[str, Any], document: Mapping[str, Any]) -> bytes:
+    """The view ``prepare`` of the review would write for *document* but for its control errors: the same hints of the run, no file written."""
+    return _run_render(root, state, document, "review", basis=document)[0]
+
+
 def _human_cases(root: Path, state: Mapping[str, Any], document: Mapping[str, Any]) -> set[str]:
     """The cases of an import whose text a person wrote: not the new cases of the generator, not the rewritten ones (their text is the
     generator's); none outside an import; every case when the receipt of the import is not read (the view says «do not judge the text», so no

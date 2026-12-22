@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import answer_batch, generator_run, stage_call as _call, step_events as _events, write_slot as _put
-from tools import stage_steps, step_size
+from tools import review_view, stage_steps, step_size
 from tools.batch_assembly import WINDOW_SHARE
 
 pytestmark = pytest.mark.contract
@@ -84,6 +84,17 @@ def test_a_batch_that_does_not_complete_the_set_says_nothing(tmp_path: Path, mon
     _put(run["root"], run["stages"][0], run["values"][0])
     _window(monkeypatch, 1_000)
     assert "quality" not in _dry(capsys, run, 0)
+
+
+def test_a_view_that_cannot_be_built_is_no_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _completing(tmp_path, capsys)
+    _window(monkeypatch, 20_000)
+
+    def broken(*_args: object) -> bytes:
+        raise ValueError("the view is not built")
+
+    monkeypatch.setattr(review_view, "candidate_view", broken)
+    assert "quality" not in _dry(capsys, run)
 
 
 def test_the_window_is_the_one_the_run_froze(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
