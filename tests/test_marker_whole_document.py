@@ -110,6 +110,15 @@ def test_a_line_outside_the_section_cited_by_the_view_is_refused(tmp_path: Path,
     assert code == 2 and out["code"] == "CONTEXT_MARKER_REQUIREMENT_OUTSIDE_SECTION", out
 
 
+def test_an_answer_of_a_wrong_shape_is_refused_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _scan(tmp_path, monkeypatch, text=TEXT)
+    _prepared(capsys, root, "context-marker:baseline")
+    answer = {"schema_version": "5.0.0", "stage": "context-marker", "warnings": [], "artifacts": {"analytics_documentation": {"requirements": ["a row that is no object"]}, "source_code_and_diff": {"sources": ["x"]}}}
+    (root / "incoming" / "context-marker-baseline.json").write_text(json.dumps(answer), encoding="utf-8")
+    code, out = api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", "context-marker:baseline"])
+    assert code == 2 and out["code"] == "MODEL_STAGE_ARTIFACT_INVALID", out  # the translation takes what is a row and leaves the rest to the schema
+
+
 def test_a_code_part_of_the_marker_reads_no_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _scan(tmp_path, monkeypatch, text=TEXT, parts=True)
     _prepared(capsys, root, "context-marker:requirements")
