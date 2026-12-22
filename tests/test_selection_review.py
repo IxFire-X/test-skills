@@ -1,0 +1,269 @@
+"""v0.11 В1, review of the lead: the files of a choice stay the package's own across «keep all», a second choice, a held file and a write cut short (items 1, 2, 7);
+the line of the whole set is «keep all» (3); the report is written again after a choice (4); the assembly of the sections takes the file of the choice (5); the words of a
+repeat stay beside the words of a choice (6); a choice that does not carry is said, and a re-saved CSV of the source does not lose it (8).  The cases differ here."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from tests import test_profile_flows as flows
+from tests.helpers_canon import refresh_digest
+from tests.test_carry_flow import _accepted_by_review, _all_carried, _answered, pack  # noqa: F401  (the fixture of the flow, taken by its name)
+from tests.test_zephyr_what_to_load import _settings
+from tools import assemble_sections, confined_output, run_facts, run_pipeline, run_report, zephyr_template_export
+from tools.selection_line import line_code
+
+
+def _command(*argv: str) -> tuple[int, dict]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = run_pipeline.main(list(argv))
+    return code, json.loads(out.getvalue())
+
+
+def _select(run: dict, *argv: str) -> tuple[int, dict]:
+    return _command("select", "--project", str(run["project"]), "--run", run["run_root"].name, *argv)
+
+
+def _distinct(pack: Path, folder: Path) -> dict:  # noqa: F811  (the fixture of the flow)
+    """A closed run whose three cases differ by their titles."""
+    run = flows._front(pack, folder, "cases-only-v1", requirements=3)
+    for number, path in enumerate(run["fragments"], 1):
+        fragment = json.loads(Path(path).read_bytes())
+        for case in fragment["test_cases"]:
+            case["title"] = f"Проверка {number}"
+        refresh_digest(fragment)
+        Path(path).write_bytes(json.dumps(fragment, ensure_ascii=False).encode("utf-8"))
+    flows._cases_to_effective(pack, run)
+    _code, said = _command("finish", "--project", str(run["project"]), "--run", run["run_root"].name)
+    assert said["status"] == "ok", said
+    return run
+
+
+@pytest.fixture(scope="module")
+def closed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811  (the fixture of the flow)
+    return _distinct(pack, tmp_path_factory.mktemp("review"))
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+@pytest.fixture
+def run(closed: dict):
+    """The closed run of the module with its project as found."""
+    root, project = closed["run_root"], closed["project"]
+    before, skillsrc = _files(root), project / ".skillsrc"
+    settings = skillsrc.read_bytes() if skillsrc.is_file() else None
+    yield closed
+    for name in set(_files(root)) - set(before):
+        (root / name).unlink()
+    for name, data in before.items():
+        (root / name).write_bytes(data)
+    shutil.rmtree(project / "zephyr", ignore_errors=True)
+    skillsrc.unlink(missing_ok=True) if settings is None else skillsrc.write_bytes(settings)
+
+
+@pytest.fixture
+def templated(run: dict) -> dict:
+    _settings(run["project"])
+    return run
+
+
+def _chosen(run: dict) -> list[Path]:
+    return sorted((run["run_root"] / "published").glob("*выбор*"))
+
+
+def _titles(path: Path) -> set[str]:
+    text = path.read_bytes().decode("utf-8-sig")
+    return {f"Проверка {number}" for number in (1, 2, 3) if f"Проверка {number}" in text}
+
+
+def _twin(run: dict) -> Path:
+    [path] = (run["run_root"] / "published").glob("*.zephyr-import.выбор.csv")
+    return path
+
+
+def test_keeping_all_leaves_no_file_of_the_choice(templated: dict) -> None:
+    _select(templated, "--drop", "1", "--yes")
+    assert _twin(templated).is_file()
+    _code, said = _select(templated, "--keep-all", "--yes")
+    assert said["written"] and not _chosen(templated) and not (templated["run_root"] / "selection.json").exists(), (said, _chosen(templated))
+
+
+def test_a_new_choice_after_keeping_all_is_built_by_the_template(templated: dict) -> None:
+    _select(templated, "--drop", "1", "--yes")
+    _select(templated, "--keep-all", "--yes")
+    code, said = _select(templated, "--drop", "1,2", "--yes")
+    assert code == 0 and "записан не пакетом" not in said["human_summary"], said
+    assert _titles(_twin(templated)) == {"Проверка 3"}
+
+
+def test_an_export_of_the_whole_set_between_two_choices_does_not_hold_back_the_second(templated: dict) -> None:
+    _select(templated, "--drop", "1", "--yes")
+    [full] = (templated["run_root"] / "published").glob("*.zephyr-scale.csv")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        zephyr_template_export.main(["--project", str(templated["project"]), "--run", templated["run_root"].name, "--cases", str(full)])
+    assert json.loads(out.getvalue())["status"] == "ok", out.getvalue()
+    code, said = _select(templated, "--drop", "2", "--yes")
+    assert code == 0 and "записан не пакетом" not in said["human_summary"], said
+    assert _titles(_twin(templated)) == {"Проверка 1", "Проверка 3"}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a file held open cannot be removed or replaced on Windows only")
+def test_a_file_held_open_keeps_the_choice_and_a_repeat_finishes_it(templated: dict) -> None:
+    _select(templated, "--drop", "1", "--yes")
+    [chosen] = (templated["run_root"] / "published").glob("*.zephyr-scale.выбор.csv")
+    with chosen.open("rb"):
+        code, said = _select(templated, "--keep-all", "--yes")
+        assert code == 0 and said["written"] is False and "занят" in said["human_summary"], said
+        assert (templated["run_root"] / "selection.json").is_file() and chosen.is_file() and _twin(templated).is_file()
+        busy_code, busy = _select(templated, "--drop", "2", "--yes")
+        assert (busy_code, busy["code"]) == (2, "SELECTION_FILE_BUSY"), busy
+    code, said = _select(templated, "--keep-all", "--yes")
+    assert said["written"] and not _chosen(templated) and not (templated["run_root"] / "selection.json").exists(), said
+
+
+def _cut_before_the_record(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """The write of a choice ends after its CSV and before its record."""
+    real = confined_output.atomic_write_confined_bytes_at_root
+
+    def write(project: Path, confined: Path, target: Path, data: bytes) -> None:
+        if target.name == "selection.json" and list((root / "published").glob("*.zephyr-scale.выбор.csv")):
+            raise OSError("cut short")
+        real(project, confined, target, data)
+
+    monkeypatch.setattr(confined_output, "atomic_write_confined_bytes_at_root", write)
+
+
+def test_a_choice_cut_short_is_finished_by_the_next_one(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    with monkeypatch.context() as patched:
+        _cut_before_the_record(patched, run["run_root"])
+        assert _select(run, "--drop", "1", "--yes")[0] == 2
+    code, said = _select(run, "--drop", "1,2", "--yes")
+    assert code == 0 and said["written"], said
+    [chosen] = (run["run_root"] / "published").glob("*.zephyr-scale.выбор.csv")
+    assert _titles(chosen) == {"Проверка 3"}
+
+
+def test_a_choice_cut_short_is_cleaned_by_keeping_all(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    with monkeypatch.context() as patched:
+        _cut_before_the_record(patched, run["run_root"])
+        assert _select(run, "--drop", "1", "--yes")[0] == 2
+    _code, said = _select(run, "--keep-all", "--yes")
+    assert said["written"] and not _chosen(run) and not (run["run_root"] / "selection.json").exists(), said
+
+
+def _page(run: dict) -> dict:
+    run_report.write_report(run["project"], run["run_root"].name)
+    [page] = (run["run_root"] / "published").glob("*.priemka.html")
+    return json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
+
+
+def _whole_line(run: dict) -> str:
+    data = _page(run)
+    total = len(data["cases"])
+    return f"Выбор кейсов {data['run']}-{data['set']}: весь основной набор; всего {total}; код {line_code(data['run'], data['set'], (), total)}"
+
+
+def test_the_line_of_the_whole_set_returns_every_case(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    line = _whole_line(run)
+    code, said = _select(run, "--line", line)
+    assert code == 0 and "вернуть все кейсы" in said["human_summary"] and "снять ." not in said["human_summary"], said
+    code, said = _select(run, "--line", line, "--yes")
+    assert said["written"] and not _chosen(run), said
+
+
+def test_the_line_of_the_whole_set_without_a_choice_says_every_case_is_in(run: dict) -> None:
+    _code, said = _select(run, "--line", _whole_line(run), "--yes")
+    assert said["written"] is False and "и так в файле" in said["human_summary"] and not (run["run_root"] / "selection.json").exists(), said
+
+
+def test_the_answer_of_a_choice_names_the_report_to_write_again(run: dict) -> None:
+    run_report.write_report(run["project"], run["run_root"].name)
+    assert "выбор" not in (run["run_root"] / "report.md").read_text(encoding="utf-8")
+    _code, said = _select(run, "--drop", "1", "--yes")
+    command = said["next_command"]
+    assert " report " in command and run["run_root"].name in command, said
+    _command("report", "--project", str(run["project"]), "--run", run["run_root"].name)
+    report = (run["run_root"] / "report.md").read_text(encoding="utf-8")
+    assert "zephyr-scale.выбор.csv" in report and ".zephyr-scale.csv" not in report.split("Файлы для работы:", 1)[1].split("\n\n", 1)[0]
+
+
+def test_the_instructions_of_the_agent_write_the_report_after_a_choice() -> None:
+    step = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "select.md").read_text(encoding="utf-8")
+    third = next(line for line in step.splitlines() if line.startswith("3. "))
+    assert "next_command" in third and "report" in third, third
+
+
+def test_the_assembly_of_the_sections_takes_the_file_of_the_choice_and_says_who_is_out(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    made = assemble_sections.assemble(run["project"], [run["run_root"].name])
+    assert made["cases"] == 2 and _titles(Path(made["output"])) == {"Проверка 2", "Проверка 3"}, made
+    assert "ТК-1" in made["chosen"] and "2 из 3" in made["chosen"], made
+
+
+def test_the_assembly_refuses_a_choice_that_does_not_read(run: dict) -> None:
+    (run["run_root"] / "selection.json").write_bytes(b"not json")
+    with pytest.raises(assemble_sections.AssembleRefused):
+        assemble_sections.assemble(run["project"], [run["run_root"].name])
+
+
+def _summary(*, new_only: tuple[str | None, int] | None, whole_taken: bool, new: bool) -> str:
+    choice = {"state": "applied", "words": "Как в прошлый раз, сняты: ТК-1.", "carried": True, "kept": 2, "total": 3, "new": int(new), "new_file": "n.csv" if new else None}
+    zephyr = {"state": "built", "template": "t.csv", "file": "p/x.zephyr-import.выбор.csv", **({"new_file": "p/x.zephyr-import.выбор-новые.csv"} if new else {}), "choice": choice}
+    acceptance = {"generated": 3, "accepted": 3, "outcome": "ACCEPTED_WHOLE"}
+    return run_facts.human_summary(acceptance, "p/x.zephyr-scale.csv", True, new_only, "abcd1234, 01.01.2026", zephyr, whole_taken)
+
+
+def test_a_repeat_with_a_choice_keeps_the_words_of_both_files() -> None:
+    said = _summary(new_only=("p/y.csv", 2), whole_taken=False, new=True)
+    assert "ТК-1" in said and "уже там" in said and "Оба файла сразу не грузите" in said and "x.zephyr-import.выбор-новые.csv" in said, said
+    none_left = _summary(new_only=("p/y.csv", 2), whole_taken=False, new=False)
+    assert "новых кейсов в файле нет" in none_left and "y.csv" not in none_left, none_left
+
+
+def test_a_repeat_of_the_whole_set_with_a_choice_keeps_the_word_of_duplicates() -> None:
+    said = _summary(new_only=None, whole_taken=True, new=False)
+    assert "ТК-1" in said and "будут дубли" in said and "x.zephyr-import.выбор.csv" in said, said
+
+
+def _finished(project: Path, root: Path) -> tuple[str, str]:
+    _code, said = _command("finish", "--project", str(project), "--run", root.name)
+    run_report.write_report(project, root.name)
+    return said["human_summary"], (root / "report.md").read_text(encoding="utf-8")
+
+
+def _source(pack: Path, folder: Path, drop: str) -> dict:  # noqa: F811  (the fixture of the flow)
+    source = _distinct(pack, folder)
+    _code, said = _select(source, "--drop", drop, "--yes")
+    assert said["written"], said
+    return source
+
+
+def test_a_choice_carries_though_the_whole_csv_of_the_source_was_saved_again(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+    source = _source(pack, tmp_path_factory.mktemp("resaved"), "1")
+    [full] = (source["run_root"] / "published").glob("*.zephyr-scale.csv")
+    full.write_bytes(full.read_bytes().replace(b"\r\n", b"\n"))
+    root, attempt_id = _all_carried(pack, source)
+    _accepted_by_review(pack, root, attempt_id)
+    said, _report = _finished(source["project"], root)
+    assert said.startswith("Как в прошлый раз") and "ТК-1" in said, said
+
+
+def test_a_choice_that_does_not_carry_is_said_first(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+    source = _source(pack, tmp_path_factory.mktemp("rewritten"), "2")
+    root, attempt_id = _answered(pack, source)  # requirement 2 is edited: the one case taken out is written anew
+    _accepted_by_review(pack, root, attempt_id)
+    said, report = _finished(source["project"], root)
+    assert said.startswith("Выбор прошлого прогона") and "не перенесён" in said, said
+    [first] = [line for line in report.splitlines()[1:] if line][:1]
+    assert first.startswith("Выбор прошлого прогона"), first
