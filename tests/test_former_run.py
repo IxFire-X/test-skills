@@ -71,7 +71,6 @@ def _answer(capsys: pytest.CaptureFixture[str], call) -> dict:
     return json.JSONDecoder().raw_decode(printed[printed.index("{"):])[0]
 
 
-@pytest.mark.slow
 def test_a_former_run_with_autotests_says_the_package_was_updated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root = _former_run(tmp_path, monkeypatch)
     status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_root.name)))
@@ -82,7 +81,6 @@ def test_a_former_run_with_autotests_says_the_package_was_updated(tmp_path: Path
     assert "изменились после scan" not in said and "верните" not in said
 
 
-@pytest.mark.slow
 def test_a_former_run_with_a_file_changed_by_hand_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root = _former_run(tmp_path, monkeypatch)
     (project / "src" / "sample.py").write_text("changed = 1\n", encoding="utf-8")
@@ -90,7 +88,6 @@ def test_a_former_run_with_a_file_changed_by_hand_says_so(tmp_path: Path, monkey
     assert "изменились после scan" in closed["message"] and UPDATED not in closed["message"]
 
 
-@pytest.mark.slow
 def test_a_former_run_with_a_file_added_by_hand_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root = _former_run(tmp_path, monkeypatch)
     (project / "src" / "helper.py").write_text("HELPER = 1\n", encoding="utf-8")
@@ -100,7 +97,6 @@ def test_a_former_run_with_a_file_added_by_hand_says_so(tmp_path: Path, monkeypa
     assert "изменились после scan" in closed["message"] and "src/helper.py" in closed["message"] and UPDATED not in closed["message"]
 
 
-@pytest.mark.slow
 def test_a_former_run_of_a_nested_module_says_updated_of_a_build_file_of_the_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                  capsys: pytest.CaptureFixture[str]) -> None:
     project = tmp_path / "project"

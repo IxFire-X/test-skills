@@ -736,3 +736,19 @@ def run():
         secret_lines(Path(name), text, name)
         header_lines(text.decode("latin-1"), text.decode("latin-1"))
 """, 2.0)
+
+
+def test_the_rules_of_a_file_and_the_words_of_a_left_out_document_are_linear_on_one_long_line() -> None:  # covers: _TOKEN_SIGNATURES, _QUOTED_ASSIGNMENT, _HIDDEN_KEY, _signatures, _outside_stop
+    _time(r"""
+from pathlib import Path
+from tools.run_scan import _outside_stop
+from tools.secret_rules import secret_rule
+n = 400_000
+texts = [("a.py", b"password = " * (n // 11)), ("a.yml", b"token: '" * (n // 8)), ("a.yml", b"${a" * (n // 3)), ("a.sh", b"${a:+" * (n // 5)),
+         ("a.md", b"**password**: " * (n // 14)), ("a.java", b'"secret": ' * (n // 10))]
+note = "правилом " * (n // 9)
+def run():
+    for name, text in texts:
+        secret_rule(Path(name), text, name)
+    _outside_stop(None, "docs/a.md", note, "документ")
+""", 3.0)
