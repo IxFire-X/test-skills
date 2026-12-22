@@ -185,7 +185,7 @@ def test_ready_stops_on_a_secret_document_outside_the_module_with_its_rule(tmp_p
     project = _project(tmp_path)
     (project / DOC).write_text('# Требования\n\npassword="secret123456"\n', encoding="utf-8")
     row = _docs_row(project, DOC)
-    assert row["level"] == "STOP" and "token-assignment-v1" in row["message"] and "сузьте" not in row["fix"], row
+    assert row["level"] == "STOP" and row["rule"] == "token-assignment-v1" and "сузьте" not in row["fix"], row
 
 
 # --- FaT-P3-fix: ``--docs путь#Раздел`` for a document of the root outside the module --------------------------------
@@ -211,7 +211,7 @@ def test_ready_names_the_inventory_rule_of_a_secret_document_with_and_without_a_
     (project / DOC).write_text('# Приветствие\n\nR01. Требование.\n\n# Доступ\n\npassword="secret123456"\n', encoding="utf-8")
     for spec in (DOC, SECTION):
         row = _docs_row(project, spec)
-        assert row["level"] == "STOP" and "token-assignment-v1" in row["message"] and "сузьте" not in row["fix"], (spec, row)
+        assert row["level"] == "STOP" and row["rule"] == "token-assignment-v1" and "сузьте" not in row["fix"], (spec, row)
         assert "не входит в inventory выбранного модуля" not in row["message"], (spec, row)
 
 
