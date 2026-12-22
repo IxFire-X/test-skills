@@ -1255,15 +1255,40 @@ def junit_method_name(name: str) -> str:
     return re.split(r"[\[({]", name, maxsplit=1)[0]
 
 
-def _case_matches_pair(case: JUnitCase, binding: Mapping[str, Any], java: bool) -> bool:
+def _relative_of(binding: Mapping[str, Any]) -> str:
+    """The path of the generated file from the module, with "/"."""
+    return str(binding.get("relative_path") or Path(binding["path"]).as_posix()).replace("\\", "/")
+
+
+def module_prefixes(bindings: Mapping[tuple[str, str], Mapping[str, Any]]) -> list[tuple[str, ...]]:
+    """What pytest may put before the names of a module: nothing, or — its settings lie above the module — a tail of the path of the module itself, in whole parts.  Read from the
+    paths of the bindings alone: no file and no folder is asked, so nothing outside the project decides."""
+    binding = next(iter(bindings.values()), None)
+    if binding is None:
+        return [()]
+    path = Path(binding["path"])
+    above = list(path.parents)[len(Path(_relative_of(binding)).parts) - 1 :]  # the folder of the module and those over it
+    parts = [part for part in (above[0].parts if above else ()) if part != above[0].anchor]
+    return [()] + [tuple(parts[-size:]) for size in range(1, len(parts) + 1)]
+
+
+def report_prefix(cases: Sequence[JUnitCase], bindings: Mapping[tuple[str, str], Mapping[str, Any]]) -> tuple[str, ...]:
+    """The one prefix of a set of reports of pytest: the first of ``module_prefixes`` — no prefix first — under which every row is a reviewed test; none where no prefix takes them all."""
+    for prefix in module_prefixes(bindings):
+        if all(any(_case_matches_pair(case, binding, False, prefix) for binding in bindings.values()) for case in cases):
+            return prefix
+    return ()
+
+
+def _case_matches_pair(case: JUnitCase, binding: Mapping[str, Any], java: bool, prefix: tuple[str, ...] = ()) -> bool:
     loc = binding["locator"]
     if java:
         return case.classname == loc["class_fqn"] and junit_method_name(case.name) == loc["method_name"]
     base_name = case.name.split("[", 1)[0]
-    relative = str(binding.get("relative_path") or Path(binding["path"]).as_posix()).replace("\\", "/")
-    expected_module = relative.removesuffix(".py").replace("/", ".")
+    relative = _relative_of(binding)
+    expected_module = ".".join((*prefix, relative.removesuffix(".py").replace("/", ".")))
     class_module = expected_module if loc["kind"] == "python_module_function" else expected_module + "." + loc["qualified_class_name"]
-    same_file = case.file == relative or (case.file is None and case.classname == class_module)
+    same_file = case.file == "/".join((*prefix, relative)) or (case.file is None and case.classname == class_module)
     expected_name = loc["function_name"] if loc["kind"] == "python_module_function" else loc["method_name"]
     return same_file and case.classname == class_module and base_name == expected_name
 
@@ -1344,8 +1369,8 @@ def collection_failure(cases: Sequence[JUnitCase], bindings: Mapping[tuple[str, 
         if case.classname or case.status != "ERROR" or case.message != "collection failure":
             continue
         for binding in bindings.values():
-            relative = str(binding.get("relative_path") or Path(binding["path"]).as_posix()).replace("\\", "/")
-            if case.name != relative.removesuffix(".py").replace("/", "."):
+            relative = _relative_of(binding)
+            if case.name not in {".".join((*prefix, relative.removesuffix(".py").replace("/", "."))) for prefix in module_prefixes(bindings)}:
                 continue
             words = (line[1:].strip() for line in case.failure_text.splitlines() if line.startswith("E "))
             error = next((line for line in words if line.split(":", 1)[0].endswith(("Error", "Exception")) and " " not in line.split(":", 1)[0]), "")
@@ -1398,8 +1423,9 @@ def match_junit_cases(
     unmatched: list[JUnitCase] = []
     class_rows: dict[str, list[str]] = {}
     ambiguous = False
+    prefix = () if java else report_prefix(parsed.cases, compatibility.bindings)
     for case in parsed.cases:
-        matches = [pair for pair, binding in compatibility.bindings.items() if _case_matches_pair(case, binding, java)]
+        matches = [pair for pair, binding in compatibility.bindings.items() if _case_matches_pair(case, binding, java, prefix)]
         if java and not matches:
             matches = _group_pair(case, compatibility.bindings)
         if len(matches) == 1:
@@ -1666,19 +1692,22 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
     too, read by ``python_failure_class`` from the text of the report alone."""
     cases: dict[tuple[str, str], list[JUnitCase]] = {}
     of_classes: list[tuple[str, JUnitCase]] = []  # the rows of whole classes, after the rows of the tests: a test's own words come first
+    read_cases: list[JUnitCase] = []
     for content in snapshots.values():
         try:
             parsed = parse_junit_element(ET.fromstring(content))
         except ET.ParseError:
             continue
-        for case in merge_teardown(parsed.cases, java):
-            if case.status not in {"FAILED", "ERROR"}:
-                continue
-            pairs = [pair for pair, binding in compatibility.bindings.items() if _case_matches_pair(case, binding, java)] or (_group_pair(case, compatibility.bindings) if java else [])
-            for pair in pairs:
-                cases.setdefault(pair, []).append(case)
-            if java and not pairs and (of_class := class_row_of(case, compatibility.bindings)) is not None:
-                of_classes.append((of_class, case))
+        read_cases.extend(merge_teardown(parsed.cases, java))
+    prefix = () if java else report_prefix(read_cases, compatibility.bindings)
+    for case in read_cases:
+        if case.status not in {"FAILED", "ERROR"}:
+            continue
+        pairs = [pair for pair, binding in compatibility.bindings.items() if _case_matches_pair(case, binding, java, prefix)] or (_group_pair(case, compatibility.bindings) if java else [])
+        for pair in pairs:
+            cases.setdefault(pair, []).append(case)
+        if java and not pairs and (of_class := class_row_of(case, compatibility.bindings)) is not None:
+            of_classes.append((of_class, case))
     for of_class, case in of_classes:
         for pair, binding in compatibility.bindings.items():
             if binding["locator"].get("class_fqn") == of_class:
