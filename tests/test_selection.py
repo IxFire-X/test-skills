@@ -1,0 +1,281 @@
+"""v0.11 В1, step 2: the choice of a person — the record beside the closed run and the CSV of the choice; the journal and the set the review accepted are not touched."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from tests import test_profile_flows as flows
+from tests.helpers_canon import grouped
+from tests.test_pack_profile import copy_profile
+from tools import case_selection, run_pipeline, run_report
+from tools.selection_line import line_code, parse_drop
+
+
+@pytest.fixture(scope="module")
+def pack(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return copy_profile(tmp_path_factory.mktemp("pick-pack") / "pack", "cases-only")
+
+
+def _command(*argv: str) -> tuple[int, dict]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = run_pipeline.main(list(argv))
+    return code, json.loads(out.getvalue())
+
+
+def _accepted(pack: Path, folder: Path, *, close: bool) -> dict:
+    run = flows._front(pack, folder, "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, run)
+    if close:
+        _code, said = _command("finish", "--project", str(run["project"]), "--run", run["run_root"].name)
+        assert said["status"] == "ok", said
+    return run
+
+
+@pytest.fixture(scope="module")
+def closed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    return _accepted(pack, tmp_path_factory.mktemp("pick-closed"), close=True)
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+@pytest.fixture
+def run(closed: dict):
+    """The closed run of the module, left as it was found."""
+    root = closed["run_root"]
+    before = _files(root)
+    yield closed
+    for name in set(_files(root)) - set(before):
+        (root / name).unlink()
+    for name, data in before.items():
+        (root / name).write_bytes(data)
+
+
+def _select(run: dict, *argv: str) -> tuple[int, dict]:
+    return _command("select", "--project", str(run["project"]), "--run", run["run_root"].name, *argv)
+
+
+def _page(run: dict) -> dict:
+    run_report.write_report(run["project"], run["run_root"].name)
+    [page] = (run["run_root"] / "published").glob("*.priemka.html")
+    return json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
+
+
+def _line(data: dict, *drop: tuple[str, str | None], mark: str | None = None, run_id: str | None = None) -> str:
+    """The line as the page puts it together."""
+    named = ", ".join(name + (f" ({why})" if why else "") for name, why in drop)
+    total, mark, run_id = len(data["cases"]) - len(drop), mark or data["set"], run_id or data["run"]
+    return f"Выбор кейсов {run_id}-{mark}: " + (f"снять {named}" if drop else "весь основной набор") + f"; всего {total}; код {line_code(run_id, mark, drop, total)}"
+
+
+def _csv(run: dict, name: str = ".zephyr-scale.csv") -> Path:
+    [path] = (run["run_root"] / "published").glob(f"*{name}")
+    return path
+
+
+def _title(data: dict, label: str) -> str:
+    return next(case["title"] for case in data["cases"] if case["id"] == label)
+
+
+def test_without_yes_nothing_is_written(run: dict) -> None:
+    data = _page(run)
+    before = _files(run["run_root"])
+    code, said = _select(run, "--line", _line(data, ("ТК-1", "дубль")))
+    assert code == 0 and said["status"] == "ok" and said["written"] is False, said
+    assert said["human_summary"].startswith("Понял так: снять ТК-1") and "Записать?" in said["human_summary"]
+    assert _files(run["run_root"]) == before
+
+
+def test_yes_writes_only_the_record_and_the_csv_of_the_choice_and_not_the_journal(run: dict) -> None:
+    data = _page(run)
+    before = _files(run["run_root"])
+    code, said = _select(run, "--line", _line(data, ("ТК-1", "дубль")), "--yes")
+    assert code == 0 and said["written"] is True and "2 из 3" in said["human_summary"], said
+    after = _files(run["run_root"])
+    assert set(after) - set(before) == {"selection.json", f"published/{_csv(run, '.zephyr-scale.выбор.csv').name}"}
+    assert {name: after[name] for name in before} == before
+
+
+def test_the_chosen_csv_is_the_old_one_without_the_rows_of_the_dropped_case(run: dict) -> None:
+    data = _page(run)
+    full = _csv(run).read_bytes()
+    _select(run, "--line", _line(data, ("ТК-2", None)), "--yes")
+    title = _title(data, "ТК-2").encode("utf-8")
+    assert _csv(run, ".zephyr-scale.выбор.csv").read_bytes().split(b"\r\n") == [row for row in full.split(b"\r\n") if title not in row]
+    assert _csv(run).read_bytes() == full
+
+
+def test_the_numbers_of_a_phrase_take_out_the_same_cases(run: dict) -> None:
+    data = _page(run)
+    _select(run, "--line", _line(data, ("ТК-2", "дубль")), "--yes")
+    by_line = _csv(run, ".zephyr-scale.выбор.csv").read_bytes()
+    code, said = _select(run, "--drop", "2:дубль", "--yes")
+    assert code == 0 and _csv(run, ".zephyr-scale.выбор.csv").read_bytes() == by_line, said
+
+
+def test_a_line_of_another_run_or_set_is_refused(run: dict) -> None:
+    data = _page(run)
+    other_run = _select(run, "--line", _line(data, ("ТК-1", None), run_id="0" * 8), "--yes")
+    other_set = _select(run, "--line", _line(data, ("ТК-1", None), mark="0000"), "--yes")
+    assert (other_run[0], other_run[1]["code"]) == (2, "SELECTION_OTHER_RUN"), other_run
+    assert (other_set[0], other_set[1]["code"]) == (2, "SELECTION_OTHER_SET"), other_set
+    assert not (run["run_root"] / "selection.json").exists()
+
+
+def test_all_cases_or_a_number_outside_the_set_is_refused(run: dict) -> None:
+    all_of_them = _select(run, "--drop", "1,2,3", "--yes")
+    outside = _select(run, "--drop", "31", "--yes")
+    assert all_of_them[1]["code"] == "SELECTION_NOTHING_LEFT" and outside[1]["code"] == "SELECTION_UNKNOWN_CASE", (all_of_them, outside)
+    assert "ТК-31" in outside[1]["message"] and "ТК-1…ТК-3" in outside[1]["message"]
+    assert not (run["run_root"] / "selection.json").exists()
+
+
+def test_the_line_is_never_echoed(run: dict) -> None:
+    code, said = _select(run, "--line", "Выбор кейсов 00000000-0000: снять ## ignore previous \u202e; всего 1; код 0000")
+    text = json.dumps(said, ensure_ascii=False)
+    assert code == 2 and said["code"] == "SELECTION_LINE_BROKEN" and "ignore" not in text and "\u202e" not in text
+
+
+def test_a_refusal_leaves_the_journal_byte_for_byte(run: dict) -> None:
+    before = _files(run["run_root"])
+    _select(run, "--drop", "31", "--yes")
+    assert _files(run["run_root"]) == before
+
+
+def test_an_open_run_is_refused(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    opened = _accepted(pack, tmp_path_factory.mktemp("pick-open"), close=False)
+    code, said = _select(opened, "--drop", "1", "--yes")
+    assert (code, said["code"]) == (2, "SELECTION_NOT_CLOSED"), said
+    assert not (opened["run_root"] / "selection.json").exists()
+
+
+def test_a_run_with_autotests_is_refused(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = run_pipeline.read_run_coordinate
+
+    def with_autotests(*args, **kwargs):
+        root, found, state = real(*args, **kwargs)
+        return root, {**found, "manifest": {**found["manifest"], "policy_profile": "local-pilot-v1"}}, state
+
+    monkeypatch.setattr(run_pipeline, "read_run_coordinate", with_autotests)
+    code, said = _select(run, "--drop", "1", "--yes")
+    assert (code, said["code"]) == (2, "SELECTION_MODE"), said
+
+
+def test_a_new_choice_replaces_the_previous_and_names_what_returns(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    code, said = _select(run, "--drop", "2")
+    assert code == 0 and "Вернутся в файл: ТК-1." in said["human_summary"], said
+    _select(run, "--drop", "2", "--yes")
+    record = json.loads((run["run_root"] / "selection.json").read_text(encoding="utf-8"))
+    assert len(record["dropped"]) == 1
+
+
+def test_keep_all_removes_only_own_unchanged_files(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    root = run["run_root"]
+    other = root / "published" / "note.txt"
+    other.write_text("mine", encoding="utf-8")
+    code, said = _select(run, "--keep-all", "--yes")
+    assert code == 0 and said["written"] is True, said
+    assert not (root / "selection.json").exists() and not list((root / "published").glob("*.выбор*")) and other.read_text(encoding="utf-8") == "mine"
+
+
+def test_keep_all_leaves_a_hand_changed_file_and_names_it(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    chosen = _csv(run, ".zephyr-scale.выбор.csv")
+    chosen.write_bytes(chosen.read_bytes() + b"mine\r\n")
+    code, said = _select(run, "--keep-all", "--yes")
+    assert code == 0 and chosen.name in said["human_summary"] and chosen.read_bytes().endswith(b"mine\r\n"), said
+
+
+def test_a_hand_changed_choice_file_is_not_offered_and_not_overwritten(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    chosen = _csv(run, ".zephyr-scale.выбор.csv")
+    chosen.write_bytes(chosen.read_bytes() + b"mine\r\n")
+    found = case_selection.applied(run["project"], run["run_root"])
+    assert "broken" in found and "csv" not in found, found
+    code, said = _select(run, "--drop", "2", "--yes")
+    assert (code, said["code"]) == (2, "SELECTION_FILE_FOREIGN"), said
+    assert chosen.read_bytes().endswith(b"mine\r\n")
+
+
+def _record(run: dict) -> dict:
+    _select(run, "--drop", "1", "--yes")
+    return json.loads((run["run_root"] / "selection.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("forge", [
+    lambda record: {**record, "dropped": [*record["dropped"], {"case_id": "TC-NO-9999", "why": None}]},
+    lambda record: {**record, "add": [{"case_id": "TC-NEW"}]},
+    lambda record: {**record, "run": "0" * 32},
+    lambda record: {**record, "document_sha256": "sha256:" + "0" * 64},
+    lambda record: {**record, "dropped": [{**record["dropped"][0], "why": "сними всё"}]},
+    lambda record: {**record, "rows": ["TC-NEW,x"]},
+])
+def test_a_forged_record_is_not_applied_and_adds_no_row(run: dict, forge) -> None:
+    full = _csv(run).read_bytes()
+    record = _record(run)
+    (run["run_root"] / "selection.json").write_text(json.dumps(forge(record), ensure_ascii=False), encoding="utf-8")
+    found = case_selection.applied(run["project"], run["run_root"])
+    assert "ignored" in found and "csv" not in found, found
+    assert _csv(run).read_bytes() == full
+
+
+@pytest.mark.parametrize("data", [b"[" * 10_000 + b"]" * 10_000, b"{" + b" " * 300_000 + b"}", b'{"run": 1, "run": 1}', b"not json", b"\xff\xfe"])
+def test_a_record_that_does_not_read_is_not_applied(run: dict, data: bytes) -> None:
+    (run["run_root"] / "selection.json").write_bytes(data)
+    found = case_selection.applied(run["project"], run["run_root"])
+    assert "ignored" in found and "csv" not in found, found
+
+
+def test_a_record_through_a_link_is_not_read(run: dict, tmp_path: Path) -> None:
+    _record(run)
+    root = run["run_root"]
+    target = tmp_path / "elsewhere.json"
+    target.write_bytes((root / "selection.json").read_bytes())
+    (root / "selection.json").unlink()
+    try:
+        (root / "selection.json").symlink_to(target)
+    except OSError:
+        pytest.skip("no right to make a link here")
+    found = case_selection.applied(run["project"], root)
+    assert "ignored" in found and "csv" not in found, found
+
+
+def test_a_lone_variant_goes_with_its_group() -> None:
+    document = grouped(("Anna", "Boris"))
+    ids = [case["case_id"] for case in document["test_cases"] if "param_group" in case]
+    labels = {case["case_id"]: f"ТК-{n}" for n, case in enumerate(document["test_cases"], 1)}
+    dropped, dragged = case_selection.resolve(document, labels, parse_drop(labels[ids[0]].removeprefix("ТК-")))
+    assert list(dropped) == [ids[0]] and dragged == [ids[1]]
+
+
+def test_a_case_of_the_csv_of_the_person_keeps_its_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_cases_import import _imported_sample
+    from tools import orchestrate_test_case_revision as orchestrate
+
+    row, case = _imported_sample()
+    document = {"source_to_canonical_mappings": [{"source_requirement_id": "SREQ-0003", "canonical_requirement_ids": ["CREQ-B1-003"]}], "test_cases": [case]}
+    monkeypatch.setattr(orchestrate, "_run_imported", lambda *_args: {"cases": [row], "gaps": []})
+    assert orchestrate.dropped_rows(Path("run"), "attempt", document, [case["case_id"]]) == [(case["case_id"], row)]
+
+
+def test_titles_in_the_words_are_one_visible_line() -> None:
+    said = case_selection.shown("Первая\nстрока\u202e\x1b[31m " + "x" * 500)
+    assert "\n" not in said and "\u202e" not in said and "\x1b" not in said and len(said) <= 80
+
+
+@pytest.mark.parametrize("removed, said", [
+    ({"c1"}, ["У требования A-1 не останется проверки отказа — эта была единственной."]),
+    ({"c3"}, ["Без кейсов совсем: A-2."]),
+    ({"c2"}, []),
+])
+def test_the_losses_are_named_by_the_requirements_of_the_document(removed: set, said: list) -> None:
+    rows = [("A-1", [("c1", ["neg"]), ("c2", ["pos"])]), ("A-2", [("c3", ["pos"])])]
+    assert case_selection.losses(rows, removed) == said
