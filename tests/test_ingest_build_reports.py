@@ -346,6 +346,8 @@ def test_one_prefix_for_the_whole_report() -> None:
     for alone in (bare, under, twice):
         assert "missing required pair" in _refused(compat, alone), alone
     assert _refused(compat, bare, twice)  # two prefixes in one report
+    rows, _errors = run_tests.records_from_snapshots({Path("a.xml"): _suite(under)}, compat, "RUN-1", {"source_digest": "s"}, java=False)
+    assert [row["file_id"] for row in rows] == ["FILE-2"], rows  # no prefix, where it fits, is the only one
 
 
 @pytest.mark.parametrize("file, taken", [("svc/tests/test_g.py", True), ("tests/test_g.py", False), ("proj/svc/tests/test_g.py", False)])
