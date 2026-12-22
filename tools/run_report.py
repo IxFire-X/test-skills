@@ -30,7 +30,7 @@ from tools.requirement_lines import changed_document_lines, changed_documents, d
 from tools.project_inventory import frozen_digests
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_store import project_of, run_project_move
+from tools.run_store import moved_recorded, project_of
 from tools.stages import ROLES
 
 GUARANTEE = ("без кода, текста спеки и ответов модели; из кейсов — только строка предусловия, если её подготовка не удалась; "
@@ -1496,7 +1496,7 @@ def _elsewhere(project: Path, root: Path, attempt: Mapping[str, Any] | None, ran
     """``None`` for a run read in the folder it was made in; else ``{"changed": N, "ran"}`` — how many files of the run differ here: the files of the inventory its last attempt
     froze and the tests it wrote.  The same names may be another project's, so the result of the run is shown only where none differs; N is ``None`` where the files of the run can
     not be read back, which shows no result either."""
-    if run_project_move(project, root) is None:
+    if moved_recorded(project) is None:  # set by the boundary of the run, where report and status read a moved project: no file is read again for it
         return None
     try:
         expected: dict[str, str | None] = {**frozen_digests(project, root, str(attempt["baseline_digest"])), **_tests_left(root, attempt)}
@@ -1982,7 +1982,8 @@ def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
 
     if report.get("run_record_unread"):
         return "запуск был, но запись о нём не читается", bool(counts.get("accepted"))
-    if (report.get("moved_run") or {}).get("changed", 0) != 0:
+    moved = report.get("moved_run") or {}
+    if moved.get("changed", 0) != 0 and moved["ran"]:
         return "результат запуска из другой папки к этим файлам не относится", bool(counts.get("accepted"))
     failed = stats.get("failed", 0) + stats.get("errors", 0)
     unit = f"{stats.get('total')} {plural(stats.get('total') or 0, 'метода', 'методов', 'методов')}"  # Maven and Gradle show the runs: the unit is named
