@@ -299,8 +299,8 @@ def _section_files(project: Path, root: Path) -> tuple[list[Path], list[tuple[st
     files = list(dict.fromkeys(files))
     if not headings:
         return files, []
-    from tools.build_context import numbering_view
-    from tools.pilot_state import derive_state, frozen_baseline
+    from tools.build_context import numbering_view  # a cycle at the top, as in requirements_read_bytes
+    from tools.run_journal import derive_state, frozen_baseline  # up the layers, only where a run names a section
 
     wholes = {root / "doc-sections" / view_name(rel, names): project / rel for rel, names in headings.items()}
     state = derive_state(root)
