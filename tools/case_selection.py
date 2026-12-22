@@ -305,6 +305,44 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
             "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day}
 
 
+# ---- a repeat ------------------------------------------------------------------------------------------------------------------------------
+
+
+def carry_over(run_root: Path, attempt_id: str) -> None:
+    """The choice of the earlier run whose cases this run carried — or whose whole set it took — applies here without a new «да», and only to the cases carried
+    unchanged; a case written anew is a new decision.  Nothing where there is none; the publication of the set never fails for it."""
+    from tools.carry import carried_from, case_digest, whole_set_source
+    from tools.model_records import as_recorded
+    from tools.run_journal import derive_state
+    from tools.run_store import project_of
+
+    try:
+        root = Path(run_root).resolve()
+        project, state = project_of(root), derive_state(root)
+        carried = carried_from(root, attempt_id, state)
+        source = carried[0] if carried else whole_set_source(root, attempt_id, state)
+        source_root = project / ".pilot-runs" / str(source)
+        if not source or not os.path.lexists(source_root / RECORD):
+            return
+        with as_recorded(source_root):
+            record, _unreadable = read_record(project, source_root)
+            if record is None:
+                return
+            theirs = published_set(project, source_root, derive_state(source_root))
+            there = _removed(theirs, record)
+        if there is None:
+            return
+        ours = published_set(project, root, state)
+        mine = {case["case_id"]: case_digest(case) for case in ours.document["test_cases"]}
+        unchanged = carried[1] if carried else {case["case_id"]: case_digest(case) for case in theirs.document["test_cases"]}
+        inherited = {case_id: why for case_id, why in there[0].items() if case_id in mine and mine[case_id] == unchanged.get(case_id)}
+        removed = in_order(ours.document, [*inherited, *dragged(ours.document, inherited)])
+        if inherited and len(removed) < len(mine):
+            write_choice(ours, inherited, removed, source=str(source))
+    except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
+        return  # a source that does not read gives nothing to carry: its own places say what its choice is
+
+
 # ---- the command -----------------------------------------------------------------------------------------------------------------------------
 
 

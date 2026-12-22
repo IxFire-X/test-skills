@@ -2136,6 +2136,20 @@ def taken_whole(steps: Sequence[Mapping[str, Any]]) -> str | None:
     return next(iter(sources)) if taken and len(sources) == 1 and "" not in sources and all(row.get("by") == "reuse" for row in steps) else None
 
 
+def carried_from(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[str, dict[str, str]] | None:
+    """``(the earlier run, {case id → the digest of the case as this run carried it})`` of a run that carries cases: what a choice of cases of that run applies to; None
+    where the run carries nothing."""
+    from tools import model_inputs  # the inputs of the steps are above this module: up the layers only inside a function
+    from tools.run_store import project_of  # the store of the runs: the same
+
+    if not carries(root, attempt_id, state):
+        return None
+    recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
+    if recorded is None:
+        return None
+    return str(recorded["source"]["run_id"]), {row["case_id"]: row["digest"] for batch in recorded["batches"] for row in batch["cases"]}
+
+
 def whole_set_source(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """:func:`taken_whole` of a run from its journal (*state*): the last request of each step of the generator and of the review says whether its answer is an earlier run's.  The review is looked at
     first: a run whose review was asked of a model — most runs — is no repeat of the whole set, and that is one request read."""
