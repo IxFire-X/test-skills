@@ -47,6 +47,13 @@ def _titles(project: Path, root: Path) -> list[str]:
     return [label for label, _why in found["dropped"]]
 
 
+def test_only_a_case_carried_as_it_was_keeps_its_place_out() -> None:
+    dropped = {"kept": None, "edited": "дубль", "gone": None, "anew": "лишний"}
+    now = {"kept": "x", "edited": "y2", "anew": "w"}
+    carried = {"kept": "x", "edited": "y", "gone": "z"}
+    assert case_selection.carried_drops(dropped, now, carried) == {"kept": None}
+
+
 def test_a_repeat_after_an_edit_leaves_out_the_cases_carried_unchanged_and_only_those(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
     source = _source(pack, tmp_path_factory.mktemp("sel-edit"), "1,2")
     root, attempt_id = _answered(pack, source)  # requirement 2 is edited: its case is written anew, the two others are carried
