@@ -219,6 +219,7 @@ def _expected_texts(step: dict[str, Any]) -> list[str]:
 # a parameter group is shown once — the texts of its first case with a slot where the variants differ, and a
 # table with a row per case; the slot becomes ``<имя параметра>``. The canonical keeps one case per variant.
 SLOT = "\ue000"
+EXPECTED_SLOT = "\ue001"  # the slot of an expected result in the .md: the value is the one of the table of variants, and the text says so
 
 
 _TOKEN = re.compile(r"\d+(?:[.,]\d+)*|\w+|\W", re.S)
@@ -938,11 +939,11 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
                     lines.extend([
                         "", f"### Шаг {step_number}", "", esc(_human_action(step, display_orders)) if current else step["action"], "",
                         f"**{_data_label([step]) if current else 'Тестовые данные / запрос'}**", "", *_markdown_human_blocks(data, literal=current, escape=esc), "",
-                        "**Ожидаемый результат**", "", *_markdown_human_blocks(expected, literal=current, escape=esc),
+                        "**Ожидаемый результат**", "", *_markdown_human_blocks(expected.replace(SLOT, EXPECTED_SLOT) if current and group else expected, literal=current, escape=esc),
                     ])
         if group:
             slot = esc("<" + group["parameter"]["name"].replace("\n", " ") + ">")  # the name is the model's: no tag, no link
-            lines[start:] = [line.replace(SLOT, slot) for line in lines[start:]] + _markdown_variants(group, variants)
+            lines[start:] = [line.replace(SLOT, slot).replace(EXPECTED_SLOT, esc("<значение из таблицы вариантов>")) for line in lines[start:]] + _markdown_variants(group, variants)
     coverage = _coverage(document, shown, extras) if current else []
     if coverage:
         lines.extend(["", "---", "", "## Покрытие требований", "", "| Требование | Кейсы |", "|---|---|", *("| " + " | ".join(cell(item) for item in row) + " |" for row in coverage)])
