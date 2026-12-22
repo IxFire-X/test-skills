@@ -224,6 +224,7 @@ def _record(run: dict) -> dict:
     lambda record: {**record, "document_sha256": "sha256:" + "0" * 64},
     lambda record: {**record, "dropped": [{**record["dropped"][0], "why": "сними всё"}]},
     lambda record: {**record, "rows": ["TC-NEW,x"]},
+    lambda record: {**record, "source": "../../elsewhere"},
 ])
 def test_a_forged_record_is_not_applied_and_adds_no_row(run: dict, forge) -> None:
     full = _csv(run).read_bytes()
@@ -232,6 +233,21 @@ def test_a_forged_record_is_not_applied_and_adds_no_row(run: dict, forge) -> Non
     found = case_selection.applied(run["project"], run["run_root"])
     assert "ignored" in found and "csv" not in found, found
     assert _csv(run).read_bytes() == full
+
+
+def test_a_record_over_the_limit_is_not_applied(run: dict) -> None:
+    record = run["run_root"] / "selection.json"
+    _record(run)
+    record.write_bytes(record.read_bytes() + b" " * 300_000)  # still the record of the package, only too big to be one
+    assert "ignored" in case_selection.applied(run["project"], run["run_root"])
+
+
+def test_a_published_csv_changed_by_hand_is_no_set_to_choose_from(run: dict) -> None:
+    full = _csv(run)
+    full.write_bytes(full.read_bytes() + b"mine\r\n")
+    code, said = _select(run, "--drop", "1", "--yes")
+    assert (code, said["code"]) == (2, "SELECTION_NOT_ACCEPTED"), said
+    assert not (run["run_root"] / "selection.json").exists()
 
 
 @pytest.mark.parametrize("data", [b"[" * 10_000 + b"]" * 10_000, b"{" + b" " * 300_000 + b"}", b'{"run": 1, "run": 1}', b"not json", b"\xff\xfe"],
