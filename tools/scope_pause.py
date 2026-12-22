@@ -20,7 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from tools.doc_sections import SectionMissing, find_section, resolve_spec
+from tools.doc_sections import SectionMissing, find_section, resolve_spec, text_lines
 from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
@@ -154,7 +154,7 @@ def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
     count = Counter(found.groups() for found in places if found)
     lines: dict[str, str] = {}
     for row, found in zip(requirements, places):
-        text = texts.get(found.group(1), "").splitlines() if found else []
+        text = text_lines(texts.get(found.group(1), "")) if found else []
         if found and count[found.groups()] == 1 and 0 < int(found.group(2)) <= len(text):
             lines[str(row["source_requirement_id"])] = text[int(found.group(2)) - 1]
     return lines
@@ -440,7 +440,7 @@ def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Seque
         if loose or path.startswith("openspec/") or path not in texts:
             continue
         try:
-            first, last = (1, len(texts[path].splitlines())) if heading is None else find_section(texts[path], heading, path)[2:]
+            first, last = (1, len(text_lines(texts[path]))) if heading is None else find_section(texts[path], heading, path)[2:]
         except SectionMissing:
             continue
         row = {"path": path, "heading": heading, "section": heading is not None}
@@ -564,7 +564,7 @@ def _once(path: str, lead: str, texts: Mapping[str, str], bare: dict[str, tuple[
     if len(lead) < SHORTEST:
         return None
     if path not in bare:
-        lines, starts, at = [_bare(line) for line in texts[path].splitlines()], [], 0
+        lines, starts, at = [_bare(line) for line in text_lines(texts[path])], [], 0
         for line in lines:
             starts.append(at)
             at += len(line) + 1
@@ -592,7 +592,7 @@ def _places(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str],
                 index = starts.get((path, len(words)))
                 if index is None:
                     index = starts[(path, len(words))] = {}
-                    for number, text in enumerate(texts[path].splitlines(), start=1):
+                    for number, text in enumerate(text_lines(texts[path]), start=1):
                         folded = " ".join(text.split())
                         for at in range(min(LABEL_ROOM, max(len(folded) - len(words), 0)) + 1):  # a mark («FR-02.») may stand before the words
                             index.setdefault(folded[at:at + len(words)], []).append(number)

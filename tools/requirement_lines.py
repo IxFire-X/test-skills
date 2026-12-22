@@ -11,7 +11,7 @@ from typing import Any, Collection, Mapping, Sequence
 
 from tools.build_context import counted_labels, numbering_view
 from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
-from tools.doc_sections import headings, resolve_spec, view_name
+from tools.doc_sections import headings, resolve_spec, text_lines, view_name
 from tools.model_records import named_docs, read_context_selection
 from tools.output_guard import bound_bytes
 from tools.run_store import project_of, read_run
@@ -123,7 +123,7 @@ def _bound(project: Path, path: str, digest: str) -> bytes | None:
 
 def document_lines(data: bytes) -> list[str]:
     """The lines of a document as ``<path>:<line>`` numbers them (``lines[0]`` is line 1)."""
-    return data.decode("utf-8", errors="replace").removeprefix("\ufeff").splitlines()
+    return text_lines(data.decode("utf-8", errors="replace").removeprefix("\ufeff"))
 
 
 def section_views(project: Path, docs: Sequence[str]) -> dict[str, str]:

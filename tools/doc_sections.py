@@ -47,12 +47,21 @@ def split_spec(raw: str) -> tuple[str, str | None]:
     return (path, " ".join(heading.split()) or None) if found else (str(raw), None)
 
 
+def text_lines(text: str) -> list[str]:
+    """The lines of a document as an editor numbers them and ``<path>:<line>`` cites them: only LF ends one, the CR of CRLF goes with it.  ``str.splitlines`` ends a line at U+2028,
+    U+2029, NEL, VT, FF and a lone CR too — a break no editor shows, and every number below it would move.  The one reading of the lines of a document."""
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
+
+
 def headings(text: str) -> list[tuple[int, int, str]]:
     """``(line, level, title)`` of every ATX heading outside code fences, in file order."""
     found: list[tuple[int, int, str]] = []
     fence: str | None = None
     # Notepad saves with a BOM; a heading on the first line is still a heading (the digests stay those of the bytes)
-    for number, line in enumerate(text.removeprefix("﻿").splitlines(), start=1):
+    for number, line in enumerate(text_lines(text.removeprefix("﻿")), start=1):
         opening = _FENCE.match(line)
         if opening:
             mark = opening.group(1)
@@ -76,7 +85,7 @@ def find_section(text: str, heading: str, path: str = "") -> Section:
     wanted = " ".join(heading.split())
     for index, (line, level, title) in enumerate(rows):
         if title == wanted:
-            last = len(text.splitlines())
+            last = len(text_lines(text))
             for later_line, later_level, _later in rows[index + 1:]:
                 if later_level <= level:
                     last = later_line - 1
@@ -98,7 +107,7 @@ def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int]
     heading, since a chapter's own text is no intro.  The top level is the one of the chapters: the shallowest level of the headings, leaving out the title of the document — a lone first heading of the
     first level — so it is the second level under a title, or the third where there is no second.  ``None`` and ``[]`` where nothing of the kind is left out."""
     found = headings(text)
-    lines = text.removeprefix("\ufeff").splitlines()
+    lines = text_lines(text.removeprefix("\ufeff"))
 
     def held(first: int, last: int) -> bool:
         return any(section.first <= last and first <= section.last for section in named)
@@ -149,7 +158,7 @@ def split_sections(text: str, lines: Sequence[int], cap: int, within: Sequence[S
         ends = [row[0] - 1 for row in tops[1:]] + [last]
         return [leaf for (child, _level, name), end in zip(tops, ends) for leaf in expand(name, child, top, end) if leaf[1]]
 
-    roots = [(item.heading, item.first, item.level, item.last) for item in within] or [(None, 0, 0, len(text.splitlines()))]
+    roots = [(item.heading, item.first, item.level, item.last) for item in within] or [(None, 0, 0, len(text_lines(text)))]
     leaves = [leaf for root in roots for leaf in expand(*root)]
     if (not within and len(leaves) < 2) or any(title is not None and find_section(text, title).first != line for title, _n, line in leaves):
         return None
@@ -160,7 +169,7 @@ def view(text: str, section: Section | Sequence[Section], path: str, *, note: bo
     """The file with the lines outside *section* (one, or several of one file) empty: the lines of the section keep their source numbers.  ``note`` puts
     on the empty line 1 what the file is (for the model); without it the text is the section alone (for the code's inventory)."""
     sections = [section] if isinstance(section, Section) else sorted(section, key=lambda item: item.first)
-    lines = text.splitlines()
+    lines = text_lines(text)
     out = [""] * len(lines)
     for item in sections:
         out[item.first - 1:item.last] = lines[item.first - 1:item.last]

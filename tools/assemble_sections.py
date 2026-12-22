@@ -181,7 +181,7 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
     The cap of one run cuts it; where the runs of the project name sections (``path#heading``) the human led it by them, and they are the sections shown, whatever the cap — down to
     the depth each went.  A run of the whole file with a CSV is the document: it is not told apart."""
     from tools.build_context import counted_labels, review_cap
-    from tools.doc_sections import find_section, split_sections
+    from tools.doc_sections import find_section, split_sections, text_lines
 
     try:
         path = output_guard.input_file(doc, project, base=project)
@@ -189,7 +189,7 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
     except (OSError, ValueError):
         raise AssembleRefused("ASSEMBLE_DOC", doc) from None
     lines = sorted(line for line, _label in counted_labels(text))
-    rel, whole = path.relative_to(project.resolve()).as_posix(), (None, 1, len(text.splitlines()), len(lines))
+    rel, whole = path.relative_to(project.resolve()).as_posix(), (None, 1, len(text_lines(text)), len(lines))
     if any(fact["csv"] is not None and _covers(project, fact, rel, text, 1, whole[2]) for fact in runs):
         return rel, [whole]
     cap = review_cap(project)  # the runs of ``ready`` are cut by the same number: what the review of the step budget holds
@@ -201,7 +201,7 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
 
 def _covers(project: Path, fact: Mapping[str, Any], rel: str, text: str, first: int, last: int) -> bool:
     """Whether a run's ``--docs`` named the file whole or a section that holds the lines *first*–*last*; a run without a CSV answers for what it named itself, those very lines, and for no part of it."""
-    from tools.doc_sections import SectionMissing, find_section, resolve_spec
+    from tools.doc_sections import SectionMissing, find_section, resolve_spec, text_lines
     from tools.run_scan import relative_to_project
 
     exact = fact.get("csv") is None  # a run with no CSV answers for the lines it named
@@ -213,7 +213,7 @@ def _covers(project: Path, fact: Mapping[str, Any], rel: str, text: str, first: 
         except (OSError, ValueError):
             continue  # a path of the old run that no longer resolves in the project covers nothing
         if heading is None:
-            if not exact or (first, last) == (1, len(text.splitlines())):
+            if not exact or (first, last) == (1, len(text_lines(text))):
                 return True
             continue
         try:
