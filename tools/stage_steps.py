@@ -290,7 +290,7 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
             break
         answered = _answered(state, attempt_id, generator)
         steps += [{"stage": generator, "input_digests": [], "done": answered, "invocation": f"tc-to-autotest-r{revision}",
-                   "before": lambda: review_view.ensure_autotest_view(project_of(root), root, pilot_state.derive_state(root))},  # the view the generator reads, built before the size is measured
+                   "before": lambda like=None: review_view.ensure_autotest_view(project_of(root), root, pilot_state.derive_state(root))},  # the view the generator reads, built before the size is measured
                   {"stage": reviewer, "input_digests": [], "done": bool(_events(state, attempt_id, reviewer, "MODEL_RESPONSE_RECEIVED")),
                    "open": lambda model_id, invocation_id, fresh, revision=revision: _open_automation_review(root, attempt_id, revision, model_id, invocation_id, fresh),
                    **({} if answered else {"waits": f"ждёт принятого ответа {generator}"})}]
