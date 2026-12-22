@@ -496,12 +496,15 @@ def write_choice(published: Published, dropped: Mapping[str, str | None], remove
     name = RECORD
     try:
         _store(published.project, published.root, _claimed(record or _record(published, {}, None, {}), files))
+        _left, held = _remove(published, [other for other in paths if other not in files], record, derived, whole=True)  # of the choice before: its files by the template, a second file
+        if held:  # a file of the choice before is held open: nothing of the new choice is written
+            raise _busy(held[0])
         for name, value in files.items():
             confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, paths[name], value)
-        _left, held = _remove(published, [other for other in paths if other not in files], record, derived)  # of the choice before: its files by the template, a second file
-        kept = {other: (record or {}).get("files", {}).get(other, []) for other in held}
         name = RECORD
-        _store(published.project, published.root, _record(published, dropped, source, {**{other: [digest_bytes(value)] for other, value in files.items()}, **kept}))
+        _store(published.project, published.root, _record(published, dropped, source, {other: [digest_bytes(value)] for other, value in files.items()}))
+    except SelectionRefused:
+        raise
     except (OSError, ValueError):
         raise _busy(name) from None
 
