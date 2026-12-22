@@ -229,14 +229,15 @@ def test_finish_without_a_template_gives_the_state_and_the_words(tmp_path: Path,
     assert finish["human_summary"].endswith(f"zephyr-scale.csv. {NONE_WORDS}")
 
 
-def test_finish_with_a_template_not_built_gives_the_command_in_the_key_and_not_in_the_words(tmp_path: Path, capsys: pytest.CaptureFixture[str],
-                                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_template_put_in_after_finish_gives_the_command_in_the_key_and_not_in_the_words(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
     project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    _command(capsys, "finish", *where)  # with the template set before it finish builds the file itself (test_finish_zephyr)
     _put_template(project)
-    finish = _command(capsys, "finish", *where)
-    found = finish["zephyr_file"]
+    status = _command(capsys, "status", *where)
+    found = status["zephyr_file"]
     assert found["state"] == "set" and "-m tools.zephyr_template_export --project" in found["command"] and f"--run {root.name}" in found["command"]
-    assert found["command"] not in finish["human_summary"] and "агент соберёт его следующим шагом" in finish["human_summary"]
+    assert found["command"] not in status["human_summary"] and "агент соберёт его следующим шагом" in status["human_summary"]
 
 
 def test_status_gives_the_same_key_and_words_as_finish(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:

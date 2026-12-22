@@ -33,7 +33,7 @@ def test_the_quickstart_gives_the_three_steps_for_the_fields_of_zephyr() -> None
 
 def test_the_agent_runs_the_command_of_the_key_before_the_report_and_may_write_one_key_of_the_settings() -> None:
     skill = _text("skills", "orchestrate", "SKILL.md")
-    assert "`zephyr_file`" in skill and "Where it has `command`" in skill and "run it once before `report`" in skill
+    assert "`zephyr_file`" in skill and "Where `command` is still there (it was not built), run it once before `report`" in skill
     assert "(and the second one of a repeat: `new_file`)" in skill  # the same call builds the file of the cases written anew too: the agent does not run it twice
     assert "the one key projection.zephyr.template" in skill.split("---", 2)[1]
 
