@@ -217,6 +217,15 @@ def test_the_tear_down_is_said_beside_the_failed_check() -> None:
     assert "assert 1 == 2" in failed[0]["message"] and "RuntimeError: still busy" in failed[0]["message"], failed
 
 
+def test_a_tear_down_whose_words_are_hidden_is_still_the_tear_down() -> None:
+    down = '<error message="failed on teardown with &quot;HTTPError: 500 for url: http://127.0.0.1:8080/api?token=Qx7vRt9pLm2&quot;">E   HTTPError</error>'
+    data = {Path("a.xml"): _suite(_row(CHECK), _row(down))}
+    evidence, errors = run_tests.records_from_snapshots(data, _python(), "RUN-1", {"source_digest": "s"}, java=False)
+    failed = run_tests._failed_methods(data, _python(), evidence, java=False)
+    assert errors == [] and [row["kind"] for row in failed] == ["assertion_failed"], (errors, failed)
+    assert "Qx7vRt9pLm2" not in repr((evidence, failed))
+
+
 @pytest.mark.parametrize("bodies", [("", DOWN), (SKIPPED, DOWN), (CHECK, DOWN, DOWN), (CHECK, CHECK), (CHECK, ERROR), (DOWN, DOWN), (CHECK, '<failure message="failed on teardown"/>')],
                          ids=["passed", "skipped", "three rows", "two failures", "another error", "two errors", "a failure with the words of a tear-down"])
 def test_no_other_pair_of_one_name_is_taken(bodies: tuple[str, ...]) -> None:

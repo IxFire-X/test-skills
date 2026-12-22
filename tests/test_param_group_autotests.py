@@ -292,6 +292,12 @@ def test_a_report_named_by_text_gets_no_advice_to_run_the_same_command_again() -
     assert ": запустите ещё раз. Команда: mvn test. " in _mismatch_way_out(["unmatched JUnit testcase"], {}, "запустите ещё раз", "mvn test", str)
 
 
+def test_a_display_name_says_the_attempt_can_be_closed_without_a_result() -> None:
+    named = ["unmatched JUnit testcase", "testcase of a reviewed class is named by text, not by a method: «p.GroupTest» → «lists them»"]
+    words = _mismatch_way_out(named, {"p.GroupTest": ['@DisplayName("lists them")']}, "запустите ещё раз", "mvn test", str)
+    assert words.endswith("тем же scan --new-run. Можно закрыть попытку без результата (тесты останутся в проекте): RESULT_UNAVAILABLE"), words
+
+
 def test_a_gradle_row_naming_another_case_id_is_an_error() -> None:
     xml = (FIXTURES / "gradle-sample.xml").read_text(encoding="utf-8").replace("[3] TC-B1-003", "[3] TC-B1-002")
     _rows_out, errors = _match(xml.encode("utf-8"))
