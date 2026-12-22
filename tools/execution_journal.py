@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, Mapping
 
 from tools import execution_gate
@@ -353,6 +353,15 @@ def _validate_durable_execution_artifacts(
         raise ValueError("invalid execution receipt")
 
 
+def _recorded_paths(recorded: str, module_id: str, runtime: str, request: Any) -> tuple[PurePath, PurePath, PurePath, PurePath]:
+    """Of a run of a moved project: the module in the folder *recorded* where the run was made, the runtime the baseline names (under the module, or the absolute launcher of
+    the system Maven), and the executable and the folder the request names — all as words alone (a network share and a path of another system are words too): nothing of that
+    folder is asked of the disk."""
+    kind = PurePosixPath if recorded.startswith("/") else PureWindowsPath
+    module = kind(recorded) if module_id == "." else kind(recorded, *module_id.split("/"))
+    return module, module / runtime, kind(request.executable), kind(request.cwd)
+
+
 def _validate_closed_execution_request(
     project: Path,
     root: Path,
@@ -365,23 +374,29 @@ def _validate_closed_execution_request(
         "execution_adapters", "GRADLE", "MAVEN", "SYSTEM_MAVEN", "PYTEST", "SAFE_ENVIRONMENT_LABELS", "command_for", "request_digest",
     )
     from tools.project_inventory import module_runtime_path, read_execution_baseline, system_maven_path
+    from tools.run_store import moved_recorded
 
     execution = payload["execution"]
     environment = payload["environment"]
     target = payload["target"]
     module = project if attempt["module"] == "." else project.joinpath(*str(attempt["module"]).split("/"))
+    recorded = moved_recorded(project)  # report and status of a moved project: the receipt names the folder the run was made in
     try:
         module = module.resolve()
         baseline = read_execution_baseline(project, root, root / "baselines" / (str(attempt["baseline_digest"]).removeprefix("sha256:") + ".json"))
         runtime_relative = baseline["interpreter_path"] if request.adapter_id == PYTEST else baseline["executable_path"] if request.adapter_id == SYSTEM_MAVEN else baseline["wrapper_path"]
-        expected_executable = system_maven_path(runtime_relative) if request.adapter_id == SYSTEM_MAVEN else module_runtime_path(module, runtime_relative)
-        executable = system_maven_path(request.executable) if request.adapter_id == SYSTEM_MAVEN else module_runtime_path(module, Path(request.executable).relative_to(module).as_posix())
-        cwd = Path(request.cwd).resolve()
+        if recorded is None:
+            expected_executable = system_maven_path(runtime_relative) if request.adapter_id == SYSTEM_MAVEN else module_runtime_path(module, runtime_relative)
+            executable = system_maven_path(request.executable) if request.adapter_id == SYSTEM_MAVEN else module_runtime_path(module, Path(request.executable).relative_to(module).as_posix())
+            cwd = Path(request.cwd).resolve()
+        else:
+            module, expected_executable, executable, cwd = _recorded_paths(recorded, str(attempt["module"]), runtime_relative, request)
         for report_path in request.report_paths:
             raw = Path(report_path)
             if raw.is_absolute() or ".." in raw.parts or "\x00" in report_path:
                 raise ValueError("invalid execution receipt")
-            (module / raw).resolve().relative_to(module)
+            if recorded is None:
+                (module / raw).resolve().relative_to(module)
     except (KeyError, OSError, TypeError, ValueError) as error:
         raise ValueError("invalid execution receipt") from error
     if (

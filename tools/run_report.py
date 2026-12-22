@@ -1458,6 +1458,85 @@ def _read_past_the_room(project: Path, root: Path, state: Mapping[str, Any], att
     return (read + 1023) // 1024 if read > _ROOM_BEFORE else None
 
 
+def _same_file(project: Path, name: str, digest: str | None) -> bool:
+    """Whether the file of the project is the one the run recorded — no link on the way, its bytes by sha256; absent where the run took it out (*digest* ``None``)."""
+    from tools.confined_output import is_reparse
+
+    path = project
+    for part in name.split("/"):
+        if part in {"", ".", ".."} or ":" in part or "\\" in part:
+            return False
+        path /= part
+        if is_reparse(path):
+            return False
+    if digest is None:
+        return not path.exists()
+    try:
+        return path.is_file() and "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() == digest
+    except OSError:
+        return False
+
+
+def _tests_left(root: Path, attempt: Mapping[str, Any]) -> dict[str, str | None]:
+    """The tests the run wrote and what it left of them: the digest of the file (the quarantined one where the run marked it), ``None`` where it took the file out."""
+    from tools import pilot_state as pilot
+
+    module = "" if attempt["module"] == "." else str(attempt["module"]).rstrip("/") + "/"
+
+    def files(kind: str, key: str) -> Sequence[Mapping[str, Any]]:
+        try:
+            return pilot.read_attempt_receipt(root, str(attempt["attempt_id"]), kind, "ARTIFACT_PUBLISHED")["record"][key]["files"]
+        except KeyError:
+            return []
+
+    left: dict[str, str | None] = {module + str(row["path"]): str(row["content_digest"]) for row in files("generated-delta", "delta") if row.get("materialization") == "MATERIALIZED"}
+    for row in files("disposition-receipt", "payload"):
+        if row.get("disposition") == "QUARANTINED":
+            left[module + str(row["path"])] = str(row["quarantined_digest"])
+        elif row.get("disposition") == "CLEANED":
+            left[module + str(row["path"])] = None
+    return left
+
+
+def _elsewhere(project: Path, root: Path, attempt: Mapping[str, Any] | None, ran: bool) -> dict[str, Any] | None:
+    """``None`` for a run read in the folder it was made in; else ``{"changed": N, "ran"}`` — how many files of the run differ here: the files of the inventory its last attempt
+    froze and the tests it wrote.  The same names may be another project's, so the result of the run is shown only where none differs; N is ``None`` where the files of the run can
+    not be read back, which shows no result either."""
+    from tools import pilot_state as pilot
+    from tools.project_inventory import read_execution_baseline, read_inventory_receipt
+
+    if pilot.run_project_move(project, root) is None:
+        return None
+    try:
+        baseline = read_execution_baseline(project, root, root / "baselines" / (str(attempt["baseline_digest"]).removeprefix("sha256:") + ".json"))
+        inventory = read_inventory_receipt(project, root, root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
+        expected: dict[str, str | None] = {str(row["project_path"]): str(row["content_digest"]) for row in inventory["files"]}
+        expected.update(_tests_left(root, attempt))
+    except (KeyError, OSError, TypeError, ValueError):
+        return {"changed": None, "ran": ran}
+    return {"changed": sum(not _same_file(project, name, digest) for name, digest in expected.items()), "ran": ran}
+
+
+def _result_apart(report: Mapping[str, Any]) -> bool:
+    """Whether no result of the run is shown: its record does not read back, or the files here are not the ones it was made on."""
+    return bool(report.get("run_record_unread") or (report.get("moved_run") or {}).get("changed", 0) != 0)
+
+
+def _record_lines(report: Mapping[str, Any]) -> list[str]:
+    """What the top of the report says of the record of the run: it does not read back, or it was made in another folder; nothing otherwise.  No path is written: the report may
+    leave the machine."""
+    moved = report.get("moved_run")
+    if report.get("run_record_unread"):
+        return ["**Запуск был, но запись о нём не читается** — числа запуска не показаны."]
+    if not moved:
+        return []
+    changed, said = moved["changed"], "Запуск был в другой папке" if moved["ran"] else "Прогон сделан в другой папке"
+    if changed == 0:
+        return [f"**{said}.** Файлы тестов и описи здесь те же" + (" — числа запуска показаны по записи прогона." if moved["ran"] else ".")]
+    found = "файлы прогона здесь сверить нельзя" if changed is None else f"здесь файлы другие (изменено {changed})"
+    return [f"**{said}, {found}" + (" — его результат к ним не относится.**" if moved["ran"] else ".**")]
+
+
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
     """The report and the marker warnings of the run (the warnings feed only the analyst questions).  ``kept``: filled with the human's cases the export keeps
     (by CSV row) with their title and the reviewer's words — the one computation of the outcome serves the report and the analyst's file."""
@@ -1504,11 +1583,19 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         except (OSError, KeyError, TypeError, ValueError):
             pass
     execution: Mapping[str, Any] = {}
+    ran = any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind") == "execution-receipt" and event.get("attempt_id") == attempt_id for event in events)
+    unread = False  # the journal has the record of the run and it does not read back: the run was made, its numbers are lost
     if attempt_id:
         try:
             execution = pilot.read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
         except (KeyError, OSError, TypeError, ValueError):
-            execution = {}
+            execution, unread = {}, ran
+    elsewhere = _elsewhere(project, root, attempt, ran)
+    other_files = elsewhere is not None and elsewhere["changed"] != 0
+    if other_files:  # the result of the run says nothing of the files here
+        execution, unread = {}, False
+        terminal = {key: value for key, value in terminal.items() if key != "verification"}
+        status = {key: value for key, value in status.items() if key not in ("quarantine", "quarantine_unresolved")}
 
     responses = [event for event in events if event["event_type"] == "MODEL_RESPONSE_RECEIVED"]
     marker = next((event for event in responses if event.get("stage_instance_id") == "context-marker:baseline"), None)
@@ -1670,7 +1757,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "review_notes": {"count": notes["count"], "items": notes["items"]},
         "autotest_review_notes": {"count": autotest_notes["count"], "items": autotest_notes["items"]},
         "execution_stats": execution.get("stats"),
-        **({"repair": found} if (found := _repair_facts(project, root, attempt_id, events)) else {}),  # only a run that had a repair: the reports of the others keep their bytes
+        **({"repair": found} if (found := _repair_facts(project, root, attempt_id, events)) and not other_files else {}),  # only a run that had a repair: the reports of the others keep their bytes
+        **({"moved_run": elsewhere} if elsewhere else {}), **({"run_record_unread": True} if unread else {}),  # a moved project; a record of the run that does not read back
         "quarantine": classed_rows,
         **kinds,
         **_flaky(execution, automation, root),
@@ -1904,6 +1992,10 @@ def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
         return f"в проект не записаны{f' ({why})' if why else ''}", False
     from tools.publish_test_case_bundle import plural
 
+    if report.get("run_record_unread"):
+        return "запуск был, но запись о нём не читается", bool(counts.get("accepted"))
+    if (report.get("moved_run") or {}).get("changed", 0) != 0:
+        return "результат запуска из другой папки к этим файлам не относится", bool(counts.get("accepted"))
     failed = stats.get("failed", 0) + stats.get("errors", 0)
     unit = f"{stats.get('total')} {plural(stats.get('total') or 0, 'метода', 'методов', 'методов')}"  # Maven and Gradle show the runs: the unit is named
     groups = report.get("failure_groups") or []  # the causes are told when every failure has its text: a failure without it is no cause
@@ -2049,6 +2141,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     from tools.publish_test_case_bundle import plural
     from tools.case_projections import escape_inline
 
+    under = [*_record_lines(report), *under]
     acc = report.get("acceptance")
     if not acc:
         scope = _scope_headline(report)
@@ -2436,7 +2529,7 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
     summary, data = facts.get("summary") or {}, facts.get("data")
     result, asked = (data or {}).get("result") or {}, summary.get("questions") or {}
     lines = [*(report.get("named_empty") or ()), *([summary["trust"].get("short") or summary["trust"]["line"]] if summary.get("trust") else [])]  # what the human named and nothing was taken from stands first (C12)
-    if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
+    if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending" and not _result_apart(report)):  # a run that was made is not «not run yet»
         lines.append(f"{result['line']}.")
     lines += [summary["code"]["line"]] if (summary.get("code") or {}).get("line") else []
     lines += [asked["line"] + (MAIN_QUESTIONS if asked["top"] else OTHER_QUESTIONS if report.get("analyst_file") and "questions-for-analyst.md" not in asked["line"] else "")] if asked.get("line") else []

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -16,9 +17,10 @@ from types import SimpleNamespace
 import pytest
 
 from tests.helpers_mode_b import prepared_project
+from tests.helpers_project import junction
 from tests.test_p4_ingest import _args, _human_run
 from tests.test_review_notes import _selected_run, _two_notes
-from tools import exec_commands, ready, run_pipeline
+from tools import exec_commands, ready, run_pipeline, run_report
 from tools.doctor import inspect_environment
 from tools.run_pipeline import HostStop, _read_run_coordinate
 
@@ -293,6 +295,65 @@ def test_the_paths_of_a_recorded_folder_are_compared_as_words(root: str, monkeyp
             patch.setattr(module, name, touched)
         module, expected, executable, cwd = _recorded_paths(root, "api", "mvnw.cmd", request)
     assert executable == expected and cwd == module and str(module) == separator.join((root, "api"))
+
+
+def test_a_link_in_place_of_a_folder_of_the_run_is_not_read(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:
+    _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
+    outside = tmp_path / "outside"
+    (target / "tests").rename(outside)
+    junction(target / "tests", outside)  # the bytes are the same: only the link makes the file another one
+    report, _text = _report(target, run_id, capsys)
+    assert report["moved_run"] == {"changed": 1, "ran": True} and report["execution_stats"] is None, report["moved_run"]
+
+
+@pytest.mark.parametrize("name", ["../outside.txt", "/outside.txt", "C:/outside.txt", "a\\..\\..\\outside.txt"], ids=["up", "root", "drive", "backslash"])
+def test_a_name_that_leaves_the_project_is_not_read(tmp_path: Path, name: str) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    (tmp_path / "outside.txt").write_bytes(b"x")
+    assert not run_report._same_file(project, name, "sha256:" + hashlib.sha256(b"x").hexdigest())
+
+
+def test_what_the_run_left_of_its_tests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+
+    written = [{"path": name, "content_digest": "sha256:" + name, "materialization": how}
+               for name, how in (("kept.py", "MATERIALIZED"), ("marked.py", "MATERIALIZED"), ("out.py", "MATERIALIZED"), ("never.py", "NOT_MATERIALIZED"))]
+    closed = [{"path": "marked.py", "disposition": "QUARANTINED", "quarantined_digest": "sha256:q"}, {"path": "out.py", "disposition": "CLEANED"}]
+    records = {"generated-delta": {"delta": {"files": written}}, "disposition-receipt": {"payload": {"files": closed}}}
+    monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda root, attempt_id, kind, *args: {"record": records[kind]})
+    assert run_report._tests_left(tmp_path, {"module": "api", "attempt_id": "a"}) == {"api/kept.py": "sha256:kept.py", "api/marked.py": "sha256:q", "api/out.py": None}
+
+
+def test_a_file_the_run_took_out_differs_when_it_is_there(tmp_path: Path) -> None:
+    assert run_report._same_file(tmp_path, "a.py", None)
+    (tmp_path / "a.py").write_bytes(b"x")
+    assert not run_report._same_file(tmp_path, "a.py", None)
+
+
+def test_a_run_whose_files_cannot_be_read_back_shows_no_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
+    def unreadable(*args: object) -> dict:
+        raise ValueError("invalid receipt")
+
+    _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
+    monkeypatch.setattr(run_report, "_tests_left", unreadable)
+    report, text = _report(target, run_id, capsys)
+    head = "\n".join(text.splitlines()[:8])
+    assert report["moved_run"] == {"changed": None, "ran": True} and report["execution_stats"] is None and "сверить нельзя" in head, head
+
+
+def test_the_repair_of_a_run_is_not_told_of_other_files(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
+    _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
+    (target / "tests" / "test_generated.py").write_bytes(b"")
+    monkeypatch.setattr(run_report, "_repair_facts", lambda *args: {"asked": True})
+    report, _text = _report(target, run_id, capsys)
+    assert "repair" not in report, report["repair"]
+
+
+def test_a_run_that_never_ran_has_no_unread_record(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:
+    _source, target, run_id = _moved(tmp_path, made_runs, "open")
+    report, text = _report(target, run_id, capsys)
+    assert "run_record_unread" not in report and "не читается" not in text, report.get("moved_run")
 
 
 def test_the_system_maven_of_a_recorded_run_is_the_one_its_baseline_names() -> None:

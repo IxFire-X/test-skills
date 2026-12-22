@@ -480,11 +480,14 @@ def materialization_refusal(run_root: Path, attempt_id: str) -> str | None:
     """Materialize's refusal to write the accepted automation of an open attempt, or None (only reads)."""
     from tools.pilot_state import derive_state, read_effective_canonical, read_run
     from tools.project_inventory import read_execution_baseline
+    from tools.run_store import moved_recorded, project_of
 
     inputs = journal_automation(run_root, attempt_id)
     if inputs is None:
         return None
     root = Path(run_root).resolve()
+    if moved_recorded(project_of(root)) is not None:
+        return None  # a moved project is read, never materialized: nothing of the folder the run was made in is asked of the disk
     project = Path(str(read_run(root)["manifest"]["project"])).resolve()
     attempt = next(row for row in derive_state(root)["attempts"] if row["attempt_id"] == attempt_id)
     module = project if attempt["module"] == "." else project.joinpath(*str(attempt["module"]).split("/"))
