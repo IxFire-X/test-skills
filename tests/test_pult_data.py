@@ -695,3 +695,22 @@ def test_a_question_of_many_requirements_is_asked_under_each_of_them() -> None:
 def test_a_requirement_named_twice_by_a_note_has_it_once() -> None:
     data = _data(notes=[_many("SREQ-1", "SREQ-1")])
     assert len(_requirement(data, "U01")["div"]) == 1
+
+
+QUOTED = TEXT.replace("U02. ".encode(), "> U02. ".encode())  # the second requirement stands in a line of a quote
+
+
+def _on(data: dict, line: int) -> dict:
+    return next(row for row in data["requirements"] if row["line"] == line)
+
+
+def test_a_requirement_on_a_quoted_line_is_marked() -> None:
+    data = _data(sources={DOC: QUOTED})
+    assert (_on(data, 5).get("quote"), "quote" in _on(data, 4)) == (True, False)
+    assert _on(data, 5)["lead"].startswith("U02."), _on(data, 5)["lead"]  # the sign of the markup is not a word of the requirement
+
+
+def test_the_mark_of_a_quote_changes_no_count() -> None:
+    plain, quoted = _facts(), _facts(sources={DOC: QUOTED})
+    assert quoted["summary"]["numbers"] == plain["summary"]["numbers"]
+    assert [row["line"] for row in quoted["data"]["requirements"]] == [row["line"] for row in plain["data"]["requirements"]]

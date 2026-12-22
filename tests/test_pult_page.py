@@ -92,3 +92,10 @@ def test_the_template_does_not_count_the_state_of_the_run_from_the_tests() -> No
 def test_the_template_keys_a_card_by_its_case_and_not_by_its_label() -> None:
     template = TEMPLATE.read_text(encoding="utf-8")
     assert re.search(r"\.(?:get|set|has|delete|add)\((?:c|left\[0\])\.id\b", template) is None and '"c-" + c.id' not in template
+
+
+def test_the_page_says_a_requirement_is_a_quote() -> None:
+    text = TEMPLATE.read_text(encoding="utf-8")
+    assert 'r.quote ? " · цитата" : ""' in text  # beside the place: «строка 18 · цитата»
+    assert "g.quote ? el(" in text and "Эта строка в документе оформлена цитатой — например, пересказ письма. Проверьте, что это действующее требование." in text
+
