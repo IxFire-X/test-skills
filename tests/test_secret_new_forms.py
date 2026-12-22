@@ -119,3 +119,14 @@ def test_a_pass_under_four_signs_is_no_password() -> None:
 
 def test_a_comment_after_a_pass_of_a_setting_does_not_hide_it() -> None:
     assert _rule("app.yml", f"db:\n  pass: {V} # of the stand\n") == PASSWORD
+
+
+def test_a_form_under_a_comment_with_its_word_is_still_read() -> None:
+    text = f'// setPassword("x") of a test\nint passes = 1;\nds.setPassword("{V}");\n'
+    assert secret_rule(Path("src/Cfg.java"), text.encode(), "src/Cfg.java")[0] == TOKEN
+
+
+@pytest.mark.parametrize("name", ["src/Cfg.java", "deploy/app.yml"], ids=["source", "settings"])
+def test_a_token_of_a_service_is_found_in_code_and_in_settings(name: str) -> None:
+    text = 'key: "' + "ghp_" + "Zk3q9Lm2" * 3 + '"\n'
+    assert secret_rule(Path(name), text.encode(), name)[0] == "github-token-v1"

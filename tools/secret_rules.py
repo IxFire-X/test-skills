@@ -130,8 +130,10 @@ def _loosened_value(raw: bytes, loose: frozenset[str]) -> bool:
 
 def _assigned_matches(pattern: re.Pattern[bytes], contents: bytes, loose: frozenset[str]) -> Iterator[re.Match[bytes]]:
     """The findings of ``pattern`` of «key — value» whose value is none of the forms of ``loose``; the bytes are read as latin-1, a sign for a byte."""
-    text = contents.decode("latin-1") if loose else ""
-    return (match for match in pattern.finditer(contents) if not loose or not _loosened_at(text, match.start("value"), loose))
+    if not loose:
+        return pattern.finditer(contents)
+    text = contents.decode("latin-1")
+    return (match for match in pattern.finditer(contents) if not _loosened_at(text, match.start("value"), loose))
 
 
 def _assigned(pattern: re.Pattern[bytes], contents: bytes, loose: frozenset[str]) -> bool:
@@ -161,6 +163,7 @@ _COOKIE_PAIR = re.compile(r"""(?<![A-Za-z0-9_.-])(?P<name>[A-Za-z0-9_.-]{1,64}+)
 _COOKIE_ATTRIBUTES = frozenset({"path", "domain", "expires", "max-age", "samesite", "secure", "httponly", "priority", "partitioned"})
 _BEARER_LITERAL = re.compile(r"""(['"`])bearer[ \t]+(?P<value>[A-Za-z0-9._~+/=-]{20,}+)\1""", re.I | re.A)
 _HEADER_WORD = re.compile(r"(?i)authorization|x-api-key|cookie")  # a line with none of them has no header
+_HEADER_NAMES = ("authorization", "x-api-key", "cookie", "bearer")  # every rule of the headers reads re.ASCII: lower() loses none
 _QUOTE = re.compile(r"""['"`]""")
 _PLAIN_WORD = re.compile(r"[a-z]++(?:[_-][a-z]++)*+|[A-Z]++(?:_[A-Z0-9]++)*+|[A-Z]?[a-z]++(?:[A-Z][a-z]++)++|[A-Z][a-z]++")
 
@@ -196,10 +199,23 @@ def _named_spans(text: str) -> Iterator[tuple[int, int]]:
 
 def header_spans(text: str) -> Iterator[tuple[int, int]]:
     """The spans of the tokens of the headers of ``text`` and of its «Bearer <token>» literals."""
+    low = text.lower()
+    if not any(word in low for word in _HEADER_NAMES):  # a text with none of them has no header: four searches of it are not made
+        return
     yield from _named_spans(text)
     for match in _BEARER_LITERAL.finditer(text):
         if not _no_token(match.group("value")):
             yield match.span("value")
+
+
+def _lines_with(word: re.Pattern[Any], text: Any, newline: Any) -> Iterator[tuple[int, Any]]:
+    """``(start, line)`` of each line of ``text`` that ``word`` is found in, once — the lines without it are not walked."""
+    end = -1
+    for hit in word.finditer(text):
+        if hit.start() > end:
+            start, end = text.rfind(newline, 0, hit.start()) + 1, text.find(newline, hit.start())
+            end = len(text) if end < 0 else end
+            yield start, text[start:end]
 
 
 def _header_places(text: str, *, code: bool) -> Iterator[int]:
@@ -208,11 +224,9 @@ def _header_places(text: str, *, code: bool) -> Iterator[int]:
         yield from (start for start, _end in header_spans(text))
         return
     yield from (match.start("value") for match in _BEARER_LITERAL.finditer(text) if not _no_token(match.group("value")))
-    at = 0
-    for line in text.split("\n"):  # line by line: the first quote of a line is looked for once, however many headers stand on it
-        if _HEADER_WORD.search(line) and (quote := _QUOTE.search(line)):
+    for at, line in _lines_with(_HEADER_WORD, text, "\n"):  # line by line: the first quote of a line is looked for once, however many headers stand on it
+        if quote := _QUOTE.search(line):
             yield from (at + start for start, _end in _named_spans(line) if start > quote.start())
-        at += len(line) + 1
 
 
 def _header_in(contents: bytes, *, code: bool) -> bool:
@@ -252,14 +266,11 @@ def _no_value(value: bytes) -> bool:
 
 def _set_places(contents: bytes, *, ticks: bool, loose: frozenset[str]) -> Iterator[int]:
     """Where a call sets a password, or a «pass» variable or backticks hold one — line by line: a call in a line of a comment is not read."""
-    at = 0
-    for line in contents.split(b"\n"):
-        if _FORM_WORD.search(line):
-            found = [] if _COMMENT_LINE.match(line) else [match for call in _PASSWORD_CALLS for match in call.finditer(line) if match["value"] not in _EXAMPLE_VALUES]
-            found += _PASS_VARIABLE.finditer(line)
-            found += _TICKS.finditer(line) if ticks else ()
-            yield from (at + match.start("value") for match in found if not (_no_value(match["value"]) or _loosened_value(match["value"], loose)))
-        at += len(line) + 1
+    for at, line in _lines_with(_FORM_WORD, contents, b"\n"):
+        found = [] if _COMMENT_LINE.match(line) else [match for call in _PASSWORD_CALLS for match in call.finditer(line) if match["value"] not in _EXAMPLE_VALUES]
+        found += _PASS_VARIABLE.finditer(line)
+        found += _TICKS.finditer(line) if ticks else ()
+        yield from (at + match.start("value") for match in found if not (_no_value(match["value"]) or _loosened_value(match["value"], loose)))
 
 
 def _pass_places(contents: bytes, suffix: str) -> Iterator[int]:
@@ -312,7 +323,7 @@ def _signatures(contents: bytes, *, source: bool, settings: bool, loose: frozens
                     for match in pattern.finditer(contents)
                     if not (_PROPERTY_NAME.fullmatch(match.group("value")) or _loosened_value(match.group("value"), loose)))
         for rule_id, signature in _TOKEN_SIGNATURES:
-            if rule_id != "token-assignment-v1":
+            if rule_id != "token-assignment-v1" and signature.search(contents):  # most rules find nothing: no generator for them
                 found = _real_urls(contents) if rule_id == "url-credentials-v1" else signature.finditer(contents)
                 yield from ((rule_id, contents, match.start()) for match in found)
         return
@@ -323,7 +334,7 @@ def _signatures(contents: bytes, *, source: bool, settings: bool, loose: frozens
         if rule_id == "token-assignment-v1":
             found = _assigned_matches(_QUOTED_ASSIGNMENT if settings else signature, assignments, loose)
             yield from ((rule_id, assignments, match.start("value")) for match in found)
-        else:
+        elif signature.search(contents):
             yield from ((rule_id, contents, match.start()) for match in signature.finditer(contents))
 
 
