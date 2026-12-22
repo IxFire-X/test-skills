@@ -993,37 +993,39 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
     return " ".join([*parts, *extra])
 
 
-def left_temporaries(project: Path, root: Path, attempt: Mapping[str, Any]) -> list[str]:
-    """The temporary files of the package that a cut write of the accepted tests left beside them: a regular file in the folder of a file of the accepted delta, under
-    a name the package gives that file, holding the start of the accepted bytes or nothing.  Nothing is removed; anything else under such a name is a change of
-    the project."""
-    from tools.run_receipts import read_attempt_receipt, read_execution_inputs  # the accepted bytes, read only where a delta was published
+def left_temporaries(project: Path, root: Path, attempt: Mapping[str, Any], rows: Sequence[Mapping[str, Any]] | None = None) -> list[str]:
+    """The temporary files of the package that a cut write of the accepted tests left beside them: a regular file in the folder of a file of the accepted delta (*rows*,
+    read here when not given), under a name the package gives that file, holding the start of the accepted bytes or nothing.  Nothing is removed; anything else under
+    such a name is a change of the project."""
+    from tools.run_receipts import read_attempt_receipt, read_execution_inputs
 
     attempt_id = str(attempt["attempt_id"])
     try:
-        rows = read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]["files"]
-        artifacts = read_execution_inputs(root, attempt_id)["automation_artifact"]["artifacts"]
+        if rows is None:
+            rows = read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]["files"]
+        module_root = project if attempt.get("module") == "." else project.joinpath(*str(attempt.get("module")).split("/"))
+        named = []
+        for row in rows:
+            target = module_root / str(row["path"])
+            if target.parent.is_dir():
+                named += [(row, target, name) for name in os.listdir(target.parent) if is_temporary_of(name, target.name)]
+        if not named:
+            return []
+        artifacts = read_execution_inputs(root, attempt_id)["automation_artifact"]["artifacts"]  # the accepted bytes, read only where such a name is met
         accepted = {item["path"]: str(item["content"]).encode("utf-8") for item in artifacts["generated_files"]}
     except (KeyError, OSError, TypeError, ValueError):
         return []
-    module_root = project if attempt.get("module") == "." else project.joinpath(*str(attempt.get("module")).split("/"))
     found = set()
-    for row in rows:
-        target = module_root / str(row["path"])
+    for row, target, name in named:
         data = accepted.get(row["path"])
         if data is None or _digest_bytes(data) != row["content_digest"]:
             continue
         try:
-            names = os.listdir(target.parent)
-        except OSError:
+            content = read_confined_bytes(project, target.parent, target.parent / name)  # a link or a folder under the name is refused
+        except (OSError, ValueError):
             continue
-        for name in (name for name in names if is_temporary_of(name, target.name)):
-            try:
-                content = read_confined_bytes(project, target.parent, target.parent / name)  # a link or a folder under the name is refused
-            except (OSError, ValueError):
-                continue
-            if content is not None and data.startswith(content):
-                found.add((target.parent / name).relative_to(project).as_posix())
+        if content is not None and data.startswith(content):
+            found.add((target.parent / name).relative_to(project).as_posix())
     return sorted(found)
 
 
@@ -1053,7 +1055,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         proved_dependency_files=baseline_external_input_paths(project, baseline),
         scanned=passed_inputs(baseline) if of_status else None,
     )
-    if left := set(left_temporaries(project, root, attempt)):  # the package's own leftover is no change; one that lay there at the scan is in the baseline and stays
+    if left := set(left_temporaries(project, root, attempt, durable_delta["files"])):  # the package's own leftover is no change; one of the scan is in the baseline and stays
         from tools.run_journal import frozen_inventory  # the inventory the baseline names
 
         generated_paths |= left - {row.get("project_path") for row in frozen_inventory(project, root, str(baseline["inventory_digest"]))["files"]}
