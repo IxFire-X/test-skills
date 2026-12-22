@@ -119,6 +119,12 @@ def test_an_answer_of_a_wrong_shape_is_refused_as_before(tmp_path: Path, monkeyp
     assert code == 2 and out["code"] == "MODEL_STAGE_ARTIFACT_INVALID", out  # the translation takes what is a row and leaves the rest to the schema
 
 
+def test_the_orchestrator_passes_the_note_of_the_file_left_out_to_the_human() -> None:
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
+    step = skill[skill.index("1. **Marking.**"):skill.index("Parts at once")]
+    assert "A `read.note` in the answer of `prepare` — pass it to the human word for word." in step
+
+
 def test_a_code_part_of_the_marker_reads_no_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _scan(tmp_path, monkeypatch, text=TEXT, parts=True)
     _prepared(capsys, root, "context-marker:requirements")
