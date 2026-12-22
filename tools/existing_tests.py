@@ -457,6 +457,24 @@ def _case_steps(case: Mapping[str, Any]) -> Iterable[tuple[str, set[str]]]:
         yield f"{method.upper()} {_normal_path(path)}", outcomes
 
 
+def prefix_difference(document: Mapping[str, Any], calls: Iterable[str]) -> tuple[str, bool] | None:
+    """``(segment, of_cases)`` where no path of the HTTP steps of the cases is a path the project's own tests call (*calls*: ``«МЕТОД /путь»``) and one first segment more makes some be: *of_cases* — the cases
+    have it, else the tests do.  None where a path agrees, where neither way helps or where a side has no path: then nothing can be told."""
+    def key(call: str) -> tuple[str, tuple[str, ...]]:
+        method, _, path = call.partition(" ")
+        return method, tuple(_segments(path))
+
+    ours = {key(call) for case in document.get("test_cases") or [] for call, _outcomes in _case_steps(case)}
+    theirs = {key(call) for call in calls}
+    if not ours or not theirs or ours & theirs:
+        return None
+    for longer, shorter, of_cases in ((ours, theirs, True), (theirs, ours, False)):
+        for segment in sorted({path[0] for _method, path in longer if path}):
+            if any(path[:1] == (segment,) and (method, path[1:]) in shorter for method, path in longer):
+                return segment, of_cases
+    return None
+
+
 def repeats(document: Mapping[str, Any], value: Mapping[str, Mapping[str, Mapping[str, list[str]]]]) -> list[str]:
     """IDs of the cases that add no new (endpoint, outcome): every HTTP step with a checked outcome has its endpoint and
     that outcome in a project test (a setup step alone that a test also calls does not make a repeat)."""

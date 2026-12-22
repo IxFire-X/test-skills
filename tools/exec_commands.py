@@ -816,6 +816,30 @@ _OWN_TESTS_NOTE = ("тесты прошлых прогонов лежат в п�
                    "если прежние не нужны, удалите, когда этот прогон закрыт, и начните новый scan")
 
 
+def _stand_paths_note(project: Path, root: Path, attempt: Mapping[str, Any]) -> dict[str, str]:
+    """The line of ``materialize`` for a module at a stand: the paths of the cases and of the project's own tests differ by one first segment (``existing_tests.prefix_difference``) — the person checks the address before the
+    build.  The value of the variable is not read and nothing is sent; a run whose files do not read gets no line, never a failure."""
+    from tools import existing_tests, pilot_state, stand  # modules of the mode-B delivery, as _stand_fail_note's
+    from tools.secret_rules import shown_word  # the name of the variable and the segment are words of the project
+
+    module = stand.module_stand(project, root, attempt)
+    if module is None:
+        return {}
+    try:
+        attempt_id = str(attempt["attempt_id"])
+        receipts = pilot_state.context_receipts(root, attempt_id, pilot_state.derive_state(root))
+        inventory = pilot_state.frozen_inventory(project, root, str(receipts[0]["inventory_digest"]))
+        document = pilot_state.read_effective_canonical(root, attempt_id)["document"]
+        found = existing_tests.prefix_difference(document, existing_tests.call_pairs(project, inventory))
+    except (KeyError, IndexError, OSError, TypeError, ValueError):
+        return {}
+    if found is None:
+        return {}
+    name, segment = shown_word(module["service_url_env"], ".skillsrc: service_url_env"), shown_word(found[0], "сегмент пути")
+    return {"stand_paths_note": f"Пути кейсов начинаются с /{segment}, тесты проекта ходят без него. До сборки проверьте: {name} плюс /{segment}/… — настоящий адрес приложения?" if found[1] else
+                                f"Тесты проекта ходят с /{segment}, а пути кейсов — без него. До сборки проверьте: {name} оканчивается на /{segment}?"}
+
+
 def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], *, repeated: bool, restored: Sequence[str] = (), stuck: Sequence[str] = (),
                         kept: Mapping[str, str] | None = None) -> int:
     from tools.carry import own_tests_left  # the answer names what lies in the project from earlier runs; the commands of mode B take no carry otherwise
@@ -853,6 +877,7 @@ def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: 
         **({"own_tests_left": {**own, "note": _OWN_TESTS_NOTE}} if (own := own_tests_left(root, attempt_id)) else {}),
         "review_required": True, "note": _REVIEW_NOTICE,
         "service_note": "если у модуля есть стенд (service_url_env), поднимите его до запуска; пакет к нему не обращается. Значение переменной — базовый адрес, от которого в документе даны пути, с префиксом, если он есть",
+        **_stand_paths_note(project, root, coordinates["attempt"]),
         "next": ingest, "next_powershell": ingest_powershell,
     })
     return 0
