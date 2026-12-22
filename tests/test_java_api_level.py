@@ -275,3 +275,52 @@ def test_the_automation_step_inputs_carry_the_level(tmp_path: Path) -> None:
     for stage in ("tc-to-autotest:r1", "autotest-reviewer:r1"):
         level = request_files(run_root, stage)["java_level"]
         assert level["level"] == 8 and level["rule"].startswith("только API Java 8"), level
+
+
+def _compiler(field: str, value: str) -> str:
+    return f"<build><plugins><plugin><artifactId>maven-compiler-plugin</artifactId><configuration><{field}>{value}</{field}></configuration></plugin></plugins></build>"
+
+
+def _properties(**values: str) -> str:
+    return "<properties>" + "".join(f"<maven.compiler.{name}>{value}</maven.compiler.{name}>" for name, value in values.items()) + "</properties>"
+
+
+def _profile(body: str) -> str:
+    return f"<profiles><profile><id>p</id>{body}</profile></profiles>"
+
+
+def _module_level(tmp_path: Path, parent: str, child: str) -> int:
+    reactor = "<parent><groupId>g</groupId><artifactId>root</artifactId><version>1</version></parent>"
+    (tmp_path / "pom.xml").write_text(_pom(parent, modules="<modules><module>core</module></modules>"), encoding="utf-8")
+    (tmp_path / "core").mkdir()
+    (tmp_path / "core" / "pom.xml").write_text(_pom(child, parent=reactor), encoding="utf-8")
+    return java_api_level(tmp_path / "core", project_root=tmp_path)["level"]
+
+
+@pytest.mark.parametrize(("parent", "child", "expected"), [
+    (_properties(source="1.8", target="1.8"), _properties(source="17", target="17"), 17),
+    (_properties(source="1.8", target="1.8"), _properties(release="17"), 17),
+    (_compiler("release", "8"), _compiler("release", "17"), 17),
+    (_properties(release="8"), _compiler("release", "17"), 17),
+    ("<properties><jdk>8</jdk></properties>" + _compiler("release", "${jdk}"), "<properties><jdk>17</jdk></properties>", 17),
+    ("", _properties(release="8", testRelease="17"), 17),
+    ("", _properties(source="8", target="8", testSource="17", testTarget="17"), 17),
+    (_properties(release="8"), _properties(testRelease="17"), 17),
+    ("", _properties(release="8") + _compiler("testRelease", "17"), 17),
+], ids=["a property", "release over a parent's source", "a plugin setting", "a plugin setting over a property", "a parent's placeholder", "testRelease", "testSource",
+        "testRelease over a parent", "testRelease in the plugin"])
+def test_the_level_of_the_module_replaces_the_parents_and_the_tests_have_their_own(tmp_path: Path, parent: str, child: str, expected: int) -> None:
+    assert _module_level(tmp_path, parent, child) == expected
+
+
+@pytest.mark.parametrize(("parent", "child"), [
+    (_compiler("release", "8"), _properties(release="17")),
+    (_properties(source="8"), _profile(_compiler("release", "11"))),
+    (_compiler("release", "8"), _profile(_compiler("release", "11"))),
+    ("", _properties(release="8") + _profile(_compiler("testRelease", "17"))),
+    (_properties(release="17"), _properties(release="8")),
+    ("", _properties(release="8", testSource="17")),
+], ids=["a parent's plugin setting beats a property", "a profile does not replace a property", "a profile does not replace a setting", "testRelease of a profile",
+        "a module may be older than its parent", "release beats testSource"])
+def test_what_a_build_may_still_compile_for_an_older_java_keeps_it(tmp_path: Path, parent: str, child: str) -> None:
+    assert _module_level(tmp_path, parent, child) == 8
