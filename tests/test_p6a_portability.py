@@ -4,9 +4,13 @@ Before: a copied project lost all its runs (``EXECUTION_COORDINATES`` without a 
 and is compared byte for byte), and a CRLF package failed ``doctor`` with "does not match runtime bytes"."""
 from __future__ import annotations
 
+import builtins
+import io
 import json
+import os
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -191,3 +195,92 @@ def test_a_tools_api_command_on_a_moved_project_names_the_move_and_the_fix(tmp_p
     # the run of the home project still answers as before
     home_code = api.main(["prepare", "--run-root", str(source / ".pilot-runs" / run_id), "--stage", "tc-reviewer:canonical"])
     assert "PROJECT_MOVED" not in capsys.readouterr().out and home_code in (0, 1, 2)
+
+
+# --- В21: the report of a moved project (the receipt of the run names the folder it was made in) ---
+
+def _report(project: Path, run_id: str, capsys: pytest.CaptureFixture[str]) -> tuple[dict, str]:
+    """``report`` at *project*: report.json and report.md."""
+    code, answer = _call(["report", "--project", str(project), "--run", run_id], capsys)
+    assert code == 0, answer
+    root = project / ".pilot-runs" / run_id
+    return json.loads((root / "report.json").read_text(encoding="utf-8")), (root / "report.md").read_text(encoding="utf-8")
+
+
+def test_the_report_of_a_moved_project_keeps_the_numbers(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:
+    source, target, run_id = _moved(tmp_path, made_runs, "terminal")
+    home, _ = _report(source, run_id, capsys)
+    moved, _ = _report(target, run_id, capsys)
+    assert home["execution_stats"] and moved["execution_stats"] == home["execution_stats"], moved["execution_stats"]
+    assert "moved_run" not in home
+
+
+def test_the_report_of_a_moved_project_says_so_itself(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:
+    _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
+    report, text = _report(target, run_id, capsys)
+    assert report["moved_run"] == {"changed": 0}
+    assert "Запуск был в другой папке" in "\n".join(text.splitlines()[:8]) and str(tmp_path.name) not in text, text[:600]
+
+
+@pytest.mark.parametrize("name", [".skillsrc", "tests/test_generated.py"], ids=["a file of the inventory", "a test of the run"])
+def test_another_project_with_the_same_names_shows_no_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, name: str) -> None:
+    _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
+    path = target / name
+    path.write_bytes(path.read_bytes() + b"\n")
+    report, text = _report(target, run_id, capsys)
+    assert report["moved_run"] == {"changed": 1} and report["execution_stats"] is None and report["counts"]["execution"] is None, report["counts"]
+    assert not report["quarantine"] and not report["execution_source"]
+    assert "изменено 1) — его результат к ним не относится" in "\n".join(text.splitlines()[:8]) and "упал" not in "\n".join(text.splitlines()[:8]), text[:900]
+
+
+def test_the_recorded_folder_is_never_touched(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
+    source, target, run_id = _moved(tmp_path, made_runs, "terminal")
+    old = os.path.normcase(str(source))
+    asked: list[str] = []
+
+    def watched(real):
+        def call(path, *args, **kwargs):
+            if isinstance(path, (str, os.PathLike)) and os.path.normcase(os.fspath(path)).startswith(old):
+                asked.append(os.fspath(path))
+            return real(path, *args, **kwargs)
+        return call
+
+    with monkeypatch.context() as patch:
+        for module, name in ((os, "stat"), (os, "lstat"), (os, "open"), (os, "scandir"), (os, "listdir"), (os.path, "realpath"), (io, "open"), (builtins, "open")):
+            patch.setattr(module, name, watched(getattr(module, name)))
+        report, _text = _report(target, run_id, capsys)
+    assert not asked and report["execution_stats"], asked[:5]
+
+
+@pytest.mark.parametrize("root", [r"\\host\share\work\petclinic", "/home/dev/work/petclinic", r"D:\work\petclinic"], ids=["a share", "posix", "windows"])
+def test_the_paths_of_a_recorded_folder_are_compared_as_words(root: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.execution_journal import _recorded_paths
+
+    separator = "/" if root.startswith("/") else "\\"
+    request = SimpleNamespace(executable=separator.join((root, "api", "mvnw.cmd")), cwd=separator.join((root, "api")))
+
+    def touched(*args: object, **kwargs: object) -> None:
+        raise AssertionError(f"the disk was asked: {args[:1]}")
+
+    with monkeypatch.context() as patch:
+        for module, name in ((os, "stat"), (os, "lstat"), (os.path, "realpath"), (builtins, "open")):
+            patch.setattr(module, name, touched)
+        module, expected, executable, cwd = _recorded_paths(root, "api", "mvnw.cmd", request, False)
+    assert executable == expected and cwd == module and str(module) == separator.join((root, "api"))
+
+
+def test_an_unreadable_record_of_the_run_is_said(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import pilot_state
+
+    source, _target, run_id = _moved(tmp_path, made_runs, "terminal")
+    real = pilot_state.read_attempt_receipt
+
+    def broken(root, attempt_id, kind, *args):
+        if kind == "execution-receipt":
+            raise ValueError("invalid execution receipt")
+        return real(root, attempt_id, kind, *args)
+
+    monkeypatch.setattr(pilot_state, "read_attempt_receipt", broken)
+    report, text = _report(source, run_id, capsys)
+    head = "\n".join(text.splitlines()[:8])
+    assert report["run_record_unread"] is True and "запуск был, но запись о нём не читается" in head and "не получены" not in head, head
