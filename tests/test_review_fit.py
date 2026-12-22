@@ -10,8 +10,6 @@ from tests.helpers_run import answer_batch, generator_run, stage_call as _call, 
 from tools import review_view, stage_steps, step_size
 from tools.batch_assembly import WINDOW_SHARE
 
-pytestmark = pytest.mark.contract
-
 CODE = "REVIEW_OVER_WINDOW"
 
 

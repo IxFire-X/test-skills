@@ -8,8 +8,6 @@ import pytest
 
 from tools import ready, run_pipeline
 
-pytestmark = pytest.mark.contract
-
 PICTURES = "docs:pictures"
 
 
