@@ -82,7 +82,10 @@ def stop_of(error: BaseException, check_id: str, *, block: str = CASES) -> dict[
         code = str(error.code)
         detail = str(getattr(error, "detail", None) or error)
         fix = getattr(error, "fix", None) or fixes.fix_for(code, cause)
-        return verdict(check_id, "STOP", code, detail.split("; fix: ")[0], fix, block=block, cause=cause)
+        row = verdict(check_id, "STOP", code, detail.split("; fix: ")[0], fix, block=block, cause=cause)
+        if rule := getattr(error, "rule", ""):  # the rule of secrets, a field of the answer (its words do not name it)
+            row["rule"] = rule
+        return row
     if isinstance(error, ValueError) and json_cli.error_code_prefix(str(error)):
         fields = json_cli.error_fields(error)
         code = fields["code"]
@@ -728,7 +731,7 @@ def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str],
     except cases_scope.ScopeSourceError as error:  # scan stops on the same delta file
         return [verdict("context:scope", "STOP", "SNAPSHOT_DOCS", str(error), run_scan.scope_fix(error))]
     except run_scan.HostStop as stop:
-        if stop.code == "TASK_DOC_OUTSIDE_CONTEXT" and (left_out := run_scan.left_out_documents(inventory, entries)):  # scan raises the first of them, ready says every one
+        if stop.code == "TASK_DOC_OUTSIDE_CONTEXT" and (left_out := run_scan.left_out_documents(inventory, entries, root)):  # scan raises the first of them, ready says every one
             return [_outside_row(path, each) for path, each in left_out]
         return [stop_of(stop, {"TASK_DOC_OUTSIDE_CONTEXT": "docs:outside", "SOURCE_TARGET_INVALID": "context:target", "OPENSPEC_SOURCE_CONFLICT": "context:openspec"}.get(stop.code, "context:selection"))]
     summary = project_inventory.skipped_summary(skipped)
@@ -943,7 +946,7 @@ def refusals(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
 def refusal_payload(row: Mapping[str, Any]) -> dict[str, Any]:
     """The answer of ``scan`` to a stop of the plan (before a run is made)."""
     return {"status": "error", "stage": "scan", "reason": row["code"], "code": row["code"], "detail": row["detail"], "message": row["detail"], **({"fix": row["fix"]} if row.get("fix") else {}),
-            **({"cause": row["cause"]} if row.get("cause") else {})}
+            **({name: row[name] for name in ("cause", "rule") if row.get(name)})}
 
 
 def plan_note_rows(plan: Mapping[str, Any]) -> list[dict[str, Any]]:

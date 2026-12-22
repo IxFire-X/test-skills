@@ -25,12 +25,13 @@ from tools.fixes import fix_for
 from tools.carry import own_tests_from
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
-from tools.secret_rules import secret_rule, shown_word
+from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
 from tools.run_facts import durable_status_facts as _durable_status_facts
 from tools.run_store import CLOSURE_CACHE, earlier_run_note, run_roots
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
+    _plain_project_file,
     context_filter,
     select_context_batches,
     skillsrc_exclude,
@@ -51,6 +52,8 @@ def project_not_found(project: Path) -> "HostStop | None":
 
 
 class HostStop(RuntimeError):
+    rule = ""  # the rule of secrets that left a file out, when the refusal is of one: a field of the answer, not of its words
+
     def __init__(self, code: str, message: str = "", fix: str | None = None, cause: str = ""):
         super().__init__(message or code)
         self.code, self.cause = code, cause  # cause: the key of its row in ``fixes.OPENSPEC_REASONS``, where the code has several causes
@@ -1232,6 +1235,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
     if getattr(args, "cases_read", None):
         context_warnings = [*context_warnings, f"CSV {args.cases}: кейсов {args.cases_read}", *filter(None, [getattr(args, "cases_hidden", "")])]
     context_warnings = [*context_warnings, *(plan.get("style_samples") or (0, 0, 0, []))[3], *filter(None, [(plan.get("reference") or (0, 0, 0, ""))[3]])]
+    context_warnings = [*context_warnings, *secret_warnings(project, args.docs, exclusion_receipt["exclusions"])]
     if unread:  # the human must see why the input is larger than it was meant to be (a moved project, a damaged run), and which runs
         context_warnings = [*context_warnings, f"OWN_TESTS_UNREAD: прошлых прогонов не прочитано: {len(unread)} ({', '.join(unread[:5])}{f' и ещё {len(unread) - 5}' if len(unread) > 5 else ''}; папка проекта перенесена или скопирована, "
                             "прогон повреждён или занят другой командой); это не ошибка, работу можно продолжать — тесты, записанные ими в проект, остаются во входе модели, вход больше"]
@@ -1362,6 +1366,68 @@ def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> lis
     return [*named, *([cases] if cases and cases not in named else [])]
 
 
+def _secret_numbers(project: Path, path: str) -> list[int]:
+    """The lines of the secret of a file of the project that the inventory leaves out, a plain file with no link on the way; empty where none can be told."""
+    try:
+        file = _plain_project_file(project.resolve(), path)
+        return [] if file is None else secret_lines(file, file.read_bytes(), path)
+    except (OSError, ValueError):
+        return []
+
+
+def _lines_said(numbers: Sequence[int]) -> str:
+    """«3», «3 и 5», «3, 5 и 9»."""
+    said = [str(number) for number in numbers]
+    return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} и {said[-1]}"
+
+
+def _said_path(path: str) -> str:
+    """A path of the project as a message carries it: one visible line, and never a name that reads as a password."""
+    return shown_word("".join(sign if sign.isprintable() else " " for sign in path), "имя файла")
+
+
+def _outside_stop(project: Path | None, path: str, note: str, said: str) -> HostStop:
+    """TASK_DOC_OUTSIDE_CONTEXT of a document the inventory does not hold.  ``note`` names the rule that left it out; of a secret in its content the
+    words name the lines and the rule stands in the field ``rule``."""
+    found = re.search(r"правилом ([a-z0-9-]+)", note)
+    rule = found.group(1) if found else ""
+    if rule in CONTENT_RULES:
+        numbers = _secret_numbers(project, path) if project else []
+        where = f"в {'строках' if len(numbers) > 1 else 'строке'} {_lines_said(numbers)} " if numbers else ""
+        said = (f"Документ задачи {_said_path(path)} модель не получит: {where}значение похоже на пароль или токен. "
+                f"Уберите {'значения' if len(numbers) > 1 else 'значение'} и повторите команду")
+    stop = HostStop("TASK_DOC_OUTSIDE_CONTEXT", said, task_doc_fix(path, note), cause=task_doc_cause(note))
+    stop.rule = rule
+    return stop
+
+
+_NAMED_SECRETS = frozenset({"secret-filename-v1", "secret-directory-v1"})  # beside the content rules; a .env and a key are left out as expected
+_FILES_SAID = 3
+
+
+def secret_warnings(project: Path, docs: list[str] | None, exclusions: Sequence[Mapping[str, Any]]) -> list[str]:
+    """What the answer of scan warns of: the files the model does not get for a secret, and a token of a header in a document of the task."""
+    said = []
+    rows = sorted((row for row in exclusions if str(row.get("scanner_rule_id")) in CONTENT_RULES | _NAMED_SECRETS),
+                  key=lambda row: (str(row["scanner_rule_id"]) in _NAMED_SECRETS, str(row["project_path"])))
+    if rows:
+        names = []
+        for row in rows[:_FILES_SAID]:
+            numbers = _secret_numbers(project, str(row["project_path"])) if row["scanner_rule_id"] in CONTENT_RULES else []
+            lines = f" ({'строки' if len(numbers) > 1 else 'строка'} {_lines_said(numbers)})" if numbers else ""
+            names.append(_said_path(str(row["project_path"])) + lines)
+        more = f", ещё {len(rows) - _FILES_SAID}" if len(rows) > _FILES_SAID else ""
+        said.append(f"Модели не пойдут файлы, где значение похоже на пароль или токен: {len(rows)} — {', '.join(names)}{more}. "
+                    "Нужен такой файл — уберите из него значение.")
+    if docs:
+        entries, _raw, texts = _docs_full(project, docs)
+        for entry in entries:
+            if numbers := header_lines(texts[entry["path"]], entry["content"]):
+                said.append(f"В документе {_said_path(entry['path'])}, {'строки' if len(numbers) > 1 else 'строка'} {_lines_said(numbers)}, значение заголовка "
+                            "похоже на настоящий токен; модель его увидит. Если он настоящий — замените заглушкой и повторите команду")
+    return said
+
+
 def outside_task_problems(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> tuple[list[Path], list[tuple[str, HostStop]]]:
     """``(the files the flags of the scan name that lie in the project outside the module, [(path, the stop of each document the rules of the inventory leave out)])``.
     A CSV of --cases they leave out is not a stop of a document here: it is the stop ``CASES_CSV_NOT_IN_INVENTORY`` of ``cases_left_out``, said by the plan once the inventory is built,
@@ -1369,8 +1435,7 @@ def outside_task_problems(project: Path, module_root: Path, docs: list[str] | No
     from tools.project_inventory import outside_task_documents
 
     files, problems = outside_task_documents(project, module_root, _flag_files(project, docs, cases), skill_pack_root=_scan_skill_pack_root(project))
-    stops = [(path, HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит", task_doc_fix(path, problem),
-                             cause=task_doc_cause(problem)))
+    stops = [(path, _outside_stop(project, path, problem, f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит"))
              for path, problem in problems.items() if not (path == cases and path not in [row["path"] for row in _docs_entries(project, docs)])]
     return files, stops
 
@@ -1439,7 +1504,7 @@ def archive_without_cases(task_paths: Sequence[str], cases: bool) -> HostStop | 
     return HostStop("OPENSPEC_SOURCE_CONFLICT", f"в --docs назван архив OpenSpec ({shown}), а CSV кейсов не указан: архив идёт только вместе с CSV", cause="archive-without-cases")
 
 
-def left_out_documents(inventory: Mapping[str, Any], entries: Sequence[Mapping[str, str]]) -> list[tuple[str, HostStop]]:
+def left_out_documents(inventory: Mapping[str, Any], entries: Sequence[Mapping[str, str]], project: Path | None = None) -> list[tuple[str, HostStop]]:
     """``[(path, stop)]`` for each document of --docs (``entries``) that the inventory of the module does not hold — the stop ``scan`` raises on the first of them."""
     by_path = {str(item["project_path"]) for item in inventory.get("files", []) if isinstance(item, Mapping)}
     left: list[tuple[str, HostStop]] = []
@@ -1447,8 +1512,7 @@ def left_out_documents(inventory: Mapping[str, Any], entries: Sequence[Mapping[s
         path = str(row["path"])
         if path not in by_path:
             note = _exclusion_note(inventory, path)
-            left.append((path, HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {path} не входит в inventory выбранного модуля{note} — модель его не получит",
-                                        task_doc_fix(path, note), cause=task_doc_cause(note))))
+            left.append((path, _outside_stop(project, path, note, f"документ задачи {path} не входит в inventory выбранного модуля{note} — модель его не получит")))
     return left
 
 
@@ -1479,7 +1543,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
         return [], set(), {"task_documents": [], "other_tasks_skipped": 0}, warnings
     entries, raw = _docs_read(project, docs)
     task_paths = [row["path"] for row in entries]
-    if (left := left_out_documents(inventory, entries)):
+    if (left := left_out_documents(inventory, entries, project)):
         raise left[0][1]
     if (archive := archive_without_cases(task_paths, bool(cases))) is not None:
         raise archive

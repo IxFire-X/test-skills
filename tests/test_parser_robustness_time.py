@@ -722,3 +722,17 @@ def run():
         _has_password(Path("a.yml"), line, loose)
         _has_password(Path("a.java"), line, loose)
 """, 0.5)
+
+
+def test_the_numbering_of_the_lines_is_linear_on_one_long_line() -> None:  # covers: secret_lines, header_lines (v0.11, В20: the places of every finding, each counted to its line once)
+    _time(r"""
+from pathlib import Path
+from tools.secret_rules import header_lines, secret_lines
+n = 400_000
+texts = [("a.md", b"password " * (n // 9)), ("a.java", b'String password = "Qw3rtyZx9";\n' * (n // 30)), ("a.md", b"\n" * n + b'password="Qw3rtyZx9"'),
+         ("a.yml", b"a: 1\n" * (n // 5) + b"Authorization: Bearer Zk3q9Lm2XvLm2XvLm2XvLm2XvLm2XvLm2Xv\n"), ("a.md", b"Authorization: " * (n // 15))]
+def run():
+    for name, text in texts:
+        secret_lines(Path(name), text, name)
+        header_lines(text.decode("latin-1"), text.decode("latin-1"))
+""", 2.0)

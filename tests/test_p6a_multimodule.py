@@ -161,7 +161,7 @@ def test_a_secret_document_outside_the_module_stops_with_its_rule_and_a_fix_with
     project = _project(tmp_path)
     (project / DOC).write_text('# Требования\n\npassword="secret123456"\n', encoding="utf-8")
     stop = _scan(project, monkeypatch, module="api", expect=2)
-    assert stop["reason"] == "TASK_DOC_OUTSIDE_CONTEXT" and "token-assignment-v1" in stop["detail"] and DOC in stop["detail"]
+    assert stop["reason"] == "TASK_DOC_OUTSIDE_CONTEXT" and stop["rule"] == "token-assignment-v1" and DOC in stop["detail"]
     assert "сузьте" not in stop["fix"] and "корневой --module" not in stop["fix"]
 
 

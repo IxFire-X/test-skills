@@ -149,7 +149,7 @@ def _suspicious_kind(path: str, rule: str, prefix: str) -> str | None:
     if rule == "secret-filename-v1":
         return "secret_filename"
     if rule in CONTENT_RULES:
-        return "source_secret_content" if is_source(name) else None
+        return "source_secret_content" if is_source(name) else "secret_content"  # a setting, a specification, a document
     return None
 
 

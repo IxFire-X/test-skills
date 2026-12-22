@@ -31,7 +31,7 @@ def _lines(name: str, text: str) -> list[int]:
     ("app.properties", f"a=1\nspring.password={V}\n", [2]),
     ("config.yml", f"a: 1\nAuthorization: Bearer {TOKEN}\n", [2]),
     ("src/A.java", f'// x\nString a = "Bearer {TOKEN}";\n', [2]),
-    ("src/A.java", "".join(f'String password{n} = "{V}{n}";\n' for n in range(9)), [1, 2, 3]),
+    ("src/A.java", "".join(f'String password = "{V}{n}";\n' for n in range(9)), [1, 2, 3]),
 ], ids=["document", "value-on-the-next-line", "call", "pass", "gradle", "properties", "header", "bearer", "three-at-most"])
 def test_the_lines_of_a_secret_are_numbered(name: str, text: str, lines: list[int]) -> None:
     assert _lines(name, text) == lines

@@ -99,9 +99,9 @@ def _print(payload: dict[str, Any]) -> None:
 
 
 def _cause_of(error: BaseException) -> dict[str, str]:
-    """The ``cause`` of a refusal that has one, for ``_envelope``: the phrase of the tester is the one of the cause; the field is not printed."""
-    cause = getattr(error, "cause", "")
-    return {"cause": cause} if cause else {}
+    """The ``cause`` of a refusal that has one, for ``_envelope`` — the phrase of the tester is the one of the cause, the field is not printed — and the
+    ``rule`` of secrets of a refusal that has one, which is."""
+    return {name: value for name in ("cause", "rule") if (value := getattr(error, name, ""))}
 
 
 def _envelope(payload: Mapping[str, Any]) -> dict[str, Any]:

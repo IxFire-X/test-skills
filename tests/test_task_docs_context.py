@@ -100,7 +100,7 @@ def test_a_secret_task_document_is_out_of_the_inventory_and_stops_with_its_rule(
     _write(module, "src/app.py", "X = 1\n")
     _write(module, "docs/to_do/T1/spec.md", 'Задача. password="secret123456"\n')
     scan = _scan(project, monkeypatch, ["services/api/docs/to_do/T1/spec.md"], expect=2)
-    assert scan["reason"] == "TASK_DOC_OUTSIDE_CONTEXT" and "token-assignment-v1" in scan["detail"]
+    assert scan["reason"] == "TASK_DOC_OUTSIDE_CONTEXT" and scan["rule"] == "token-assignment-v1"
 
 
 def test_without_docs_the_selection_is_unchanged_and_warns_about_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
