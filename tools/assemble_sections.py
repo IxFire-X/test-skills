@@ -15,6 +15,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -114,9 +115,19 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             valid = False
         if not valid:
             return {**fact, "code": "CSV_MISMATCH"}
+        chosen = None
+        if os.path.lexists(root / "selection.json"):  # the person took cases out of this run: its file in the assembly is the one of the choice
+            from tools import case_selection  # the choice is read where a run has one
+
+            found = case_selection.applied(project, root, state)
+            if found and ("broken" in found or "ignored" in found):
+                return {**fact, "code": "CHOICE_BROKEN"}
+            if found and "csv" in found:
+                data, document = found["data"], found["document"]
+            chosen = None if not found else case_selection.words(found)
         names = [" ".join(row.get("Name", "").split()).casefold() for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))]  # the column of the file that is assembled
         return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
-                **(_numbers(root, attempt) if numbers else {}), **_uncovered(document)}
+                **(_numbers(root, attempt) if numbers else {}), **_uncovered(document), **({"chosen": chosen} if chosen else {})}
 
 
 def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
@@ -265,6 +276,8 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         facts = [_facts(project, run_id, numbers=True) for run_id in run_ids]
     if any(fact["code"] == "CSV_MISMATCH" for fact in facts):
         raise AssembleRefused("ASSEMBLE_CSV_MISMATCH", ", ".join(fact["run_id"] for fact in facts if fact["code"] == "CSV_MISMATCH"))
+    if any(fact["code"] == "CHOICE_BROKEN" for fact in facts):  # never the whole set in silence for the file of a choice that does not stand
+        raise AssembleRefused("ASSEMBLE_CSV_MISMATCH", "выбор кейсов не применён — запись или файл не тот: " + ", ".join(fact["run_id"] for fact in facts if fact["code"] == "CHOICE_BROKEN"))
     included = [fact for fact in facts if fact["csv"] is not None]
     if not included:
         raise AssembleRefused("ASSEMBLE_NOTHING")
@@ -282,7 +295,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         repeats = sum(name in seen for name in fact["names"])  # by the Name of the CSV: what the person sees in Zephyr, with the system and the code before the title
         seen.update(fact["names"])
         runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": len(fact["titles"]),
-                     "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered") if key in fact}})
+                     "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "chosen") if key in fact}})
     from tools.skillsrc_manifest import load_skillsrc
 
     manifest = project / ".skillsrc"
@@ -298,7 +311,8 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         atomic_write_confined_bytes_at_root(project, root, target, payload)
     lost = [(f"п. {gap['number']} " if gap["number"] else "") + f"({gap['requirement']}, прогон {number} — нет принятого кейса)" for number, row in enumerate(runs, 1) for gap in row.get("uncovered", [])]
     return {"status": "ok", "output": str(root / "assembled" / f"{stem}.zephyr-scale.csv"), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
-            "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **({"without_case": "без кейса: " + "; ".join(lost)} if lost else {})}
+            "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **({"without_case": "без кейса: " + "; ".join(lost)} if lost else {}),
+            **({"chosen": "; ".join(f"прогон {row['run_id'][:8]}: {row['chosen']}" for row in runs if "chosen" in row)} if any("chosen" in row for row in runs) else {})}
 
 
 def main(argv: list[str] | None = None) -> int:
