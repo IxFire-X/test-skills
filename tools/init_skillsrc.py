@@ -716,10 +716,12 @@ def _answered_sources(root: Path, discovery: Mapping[str, Any], answers: Mapping
 
 def request_words(autotests: bool, code: str | None) -> str:
     """The flags of the request the answers are for: init asks and writes by them, so the printed command carries them."""
-    from tools.run_scan import printed_or  # the command layer, read only where a command is printed
+    from tools.run_scan import command_token, printed_or  # the command layer, read only where a command is printed
 
-    shown = printed_or(code, "") if code else ""  # a folder no shell takes as it is stays out of the advice
-    return ("" if autotests else f" --profile {PROFILE_CASES_ONLY}") + (f" --target {shown}" if shown else "")
+    words = "" if autotests else f" --profile {command_token(PROFILE_CASES_ONLY)}"
+    if code and printed_or(code, ""):  # a folder no shell takes as it is stays out of the advice
+        words += f" --target {printed_or(code, '<папка>')}"
+    return words
 
 
 def answers_hint(project: Path, questions: list[Any], module: str | None = None, autotests: bool = True, code: str | None = None) -> str:
