@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from tools import output_guard, stages, step_size
 from tools.json_cli import UNTOUCHED_RUN, jsonl_rows as json_rows, spent_stages
@@ -78,11 +78,26 @@ def _measured(root: Path) -> dict[str, int]:
     return sizes
 
 
-def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str, sizes: Mapping[str, int]) -> list[tuple[str, str | None, int]]:
-    """``(stage, label of the session, input bytes)`` of the answered model steps of the attempt in the order of the journal; the label is None for a step the host named no session
-    (the code's own label stands in its place) and for a step answered from another run (no model read it here).  ``[]`` when the step answered last has no label: nothing is
-    said for it, and the requests of the earlier steps are not read.  A review whose label occurs in no other role is the session of an independent reviewer: it is not in the sum of the session of the agent,
-    and when it is the step answered last, nothing is said for it either."""
+def _is_review(stage: str) -> bool:
+    return stage.partition(":")[0] in step_size.REVIEW_ANSWER_BYTES
+
+
+def held_total(rows: Sequence[tuple[str, str | None, int]], answered: Sequence[str], limit: int) -> int | None:
+    """The sum of the session to say at this answer: that of the step answered last, or of a step before the reviews answered since — before a review the advice is held, a review is read in a context of its own, and
+    it is said at the next answer with a step of a model after it.  *rows*: ``(stage, label, input bytes)`` of the session of the agent in the journal's order; *answered*: every answered step in that order."""
+    crossed = {stage: step_size.session_crossed(rows[:at + 1], limit) for at, (stage, _label, _size) in enumerate(rows)}
+    for stage in reversed(answered):
+        if (total := crossed.get(stage)) is not None:
+            return total
+        if not _is_review(stage):
+            return None
+    return None
+
+
+def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str, sizes: Mapping[str, int]) -> tuple[list[tuple[str, str | None, int]], list[str]]:
+    """``(rows, answered)``: ``(stage, label of the session, input bytes)`` of the answered model steps of the session of the agent in the order of the journal, and every answered step of the attempt in that order.
+    The label is None for a step the host named no session (the code's own label stands in its place) and for a step answered from another run (no model read it here).  A review whose label occurs in no other
+    role is the session of an independent reviewer: it is not in the sum of the session of the agent."""
     events = [row for row in state["events"] if row.get("attempt_id") == attempt_id]
     answered = [str(row["stage_instance_id"]) for row in events if row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("stage_instance_id") in sizes]
 
@@ -93,20 +108,18 @@ def _session_rows(root: Path, state: Mapping[str, Any], attempt_id: str, sizes: 
         own = not isinstance(label, str) or label == stage.replace(":", "-") or code_label(label) or "reuse" in request
         return None if own else str(label)
 
-    if not answered or label_of(answered[-1]) is None:
-        return []
     labels = {stage: label_of(stage) for stage in answered}
-    others = {label for stage, label in labels.items() if label is not None and stage.partition(":")[0] not in step_size.REVIEW_ANSWER_BYTES}  # the labels of the session of the agent: the steps of the other roles
-    alone = {stage for stage in answered if stage.partition(":")[0] in step_size.REVIEW_ANSWER_BYTES and labels[stage] not in others}  # a review whose label no other role has: the session of an independent reviewer, not of the agent
-    return [] if answered[-1] in alone else [(stage, labels[stage], sizes[stage]) for stage in answered if stage not in alone]
+    others = {label for stage, label in labels.items() if label is not None and not _is_review(stage)}  # the labels of the session of the agent: the steps of the other roles
+    alone = {stage for stage in answered if _is_review(stage) and labels[stage] not in others}  # a review whose label no other role has: the session of an independent reviewer, not of the agent
+    return [(stage, labels[stage], sizes[stage]) for stage in answered if stage not in alone], answered
 
 
 def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
     """The sentence for the human when the answered steps of one session (the label ``--invocation-id`` of ``prepare`` names) have taken the sum of their input over a multiple of
-    ``step_size.SESSION_ADVICE_BYTES`` — once for each multiple, at the answer that crosses it, and only where a model step comes next.  A step with no label of the host is no one's
-    session, and the package keeps silent; ``status`` does not say it (it is read again at every ask)."""
+    ``step_size.SESSION_ADVICE_BYTES`` — once for each multiple, at the answer that crosses it, and only where a model step comes next that is no review: before a review it is held (``held_total``).  A step
+    with no label of the host is no one's session, and the package keeps silent; ``status`` does not say it (it is read again at every ask)."""
     step = found.get("next") or {}
-    if step.get("verb") != "prepare" or found.get("state") not in _MODEL_STATES or step.get("stage") in ("plan", "scope") or " --reuse-from " in str(found.get("next_command")):
+    if step.get("verb") != "prepare" or found.get("state") not in _MODEL_STATES or step.get("stage") in ("plan", "scope") or _is_review(str(step.get("stage"))) or " --reuse-from " in str(found.get("next_command")):
         return None
     try:
         project, root = output_guard.existing_run(run_root)
@@ -115,8 +128,8 @@ def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
             return None
         with closure_cache():  # the journal is read once for the answer, as ``_as_status`` does
             state = derive_state(root)
-            rows = _session_rows(root, state, str(state["attempts"][-1]["attempt_id"]), sizes)
-        total = step_size.session_crossed(rows, step_size.SESSION_ADVICE_BYTES)
+            rows, answered = _session_rows(root, state, str(state["attempts"][-1]["attempt_id"]), sizes)
+        total = held_total(rows, answered, step_size.SESSION_ADVICE_BYTES)
     except (OSError, ValueError, KeyError, IndexError, TypeError):  # an advice is never a reason to refuse an answer that was recorded
         return None
     return None if total is None else SESSION_ADVICE.format(size=total // 1000, run_id=root.name)
