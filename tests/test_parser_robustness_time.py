@@ -669,7 +669,7 @@ def run():
 def test_a_document_of_picture_markup_left_open() -> None:  # covers: doc_pictures: _MARKDOWN, _TAG, _ATTRIBUTE, _LINK_BEFORE, _DEFINITION, _CODE, _MENTION, _CAPTION, _closed
     _time(r"""
 from tools.doc_pictures import look
-lines = ["![" * 100_000, "![a](" * 40_000, "![a][" * 40_000, "![a](data:" * 20_000, "<img " * 40_000, "<a " * 40_000 + "<img src=" + chr(34), "`" * 190_000, "рис." * 40_000, "[" * 100_000 + "]: "]
+lines = ["![" * 100_000, "![a](" * 40_000, "![a][" * 40_000, "![a](data:" * 20_000, "<img " * 40_000, "<a " * 40_000 + "<img src=" + chr(34), "![a](data:" * 20_000 + ")", "`" * 190_000, "рис." * 40_000, "[" * 100_000 + "]: "]
 def run():
     for line in lines:
         look("r.md", line)

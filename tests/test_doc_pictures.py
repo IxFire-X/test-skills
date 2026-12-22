@@ -112,6 +112,15 @@ def test_a_document_that_is_no_text_is_told_the_way_out(tmp_path: Path, capsys: 
     assert "Word" in row["message"] and "Markdown" in row["fix"], row
 
 
+def test_the_reader_of_the_marking_says_the_same_of_a_file_that_is_no_text(tmp_path: Path) -> None:
+    from tools.build_context import build_context  # inside: the second reader of --docs, its own refusal
+
+    project = _project(tmp_path, "# Заказ\n")
+    (project / "docs" / "r.pdf").write_bytes(b"%PDF-1.7\n\xff")
+    with pytest.raises(ValueError, match="не текст .*Markdown"):
+        build_context(project, [Path("docs/r.pdf")])
+
+
 def test_a_text_in_another_encoding_keeps_its_words(tmp_path: Path) -> None:
     project = _project(tmp_path, "# Заказ\n")
     (project / "docs" / "r.md").write_bytes("Заказ".encode("cp1251"))
