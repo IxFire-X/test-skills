@@ -654,6 +654,7 @@ def cmd_finish(args: Any) -> int:
         raise HostStop("FINISH_FACT_UNDETERMINED", f"the started execution has no receipt yet ({error})", _INTERRUPTED_FIX) from error
     result = closed["result"]
     manifest = run["manifest"]
+    from tools.zephyr_template_export import built_at_finish  # the file by the template, built where the set is closed; loaded where it is
     from tools.orchestrate_test_case_revision import close_without_verdict
 
     unreviewed = close_without_verdict(root, attempt_id)  # a run closed before the verdict leaves the UNREVIEWED file, never a CSV
@@ -668,7 +669,7 @@ def cmd_finish(args: Any) -> int:
         **({"unreviewed_files": unreviewed} if unreviewed else {}),
         **_quarantine_summary(root, attempt_id),
         **_review_notes_summary(root, attempt_id),
-        **_outcome_facts(project, root, attempt_id, manifest, state, True),  # the journal as ``finish`` read it before the closing: its steps are the ones to judge; human_summary (cases only) and zephyr_file (either mode: the state of the fields of Zephyr, the command that builds the file)
+        **built_at_finish(project, root, _outcome_facts(project, root, attempt_id, manifest, state, True)),  # the journal as ``finish`` read it before the closing: its steps are the ones to judge; human_summary (cases only) and zephyr_file (either mode: the fields of Zephyr, the file by the template built here where it is set)
         **_style_notes(project, root, attempt_id),
         **_report_mismatch(root, attempt_id),
         **_automation_split(root, attempt_id),

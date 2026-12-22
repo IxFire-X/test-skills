@@ -537,6 +537,23 @@ def _second_import(root: Path, attempt_id: str, bundle_csv: Path, document: Mapp
     return {"target": path.with_name(import_name(name)), "data": made, "rows": sum(1 for _ in csv.reader(io.StringIO(made.decode("utf-8-sig"), newline=""), delimiter=template.delimiter)) - 1}
 
 
+def built_at_finish(project: Path, root: Path, facts: Mapping[str, Any]) -> dict[str, Any]:
+    """*facts* of ``finish`` once it has built the file by the template itself: where the template is set and the file by it is not built, the export runs for the set (``export_import_csv`` — the same checks and
+    places, a file the package did not write stays) — ``zephyr_file`` is then ``built``, ``human_summary`` the line of that file, ``zephyr_export`` what the export holds back or asks to check.  Nothing to build,
+    or an export that does not go: ``finish`` answers as it did, with the command, and its exit code is its own."""
+    found = facts.get("zephyr_file")
+    if not isinstance(found, Mapping) or found.get("state") != "set":
+        return dict(facts)
+    try:
+        made = export_import_csv(project, root.name, Path(project).resolve() / str(found["file"]))
+    except Exception:  # noqa: BLE001 - a file that cannot be built is no failure of the run: the command stays and says why when it is run
+        return dict(facts)
+    if made.get("zephyr_file") is None:
+        return dict(facts)
+    held = {key: made[key] for key in ("withheld", "to_check", "new_not_built") if key in made}
+    return {**facts, "zephyr_file": made["zephyr_file"], **({"human_summary": made["human_summary"]} if "human_summary" in made else {}), **({"zephyr_export": held} if held else {})}
+
+
 def _after_build(project: Path, root: Path, bundle_csv: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
     """What the human is told once the file is built, in place of the words that said its fields were empty: the key and the line of ``finish`` and ``status`` as they say it now."""
     from tools.run_facts import run_outcome_facts  # the line and the key of the outcome are made there; read where the export has built the file it names
