@@ -3,6 +3,7 @@ which were taken out, and offers no other; the file by the template of a choice 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -87,15 +88,19 @@ def test_the_file_by_the_template_of_a_choice_has_the_rows_of_the_chosen_cases(w
 
 
 def test_a_changed_file_by_the_template_of_a_choice_is_not_offered(walked: tuple) -> None:
+    """The record of the export changed to fit the changed file: the file is still the one of the choice only if the code derives it."""
     _kind, project, root, _said = walked
     [made] = (root / "published").glob("*.zephyr-import.выбор.csv")
-    keep = made.read_bytes()
+    record = root / "zephyr-import.json"
+    keep, kept = made.read_bytes(), record.read_bytes()
     made.write_bytes(keep + b"mine\r\n")
+    record.write_text(json.dumps({**json.loads(kept), "output_sha256": "sha256:" + hashlib.sha256(made.read_bytes()).hexdigest()}), encoding="utf-8")
     try:
         key = _status(project, root)["zephyr_file"]
         assert key["state"] != "built", key
     finally:
         made.write_bytes(keep)
+        record.write_bytes(kept)
 
 
 def test_keeping_all_returns_the_file_of_the_set_built_by_the_template(walked: tuple) -> None:

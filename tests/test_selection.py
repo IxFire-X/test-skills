@@ -272,6 +272,45 @@ def test_a_record_through_a_link_is_not_read(run: dict, tmp_path: Path) -> None:
     assert "ignored" in found and "csv" not in found, found
 
 
+def test_a_choice_that_cannot_be_derived_is_not_offered(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    _record(run)
+
+    def broken(*_args):
+        raise ValueError("the set cannot be built")
+
+    monkeypatch.setattr(case_selection, "derive", broken)
+    found = case_selection.applied(run["project"], run["run_root"])
+    assert "broken" in found and "csv" not in found, found
+
+
+def test_settings_that_do_not_read_still_say_the_choice(run: dict) -> None:
+    from tools.zephyr_template_export import zephyr_file
+
+    _record(run)
+    settings = run["project"] / ".skillsrc"
+    before = settings.read_bytes() if settings.is_file() else None
+    settings.write_bytes(b"not json")
+    try:
+        found = zephyr_file(run["project"], run["run_root"], _csv(run))
+    finally:
+        settings.unlink() if before is None else settings.write_bytes(before)
+    assert found is not None and found["file"].endswith(".zephyr-scale.выбор.csv") and found["choice"]["state"] == "applied", found
+
+
+def test_a_file_of_the_person_where_no_second_file_is_written_does_not_stop_the_choice(run: dict) -> None:
+    other = _csv(run).with_name(_csv(run).name.removesuffix(".csv") + ".выбор-новые.csv")
+    other.write_text("mine", encoding="utf-8")
+    code, said = _select(run, "--drop", "1", "--yes")
+    assert code == 0 and said["written"] and other.read_text(encoding="utf-8") == "mine", said
+
+
+def test_the_words_in_the_report_are_text_not_markup() -> None:
+    choice = {"state": "applied", "words": "Кейсы из вашего CSV остались: Key A_B*<x>.", "kept": 1, "total": 2, "carried": False, "new": 0, "new_file": None}
+    report = {"zephyr_file": {"state": "none", "file": "x.zephyr-scale.выбор.csv", "choice": choice}}
+    markdown, page = (" ".join(run_report._zephyr_bullets(report, {"accepted": 2}, page=page)) for page in (False, True))
+    assert "A\\_B\\*\\<x\\>" in markdown and "A_B*<x>" in page
+
+
 def test_a_lone_variant_goes_with_its_group() -> None:
     document = grouped(("Anna", "Boris"))
     ids = [case["case_id"] for case in document["test_cases"] if "param_group" in case]
