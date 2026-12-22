@@ -1,0 +1,65 @@
+"""The lines of a document are the ones an editor numbers: only LF ends one.  U+2028, U+2029, NEL, VT, FF and a lone CR stay inside their line, so the number under a quote,
+the section of a heading and the line of a requirement are the ones the person sees."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tools import assemble_sections, doc_sections, requirement_lines, scope_pause
+
+BREAKS = pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\r"], ids=["U+2028", "U+2029", "NEL", "VT", "FF", "CR"])
+
+
+def _text(mark: str) -> str:
+    """Seven lines: the heading of the section on line 5, FR-2 on line 6, FR-3 on line 7."""
+    return f"# Возвраты\n\nпервая{mark}вторая\n\n## Деньги\nFR-2. Срок возврата — TBD.\nFR-3. Возврат черновика запрещён.\n"
+
+
+def _rows() -> list[dict]:
+    return [{"source_requirement_id": "SREQ-0002", "text": "Срок возврата", "provenance": ["docs/a.md:6"]},
+            {"source_requirement_id": "SREQ-0003", "text": "Возврат черновика запрещён.", "provenance": ["docs/a.md:7"]}]
+
+
+@BREAKS
+def test_the_lines_of_a_document_are_those_of_its_editor(mark: str) -> None:
+    lines = requirement_lines.document_lines(_text(mark).encode("utf-8"))
+    assert len(lines) == 7 and lines[5].startswith("FR-2") and lines[6].startswith("FR-3")
+
+
+@BREAKS
+def test_a_heading_keeps_its_line(mark: str) -> None:
+    assert doc_sections.headings(_text(mark)) == [(1, 1, "Возвраты"), (5, 2, "Деньги")]
+
+
+@BREAKS
+def test_a_view_of_a_section_keeps_the_lines_of_the_file(mark: str) -> None:
+    text = _text(mark)
+    shown = doc_sections.view(text, doc_sections.find_section(text, "Деньги"), "docs/a.md").split("\n")
+    assert len(shown) == 8 and shown[5].startswith("FR-2")
+
+
+@BREAKS
+def test_the_mark_of_an_unset_result_stays_on_its_requirement(mark: str) -> None:
+    assert set(scope_pause.unset_marks(_rows(), {"docs/a.md": _text(mark)})) == {"SREQ-0002"}
+
+
+@BREAKS
+def test_a_requirement_of_an_edited_document_is_found_on_its_line(mark: str) -> None:
+    assert scope_pause._places(_rows(), {"docs/a.md": _text(mark)}, moved=True)["SREQ-0003"] == ("docs/a.md", 7)
+
+
+def test_a_section_counts_the_numbers_of_its_own_lines() -> None:
+    text = "вводная\u2028ещё\u2028ещё\n## A\nFR-1. x\n## B\nFR-2. y\n"
+    assert doc_sections.split_sections(text, [3, 5], 1) == [("A", 1), ("B", 1)]
+
+
+def test_the_whole_document_of_the_assembly_has_the_lines_of_the_editor(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_bytes(_text("\u2028").encode("utf-8"))
+    rel, leaves = assemble_sections._leaves(tmp_path, "docs/a.md")
+    assert rel == "docs/a.md" and [(first, last) for _title, first, last, _number in leaves] == [(1, 7)]
+
+
+def test_windows_line_ends_end_a_line_as_before() -> None:
+    assert requirement_lines.document_lines(b"\xef\xbb\xbfa\r\n\r\nb\r\n") == ["a", "", "b"]
