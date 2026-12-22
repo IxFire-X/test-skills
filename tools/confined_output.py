@@ -319,6 +319,15 @@ def temporary_name(name: str) -> str:
     return f".{hashlib.sha256(name.encode('utf-8')).hexdigest()[:8]}.{uuid.uuid4().hex[:8]}.tmp"
 
 
+def is_temporary_of(candidate: str, name: str) -> bool:
+    """Whether *candidate* is a name the package gives the temporary file of ``name``: ``temporary_name``, or ``.<name>.<32 hex>.tmp`` of the versions before."""
+    if not candidate.endswith(".tmp"):
+        return False
+    head, _dot, tail = candidate.removesuffix(".tmp").rpartition(".")
+    digits = {f".{hashlib.sha256(name.encode('utf-8')).hexdigest()[:8]}": 8, f".{name}": 32}.get(head)
+    return digits == len(tail) and set(tail) <= set("0123456789abcdef")
+
+
 def long_paths_enabled() -> bool:
     """What ``ntdll.RtlAreLongPathsEnabled`` says of this process; a Windows without the function answers no."""
     try:

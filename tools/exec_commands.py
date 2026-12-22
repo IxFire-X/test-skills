@@ -40,7 +40,7 @@ from tools.run_pipeline import (
     print_payload as _print,
     read_run_coordinate as _read_run_coordinate, report_next as _report_next,
 )
-from tools.run_scan import baseline_check as _baseline_check
+from tools.run_scan import baseline_check as _baseline_check, left_temporaries
 from tools.schema_validation import diagnostic
 
 
@@ -880,6 +880,8 @@ def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: 
         **({"files_not_restorable": list(stuck)} if stuck else {}),
         **({"files_kept": dict(kept), "kept_note": "Ваш вариант сохранён: " + "; ".join(f"{path} → {copy}" for path, copy in kept.items()) + " (путь — от папки прогона)"} if kept else {}),
         **({"own_tests_left": {**own, "note": _OWN_TESTS_NOTE}} if (own := own_tests_left(root, attempt_id)) else {}),
+        **({"left_temporaries": left, "left_temporaries_note": f"остался временный файл пакета {', '.join(left)}, его можно удалить"}
+           if (left := left_temporaries(project, root, coordinates["attempt"])) else {}),
         "review_required": True, "note": _REVIEW_NOTICE,
         "service_note": "если у модуля есть стенд (service_url_env), поднимите его до запуска; пакет к нему не обращается. Значение переменной — базовый адрес, от которого в документе даны пути, с префиксом, если он есть",
         **_stand_paths_note(project, root, coordinates["attempt"]),

@@ -17,7 +17,7 @@ import uuid
 from typing import Any, Mapping, Sequence
 
 from tools import doc_pictures, execution_gate, run_lock
-from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, path_room_exceeded, read_confined_bytes
+from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, is_temporary_of, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.existing_tests import own_tests
@@ -990,6 +990,40 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
     return " ".join([*parts, *extra])
 
 
+def left_temporaries(project: Path, root: Path, attempt: Mapping[str, Any]) -> list[str]:
+    """The temporary files of the package that a cut write of the accepted tests left beside them: a regular file in the folder of a file of the accepted delta, under
+    a name the package gives that file, holding the start of the accepted bytes or nothing.  Nothing is removed; anything else under such a name is a change of
+    the project."""
+    from tools.run_receipts import read_attempt_receipt, read_execution_inputs  # the accepted bytes, read only where a delta was published
+
+    attempt_id = str(attempt["attempt_id"])
+    try:
+        rows = read_attempt_receipt(root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]["files"]
+        artifacts = read_execution_inputs(root, attempt_id)["automation_artifact"]["artifacts"]
+        accepted = {item["path"]: str(item["content"]).encode("utf-8") for item in artifacts["generated_files"]}
+    except (KeyError, OSError, TypeError, ValueError):
+        return []
+    module_root = project if attempt.get("module") == "." else project.joinpath(*str(attempt.get("module")).split("/"))
+    found = set()
+    for row in rows:
+        target = module_root / str(row["path"])
+        data = accepted.get(row["path"])
+        if data is None or _digest_bytes(data) != row["content_digest"]:
+            continue
+        try:
+            names = os.listdir(target.parent)
+        except OSError:
+            continue
+        for name in (name for name in names if is_temporary_of(name, target.name)):
+            try:
+                content = read_confined_bytes(project, target.parent, target.parent / name)  # a link or a folder under the name is refused
+            except (OSError, ValueError):
+                continue
+            if content is not None and data.startswith(content):
+                found.add((target.parent / name).relative_to(project).as_posix())
+    return sorted(found)
+
+
 def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], module_root: Path, request: Any = None, *, of_status: bool = False) -> Mapping[str, Any]:
     """The one baseline check of materialize/ingest (with the request), scan and status (from the baseline alone); only reads.  ``of_status``:
     status alone does not judge again the bytes the scanner passed at ``scan`` (``drift_scan``)."""
@@ -1016,6 +1050,10 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         proved_dependency_files=baseline_external_input_paths(project, baseline),
         scanned=passed_inputs(baseline) if of_status else None,
     )
+    if left := set(left_temporaries(project, root, attempt)):  # the package's own leftover is no change; one that lay there at the scan is in the baseline and stays
+        from tools.run_journal import frozen_inventory  # the inventory the baseline names
+
+        generated_paths |= left - {row.get("project_path") for row in frozen_inventory(project, root, str(baseline["inventory_digest"]))["files"]}
     current["files"] = [row for row in current["files"] if row.get("project_path") not in generated_paths]
     current["exclusions"] = [row for row in current["exclusions"] if row.get("project_path") not in generated_paths]  # the same set: a test of the package with a password is not a new secret input
     body = {key: value for key, value in current.items() if key != "digest"}
