@@ -17,7 +17,7 @@ from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, last_answer_refusal, spent_stages
-from tools.model_inputs import ModelReuseMismatch
+from tools.model_inputs import ModelReuseMismatch, context_receipts
 from tools.model_steps import read_model_request, refuse_unchanged
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
@@ -830,9 +830,10 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         return _by_code(root, state, attempt_id, step, dry_run)
     if not _events(state, attempt_id, stage, "MODEL_REQUESTED"):
         raise ValueError(f"STAGE_NOT_PREPARED: {stage} has no request yet; fix: prepare --stage {stage}, затем модель, затем submit")
+    _refuse_terminal(state, attempt_id)  # a closed attempt takes no answer: refused before the slot is read, nothing written
+    context_receipts(root, attempt_id, state)  # a file of the context changed while the model worked: said so before the request is read back
     if recorded := _recorded_reuse(root, state, attempt_id, stage):  # the answer of this stage is the source's, not the slot's
         raise _stuck(stage, recorded)
-    _refuse_terminal(state, attempt_id)  # a closed attempt takes no answer: refused before the slot is read, nothing written
     _refuse_over_window(root, state, attempt_id, stage)  # nor a review the window does not hold: the same refusal as prepare, the answer is not read
     if not dry_run:  # nor a stage whose retry is spent; a check without a write stays open
         pilot_state.refuse_third_answer(root, attempt_id, stage)
