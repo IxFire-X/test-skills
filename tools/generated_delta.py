@@ -486,8 +486,8 @@ def materialization_refusal(run_root: Path, attempt_id: str) -> str | None:
     if inputs is None:
         return None
     root = Path(run_root).resolve()
-    if moved_recorded(project_of(root)) is not None:
-        return None  # a moved project is read, never materialized: nothing of the folder the run was made in is asked of the disk
+    if moved_recorded(project_of(root)) is not None:  # read, never materialized, and nothing of the folder the run was made in is asked of the disk
+        raise ValueError("a run made in another folder is not materialized here")  # unread, as its folder read from here: status sends to a new scan
     project = Path(str(read_run(root)["manifest"]["project"])).resolve()
     attempt = next(row for row in derive_state(root)["attempts"] if row["attempt_id"] == attempt_id)
     module = project if attempt["module"] == "." else project.joinpath(*str(attempt["module"]).split("/"))
