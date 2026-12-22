@@ -80,26 +80,38 @@ def test_no_quote_reads_nothing() -> None:
     assert _quoted(_fragment("Запись видна в списке."), sources) is None
 
 
-def test_the_stage_reads_no_file_outside_the_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import model_inputs
-
-    monkeypatch.setattr(model_inputs, "_named_docs", lambda _project, _root: ["docs/named.dat"])
+def _context(tmp_path: Path, files: dict[str, str], left_out: str = "") -> tuple:
+    """A run whose context holds every file of *files* but *left_out*: the arguments of ``quote_sources``."""
     project = tmp_path / "project"
-    for name, text in (("docs/feature.md", "Требование о списке.\n"), ("src/messages.py", "A = 'in the context'\n"), ("src/outside.py", "B = 'outside the context'\n"),
-                       ("docs/api.yml", "openapi: 3.0.0\ninfo: {title: contract}\n"), ("docs/named.dat", "a named document\n"), ("data/ready.csv", "a ready case\n")):
+    for name, text in files.items():
         (project / name).parent.mkdir(parents=True, exist_ok=True)
         (project / name).write_text(text, encoding="utf-8")
     root, attempt_id = new_run(project)
     baseline = pilot_state.derive_state(root)["attempts"][-1]["baseline_digest"].removeprefix("sha256:")
     inventory_digest = project_inventory.read_execution_baseline(project, root, root / "baselines" / f"{baseline}.json")["inventory_digest"]
     inventory = project_inventory.read_inventory_receipt(project, root, root / "inventories" / f"{inventory_digest.removeprefix('sha256:')}.json")
-    chosen = [row["opaque_id"] for row in inventory["files"] if row["project_path"] != "src/outside.py" and row["project_path"].startswith(("docs/", "src/", "data/"))]
+    chosen = [row["opaque_id"] for row in inventory["files"] if row["project_path"] in files and row["project_path"] != left_out]
     receipt = project_inventory.select_context_batches(inventory, project, chosen, byte_budget=4096)[0]["receipt"]
     context = pilot_state.publish_context_selection(root, attempt_id, receipt)
-    documents, code = model_inputs.quote_sources(project, root, attempt_id, {"context_receipt_digests": [context["digest"]], "source_requirements": [{"text": "Текст требования"}]})
+    return project, root, attempt_id, {"context_receipt_digests": [context["digest"]], "source_requirements": [{"text": "Текст требования"}]}
+
+
+def test_the_stage_reads_no_file_outside_the_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import model_inputs
+
+    monkeypatch.setattr(model_inputs, "_named_docs", lambda _project, _root: ["docs/named.dat"])
+    files = {"docs/feature.md": "Требование о списке.\n", "docs/api.yml": "openapi: 3.0.0\ninfo: {title: contract}\n", "docs/named.dat": "a named document\n",
+             "src/messages.py": "A = 'in the context'\n", "src/outside.py": "B = 'outside the context'\n", "data/ready.csv": "a ready case\n"}
+    documents, code = model_inputs.quote_sources(*_context(tmp_path, files, "src/outside.py"))
     assert "Требование о списке." in documents and "Текст требования" in documents
     assert "contract" in documents and "a named document" in documents  # an API contract and a file of --docs are documents
     assert "in the context" in code and "outside the context" not in documents + code and "a ready case" not in documents + code
+
+
+def test_a_context_without_a_document_gives_nothing_to_compare_with(tmp_path: Path) -> None:
+    from tools.model_inputs import quote_sources
+
+    assert quote_sources(*_context(tmp_path, {"src/messages.py": "A = 'code only'\n"})) is None
 
 
 def test_a_dry_run_of_a_batch_names_the_quote(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
