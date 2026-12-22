@@ -350,6 +350,8 @@ def publish_model_request(
         raw = read_confined_bytes(project, root, target)
         readback = _parse_json_bytes(raw, "model request") if raw is not None else None
     except (OutputConfinementError, OSError, ValueError) as error:
+        if getattr(error, "code", None) == "RUN_WRITE_FAILED":
+            raise  # the writer named the file and the words of the system
         raise ValueError("model request readback failed") from error
     if raw != data or readback != receipt:
         raise ValueError("model request readback mismatch")
@@ -821,6 +823,8 @@ def _publish_model_stage_artifact(
         raw = read_confined_bytes(project, root, target)
         readback = loads_json_strict(raw.decode("utf-8")) if raw is not None else None
     except (OutputConfinementError, OSError, UnicodeDecodeError, StrictJsonError) as error:
+        if getattr(error, "code", None) == "RUN_WRITE_FAILED":
+            raise  # the writer named the file and the words of the system
         raise ValueError("model stage artifact readback failed") from error
     if raw != data or readback != value:
         raise ValueError("model stage artifact readback mismatch")

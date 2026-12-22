@@ -171,6 +171,8 @@ def publish_reviewer_session_ledger(run_root: Path, attempt_id: str, session: Ma
             "ничего не записано; fix: повтори ту же команду с теми же входами (ответом ревьюера, --path) — она допишет события файла; "
             "иные входы — новое ревью: новый прогон (scan --new-run)") from error
     except (OSError, ValueError) as error:
+        if getattr(error, "code", None) == "RUN_WRITE_FAILED":
+            raise  # the writer named the file and the words of the system
         raise ValueError("reviewer session ledger readback failed") from error
     created = bound["created"]
     readback = loads_json_strict(data.decode("utf-8"))

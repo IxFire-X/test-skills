@@ -1108,6 +1108,8 @@ def _freeze_json_receipt(project_root: Path, run_root: Path, path: Path, receipt
     except OutputConfinementError as error:
         raise error_type(f"{label} cannot be created: {error}") from error
     except OSError as error:
+        if getattr(error, "code", None) == "RUN_WRITE_FAILED":
+            raise  # the writer named the file and the words of the system
         raise error_type(f"{label} readback failed") from error
     try:
         raw = read_confined_bytes(project_root, run_root, Path(path))

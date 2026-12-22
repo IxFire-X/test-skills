@@ -303,6 +303,11 @@ def acquire_confined_output(project_root: Path, value: str | Path) -> ConfinedOu
         raise OutputConfinementError("--output must be below exact docs/to_do") from error
 
 
+def _name_write_error(error: OSError, target: ConfinedOutputTarget) -> None:
+    """Give the system's error of a write its file and the code of the package (words and advice are of ``tools.fixes``); the type stays."""
+    error.filename, error.code = str(target.destination), "RUN_WRITE_FAILED"
+
+
 def _write_bytes(target: ConfinedOutputTarget, data: bytes) -> None:
     _verify_output_parent(target)
     temporary = Path(f".{target.name}.{uuid.uuid4().hex}.tmp")
@@ -338,6 +343,9 @@ def _write_bytes(target: ConfinedOutputTarget, data: bytes) -> None:
                 except FileNotFoundError:
                     pass
                 raise
+    except OSError as error:
+        _name_write_error(error, target)
+        raise
     finally:
         if descriptor is not None:
             os.close(descriptor)
@@ -651,6 +659,8 @@ def create_confined_bytes_exclusive(
                 raise OutputConfinementError("exclusive install read-back mismatch")
             return (True, installed[1]) if return_identity else True
         except Exception as error:
+            if isinstance(error, OSError):
+                _name_write_error(error, record)
             if installed_identity is not None:
                 try:
                     removed = remove_confined_bytes_if_equal(
