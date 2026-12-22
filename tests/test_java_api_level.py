@@ -220,6 +220,19 @@ def test_the_rules_are_narrowed_by_arguments_and_receiver(tmp_path: Path, body: 
     assert names == expected, names
 
 
+@pytest.mark.parametrize(("body", "expected"), [
+    ("    List<String> a = names.stream().map(String::trim).toList();", {"Stream.toList()"}),
+    ("    List<String> a = names.stream()\n        .filter(x -> x > 0)\n        .toList();", {"Stream.toList()"}),
+    ("    List<String> a = xs.stream().collect(Collectors.toList());\n    List<String> b = ys.stream().toList();", {"Stream.toList()"}),
+    ("    List<String> a = names.stream().collect(Collectors.toList());", set()),
+    ("    List<String> a = names.stream().map(x -> x).collect(Collectors.toList());", set()),
+    ("    check(names.stream().anyMatch(s -> true), other.toList());", set()),
+], ids=["plain", "over lines", "after a collect", "collect", "map and collect", "another object"])
+def test_collect_to_list_is_not_stream_to_list(body: str, expected: set) -> None:
+    names = {row["message"].split(" — ", 1)[0] for row in _java_api_level_diagnostics("/f", body, {"level": 8, "evidence": ["pom.xml"]})}
+    assert names == expected, names
+
+
 @pytest.mark.parametrize(("imports", "body", "expected"), [
     ("import java.util.List;\n", '    List<Integer> xs = List.of(1);', {"List.of"}),
     ("import io.vavr.collection.List;\nimport io.vavr.collection.Map;\n", '    List<Integer> xs = List.of(1);\n    Map<String, Integer> m = Map.of("a", 1);', set()),

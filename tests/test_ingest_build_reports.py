@@ -3,12 +3,13 @@
 The shapes are those of real runs of Surefire 2.22.2-3.6.0, Gradle 9 and pytest 9, with the names made neutral."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from tests import helpers_mode_b
-from tests.helpers_accept import cli, flow, java_answer, java_run
+from tests.helpers_accept import JAVA_TEST, cli, flow, java_answer, java_run
 from tests.helpers_mode_b import prepared_project
 from tests.test_p4_ingest import _human_run, _materialize
 from tests.test_p4_ingest import _ingest as _pytest_ingest
@@ -401,3 +402,26 @@ def test_settings_above_the_project_are_accepted(tmp_path: Path, capsys: pytest.
     assert 'classname="project.tests.test_generated"' in (project / "test-results" / "pytest.xml").read_text(encoding="utf-8"), done.stdout[-1500:]
     _code, out = _pytest_ingest(project, run_root, capsys)
     assert out.get("status") == "ok" and out.get("verdict") == "PASS", out
+
+
+# --- names a Gradle report can not carry are refused at submit, before a test is written ---
+
+def _submitted(tmp_path: Path, tool: str, line: str) -> tuple[int, str]:
+    """The submit of an automation whose one test method is declared by *line*: the exit and all the words of the answer."""
+    run = java_run(tmp_path / "project", tool)
+    text = JAVA_TEST.replace("@Test void products() { }", line)
+    _step, code, out = flow(run, java_answer(run, [("src/test/java/sample/ProductsTest.java", text, "sample.ProductsTest")]))[0]
+    return code, json.dumps(out, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("line", ["@RepeatedTest(2) void products() { }", "@org.junit.jupiter.api.TestFactory java.util.List<String> products() { return java.util.List.of(); }"],
+                         ids=["repeated", "factory"])
+def test_gradle_refuses_dynamic_names_at_submit(tmp_path: Path, line: str) -> None:
+    code, said = _submitted(tmp_path, "gradle", line)
+    assert code == 2 and "RUNNER_GRADLE_TEST_NAME" in said and "замени @RepeatedTest / @TestFactory на @Test" in said, said[-800:]
+
+
+@pytest.mark.parametrize("tool, line", [("maven", "@RepeatedTest(2) void products() { }"), ("gradle", "@Test void products() { } // not @RepeatedTest, not \"@TestFactory\""),
+                                        ("gradle", "@TestTemplate void products() { }")], ids=["maven", "a comment", "a template"])
+def test_no_other_test_is_refused_for_its_name_in_a_report(tmp_path: Path, tool: str, line: str) -> None:
+    assert "RUNNER_GRADLE_TEST_NAME" not in _submitted(tmp_path, tool, line)[1]
