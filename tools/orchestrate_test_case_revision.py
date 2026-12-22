@@ -517,6 +517,16 @@ def restored_tail(run_root: Path, attempt_id: str) -> bytes:
     return b"" if final and final["kind"] == "ALL" else restored_csv([item["row"] for item in partial.get("restored", [])])
 
 
+def dropped_rows(run_root: Path, attempt_id: str, document: Mapping[str, Any], case_ids: Sequence[str]) -> list[tuple[str, Mapping[str, Any]]]:
+    """``(case_id, row)`` of the human's cases among *case_ids*: the choice of a person leaves such a case in the CSV as its CSV had it (``restored_rows``)."""
+    imported = _run_imported(run_root, attempt_id)
+    if imported is None or not case_ids:
+        return []
+    from tools.cases_import import restored_rows
+
+    return restored_rows(document, set(case_ids), imported)
+
+
 def published_csv(run_root: Path, attempt_id: str, document: Mapping[str, Any], csv_profile: str = _PROFILE, naming: tuple[str, str] | None = None) -> bytes:
     """The bytes of the Zephyr CSV of the set a run published: the CSV of its document and, after it, the tail of the human's cases (``restored_tail``).  The one place that says what the
     file must be: the export by the template and the assembly of the runs of a document's sections compare a file with it."""

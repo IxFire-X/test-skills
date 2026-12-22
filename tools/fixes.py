@@ -412,6 +412,14 @@ FIXES: dict[str, str] = {
     "SELECTION_ADD_NOT_YET": "дополнить набор пока нельзя, ничего не записано: попроси человека убрать на странице отметки «добавить» и скопировать строку заново",
     "SELECTION_DROP_BROKEN": "номера — через запятую, причина после двоеточия, вариант после точки: `--drop \"25:дубль,26,42.2\"`",
     "SELECTION_REASON_UNKNOWN": "спроси у человека, какая из трёх причин: лишний, дубль, неверный — или передай номер без причины",
+    "SELECTION_OTHER_RUN": "строка другого прогона, ничего не записано: попроси человека открыть страницу приёмки этого прогона и скопировать строку там",
+    "SELECTION_OTHER_SET": "набор не тот, что был на странице, ничего не записано: выполни `report` этого прогона и попроси человека отметить кейсы на свежей странице",
+    "SELECTION_UNKNOWN_CASE": "такого номера в наборе нет, ничего не записано: номера — с карточек страницы приёмки",
+    "SELECTION_NOTHING_LEFT": "ничего не записано: хотя бы один кейс остаётся",
+    "SELECTION_MODE": "выбор кейсов есть только у прогона «Только кейсы», ничего не записано",
+    "SELECTION_NOT_CLOSED": "сначала `finish` этого прогона, потом `select`",
+    "SELECTION_NOT_ACCEPTED": "у прогона нет принятого набора с файлом: выбирать не из чего (см. `status`)",
+    "SELECTION_FILE_FOREIGN": "файл выбора записан не пакетом или изменён после записи, ничего не записано: человек удаляет или переименовывает его, потом повтори `select`",
 }
 
 # not a row of the table: ``MATERIALIZATION_CONFLICT`` has many causes, and the table is read for any refusal of that code — this text belongs to the held path of ``submit`` only
@@ -487,6 +495,14 @@ HUMAN: dict[str, str] = {
     "SELECTION_LINE_BROKEN": "Строка изменилась по дороге. Скопируйте её со страницы приёмки целиком.",
     "SELECTION_ADD_NOT_YET": "Дополнить набор пока нельзя. Уберите на странице отметки «добавить» и скопируйте строку заново.",
     "SELECTION_REASON_UNKNOWN": "Причина — одно из трёх слов: лишний, дубль или неверный. Можно и без причины.",
+    "SELECTION_OTHER_RUN": "Это строка другого прогона. Откройте страницу приёмки этого прогона и скопируйте строку там.",
+    "SELECTION_OTHER_SET": "Набор изменился после того, как открыта страница. Откройте свежую и отметьте кейсы заново.",
+    "SELECTION_UNKNOWN_CASE": "Такого номера в наборе нет. Назовите номера с карточек страницы приёмки.",
+    "SELECTION_NOTHING_LEFT": "Снять все кейсы нельзя: грузить будет нечего.",
+    "SELECTION_MODE": "Выбор кейсов пока только для «Только кейсы».",
+    "SELECTION_NOT_CLOSED": "Прогон ещё не закрыт. Скажите агенту довести его до конца, потом выбирайте кейсы.",
+    "SELECTION_NOT_ACCEPTED": "В этом прогоне нет принятого набора кейсов — выбирать не из чего.",
+    "SELECTION_FILE_FOREIGN": "Файл с выбором изменён не пакетом, и я его не заменяю. Удалите или переименуйте его и повторите.",
 }
 
 
@@ -685,7 +701,7 @@ _FAMILY_CODES = {
         SCAN_INCOMPLETE INVALID_INPUT FILE_UNREADABLE CONTEXT_MARKER_PARTS_INCOMPLETE IMPORT_LINKS_NOT_ANSWERED IMPORT_NOT_CASES_RUN GENERATOR_INPUT_CONFLICT GENERATOR_INPUT_CONTEXT
         STEP_INPUT_UNRESOLVED AUTOMATION_RESPONSE_MISSING AUTOMATION_REVISION_INVALID EXEC_REPLACED EXECUTION_NOT_PREPARED INGEST_WITHOUT_MATERIALIZE
         INGEST_REASON_AFTER_RESULT INGEST_REASON_UNKNOWN INGEST_REASON_WITH_REPORTS MATERIALIZE_RESTORE_NOTHING ZEPHYR_EXPORT_NOT_CLOSED ASSEMBLE_ARGUMENTS
-        SELECTION_DROP_BROKEN""",
+        SELECTION_DROP_BROKEN SELECTION_NOT_CLOSED""",
     "ASK_HUMAN": """INDEPENDENCE_UNVERIFIED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
         OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT CASES_CSV_NOT_IN_INVENTORY SKILLSRC_NOT_IN_INVENTORY NO_SUPPORTED_MODULE TASK_DOC_SECTION_CONFLICT
         TASK_DOC_SECTION_MISSING CONTEXT_ALL_SKIPPED CONTEXT_EXCLUDE_TASK_DOCUMENT CONTEXT_FILE_TOO_LARGE CONTEXT_ROOT_INVALID CONTEXT_TASK_DOCUMENT_TOO_LARGE
@@ -695,7 +711,8 @@ _FAMILY_CODES = {
         ZEPHYR_CSV_ENCODING ZEPHYR_CSV_NOT_CSV ZEPHYR_CSV_PROFILE NAME_TEMPLATE_PROFILE ZEPHYR_CSV_ROWS ZEPHYR_EXPORT_CASES ZEPHYR_EXPORT_CONFLICT ZEPHYR_EXPORT_RUN_MISMATCH
         ZEPHYR_TEMPLATE_COLUMNS ZEPHYR_TEMPLATE_EMPTY ZEPHYR_TEMPLATE_ENCODING ZEPHYR_TEMPLATE_MISSING ZEPHYR_TEMPLATE_NOT_CSV ZEPHYR_TEMPLATE_OUTSIDE ZEPHYR_TEMPLATE_TOO_LARGE
         ASSEMBLE_CONFLICT ASSEMBLE_CSV_MISMATCH ASSEMBLE_DOC ASSEMBLE_NOTHING ASSEMBLE_RUN ASSEMBLE_RUN_UNREADABLE ASSEMBLE_SECTIONS_MISSING
-        SELECTION_LINE_BROKEN SELECTION_ADD_NOT_YET SELECTION_REASON_UNKNOWN
+        SELECTION_LINE_BROKEN SELECTION_ADD_NOT_YET SELECTION_REASON_UNKNOWN SELECTION_OTHER_RUN SELECTION_OTHER_SET SELECTION_UNKNOWN_CASE
+        SELECTION_NOTHING_LEFT SELECTION_MODE SELECTION_NOT_ACCEPTED SELECTION_FILE_FOREIGN
         PROFILE_NOT_IN_PACKAGE MODEL_STAGE_NOT_IN_PROFILE EXECUTION_RUNTIME_UNAVAILABLE MATERIALIZATION_CONFLICT NOT_RUNNABLE RUNNER_ADAPTER
         RUNNER_COMPATIBILITY RUNNER_NATIVE_REPORT_INVALID RUNNER_NATIVE_REPORT_LIMIT RUNNER_NATIVE_REPORT_SECRET RUNNER_REPORT_SCHEMA RUNNER_REQUEST
         INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH INGEST_REPORT_MISSING INGEST_REPORT_OUTSIDE_MODULE INGEST_REPORT_STALE

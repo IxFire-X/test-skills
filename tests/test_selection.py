@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 from pathlib import Path
@@ -79,10 +80,6 @@ def _csv(run: dict, name: str = ".zephyr-scale.csv") -> Path:
     return path
 
 
-def _title(data: dict, label: str) -> str:
-    return next(case["title"] for case in data["cases"] if case["id"] == label)
-
-
 def test_without_yes_nothing_is_written(run: dict) -> None:
     data = _page(run)
     before = _files(run["run_root"])
@@ -102,12 +99,22 @@ def test_yes_writes_only_the_record_and_the_csv_of_the_choice_and_not_the_journa
     assert {name: after[name] for name in before} == before
 
 
+def _records(data: bytes) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(data.decode("utf-8-sig"), newline="")))
+
+
+def _one_block_removed(full: bytes, chosen: bytes) -> bool:
+    """Whether *chosen* is *full* with one piece cut out of it: every byte that stays is where it was."""
+    start = next((at for at, (left, right) in enumerate(zip(full, chosen)) if left != right), len(chosen))
+    return full.endswith(chosen[start:])
+
+
 def test_the_chosen_csv_is_the_old_one_without_the_rows_of_the_dropped_case(run: dict) -> None:
-    data = _page(run)
     full = _csv(run).read_bytes()
-    _select(run, "--line", _line(data, ("ТК-2", None)), "--yes")
-    title = _title(data, "ТК-2").encode("utf-8")
-    assert _csv(run, ".zephyr-scale.выбор.csv").read_bytes().split(b"\r\n") == [row for row in full.split(b"\r\n") if title not in row]
+    _select(run, "--drop", "2", "--yes")
+    chosen = _csv(run, ".zephyr-scale.выбор.csv").read_bytes()
+    assert _records(chosen) == _records(full)[:2] + _records(full)[3:] and len(_records(full)) == 4
+    assert _one_block_removed(full, chosen) and chosen.split(b"\r\n")[0] == full.split(b"\r\n")[0]
     assert _csv(run).read_bytes() == full
 
 
@@ -227,7 +234,8 @@ def test_a_forged_record_is_not_applied_and_adds_no_row(run: dict, forge) -> Non
     assert _csv(run).read_bytes() == full
 
 
-@pytest.mark.parametrize("data", [b"[" * 10_000 + b"]" * 10_000, b"{" + b" " * 300_000 + b"}", b'{"run": 1, "run": 1}', b"not json", b"\xff\xfe"])
+@pytest.mark.parametrize("data", [b"[" * 10_000 + b"]" * 10_000, b"{" + b" " * 300_000 + b"}", b'{"run": 1, "run": 1}', b"not json", b"\xff\xfe"],
+                         ids=["deep", "big", "twice", "text", "bytes"])
 def test_a_record_that_does_not_read_is_not_applied(run: dict, data: bytes) -> None:
     (run["run_root"] / "selection.json").write_bytes(data)
     found = case_selection.applied(run["project"], run["run_root"])
@@ -254,6 +262,16 @@ def test_a_lone_variant_goes_with_its_group() -> None:
     labels = {case["case_id"]: f"ТК-{n}" for n, case in enumerate(document["test_cases"], 1)}
     dropped, dragged = case_selection.resolve(document, labels, parse_drop(labels[ids[0]].removeprefix("ТК-")))
     assert list(dropped) == [ids[0]] and dragged == [ids[1]]
+
+
+def test_the_rows_of_the_variants_that_stay_are_byte_for_byte() -> None:
+    from tools.publish_test_case_bundle import build_bundle
+    from tools.revision_selection import subtract
+
+    document = grouped(("Anna", "Boris", "Clara"))
+    second = [case["case_id"] for case in document["test_cases"] if "param_group" in case][1]
+    full, chosen = build_bundle(document).csv_bytes, build_bundle(subtract(document, [second])).csv_bytes
+    assert len(chosen) < len(full) and _one_block_removed(full, chosen)
 
 
 def test_a_case_of_the_csv_of_the_person_keeps_its_row(monkeypatch: pytest.MonkeyPatch) -> None:

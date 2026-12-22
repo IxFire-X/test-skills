@@ -1,0 +1,415 @@
+"""v0.11 В1: the choice a person makes after a run is closed — cases taken out of the accepted set.  The journal and the set the review accepted are not touched:
+the choice is a record of its own, ``<run>/selection.json``, and the files built from it beside the set.  Only subtraction: the CSV of a choice is the CSV of the
+published set without the cases taken out (a case of the CSV of the person stays as that CSV had it), and it is derived again from the published set before it
+is offered (``applied``).  The record names which cases and why; no byte of a file comes from it, so a changed record can only take a case out, and the words
+that offer the file name every case taken out."""
+from __future__ import annotations
+
+import json
+import os
+import unicodedata
+from pathlib import Path
+from typing import Any, Mapping, NamedTuple, Sequence
+
+from tools import confined_output
+from tools.canonical_document import document_sha256
+from tools.digests import digest_bytes
+from tools.selection_line import WHY, Choice, SelectionRefused, parse_drop, parse_line
+
+RECORD = "selection.json"
+MAX_RECORD = 200_000  # bytes; a choice of 300 cases is about 30 000
+CHOSEN, CHOSEN_NEW = "выбор", "выбор-новые"  # not the start of the name of the second file of a repeat (``carry.NEW_ONLY``): that one is found by its name
+LISTED = 12  # cases named one by one in the words, the rest are counted
+TITLE = 80  # characters of a title or a number of a requirement in the words
+_HEX = frozenset("0123456789abcdef")
+
+IGNORED_UNREADABLE = "Запись выбора не читается и не применена: в файле все кейсы. Выберите кейсы заново."
+IGNORED_FOREIGN = "Запись выбора не от этого набора и не применена: в файле все кейсы. Выберите кейсы заново."
+BROKEN = "Файл с выбором не тот, что записал пакет: не грузите его. Удалите или переименуйте его и выберите кейсы заново."
+
+
+def shown(text: object, limit: int = TITLE) -> str:
+    """A title or a number as the words say it: one line, no mark that turns the text or hides in it, cut at *limit*."""
+    seen = "".join("" if unicodedata.category(sign) == "Cf" else " " if unicodedata.category(sign).startswith("C") else sign for sign in str(text))
+    line = " ".join(seen.split())
+    return line if len(line) <= limit else line[:limit - 1] + "…"
+
+
+class Published(NamedTuple):
+    """The set a closed run published: what a choice is made of."""
+
+    project: Path
+    root: Path
+    attempt_id: str
+    state: Mapping[str, Any]
+    document: Mapping[str, Any]
+    receipt: Mapping[str, Any]
+    full: Path  # the CSV of the whole set
+
+    @property
+    def naming(self) -> tuple[str, str] | None:
+        found = self.receipt.get("naming")
+        return None if not found else (found["template"], found["system"])
+
+
+def _read(project: Path, root: Path, path: Path) -> bytes | None:
+    """The bytes of the regular file *path* of the run; ``None`` where there is none, and where it is a link or cannot be read."""
+    try:
+        return confined_output.read_confined_bytes(project, root, path)
+    except (OSError, ValueError):
+        return None
+
+
+def _not_accepted() -> SelectionRefused:
+    return SelectionRefused("SELECTION_NOT_ACCEPTED", "у прогона нет принятого ревью набора с файлом для Zephyr")
+
+
+def published_set(project: Path, root: Path, state: Mapping[str, Any]) -> Published:
+    """The accepted set of the run and its CSV, held to the journal as the export holds them: the file is the bytes the code derives from the journal."""
+    from tools.orchestrate_test_case_revision import published_csv_of, published_dir  # the review is above this module: loaded where a choice is read
+    from tools.pilot_state import read_effective_canonical_if_present
+
+    attempt_id = str(state["attempts"][-1]["attempt_id"])
+    try:
+        record = read_effective_canonical_if_present(root, attempt_id)
+        if not record:
+            raise _not_accepted()
+        document, receipt = record["document"], record["effective_bundle_receipt"]
+        full = published_dir(root) / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv"
+        if _read(project, root, full) != published_csv_of(root, attempt_id, document, receipt):
+            raise _not_accepted()
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        if isinstance(error, SelectionRefused):
+            raise
+        raise _not_accepted() from None
+    return Published(project, root, attempt_id, state, document, receipt, full)
+
+
+def csv_path(published: Published, tag: str = CHOSEN) -> Path:
+    return published.full.with_name(f"{published.full.name.removesuffix('.csv')}.{tag}.csv")
+
+
+def page_numbers(published: Published) -> tuple[dict[str, str], str]:
+    """``({case id → «ТК-n» as the page names it}, the mark of the set)`` — by the same code as the page (``pult``)."""
+    from tools import pult
+    from tools.orchestrate_test_case_revision import shown_numbers
+
+    labels = pult.case_labels(published.document, shown_numbers(published.root, published.attempt_id, published.document))
+    return labels, pult.set_mark(published.document, labels)
+
+
+def dragged(document: Mapping[str, Any], dropped: Mapping[str, Any]) -> list[str]:
+    """The variants a group is left alone with: a group of one case cannot be, so it goes with the rest of its group (as the review takes it out)."""
+    groups: dict[str, list[str]] = {}
+    for case in document["test_cases"]:
+        if "param_group" in case:
+            groups.setdefault(case["param_group"], []).append(case["case_id"])
+    left = [[item for item in members if item not in dropped] for members in groups.values()]
+    return [rest[0] for rest, members in zip(left, groups.values()) if len(rest) == 1 and len(members) > 1]
+
+
+def resolve(document: Mapping[str, Any], labels: Mapping[str, str], choice: Choice) -> tuple[dict[str, str | None], list[str]]:
+    """``({case id → reason}, [the variants that go with their group])`` of *choice*; a number with no variant of a phrase is every variant of it."""
+    by_label = {label: case_id for case_id, label in labels.items() if label}
+    dropped: dict[str, str | None] = {}
+    for name, why in choice.drop:
+        ids = [by_label[name]] if name in by_label else [case_id for label, case_id in by_label.items() if label.startswith(name + " (")] if choice.run is None else []
+        if not ids:
+            numbers = [int(label.split()[0].removeprefix("ТК-")) for label in by_label]
+            raise SelectionRefused("SELECTION_UNKNOWN_CASE", f"кейса {name} в наборе нет (в нём ТК-{min(numbers)}…ТК-{max(numbers)})")
+        dropped.update(dict.fromkeys(ids, why))
+    alone = dragged(document, dropped)
+    if len(dropped) + len(alone) >= len(document["test_cases"]):
+        raise SelectionRefused("SELECTION_NOTHING_LEFT", "снять все кейсы нельзя: грузить будет нечего")
+    return dropped, alone
+
+
+def in_order(document: Mapping[str, Any], case_ids: Sequence[str]) -> list[str]:
+    wanted = set(case_ids)
+    return [case["case_id"] for case in document["test_cases"] if case["case_id"] in wanted]
+
+
+def derive(published: Published, removed: Sequence[str]) -> tuple[bytes, bytes | None, list[tuple[str, Mapping[str, Any]]]]:
+    """``(the CSV of the choice, the CSV of its cases written anew or None, the rows of the person's cases that stay as their CSV had them)`` — from the
+    published set and the numbers taken out, nothing else."""
+    from tools.carry import new_only_csv, written_anew  # the carry and the files of a set are above this module: loaded where a choice is built
+    from tools.case_projections import restored_csv
+    from tools.orchestrate_test_case_revision import dropped_rows, restored_tail
+    from tools.publish_test_case_bundle import build_bundle
+    from tools.revision_selection import subtract
+
+    profile = published.receipt["csv_profile"]
+    rows = dropped_rows(published.root, published.attempt_id, published.document, removed)
+    data = (build_bundle(subtract(published.document, removed), profile, naming=published.naming).csv_bytes
+            + restored_tail(published.root, published.attempt_id) + restored_csv([row for _case, row in rows]))
+    anew = [case_id for case_id in written_anew(published.root, published.attempt_id, published.document) or [] if case_id not in set(removed)]
+    new = new_only_csv(published.document, anew, profile, published.naming) if anew else None
+    return data, new, rows
+
+
+def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], removed: Sequence[str] | set[str]) -> list[str]:
+    """What *removed* cases take with them, by the requirements of the document (``pult.requirement_cases``): loud, the last check of a refusal or a border of a
+    requirement; then the requirements left with no case."""
+    gone, lost = [], {"neg": [], "edge": []}
+    for name, cases in rows:
+        left = [kinds for case_id, kinds in cases if case_id not in removed]
+        if len(left) == len(cases):
+            continue
+        if not left:
+            gone.append(shown(name))
+        for kind, found in lost.items():
+            had = sum(1 for _case_id, kinds in cases if kind in kinds)
+            if had and not any(kind in kinds for kinds in left):
+                found.append((shown(name), had))
+    said = []
+    for kind, what in (("neg", "проверки отказа"), ("edge", "проверки границы")):
+        if len(lost[kind]) == 1:
+            (name, had), = lost[kind]
+            said.append(f"У требования {name} не останется {what}" + (" — эта была единственной." if had == 1 else "."))
+        elif lost[kind]:
+            said.append(f"У требований {', '.join(name for name, _had in lost[kind])} не останется {what}.")
+    return [*said, *([f"Без кейсов совсем: {', '.join(gone)}."] if gone else [])]
+
+
+def requirement_rows(published: Published) -> list[tuple[str, list[tuple[str, list[str]]]]]:
+    from tools import pult
+    from tools.requirement_lines import receipt_documents, run_views
+
+    return pult.requirement_cases(published.document, receipt_documents(published.root, published.attempt_id, published.state), run_views(published.root))
+
+
+def listed(rows: Sequence[Sequence[str | None]]) -> str:
+    names = [str(name) + (f" ({why})" if why else "") for name, why in rows]
+    return ", ".join(names[:LISTED]) + (f" и ещё {len(names) - LISTED}" if len(names) > LISTED else "")
+
+
+def _restored_words(rows: Sequence[Sequence[Any]]) -> str:
+    if not rows:
+        return ""
+    named = ", ".join(f"Key {shown(key)} (строка {number})" if key else f"строка {number}" for key, number in rows)
+    return f" Кейсы из вашего CSV остались в файле прежним текстом: {named}."
+
+
+def words(found: Mapping[str, Any]) -> str:
+    """What a place that offers the file of a choice says of it: every case taken out, how many are in the file, the way back."""
+    if "ignored" in found or "broken" in found:
+        return str(found.get("ignored") or found["broken"])
+    head = f"Как в прошлый раз (прогон {found['source'][:8]}), сняты" if found["source"] else "Сняты вами"
+    return (f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} кейсов. Вернуть — «верни все кейсы»."
+            + _restored_words(found["restored"]))
+
+
+# ---- the record ------------------------------------------------------------------------------------------------------------------------------
+
+
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("a key twice")
+    return found
+
+
+def _closed_record(record: Any) -> bool:
+    """Whether *record* holds exactly the fields of the package, each of its kind."""
+    return (isinstance(record, dict) and set(record) == {"schema_version", "run", "document_sha256", "dropped", "source", "files"}
+            and record["schema_version"] == "1.0.0" and isinstance(record["run"], str) and isinstance(record["document_sha256"], str)
+            and (record["source"] is None or isinstance(record["source"], str) and len(record["source"]) == 32 and set(record["source"]) <= _HEX)
+            and isinstance(record["files"], dict) and all(isinstance(value, str) for value in record["files"].values())
+            and isinstance(record["dropped"], list)
+            and all(isinstance(row, dict) and set(row) == {"case_id", "why"} and isinstance(row["case_id"], str)
+                    and (row["why"] is None or isinstance(row["why"], str) and row["why"] in WHY) for row in record["dropped"]))
+
+
+def read_record(project: Path, root: Path) -> tuple[dict[str, Any] | None, bool]:
+    """``(record, False)``; ``(None, False)`` where there is no record; ``(None, True)`` where something lies there that is no record of the package."""
+    path = root / RECORD
+    if not os.path.lexists(path):
+        return None, False
+    try:
+        if os.lstat(path).st_size > MAX_RECORD:
+            return None, True
+        data = _read(project, root, path)
+        record = None if data is None else json.loads(data.decode("utf-8"), object_pairs_hook=_once)
+    except (OSError, ValueError, RecursionError):
+        return None, True
+    return (record, False) if _closed_record(record) else (None, True)
+
+
+def _removed(published: Published, record: Mapping[str, Any]) -> tuple[dict[str, str | None], list[str]] | None:
+    """The cases a record takes out of the published set, the groups rule included; ``None`` where the record is not of this run or set, or names no case of it."""
+    document = published.document
+    known = {case["case_id"] for case in document["test_cases"]}
+    dropped = {row["case_id"]: row["why"] for row in record["dropped"]}
+    if record["run"] != published.root.name or record["document_sha256"] != document_sha256(document) or not set(dropped) <= known:
+        return None
+    removed = in_order(document, [*dropped, *dragged(document, dropped)])
+    return None if len(removed) >= len(known) else (dropped, removed)
+
+
+def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+    """The choice of the run as it stands: ``None`` where there is none; ``{"ignored": words}`` for a record that is not applied; ``{"broken": words}`` where the
+    file is not the one the record gives; else the files to load (``csv``, ``new``) with the numbers and names the words need.  The files are derived again here."""
+    record, unreadable = read_record(project, root)
+    if record is None:
+        return {"ignored": IGNORED_UNREADABLE} if unreadable else None
+    from tools.model_records import as_recorded
+    from tools.run_journal import derive_state
+
+    with as_recorded(root):
+        try:
+            published = published_set(project, root, state or derive_state(root))
+        except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
+            return {"ignored": IGNORED_FOREIGN}
+        found = _removed(published, record)
+        if found is None:
+            return {"ignored": IGNORED_FOREIGN}
+        dropped, removed = found
+        data, new, rows = derive(published, removed)
+        csv, new_path = csv_path(published), csv_path(published, CHOSEN_NEW)
+        if _read(project, root, csv) != data or new is not None and _read(project, root, new_path) != new:
+            return {"broken": BROKEN}
+        labels, _mark = page_numbers(published)
+    total = len(published.document["test_cases"])
+    return {"csv": csv, "new": None if new is None else new_path, "total": total, "kept": total - len(removed) + len({case_id for case_id, _row in rows}),
+            "removed": removed, "dropped": [[labels[case_id], dropped.get(case_id)] for case_id in removed],
+            "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"]}
+
+
+# ---- the command -----------------------------------------------------------------------------------------------------------------------------
+
+
+def _paths(published: Published) -> dict[str, Path]:
+    return {csv_path(published).name: csv_path(published), csv_path(published, CHOSEN_NEW).name: csv_path(published, CHOSEN_NEW)}
+
+
+def _foreign(published: Published, path: Path, data: bytes | None, written: Mapping[str, str], derived: Mapping[str, bytes]) -> bool:
+    """Whether something lies at *path* that is not the package's file: a link or folder, or bytes that are neither the new ones, nor the ones the record names,
+    nor the ones the record's choice derives."""
+    if not os.path.lexists(path):
+        return False
+    lies = _read(published.project, published.root, path)
+    return lies is None or lies != data and written.get(path.name) != digest_bytes(lies) and derived.get(path.name) != lies
+
+
+def _write_files(published: Published, files: Mapping[str, bytes | None], old: Mapping[str, str], derived: Mapping[str, bytes]) -> None:
+    """Write the files of a choice and remove the ones of the choice before that this one has not: only names of the package, only its own bytes."""
+    paths = _paths(published)
+    for name, data in files.items():
+        if _foreign(published, paths[name], data, old, derived):
+            raise SelectionRefused("SELECTION_FILE_FOREIGN", f"файл {name} записан не пакетом или изменён после записи: не заменяю")
+    for name, data in files.items():
+        if data is not None:
+            confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, paths[name], data)
+    _remove(published, [name for name, data in files.items() if data is None], old, derived)
+
+
+def _remove(published: Published, names: Sequence[str], written: Mapping[str, str], derived: Mapping[str, bytes]) -> list[str]:
+    """Remove the package's own unchanged files *names*; the names of the files left because they are not its own."""
+    paths, left = _paths(published), []
+    for name in names:
+        path = paths[name]
+        if not os.path.lexists(path):
+            continue
+        lies = _read(published.project, published.root, path)
+        if lies is None or (written.get(name) != digest_bytes(lies) and derived.get(name) != lies) or not confined_output.remove_confined_bytes_if_equal(published.project, published.root, path, lies):
+            left.append(name)
+    return left
+
+
+def _previous(published: Published) -> tuple[dict[str, Any] | None, list[str], dict[str, bytes]]:
+    """``(the record of the choice before, the cases it takes out, the bytes its files should hold)``."""
+    record, _unreadable = read_record(published.project, published.root)
+    found = None if record is None else _removed(published, record)
+    if found is None:
+        return record, [], {}
+    data, new, _rows = derive(published, found[1])
+    derived = {csv_path(published).name: data, **({} if new is None else {csv_path(published, CHOSEN_NEW).name: new})}
+    return record, found[1], derived
+
+
+def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str, str | None], alone: Sequence[str], before: Sequence[str], rows: int) -> str:
+    """«Понял так: …» — what the choice does before it is written."""
+    titles = {case["case_id"]: case["title"] for case in published.document["test_cases"]}
+    removed = in_order(published.document, [*dropped, *alone])
+    total = len(titles)
+    named = [f"{labels[case_id]} «{shown(titles[case_id])}»" + (f" ({dropped[case_id]})" if dropped.get(case_id) else "") for case_id in removed if case_id in dropped]
+    said = ["Понял так: снять " + (", ".join(named[:LISTED]) + (f" и ещё {len(named) - LISTED}" if len(named) > LISTED else "")) + "."]
+    said += [f"Вместе с ними уйдёт {labels[case_id]}: один вариант группой не бывает." for case_id in alone]
+    if back := [case_id for case_id in before if case_id not in set(removed)]:
+        said.append("Вернутся в файл: " + ", ".join(labels[case_id] for case_id in back) + ".")
+    said.append(f"В файле останется {total - len(removed) + rows} из {total} кейсов.")
+    said += losses(requirement_rows(published), set(removed))
+    return " ".join([*said, "Записать? Ответьте «да»."])
+
+
+def _record_bytes(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, bytes | None]) -> bytes:
+    record = {"schema_version": "1.0.0", "run": published.root.name, "document_sha256": document_sha256(published.document),
+              "dropped": [{"case_id": case_id, "why": dropped[case_id]} for case_id in in_order(published.document, list(dropped))], "source": source,
+              "files": {name: digest_bytes(data) for name, data in files.items() if data is not None}}
+    return json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n"
+
+
+def write_choice(published: Published, dropped: Mapping[str, str | None], removed: Sequence[str], source: str | None = None) -> None:
+    """Write the files of the choice and, last, its record (the record is what makes it a choice)."""
+    record, _before, derived = _previous(published)
+    data, new, _rows = derive(published, removed)
+    files = {csv_path(published).name: data, csv_path(published, CHOSEN_NEW).name: new}
+    _write_files(published, files, (record or {}).get("files") or {}, derived)
+    confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, published.root / RECORD, _record_bytes(published, dropped, source, files))
+
+
+def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
+    record, before, derived = _previous(published)
+    shown_path = published.full.relative_to(published.project).as_posix()
+    if record is None and not os.path.lexists(published.root / RECORD):
+        return {"written": False, "human_summary": f"Все кейсы и так в файле — грузите {shown_path}."}
+    if not yes:
+        labels, _mark = page_numbers(published)
+        back = f" Вернутся в файл: {', '.join(labels[case_id] for case_id in before)}." if before else ""
+        return {"written": False, "human_summary": f"Понял так: вернуть все кейсы.{back} Записать? Ответьте «да»."}
+    lies = _read(published.project, published.root, published.root / RECORD)  # the record first: without it no file of the choice is offered
+    if lies is not None:
+        confined_output.remove_confined_bytes_if_equal(published.project, published.root, published.root / RECORD, lies)
+    left = _remove(published, list(_paths(published)), (record or {}).get("files") or {}, derived)
+    kept = f" Изменённые руками файлы не трогаю: {', '.join(left)}." if left else ""
+    return {"written": True, "human_summary": f"Все кейсы снова в файле — грузите {shown_path}.{kept}"}
+
+
+def select(project: Path, run_id: str, *, line: str | None = None, drop: str | None = None, keep_all: bool = False, yes: bool = False) -> dict[str, Any]:
+    """``select`` of the pipeline: read the choice (the line of the page, the numbers of a phrase or «keep all»), say what it does and, with ``yes``, write it."""
+    from tools.model_records import as_recorded
+    from tools.names import PROFILE_CASES_ONLY
+    from tools.run_pipeline import read_run_coordinate  # the one reader of a run of a command: above this module
+
+    choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
+    root, run, state = read_run_coordinate(project, run_id)
+    if run["manifest"]["policy_profile"] != PROFILE_CASES_ONLY:
+        raise SelectionRefused("SELECTION_MODE", "выбор кейсов пока только для «Только кейсы»")
+    if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
+        raise SelectionRefused("SELECTION_NOT_CLOSED", "прогон ещё не закрыт: сначала finish")
+    with as_recorded(root):  # a closed run is read as it was recorded, as its export reads it
+        published = published_set(project, root, state)
+        if choice is None:
+            return _keep_all(published, yes)
+        labels, mark = page_numbers(published)
+        total = len(published.document["test_cases"])
+        if choice.run is not None:
+            if choice.run != root.name[:8]:
+                raise SelectionRefused("SELECTION_OTHER_RUN", "это строка другого прогона")
+            if choice.mark != mark or choice.total != total - len(choice.drop):
+                raise SelectionRefused("SELECTION_OTHER_SET", "набор изменился после того, как открыта страница")
+        dropped, alone = resolve(published.document, labels, choice)
+        removed = in_order(published.document, [*dropped, *alone])
+        said = {"dropped": [labels[case_id] for case_id in removed]}
+        if not yes:
+            _record, before, _derived = _previous(published)
+            rows = len({case_id for case_id, _row in derive(published, removed)[2]})
+            return {**said, "written": False, "human_summary": _asked(published, labels, dropped, alone, before, rows)}
+        write_choice(published, dropped, removed)
+        found = applied(project, root, state)
+        if not found or "csv" not in found:
+            raise SelectionRefused("SELECTION_FILE_FOREIGN", "файл выбора не записался тем, что собрал пакет")
+        path = found["csv"].relative_to(project).as_posix()
+        return {**said, "written": True, "file": path,
+                "human_summary": (f"Готово: сняты {listed(found['dropped'])}, в файле {found['kept']} из {found['total']} кейсов — грузите {path}. "
+                                  f"Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'])}")}

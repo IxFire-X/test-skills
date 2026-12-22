@@ -69,13 +69,17 @@ _PRINTED: list[dict[str, Any]] = []
 _ARGS: list[Any] = []  # the arguments of the running command: the refusal journal needs its run
 
 
+_READING = ("status", "report")
+_BESIDE_THE_JOURNAL = ("select",)  # writes only its own files beside a closed run: its refusals are said, not journalled — the journal stays byte for byte
+
+
 def _journal_refusal(payload: Mapping[str, Any]) -> None:
     """A refusal of a command that names its run goes to ``<run>/refusals.jsonl`` (code, command, stage — nothing else)."""
     from tools.json_cli import record_refusal
     from tools.output_guard import local_path_text
 
     args = _ARGS[0] if _ARGS else None
-    if getattr(args, "command", None) in ("status", "report"):  # a command that only reads leaves the run as it found it, its refusal included
+    if getattr(args, "command", None) in (*_READING, *_BESIDE_THE_JOURNAL):  # a command that only reads leaves the run as it found it, its refusal included
         return
     run, project = getattr(args, "run", None), getattr(args, "project", None)
     run = run if isinstance(run, str) and run else payload.get("run_id")
@@ -703,6 +707,18 @@ def cmd_report(args: Any) -> int:
     return 0
 
 
+def cmd_select(args: Any) -> int:
+    """v0.11 В1: take cases out of the accepted set of a closed run of cases (``case_selection``); no model, no journal."""
+    _refuse_run_of_full_delivery(args)
+    from tools.case_selection import select
+    from tools.pilot_state import closure_cache
+
+    with closure_cache():
+        result = select(Path(args.project).resolve(), args.run, line=args.line, drop=args.drop, keep_all=args.keep_all, yes=args.yes)
+    _print({"status": "ok", "stage": "select", "run_id": args.run, **result})
+    return 0
+
+
 def cmd_status(args: Any) -> int:
     _refuse_run_of_full_delivery(args)
     from tools.pilot_state import closure_cache, moved_project_allowed
@@ -812,6 +828,13 @@ def build_parser() -> JsonArgumentParser:
         execution.add_parsers(sub, shared)
     report_parser = sub.add_parser("report", parents=[shared], help="FaT-6: report.md/report.json and questions-for-analyst.md of the run, without project content.")
     report_parser.add_argument("--run", required=True, help="Exact durable run ID")
+    select_parser = sub.add_parser("select", parents=[shared], help="Take cases out of the file of an accepted run of cases; without --yes it only says what it would do.")
+    select_parser.add_argument("--run", required=True, help="Exact durable run ID")
+    chosen = select_parser.add_mutually_exclusive_group(required=True)
+    chosen.add_argument("--line", help="The line the page of the acceptance puts together, as it is")
+    chosen.add_argument("--drop", help="Numbers of the cases to take out: 25,26 or 25:дубль, 42.2 is a variant")
+    chosen.add_argument("--keep-all", action="store_true", help="Return every case of the accepted set into the file")
+    select_parser.add_argument("--yes", action="store_true", help="The person said yes to the words of the run without it")
     return parser
 
 
@@ -834,6 +857,7 @@ def main(argv: list[str] | None = None) -> int:
         "status": cmd_status,
         "finish": cmd_finish,
         "report": cmd_report,
+        "select": cmd_select,
     }
     execution = execution_gate.load("exec_commands")
     if execution is not None:

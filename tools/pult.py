@@ -475,6 +475,41 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
     return "Прогон не принят" + (f". Автотесты: {result['tests']}" if result.get("tests") else "")
 
 
+def case_labels(document: Mapping[str, Any], numbers: Mapping[str, Any]) -> dict[str, str]:
+    """The number «ТК-n» of every case as the page names it (*numbers*: case id → n; «» where it has none); the variants of a group share a number: each is named by its
+    place in the group, as the document of cases names them («ТК-42 (вариант 2)»)."""
+    labels = {case["case_id"]: f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "" for case in document["test_cases"]}
+    shared, place = Counter(label for label in labels.values() if label), Counter()
+    for case in document["test_cases"]:
+        base = labels[case["case_id"]]
+        if shared[base] > 1:
+            place[base] += 1
+            labels[case["case_id"]] = f"{base} (вариант {place[base]})"
+    return labels
+
+
+def set_mark(document: Mapping[str, Any], labels: Mapping[str, str]) -> str:
+    """The four signs that tell one set of cases from another in a line of the page: of the set itself, not of what is shown; a lone surrogate of a title is a sign, not a refusal."""
+    rows = [[labels[case["case_id"]], case["title"], [[step["action"], step.get("test_data") or "", " ".join(item["text"] for item in step["expectations"])] for step in case["steps"]]]
+            for case in document["test_cases"]]
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode("utf-8", errors="replace")).hexdigest()[:4]
+
+
+def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes], views: Mapping[str, str] | None = None) -> list[tuple[str, list[tuple[str, list[str]]]]]:
+    """``(the requirement as the page names it, [(case id, the kinds of its checks)])`` of every requirement of the document that a case checks or not, in its order."""
+    rows = _requirements(document, sources, (), views)
+    code_of = {sid: at for at, row in enumerate(rows) for sid in row["sids"]}
+    by_canon: dict[str, list[str]] = {}
+    for mapping in document["source_to_canonical_mappings"]:
+        for creq in mapping["canonical_requirement_ids"]:
+            by_canon.setdefault(creq, []).append(mapping["source_requirement_id"])
+    held: list[list[tuple[str, list[str]]]] = [[] for _row in rows]
+    for case in document["test_cases"]:
+        for at in dict.fromkeys(code_of[sid] for creq in case["requirement_ids"] for sid in by_canon.get(creq, ()) if sid in code_of):
+            held[at].append((case["case_id"], _kinds(case["categories"])))
+    return [(f"№ {row['code']}" if row.get("plain") else row["code"], cases) for row, cases in zip(rows, held)]
+
+
 def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources: Mapping[str, bytes], numbers: Mapping[str, Any], notes: Sequence[Mapping[str, Any]] = (),
           asked: Sequence[Mapping[str, Any]] = (), execution: Mapping[str, Any] | None = None, automation: Mapping[str, Any] | None = None,
           tied: Mapping[tuple[str, str], Sequence[str]] | None = None, result: Mapping[str, Any] | None = None, left_out: Sequence[Mapping[str, Any]] = (),
@@ -501,13 +536,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         for creq in mapping["canonical_requirement_ids"]:
             by_canon.setdefault(creq, []).append(mapping["source_requirement_id"])
     missing = [case["case_id"] for case in document["test_cases"] if case["case_id"] not in numbers]  # the number is the document's: a guess of the order is the wrong number
-    labels = {case["case_id"]: f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "" for case in document["test_cases"]}
-    shared, place = Counter(label for label in labels.values() if label), Counter()
-    for case in document["test_cases"]:  # the variants of a group share a number: each is named by its place in the group, as the document of cases names them («ТК-42 (вариант 2)»)
-        base = labels[case["case_id"]]
-        if shared[base] > 1:
-            place[base] += 1
-            labels[case["case_id"]] = f"{base} (вариант {place[base]})"
+    labels = case_labels(document, numbers)
     own = {case["case_id"]: list(dict.fromkeys(code_of[sid] for creq in case["requirement_ids"] for sid in by_canon.get(creq, ()))) for case in document["test_cases"]}
     refs = Counter(code for codes in own.values() if len(codes) < WIDE for code in codes)
     home = {case: THROUGH if not codes or len(codes) >= WIDE else min(codes, key=lambda code: refs[code]) for case, codes in own.items()}
@@ -583,8 +612,6 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         row["tested"] = (checks or {}).get(row["key"], "")
     generated, accepted = acceptance.get("generated"), acceptance.get("accepted")
     left = generated - accepted if acceptance.get("outcome") == "PARTIAL" and isinstance(generated, int) and isinstance(accepted, int) else 0
-    mark = json.dumps([[labels[case["case_id"]], case["title"], [[step["action"], step.get("test_data") or "", " ".join(item["text"] for item in step["expectations"])] for step in case["steps"]]]
-                       for case in document["test_cases"]], ensure_ascii=False).encode("utf-8", errors="replace")  # of the set itself, not of what is shown; a lone surrogate of a title is a sign, not a refusal
     metadata = document.get("metadata") or {}
     gaps = list(dict.fromkeys(code for gap in acceptance.get("coverage_gaps") or [] for code in [said["CREQ-"].get(str(gap.get("requirement")))] if code for code in code.split(", ")))
     for row in rows:
@@ -593,7 +620,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     docs = list(dict.fromkeys(row["doc"] for row in rows if row["doc"])) or [str(name) for name in metadata.get("documentation") or []][:1]
     given = {"state": "open", "tests": "", **(result or {})}
     shown = {"left": left, "written": generated, "tests": tests, "fallen": fallen, "told": told, "restored": len(acceptance.get("restored") or [])}
-    data = {"mode": "review", "run": str(report["run_id"])[:8], "set": hashlib.sha256(mark).hexdigest()[:4], "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
+    data = {"mode": "review", "run": str(report["run_id"])[:8], "set": set_mark(document, labels), "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
             "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr)}
