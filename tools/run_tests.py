@@ -1224,11 +1224,10 @@ def parse_junit_element(root: ET.Element) -> JUnitParseResult:
     seen: dict[tuple[str, str, str | None], int] = {}
     duplicates: list[tuple[str, str, str | None]] = []
     for item in root.iter("testcase"):
-        name = item.attrib.get("name")
-        if not isinstance(name, str) or not name:
+        name, classname = item.attrib.get("name"), item.attrib.get("classname", "")
+        if not isinstance(name, str) or not name and not classname:  # an empty name of a class is the row of the whole class (``class_row_of``); else no row
             malformed.append("missing testcase name")
             continue
-        classname = item.attrib.get("classname", "")
         status = _testcase_status(item)
         facts = failure_facts(item) if status in {"FAILED", "ERROR"} else ("", "")
         row = JUnitCase(classname, name, _norm_junit_file(item.attrib.get("file")), status, _failure_message(item), *facts)
@@ -1292,6 +1291,30 @@ def _group_pair(case: JUnitCase, bindings: Mapping[tuple[str, str], Mapping[str,
             and found.group(2) in binding["param_rows"]]
 
 
+_CLASS_ROW_NAMES = ("initializationError", "executionError")  # Gradle and Surefire 3.6; Surefire 3.5 writes "" and 2.22.2 the class itself
+RENAMED = "testcase of a reviewed class is named by text, not by a method: "  # followed by «class» → «name»: ``exec_commands`` puts them in its words
+
+
+def class_row_of(case: JUnitCase, bindings: Mapping[tuple[str, str], Mapping[str, Any]]) -> str | None:
+    """The class of a row a build writes for a whole class — the set-up or the tear-down of the class failed, or the class was skipped: of a reviewed class only, and only where it
+    can not read as a pass (no failure, no error and no skip in it, or a failure that passed on a rerun, is no such row)."""
+    if case.status not in {"SKIPPED", "FAILED", "ERROR"} or case.name not in {"", case.classname, *_CLASS_ROW_NAMES}:
+        return None
+    return case.classname if any(binding["locator"].get("class_fqn") == case.classname for binding in bindings.values()) else None
+
+
+def report_word(text: str, limit: int = 200) -> str:
+    """A name or a line of a report as a message may carry it: one visible line of at most *limit* characters, in quotes, and not shown where the secret rules read it
+    (the rules of the runner output, asked of the whole line before it is cut)."""
+    from tools.execution_journal import canonical_runner_output
+    from tools.repair_circle import visible
+
+    line = " ".join(visible(str(text)).split())
+    if canonical_runner_output(line, limit=100_000) == b"<redacted>":
+        return "«значение скрыто»"
+    return f"«{line[:limit]}{'…' if len(line) > limit else ''}»"
+
+
 def classify_evidence(evidence: Sequence[Mapping[str, Any]], *, controller_timed_out: bool) -> str:
     """The verdict of the rows ``match_junit_cases`` gave for every required pair: an exact framework failure is authoritative
     even after a controller timeout; a clean report after it is not (the process end is unknown), nor is a skipped test."""
@@ -1335,6 +1358,7 @@ def match_junit_cases(
     observed: dict[tuple[str, str], list[str]] = {pair: [] for pair in compatibility.required_pairs}
     invocations: dict[tuple[str, str], list[tuple[int, str | None, str]]] = {}
     unmatched: list[JUnitCase] = []
+    class_rows: dict[str, list[str]] = {}
     ambiguous = False
     for case in parsed.cases:
         matches = [pair for pair, binding in compatibility.bindings.items() if _case_matches_pair(case, binding, java)]
@@ -1351,6 +1375,10 @@ def match_junit_cases(
                     invocations.setdefault(matches[0], []).append((row[0], row[1], case.status))
         elif len(matches) > 1:
             ambiguous = True
+        elif java and (of_class := class_row_of(case, compatibility.bindings)) is not None:  # a test of this name was looked for first: it is its own row
+            class_rows.setdefault(of_class, []).append(case.status)
+        elif not case.name:
+            errors.append("malformed JUnit testcase")
         else:
             unmatched.append(case)
     if ambiguous:
@@ -1370,19 +1398,35 @@ def match_junit_cases(
             errors.append("parameterized row names another case ID than the group order")
             continue
         group_rows[pair] = [{"index": index, "case_id": rows[index - 1], "status": status} for index, _name_id, status in sorted(seen)]
+    severity = {"PASSED": 0, "SKIPPED": 1, "FLAKY": 2, "FAILED": 3, "ERROR": 4}
+
+    def with_class(own: str | None, status: str) -> str:  # a check of the test itself that failed stays a failed check; else the heavier of the two, never the lighter
+        return "FAILED" if own == "FAILED" else status if own is None else max((own, status), key=severity.__getitem__)
+
+    for pair, binding in compatibility.bindings.items() if class_rows else ():  # java only
+        rows_of_class = class_rows.get(binding["locator"].get("class_fqn"))
+        if not rows_of_class:
+            continue
+        status = "SKIPPED" if all(one == "SKIPPED" for one in rows_of_class) else "ERROR"
+        case_ids = binding.get("param_rows")
+        if case_ids and not observed[pair]:  # not one row of its own: every case ID gets the state of the class; a part of the rows was refused above
+            group_rows[pair] = [{"index": index, "case_id": case_id, "status": status} for index, case_id in enumerate(case_ids, 1)]
+        elif pair in group_rows:
+            group_rows[pair] = [{**row, "status": with_class(str(row["status"]), status)} for row in group_rows[pair]]
+        observed[pair] = [with_class(max(observed[pair], key=severity.__getitem__) if observed[pair] else None, status)]
     if strict and unmatched:
         errors.append("unmatched JUnit testcase")
         classes = {binding["locator"].get("class_fqn") for binding in compatibility.bindings.values()} if java else set()
         reviewed = [case for case in unmatched if case.classname in classes]
-        if any(_ROW_NAME.match(case.name) is None for case in reviewed):
-            errors.append("testcase of a reviewed class is named by text, not by a method: @DisplayName on a method")
+        named = next((case for case in reviewed if _ROW_NAME.match(case.name) is None), None)
+        if named is not None:
+            errors.append(f"{RENAMED}{report_word(named.classname)} → {report_word(named.name)}")
         if any(_ROW_NAME.match(case.name) for case in reviewed):
             errors.append("parameterized row of a reviewed class is not named by a case ID of its group")
     if strict:
         missing = [pair for pair, values in observed.items() if not values]
         if missing:
             errors.append("missing required pair")
-    severity = {"PASSED": 0, "SKIPPED": 1, "FLAKY": 2, "FAILED": 3, "ERROR": 4}
     rows = []
     for pair, values in observed.items():
         if values:
@@ -1581,6 +1625,7 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
     (``FAILURE_RANK``).  *maven*: the reports are Surefire's, whose ``failure`` is an ``AssertionError``.  A pytest run (not *java*) has its ``failure_class``, ``failure_type`` and ``place``
     too, read by ``python_failure_class`` from the text of the report alone."""
     cases: dict[tuple[str, str], list[JUnitCase]] = {}
+    of_classes: list[tuple[str, JUnitCase]] = []  # the rows of whole classes, after the rows of the tests: a test's own words come first
     for content in snapshots.values():
         try:
             parsed = parse_junit_element(ET.fromstring(content))
@@ -1591,6 +1636,12 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
                 continue
             pairs = [pair for pair, binding in compatibility.bindings.items() if _case_matches_pair(case, binding, java)] or (_group_pair(case, compatibility.bindings) if java else [])
             for pair in pairs:
+                cases.setdefault(pair, []).append(case)
+            if java and not pairs and (of_class := class_row_of(case, compatibility.bindings)) is not None:
+                of_classes.append((of_class, case))
+    for of_class, case in of_classes:
+        for pair, binding in compatibility.bindings.items():
+            if binding["locator"].get("class_fqn") == of_class:
                 cases.setdefault(pair, []).append(case)
     classify = java and project_classes is not None and generated is not None
     namespaces = project_namespaces([*(project_classes or ()), *(generated or ())])

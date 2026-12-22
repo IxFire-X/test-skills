@@ -271,23 +271,25 @@ def test_a_gradle_row_with_its_case_id_in_quotes_is_matched() -> None:
 def test_a_row_of_a_group_that_names_no_case_id_is_not_blamed_on_a_display_name() -> None:
     xml = (FIXTURES / "gradle-sample.xml").read_text(encoding="utf-8").replace("[3] TC-B1-003", "[3] 3 of 3")
     errors = _match(xml.encode("utf-8"))[1]
-    assert "parameterized row of a reviewed class is not named by a case ID of its group" in errors and not any("@DisplayName" in error for error in errors), errors
+    assert "parameterized row of a reviewed class is not named by a case ID of its group" in errors and not any("named by text" in error for error in errors), errors
 
 
 def test_a_gradle_testcase_named_by_the_display_name_of_a_method_says_so() -> None:
     xml = ('<testsuite name="p.GroupTest" tests="1"><testcase name="TC-B1-014 Вход с верными данными" classname="p.GroupTest" time="0.1"/></testsuite>').encode("utf-8")
     _rows, errors = _match(xml)
-    assert "unmatched JUnit testcase" in errors and any("@DisplayName on a method" in error for error in errors), errors
+    assert "unmatched JUnit testcase" in errors and any("named by text, not by a method: «p.GroupTest» → «TC-B1-014 Вход с верными данными»" in error for error in errors), errors
 
 
 def test_a_testcase_of_another_class_is_not_called_a_display_name() -> None:
     xml = '<testsuite name="o.Other" tests="1"><testcase name="whatever" classname="o.Other" time="0.1"/></testsuite>'.encode("utf-8")
-    assert not any("@DisplayName" in error for error in _match(xml)[1])
+    assert not any("named by text" in error for error in _match(xml)[1])
 
 
 def test_a_report_named_by_text_gets_no_advice_to_run_the_same_command_again() -> None:
-    assert _mismatch_way_out(["unmatched JUnit testcase", "testcase of a reviewed class is named by text, not by a method: @DisplayName on a method"], "запустите ещё раз")         .startswith("тесты после materialize не правят")
-    assert _mismatch_way_out(["unmatched JUnit testcase"], "запустите ещё раз") == "запустите ещё раз"
+    named = ["unmatched JUnit testcase", "testcase of a reviewed class is named by text, not by a method: «p.GroupTest» → «lists them»"]
+    words = _mismatch_way_out(named, {"p.GroupTest": ['@DisplayName("lists them")']}, "запустите ещё раз", "mvn test", "ingest --no-reports")
+    assert words.startswith("тесты после materialize не правят") and "mvn test" not in words, words
+    assert _mismatch_way_out(["unmatched JUnit testcase"], {}, "запустите ещё раз", "mvn test", "ingest --no-reports").startswith("запустите ещё раз. Команда: mvn test. ")
 
 
 def test_a_gradle_row_naming_another_case_id_is_an_error() -> None:

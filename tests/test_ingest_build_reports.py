@@ -77,11 +77,22 @@ def test_a_foreign_row_is_no_class_row(data: bytes) -> None:
     assert _match(_java(), data)[1]
 
 
+def test_an_empty_name_of_another_class_is_still_malformed() -> None:
+    assert "malformed JUnit testcase" in _match(_java(), _suite(_case("", ERROR, "demo.Other"), _case("one"), _case("two")))[1]
+
+
 def test_a_group_gets_the_class_status_on_every_case_id() -> None:
     compat = _java(("one",), {"one": ["TC-1", "TC-2"]})
     rows, errors = run_tests.records_from_snapshots({Path("a.xml"): _suite(_case("initializationError", ERROR))}, compat, "RUN-1", {"source_digest": "s"}, java=True)
     assert errors == [] and rows[0]["status"] == "ERROR"
     assert [(row["case_id"], row["status"]) for row in rows[0]["rows"]] == [("TC-1", "ERROR"), ("TC-2", "ERROR")]
+
+
+def test_a_class_row_marks_every_row_of_a_group_that_ran() -> None:
+    compat = _java(("one",), {"one": ["TC-1", "TC-2"]})
+    data = _suite(_case("one()[1]"), _case("one()[2]", FAILURE), _case("executionError", ERROR))
+    rows, errors = run_tests.records_from_snapshots({Path("a.xml"): data}, compat, "RUN-1", {"source_digest": "s"}, java=True)
+    assert errors == [] and rows[0]["status"] == "FAILED" and [row["status"] for row in rows[0]["rows"]] == ["ERROR", "FAILED"], rows
 
 
 def test_a_part_of_a_group_with_a_class_row_is_refused() -> None:
@@ -158,10 +169,12 @@ def test_a_mismatch_names_the_way_to_close_without_a_result_and_it_works(tmp_pat
     assert (run["project"] / "src/test/java/sample/ProductsTest.java").is_file()  # the tests stay
 
 
-def test_words_from_a_report_are_one_visible_line(tmp_path: Path) -> None:
-    run, word = _maven(tmp_path)
-    _surefire(run, word, _case("a&#10;b&#8238;c" + "x" * 300, "", "sample.ProductsTest"), _case("Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345", "", "sample.ProductsTest"))
-    _code, out = _ingest(run)
-    said = out["message"] + out["fix"]
-    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "‮" not in said and "abcdefghijklmnopqrstuvwxyz" not in said, said
-    assert "x" * 201 not in said, said
+def test_words_from_a_report_are_one_visible_line() -> None:
+    _statuses, errors = _match(_java(), _suite(_case("a&#10;b&#8238;c" + "x" * 300)))
+    said = next(error for error in errors if error.startswith(run_tests.RENAMED))
+    assert "‮" not in said and "\n" not in said and "a b" in said and "x" * 201 not in said, ascii(said)
+
+
+def test_a_secret_in_a_report_name_is_not_shown() -> None:
+    _statuses, errors = _match(_java(), _suite(_case("password=Qx7!vRt9pLm2")))
+    assert not any("Qx7" in error for error in errors) and any("значение скрыто" in error for error in errors), errors
