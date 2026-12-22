@@ -287,9 +287,9 @@ def test_a_testcase_of_another_class_is_not_called_a_display_name() -> None:
 
 def test_a_report_named_by_text_gets_no_advice_to_run_the_same_command_again() -> None:
     named = ["unmatched JUnit testcase", "testcase of a reviewed class is named by text, not by a method: «p.GroupTest» → «lists them»"]
-    words = _mismatch_way_out(named, {"p.GroupTest": ['@DisplayName("lists them")']}, "запустите ещё раз", "mvn test", "ingest --no-reports")
-    assert words.startswith("тесты после materialize не правят") and "mvn test" not in words, words
-    assert _mismatch_way_out(["unmatched JUnit testcase"], {}, "запустите ещё раз", "mvn test", "ingest --no-reports").startswith("запустите ещё раз. Команда: mvn test. ")
+    words = _mismatch_way_out(named, {"p.GroupTest": ['@DisplayName("lists them")']}, "запустите ещё раз", "mvn test", str)
+    assert words.startswith("отчёты не те тесты, что рецензированы: тесты после materialize не правят") and "mvn test" not in words, words
+    assert ": запустите ещё раз. Команда: mvn test. " in _mismatch_way_out(["unmatched JUnit testcase"], {}, "запустите ещё раз", "mvn test", str)
 
 
 def test_a_gradle_row_naming_another_case_id_is_an_error() -> None:

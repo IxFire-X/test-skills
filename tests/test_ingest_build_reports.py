@@ -276,7 +276,7 @@ def test_collection_failure_names_the_error(tmp_path: Path, capsys: pytest.Captu
     assert out["reason"] == "INGEST_REPORT_MISMATCH" and "не импортируется" in out["fix"] and "tests/test_generated.py" in out["fix"], out
     assert "ModuleNotFoundError: No module named 'nosuchlib_zz'" in out["fix"] and "--no-reports --reason TESTS_NOT_STARTED" in out["fix"], out["fix"]
     closed = cli("ingest", "--project", str(project), "--run", run_root.name, "--no-reports", "--reason", "TESTS_NOT_STARTED")  # the advice, done literally
-    assert closed[0] in (0, 1) and closed[1]["verdict"] == "NOT_RUNNABLE", closed
+    assert closed[1]["status"] == "ok" and closed[1].get("verdict") == "NOT_RUNNABLE", closed
     assert not (project / "tests" / "test_generated.py").exists()  # the tests are taken out
 
 
@@ -290,3 +290,24 @@ def test_collection_failure_of_a_foreign_file_keeps_the_usual_words(tmp_path: Pa
     path.write_text(f'<testsuites><testsuite name="{suite}" tests="1"><testcase classname="" name="tests.test_other">{error}</testcase></testsuite></testsuites>', encoding="utf-8")
     _code, out = _pytest_ingest(project, run_root, capsys)
     assert out["reason"] == "INGEST_REPORT_MISMATCH" and "не импортируется" not in out["fix"] and "запустите команду из materialize" in out["fix"], out["fix"]
+
+
+def _collection(text: str, classname: str = "", name: str = "tests.test_g", message: str = "collection failure", tag: str = "error") -> list[str]:
+    body = f'<{tag} message="{message}">{text}</{tag}>'
+    return _match(_python(), _suite(_case(name, body, classname)), java=False)[1]
+
+
+def test_the_line_of_a_syntax_error_is_the_error_not_the_place() -> None:
+    text = "E     File &quot;/p/tests/test_g.py&quot;, line 3&#10;E       def (&#10;E   SyntaxError: invalid syntax"
+    assert any(error == f"{run_tests.COLLECTION}tests/test_g.py → «SyntaxError: invalid syntax»" for error in _collection(text)), _collection(text)
+
+
+def test_the_line_of_an_import_error_goes_through_the_secret_rules() -> None:
+    errors = _collection("E   ImportError: password=Qx7!vRt9pLm2")
+    assert any("значение скрыто" in error for error in errors) and not any("Qx7" in error for error in errors), errors
+
+
+@pytest.mark.parametrize("row", [{"classname": "tests.test_g"}, {"name": "tests.test_other"}, {"name": "test_g"}, {"message": "boom"}, {"tag": "failure"}],
+                         ids=["a class name", "another file", "a part of the name", "another message", "a failure"])
+def test_no_other_row_is_called_a_file_that_does_not_import(row: dict[str, str]) -> None:
+    assert not any(error.startswith(run_tests.COLLECTION) for error in _collection("E   ImportError: x", **row))

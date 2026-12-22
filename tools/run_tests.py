@@ -1334,6 +1334,25 @@ def report_word(text: str, limit: int = 200) -> str:
     return f"«{line[:limit]}{'…' if len(line) > limit else ''}»"
 
 
+COLLECTION = "a generated file does not import: "  # followed by path → «the line of the error»
+
+
+def collection_failure(cases: Sequence[JUnitCase], bindings: Mapping[tuple[str, str], Mapping[str, Any]]) -> str | None:
+    """pytest writes one row for a file it could not import — no classname, the name the dotted module of the file, "collection failure" — and runs none of its tests.  Only a
+    file of ours is named: ``path → «the first E …Error line»``."""
+    for case in cases:
+        if case.classname or case.status != "ERROR" or case.message != "collection failure":
+            continue
+        for binding in bindings.values():
+            relative = str(binding.get("relative_path") or Path(binding["path"]).as_posix()).replace("\\", "/")
+            if case.name != relative.removesuffix(".py").replace("/", "."):
+                continue
+            words = (line[1:].strip() for line in case.failure_text.splitlines() if line.startswith("E "))
+            error = next((line for line in words if line.split(":", 1)[0].endswith(("Error", "Exception")) and " " not in line.split(":", 1)[0]), "")
+            return f"{relative} → {report_word(error) if error else 'ошибка не названа, прочтите вывод pytest'}"
+    return None
+
+
 def classify_evidence(evidence: Sequence[Mapping[str, Any]], *, controller_timed_out: bool) -> str:
     """The verdict of the rows ``match_junit_cases`` gave for every required pair: an exact framework failure is authoritative
     even after a controller timeout; a clean report after it is not (the process end is unknown), nor is a skipped test."""
@@ -1435,6 +1454,8 @@ def match_junit_cases(
         observed[pair] = [with_class(max(observed[pair], key=severity.__getitem__) if observed[pair] else None, status)]
     if strict and unmatched:
         errors.append("unmatched JUnit testcase")
+        if not java and (broken := collection_failure(unmatched, compatibility.bindings)) is not None:
+            errors.append(f"{COLLECTION}{broken}")
         classes = {binding["locator"].get("class_fqn") for binding in compatibility.bindings.values()} if java else set()
         reviewed = [case for case in unmatched if case.classname in classes]
         named = next((case for case in reviewed if _ROW_NAME.match(case.name) is None), None)

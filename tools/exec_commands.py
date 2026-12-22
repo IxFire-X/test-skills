@@ -14,7 +14,7 @@ import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from tools.stack_catalog import walk_confined
 from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, fix_for
@@ -24,6 +24,7 @@ from tools.names import VERDICT_ACCEPTED
 from tools.run_scan import HostStop, command_token
 from tools.run_tests import (
     ProcessOutcome,
+    COLLECTION,
     RENAMED,
     python_test_ids,
     process_evidence_row as _core_process_row,
@@ -1291,20 +1292,25 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
     return int(closed["exit_code"])
 
 
-def _mismatch_way_out(problems: Sequence[str], sources: Mapping[str, Sequence[str]], again: str, command: str, close: str) -> str:
-    """The ways out of a report that is not the reviewed tests: run again, and where that gives the same, close the attempt with no result (*close*; the tests stay).  A testcase the
-    build names by text is named so again — by @DisplayName where the reviewed tests carry one (*sources*, ``generated_sources``: the tests are not edited after materialize), else
-    by a setting of the project."""
-    named = next((problem.removeprefix(RENAMED) for problem in problems if problem.startswith(RENAMED)), None)
-    closing = f"закрыть попытку без результата (тесты останутся в проекте): {close}"
+def _mismatch_way_out(problems: Sequence[str], sources: Mapping[str, Sequence[str]], again: str, command: str, close: Callable[[str], str]) -> str:
+    """The words and the ways out of a report that is not the reviewed tests: run again, and where that gives the same, close the attempt with no result (``close(reason)``: the
+    command of it).  A file that does not import ran no test: a library or a setting is mended by the person, a test is not edited after materialize.  A testcase the build names
+    by text is named so again — by @DisplayName where the reviewed tests carry one (*sources*, ``generated_sources``), else by a setting of the project."""
+    broken = next((problem.removeprefix(COLLECTION) for problem in problems if problem.startswith(COLLECTION)), None)
+    if broken is not None:
+        path, _, error = broken.partition(" → ")
+        return (f"тесты не запустились: файл {path} не импортируется — {error}. Если не хватает библиотеки или настройки окружения, это поправляет человек (файлы проекта не менять), "
+                f"затем та же команда и ingest. Если ошибка в самом тесте, его после materialize не правят: {close('TESTS_NOT_STARTED')} — тесты уберутся из проекта. Команда: {command}")
+    head, named = "отчёты не те тесты, что рецензированы", next((problem.removeprefix(RENAMED) for problem in problems if problem.startswith(RENAMED)), None)
+    closing = f"закрыть попытку без результата (тесты останутся в проекте): {close('RESULT_UNAVAILABLE')}"
     if named is None:
-        return f"{again}. Команда: {command}. Если повтор даст то же — {closing}"
+        return f"{head}: {again}. Команда: {command}. Если повтор даст то же — {closing}"
     if any("@DisplayName" in line for lines in sources.values() for line in lines):
-        return ("тесты после materialize не правят, та же команда даст те же имена: уберите @DisplayName из автотестов и начните новый прогон тем же scan --new-run. "
+        return (f"{head}: тесты после materialize не правят, та же команда даст те же имена: уберите @DisplayName из автотестов и начните новый прогон тем же scan --new-run. "
                 f"Эту попытку можно {closing}")
     of_class, _, name = named.partition(" → ")
-    return (f"сборка записала тест класса {of_class} под именем {name}, а не по имени метода (например, в проекте настроен генератор имён тестов JUnit). Повторный запуск даст то же. "
-            f"Можно {closing}")
+    return (f"{head}: сборка записала тест класса {of_class} под именем {name}, а не по имени метода (например, в проекте настроен генератор имён тестов JUnit). "
+            f"Повторный запуск даст то же. Можно {closing}")
 
 
 def _ingest_statement(project: Path, coordinates: Mapping[str, Any], carriers: Mapping[str, Any], request: Any, printed: Mapping[str, Any],
@@ -1479,8 +1485,8 @@ def cmd_ingest(args: Any) -> int:
     problems = report_set_problems(snapshots, compatibility, source, language)
     if problems:
         way_out = _mismatch_way_out(problems, generated_sources(compatibility, carriers["automation"]), again, command_text,
-                                    _pipeline_line("ingest", project, root.name, "--no-reports", "--reason", "RESULT_UNAVAILABLE"))
-        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", "; ".join(problems[:3]), f"отчёты не те тесты, что рецензированы: {way_out}",
+                                    lambda reason: _pipeline_line("ingest", project, root.name, "--no-reports", "--reason", reason))
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", "; ".join(problems[:3]), way_out,
                                reports=[path.relative_to(project).as_posix() for path, _info in fresh][:10])
     ran_at, duration = _ran_at_and_duration(snapshots, fresh)
     run_id = "RUN-" + hashlib.sha256((digest + "\n" + "\n".join(sorted(row["digest"] for row in _report_digest_evidence(snapshots, module_root)))).encode("utf-8")).hexdigest()[:32]
