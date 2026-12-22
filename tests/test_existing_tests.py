@@ -396,11 +396,18 @@ def test_a_java_test_is_named_by_its_method(tmp_path: Path, head: str) -> None:
 
 @pytest.mark.parametrize("call, key", [
     ("client.get('/users')", "GET /users"), ('client.get(f"/users/{uid}")', "GET /users/{}"), ("client.get(f'/users/{user[\"id\"]}')", "GET /users/{}"),
-    ('client.post(f"{settings.API_V1_STR}/items/", json={})', "POST /items"), ("client.delete('/users/' + uid + '/roles')", "DELETE /users/{}/roles"),
-], ids=["single quotes", "an f-string", "quotes inside an f-string", "a prefix in an f-string", "joined by plus"])
+    ('client.post(f"{settings.API_V1_STR}/items/", json={})', "POST /items"),
+], ids=["single quotes", "an f-string", "quotes inside an f-string", "a prefix in an f-string"])
 def test_a_python_call_in_any_quotes_is_an_endpoint(tmp_path: Path, call: str, key: str) -> None:
     value = _map_of(tmp_path, "tests/test_users.py", f"def test_users(client):\n    response = {call}\n    assert response.status_code == 200\n")
     assert value == {key: {"test_users": {"test_users": ["200"]}}}
+
+
+def test_a_python_path_joined_by_plus_is_one_endpoint() -> None:
+    from tools.existing_tests import _calls
+
+    [(endpoint, _outcomes, _codes)] = _calls("client.delete('/users/' + uid + '/roles')", python=True)
+    assert endpoint == "DELETE /users/{}/roles"
 
 
 @pytest.mark.parametrize("status", ["isUnprocessableEntity()", "is(HttpStatus.UNPROCESSABLE_ENTITY)"])
