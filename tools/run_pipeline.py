@@ -26,7 +26,7 @@ from tools.run_facts import (
     style_notes as _style_notes,
 )
 from tools.run_lock import JournalRefusal
-from tools.stages import stops_on_drift
+from tools.stages import RULES_UPDATED, stops_on_drift
 from tools.project_inventory import (
     ContextSelectionError,
     ContextStop,
@@ -142,13 +142,17 @@ def _skillsrc_receipt_exit(project: Path, run_root: Path, receipt: Mapping[str, 
     return None
 
 
-def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[str], closing: bool | str = False, stops: bool | str = True) -> dict[str, Any]:
+def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[str], closing: bool | str = False, stops: bool | str = True,
+                  updated: bool = False) -> dict[str, Any]:
     """The changed paths (never bytes) and what the run does: stops (mode B) or goes on by the snapshot (cases-only); ``closing``: ``finish`` closes the run,
     ``"gate"``: ``materialize`` has closed it."""
     request = manifest.get("scan_request")
     command = _scan_command(project, request, extra=("--new-run",)) if isinstance(request, Mapping) else None
     again = command or "scan с теми же --module, --docs, --profile и флагом --new-run"
-    if closing:
+    if updated:  # another version of the package froze the run: no word of a file changed by a hand
+        fix = ("прогон закрыт: " if closing else "") + RULES_UPDATED + (", начните новый прогон: " if closing or stops else
+                                                                          "; этот прогон идёт по снимку на момент scan, чтобы взять новые правила, начните новый прогон: ")
+    elif closing:
         fix = ("прогон закрыт: проект изменился после scan; чтобы учесть изменения, начните новый прогон: " if closing == "gate" else
                "прогон закрыт: он шёл по снимку проекта на момент scan; чтобы учесть изменения, начните новый прогон: ")
     elif stops == "files":  # a cases-only run stopped by a file of its context
@@ -158,7 +162,7 @@ def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[
     else:
         fix = "прогон идёт по снимку проекта на момент scan; изменённый файл контекста остановит шаг; чтобы учесть изменения, начните новый прогон: "
     fix += again
-    return {"changed": list(changed), "fix": fix, **({"command": command} if command else {})}
+    return {"changed": list(changed), "fix": fix, **({"command": command} if command else {}), **({"rules_changed": True} if updated else {})}
 
 
 _SECOND_PASS = {
@@ -236,7 +240,7 @@ def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attemp
             + "начни новый прогон тем же scan с --new-run (команда — drift.command в status)")}}
     if result.get("status") == "UNCHANGED":
         return {}
-    return {"drift": _drift_report(project, manifest, result.get("changed") or [], closing, stops_on_drift(attempt.get("policy_profile")))}
+    return {"drift": _drift_report(project, manifest, result.get("changed") or [], closing, stops_on_drift(attempt.get("policy_profile")), bool(result.get("rules_changed")))}
 
 
 @one_closure
@@ -772,7 +776,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     drift.update(_status_repair_files(project, root, state, attempt) if open_run else {})
     result = _durable_status(project, root, stage="status", **drift)  # next_action: only mode B stops on a drift of its own; a cases-only run stops on a file of its context
     if result["state"] == "drift" and "drift" in result and not stops_on_drift(result.get("policy_profile")):
-        result["drift"] = _drift_report(project, run["manifest"], result["drift"]["changed"], stops="files")
+        result["drift"] = _drift_report(project, run["manifest"], result["drift"]["changed"], stops="files", updated=bool(result["drift"].get("rules_changed")))
     if result["state"] == "closure" and result.get("recovery") and "drift" in result:  # the circle answers the drift with the closing: no second way out (a new scan ends the run) beside it
         result["drift"] = {"changed": result["drift"].get("changed", [])}
     if attempt is not None:

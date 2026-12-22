@@ -47,11 +47,21 @@ def state_of(stage_instance_id: str) -> str:
 _RECOVERY = {
     "files": "файлы проекта изменились после scan: верните их — тогда прогон продолжится; пока они изменены, первый materialize закроет прогон, а ingest после materialize откажет; или начните новый прогон тем же scan с --new-run (drift.command)",
     "files_cases": "файлы проекта изменились после scan: верните их — тогда прогон продолжится; или начните новый прогон тем же scan с --new-run (drift.command)",  # a cases-only run: no materialize
+    "rules": "пакет обновился, правила стали строже, начните новый прогон тем же scan с --new-run (drift.command)",
+    "rules_repair": "пакет обновился, правила стали строже: починка не начнётся; закройте прогон по первому запуску командой finish (он закроет его как не "
+                    "принятый); новый прогон — после закрытия",
     "files_repair": "файлы проекта изменились после scan: починка не начнётся — тесты правились бы по старому снимку; закройте прогон по первому запуску командой finish (он закроет его как не принятый); новый прогон — после закрытия",
     "files_repair_tests": "файлы тестов или проекта изменили после запуска ({files}): починка не начнётся — тесты правились бы поверх правки человека; закройте прогон по первому запуску командой finish (он закроет его как не принятый, правка в файлах останется как есть)",
     "run": "файлы прогона не прошли проверку (evidence_errors): они повреждены или изменились; продолжать нельзя — начните новый прогон тем же scan с --new-run",
     "unknown": "стадия не распознана: ничего не выполняй, покажи человеку этот вывод status",
 }
+
+
+RULES_UPDATED = "пакет обновился, правила стали строже"  # the drift of a run another version of the package froze: never «you changed files»
+
+
+def _of_other_rules(facts: Mapping[str, Any]) -> bool:
+    return bool((facts.get("drift") or {}).get("rules_changed"))
 
 
 def stops_on_drift(policy_profile: object) -> bool:
@@ -83,8 +93,11 @@ def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:
         state, verb = "closure", "finish"  # the project that changed since, a test file that a person edited, the drift an ingest asked again found: the closing, never a new scan that would end the run
         files = list(facts.get("repair_files") or ())
         recovery = (_RECOVERY["files_repair_tests"].format(files=", ".join(files[:3]) + (f" и ещё {len(files) - 3}" if len(files) > 3 else "")) if files else _RECOVERY["files_repair"])
+        if _of_other_rules(facts) and (not files or files == [RULES_UPDATED]):
+            recovery = _RECOVERY["rules_repair"]
     elif facts.get("stop_reason") == "EVIDENCE_UNVERIFIED" or (facts.get("drift") and stops_on_drift(facts.get("policy_profile"))) or tuple(step) == DRIFT:
-        state, verb, recovery = "drift", "scan", _RECOVERY[("files" if stops_on_drift(facts.get("policy_profile")) else "files_cases") if facts.get("drift") else "run"]
+        state, verb = "drift", "scan"
+        recovery = _RECOVERY[("rules" if _of_other_rules(facts) else "files" if stops_on_drift(facts.get("policy_profile")) else "files_cases") if facts.get("drift") else "run"]
     elif facts.get("scan_cut"):
         state, verb = SCAN
     elif facts.get("scope_pause") and facts.get("after_marker"):

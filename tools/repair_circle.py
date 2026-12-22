@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import autotest_guard, quarantine
+from tools.stages import RULES_UPDATED
 
 REPAIR_OFFERED = False  # step 3b: the one line that turns the circle on
 GENERATOR_STAGE = "tc-to-autotest:repair"  # the stages of the circle: the repairing model and the reviewer of its answer
@@ -212,6 +213,8 @@ def _project_changed(project: Path, root: Path, attempt_id: str) -> list[str]:
         return [f"файлы проекта не сверить со снимком scan ({str(error)[:80]})"]
     if checked.get("status") == "UNCHANGED":
         return []
+    if checked.get("rules_changed"):
+        return [RULES_UPDATED]
     names = [str(item) for item in checked.get("changed") or []]
     return [f"файлы проекта изменились после scan: {', '.join(names[:5]) or 'входы снимка'}{' и ещё ' + str(len(names) - 5) if len(names) > 5 else ''}"]
 

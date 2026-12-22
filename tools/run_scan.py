@@ -31,6 +31,7 @@ from tools.run_store import CLOSURE_CACHE, earlier_run_note, run_roots
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
+    _content_digest,
     _plain_project_file,
     context_filter,
     select_context_batches,
@@ -1092,8 +1093,25 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         adapter_parameters=parameters, runtime_identity_value=identity, policy_profile=policy, project_root=project,
     )
     if vanished is None:
-        return result
+        return _of_the_rules(project, baseline, current, result)
     return {**result, "status": "DECLARED_INPUT_DRIFT", "changed": [vanished, *(result.get("changed") or [])]}
+
+
+def _of_the_rules(project: Path, baseline: Mapping[str, Any], current: Mapping[str, Any], result: Mapping[str, Any]) -> Mapping[str, Any]:
+    """``result`` with ``rules_changed`` where the drift is of another version of the package: another scanner froze the baseline, and no file that differs
+    was changed by a hand — each is as ``scan`` froze it, or one the rules of this version take and the former ones left out."""
+    from tools.drift_scan import scanner_digest
+
+    if result.get("status") == "UNCHANGED" or not result.get("changed") or baseline.get("scanner_digest") == scanner_digest():
+        return result
+    frozen = {str(row["project_path"]): row["content_digest"] for key in ("inputs", "secret_inputs", "binary_inputs") for row in baseline.get(key) or []}
+    taken = {str(row["project_path"]) for row in current["files"]}
+    root = project.resolve()
+    for path in map(str, result["changed"]):
+        file = _plain_project_file(root, path)
+        if (file is None or _content_digest(file) != frozen[path]) if path in frozen else path not in taken:
+            return result
+    return {**result, "rules_changed": True}
 
 
 def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
