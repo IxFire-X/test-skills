@@ -52,7 +52,7 @@ def _visible(text: str) -> Iterator[tuple[int, str]]:
         head = line.lstrip()[:3]
         if fence:
             fence = "" if head == fence else fence
-        elif head in ("```", "~~~"):
+        elif head == "~~~" or (head == "```" and "`" not in line.lstrip().lstrip("`")):  # ```x``` on a line of its own is no fence: it closes itself
             fence = head
         else:
             yield number, _CODE.sub(" ", line.rstrip("\r"))

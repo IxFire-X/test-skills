@@ -31,6 +31,7 @@ def _found(text: str):
     ("```\n![a](x.png)\n```\n`![b](y.png)`", []),
     ("[![build](https://ci/badge.svg)](https://ci)\n[![a][i]][l]\n<a href=\"u\"><img src=\"b.png\"></a>", []),
     ("[текст](x.png) и <image>", []),
+    ("```x``` — пример\n![a](x.png)", [2]),
 ])
 def test_what_counts_as_a_picture(text: str, lines: list[int]) -> None:
     assert _found(text).lines == lines
@@ -93,7 +94,7 @@ def test_ready_and_scan_say_the_pictures_and_the_figure_that_is_not_there(tmp_pa
     assert row["level"] == "WARN" and "картинок: 1 (docs/r.md, строка 3)" in row["message"] and "называет рис. 3" in row["message"], row
     assert "текстом под картинкой" in row["fix"], row
     out = _scan(capsys, project)
-    assert "пакет их не читает" in out and "называет рис. 3" in out and "впишите такие правила" in out, out
+    assert "пакет их не читает" in out and "называет рис. 3" in out and "впишите такие правила" in out and ".;" not in out, out
 
 
 def test_a_document_without_pictures_gets_no_new_line(tmp_path: Path) -> None:
