@@ -104,3 +104,19 @@ def test_a_repeat_chosen_again_replaces_what_was_carried(pack: Path, tmp_path_fa
     _command("finish", "--project", str(source["project"]), "--run", root.name)
     said = _command("select", "--project", str(source["project"]), "--run", root.name, "--keep-all", "--yes")
     assert said["written"] and not (root / "selection.json").exists(), said
+
+
+def test_finish_of_a_repeat_builds_the_file_of_the_choice_by_the_template(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    from tests.test_finish_zephyr import _template_in
+    from tools.zephyr_template_export import files_to_load
+
+    source = _source(pack, tmp_path_factory.mktemp("sel-template"), "3")
+    root, attempt_id = _all_carried(pack, source)
+    _accepted_by_review(pack, root, attempt_id)
+    _template_in(source["project"])
+    said, report = _finished(source["project"], root)
+    file = said["zephyr_file"]
+    assert file["state"] == "built" and file["choice"]["state"] == "applied" and "command" not in file, said
+    name = Path(files_to_load(file)[0]).name
+    assert name.endswith(".zephyr-import.выбор.csv") and name in said["human_summary"] and name in report, said
+    assert [path.name for path in sorted((root / "published").glob("*.zephyr-import*.csv"))] == [name]
