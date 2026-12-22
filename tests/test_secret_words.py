@@ -10,6 +10,7 @@ import pytest
 from tests.test_phase2_scan import _project
 from tests.test_scan_exclusions import _write
 from tests.test_task_docs_context import _scan
+from tools import run_pipeline, run_scan
 
 V = "Qw3rty" + "Zx9"  # invented
 TOKEN = "Zk3q9" + "Lm2Xv" * 6
@@ -113,3 +114,18 @@ def test_a_header_outside_the_named_section_of_a_document_is_not_said(tmp_path: 
     _write(module, "docs/to_do/T1/spec.md", f"# Задача\n\nТекст.\n\n# Прочее\n\nAuthorization: Bearer {TOKEN}\n")
     scan = _scan(project, monkeypatch, [DOC + "#Задача"])
     assert not [line for line in scan["warnings"] if "заголовка" in line]
+
+
+def test_only_the_header_of_the_named_section_is_numbered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, module = _project(tmp_path)
+    _write(module, "src/app.py", "X = 1\n")
+    _write(module, "docs/to_do/T1/spec.md", f"# Задача\n\nAuthorization: Bearer {TOKEN}\n\n# Прочее\n\nAuthorization: Bearer {TOKEN[::-1]}\n")
+    scan = _scan(project, monkeypatch, [DOC + "#Задача"])
+    [said] = [line for line in scan["warnings"] if "заголовка" in line]
+    assert "строка 3," in said
+
+
+def test_a_refusal_with_a_rule_of_secrets_carries_it_into_the_answer() -> None:
+    stop = run_scan.HostStop("TASK_DOC_OUTSIDE_CONTEXT", "документ не получен")
+    stop.rule = "token-assignment-v1"
+    assert run_pipeline._cause_of(stop) == {"rule": "token-assignment-v1"}
