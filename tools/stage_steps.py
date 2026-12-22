@@ -115,7 +115,7 @@ def _generator_steps(root: Path) -> list[dict[str, Any]]:
         if batch["batch_id"] in carried and not _events(state, attempt_id, step["stage"], "MODEL_RESPONSE_RECEIVED"):
             step["by_code"] = True
         if pilot_state.batch_ordinal(batch) > 1:  # the capabilities of the batches before it are its fifth input, published by the code before its request
-            step["before"] = lambda batch_id=batch["batch_id"]: pilot_state.publish_prior_capabilities(root, attempt_id, batch_id)
+            step["before"] = lambda like=None, batch_id=batch["batch_id"]: pilot_state.publish_prior_capabilities(root, attempt_id, batch_id, like)
         if steps and not steps[-1]["done"]:
             later = len(steps) > 1 and steps[0]["done"]
             if later and waves is None:
@@ -780,7 +780,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
             "без --reuse-from, ревьюер отдельным субагентом и --fresh-context yes") from refused
     state = pilot_state.derive_state(root) if opened else state
     requested = _events(state, attempt_id, stage, "MODEL_REQUESTED")
-    prior = step["before"]() if "before" in step else None  # the capabilities of the earlier batches: published once, the same value again changes nothing — and the agent sees them in each call
+    prior = step["before"](reuse_from) if "before" in step else None  # the capabilities of the earlier batches: published once, the same value again changes nothing — and the agent sees them in each call
     request = (pilot_state.read_model_request(root, attempt_id, stage, str(requested[-1]["artifact_digest"])) if requested else
                pilot_state.publish_model_request(root, attempt_id, stage, model_id=model_id, invocation_id=invocation_id or step.get("invocation") or stage.replace(":", "-"), input_digests=step["input_digests"],
                                                  reuse_from=reuse_from))

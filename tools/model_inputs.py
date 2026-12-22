@@ -21,6 +21,7 @@ from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.schema_validation import StrictJsonError, loads_json_strict
+from tools.run_journal import is_left
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     DIGEST as _DIGEST,
     PRIOR_KIND as _PRIOR_KIND,
@@ -527,7 +528,22 @@ def publish_imported_cases(run_root: Path, attempt_id: str) -> dict[str, Any]:
 
 
 @closure_cached
-def publish_prior_capabilities(run_root: Path, attempt_id: str, batch_id: str) -> dict[str, Any]:
+def _source_capabilities(project: Path, run_id: str, batch_id: str) -> Mapping[str, Any] | None:
+    """What the request of the batch took in the run it is repeated from — its composition and the batches its receipt names; None where that does not read (the
+    limit of this run says then, and the inputs are compared with the source's all the same)."""
+    from tools.output_guard import run_name  # the id is judged by its text before a path is built from it
+
+    try:
+        root = project / ".pilot-runs" / run_name(run_id)
+        with run_lock.for_one_read(project, root.resolve(), None):
+            state = derive_state(root)
+            attempt_id = str(state["attempts"][-1]["attempt_id"])
+            return _read_attempt_receipt_with_state(project, root, state, attempt_id, _PRIOR_KIND + batch_id, "ARTIFACT_PUBLISHED")["record"]["prior_capabilities"]
+    except (ValueError, OSError, KeyError, TypeError, IndexError):
+        return None
+
+
+def publish_prior_capabilities(run_root: Path, attempt_id: str, batch_id: str, like: str | None = None) -> dict[str, Any]:
     """Publish the fifth tc-generator input of batch k>=2 — built from the journal, one receipt per batch; the same value
     again changes nothing, another one is refused."""
     project, root = _run_root(run_root)
@@ -541,8 +557,9 @@ def publish_prior_capabilities(run_root: Path, attempt_id: str, batch_id: str) -
         except (ValueError, OSError, KeyError):
             prior = None  # the file is there, its publication is not — below it is finished (same bytes) or refused (other bytes)
     # what the receipt says it took stands as it was written (the batches it names, a limit changed since does not change it); a first one takes what the run froze and the journal has
-    value = _prior_capabilities_value(project, root, state, attempt_id, batch_id, prior.get("composition") if prior is not None else BY_LIMIT,
-                                      _named_batches(prior) if prior is not None else None)
+    said = prior if prior is not None else _source_capabilities(project, like, batch_id) if like else None  # *like*: the run the batch is repeated from
+    value = _prior_capabilities_value(project, root, state, attempt_id, batch_id, said.get("composition") if said is not None else BY_LIMIT,
+                                      _named_batches(said) if said is not None else None)
     if target.exists():
         if prior is not None and prior != value:
             raise ValueError(f"GENERATOR_INPUT_CONFLICT: the batch {batch_id} already has other prior capabilities; another one needs "
@@ -707,14 +724,20 @@ def _run_source(project: Path, run_id: str, whole: bool = True, wait: float | No
                     _strict(run_id, f"model-stage-artifacts ({stage})", lambda: _read_model_stage_artifact_with_state(project, root, state, attempt_id, stage, response))
                 return {"run_id": run_id, "root": root, "state": state, "attempt": attempt, "stages": stages, "pack": stages["context-marker:baseline"][0].get("skill_pack_digest"),
                         "verdict": _strict(run_id, "model-stage-artifacts (tc-reviewer:canonical)", lambda: _review_verdict(project, root, state, attempt_id)),
-                        "drift": _has_drifted(state, attempt_id)}
+                        "drift": _has_drifted(state, attempt_id), "left": is_left(state["events"], attempt_id)}
         raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: {say(reason_for('NO_SOURCE'))} — в прогоне {run_id} нет записанной разметки")
 
 
-def _source_refusal(source: Mapping[str, Any], module: str, family: str = "marker") -> Refusal | None:
+# what a run left before the review of its cases still gives (v0.11, В24): no review judged them — the review of the new run does, over the whole set.
+# A carry of groups, the choice, the review, the rework and the autotests take nothing from it.
+_LEFT_GIVES = ("marker", "plan", "batch")
+
+
+def _source_refusal(source: Mapping[str, Any], module: str, family: str = "marker", take_left: bool = False) -> Refusal | None:
     if source["attempt"].get("module") != module:
         return reason_for("OTHER_MODULE", module=source["attempt"].get("module"))
-    if family != "automation" and source["verdict"] not in (*ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ"):  # the autotests are bound to the cases by the input of the request, not by the verdict
+    if (family != "automation" and source["verdict"] not in (*ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ")
+            and not (take_left and source.get("left") and family in _LEFT_GIVES)):  # the autotests are bound to the cases by the input of the request, not by the verdict
         return reason_for("REVIEW_NOT_ACCEPTED", verdict=source["verdict"] or "ревью нет")
     if source["drift"]:
         return reason_for("DRIFT")
@@ -842,6 +865,8 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
     by a reviewer that said fresh (the word of a new run is another one: the answer would look independent there).  For the review also: the new run holds the very
     same answers, plan and candidate — the one input of the request that cannot be compared whole is ``package_digest`` (it holds the path of the published set)."""
     run_id, sroot, satt = source["run_id"], source["root"], str(source["attempt"]["attempt_id"])
+    if source.get("left") and family in _LEFT_GIVES:  # there is no review to have accepted them: the answers are read by the digests of the source's journal
+        return None
     from tools.review_canaries import codeword_state
 
     ledger = _strict(run_id, "reviewer-session-ledgers", lambda: read_reviewer_session_ledger(sroot, satt))
@@ -931,7 +956,7 @@ def _checked_source(project: Path, root: Path, state: Mapping[str, Any], attempt
         raise ModelReuseRefused("MODEL_REUSE_REFUSED: тот же прогон — переиспользуется только прошлый прогон")
     source = _run_source(project, run_id, whole=False)  # the journal, the markers and the verdict: what the refusals that need no answer read
     pack = skill_pack_digest()
-    refused = _source_refusal(source, str(attempt.get("module")), family)
+    refused = _source_refusal(source, str(attempt.get("module")), family, take_left=True)
     differences: list[dict[str, Any]] = []
     if refused is None and family == "marker":  # its own inputs only, before its answer is read strictly: a changed file of the context is «входы иные», not a source that does not read
         differences = _marker_differences(project, root, state, attempt, source, _marker_inputs(root, state, attempt), _marker_base(source))
@@ -1021,7 +1046,8 @@ def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id:
     ``{"cases": why}`` for all of them, ``{"automation": why}`` for the autotests alone."""
     attempt = _attempt_of(state, attempt_id)
     stages = source["stages"]
-    asked = ["plan", *(stage for stage in stages if reuse_family(stage) == "batch"), "tc-reviewer:canonical", *([_REWORK_STAGE, _REWORK_REVIEW_STAGE] if _REWORK_REVIEW_STAGE in stages else [])]
+    batches = [stage for stage in stages if reuse_family(stage) == "batch"]
+    asked = ["plan", *batches] if source.get("left") else ["plan", *batches, "tc-reviewer:canonical", *([_REWORK_STAGE, _REWORK_REVIEW_STAGE] if _REWORK_REVIEW_STAGE in stages else [])]
     try:
         changed = [] if (why := _pack_refusal(source, asked, skill_pack_digest())) else _input_differences(source, root, attempt)  # the package first; the cases ask the baseline too: the .skillsrc, the profile, the module, the style samples
         why = why or (_inputs_refusal(changed) if changed else _outcome_refusal(source, "plan") or _cases_refusal(project, root, state, attempt_id, source, "plan"))
@@ -1033,6 +1059,9 @@ def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id:
     def row(stage: str, **more: Any) -> dict[str, Any]:
         return {"stage": stage, **more, "command": command(stage)}
 
+    if source.get("left"):  # the plan and the ready batches alone, in the order of the source — the batch after a rejected one too, its repeat before the new one
+        ready = [row(stage, response_digest=stages[stage][1]) for stage in batches]
+        return ([row("plan"), *ready], {}) if ready else ([], {"cases": reason_for("LEFT_NO_BATCH")})
     self_review = not all(source["boundary"]["host_isolation"][name] for name in ("fresh_context", "distinct_invocations"))
     consent = {"needs": "согласие человека на SELF: scan --accept-self-review, review.self в .skillsrc или --accept-self-review на этом шаге"}
     rows = [row("plan"), *(row(stage, response_digest=source["stages"][stage][1]) for stage in source["stages"] if reuse_family(stage) == "batch"),
@@ -1091,7 +1120,7 @@ def _marker_offer(project: Path, root: Path, state: Mapping[str, Any], attempt: 
 
     try:
         source = _run_source(project, run_id, whole=False, wait=1.0)  # a busy run is not offered this time
-        refused = _source_refusal(source, str(attempt.get("module")))  # a run whose files do not read is skipped, the search goes on
+        refused = _source_refusal(source, str(attempt.get("module")), take_left=True)  # a run whose files do not read is skipped, the search goes on
     except (ValueError, OSError, KeyError, TypeError, StopIteration):
         return None
     differences: list[dict[str, Any]] = []

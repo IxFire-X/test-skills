@@ -54,6 +54,7 @@ REASONS = {
     "NO_SOURCE": "нет прошлого прогона с разметкой",
     "OTHER_MODULE": "другой модуль ({module})",
     "REVIEW_NOT_ACCEPTED": "ревью кейсов не принято ({verdict}){more}",
+    "LEFT_NO_BATCH": "из оставленного прогона, ревью не было, а готовых пачек в нём нет",
     "DRIFT": "дрейф: после исполнения источника baseline разошёлся",
     "PACK_UPDATED": "пакет обновлён с прошлого прогона — разметка, кейсы и автотесты пишутся заново",
     "INPUTS_DIFFER": "входы иные: {names}",
@@ -1252,12 +1253,14 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
                 if (read := model_inputs.marker_offer(project, root, state, attempt, path.name, current, pack)) is not None:
                     yield read
 
-        older, reads = read_all(), []  # ``older``: the runs not read yet — what the first loop leaves of the generator
+        older, reads, offered = read_all(), [], None  # ``older``: the runs not read yet — what the first loop leaves of the generator
         for read in older:
             reads.append(read)
             if read["refusal"] is None:
-                break
-        offered = reads[-1] if reads and reads[-1]["refusal"] is None else None
+                if not read["source"].get("left"):
+                    offered = read
+                    break
+                offered = offered or read  # a run left before the review: offered only where no run with a review is
         never = cases_never_carried(root) if found else None
         own = _Own(functools.cache(lambda: _frozen_files(project, root, state, attempt, live=True)), lambda: None)  # no marking yet: its documents are told by ``next``
 
@@ -1330,10 +1333,15 @@ def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dic
         "marker": _kind("all" if offered else "none", marker_refused, marker_rows, **({"differences": differences[:_PATHS]} if differences else {}),
                          **({"differences_count": len(differences)} if len(differences) > _PATHS else {}), **({"files": files} if files else {})),
         "cases": _kind(taken, said_why, cases_rows),
-        "review": _kind("all" if offered and flag.get("cases") is None else "none", None, review_rows),
+        "review": _kind("all" if review_rows else "none", None, review_rows),
         "automation": _kind("all" if automation_rows else "none", flag.get("automation"), automation_rows),
     }
-    return {"run_id": offered["run_id"] if offered else None, "tried": answered["run_id"] if answered else None, "kinds": kinds}
+    return {"run_id": offered["run_id"] if offered else None, "tried": answered["run_id"] if answered else None, "kinds": kinds,
+            **({"left": True} if offered and offered["source"].get("left") else {})}
+
+
+# what the offer of a run left before the review says beside its stages (v0.11, В24): no word here calls its cases accepted
+LEFT_SAID = "из оставленного прогона, ревью не было: разметка, план и готовые пачки берутся без вызова модели, ревью идёт по всему набору"
 
 
 def reuse_as_scan_answer(verdict: Mapping[str, Any]) -> dict[str, Any]:
@@ -1342,6 +1350,8 @@ def reuse_as_scan_answer(verdict: Mapping[str, Any]) -> dict[str, Any]:
     kinds, tried = verdict["kinds"], verdict["tried"]
     marker = kinds["marker"]
     answer: dict[str, Any] = {"run_id": verdict["run_id"]}
+    if verdict.get("left"):
+        answer["left"] = LEFT_SAID
     if verdict["run_id"] is not None:
         answer["stages"] = [row for name in KINDS for row in kinds[name]["stages"]]
     elif tried is None:

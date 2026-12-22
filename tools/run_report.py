@@ -538,6 +538,17 @@ def _answer_bytes(root: Path, call: Mapping[str, Any]) -> int | None:
     return path.stat().st_size if digest.startswith("sha256:") and path.is_file() else None
 
 
+def _left_source(root: Path, reuse: Mapping[str, Any]) -> bool:
+    """Whether the run a call was repeated from was left before the review of its cases — its journal says; one that does not read says nothing."""
+    from tools.output_guard import run_name  # the id of another run, judged by its text before a path is built from it
+    from tools.run_journal import derive_state, is_left  # the journal of that run, read only where a call was repeated
+
+    try:
+        return is_left(derive_state(root.parent / run_name(reuse.get("run_id")))["events"], str(reuse.get("attempt_id")))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _size(project: Path, root: Path, call: dict[str, Any], raw_sizes: Mapping[str, int] | None = None, *,
           state: Any = None, journals: dict[str, Any] | None = None, limits: Mapping[str, Any] | None = None) -> None:
     from tools import pilot_state as pilot
@@ -588,7 +599,7 @@ def _size(project: Path, root: Path, call: dict[str, Any], raw_sizes: Mapping[st
     call.update(input_bytes=resolved, role_bytes=role_bytes, unresolved_inputs=unresolved, size_complete=unresolved == 0,
                 by="code" if by_code else "reuse" if isinstance(reuse, Mapping) else "model")
     if isinstance(reuse, Mapping):  # nothing was sent to a model; the input it would have read is the saving
-        call.update(reused_from=reuse.get("run_id"), saved_bytes=resolved + role_bytes, output_large=None)
+        call.update(reused_from=reuse.get("run_id"), saved_bytes=resolved + role_bytes, output_large=None, **({"reused_left": True} if _left_source(root, reuse) else {}))
     if by_code or isinstance(reuse, Mapping):  # code reads no prompt: no token estimate and no comparison with the step budget of a model
         call.update(role_bytes=0, tokens_est=None, budget_bytes=None, fits=None)
     else:
@@ -2408,7 +2419,8 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
         return []
     kinds = [word for prefix, word in _REUSED_KINDS if any(str(row["stage"]).startswith(prefix) for row in reused)]
     whence = sorted({str(row["reused_from"])[:8] for row in reused})
-    return [f"- Повтор: из {'прогона' if len(whence) == 1 else 'прогонов'} {', '.join(whence)} взято без вызова модели — {', '.join(kinds)}."]
+    left = " (из оставленного прогона, ревью не было)" if any(row.get("reused_left") for row in reused) else ""
+    return [f"- Повтор: из {'прогона' if len(whence) == 1 else 'прогонов'} {', '.join(whence)} взято без вызова модели — {', '.join(kinds)}{left}."]
 
 
 def _taken_whole(calls: Sequence[Mapping[str, Any]]) -> str | None:
