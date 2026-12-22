@@ -277,7 +277,7 @@ def _source(pack: Path, folder: Path, drop: str) -> dict:  # noqa: F811  (the fi
     return source
 
 
-def test_a_choice_carries_though_the_whole_csv_of_the_source_was_saved_again(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_a_choice_carries_though_the_whole_csv_of_the_source_was_saved_again(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("resaved"), "1")
     [full] = (source["run_root"] / "published").glob("*.zephyr-scale.csv")
     full.write_bytes(full.read_bytes().replace(b"\r\n", b"\n"))
@@ -287,7 +287,7 @@ def test_a_choice_carries_though_the_whole_csv_of_the_source_was_saved_again(pac
     assert said.startswith("Как в прошлый раз") and "ТК-1" in said, said
 
 
-def test_a_choice_that_does_not_carry_is_said_first(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_a_choice_that_does_not_carry_is_said_first(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("rewritten"), "2")
     root, attempt_id = _answered(pack, source)  # requirement 2 is edited: the one case taken out is written anew
     _accepted_by_review(pack, root, attempt_id)
