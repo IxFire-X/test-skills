@@ -259,6 +259,7 @@ def test_the_files_of_the_inventory_are_held_against_the_run(tmp_path: Path, cap
         (target / name).write_bytes((target / name).read_bytes() + b"\n")
     report, _text = _report(target, run_id, capsys)
     assert report["moved_run"] == {"changed": changed, "ran": True} and bool(report["execution_stats"]) is (changed == 0), report["moved_run"]
+    assert report["counts"]["execution"] == (None if changed else "PASS"), report["counts"]
 
 
 def test_the_recorded_folder_is_never_touched(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -329,6 +330,10 @@ def test_a_file_the_run_took_out_differs_when_it_is_there(tmp_path: Path) -> Non
     assert not run_report._same_file(tmp_path, "a.py", None)
 
 
+def test_a_file_of_the_run_that_is_not_here_differs(tmp_path: Path) -> None:
+    assert not run_report._same_file(tmp_path, "tests/test_generated.py", "sha256:" + "0" * 64)
+
+
 def test_a_run_whose_files_cannot_be_read_back_shows_no_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
     def unreadable(*args: object) -> dict:
         raise ValueError("invalid receipt")
@@ -348,10 +353,21 @@ def test_the_repair_of_a_run_is_not_told_of_other_files(tmp_path: Path, capsys: 
     assert "repair" not in report, report["repair"]
 
 
-def test_a_run_that_never_ran_has_no_unread_record(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:
-    _source, target, run_id = _moved(tmp_path, made_runs, "open")
-    report, text = _report(target, run_id, capsys)
-    assert "run_record_unread" not in report and "не читается" not in text, report.get("moved_run")
+def test_a_run_that_was_not_run_has_no_unread_record(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = prepared_project(tmp_path)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert exec_commands.cmd_materialize(_args(project, run_root)) == 0
+    report, text = _report(project, run_root.name, capsys)
+    assert "run_record_unread" not in report and "не читается" not in text, report.get("counts")
+
+
+@pytest.mark.parametrize("facts, words", [
+    ({"moved_run": {"changed": 1, "ran": True}}, "результат запуска из другой папки к этим файлам не относится"),
+    ({"moved_run": {"changed": 1, "ran": False}}, "запуск не выполнен"),
+    ({"run_record_unread": True}, "запуск был, но запись о нём не читается"),
+], ids=["other files", "other files and no run", "unread record"])
+def test_the_words_of_the_tests_where_no_result_is_shown(facts: dict, words: str) -> None:
+    assert run_report._tests_said({"counts": {"automation": True}, "policy_profile": "local-pilot-v1", **facts})[0] == words
 
 
 def test_the_system_maven_of_a_recorded_run_is_the_one_its_baseline_names() -> None:
