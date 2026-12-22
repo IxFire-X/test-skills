@@ -575,6 +575,8 @@ row("_CUT _cuts", sp._cuts, lambda n: "открыт" * (n // 6), lambda n: "от
 row("read_decision", lambda text: sp.re.fullmatch(sp._number_pattern(), text), lambda n: "SREQ-" + "a" * n + "!", lambda n: "SREQ-" * (n // 5), lambda n: "SREQ-" + "-" * n + " ")
 """,
     "the files": r"""
+from tools import build_context as bc
+row("_MARKED", bc.marked_labels, lambda n: "|" + " " * n + "x", lambda n: "| " * (n // 2), lambda n: "**FR-1" + "1" * n, lambda n: " " * n + "x", lambda n: "\n" * n, lambda n: "| FR-1 |\n" * (n // 9), lambda n: "> " * (n // 2), lambda n: "1. " * (n // 3), lambda n: "- " + " " * n + "|")
 named = lambda pair: at._names_by(*pair)
 row("_DEF_NAME", lambda text: at._names({"path": "t.py", "content": text}), lambda n: " " * n + "x", lambda n: "\n" + " " * n, lambda n: "async " * (n // 6), lambda n: "def" + " " * n, lambda n: ("class" + " " * 40 + "\n") * (n // 46),
     lambda n: "class A" + "a" * n, lambda n: "\t" * n + "def")
