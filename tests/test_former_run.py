@@ -3,12 +3,14 @@ the person changed the files."""
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from tests import helpers_mode_b
+from tests.helpers import MODULE_PYTHON
 from tests.helpers_project import CSV
 from tests.helpers_run import batch_stage, csv_scan, csv_to_generator, docs_csv_project, links_answer
 from tests.p4_flow import flow_args
@@ -86,6 +88,39 @@ def test_a_former_run_with_a_file_changed_by_hand_says_so(tmp_path: Path, monkey
     (project / "src" / "sample.py").write_text("changed = 1\n", encoding="utf-8")
     closed = _answer(capsys, lambda: cmd_materialize(flow_args(project, run_root)))
     assert "изменились после scan" in closed["message"] and UPDATED not in closed["message"]
+
+
+@pytest.mark.slow
+def test_a_former_run_with_a_file_added_by_hand_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root = _former_run(tmp_path, monkeypatch)
+    (project / "src" / "helper.py").write_text("HELPER = 1\n", encoding="utf-8")
+    status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_root.name)))
+    closed = _answer(capsys, lambda: cmd_materialize(flow_args(project, run_root)))
+    assert "src/helper.py" in status["drift"]["changed"] and not status["recovery"].startswith(UPDATED)
+    assert "изменились после scan" in closed["message"] and "src/helper.py" in closed["message"] and UPDATED not in closed["message"]
+
+
+@pytest.mark.slow
+def test_a_former_run_of_a_nested_module_says_updated_of_a_build_file_of_the_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    project = tmp_path / "project"
+    module = project / "services" / "api"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "projects" / "python-pytest", module, ignore=shutil.ignore_patterns(".skillsrc"))
+    (project / ".skillsrc").write_text(json.dumps({
+        "schema_version": "5.0.0", "version": "3.0", "project": {"name": "fixture"}, "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
+        "modules": [{"id": "python-pytest", "root": "services/api", "stack": {"language": "python", "build_tool": "pip"},
+                     "paths": {"source": ["src"], "tests": ["tests"]}, "detected_from": ["services/api/pyproject.toml"],
+                     "test": {"framework": "pytest", "adapter_id": "pytest:selected-symbols-v1", "interpreter": MODULE_PYTHON, "build_profile": "default",
+                              "adapter_parameters": {}}}]}), encoding="utf-8")
+    (project / "build.gradle").write_text("publishing { password 'Qw3rty" + "Zx9' }\n", encoding="utf-8")  # only the new rules read a secret in it
+    helpers_mode_b.module_python(module)
+    with monkeypatch.context() as former:
+        _former(former)
+        run_root = helpers_mode_b.reviewed_inputs(project, module="services/api", materialize=False)[4]
+    status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_root.name)))
+    closed = _answer(capsys, lambda: cmd_materialize(flow_args(project, run_root)))
+    assert "drift_check_error" not in status and status["state"] == "drift" and status["recovery"].startswith(UPDATED), status
+    assert closed["reason"] == "BASELINE_DRIFT" and UPDATED in closed["message"], closed
 
 
 @pytest.mark.parametrize("rules, name, text", [
