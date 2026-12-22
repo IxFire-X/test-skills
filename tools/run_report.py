@@ -2461,12 +2461,18 @@ def _with_main_questions(text: str, facts: Mapping[str, Any]) -> str:
     return title + top + "\n" + said[len(title):] if top and said.startswith(title) else said
 
 
+def _carried_choice(report: Mapping[str, Any]) -> list[str]:
+    """The first line of a report of a repeat that kept the cases of an earlier choice out: the words of the choice before anything else."""
+    choice = (report.get("zephyr_file") or {}).get("choice")
+    return [choice["words"], ""] if choice and choice["state"] == "applied" and choice["carried"] else []
+
+
 def render_markdown(report: Mapping[str, Any]) -> str:
     counts = report["counts"]
     totals = report.get("model_totals") or model_totals(report["model_calls"])
     review = _review_line(report)
     lines = [
-        f"# Отчёт прогона {report['run_id']}", "", *_acceptance_lines(report, _first_lines(report), review=False),
+        f"# Отчёт прогона {report['run_id']}", "", *_carried_choice(report), *_acceptance_lines(report, _first_lines(report), review=False),
         *(_carried_part(report) if report.get("carried_cases") else _whole_zephyr_lines(report)),
         "## О прогоне", "", f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *([review] if review else []),
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
