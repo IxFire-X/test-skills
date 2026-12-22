@@ -18,7 +18,7 @@ from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, last_answer_refusal, spent_stages
 from tools.model_inputs import ModelReuseMismatch
-from tools.model_steps import read_model_request
+from tools.model_steps import read_model_request, refuse_unchanged
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
@@ -855,7 +855,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         if not dry_run:  # a second refused answer spends the retry whatever flag it came with — but the very file refused last spends none
             if digest := getattr(answer, "sha256", None):
                 error.answer_sha256 = digest  # type: ignore[attr-defined]  # the line of the refusal keeps it
-            pilot_state.refuse_unchanged(root, attempt_id, stage, error)
+            refuse_unchanged(root, attempt_id, stage, error)
             pilot_state.say_retry_spent(root, attempt_id, stage, error, transport_attempts)
         raise
     return {**{key: value for key, value in published.items() if key != "artifact"}, **(told or ({} if dry_run else _accepted(root, stage)))}

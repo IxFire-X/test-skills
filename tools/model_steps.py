@@ -579,6 +579,7 @@ def refuse_unchanged(run_root: Path, attempt_id: str, stage_instance_id: str, er
     """The very bytes refused last, refused again (the checks ran anew: an answer refused for a reason outside it is taken once the reason is gone): the answer was not mended,
     so it spends nothing of the stage — ``ANSWER_UNCHANGED``, no event of the stage.  *error* carries the sha256 of the bytes it judged (``answer_sha256``); without one, or
     of other bytes, the refusal stands as it is."""
+    # the lines of the refusals are read here only, as the check that spends the retry
     from tools.json_cli import error_fields, last_answer_refusal
 
     digest = getattr(error, "answer_sha256", None)
