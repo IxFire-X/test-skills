@@ -391,6 +391,19 @@ def _nameable_bytes(inventory: Mapping[str, Any]) -> int:
     return sum(int(row.get("size") or 0) for row in inventory.get("files") or ())
 
 
+def _changed_files(inventory: Mapping[str, Any], project: Path, paths: Sequence[str], by_path: Mapping[str, str]) -> list[str]:
+    """Those of *paths* that are no longer the bytes the inventory holds: changed since the scan, gone, or not to be read."""
+    from tools.project_inventory import ContextSelectionError, select_context_batches  # as provide_reviewer_evidence takes them
+
+    changed = []
+    for path in paths:
+        try:  # one file at a time, with room for any of them: nothing is left to fail but the file itself
+            select_context_batches(inventory, project, [by_path[path]], byte_budget=max(1, _nameable_bytes(inventory)), include_closed_manifests=False)
+        except ContextSelectionError:
+            changed.append(path)
+    return changed
+
+
 @_closure_cached
 def open_reviewer_session(run_root: Path, attempt_id: str, package_binding: Mapping[str, Any], session_start: Mapping[str, Any]) -> dict[str, Any]:
     """Reserve the only canonical reviewer session for an active attempt before invocation."""
@@ -1012,6 +1025,9 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
         batches = select_context_batches(inventory, Path(attempt["project"]), [by_path[path] for path in paths],  # the whole room: the files given before are told apart below
                                          byte_budget=room, include_closed_manifests=False)
     except ContextSelectionError as error:
+        if changed := _changed_files(inventory, Path(attempt["project"]), paths, by_path):  # no lack of room: the review is not to be dropped for it
+            rest = f" и ещё {len(changed) - 5}" if len(changed) > 5 else ""
+            raise ValueError(f"REVIEWER_EVIDENCE_CHANGED: изменены или пропали после scan: {', '.join(changed[:5])}{rest}") from error
         raise ValueError(f"REVIEW_CONTEXT_LIMIT: the evidence does not fit the remaining {remaining} bytes ({error})") from error
     if len(batches) != 1:
         raise ValueError(f"REVIEW_CONTEXT_LIMIT: the evidence does not fit the remaining {remaining} bytes in one receipt")

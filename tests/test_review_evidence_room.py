@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests import helpers_run
-from tests.helpers_review import open_review as _open, select_verdict as _select_verdict
+from tests.helpers_review import open_review as _open, select_verdict as _select_verdict, verdict_file
 from tests.test_cut_review import _evidence_verdict, _ledger_events
 from tools import pilot_state, run_scan
 from tools.run_report import build_report
@@ -148,5 +148,5 @@ def test_the_changed_file_taken_out_of_evidence_lets_the_review_pass(tmp_path: P
     assert _open(run)[0] == 0
     _extra(run).write_bytes(_extra(run).read_bytes() + b"# changed\n")
     assert _select_verdict(run, _evidence_verdict(run, "src/extra.py"))[1]["code"] == "REVIEWER_EVIDENCE_CHANGED"
-    code, taken = _select_verdict(run, _evidence_verdict(run))
+    code, taken = _select_verdict(run, verdict_file(run))  # its one path gone, the key goes too: an empty list is refused
     assert code == 0, taken

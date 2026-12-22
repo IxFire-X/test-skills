@@ -349,6 +349,8 @@ FIXES: dict[str, str] = {
     "REVIEWER_SESSION_OPEN_EVIDENCE": "запрос evidence ждёт ответа: ответь на него (ключ `evidence` с путями в проекте в слоте ответа, затем `submit`) или закрой сессию "
                                       "`submit --stage tc-reviewer:canonical --abort REVIEW_CONTEXT_LIMIT`",
     "REVIEWER_EVIDENCE_PATH_UNKNOWN": "этого файла нет в inventory попытки: `evidence` — только пути файлов проекта из inventory, относительно корня проекта и с `/` (`src/файл.py`) (файлы запросов и ответов прогона, например из model-stage-artifacts, туда не входят; уже выданные называет `status`); пустой `evidence` — убери ключ",
+    "REVIEWER_EVIDENCE_CHANGED": "файл, который прочитал ревьюер, после scan изменили или удалили (message называет его): верните файл как был и подайте тот же ответ снова "
+                                 "или уберите его путь из `evidence` (не осталось путей — уберите сам ключ) и подайте ответ; повтор стадии не потрачен, ревью не прерывайте",
     "REVIEWER_EVIDENCE_DUPLICATE": "эти файлы уже выданы ревьюеру: не проси их снова, а новые пути — отдельным запросом",
     "REVIEWER_ABORT_REASON_INVALID": "`submit --abort` — REVIEW_CONTEXT_LIMIT (ревью не помещается в окно модели) или REVIEW_UNUSABLE "
                                      "(ответ дважды не прошёл проверку)",
@@ -506,6 +508,7 @@ HUMAN: dict[str, str] = {
     "SELECTION_NOT_ACCEPTED": "В этом прогоне нет принятого набора кейсов — выбирать не из чего.",
     "SELECTION_FILE_FOREIGN": "Файл с выбором изменён не пакетом, и я его не заменяю. Удалите или переименуйте его и повторите.",
     "SELECTION_FILE_BUSY": "Файл с выбором занят другой программой (например, открыт в Excel). Закройте его и повторите.",
+    "REVIEWER_EVIDENCE_CHANGED": "Пока ревьюер работал, изменили файл проекта, который он прочитал. Верните файл как был — тот же ответ примут; или скажите агенту убрать этот файл из списка прочитанного и подать ответ снова.",
     "CONTEXT_DRIFTED": "Пока шёл прогон, изменили файл проекта. Верните его — прогон продолжится с того же места. Если изменение нужно, скажите агенту начать новый прогон.",
     "ANSWER_UNCHANGED": "Этот же файл пакет уже отклонил. Повтор не потрачен, делать ничего не нужно: агент исправит ответ и подаст снова.",
 }
@@ -710,7 +713,7 @@ _FAMILY_CODES = {
         STEP_INPUT_UNRESOLVED AUTOMATION_RESPONSE_MISSING AUTOMATION_REVISION_INVALID EXEC_REPLACED EXECUTION_NOT_PREPARED INGEST_WITHOUT_MATERIALIZE
         INGEST_REASON_AFTER_RESULT INGEST_REASON_UNKNOWN INGEST_REASON_WITH_REPORTS MATERIALIZE_RESTORE_NOTHING ZEPHYR_EXPORT_NOT_CLOSED ASSEMBLE_ARGUMENTS
         SELECTION_DROP_BROKEN SELECTION_NOT_CLOSED""",
-    "ASK_HUMAN": """INDEPENDENCE_UNVERIFIED CONTEXT_DRIFTED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
+    "ASK_HUMAN": """INDEPENDENCE_UNVERIFIED CONTEXT_DRIFTED REVIEWER_EVIDENCE_CHANGED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
         OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT CASES_CSV_NOT_IN_INVENTORY SKILLSRC_NOT_IN_INVENTORY NO_SUPPORTED_MODULE TASK_DOC_SECTION_CONFLICT
         TASK_DOC_SECTION_MISSING CONTEXT_ALL_SKIPPED CONTEXT_EXCLUDE_TASK_DOCUMENT CONTEXT_FILE_TOO_LARGE CONTEXT_ROOT_INVALID CONTEXT_TASK_DOCUMENT_TOO_LARGE
         GENERATOR_CONTEXT_NOT_IMPLEMENTED PROJECT_NOT_FOUND MODULE_UNKNOWN NO_BUILD_MODULE NO_AUTOTEST_LANGUAGE SOURCE_TARGET_INVALID SKILLSRC_UNREADABLE INVENTORY_INVALID DOCS_REQUIRED MODULE_REQUIRED MODULE_ROOT_INVALID
