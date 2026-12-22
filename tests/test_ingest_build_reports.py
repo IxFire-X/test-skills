@@ -215,8 +215,8 @@ def test_the_tear_down_is_said_beside_the_failed_check() -> None:
     assert "assert 1 == 2" in failed[0]["message"] and "RuntimeError: still busy" in failed[0]["message"], failed
 
 
-@pytest.mark.parametrize("bodies", [("", DOWN), (SKIPPED, DOWN), (CHECK, DOWN, DOWN), (CHECK, CHECK), (CHECK, ERROR), (DOWN, DOWN)],
-                         ids=["passed", "skipped", "three rows", "two failures", "another error", "two errors"])
+@pytest.mark.parametrize("bodies", [("", DOWN), (SKIPPED, DOWN), (CHECK, DOWN, DOWN), (CHECK, CHECK), (CHECK, ERROR), (DOWN, DOWN), (CHECK, '<failure message="failed on teardown"/>')],
+                         ids=["passed", "skipped", "three rows", "two failures", "another error", "two errors", "a failure with the words of a tear-down"])
 def test_no_other_pair_of_one_name_is_taken(bodies: tuple[str, ...]) -> None:
     errors = _match(_python(), _suite(*(_row(body) for body in bodies)), java=False)[1]
     assert "duplicate JUnit testcase identity" in errors, errors
