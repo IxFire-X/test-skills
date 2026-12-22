@@ -326,8 +326,8 @@ def _section_files(project: Path, root: Path) -> tuple[list[Path], list[tuple[st
 
 def requirements_read_bytes(project: Path, root: Path, attempt_id: str, state: Any) -> int:
     """The bytes the step that reads the documents (``context-marker:requirements``, the single ``baseline``) reads of them, as ``stage_inputs``
-    opens its requirements digest: the files of :func:`_requirement_files` (the view of ``path#Section``, the CSV of an import with ``--docs``)
-    and the view of their numbers."""
+    opens its requirements digest: the files of :func:`_requirement_files` (the view of ``path#Section`` and the file beside it, the CSV of an import with
+    ``--docs``) and the view of their numbers."""
     from tools.build_context import numbering_view
     from tools.pilot_state import label_texts
 

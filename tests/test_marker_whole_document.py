@@ -62,7 +62,7 @@ def test_the_step_size_of_the_marker_counts_the_whole_file(tmp_path: Path, monke
 
 
 def test_a_file_the_step_cannot_hold_stays_the_section_and_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    root = _scan(tmp_path, monkeypatch, budget=40_000)  # the role, the inventory and the view fit; the file of some 45 KB does not
+    root = _scan(tmp_path, monkeypatch, budget=55_000)  # the file of some 46 KB alone would fit; with the role, the inventory and the view it does not
     size = (tmp_path / DOC).stat().st_size
     read, files = _prepared(capsys, root, "context-marker:baseline")
     assert _view(root) in files and tmp_path / DOC not in files
