@@ -28,7 +28,7 @@ from tools.schema_validation import StrictJsonError, load_json_strict, schema_di
 RUNTIME_ROOTS = ("contracts", "schemas", "skills", "tools")
 # The files of the root a pack carries, so that the check covers them: the two documents generated from the contract, the texts a
 # human follows (README, HOW-TO-USE), what ``pip`` would read (``requirements*.txt``), the example of ``.skillsrc`` and the license.
-ROOT_FILES = ("CONTRACTS.md", "PIPELINE.md", "README.md", "QUICKSTART.md", "HOW-TO-USE.md", "HOW-TO-USE-MODE-B.md", "FOR-PROJECT-TEAM.md",
+ROOT_FILES = ("CONTRACTS.md", "PIPELINE.md", "README.md", "SKILL.md", "QUICKSTART.md", "HOW-TO-USE.md", "HOW-TO-USE-MODE-B.md", "FOR-PROJECT-TEAM.md",
               "REQUIREMENTS-GUIDE.md", "requirements.txt", "requirements-dev.txt", ".skillsrc.example", "LICENSE")
 RUNTIME_SUFFIXES = {".html", ".json", ".md", ".py"}  # .html: the template of the page of the acceptance (tools/pult_page.html) — a text file of the pack as the .md ones
 # a module in the root of a pack (``json.py``, ``sitecustomize.py``, a ``.pyc``, a package with ``__init__.py``) is imported before the stdlib
