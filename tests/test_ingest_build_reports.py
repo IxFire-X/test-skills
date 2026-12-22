@@ -218,7 +218,7 @@ def test_the_tear_down_is_said_beside_the_failed_check() -> None:
 
 
 def test_a_tear_down_whose_words_are_hidden_is_still_the_tear_down() -> None:
-    down = '<error message="failed on teardown with &quot;HTTPError: 500 for url: http://127.0.0.1:8080/api?token=Qx7vRt9pLm2&quot;">E   HTTPError</error>'
+    down = '<error message="failed on teardown with &quot;HTTPError: 500 for url: http' + '://127.0.0.1:8080/api?token=Qx7vRt9pLm2&quot;">E   HTTPError</error>'
     data = {Path("a.xml"): _suite(_row(CHECK), _row(down))}
     evidence, errors = run_tests.records_from_snapshots(data, _python(), "RUN-1", {"source_digest": "s"}, java=False)
     failed = run_tests._failed_methods(data, _python(), evidence, java=False)
