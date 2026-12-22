@@ -298,3 +298,50 @@ def test_the_steps_are_as_the_document_of_cases_gives_them() -> None:
     document["test_cases"][0]["steps"].insert(0, {**step, "step_id": "STEP-0", "display_order": 1, "action": "Создать владельца", "operation": None, "inputs": []})
     data = _data(document=document)
     assert _case(data, "ТК-1")["steps"][1][0] == "Получить владельца: GET /owners/<ownerId из шага 1>."
+
+
+# the run was made and no result of it is shown (the files here are not the ones it ran on, or its record does not read back): never «not run»
+
+NOT_SHOWN = "запуск тестов был, но его результат здесь не показан"
+NOT_SHOWN_RUNS = [pytest.param({"run_record_unread": True}, id="unread record"), pytest.param({"moved_run": {"changed": 1, "ran": True}}, id="other files"),
+                  pytest.param({"moved_run": {"changed": None, "ran": True}}, id="files not read back")]
+NOTE = {"kind": "pair", "number": "SREQ-1", "topic": "Тема", "doc": "отказ", "code": "создаёт", "why": "", "places": [], "ask": "", "text": ""}
+
+
+def _not_shown(cause: dict, **counts) -> dict:
+    said = {"review_verdict": "ACCEPTED", "execution": None, "automation": True, "accepted": True, "completion": "COMPLETE", **counts}
+    return _report(policy_profile=PROFILE_LOCAL_PILOT, counts=said, autotest_assertions={"x": 1}, **cause)
+
+
+@pytest.mark.parametrize("cause", NOT_SHOWN_RUNS)
+def test_a_result_that_is_not_shown_is_a_state_of_its_own(cause: dict) -> None:
+    data = _data(report=_not_shown(cause))
+    assert (data["tests_state"], data["norun"], data["tests"]) == ("hidden", False, None)
+
+
+def test_a_moved_run_that_was_never_run_is_still_not_run_yet() -> None:
+    report = _not_shown({"moved_run": {"changed": 1, "ran": False}}, review_verdict=None, automation=None, accepted=None, completion=None)
+    assert _data(report=report)["tests_state"] == "pending"
+
+
+@pytest.mark.parametrize("state", ["accepted", "not_accepted"])
+@pytest.mark.parametrize("cause", NOT_SHOWN_RUNS)
+def test_the_code_line_of_a_result_that_is_not_shown_does_not_call_the_tests_not_run(cause: dict, state: str) -> None:
+    line = _facts(report=_not_shown(cause), notes=[NOTE], result={"state": state, "tests": ""})["summary"]["code"]["line"]
+    assert line == f"Код расходится с документом в 1 требовании из 4 (U01) — по чтению кода; {NOT_SHOWN}."
+
+
+def test_a_result_that_is_not_shown_and_no_divergence_say_the_code_was_read() -> None:
+    line = _facts(report=_not_shown({"run_record_unread": True}))["summary"]["code"]["line"]
+    assert line == f"По чтению кода расхождений с документом не найдено; {NOT_SHOWN}."
+
+
+@pytest.mark.parametrize("notes", [[], [NOTE]], ids=["no divergence", "a divergence"])
+def test_an_accepted_run_whose_result_is_not_shown_does_not_say_it_has_no_tests(notes: list) -> None:
+    line = _data(report=_not_shown({"run_record_unread": True}), notes=notes, result={"state": "accepted", "tests": ""})["result"]["line"]
+    assert line == "Прогон принят. Запуск тестов был, но его результат здесь не показан"
+
+
+def test_an_open_run_whose_result_is_not_shown_does_not_say_not_run_yet() -> None:
+    report = _not_shown({"run_record_unread": True}, accepted=None, completion=None)
+    assert _data(report=report, result={"state": "open", "tests": ""})["result"]["line"] == f"Прогон ещё не закончен: {NOT_SHOWN}"

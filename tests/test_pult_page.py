@@ -99,3 +99,8 @@ def test_the_page_says_a_requirement_is_a_quote() -> None:
     assert 'r.quote ? " · цитата" : ""' in text  # beside the place: «строка 18 · цитата»
     assert "g.quote ? el(" in text and "Эта строка в документе оформлена цитатой — например, пересказ письма. Проверьте, что это действующее требование." in text
 
+
+def test_the_page_has_words_for_a_result_that_is_not_shown() -> None:
+    text = TEMPLATE.read_text(encoding="utf-8")
+    wanted = ['D.tests_state === "hidden"', "Что делает код — по чтению, результат запуска не показан", "запуск тестов был, но его результат здесь не показан", "результат запуска не показан"]
+    assert [words for words in wanted if words not in text] == []

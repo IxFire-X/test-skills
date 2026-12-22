@@ -402,3 +402,31 @@ def test_an_unreadable_record_of_the_run_is_said(tmp_path: Path, capsys: pytest.
     report, text = _report(source, run_id, capsys)
     head = "\n".join(text.splitlines()[:8])
     assert report["run_record_unread"] is True and "Запуск был, но запись о нём не читается" in head and "не получены" not in head and "не запускались" not in head, head
+
+
+NOT_RUN_WORDS = ("автотесты не запускались", "ещё не запускались", "не запустились", "Автотестов в нём нет")
+
+
+@pytest.mark.parametrize("cause", ["unread record", "other files"])
+def test_a_report_that_hides_the_result_does_not_call_the_run_not_made(tmp_path: Path, capsys: pytest.CaptureFixture[str], ingested, monkeypatch: pytest.MonkeyPatch, cause: str) -> None:
+    from tools import pilot_state
+
+    project, run_id = ingested
+    note = {"kind": "pair", "topic": "Тема", "doc": "отказ", "code": "создаёт", "why": "", "places": [], "ask": "", "text": ""}
+    monkeypatch.setattr(run_report, "marker_notes", lambda _warnings, known=(): [{**note, "number": sorted(known)[0]}])  # a divergence read in the code: the runs of the tests name none
+    if cause == "other files":
+        shutil.copytree(project, tmp_path / "copy")
+        project = tmp_path / "copy"
+        (project / "src/sample.py").write_bytes((project / "src/sample.py").read_bytes() + b"\n")
+    else:
+        real = pilot_state.read_attempt_receipt
+
+        def broken(root, attempt_id, kind, *args):
+            if kind == "execution-receipt":
+                raise ValueError("invalid execution receipt")
+            return real(root, attempt_id, kind, *args)
+
+        monkeypatch.setattr(pilot_state, "read_attempt_receipt", broken)
+    _facts, text = _report(project, run_id, capsys)
+    assert "Код расходится с документом" in text and "запуск тестов был, но его результат здесь не показан" in text, text[:1500]
+    assert [words for words in NOT_RUN_WORDS if words in text] == []
