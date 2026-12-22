@@ -15,6 +15,7 @@ import pytest
 from tests import test_profile_flows as flows
 from tests.helpers_canon import refresh_digest
 from tests.test_carry_flow import _accepted_by_review, _all_carried, _answered, pack  # noqa: F401  (the fixture of the flow, taken by its name)
+from tests.test_zephyr_template import _template_bytes
 from tests.test_zephyr_what_to_load import _settings
 from tools import assemble_sections, confined_output, run_facts, run_pipeline, run_report, zephyr_template_export
 from tools.selection_line import line_code
@@ -108,13 +109,27 @@ def test_a_new_choice_after_keeping_all_is_built_by_the_template(templated: dict
 def test_an_export_of_the_whole_set_between_two_choices_does_not_hold_back_the_second(templated: dict) -> None:
     _select(templated, "--drop", "1", "--yes")
     [full] = (templated["run_root"] / "published").glob("*.zephyr-scale.csv")
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        zephyr_template_export.main(["--project", str(templated["project"]), "--run", templated["run_root"].name, "--cases", str(full)])
-    assert json.loads(out.getvalue())["status"] == "ok", out.getvalue()
+    assert _export(templated, full)["status"] == "ok"
     code, said = _select(templated, "--drop", "2", "--yes")
     assert code == 0 and "записан не пакетом" not in said["human_summary"], said
     assert _titles(_twin(templated)) == {"Проверка 1", "Проверка 3"}
+
+
+def _export(run: dict, cases: Path) -> dict:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        zephyr_template_export.main(["--project", str(run["project"]), "--run", run["run_root"].name, "--cases", str(cases)])
+    return json.loads(out.getvalue())
+
+
+def test_a_changed_template_rewrites_the_file_of_a_choice_after_an_export_of_the_whole_set(templated: dict) -> None:
+    _select(templated, "--drop", "1", "--yes")
+    [full] = (templated["run_root"] / "published").glob("*.zephyr-scale.csv")
+    assert _export(templated, full)["status"] == "ok"  # the record of the export names the file of the whole set now
+    (templated["project"] / "zephyr" / "stubs.csv").write_bytes(_template_bytes(row=["", "Заглушка", "АС-4242", "Да", "Функциональное", "Команда Бета", "High", "Черновик", "3"]))
+    [chosen] = (templated["run_root"] / "published").glob("*.zephyr-scale.выбор.csv")
+    said = _export(templated, chosen)
+    assert said["status"] == "ok" and "Команда Бета" in _twin(templated).read_text(encoding="utf-8-sig"), said
 
 
 @pytest.mark.skipif(os.name != "nt", reason="a file held open cannot be removed or replaced on Windows only")
