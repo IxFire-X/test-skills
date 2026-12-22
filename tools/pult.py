@@ -299,11 +299,15 @@ def _trust_words(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, An
 
 
 def _tests_state(report: Mapping[str, Any]) -> str:
-    """``off`` (a run of cases), ``ran``, ``norun`` (written, could not run), ``pending`` (written, the run is still open and has not run them), ``unwritten`` (a run with tests that has none)."""
+    """``off`` (a run of cases), ``hidden`` (the run was made and no result of it is shown: the files here are not the ones it ran on, or its record does not read back), ``ran``,
+    ``norun`` (written, could not run), ``pending`` (written, the run is still open and has not run them), ``unwritten`` (a run with tests that has none)."""
     counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
     word = counts.get("execution")
     if report.get("policy_profile") in (None, PROFILE_CASES_ONLY):  # a run of cases has no tests; a run with tests whose automation was not accepted has tests that were not written
         return "off"
+    moved = report.get("moved_run") or {}
+    if report.get("run_record_unread") or moved.get("changed", 0) != 0 and moved["ran"]:
+        return "hidden"
     if stats.get("total"):
         return "ran"
     if word and word != "NOT_APPLICABLE":
@@ -316,6 +320,7 @@ def _tests_state(report: Mapping[str, Any]) -> str:
 # the falls that say nothing of the code (the class of ``run_tests.failure_class`` and the stand that did not answer): the words of the line of the code and of the page; only a fall on a check
 # (``check``), in the code of the project (``project``) or one of no class says the code does it differently
 NOT_CODE_LINE = {"setup": "упали на подготовке, проверка кейса не выполнялась", "stand": "стенд не ответил", "test_code": "исключение в коде теста", "unclear": "неясно, почему упали"}
+NOT_SHOWN = "запуск тестов был, но его результат здесь не показан"  # state ``hidden``: never «not run»
 NOT_CODE_PAGE = {"stand": "Стенд не ответил", "test_code": "Исключение в коде теста", "unclear": "Неясно, почему упал автотест"}  # «setup» has the words of the report (SETUP of the page)
 
 
@@ -397,7 +402,7 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
         head = (f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}"
                 + (f" ({', '.join(names[:TOP])}{f' и ещё {len(names) - TOP}' if len(names) > TOP else ''})" if names else ""))  # named: «4 из 15» was read as the four without a case
         if state != "ran":
-            return head + " — по чтению кода, автотесты не запускались."
+            return head + (f" — по чтению кода; {NOT_SHOWN}." if state == "hidden" else " — по чтению кода, автотесты не запускались.")
         both = sum(1 for code in divergent if code in fell)
         if not divergent:
             return head + ": упал автотест."
@@ -405,7 +410,7 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
             return head + ": названо при чтении кода; " + (f"на {both} из них упал и автотест." if both else "автотесты не упали.")
         return head + f": {len(divergent)} видно при чтении кода, ещё по {len(red) - len(divergent)} упал автотест."
     if state != "ran" or tests is None:
-        return "По чтению кода расхождений с документом не найдено; запуском это не проверено."
+        return "По чтению кода расхождений с документом не найдено; " + (f"{NOT_SHOWN}." if state == "hidden" else "запуском это не проверено.")
     if not tests["failed"]:
         return "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты." if accepted else \
             "По чтению кода расхождений с документом не найдено; результат запуска автотестов не принят."
@@ -458,13 +463,15 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
     The state is the report's (``run_report.run_state``); nothing here decides it."""
     left, written, tests, fallen = shown["left"], shown["written"], shown["tests"], shown["fallen"]
     if result["state"] == "open":
-        return "Прогон ещё не закончен" + (": автотесты написаны, ещё не запускались" if state == "pending" else "")
+        return "Прогон ещё не закончен" + {"pending": ": автотесты написаны, ещё не запускались", "hidden": f": {NOT_SHOWN}"}.get(state, "")
     if result["state"] == "partial":
         kept = shown["restored"]
         return "Прогон принят частично" + (f": {left} {_plural(left, 'кейс', 'кейса', 'кейсов')} из {written} {_plural(left, 'не вошёл', 'не вошли', 'не вошли')} в набор" + (("; " + ("он остался в CSV прежним" if left == 1 else "все они остались в CSV прежними") if kept == left else f"; {kept} из них в CSV {_plural(kept, 'остался прежним', 'остались прежними', 'остались прежними')}") if kept else "") if left else "")
     if result["state"] == "accepted":
         if tests and not tests["failed"]:
             return f"Прогон принят: прошли все автотесты, их {tests['total']}"
+        if state == "hidden":
+            return f"Прогон принят. {NOT_SHOWN.capitalize()}"
         return "Прогон принят. " + ("Расхождения найдены при чтении кода, автотесты не запускались" if shown["told"] else "Автотестов в нём нет")
     if tests and tests["failed"]:
         failed, loose, stuck = tests["failed"], sum(1 for row in fallen if not row["cases"]), Counter(row["kind"] for row in fallen if row["kind"])

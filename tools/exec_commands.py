@@ -1307,7 +1307,7 @@ def _mismatch_way_out(problems: Sequence[str], sources: Mapping[str, Sequence[st
         return f"{head}: {again}. Команда: {command}. Если повтор даст то же — {closing}"
     if any("@DisplayName" in line for lines in sources.values() for line in lines):
         return (f"{head}: тесты после materialize не правят, та же команда даст те же имена: уберите @DisplayName из автотестов и начните новый прогон тем же scan --new-run. "
-                f"Эту попытку можно {closing}")
+                f"Можно {closing}")
     of_class, _, name = named.partition(" → ")
     return (f"{head}: сборка записала тест класса {of_class} под именем {name}, а не по имени метода (например, в проекте настроен генератор имён тестов JUnit). "
             f"Повторный запуск даст то же. Можно {closing}")

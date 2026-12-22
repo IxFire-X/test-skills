@@ -929,6 +929,7 @@ class JUnitCase:
     message: str = field(default="", compare=False)
     failure_type: str = field(default="", compare=False)  # the type and the text of a failed case: what ``failure_facts`` read, nothing else of the report
     failure_text: str = field(default="", compare=False, repr=False)
+    teardown: bool = field(default=False, compare=False)  # pytest's row of a tear-down that failed: read from the raw words, the message may be hidden (``merge_teardown``)
 
     @property
     def identity(self) -> tuple[str, str, str | None]:
@@ -1242,7 +1243,8 @@ def parse_junit_element(root: ET.Element) -> JUnitParseResult:
             continue
         status = _testcase_status(item)
         facts = failure_facts(item) if status in {"FAILED", "ERROR"} else ("", "")
-        row = JUnitCase(classname, name, _norm_junit_file(item.attrib.get("file")), status, _failure_message(item), *facts)
+        down = status == "ERROR" and item.find("error").get("message", "").startswith("failed on teardown")
+        row = JUnitCase(classname, name, _norm_junit_file(item.attrib.get("file")), status, _failure_message(item), *facts, teardown=down)
         identity = row.identity
         count = seen.get(identity, 0) + 1
         seen[identity] = count
@@ -1339,7 +1341,7 @@ def merge_teardown(cases: Sequence[JUnitCase], java: bool) -> Sequence[JUnitCase
     merged: list[JUnitCase] = []
     for rows in named.values():
         failed, down = sorted(rows, key=lambda case: case.status != "FAILED")[:2] if len(rows) == 2 else (None, None)
-        if failed is not None and failed.status == "FAILED" and down.status == "ERROR" and down.message.startswith("failed on teardown"):
+        if failed is not None and failed.status == "FAILED" and down.teardown:
             merged.append(dataclasses.replace(failed, message=f"{failed.message[:300]}; {down.message}"[:500]))
         else:
             merged.extend(rows)

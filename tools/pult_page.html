@@ -419,7 +419,7 @@ const N = {req: GROUPS.length, div: HAS.div.length, divs: HAS.div.reduce((n, g) 
   clean: HAS.clean.length, main: MAIN.length, both: HAS.div.filter(g => g.fell.length).length, only: HAS.fail.filter(g => !g.div.length).length,
   none: GROUPS.filter(g => !MAIN.some(c => c.reqs.includes(g.code))).length};
 N.red = N.div + N.only;  // красные: код расходится по чтению или на требовании упал автотест. Один счёт для заголовка, вкладки и красных струн
-const CODE_HEAD = T ? "Что делает код" : "Что делает код — по чтению, тесты не запускались";
+const CODE_HEAD = T ? "Что делает код" : D.tests_state === "hidden" ? "Что делает код — по чтению, результат запуска не показан" : "Что делает код — по чтению, тесты не запускались";
 const WHOLE = D.verdict && !D.left && D.accepted === D.written;  // отчёт принял набор целиком
 /* итог из двух частей: работа пакета (кейсы) и приложение (код) — это разные вещи, и вместе их не складываем.
    Слова первой части даёт пакет (data.says): те же, что в отчёте; страница своих не считает */
@@ -433,6 +433,7 @@ FACTS.push(N.none ? {n: N.none + " из " + N.req, t: "требований бе
 const RUNSAY = D.result.line;
 const DOCS = (D.docs.length > 1 ? "Документы: " : "Документ: ") + D.docs.join(", ");
 const SURE = !!T && !T.failed && D.result.state === "accepted";  // «все автотесты прошли» — только когда отчёт принял прогон
+const NOPROOF = D.tests_state === "hidden" ? "по чтению кода, результат запуска не показан" : "по чтению кода, без автотестов";  // расхождение, названное без запуска
 const UNSURE = new Set(D.unsure);  // кейсы, которым упавший тест мог принадлежать: связи «тест → кейс» не хватило
 
 /* что остаётся от покрытия, когда кейсы снимают */
@@ -568,7 +569,7 @@ recount();
 /* что с кодом: одна фраза и что за ней стоит */
 const SUB = N.div && N.only ? N.div + " видно при чтении кода, ещё по " + N.only + " упал автотест." : "";  // под заголовком: из чего сложено его число
 const HEAD = (() => {
-  const off = D.norun ? "автотесты написаны, но не запустились" : D.tests_state === "pending" ? "автотесты написаны, ещё не запускались" : "автотесты в этом прогоне не писались";
+  const off = D.norun ? "автотесты написаны, но не запустились" : D.tests_state === "hidden" ? "запуск тестов был, но его результат здесь не показан" : D.tests_state === "pending" ? "автотесты написаны, ещё не запускались" : "автотесты в этом прогоне не писались";
   const ask = N.ask ? " Аналитику стоит задать вопросы по " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + "." : "";
   if (N.div) return {h: "Код расходится с документом в\u00a0" + num(N.red, ...REQ_IN) + " из\u00a0" + N.req,
     p: !T ? "Это названо по чтению кода; " + off + "." + ask
@@ -617,7 +618,7 @@ function paper(head, mark) {
   out.push(el("h1", {}, HEAD.h), el("p", {}, el("b", {}, SETSAY + ". "), SETWHY + FACTS.map(f => f.n + " " + f.t).join(", ") + "."), ...ZEPHYR.map(line => el("p", {}, line)), el("p", {}, RUNSAY + "." + (SUB ? " " + SUB : "")));
   if (div.length) out.push(el("h2", {}, "Код делает иначе"), table(["17mm", "", "", "50mm"], div.some(x => x[1].topic) ? ["", "по документу", "по коду", "почему и где"] : ["", "документ ждёт", "код делает", "чем подтверждено"], div.map(([g, d, i]) => { const p = proof(g);
     if (d.topic) { const [doc, code] = halves(d); return [el("tr", {cls: "tp-r"}, el("td", {}, i ? el("small", {}, shown(g)) : el("b", {}, shown(g))), el("td", {colspan: "3"}, el("b", {}, glue(d.topic)))), tr(i || !g.line ? "" : el("small", {}, where(g)), doc, code, [glue(up(d.why || "")), el("small", {}, p && p.yes ? p.text + ": " + p.cases.map(c => c.id).join(", ") + ". " : "", d.at.map(a => [placeOf(a), " "]))])]; }
-    return tr(i ? el("small", {}, shown(g)) : code(g), coded(up(d.doc)), cell("say", coded(up(d.code.replace(/^код\s+/, "")))), [i ? null : p ? [p.text, p.yes ? ": " + p.cases.map(c => c.id).join(", ") : ""] : "по чтению кода, без автотестов", el("small", {}, d.at.map(a => [placeOf(a), " "]))]); })));
+    return tr(i ? el("small", {}, shown(g)) : code(g), coded(up(d.doc)), cell("say", coded(up(d.code.replace(/^код\s+/, "")))), [i ? null : p ? [p.text, p.yes ? ": " + p.cases.map(c => c.id).join(", ") : ""] : NOPROOF, el("small", {}, d.at.map(a => [placeOf(a), " "]))]); })));
   if (ask.length) out.push(el("h2", {}, "Спросить у аналитика"), table(["17mm", "", "62mm"], ["", "вопрос", "ответ"], ask.map(([g, q, i]) => tr(i ? el("small", {}, shown(g)) : code(g), [coded(up(q.ask)), q.what ? el("small", {}, coded("Документ: " + q.what)) : null], cell("ans")))));
   const read = GROUPS.filter(g => g.note.length).flatMap(g => g.note.map((n, i) => [g, n, i]));
   if (read.length) out.push(el("h2", {}, "Заметки при чтении кода"), table(["17mm", ""], ["", "заметка"], read.map(([g, n, i]) => tr(i ? el("small", {}, shown(g)) : code(g), glue(n.text)))));
@@ -792,7 +793,7 @@ function extraView() {
 }
 const bigText = (text, small) => el("p", {cls: "w" + (small || text.length > 105 ? " s" : "")}, coded(up(text)));
 const ids = cases => el("span", {cls: "ids"}, cases.map(c => el("button", {type: "button", title: c.title, on: {click: () => toCase(c)}}, c.id)));
-const evidence = (g, d, last) => { const p = proof(g); return el("div", {cls: "ev"}, last ? p ? p.yes ? el("p", {}, p.text + " ", ids(p.cases), p.why.length ? " " + up(p.why.join("; ")) : null) : el("p", {}, p.text) : el("p", {}, "Названо по чтению кода, без автотестов") : null, el("div", {}, d.at.map(placeOf))); };
+const evidence = (g, d, last) => { const p = proof(g); return el("div", {cls: "ev"}, last ? p ? p.yes ? el("p", {}, p.text + " ", ids(p.cases), p.why.length ? " " + up(p.why.join("; ")) : null) : el("p", {}, p.text) : el("p", {}, "Названо " + NOPROOF) : null, el("div", {}, d.at.map(placeOf))); };
 const redraw = c => { const old = $("c-" + c.key); if (old) swapNode(old, PICK ? caseLine(c, (old.querySelector(":scope>.p") || {}).textContent) : caseRow(c, redraw)); };
 const saidOf = g => el("div", {cls: "said"}, g.name ? el("h3", {}, g.name) : null, textOf(g), g.line ? el("span", {cls: "src-line"}, "В документе: " + where(g)) : null,
   g.quote ? el("span", {cls: "src-line"}, "Эта строка в документе оформлена цитатой — например, пересказ письма. Проверьте, что это действующее требование.") : null);
@@ -1107,7 +1108,7 @@ function drawOne(at, from) {
   oneAt = Math.max(0, Math.min(WALK.length - 1, at)); seenOne.add(oneAt);
   const {g, d, q} = WALK[oneAt], p = proof(g), last = oneAt === WALK.length - 1, had = document.activeElement && document.activeElement.id;
   const text = el("div", {cls: "u"}, el("b", {cls: "n"}, shown(g)), el("div", {cls: "tx"}));
-  const proofs = () => p ? p.yes ? [p.text + " ", ids(p.cases)] : p.text : "Названо по чтению кода, без автотестов";
+  const proofs = () => p ? p.yes ? [p.text + " ", ids(p.cases)] : p.text : "Названо " + NOPROOF;
   const top = (who, said) => el("section", {cls: "half d"}, el("div", {}, el("p", {cls: "who"}, who), said), text);
   const foot = () => el("div", {cls: "walk"}, el("button", {cls: "t", type: "button", id: "one-back", disabled: !oneAt, "aria-label": "Назад", on: {click: () => drawOne(oneAt - 1)}}, "← Назад"),
       el("div", {cls: "where"}, el("span", {"aria-live": "polite"}, q ? "Вопрос " + (oneAt - CODES + 1) + " из " + (WALK.length - CODES) : "Расхождение " + (oneAt + 1) + " из " + CODES),

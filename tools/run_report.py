@@ -1505,11 +1505,6 @@ def _elsewhere(project: Path, root: Path, attempt: Mapping[str, Any] | None, ran
     return {"changed": sum(not _same_file(project, name, digest) for name, digest in expected.items()), "ran": ran}
 
 
-def _result_apart(report: Mapping[str, Any]) -> bool:
-    """Whether no result of the run is shown: its record does not read back, or the files here are not the ones it was made on."""
-    return bool(report.get("run_record_unread") or (report.get("moved_run") or {}).get("changed", 0) != 0)
-
-
 def _record_lines(report: Mapping[str, Any]) -> list[str]:
     """What the top of the report says of the record of the run: it does not read back, or it was made in another folder; nothing otherwise.  No path is written: the report may
     leave the machine."""
@@ -2518,7 +2513,7 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
     summary, data = facts.get("summary") or {}, facts.get("data")
     result, asked = (data or {}).get("result") or {}, summary.get("questions") or {}
     lines = [*(report.get("named_empty") or ()), *([summary["trust"].get("short") or summary["trust"]["line"]] if summary.get("trust") else [])]  # what the human named and nothing was taken from stands first (C12)
-    if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending" and not _result_apart(report)):  # a run that was made is not «not run yet»
+    if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
         lines.append(f"{result['line']}.")
     lines += [summary["code"]["line"]] if (summary.get("code") or {}).get("line") else []
     lines += [asked["line"] + (MAIN_QUESTIONS if asked["top"] else OTHER_QUESTIONS if report.get("analyst_file") and "questions-for-analyst.md" not in asked["line"] else "")] if asked.get("line") else []
