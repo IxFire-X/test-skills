@@ -308,6 +308,11 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
 # ---- a repeat ------------------------------------------------------------------------------------------------------------------------------
 
 
+def carried_drops(dropped: Mapping[str, str | None], now: Mapping[str, str], carried: Mapping[str, str]) -> dict[str, str | None]:
+    """Of the cases taken out of the earlier set (*dropped*), those this set holds as they were carried — by id and digest (*now*, *carried*); a case that is not is a new decision."""
+    return {case_id: why for case_id, why in dropped.items() if case_id in now and now[case_id] == carried.get(case_id)}
+
+
 def carry_over(run_root: Path, attempt_id: str) -> None:
     """The choice of the earlier run whose cases this run carried — or whose whole set it took — applies here without a new «да», and only to the cases carried
     unchanged; a case written anew is a new decision.  Nothing where there is none; the publication of the set never fails for it."""
@@ -335,7 +340,7 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
         ours = published_set(project, root, state)
         mine = {case["case_id"]: case_digest(case) for case in ours.document["test_cases"]}
         unchanged = carried[1] if carried else {case["case_id"]: case_digest(case) for case in theirs.document["test_cases"]}
-        inherited = {case_id: why for case_id, why in there[0].items() if case_id in mine and mine[case_id] == unchanged.get(case_id)}
+        inherited = carried_drops(there[0], mine, unchanged)
         removed = in_order(ours.document, [*inherited, *dragged(ours.document, inherited)])
         if inherited and len(removed) < len(mine):
             write_choice(ours, inherited, removed, source=str(source))
