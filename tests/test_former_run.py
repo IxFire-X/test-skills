@@ -1,0 +1,87 @@
+"""A run scanned by another version of the package, whose rules of secrets left other files out: it goes on, or it says the package was updated — never that
+the person changed the files."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests import helpers_mode_b
+from tests.p4_flow import flow_args
+from tests.test_phase2_scan import _project
+from tests.test_scan_exclusions import _write
+from tests.test_task_docs_context import _scan
+from tools import api, project_inventory, repair_circle, run_journal, run_pipeline, run_scan, secret_rules
+from tools.exec_commands import cmd_materialize
+
+UPDATED = "пакет обновился, правила стали строже"
+FORM = 'def make(db):\n    db.set_password("Qw3rty' + 'Zx9")\n'  # only the new rules read a secret in it
+
+
+def _former(monkeypatch: pytest.MonkeyPatch, former: pytest.MonkeyPatch) -> None:
+    """The rules and the scanner of the version before."""
+    former.setattr(secret_rules, "_new_form", lambda *args, **kwargs: None)
+    former.setattr(project_inventory, "scanner_digest", lambda: "sha256:" + "0" * 64)
+
+
+def _former_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """A run with autotests to the accepted review by the former rules."""
+    written = helpers_mode_b.module_python
+
+    def with_file(project: Path) -> None:
+        written(project)
+        (project / "src" / "api_client.py").write_text(FORM, encoding="utf-8")
+
+    with monkeypatch.context() as former:
+        former.setattr(helpers_mode_b, "module_python", with_file)
+        _former(monkeypatch, former)
+        project, run_root, _attempt = helpers_mode_b.prepared_project(tmp_path)
+    return project, run_root
+
+
+def _answer(capsys: pytest.CaptureFixture[str], call) -> dict:
+    capsys.readouterr()
+    call()
+    printed = capsys.readouterr().out
+    return json.JSONDecoder().raw_decode(printed[printed.index("{"):])[0]
+
+
+@pytest.mark.slow
+def test_a_former_run_with_autotests_says_the_package_was_updated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root = _former_run(tmp_path, monkeypatch)
+    status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_root.name)))
+    closed = _answer(capsys, lambda: cmd_materialize(flow_args(project, run_root)))
+    said = json.dumps([status, closed], ensure_ascii=False)
+    assert status["state"] == "drift" and status["recovery"].startswith(UPDATED) and status["drift"]["fix"].startswith(UPDATED)
+    assert closed["reason"] == "BASELINE_DRIFT" and UPDATED in closed["message"]
+    assert "изменились после scan" not in said and "верните" not in said
+
+
+@pytest.mark.slow
+def test_a_former_run_with_a_file_changed_by_hand_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root = _former_run(tmp_path, monkeypatch)
+    (project / "src" / "sample.py").write_text("changed = 1\n", encoding="utf-8")
+    closed = _answer(capsys, lambda: cmd_materialize(flow_args(project, run_root)))
+    assert "изменились после scan" in closed["message"] and UPDATED not in closed["message"]
+
+
+def test_a_former_run_of_cases_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, module = _project(tmp_path)
+    _write(module, "src/app.py", "X = 1\n")
+    _write(module, "src/api_client.py", FORM)
+    _write(module, "docs/to_do/T1/spec.md", "Задача.\n")
+    with monkeypatch.context() as former:
+        _former(monkeypatch, former)
+        scan = _scan(project, former, ["services/api/docs/to_do/T1/spec.md"])
+    status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=scan["run_id"])))
+    assert status["status"] == "ok" and status["state"] != "drift" and status["drift"]["fix"].startswith(UPDATED)
+    assert api.main(["prepare", "--run-root", scan["run_root"], "--stage", status["next"]["stage"]]) == 0
+
+
+def test_the_repair_of_a_former_run_says_the_package_was_updated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_journal, "derive_state", lambda root: {"attempts": [{"attempt_id": "a", "module": "."}]})
+    monkeypatch.setattr(run_scan, "baseline_check", lambda *args, **kwargs: {"status": "DECLARED_INPUT_DRIFT", "changed": ["src/a.py"], "rules_changed": True})
+    [said] = repair_circle._project_changed(tmp_path, tmp_path, "a")
+    assert said.startswith(UPDATED) and "изменились" not in said
