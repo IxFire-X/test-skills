@@ -713,9 +713,11 @@ def cmd_select(args: Any) -> int:
     from tools.case_selection import select  # above this module: up the layers only inside a function
     from tools.run_journal import closure_cache  # the journal is read where a run has a choice
 
+    project = Path(args.project).resolve()
     with closure_cache():
-        result = select(Path(args.project).resolve(), args.run, line=args.line, drop=args.drop, keep_all=args.keep_all, yes=args.yes)
-    _print({"status": "ok", "stage": "select", "run_id": args.run, **result})
+        result = select(project, args.run, line=args.line, drop=args.drop, keep_all=args.keep_all, yes=args.yes)
+    written = report_next(project, project / ".pilot-runs" / args.run) if result.get("written") else {}  # the report and the page of before name the file of before
+    _print({"status": "ok", "stage": "select", "run_id": args.run, **result, **written})
     return 0
 
 

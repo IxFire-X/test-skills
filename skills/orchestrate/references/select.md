@@ -7,7 +7,7 @@ The human gives the line the page of the acceptance puts together («Выбор 
 
 1. `python -m tools.run_pipeline select --project <abs> --run <id> --line "<the line>"` — the line goes as one argument. If it holds `"`, `'`, `$`, a backtick, `\` or a line break, do not run it: the page writes none of these; ask the human to copy it from the page again. For a phrase: `--drop "3:дубль,7"` — the reason is one of лишний, дубль, неверный, or none; `42.2` is the second variant of 42, `42` all its variants. The run is the one the line names, else the one the human names, the last closed one by default.
 2. Nothing is written yet. Show `human_summary` of the answer to the human as it is and wait for their «да».
-3. Add `--yes` only after their «да», never on your own: the same command with it. Tell them `human_summary` of this answer as it is; it names the file to load.
+3. Add `--yes` only after their «да», never on your own: the same command with it. Tell them `human_summary` of this answer as it is; it names the file to load. Then run `next_command` of the answer — the `report` of the run: the report and the page of before name the file of before. The same after «верни все кейсы».
 4. A new choice replaces the one before: give the whole list of cases to take out. «Верни все кейсы» — `select … --keep-all`, then the same with `--yes` after «да».
 
 The code of a line shows a copy that went wrong, not a forgery: what a choice does is in the words, and the human says «да» to them.
