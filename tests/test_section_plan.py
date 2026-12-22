@@ -46,7 +46,9 @@ def test_the_rows_of_the_plan_name_the_file_of_a_view_cite(tmp_path: Path, monke
 
 
 def test_a_plan_of_a_run_of_0_10_0_is_read_as_it_stood(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    root = _run(tmp_path, monkeypatch, capsys, view=True, worded=True)
+    with monkeypatch.context() as old:
+        old.setattr(requirement_lines, "placed_answer", lambda _root, value: value)  # 0.10.0 recorded the answer as the model wrote it
+        root = _run(tmp_path, monkeypatch, capsys, view=True, worded=True)
     attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
     record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)
     with monkeypatch.context() as old:

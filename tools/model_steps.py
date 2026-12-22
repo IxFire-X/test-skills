@@ -663,8 +663,10 @@ def _publish_model_stage_artifact(
         value, mechanics = fill_rework_mechanics(value, **_stand_option(project, root, state))
     if stage_instance_id.startswith("context-marker:"):
         from tools.answer_normalizer import with_marker_separators
+        from tools.requirement_lines import placed_answer  # up the layers (the requirements of the subject): only inside a function
 
         value, mechanics = with_marker_separators(value)
+        value = placed_answer(root, value)  # a mark of the view of a section is recorded as the mark of its file
     if stage_instance_id in ("tc-reviewer:canonical", _REWORK_REVIEW_STAGE):  # the control word the reviewer names is kept as its sha256 only
         from tools.review_canaries import hash_codeword
 

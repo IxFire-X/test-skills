@@ -185,9 +185,27 @@ def placed(requirements: Sequence[Mapping[str, Any]], views: Mapping[str, str] |
 def _placed_mark(mark: object, views: Mapping[str, str] | None) -> object:
     text = str(mark)
     head, split, rest = text.lstrip().partition(" — ")
-    found = _PLACE.match(head.strip().replace("\\", "/"))
-    path = place_path(found["path"], views) if found else None
-    return mark if path is None or path == found["path"] else path + head.strip().replace("\\", "/")[len(found["path"]):] + split + rest
+    plain = head.strip().replace("\\", "/")
+    found = _PLACE.match(plain)
+    if found is None:
+        return mark
+    path = place_path(found["path"], views)
+    return mark if path == found["path"] and plain == head.strip() else path + plain[len(found["path"]):] + split + rest
+
+
+def placed_answer(root: Path, value: Any) -> Any:
+    """The answer of the marker as it is recorded in a run that names a section: each mark of the requirements written as :func:`placed` writes it (the view of a section is its
+    file, a path with backslashes has slashes), so the run, the published set and the check of the sections read the file.  Another run, or another shape, stays as it is."""
+    views = run_views(root)
+    try:
+        documentation = value["artifacts"]["analytics_documentation"]
+        rows = documentation["requirements"]
+    except (KeyError, TypeError):
+        return value
+    if not views or not isinstance(rows, list):
+        return value
+    fixed = [placed([row], views)[0] if isinstance(row, Mapping) else row for row in rows]
+    return {**value, "artifacts": {**value["artifacts"], "analytics_documentation": {**documentation, "requirements": fixed}}}
 
 
 def requirement_marks(requirement: Mapping[str, Any], documents: Collection[str], views: Mapping[str, str] | None = None) -> list[tuple[str, int]]:

@@ -98,7 +98,8 @@ def test_a_view_cite_is_recorded_as_the_cite_of_the_file(tmp_path: Path, monkeyp
     assert "doc-sections" not in json.dumps(recorded)
     record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)
     assert submit_plan(capsys, root)[0] == 0
-    assert [row["provenance"] for row in published_plan_of(root, attempt_id)["source_requirements"]] == want  # the set takes its rows from the plan
+    taken = [row["provenance"] for row in published_plan_of(root, attempt_id)["source_requirements"]]  # the set takes its rows from the plan (line 10 holds TBD: not among them)
+    assert taken == [want[0], want[2]]
 
 
 @pytest.mark.parametrize("cited", ["view", "file with backslashes"])
