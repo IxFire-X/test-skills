@@ -997,7 +997,7 @@ def left_temporaries(project: Path, root: Path, attempt: Mapping[str, Any], rows
     """The temporary files of the package that a cut write of the accepted tests left beside them: a regular file in the folder of a file of the accepted delta (*rows*,
     read here when not given), under a name the package gives that file, holding the start of the accepted bytes or nothing.  Nothing is removed; anything else under
     such a name is a change of the project."""
-    from tools.run_receipts import read_attempt_receipt, read_execution_inputs
+    from tools.run_receipts import read_attempt_receipt, read_execution_inputs  # the receipts of the attempt are read by their owner, only in mode B
 
     attempt_id = str(attempt["attempt_id"])
     try:
