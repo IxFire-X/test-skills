@@ -27,7 +27,7 @@ from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
-from tools.project_inventory import frozen_digests
+from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_store import moved_recorded, project_of
@@ -1686,7 +1686,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         review = "; ".join(filter(None, [review, "автотесты проверены в той же сессии (SELF); независимость не засчитана"]))
     scope = _scope(root, attempt_id, state)
     refused = refusals(root, events)
-    from tools.carry import own_tests_left, paraphrase_counts, report_facts as carry_facts
+    from tools.carry import own_tests_left, paraphrase_counts, report_facts as carry_facts, skipped_rows
 
     classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
                                           for row in status.get("quarantine") or []], execution, automation)
@@ -1726,6 +1726,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
         **({"reused_set": taken} if not moved and canon_basis is None and (taken := _reused_set(project, root, attempt_id, document, calls)) else {}),  # a run that took the whole set of an earlier one
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
+        **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id))) else {}),  # only a run that left one out
         **_unconfirmed(root, attempt_id, state),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
            if (asked := _generator_questions(root, attempt_id)) else {}),  # what the generator asked instead of a case: the count and the requirements, no text
@@ -2608,6 +2609,13 @@ def _own_check(lines: list[str], report: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _large_sources_line(rows: Sequence[Mapping[str, Any]]) -> str:
+    """The sources a run of cases only went on without: the cases from their code are the poorer, so the report says which."""
+    from tools.case_projections import escape_inline
+
+    return f"- {large_sources_words(rows, lambda path: escape_inline(_one_line(path)))}; {LARGE_ADVICE}"
+
+
 def render_markdown(report: Mapping[str, Any]) -> str:
     counts = report["counts"]
     totals = report.get("model_totals") or model_totals(report["model_calls"])
@@ -2623,6 +2631,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
         *([] if report.get("carried_cases") else _repeat_lines(report)),
         *([_own_tests_line(report["own_tests_of_earlier_runs"])] if report.get("own_tests_of_earlier_runs") else []),
+        *([_large_sources_line(report["large_sources"])] if report.get("large_sources") else []),
         *([f"- Результат запуска тестов: {report['execution_source']['note']} (слово команды: {report['execution_source']['challenge']})"]
           if report.get("execution_source") else []), "",
         *(["## Числа прогона", "", *numbers, ""] if (numbers := _numbers_lines(report)) else []),

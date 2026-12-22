@@ -723,13 +723,13 @@ def check_scan(project: Path, module: Mapping[str, Any], docs: Sequence[str] = (
 
 
 def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str], inventory: Mapping[str, Any], target: str | None = None, cases: str | None = None,
-                  entries: Sequence[Mapping[str, str]] = ()) -> list[dict[str, Any]]:
+                  entries: Sequence[Mapping[str, str]] = (), cases_only: bool = False) -> list[dict[str, Any]]:
     """The rows of what will not go to the model and why — the stops of the task documents (one for each document the inventory does not hold) and of the context filter of ``scan``,
     the same functions."""
     root = Path(project).resolve()
     module_root = (root / str(module.get("root") or ".")).resolve()
     try:
-        _kept, skipped, budget, templates = run_scan.context_preview(inventory, root, module_root, list(docs) or None, target, cases)
+        _kept, skipped, budget, templates = run_scan.context_preview(inventory, root, module_root, list(docs) or None, target, cases, cases_only)
     except project_inventory.ContextStop as stop:
         return [stop_of(stop, {"CONTEXT_FILE_TOO_LARGE": "context:too-large"}.get(stop.code, "context:" + stop.code.removeprefix("CONTEXT_").casefold().replace("_", "-")))]
     except cases_scope.ScopeSourceError as error:  # scan stops on the same delta file
@@ -739,6 +739,7 @@ def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str],
             return [_outside_row(path, each) for path, each in left_out]
         return [stop_of(stop, {"TASK_DOC_OUTSIDE_CONTEXT": "docs:outside", "SOURCE_TARGET_INVALID": "context:target", "OPENSPEC_SOURCE_CONFLICT": "context:openspec"}.get(stop.code, "context:selection"))]
     summary = project_inventory.skipped_summary(skipped)
+    large = [_row("context:large", CASES, "WARN", project_inventory.large_sources_words(rows), project_inventory.LARGE_ADVICE)] if (rows := project_inventory.large_sources(skipped)) else []
     reasons = ", ".join(f"{code} {value['files']} ({value['bytes']} Б)" for code, value in summary["by_reason"].items())
     message = (f"модели не пойдут {summary['files']} файлов, {summary['bytes']} Б: {reasons}" if summary["files"] else "в контекст модели идёт всё отобранное")
     if templates["paths"]:
@@ -746,8 +747,8 @@ def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str],
         message += f"; из кода --target подтянуты шаблоны: {len(templates['paths'])} файлов, {templates['bytes']} Б ({shown}) — код называет их по имени"
     if (lost := templates["unfound"]) is not None:
         return [_row("context:selection", CASES, "WARN", f"{message}; код называет шаблоны ({', '.join(lost['suffixes'])}), но файл не найден по имени: таких файлов вне --target: {lost['files']} ({lost['bytes']} Б)",
-                    "расширьте --target до общего родителя (например --target src/main): так шаблоны войдут целиком", summary)]
-    return [_row("context:selection", CASES, "OK", message + f"; пачка {budget} Б", None, summary)]
+                    "расширьте --target до общего родителя (например --target src/main): так шаблоны войдут целиком", summary), *large]
+    return [_row("context:selection", CASES, "OK", message + f"; пачка {budget} Б", None, summary), *large]
 
 
 def lowering(project: Path, module: Mapping[str, Any], inventory: Mapping[str, Any] | None = None) -> list[dict[str, str]]:
@@ -915,7 +916,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         return
     if execution_gate.execution_available():  # the level is a fact of mode B; the cases-only delivery has no autotests to run
         out.append(check_test_level(selected))
-    inventory = None
+    inventory, mode_rows = None, None
     try:
         rows, inventory = check_scan(project, selected, state["inventory_docs"], cases_rel, state)
         out.extend(rows)
@@ -924,8 +925,10 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
             plan["paths"] = [str(item["project_path"]) for item in inventory.get("files", [])]
             if full:  # the scope of a change (the openspec baseline row) is a row of ready
                 plan["excludes"] = project_inventory.skillsrc_exclude(project, (project / str(selected.get("root") or ".")).resolve())
+            mode_rows, plan["mode"] = mode_verdicts(project, selected, effective, requested, inventory)  # before the context: a run of cases only leaves a large source out
             if not state.get("docs_stop") or state["inventory_docs"]:
-                out.extend(check_context(project, selected, state["inventory_docs"], inventory, target, cases_rel, entries=state["inventory_entries"]))
+                out.extend(check_context(project, selected, state["inventory_docs"], inventory, target, cases_rel, entries=state["inventory_entries"],
+                                         cases_only=plan["mode"]["profile"] == PROFILE_CASES_ONLY))
     except (project_inventory.InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
         if any(row["level"] == "STOP" and row["id"].startswith("docs") for row in out):
             pass  # the document has its stop: not said twice
@@ -933,8 +936,9 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
             out.append(stop_of(error, "scan"))
         else:
             out.append(verdict("scan", "STOP", "INVENTORY_INVALID", run_scan.inventory_invalid_detail(error), _fix("INVENTORY_INVALID")))
-    rows, plan["mode"] = mode_verdicts(project, selected, effective, requested, inventory)
-    out.extend(rows)
+    if mode_rows is None:
+        mode_rows, plan["mode"] = mode_verdicts(project, selected, effective, requested, inventory)
+    out.extend(mode_rows)
     if full and not any(row["id"] == "context:openspec" and row["level"] == "STOP" for row in out):  # a row of ready; beside the stop of a MODIFIED the warning only confuses
         out.extend(check_openspec_base(project, list(docs), plan["paths"], bool(cases), plan["excludes"], state))
     language = (selected.get("stack") or {}).get("language") if isinstance(selected.get("stack"), Mapping) else None

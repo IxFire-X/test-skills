@@ -1446,12 +1446,14 @@ def _asset_rule(project_path: str, contents: bytes) -> str | None:
 def context_filter(
     inventory: Mapping[str, Any], project_root: Path, opaque_file_ids: Iterable[str], *, byte_budget: int,
     excludes: Iterable[str] = (), task_ids: Iterable[str] = (), includes: Iterable[str] = (), own: Mapping[str, str] = {},
+    skip_large_sources: bool = False, named: str | None = None,
 ) -> tuple[list[str], list[dict[str, Any]]]:
     """What the model gets — ``(kept ids, skipped [{project_path, size, reason, rule}])``; only reads.
 
     ``own`` is ``{project path: run id}`` of the tests the package wrote in an earlier run: they are skipped, not given back to the model.
     Inventory and baseline do not change.  The task documents and closed manifests always stay; a source larger than
-    a batch, an exclude of a task document, or nothing left of the code is a ContextStop with a fix.
+    a batch, an exclude of a task document, or nothing left of the code is a ContextStop with a fix.  ``skip_large_sources`` (a run of cases only): a source
+    larger than a batch is left out like any other large file, except ``named`` — the project path ``--target`` names.
     """
     from tools.scan_rules import include_mode, is_source, non_code_class
 
@@ -1499,7 +1501,7 @@ def context_filter(
             skipped.append({"project_path": project_path, "size": size, "reason": "CONTEXT_ASSET", "rule": rule})
         elif (not_code := non_code_class(project_path, known)) is not None and include_mode(project_path, kept_by_user) != "full":
             skipped.append({"project_path": project_path, "size": size, "reason": "CONTEXT_NOT_CODE", "rule": not_code[1]})
-        elif size > byte_budget and not is_source(Path(project_path).name):
+        elif size > byte_budget and (not is_source(Path(project_path).name) or skip_large_sources and project_path != named):
             skipped.append({"project_path": project_path, "size": size, "reason": "CONTEXT_TOO_LARGE", "rule": f"больше пачки {byte_budget} Б"})
         elif size > byte_budget:
             raise ContextStop("CONTEXT_FILE_TOO_LARGE", f"{project_path}: {size} Б больше пачки {byte_budget} Б", _SIZE_FIX)
@@ -1511,10 +1513,27 @@ def context_filter(
     if skipped and not code:
         reasons = {row["reason"] for row in skipped}
         own_only = "CONTEXT_OWN_TEST" in reasons and "CONTEXT_EXCLUDED_BY_USER" not in reasons  # a user exclude may be the cause: its advice stays
+        limit = f"; крупные файлы: {LARGE_ADVICE}" if large_sources(skipped) else ""
         raise ContextStop("CONTEXT_ALL_SKIPPED", f"пропущено {len(skipped)} файлов, кода в контексте не осталось",
                           "весь контекст пропущен: в нём тесты, записанные пакетом в прошлых прогонах (CONTEXT_OWN_TEST); нужный из них верните в .skillsrc paths.include "
-                          "или укажите --target на каталог с кодом" if own_only else "весь контекст пропущен: проверьте .skillsrc paths.exclude и --target")
+                          "или укажите --target на каталог с кодом" if own_only else f"весь контекст пропущен: проверьте .skillsrc paths.exclude и --target{limit}")
     return kept, sorted(skipped, key=lambda row: row["project_path"])
+
+
+LARGE_ADVICE = "если эти файлы нужны модели, поднимите .skillsrc limits.context_batch_bytes и повторите scan с --new-run"
+
+
+def large_sources(skipped: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The skipped rows of the sources larger than one batch: a run of cases only leaves them out (a large file that is no source is left out by every run)."""
+    from tools.scan_rules import is_source
+
+    return [row for row in skipped if row["reason"] == "CONTEXT_TOO_LARGE" and is_source(Path(str(row["project_path"])).name)]
+
+
+def large_sources_words(rows: Sequence[Mapping[str, Any]], show: Callable[[str], str] = str) -> str:
+    """The files of :func:`large_sources` by name and size, the first five; ``show``: how a path is written where the line goes."""
+    shown = ", ".join(f"{show(str(row['project_path']))} ({int(row['size']) // 1024} КБ)" for row in rows[:5])
+    return f"модели не пойдут крупные файлы кода: {shown}" + (f" и ещё {len(rows) - 5}" if len(rows) > 5 else "")
 
 
 _TEMPLATE_SUFFIXES = frozenset({".ftlh", ".ftl", ".html", ".htm", ".xhtml", ".jsp", ".jspx", ".mustache", ".hbs", ".vm", ".jte", ".ejs", ".pug", ".njk", ".j2",

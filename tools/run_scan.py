@@ -37,7 +37,10 @@ from tools.project_inventory import (
     holds_digest,
     plain_file,
     read_inventory_receipt,
+    LARGE_ADVICE,
     context_filter,
+    large_sources,
+    large_sources_words,
     select_context_batches,
     skillsrc_exclude,
     skillsrc_include,
@@ -684,13 +687,16 @@ def _context_scope_ids(inventory: Mapping[str, Any], project: Path, module_root:
 
 
 def _filtered_context(inventory: Mapping[str, Any], project: Path, module_root: Path, selected_ids: list[str],
-                      task_ids: list[str], budget: int, own: Mapping[str, str]) -> tuple[list[str], list[dict[str, Any]], dict[str, Any]]:
+                      task_ids: list[str], budget: int, own: Mapping[str, str], cases_only: bool = False,
+                      target: str | None = None) -> tuple[list[str], list[dict[str, Any]], dict[str, Any]]:
     """Assets, user excludes, large non-sources and the tests of earlier runs (``own``) stay out of the model context, always listed (scan and ready); then the templates ``--target`` cut off that the code names.
     The plan of a scan and the run ask it of the same inventory and the same request: the closure of the command keeps the answer, by everything it is the answer for (the bytes the inventory takes included)."""
-    rules = {"excludes": skillsrc_exclude(project, module_root), "task_ids": task_ids, "includes": skillsrc_include(project, module_root), "own": own}
+    named = None if not cases_only or target is None else (module_root / str(target).replace("\\", "/").strip()).resolve().relative_to(project.resolve()).as_posix()
+    rules = {"excludes": skillsrc_exclude(project, module_root), "task_ids": task_ids, "includes": skillsrc_include(project, module_root), "own": own,
+             "skip_large_sources": cases_only, "named": named}
     cache = CLOSURE_CACHE.get()
     key = ("context-filter", str(project), str(module_root), taken_digest(inventory), tuple(selected_ids), tuple(task_ids), budget, tuple(sorted(own.items())),
-           tuple(rules["excludes"]), tuple(rules["includes"])) if cache is not None else None
+           tuple(rules["excludes"]), tuple(rules["includes"]), cases_only, named) if cache is not None else None
     if key in (cache or {}):
         return copy.deepcopy(cache[key])  # the callers go on to change what they were given
     if key is not None:
@@ -728,7 +734,7 @@ def _without_cases_csv(ids: list[str], inventory: Mapping[str, Any], *paths: str
 
 
 def context_preview(inventory: Mapping[str, Any], project: Path, module_root: Path, docs: list[str] | None,
-                    target: str | None = None, cases: str | None = None) -> tuple[list[str], list[dict[str, Any]], int, dict[str, Any]]:
+                    target: str | None = None, cases: str | None = None, cases_only: bool = False) -> tuple[list[str], list[dict[str, Any]], int, dict[str, Any]]:
     """What the scan would hand the model, without a run: ``(ids, skipped, batch budget, the templates the code names)``; only reads."""
     task_ids, other_task_ids, _summary, _warnings = _task_document_scope(inventory, project, docs, module_root=module_root, cases=bool(cases))
     selected = [opaque for opaque in _context_scope_ids(inventory, project, module_root, target) if opaque not in other_task_ids]
@@ -736,7 +742,7 @@ def context_preview(inventory: Mapping[str, Any], project: Path, module_root: Pa
     selected += [opaque for opaque in _uncut_ids(inventory, _summary.get("task_documents", []), target) if opaque not in selected]
     selected = _without_cases_csv(selected, inventory, cases and relative_to_project(project.resolve(), cases))
     budget = _scan_context_budget(inventory, project)
-    kept, skipped, templates = _filtered_context(inventory, project, module_root, selected, task_ids, budget, own_tests(project, inventory)[0])
+    kept, skipped, templates = _filtered_context(inventory, project, module_root, selected, task_ids, budget, own_tests(project, inventory)[0], cases_only, target)
     return kept, skipped, budget, templates
 
 
@@ -1214,7 +1220,7 @@ def _inventory_invalid_detail(error: BaseException) -> str:
 
 
 def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventory: Mapping[str, Any], module_root: Path,
-                       task_info: tuple[list[str], set[str], dict[str, Any]]) -> dict[str, Any]:
+                       task_info: tuple[list[str], set[str], dict[str, Any]], cases_only: bool = False) -> dict[str, Any]:
     """The context batches of the scan from the frozen inventory and the request (one function for a scan and for the repeat
     that finishes it); ``task_info`` is the result of ``_task_document_scope`` — its summary is filled in place.  Writes only the
     views of the document sections of the run."""
@@ -1232,7 +1238,8 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
     context_summary["code_files"] = sum(1 for opaque in selected_ids if opaque not in task_ids and "to_do" not in by_id[opaque].split("/"))
     budget = _scan_context_budget(frozen_inventory, project)
     own, unread = own_tests(project, frozen_inventory)
-    selected_ids, skipped, templates = _filtered_context(frozen_inventory, project, module_root, selected_ids, task_ids, budget, own)
+    selected_ids, skipped, templates = _filtered_context(frozen_inventory, project, module_root, selected_ids, task_ids, budget, own,
+                                                         cases_only, getattr(args, "target", None))
     context_skipped = skipped_summary(skipped)
     if templates["paths"]:
         context_summary["resource_files"] = {"files": len(templates["paths"]), "bytes": templates["bytes"], "paths": templates["paths"][:10]}
@@ -1248,7 +1255,7 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
         context_summary["reference_cases"] = len(reference[2])
     if not batches:  # the closed manifest .skillsrc is always in the context, so this is not an honest run: nothing to cut or finish
         raise ContextSelectionError("the scan selected no context batch")
-    return {"batches": batches, "context_skipped": context_skipped, "reference": reference, "own_runs_unread": unread,
+    return {"batches": batches, "context_skipped": context_skipped, "large_sources": large_sources(skipped), "reference": reference, "own_runs_unread": unread,
             "own_files": sum(row["reason"] == "CONTEXT_OWN_TEST" for row in skipped),  # the files hidden, not the files that are own
             "own_tests": own_tests_from(skipped),  # the same, named: the paths and the total
             **({"style_samples": samples} if samples else {})}
@@ -1276,6 +1283,8 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
                   abandoned: Sequence[str], **extra: Any) -> dict[str, Any]:
     """The answer of a scan that made (or finished) the run."""
     context_skipped = plan["context_skipped"]
+    if plan["large_sources"]:  # a run of cases only went on without them: said by name, not only counted
+        context_warnings = [*context_warnings, f"{large_sources_words(plan['large_sources'])}; {LARGE_ADVICE}"]
     unread = plan["own_runs_unread"]
     context_warnings = [*context_warnings, *(text for text in getattr(args, "plan_warnings", ()) if text not in context_warnings)]  # what the plan of scan warns of beside it (the size of the document)
     if getattr(args, "cases_read", None):

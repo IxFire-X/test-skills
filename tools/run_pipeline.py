@@ -364,7 +364,8 @@ def _scan(args: Any) -> int:
             {"project": str(project), "module": module_path, "policy_profile": run["manifest"]["policy_profile"]},
             baseline,  # the fresh one: what lay in the run root was taken only with these very bytes
         )
-        plan = _scan_context_plan(project, args, run_root, frozen_inventory, module_root, (task_ids, other_task_ids, context_summary))
+        plan = _scan_context_plan(project, args, run_root, frozen_inventory, module_root, (task_ids, other_task_ids, context_summary),
+                                  run["manifest"]["policy_profile"] == PROFILE_CASES_ONLY)
         _publish_context(run_root, str(attempt["attempt_id"]), plan)
     except ContextStop as stop:
         _print(_durable_status(project, run_root, stage="scan", status="error", reason=stop.code, detail=stop.detail, fix=stop.fix, scope=scope))
@@ -417,7 +418,8 @@ def _resume_scan(project: Path, args: Any, run_root: Path, abandoned: Sequence[s
         task_ids, other_task_ids, context_summary, context_warnings = _task_document_scope(
             frozen_inventory, project, getattr(args, "docs", None), module_root=module_root, cases=bool(getattr(args, "cases", None)))
         context_warnings = [*context_warnings, *_module_warnings(module, getattr(args, "module", None))]
-        plan = _scan_context_plan(project, args, run_root, frozen_inventory, module_root, (task_ids, other_task_ids, context_summary))
+        plan = _scan_context_plan(project, args, run_root, frozen_inventory, module_root, (task_ids, other_task_ids, context_summary),
+                                  attempt.get("policy_profile") == PROFILE_CASES_ONLY)
         have = {str(event["artifact_digest"]) for event in state["events"]
                 if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"}
         if not have <= {str(batch["receipt"]["digest"]) for batch in plan["batches"]}:
