@@ -497,8 +497,8 @@ def test_the_report_names_a_group_the_model_called_the_applications_without_its_
 
     verdict = report["repair"]["verdicts"][0]
     text = "\n".join(_repair_lines(report))
-    assert verdict["side"] == "application" and verdict["of"] in ("requirement", "case") and verdict["quote"] not in text and "смысл цитаты не проверялся" in text  # no second model: no quotation put before the person
-    assert "модель сочла неправым приложение" in text and "вторая модель его не проверяла" in text
+    assert verdict["side"] == "application" and verdict["of"] in ("requirement", "case") and verdict["quote"] not in text  # no second model: no quotation put before the person
+    assert "виновато приложение" in text and "Вторая модель: не проверяла" in text
 
 
 def test_the_report_of_an_open_attempt_says_how_many_tests_failed(offered, capsys) -> None:
@@ -574,7 +574,7 @@ def test_the_disagreement_of_the_reviewer_is_in_the_report_and_in_the_state(offe
     assert repair_circle.repair_state(run_root, attempt_id)["disagree"] == ["G1"]
     assert "не согласен с группами G1" in repair_circle.state_text(repair_circle.repair_state(run_root, attempt_id))
     text = "\n".join(_repair_lines(report))
-    assert "вторая модель не согласна, что группа G1" in text and "ревью: ОТКЛОНИТЬ" in text
+    assert "виноват тест" in text and "Вторая модель: не согласна" in text and "ревью: ОТКЛОНИТЬ" in text
 
 
 def test_the_reviewer_of_the_repair_reads_the_verdicts_of_the_groups_in_its_view(offered) -> None:

@@ -81,36 +81,36 @@ def _text(found: dict) -> str:
 
 
 def test_the_report_says_the_second_model_did_not_check_a_group_only_where_it_did_not() -> None:
-    assert "и вторая модель его не проверяла" in _text(_found())
+    assert "Вторая модель: не проверяла" in _text(_found())
 
     asked = _found()
     asked["state"] = {**asked["state"], "reviewer": "спросили"}
-    assert "ответа второй модели нет" in _text(asked) and "не проверяла" not in _text(asked)
+    assert "Вторая модель: ответа нет" in _text(asked) and "не проверяла" not in _text(asked)
 
     heard = _found(reviewer={"agree": True, "reason": "ok"})
     heard["state"] = {**heard["state"], "reviewer": "ответил", "verdict": "ПРИНЯТЬ"}
-    assert "вторая модель согласна" in _text(heard) and "не проверяла" not in _text(heard)
+    assert "Вторая модель: согласна" in _text(heard) and "не проверяла" not in _text(heard)
 
 
 def test_the_disagreement_of_the_reviewer_with_the_application_is_in_the_report_with_its_reason() -> None:
     found = _found(reviewer={"agree": False, "reason": "the requirement says another thing"})
     found["state"] = {**found["state"], "reviewer": "ответил", "verdict": "ОТКЛОНИТЬ", "disagree": ["G1"]}
 
-    assert "вторая модель не согласна: the requirement says another thing" in _text(found)
+    assert "Вторая модель: не согласна: the requirement says another thing" in _text(found)
 
 
 def test_the_disagreement_of_the_reviewer_with_a_group_called_the_tests_is_in_the_report_too() -> None:
     found = _found(side="test", reviewer={"agree": False, "reason": "the set-up now swallows the answer"})
     found["state"] = {**found["state"], "reviewer": "ответил", "verdict": "ОТКЛОНИТЬ"}
 
-    assert "вторая модель не согласна, что группа G1 (3 теста) — вина теста: the set-up now swallows the answer" in _text(found)
+    assert "G1 — 3 теста (ответ сервера 403), кейс TC-1: виноват тест" in _text(found) and "Вторая модель: не согласна: the set-up now swallows the answer" in _text(found)
 
 
-def test_the_words_tests_of_the_group_did_not_change_are_said_only_where_the_bytes_say_so() -> None:
-    assert "Тесты этой группы не менялись" in _text(_found())
+def test_a_changed_file_of_a_group_not_the_tests_is_said_only_where_the_bytes_say_so() -> None:
+    assert "изменён" not in _text(_found()) and "изменён" not in _text(_found(side="test", unchanged=False))
 
     touched = _text(_found(unchanged=False))
-    assert "Тесты этой группы не менялись" not in touched and "Файл с тестами этой группы в правке изменён" in touched
+    assert "Файл с тестами этой группы в правке изменён" in touched
 
 
 def test_the_review_of_a_repair_with_files_says_what_it_decided_or_that_there_was_none() -> None:

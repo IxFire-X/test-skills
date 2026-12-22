@@ -29,38 +29,38 @@ def _with_reviewer(agree: bool | None) -> dict:
 def test_the_quotation_is_not_in_the_report_where_no_second_model_saw_it() -> None:
     text = _text(_found())
 
-    assert QUOTE not in text and "смысл цитаты не проверялся" in text
+    assert QUOTE not in text and "Вторая модель: не проверяла" in text
 
 
 def test_the_quotation_is_not_in_the_report_where_the_second_model_was_asked_and_did_not_answer() -> None:
     asked = _found()
     asked["state"] = {**asked["state"], "reviewer": "спросили"}
 
-    assert QUOTE not in _text(asked) and "смысл цитаты не проверялся" in _text(asked)
+    assert QUOTE not in _text(asked) and "Вторая модель: ответа нет" in _text(asked)
 
 
 def test_the_quotation_is_in_the_report_where_the_second_model_agreed() -> None:
     text = _text(_with_reviewer(True))
 
-    assert QUOTE in text and "смысл цитаты не проверялся" not in text
+    assert QUOTE in text and "Вторая модель: согласна" in text
 
 
 def test_the_quotation_is_not_in_the_report_where_the_second_model_did_not_agree() -> None:
     text = _text(_with_reviewer(False))
 
-    assert QUOTE not in text and "цитату вторая модель не подтвердила" in text and "the second model's reason" in text
+    assert QUOTE not in text and "Вторая модель: не согласна: the second model's reason" in text
 
 
 def test_the_warnings_of_the_repairer_are_in_the_report() -> None:
     text = _text(_found(warnings=["решение за человеком: подтвердить `/api` как контракт", "второе замечание"]))
 
-    assert "замечание правщика: решение за человеком: подтвердить `/api` как контракт" in text and "замечание правщика: второе замечание" in text
+    assert "замечание правщика (слова модели): решение за человеком: подтвердить `/api` как контракт" in text and "замечание правщика (слова модели): второе замечание" in text
 
 
 def test_the_report_names_only_three_warnings_and_counts_the_rest() -> None:
     text = _text(_found(warnings=[f"w{number}" for number in range(5)]))
 
-    assert "замечание правщика: w2" in text and "w3" not in text and "ещё замечаний правщика: 2" in text
+    assert "замечание правщика (слова модели): w2" in text and "w3" not in text and "ещё замечаний правщика: 2" in text
 
 
 def test_a_long_warning_is_cut_and_a_marked_one_is_plain_text() -> None:
