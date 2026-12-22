@@ -11,11 +11,11 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools import cases_import
-from tools.marker_notes import marker_notes, question_theme, says_5xx
+from tools.marker_notes import DOC_LABEL, marker_notes, question_theme, says_5xx
 from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
 from tools.requirements_file import named_line
 from tools.run_store import project_of
-from tools.scope_pause import gap_rows, requirements_of, unclear_of
+from tools.scope_pause import gap_rows, marker_of, plan_of, requirements_of, unclear_of
 from tools.secret_rules import quoted_line_rule
 
 AT_ONCE = 7  # items shown at once; the rest by the word «покажи все»
@@ -48,6 +48,10 @@ NAME_CHARS = "_=/()[]{}<>@#"  # a word with one of these is a name of the code o
 CODES = ("SREQ-", "CREQ-")
 CASES = "TC-B"
 MORE = "Ещё:"  # the line of the other questions of the requirement an item is
+CAUSES = 10  # causes named in ``differences``; the rest are in questions-for-analyst.md
+FIELD_LIMIT = 300  # characters of a field of a disagreement: a place, a topic, one half
+DIFFERENCES = "Код расходится с документом: {} (по чтению кода, тесты не запускались). Из-за этого прогон не останавливается."
+REST = "Ещё {} — в начале " + FILE + "."
 
 
 def is_russian(text: str) -> bool:
@@ -88,6 +92,17 @@ def shown_words(text: Any) -> str:
     (``quoted_line_rule``) is asked of the words, and the words it reads as a secret are not shown."""
     said = str(text)
     return SECRET_WORDS if quoted_line_rule("", said) else said
+
+
+def one_line(text: Any) -> str:
+    """*text* as it may stand in a line: no mark that turns the text over or hides in it, no control sign, the blanks folded."""
+    from tools.case_selection import shown  # it takes the writer of the run: up the layers only inside a function
+
+    return shown(text, len(str(text)) + 1)
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= FIELD_LIMIT else text[:FIELD_LIMIT - 1] + "…"
 
 
 def _words(text: str, own: str, named: Callable[[str], str | None]) -> str:
@@ -289,10 +304,9 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
     return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only)
 
 
-def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
-            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None) -> dict[str, Any]:
-    """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
-    its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
+def _namer(marker: Mapping[str, Any], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None):
+    """The requirements of *marker* in the order of the document, ``{number: place in that order}``, the lines of the documents the requirements cite, ``{number: row}`` and
+    ``named(number, here)``: the place of a requirement as a person finds it (its mark — the first word of its line — and the line), None where it is not known."""
     requirements = sorted(requirements_of(marker), key=lambda row: row.get("display_order") or 0)
     order = {str(row["source_requirement_id"]): at for at, row in enumerate(requirements)}
     cited: dict[str, set[int]] = {}
@@ -303,7 +317,6 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
     by_code = {str(row["source_requirement_id"]): row for row in requirements}
 
     def named(code: str, here: str) -> str | None:
-        """The place of another requirement: its mark (the first word of its line) and the line."""
         requirement = by_code.get(code)
         source = requirement_source(requirement, documents, cited, unread, csv) if requirement is not None else None
         if not _located(source, documents):
@@ -312,6 +325,92 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
         text = " ".join(document_lines(documents[path])[line - 1].split())
         return place_words(label_of(text) if shown_line(path, text) is not None else "", line, path, here)
 
+    return requirements, order, cited, by_code, named
+
+
+def _spans(places: Sequence[str]) -> list[tuple[str, int, int]]:
+    """``path:line`` and ``path:first-last`` of a pair as (path, first, last); a place of another form joins nothing."""
+    found = []
+    for place in places:
+        path, _, lines = place.rpartition(":")
+        first, _, last = lines.partition("-")
+        if first.isdigit() and (not last or last.isdigit()):
+            found.append((path, int(first), int(last or first)))
+    return found
+
+
+def _causes(pairs: Sequence[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
+    """The pairs of one cause together: they name lines of one file that overlap, or the same «почему» word for word — and so on along the chain."""
+    spans = [_spans(pair["places"]) for pair in pairs]
+    parent = list(range(len(pairs)))
+
+    def root(at: int) -> int:
+        while parent[at] != at:
+            parent[at] = parent[parent[at]]
+            at = parent[at]
+        return at
+
+    for first in range(len(pairs)):
+        for second in range(first + 1, len(pairs)):
+            why = pairs[first]["why"]
+            if why and why == pairs[second]["why"] or any(a[0] == b[0] and a[1] <= b[2] and b[1] <= a[2] for a in spans[first] for b in spans[second]):
+                parent[root(second)] = root(first)
+    found: dict[int, list[Mapping[str, Any]]] = {}
+    for at, pair in enumerate(pairs):
+        found.setdefault(root(at), []).append(pair)
+    return list(found.values())
+
+
+def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None) -> str | None:
+    """What the person hears once the marking stands about the places where the code does one thing and the document says another, a cause a line, the cause of the most requirements
+    first, ``CAUSES`` of them; None where there is no such pair.  Every word of the document and of the marking is one visible line, cut, under the rule of the secrets."""
+    pairs = [note for note in marker_notes(marker.get("warnings") or []) if note["kind"] == "pair"]
+    if not pairs:
+        return None
+    requirements, order, _cited, _by_code, named = _namer(marker, documents, unread, csv)
+    here = next((path for requirement in requirements if (place := quoted_place(requirement, documents, csv)) is not None and (path := place[0])), "")
+    last = len(order)
+
+    def number_of(code: str) -> tuple[int, str]:
+        return order.get(code, last), code
+
+    causes = []
+    for at, group in enumerate(_causes(pairs)):
+        numbers = sorted({str(code) for pair in group for code in pair["numbers"]}, key=number_of)
+        causes.append((-len(numbers), number_of(numbers[0])[0], at, numbers, sorted(group, key=lambda pair: number_of(str(pair["number"])))[0]))
+    lines = [DIFFERENCES.format(_places_word(len(causes)))]
+    for at, (_count, _first, _at, numbers, pair) in enumerate(sorted(causes, key=lambda cause: cause[:3])[:CAUSES], 1):
+        found = [named(code, here) or ("" if code.startswith(CODES) else one_line(code)) for code in numbers]
+        heading = _cut(shown_words(", ".join(filter(None, found))))
+        own = str(pair["number"])
+        topic, doc, code = (_cut(_words(one_line(pair[key]), own, lambda other: named(other, here))) for key in ("topic", "doc", "code"))
+        places = [one_line(place).replace("\\", "/").rsplit("/", 1)[-1] for place in pair["places"][:1]]
+        lines += [f"{at}. {heading}: {topic}" if heading else f"{at}. {topic}", f"   по документу: {doc}", f"   по коду: {code}" + (f" ({_cut(shown_words(places[0]))})" if places else "")]
+    if len(causes) > CAUSES:
+        lines.append(REST.format(len(causes) - CAUSES))
+    return "\n".join(lines)
+
+
+def _places_word(count: int) -> str:
+    last, tens = count % 10, count % 100
+    return f"{count} " + ("место" if last == 1 and tens != 11 else "места" if 2 <= last <= 4 and not 12 <= tens <= 14 else "мест")
+
+
+def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
+    """``differences`` of the run in *root*, while its plan of the batches is not published: the marking and the documents as the run holds them."""
+    marker = marker_of(root, state, attempt_id)
+    if marker is None or not any(DOC_LABEL in str(line) for line in marker.get("warnings") or []) or plan_of(root, attempt_id, state) is not None:
+        return None
+    found = run_documents(root, attempt_id, state)
+    csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
+    return differences(marker, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv)
+
+
+def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
+            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None) -> dict[str, Any]:
+    """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
+    its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
+    requirements, order, cited, by_code, named = _namer(marker, documents, unread, csv)
     pool = _pool(marker, gaps, order, {*documents, *unread}, only)
     items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv, named) for at, row in enumerate(pool[:ALL], 1)]
     listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds

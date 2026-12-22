@@ -44,6 +44,10 @@ def _marker_accepted(root: Path, _stage: str) -> Mapping[str, Any]:
     if following == "merge":
         merged = context_marker_parts.merge_parts(root)
         said["merged"] = {key: merged[key] for key in ("content_digest", "questions_draft") if key in merged}
+    if not (root / "questions-for-analyst.md").is_file():  # a marking of one part, with disagreements or gaps: the file stands from now, the report writes it anew
+        state = pilot_state.derive_state(root)
+        if draft := scope_pause.write_draft(root, str(state["attempts"][-1]["attempt_id"]), state):
+            said["questions_draft"] = str(draft)
     return {**said, **write_requirements_file(root)}
 
 

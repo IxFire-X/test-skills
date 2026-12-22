@@ -862,14 +862,15 @@ def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any
 
 def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, gaps: Sequence[Mapping[str, Any]] | None = None, marker: Mapping[str, Any] | None = None,
                 *, questions: bool = False) -> Path | None:
-    """The draft ``questions-for-analyst.md`` of the marker's gaps (the report rewrites the file with the whole run's);
-    None while the marker has no gaps.  *questions*: the stop shows the questions of the marker too, the draft holds them where there is no gap (the human asked to see the marking)."""
+    """The draft ``questions-for-analyst.md`` of the marker's gaps and disagreements of the code and the document (the report rewrites the file with the whole run's);
+    None while the marker has neither.  *questions*: the stop shows the questions of the marker too, the draft holds them where there is no gap (the human asked to see the marking)."""
     from tools import pilot_state
 
     root = Path(run_root).resolve()
     state = state if state is not None else pilot_state.derive_state(root)
     marker = marker if marker is not None else _marker(root, state, attempt_id)
-    if marker is None or not ((scope_state(root, attempt_id, state, marker)["gaps"] if gaps is None else gaps) or questions and unclear_of(marker)):
+    if marker is None or not ((scope_state(root, attempt_id, state, marker)["gaps"] if gaps is None else gaps) or questions and unclear_of(marker)
+                              or any(parse_note(warning)["kind"] == "pair" for warning in marker.get("warnings") or [])):
         return None
     from tools.confined_output import atomic_write_confined_bytes_at_root
 

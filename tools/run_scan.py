@@ -124,7 +124,7 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
     from tools.stages import next_action
 
     result = _durable_status_facts(project, run_root, stage=stage, status=status, **extra)
-    cut = left = scope = None
+    cut = left = scope = apart = None
     if result.get("attempt_id") is not None:
         try:  # the scan request of the run, to see a scan that was cut
             request = read_run(Path(run_root))["manifest"].get("scan_request")
@@ -134,6 +134,7 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         left = _left_mark(Path(run_root)) is not None  # a left run goes nowhere; the plain scan of its request starts anew
         if result.get("after_marker"):
             scope = _scope_pause(Path(run_root), str(result["attempt_id"]))
+            apart = _differences(Path(run_root), str(result["attempt_id"]))
         if cut is not None and not left:  # nothing goes on from half a context
             result["scan_incomplete"] = f"scan оборван: записано {cut}; повтори тот же scan (scan_command) — он достроит недостающее в этом прогоне"
         if (left or cut is not None) and isinstance(request, Mapping):  # after /clear the flags of the request are nowhere else
@@ -146,6 +147,8 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
     result.update(next_action({**result, "scan_cut": cut, "left": left, "scope_pause": scope is not None,
                                  "scope_answer": Path((scope or {}).get("answer_slot", "")).is_file()}))
     result.update(scope or {})
+    if apart:
+        result["differences_text"] = apart  # said once the marking stands, the run does not stop for it
     bare = False  # the stage of next is the role of the table, no step id: prepare and submit refuse it, so no command is printed
     if result["state"] in ("marker", "generator", "review", "automation", "automation_review"):  # the id of the step (with the revision), the slot and the size: from the steps of the stage
         from tools.stage_steps import stage_status
@@ -208,6 +211,17 @@ def _scope_mismatch(run_root: Path, attempt_id: str) -> str | None:
     except (OSError, KeyError, TypeError, ValueError):
         return None
     return published["note"] if published is not None and published["mismatch"] else None
+
+
+def _differences(run_root: Path, attempt_id: str) -> str | None:
+    """The words of the places where the code does one thing and the document says another (``pause_text.differences_of``).  Only reads; a run that does not read says nothing here."""
+    from tools import pause_text
+    from tools.pilot_state import derive_state
+
+    try:
+        return pause_text.differences_of(run_root, attempt_id, derive_state(run_root))
+    except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
+        return None
 
 
 def _scope_pause(run_root: Path, attempt_id: str) -> dict[str, Any] | None:

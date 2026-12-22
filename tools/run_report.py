@@ -39,6 +39,7 @@ GUARANTEE = ("без кода, текста спеки и ответов мод�
 CLOCK_NOTE = "время по часам машины, не проверяется"
 HUMAN_RESULT_NOTE = "результат запуска предоставлен человеком, пакет его не воспроизводил"
 NO_QUESTIONS = "вопросов нет\n"
+PAIRS_HEADING = "## Расхождения кода и требований"  # the first section of the file of questions
 # the review kind → its stage prefix, the report key inside the answer and the analyst-questions title
 _REVIEWS = {"cases": ("tc-reviewer:", "validation_report", "Замечания ревью", "Ревью приняло кейсы; это мелочи, кейсы код не менял."),
             "autotests": ("autotest-reviewer:", "autotest_review", "Замечания ревью автотестов",
@@ -134,6 +135,12 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     pairs: list[Mapping[str, Any]] = []  # the disagreements of the code and the document in the form of a pair (marker_notes)
     asked = {row["warning"] for row in unclear if "warning" in row}  # the questions of the marker have their own section
     changed: list[str] = []  # a run of the change only: what did not apply, and an ADDED beside it (texts of 25.11)
+    from tools.case_projections import escape_inline
+    from tools.pause_text import one_line  # it takes the documents of the run through the journal: up the layers only inside a function
+
+    def said_of(value: Any) -> str:  # a word of the document or of the marking as it stands in the file: one visible line, under the rule of the secrets, no markup
+        return escape_inline(shown_words(one_line(value)))
+
     for warning in warnings:
         text = " ".join(str(warning).split())
         if (said := openspec_question(text) if warning in code else None) is not None:
@@ -152,6 +159,12 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     if not groups and not loose and not notes and not autotest_notes and not gap_rows and not outside and not checks and not unclear and not generated and not changed and not pairs:
         return NO_QUESTIONS
     lines = ["# Вопросы аналитику", ""]
+    if pairs:  # the code does one thing, the document says another: both halves of one subject, apart from the cause; the first thing the analyst reads
+        lines += [PAIRS_HEADING, ""]
+        for note in pairs:
+            lines += [f"- {', '.join(said_of(number) for number in note['numbers'])}: {said_of(note['topic'])}", f"  - По документу: {said_of(note['doc'])}", f"  - По коду: {said_of(note['code'])}",
+                      *([f"  - Почему: {said_of(note['why'])}"] if note["why"] else []), *([f"  - Места: {', '.join(said_of(place) for place in note['places'])}"] if note["places"] else [])]
+        lines.append("")
     if changed:
         lines += [QUESTIONS, "", *changed, ""]
     if checks:  # no question: what the update did to the old cases, for the analyst to check
@@ -187,12 +200,6 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         lines.append("")
     if generated:
         lines += ["## Вопросы генератора", "", *(f"- {', '.join(row['requirement_ids'])}: {_one_line(row['question'])}" for row in generated), ""]
-    if pairs:  # the code does one thing, the document says another: both halves of one subject, apart from the cause
-        lines += ["## Расхождения кода и требований", ""]
-        for note in pairs:
-            lines += [f"- {', '.join(note['numbers'])}: {shown_words(note['topic'])}", f"  - По документу: {shown_words(note['doc'])}", f"  - По коду: {shown_words(note['code'])}",
-                      *([f"  - Почему: {shown_words(note['why'])}"] if note["why"] else []), *([f"  - Места: {', '.join(note['places'])}"] if note["places"] else [])]
-        lines.append("")
     if loose:
         lines += ["## Прочее", "", *(f"- {text}" for text in loose), ""]
     for kind, rows in (("cases", notes), ("autotests", autotest_notes)):
@@ -2515,6 +2522,7 @@ def _page_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 MAIN_QUESTIONS = " Тексты — в начале questions-for-analyst.md."
+PAIRS_LISTED = " Список — в начале questions-for-analyst.md."  # beside the line of the code: the disagreements are the first section of the file
 OTHER_QUESTIONS = " Остальное — в questions-for-analyst.md."
 
 
@@ -2527,7 +2535,8 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
     lines = [*(report.get("named_empty") or ()), *([summary["trust"].get("short") or summary["trust"]["line"]] if summary.get("trust") else [])]  # what the human named and nothing was taken from stands first (C12)
     if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
         lines.append(f"{result['line']}.")
-    lines += [summary["code"]["line"]] if (summary.get("code") or {}).get("line") else []
+    code = summary.get("code") or {}
+    lines += [code["line"] + (PAIRS_LISTED if report.get("analyst_pairs") and code.get("divergences") else "")] if code.get("line") else []
     lines += [asked["line"] + (MAIN_QUESTIONS if asked["top"] else OTHER_QUESTIONS if report.get("analyst_file") and "questions-for-analyst.md" not in asked["line"] else "")] if asked.get("line") else []
     return [*lines, *_page_lines(report)]
 
@@ -2566,7 +2575,15 @@ def _with_main_questions(text: str, facts: Mapping[str, Any]) -> str:
         return text
     said = pult.say_ids(text, facts["said"])
     top = pult.questions_top(facts)
-    return title + top + "\n" + said[len(title):] if top and said.startswith(title) else said
+    if not (top and said.startswith(title)):
+        return said
+    body = said[len(title):]
+    at = 0
+    if body.startswith(PAIRS_HEADING + "\n"):  # the disagreements of the code and the document stay first
+        following = body.find("\n## ")
+        at = len(body) if following < 0 else following + 1
+    before = body[:at].rstrip("\n")
+    return title + (before + "\n\n" if before else "") + top + "\n" + body[at:]
 
 
 def _choice_words(choice: Mapping[str, Any], page: bool = False) -> str:
@@ -2770,7 +2787,7 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state), "analyst_other": other_questions(questions),
-                                      "analyst_file": questions != NO_QUESTIONS, "page": page, "said": facts.get("said"), "pictures": doc_pictures.report_line(pictures)}).encode("utf-8"),  # the count is for the text only
+                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": facts.get("said"), "pictures": doc_pictures.report_line(pictures)}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     return outputs, page_name, page_data
