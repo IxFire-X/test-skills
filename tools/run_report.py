@@ -2599,6 +2599,15 @@ def _carried_choice(report: Mapping[str, Any]) -> list[str]:
     return [_choice_words(choice), ""] if choice and (choice["state"] == "lost" or choice["state"] == "applied" and choice["carried"]) else []
 
 
+def _own_check(lines: list[str], report: Mapping[str, Any]) -> list[str]:
+    """``pult.OWN_CHECK`` once, at the end of the first line that speaks of the planted errors (№ 144: the newcomers asked whether those reached their file)."""
+    if (report.get("review_canaries") or {}).get("seeded"):
+        for at, line in enumerate(lines):
+            if "подложенн" in line or "контрольных ошибок" in line:
+                return [*lines[:at], f"{line} {pult.OWN_CHECK}", *lines[at + 1:]]
+    return lines
+
+
 def render_markdown(report: Mapping[str, Any]) -> str:
     counts = report["counts"]
     totals = report.get("model_totals") or model_totals(report["model_calls"])
@@ -2684,7 +2693,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     lines += ["## Шаги", "", "| # | Событие | Стадия | Время |", "|---|---|---|---|",
               *(f"| {s['seq']} | {s['event']} | {_dash(s['stage'])} | {_dash(s['at'])} |" for s in report["steps"]), "",
               *_tmp_lines(report), "## Окружение", "", *(f"- {key}: {_dash(value)}" for key, value in report["environment"].items()), ""]
-    return _said_in_report("\n".join(lines), report.get("said"))
+    return _said_in_report("\n".join(_own_check(lines, report)), report.get("said"))
 
 
 _VERDICT_GROUPS = (("unchanged", "без изменений"), ("manual", "проверить вручную"), ("rewritten", "переписаны"), ("obsolete", "устарели"), ("outside", "вне документов"),

@@ -27,7 +27,8 @@ HIDDEN = "не показано"  # the word of a line of somebody's text that t
 TOP = 5  # the main questions of the summary; where all weigh the same, only the first TOP_FLAT
 TOP_FLAT = 3
 NO_SET_LINE = "Набор не принят ревью: загружать в Zephyr нечего."  # the first words of a run with no accepted set: the report only, there is no page
-NOT_REVIEWED_LINE = "Набор ещё не проверен ревью: загружать в Zephyr пока нечего."  # the same where the review did not give a verdict: it did not reach the set, nothing was rejected
+NOT_REVIEWED_LINE = "Набор ещё не проверен ревью: загружать в Zephyr пока нечего."
+OWN_CHECK = "Это проверка самого ревьюера: ошибки были только в его копии, в ваш файл они не попали."  # beside the first words of the planted errors, in the report and on the page  # the same where the review did not give a verdict: it did not reach the set, nothing was rejected
 _WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 _SCENE_WORDS = {"WHEN": "Когда", "THEN": "Тогда", "AND": "И", "GIVEN": "Дано"}
 _TRUSTED_CANARIES = ("ALL_CAUGHT", "MOSTLY_CAUGHT")
@@ -660,7 +661,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     line = f"{head}: {why}."
     others = "; ".join(_reason_words(reason, name) for reason in [reason for reason in reasons if reason["code"] not in LISTS][:2])  # the report names the requirements without a case once, in its scope line: its trust line has the rest
     short = f"{head}: {others}." if others else f"{head}." if reasons else line
-    data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line}
+    data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line, "own": OWN_CHECK if canaries.get("seeded") else ""}
     weight = Counter(code for code in home.values() if code != THROUGH)
     asked_codes = [row["code"] for row in rows if row["ask"]]
     ranked = sorted(asked_codes, key=lambda code: (-weight[code], asked_codes.index(code)))

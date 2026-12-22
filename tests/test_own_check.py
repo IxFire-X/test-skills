@@ -36,13 +36,22 @@ def test_the_page_gets_the_sentence_where_errors_were_planted() -> None:
     assert "D.says.own" in template and OWN not in template  # the words are the data's
 
 
-def test_the_report_of_an_accepted_run_says_it_once(tmp_path: Path) -> None:
+def test_the_report_of_an_accepted_run_says_it_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pack = copy_profile(tmp_path / "pack", "cases-only")
     run = flows._front(pack, tmp_path, "cases-only-v1", requirements=1)
     flows._cases_to_effective(pack, run)
     project, root = run["project"], run["run_root"]
-    with contextlib.redirect_stdout(io.StringIO()):
+    real = run_report.build_report  # the review of this flow plants nothing: the report is given the outcome of one that did
+    planted = {"status": "ALL_CAUGHT", "seeded": 3, "caught": 3, "note": "поймано 3 из 3 контрольных ошибок"}
+
+    def built(*args, **kwargs):
+        report, warnings = real(*args, **kwargs)
+        return {**report, "review_canaries": planted}, warnings
+
+    monkeypatch.setattr(run_report, "build_report", built)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
         run_pipeline.main(["finish", "--project", str(project), "--run", root.name])
-        assert run_pipeline.main(["report", "--project", str(project), "--run", root.name]) == 0
+        assert run_pipeline.main(["report", "--project", str(project), "--run", root.name]) == 0, out.getvalue()
     text = (root / "report.md").read_text(encoding="utf-8")
     assert text.count(OWN) == 1, text[:1500]
