@@ -104,3 +104,4 @@ def test_the_page_has_words_for_a_result_that_is_not_shown() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
     wanted = ['D.tests_state === "hidden"', "Что делает код — по чтению, результат запуска не показан", "запуск тестов был, но его результат здесь не показан", "результат запуска не показан"]
     assert [words for words in wanted if words not in text] == []
+    assert text.count("без автотестов") == 1  # said once, by the constant that a result not shown does not take: the run has autotests
