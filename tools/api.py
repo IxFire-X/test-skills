@@ -88,6 +88,7 @@ def _read_inputs(args: argparse.Namespace) -> None:
 class _Answer:
     value: Any
     raw_bytes: int
+    sha256: str = ""  # of the bytes read and parsed: the very same file refused again spends no retry
 
 
 def _load_answer(path: str, project: Path | None = None) -> _Answer:
@@ -99,12 +100,16 @@ def _load_answer(path: str, project: Path | None = None) -> _Answer:
     except OSError as error:
         raise ValueError(f"ANSWER_FILE_UNREADABLE: {path}: {error.strerror or error}; fix: ответ модели — файл в слоте стадии (answer_slot из prepare или status) "
                          "или путь к файлу ответа на диске; запиши ответ в файл и повтори") from error
+    digest = hashlib.sha256(raw).hexdigest()
     try:
-        return _Answer(loads_json_strict(raw.decode("utf-8-sig")), len(raw))  # a byte order mark of the editor that wrote the file is no part of the JSON
+        return _Answer(loads_json_strict(raw.decode("utf-8-sig")), len(raw), digest)  # a byte order mark of the editor that wrote the file is no part of the JSON
     except (UnicodeDecodeError, StrictJsonError) as error:
         if step_size.looks_truncated(raw.decode("utf-8-sig", "replace")):
-            raise ValueError(step_size.truncated_message(len(raw)) + "; fix: " + step_size.TRUNCATED_FIX) from error
-        raise ValueError(f"ANSWER_JSON_INVALID: {path}: {error}; fix: " + step_size.JSON_INVALID_FIX) from error
+            refused = ValueError(step_size.truncated_message(len(raw)) + "; fix: " + step_size.TRUNCATED_FIX)
+        else:
+            refused = ValueError(f"ANSWER_JSON_INVALID: {path}: {error}; fix: " + step_size.JSON_INVALID_FIX)
+        refused.answer_sha256 = digest  # type: ignore[attr-defined]  # the line of the refusal keeps it
+        raise refused from error
 
 
 def _yes_no(value: str) -> bool:
@@ -206,7 +211,7 @@ def _print(payload: Mapping[str, Any]) -> None:
     emit_json(payload)  # a reader that went away is no fault of the command: the refusal is still recorded and returned
 
 
-def _record_refusal(args: argparse.Namespace, envelope: Mapping[str, Any], row_codes: Sequence[str] = (), dry_run: bool = False) -> None:
+def _record_refusal(args: argparse.Namespace, envelope: Mapping[str, Any], row_codes: Sequence[str] = (), dry_run: bool = False, answer_sha256: str | None = None) -> None:
     rows = envelope.get("diagnostics")
     if envelope.get("code") == "SCOPE_PENDING":  # the pause of the human is routine: the report shows it, the refusals do not count it
         return
@@ -214,7 +219,7 @@ def _record_refusal(args: argparse.Namespace, envelope: Mapping[str, Any], row_c
     codes = [*(row.get("code") for row in rows if isinstance(row, Mapping)), *row_codes] if isinstance(rows, list) else list(row_codes)
     answer = args.command == "submit" and refused_answer(code, envelope.get("fix"))  # it counts for the one retry of the stage
     record_refusal(getattr(args, "run_root", None), args.command, code, getattr(args, "stage", None), spent=str(envelope.get("fix") or "").startswith(RETRY_SPENT),
-                   codes=codes, dry_run=dry_run, fix=envelope.get("fix"), rows=sum(isinstance(item, str) for item in (row_codes or codes)), answer=answer)  # row_codes: a code of every row, the shown ones too
+                   codes=codes, dry_run=dry_run, fix=envelope.get("fix"), rows=sum(isinstance(item, str) for item in (row_codes or codes)), answer=answer, answer_sha256=answer_sha256)  # row_codes: a code of every row, the shown ones too
 
 
 def _refusal(args: argparse.Namespace, error: Exception, dry_run: bool) -> dict[str, Any]:
@@ -223,7 +228,7 @@ def _refusal(args: argparse.Namespace, error: Exception, dry_run: bool) -> dict[
     a spent retry is in that line."""
     envelope = {**error_envelope(error), "command": args.command,
                 **({"diagnostics": [dict(row) for row in error.diagnostics]} if hasattr(error, "diagnostics") else {})}
-    _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run)
+    _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run, getattr(error, "answer_sha256", None))
     if _says_next(args):
         envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, envelope.get("code"))
     return envelope

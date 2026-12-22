@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes
-from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, abort_command, delete_field_fix, human_for, refused_answer, spent_abandon
+from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, abort_command, delete_field_fix, human_for, refused_answer, reviewer_stage, spent_abandon
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import ContextSelectionError, freeze_context_receipt, validate_context_receipt_binding
 from tools.schema_validation import StrictJsonError, loads_json_strict
@@ -573,6 +573,24 @@ def say_retry_spent(run_root: Path, attempt_id: str, stage_instance_id: str, err
     spent = _spent_fix(run_root, stage_instance_id)
     error.args = tuple(_retry_spent(arg, spent) if isinstance(arg, str) and ("; fix: " in arg or "--transport-attempts 2" in arg) else arg for arg in error.args)
     error.fix = spent
+
+
+def refuse_unchanged(run_root: Path, attempt_id: str, stage_instance_id: str, error: BaseException) -> None:
+    """The very bytes refused last, refused again (the checks ran anew: an answer refused for a reason outside it is taken once the reason is gone): the answer was not mended,
+    so it spends nothing of the stage — ``ANSWER_UNCHANGED``, no event of the stage.  *error* carries the sha256 of the bytes it judged (``answer_sha256``); without one, or
+    of other bytes, the refusal stands as it is."""
+    from tools.json_cli import error_fields, last_answer_refusal
+
+    digest = getattr(error, "answer_sha256", None)
+    fields = error_fields(error)
+    if not digest or not refused_answer(fields["code"], fields.get("fix")):
+        return
+    last = last_answer_refusal(run_root, stage_instance_id, attempt_id, derive_state(Path(run_root))["events"], printed=True)
+    if last is None or last.get("answer_sha256") != digest:
+        return
+    who = "замечания смотрит и ответ исправляет сессия ревьюера" if reviewer_stage(stage_instance_id) else "исправь ответ по замечаниям того отказа"
+    raise ValueError(f"ANSWER_UNCHANGED: {stage_instance_id}: этот же файл уже отклонён ({last.get('code')}); повтор стадии не потрачен, ничего не записано; "
+                     f"fix: {who} (эта же команда с --dry-run покажет замечания заново) и подай исправленный файл тем же submit с --transport-attempts 2") from error
 
 
 def refuse_third_answer(run_root: Path, attempt_id: str, stage_instance_id: str) -> None:

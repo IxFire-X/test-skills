@@ -505,10 +505,11 @@ HUMAN: dict[str, str] = {
     "SELECTION_NOT_ACCEPTED": "В этом прогоне нет принятого набора кейсов — выбирать не из чего.",
     "SELECTION_FILE_FOREIGN": "Файл с выбором изменён не пакетом, и я его не заменяю. Удалите или переименуйте его и повторите.",
     "SELECTION_FILE_BUSY": "Файл с выбором занят другой программой (например, открыт в Excel). Закройте его и повторите.",
+    "ANSWER_UNCHANGED": "Этот же файл пакет уже отклонил. Повтор не потрачен, делать ничего не нужно: агент исправит ответ и подаст снова.",
 }
 
 
-RETRY_SPENT = "повтор стадии исчерпан: ответ уже подан с --transport-attempts 2, третьего вызова модели нет; "  # the start of a fix once the one retry is spent
+RETRY_SPENT = "повтор стадии исчерпан: это уже второй отклонённый ответ, третьего вызова модели нет; "  # the start of a fix once the one retry is spent
 SPENT_HUMAN = ("Повтор уже был, а ответ модели всё равно не прошёл проверку: этот прогон дальше не пойдёт. "
                "Скажите агенту закрыть его и начать заново тем же запросом.")
 ABORT_LEAD = "закрой стадию без ответа одной командой: "  # the start of the fix after the retry of a stage of ``spent_abort`` is spent, after ``RETRY_SPENT``
@@ -688,7 +689,7 @@ def human_for(code: object, cause: str = "") -> str | None:
 # goes no further.  Every refusal code of the package is named (tests/test_refusal_families.py); the rows of ``diagnostics`` get no family.
 FAMILIES = ("FIX_ANSWER", "FOLLOW_NEXT", "ASK_HUMAN", "RETRY_OR_WAIT", "STOP_NEW_RUN")
 _FAMILY_CODES = {
-    "FIX_ANSWER": """ANSWER_FILE_UNREADABLE ANSWER_JSON_INVALID MODEL_OUTPUT_TRUNCATED MODEL_STAGE_ARTIFACT_INVALID MODEL_RESPONSE_DIGEST_MISMATCH BATCH_ID_CONFLICT
+    "FIX_ANSWER": """ANSWER_FILE_UNREADABLE ANSWER_UNCHANGED ANSWER_JSON_INVALID MODEL_OUTPUT_TRUNCATED MODEL_STAGE_ARTIFACT_INVALID MODEL_RESPONSE_DIGEST_MISMATCH BATCH_ID_CONFLICT
         BATCH_PARTITION_CONFLICT BATCH_SEMANTIC_CONFLICT BATCH_CAPABILITY_CONFLICT BATCH_UNCOVERED_REQUIREMENT IMPORT_CASE_LINKS IMPORT_HUMAN_FIELD_CHANGED
         IMPORT_TRACE_CHANGED CONTEXT_MARKER_OPENSPEC CONTEXT_MARKER_REQUIREMENT_LABELS CONTEXT_MARKER_REQUIREMENT_OUTSIDE_SECTION SOURCE_REQUIREMENT_ORDER
         PLAN_ANSWER_INVALID SCOPE_ANSWER_INVALID SCOPE_UNKNOWN_REQUIREMENT STAND_URL_NAME ORCHESTRATION_SELECTION REVIEW_BLOCKING_NO_CASE REVIEW_DECISION_INVALID REVIEW_EVIDENCE_INVALID
@@ -742,6 +743,7 @@ NOT_A_STAGE_ANSWER = frozenset({
     "ANSWER_FILE_UNREADABLE",  # the file of the answer was not read: no answer was judged
     "PLAN_ANSWER_INVALID", "SCOPE_ANSWER_INVALID", "SCOPE_UNKNOWN_REQUIREMENT",  # the stages plan and scope ask no model: the agent names the subject, the human the scope
     "MODEL_STAGE_RETRY_EXHAUSTED",  # a third answer, refused before it is read
+    "ANSWER_UNCHANGED",  # the very bytes refused last, refused again: the answer was not mended, no new answer of the model was judged
 })
 
 
@@ -750,6 +752,12 @@ def refused_answer(code: object, fix: object = "") -> bool:
     its family says it — FIX_ANSWER, or a fix that already says the retry is spent — never the words of an advice."""
     text = str(fix or "")
     return str(code) not in NOT_A_STAGE_ANSWER and (text.startswith(RETRY_SPENT) or family_of(code, text) == "FIX_ANSWER")
+
+
+# The stages whose answer a reviewer writes: the words of a refusal of theirs may name a case that holds a control error (``review_canaries``), and the session that
+# reads them may have written the cases — so no file of refusals and no ``status`` keeps those words, the code alone.
+def reviewer_stage(stage: object) -> bool:
+    return str(stage).startswith(("tc-reviewer:", "autotest-reviewer:"))
 
 
 def family_of(code: object, fix: str = "") -> str:

@@ -16,7 +16,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from tools import call_trace
 from tools.clock import utc_now_z
-from tools.fixes import envelope_human, family_of, fix_for
+from tools.fixes import envelope_human, family_of, fix_for, reviewer_stage
 
 
 _CODE_PREFIX = re.compile(r"^([A-Z][A-Z0-9_]+)(?::|$)")
@@ -173,6 +173,16 @@ def _scrubbed_fix(text: object, *roots: tuple[str, str]) -> str | None:
     return _ABSOLUTE_PATH.sub(_path_or_pointer, text)[:_FIX_LIMIT]
 
 
+def _kept_fix(fix: object, root: Path) -> str | None:
+    """``_scrubbed_fix`` of the run, then the rules of the secrets line by line: a line they read as a password or a token is not kept."""
+    kept = _scrubbed_fix(fix, (str(root), "<run>"), (str(root.parent.parent), "<project>"))
+    if kept is None:
+        return None
+    from tools.secret_rules import shown_word  # this leaf does not load the rules until a fix is kept
+
+    return "\n".join(shown_word(line, "строка совета") for line in kept.split("\n"))
+
+
 def _attempt_of(root: Path) -> str | None:
     """The attempt the run is in (the last of its journal), as an identifier: a refusal met in an earlier attempt of the run is not a refusal of this one."""
     try:
@@ -185,11 +195,12 @@ def _attempt_of(root: Path) -> str | None:
 
 
 def record_refusal(run_root: object, command: str, code: object, stage: object = None, batch: object = None, spent: bool = False,
-                   codes: Iterable[object] = (), dry_run: bool = False, fix: object = None, rows: int = 0, answer: bool = False) -> None:
+                   codes: Iterable[object] = (), dry_run: bool = False, fix: object = None, rows: int = 0, answer: bool = False, answer_sha256: object = None) -> None:
     """One line ``{at, command, code, stage, batch}`` in ``<run>/refusals.jsonl`` for a refusal envelope (status error or
     invalid) of a command that names its run; the run report counts the file.  No content, no paths, no messages — the code
-    of the refusal, the codes of its rows (``codes``, and ``rows``: how many diagnostics) and where in the run it was met; the line of a dry run also
-    holds the fix (``_scrubbed_fix``: the words of the code and an identifier found in the generated code, no absolute path, no root of the project or of the run, no literal of the code; the relative path of a generated file the answer named may stand), because the host cuts the text the agent reads and
+    of the refusal, the codes of its rows (``codes``, and ``rows``: how many diagnostics) and where in the run it was met; the line of a dry run and of a
+    refused answer also holds the fix, the line of a refused answer the sha256 of its bytes (``answer_sha256``: ``status`` says the refusal, the very same file
+    spends no retry) — but of a reviewer's stage neither line holds the fix (``reviewer_stage``) — (``_scrubbed_fix``: the words of the code and an identifier found in the generated code, no absolute path, no root of the project or of the run, no literal of the code; the relative path of a generated file the answer named may stand), because the host cuts the text the agent reads and
     no other place keeps it (campaign v0.8, R4); without a known run nothing is written; a line that cannot be written
     never changes the refusal the agent gets. The line goes with a ``COMMAND_REFUSED`` event of the journal whose digest is the sha256 of
     the line's bytes — the report counts the events, the line only carries the detail.  Both under the lock of the run (2 s at most: a run
@@ -222,7 +233,8 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
                **({"spent": True} if spent and not dry_run else {}),  # spent: the one retry of the stage was refused (a bool, no text)
                **({"family": told} if told != family_of(name) and not spent and not dry_run else {}),  # the fix says another family than the code: the report counts it right
                **({"codes": found, "rows": rows} if found and rows > 0 else {"codes": found} if found else {}),
-               **({"fix": kept} if dry_run and (kept := _scrubbed_fix(fix, (str(root), "<run>"), (str(root.parent.parent), "<project>"))) else {})}
+               **({"fix": kept} if (dry_run or answer) and not reviewer_stage(stage) and (kept := _kept_fix(fix, root)) else {}),
+               **({"answer_sha256": answer_sha256} if answer and not dry_run and isinstance(answer_sha256, str) else {})}
         path, project = root / (DRY_RUN_REFUSALS if dry_run else _REFUSALS), root.parent.parent  # = run_store.project_of: this leaf does not load run_store
         line = json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8")
         from tools import pilot_state, run_lock
@@ -264,6 +276,24 @@ def _refused_answers(run_root: object, attempt: str | None, events: Sequence[Map
             current = event["attempt_id"]
         elif event["event_type"] == "COMMAND_REFUSED" and "stage_instance_id" in event and attempt in (None, current):
             found.append((str(event["stage_instance_id"]), int(event["transport_attempts"])))
+    return found
+
+
+def last_answer_refusal(run_root: object, stage: str, attempt: str, events: Sequence[Mapping[str, Any]], printed: bool = False) -> Mapping[str, Any] | None:
+    """The line of ``refusals.jsonl`` of the last refused answer of *stage* in *attempt* that the journal confirms — its ``COMMAND_REFUSED`` event names the stage and holds
+    the sha256 of the line —; with *printed*, of the last one that holds the sha256 of the answer (a line of 0.10.1 holds none).  None without one."""
+    lines = {"sha256:" + hashlib.sha256(line).hexdigest(): line for line in jsonl_lines(Path(str(run_root)) / _REFUSALS) or []}
+    current, found = None, None
+    for event in events:
+        if event["event_type"] == "ATTEMPT_CREATED":
+            current = event["attempt_id"]
+        elif current == attempt and event["event_type"] == "COMMAND_REFUSED" and event.get("stage_instance_id") == stage:
+            try:
+                row = json.loads(lines[str(event["artifact_digest"])])
+            except (KeyError, ValueError):
+                continue
+            if isinstance(row, dict) and (not printed or row.get("answer_sha256")):
+                found = row
     return found
 
 

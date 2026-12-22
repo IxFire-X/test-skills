@@ -158,7 +158,7 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
     for gone in ("next_step", "after_marker", "last_confirmed_stage", "repair_circle", "repair_files"):  # the state says it
         result.pop(gone, None)
     if not bare and (said := _next_command(project, Path(run_root), result["next"], result.get("abandon"), result.get("reuse"))) and (command := said[0]):
-        result["next_command"] = command
+        result["next_command"] = command + (" --transport-attempts 2" if result.get("answer_refused") else "")  # the answer before was refused: this one is the retry
         if said[1]:
             result["carry_reason"] = said[1]  # the plan of a repeat is asked in full: why no case is carried
         from tools.next_step import model_id_advice  # up the layers
@@ -166,7 +166,8 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         if advice := model_id_advice(result):
             result["next_command_add"] = advice
     if not bare and result.get("ready"):  # limits.parts_at_once above 1: each part that may go now comes with its own command, built as the command of next
-        result["ready"] = [{**row, **({"next_command": command} if (command := _next_command(project, Path(run_root), row, None, result.get("reuse"))[0]) else {})} for row in result["ready"]]
+        result["ready"] = [{**row, **({"next_command": command + (" --transport-attempts 2" if row.get("answer_refused") else "")}
+                                      if (command := _next_command(project, Path(run_root), row, None, result.get("reuse"))[0]) else {})} for row in result["ready"]]
     return result
 
 

@@ -14,14 +14,15 @@ from tools.fixes import RETRY_SPENT
 from tools.json_cli import spent_stages, stage_refused
 
 BAD = {"schema_version": "0"}
+OTHER = {"schema_version": "0", "batch_id": "x"}  # another bad answer: the very same file spends nothing (V24)
 
 
 def _refused_twice(capsys: pytest.CaptureFixture[str], run: dict) -> tuple[Path, str]:
     """Two answers of the first batch refused, neither with --transport-attempts."""
     root, stage = run["root"], run["stages"][0]
     assert stage_call(capsys, "prepare", root, stage)[0] == 0
-    write_slot(root, stage, BAD)
-    for _ in range(2):
+    for answer in (BAD, OTHER):
+        write_slot(root, stage, answer)
         code, out = stage_call(capsys, "submit", root, stage)
         assert code == 2, out
     return root, stage
@@ -78,6 +79,7 @@ def test_the_refusal_of_a_second_answer_without_the_flag_says_the_retry_is_spent
     assert stage_call(capsys, "prepare", root, stage)[0] == 0
     write_slot(root, stage, BAD)
     assert not stage_call(capsys, "submit", root, stage)[1]["fix"].startswith(RETRY_SPENT)
+    write_slot(root, stage, OTHER)
     assert stage_call(capsys, "submit", root, stage)[1]["fix"].startswith(RETRY_SPENT)
 
 
@@ -99,8 +101,8 @@ def test_an_answer_that_is_no_json_counts_as_a_refused_answer(tmp_path: Path, ca
     root, stage = run["root"], run["stages"][0]
     assert stage_call(capsys, "prepare", root, stage)[0] == 0
     write_slot(root, stage, BAD)
-    stage_steps.slot(root, stage).write_text(text, encoding="utf-8")
-    for _ in range(2):
+    for answer in (text, text + " x"):
+        stage_steps.slot(root, stage).write_text(answer, encoding="utf-8")
         assert stage_call(capsys, "submit", root, stage)[1]["code"] == refused
     assert stage in spent_stages(root, run["attempt_id"])
 
@@ -108,6 +110,7 @@ def test_an_answer_that_is_no_json_counts_as_a_refused_answer(tmp_path: Path, ca
 # the codes of the family FIX_ANSWER that spend no retry of a stage, each with its reason
 SPEND_NOTHING = {
     "ANSWER_FILE_UNREADABLE": "the file of the answer was not read: no answer was judged",
+    "ANSWER_UNCHANGED": "the very file refused last: the answer was not mended",
     "PLAN_ANSWER_INVALID": "the stage plan asks no model",
     "SCOPE_ANSWER_INVALID": "the stage scope is the decision of the human",
     "SCOPE_UNKNOWN_REQUIREMENT": "the stage scope is the decision of the human",

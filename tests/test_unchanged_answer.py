@@ -9,8 +9,9 @@ import pytest
 
 from tests.helpers_review import open_with_canaries
 from tests.helpers_run import durable_status, shared_generator_run, stage_call, write_slot
+from tests.test_parts_at_once import _answered_requirements, _at_once, _go, _part
 from tests.test_review_requested import _generated_run
-from tools import json_cli, model_steps, pilot_state, stage_steps
+from tools import json_cli, model_steps, pilot_state, stage_steps, step_size
 from tools.fixes import RETRY_SPENT
 from tools.json_cli import spent_stages
 
@@ -122,6 +123,24 @@ def test_line_no_event_confirms_ignored(tmp_path: Path, capsys: pytest.CaptureFi
     assert code == 2 and out["code"] != "ANSWER_UNCHANGED" and out["fix"].startswith(RETRY_SPENT), out
 
 
+def test_a_ready_part_with_a_refused_answer_carries_the_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)  # a part holds one receipt: three files, three parts
+    root = _answered_requirements(tmp_path)
+    _at_once(monkeypatch, 3)
+    assert _go(capsys, root, 2, {**BAD, "stage": "context-marker"})[1]["code"] == "MODEL_STAGE_ARTIFACT_INVALID"
+    rows = {row["stage"]: row for row in durable_status(root)["ready"]}
+    assert rows[_part(2)]["next_command"].endswith(f'--stage "{_part(2)}" --transport-attempts 2'), rows[_part(2)]
+    assert rows[_part(1)]["next_command"].endswith(f'--stage "{_part(1)}"') and "answer_refused" not in rows[_part(1)], rows[_part(1)]
+
+
+def test_the_advice_that_is_kept_hides_what_reads_as_a_secret(tmp_path: Path) -> None:
+    run = shared_generator_run(tmp_path)
+    root, value = run["root"], "Qw" + "erty" + "-9137x"
+    json_cli.record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", run["stages"][0], answer=True, fix=f"первая строка\npassword={value}")
+    text = (root / "refusals.jsonl").read_text(encoding="utf-8")
+    assert value not in text and "первая строка" in text and "значение скрыто" in text, text
+
+
 def test_a_refused_review_names_no_case_anywhere(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     """The session that reads ``status`` may have written the cases: a refusal of the reviewer's answer may name a case with a control error."""
     run = _generated_run(tmp_path)
@@ -131,7 +150,7 @@ def test_a_refused_review_names_no_case_anywhere(tmp_path: Path, capsys: pytest.
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise ValueError(f"REVIEW_DECISION_INVALID: /x; fix: исправь {told}")
 
-    monkeypatch.setattr(model_steps, "_validate_review_decision", refuse)
+    monkeypatch.setattr(model_steps, "_validate_model_stage_artifact", refuse)  # the first check of the words of an answer
     write_slot(root, REVIEW, {"schema_version": "5.0.0", "stage": "tc-reviewer", "artifacts": {"validation_report": {}}, "warnings": []})
     assert stage_call(capsys, "submit", root, REVIEW, "--dry-run")[0] == 2
     assert stage_call(capsys, "submit", root, REVIEW)[0] == 2

@@ -15,8 +15,8 @@ from typing import Any, Callable, Mapping
 from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
-from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, abort_command, spent_abandon, spent_abort
-from tools.json_cli import error_fields, spent_stages
+from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
+from tools.json_cli import error_fields, last_answer_refusal, spent_stages
 from tools.model_inputs import ModelReuseMismatch
 from tools.model_steps import read_model_request
 from tools.names import PROFILE_CASES_ONLY
@@ -841,6 +841,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
 
         refuse_closed_review(root, attempt_id)
     _refuse_linked_inbox(root)  # as prepare: a link in the place of incoming leads out of the run, and the way out the refusal names is a new run
+    answer = None
     try:
         answer = load(str(slot(root, stage)), project)
         check, told = STEPS[stage.split(":", 1)[0]][2], {}
@@ -851,7 +852,10 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         published = pilot_state.publish_model_stage_artifact(root, attempt_id, stage, value, transport_attempts=transport_attempts, raw_bytes=answer.raw_bytes,
                                                              dry_run=dry_run, before_write=(lambda value: told.update(check(root, stage, value, dry_run, extra) or {})) if check else None)
     except Exception as error:
-        if not dry_run:  # a second refused answer spends the retry whatever flag it came with
+        if not dry_run:  # a second refused answer spends the retry whatever flag it came with — but the very file refused last spends none
+            if digest := getattr(answer, "sha256", None):
+                error.answer_sha256 = digest  # type: ignore[attr-defined]  # the line of the refusal keeps it
+            pilot_state.refuse_unchanged(root, attempt_id, stage, error)
             pilot_state.say_retry_spent(root, attempt_id, stage, error, transport_attempts)
         raise
     return {**{key: value for key, value in published.items() if key != "artifact"}, **(told or ({} if dry_run else _accepted(root, stage)))}
@@ -868,6 +872,19 @@ def _ready_batches(root: Path, state: Mapping[str, Any], attempt_id: str, parts:
     ordered = sorted(free, key=lambda stage: not _events(state, attempt_id, stage, "MODEL_REQUESTED"))  # stable
     rows = [{"verb": "submit" if _events(state, attempt_id, stage, "MODEL_REQUESTED") else "prepare", "stage": stage} for stage in ordered[:at_once]]
     return rows if rows[0]["stage"] == step["stage"] else [{"verb": "submit", "stage": str(step["stage"])}]
+
+
+def _answer_refused(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str) -> dict[str, Any]:
+    """What ``status`` says of a stage that waits after a refused answer: ``answer_refused`` — the code, and but for a reviewer's stage (``reviewer_stage``) the codes of its
+    rows and its fix — and what to do first.  ``{}`` without one the journal confirms."""
+    row = last_answer_refusal(root, stage, attempt_id, state["events"])
+    if row is None:
+        return {}
+    review = reviewer_stage(stage)
+    told = {"code": str(row.get("code")), **({} if review else {key: row[key] for key in ("codes", "fix") if row.get(key)})}
+    first = ("ответ ревьюера отклонён ({code}): замечания смотрит и ответ исправляет сессия ревьюера (та же команда с --dry-run покажет их ей), потом выполните next_command"
+             if review else "ответ стадии отклонён ({code}): сначала исправьте файл в answer_slot (замечания покажет та же команда с --dry-run), потом выполните next_command")
+    return {"answer_refused": told, "recovery": first.format(code=told["code"])}
 
 
 def stage_status(root: Path, family: str) -> dict[str, Any]:
@@ -897,6 +914,9 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
         return _window_exit(root, step["stage"], stop)
     verb = "submit" if asked or not pending or ("direct" in step and slot(root, step["stage"]).is_file()) else "prepare"
     model = asked is not None and "by_code" not in step  # a request of the code asks no model
-    return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent",
+    refused = _answer_refused(root, state, attempt_id, step["stage"]) if model else {}
+    if ready:  # each part of the list whose answer was refused says so: its command carries the retry
+        ready = [{**row, **({"answer_refused": True} if row["verb"] == "submit" and _answer_refused(root, state, attempt_id, row["stage"]) else {})} for row in ready]
+    return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent", **refused,
             **({"budget": _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))}),
             **({"ready": ready} if ready else {})}

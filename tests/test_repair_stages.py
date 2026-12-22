@@ -260,7 +260,8 @@ def test_the_second_refusal_of_the_repairer_leaves_finish_as_the_way_out(offered
     bad["artifacts"]["verdicts"] = []
     assert submit_stage(run_root, "tc-to-autotest:repair", bad)[0] != 0
 
-    assert submit_stage(run_root, "tc-to-autotest:repair", bad, "--transport-attempts", "2")[0] != 0
+    again = {**bad, "warnings": ["a second bad answer"]}  # the very same file spends nothing (V24)
+    assert submit_stage(run_root, "tc-to-autotest:repair", again, "--transport-attempts", "2")[0] != 0
 
     status = durable_status(run_root)
     assert status["next"]["verb"] == "finish" and "починка не принята" in status["recovery"]
