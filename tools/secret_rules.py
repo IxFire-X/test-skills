@@ -32,7 +32,7 @@ _EXAMPLE_HOST = re.compile(rb"(?i)(?:^|\.)example\.(?:com|org|net)$|\.example$")
 _EXAMPLE_WORD = re.compile(rb"(?i)(?:foo|bar|baz|user|username|login|pass|password|passwd|pwd|secret|xxx|changeme|example|<[^<>]*>|\$\{[^}]*\}|\{\{[^}]*\}\})")
 _URL_PARTS = re.compile(rb"(?<![A-Za-z0-9+.-])(?=(?>[0-9+.-]*)[A-Za-z][A-Za-z0-9+.-]*+://(?P<user>[^/\s:@]+):(?P<password>[^/\s@]+)@(?P<host>[^/\s:@?#'\"<>)\]]*))")
 _TOKEN_SIGNATURES = (
-    ("token-assignment-v1", re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\s*[:=]\s*['\"]?[A-Za-z0-9_./+=-]{8,}")),
+    ("token-assignment-v1", re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\s*[:=]\s*['\"]?(?P<value>[A-Za-z0-9_./+=-]{8,})")),
     ("github-token-v1", re.compile(rb"\b(?:ghp|github_pat)_[A-Za-z0-9_]{16,}\b")),
     ("openai-key-v1", re.compile(rb"\bsk-[A-Za-z0-9_-]{16,}\b")),
     ("service-token-v1", re.compile(rb"\b(?:glpat[-_]|sk_live_|rk_live_|xox[bpars]-|hf_|npm_|pypi-)[A-Za-z0-9_-]{8,}")),
@@ -53,7 +53,7 @@ _TOKEN_SIGNATURES = (
 _OPENAPI = re.compile(rb"(?m)^[ \t{]*[\'\"]?(?:openapi|swagger)[\'\"]?[ \t]*:[ \t]*[\'\"]?\d")  # an OpenAPI/Swagger document (its version) in .json/.yaml
 _SETTINGS_SUFFIXES = frozenset({".json", ".yml", ".yaml", ".properties", ".ini", ".cfg", ".toml", ".conf"})
 _HEADER_SETTINGS = _SETTINGS_SUFFIXES | {".sh", ".xml"}  # the settings a header of a request is written in
-_QUOTED_ASSIGNMENT = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*['\"]?[A-Za-z0-9_./+=-]{8,}")
+_QUOTED_ASSIGNMENT = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*['\"]?(?P<value>[A-Za-z0-9_./+=-]{8,})")
 # token-assignment-v1 in a source file — the same keys, a quoted literal of 8+ characters on one line.
 _SOURCE_TOKEN_LITERAL = re.compile(
     rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*(['\"])(?P<value>[^'\"\r\n]{8,})\1")
@@ -88,6 +88,51 @@ _PASSWORD_XML_ATTR = re.compile(
 _PLACEHOLDER = re.compile(rb"\$\{\{[^}]*\}\}|\$\{[^}:]*(?::(?P<default>[^}]*))?\}")  # ${{ secrets.X }}: a CI reference
 _FLAG_VALUES = frozenset({b"true", b"false", b"yes", b"no", b"on", b"off"})
 _MESSAGE_BUNDLE = re.compile(r"(?i)^(?:validation)?messages[\w.-]*\.properties$")
+
+
+# Four forms that are no password, each a closed form of the whole value, each where the user said it (v0.11): a field type with its size in a document,
+# a route in code and documents, a Russian phrase in code, «{{ name }}» in code and settings.  They loosen the decision of the inventory alone — never a
+# cell of a CSV of cases nor a line a person is shown.
+_DOCUMENT_SUFFIXES = frozenset({".md", ".markdown", ".mdx", ".txt", ".adoc", ".rst", ".bru", ".hurl"})
+_LOOSE_DOCUMENT, _LOOSE_CODE, _LOOSE_SETTINGS = frozenset({"type", "route"}), frozenset({"route", "phrase", "braces"}), frozenset({"braces"})
+_VALUE_END = r"""(?=$|[\s|,;\]*`'"\x01}]|[.)](?!\w))"""  # what may stand right after a value that ends here
+_FIELD_TYPE = re.compile(
+    r"(?i)(?:n?varchar2?|n?char(?:acter)?|n?text|string|number|numeric|decimal|int(?:eger)?|bigint|smallint|tinyint|float|double|real|binary|varbinary"
+    r"|raw|bit|timestamp|datetime2?|time|blob|n?clob|uuid|guid|строка|число|целое|дробное|текст|символы)\(\d{1,5}(?:,[ \t]?\d{1,5})?\)" + _VALUE_END)
+_SEGMENT = r"(?:v\d++|[a-z]++(?:[A-Z][a-z]++)*+(?:[-_.][a-z0-9]++)*+|\{\w++\}|:\w++)"  # «v1» first: the group of the route gives nothing back
+_ROUTE = re.compile(r"/" + _SEGMENT + r"(?:/" + _SEGMENT + r")++/?" + _VALUE_END)
+_PHRASE_WORD = re.compile(r"""[«"'(]*+(?:[А-Яа-яЁё]++(?:-[А-Яа-яЁё]++)*+|[A-Za-z]{1,5}+|\d{1,4}+)?+[.,!?:;)»"'…%—–-]*+""")  # Latin words and numbers stay short
+_CYRILLIC_WORD = re.compile(r"[А-Яа-яЁё]{2}")
+_BRACED_NAME = re.compile(r"\{\{[ \t]*+[A-Za-z_][\w.]*+[ \t]*+\}\}")  # a name alone: a filter and a tail are a value
+
+
+def _russian_phrase(value: str) -> bool:
+    words = value.split()
+    return len(words) > 1 and sum(1 for word in words if _CYRILLIC_WORD.search(word)) >= 2 and all(_PHRASE_WORD.fullmatch(word) for word in words)
+
+
+def _loosened_at(text: str, start: int, loose: frozenset[str]) -> bool:
+    """Is the value of a document that begins at ``start`` a field type or a route, to its end."""
+    return bool("type" in loose and _FIELD_TYPE.match(text, start) or "route" in loose and _ROUTE.match(text, start))
+
+
+def _loosened_value(raw: bytes, loose: frozenset[str]) -> bool:
+    """Is the whole value — a literal of code, a value of a line of a setting or of a specification, its quotes aside — one of the forms of ``loose``."""
+    if not loose:
+        return False
+    value = raw.decode("utf-8", "replace").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1]
+    return bool("type" in loose and _FIELD_TYPE.fullmatch(value) or "route" in loose and _ROUTE.fullmatch(value)
+                or "phrase" in loose and _russian_phrase(value) or "braces" in loose and _BRACED_NAME.fullmatch(value))
+
+
+def _assigned(pattern: re.Pattern[bytes], contents: bytes, loose: frozenset[str]) -> bool:
+    """Does ``pattern`` of «key — value» read a value that is none of the forms of ``loose``; the bytes are read as latin-1, a sign for a byte."""
+    if not loose:
+        return pattern.search(contents) is not None
+    text = contents.decode("latin-1")
+    return any(not _loosened_at(text, match.start("value"), loose) for match in pattern.finditer(contents))
 
 
 def _real_credential_url(contents: bytes) -> bool:
@@ -189,10 +234,12 @@ _NUMBER = re.compile(rb"[+-]?\d[\d_.,]*%?|null|~")
 
 def _no_value(value: bytes) -> bool:
     """A stub or a placeholder of a new form: «xxxxxxxx», «********», «<password>», «{{ x }}», «$NAME», a dotted name of a property."""
-    return not value.strip(b"xX*.-_") or bool(_NO_VALUE.fullmatch(value.decode("utf-8", "replace")) or _PROPERTY_NAME.fullmatch(value))
+    text = value.decode("utf-8", "replace")
+    placeholder = _BRACED_NAME if text.startswith("{{") else _NO_VALUE
+    return not value.strip(b"xX*.-_") or bool(placeholder.fullmatch(text) or _PROPERTY_NAME.fullmatch(value))
 
 
-def _set_in_code(contents: bytes, *, ticks: bool) -> bool:
+def _set_in_code(contents: bytes, *, ticks: bool, loose: frozenset[str]) -> bool:
     """A call that sets a password, a «pass» variable, a value in backticks — line by line: a call in a line of a comment is not read."""
     for line in contents.split(b"\n"):
         if not _FORM_WORD.search(line):
@@ -201,7 +248,7 @@ def _set_in_code(contents: bytes, *, ticks: bool) -> bool:
                                                         if match["value"] not in _EXAMPLE_VALUES]
         values += [match["value"] for match in _PASS_VARIABLE.finditer(line)]
         values += [match["value"] for match in _TICKS.finditer(line)] if ticks else []
-        if not all(map(_no_value, values)):
+        if not all(_no_value(value) or _loosened_value(value, loose) for value in values):
             return True
     return False
 
@@ -218,12 +265,12 @@ def _pass_of_setting(contents: bytes, suffix: str) -> bool:
     return False
 
 
-def _new_form(path: Path, contents: bytes, place: str | None) -> str | None:
+def _new_form(path: Path, contents: bytes, place: str | None, loose: frozenset[str] = frozenset()) -> str | None:
     """The rule of the forms above; ``place``: where ``contents`` stand — ``"code"``, ``"settings"``, ``"shown"`` (a line a person is shown), None."""
     name, suffix = path.name.casefold(), path.suffix.casefold()
     if (place in ("settings", "shown") or not suffix) and _CLIENT_KEY.search(contents):
         return "private-key-pem-v1"
-    if place in ("code", "shown") and _set_in_code(contents, ticks=place == "shown" or suffix in _TICK_SUFFIXES):
+    if place in ("code", "shown") and _set_in_code(contents, ticks=place == "shown" or suffix in _TICK_SUFFIXES, loose=loose):
         return "token-assignment-v1"
     built = [_BUILD_PASSWORD] if suffix == ".gradle" else []
     built += [_IMAGE_PASSWORD] if name.startswith("dockerfile") or suffix == ".dockerfile" or place == "shown" else []
@@ -236,27 +283,29 @@ def _new_form(path: Path, contents: bytes, place: str | None) -> str | None:
     return None
 
 
-def token_signature_rule(contents: bytes, *, source: bool = False, settings: bool = False, headers: bool | None = None) -> str | None:
+def token_signature_rule(contents: bytes, *, source: bool = False, settings: bool = False, headers: bool | None = None,
+                         loose: frozenset[str] = frozenset()) -> str | None:
     """Return the existing scanner rule for a credential-like byte sequence; ``settings``: a settings file, where the key may be quoted;
     ``headers``: read the headers of HTTP too — by default where the text is a line of code (``source``)."""
-    found = _signature_found(contents, source=source, settings=settings)
+    found = _signature_found(contents, source=source, settings=settings, loose=loose)
     if found is None and (source if headers is None else headers) and _header_in(contents, code=False):
         return "token-assignment-v1"
     return found
 
 
-def _signature_found(contents: bytes, *, source: bool, settings: bool) -> str | None:
+def _signature_found(contents: bytes, *, source: bool, settings: bool, loose: frozenset[str]) -> str | None:
     if source:
         # in source code only a string literal is a secret — `this.password = password;` or
         # `Token token = read();` assign a variable, and a dotted property name ("java.net.socks.password") is a name.
-        literal = any(not _PROPERTY_NAME.fullmatch(match.group("value")) for pattern in (_SOURCE_TOKEN_LITERAL, _SOURCE_TYPED_LITERAL) for match in pattern.finditer(contents))
+        literal = any(not (_PROPERTY_NAME.fullmatch(match.group("value")) or _loosened_value(match.group("value"), loose))
+                      for pattern in (_SOURCE_TOKEN_LITERAL, _SOURCE_TYPED_LITERAL) for match in pattern.finditer(contents))
         return "token-assignment-v1" if literal else next((rule_id for rule_id, signature in _TOKEN_SIGNATURES if rule_id != "token-assignment-v1" and (
             signature.search(contents) if rule_id != "url-credentials-v1" else _real_credential_url(contents))), None)
     # Shell ${NAME:+word} substitutes word; it does not assign word to NAME.
     # Keep word visible, including any real assignment or service token inside it.
     assignments = re.sub(rb"(\$\{[A-Za-z_][A-Za-z0-9_]*):\+", rb"\1 ", contents)
     return next((rule_id for rule_id, signature in _TOKEN_SIGNATURES if rule_id != "token-assignment-v1" and signature.search(contents)
-                 or rule_id == "token-assignment-v1" and (_QUOTED_ASSIGNMENT if settings else signature).search(assignments)), None)
+                 or rule_id == "token-assignment-v1" and _assigned(_QUOTED_ASSIGNMENT if settings else signature, assignments, loose)), None)
 
 
 def signature_rule(path: Path, contents: bytes) -> str | None:
@@ -269,7 +318,7 @@ def signature_rule(path: Path, contents: bytes) -> str | None:
 
 # A key in quotes the format hides (``shown_quotes`` marks them \x01): in any format but a spec.  A key in the plain quotes of a document stays
 # the example of a requirement (``_QUOTED_ASSIGNMENT`` reads it in settings files only).
-_HIDDEN_KEY = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\x01\s*[:=]\s*[\x01'\"]?[A-Za-z0-9_./+=-]{8,}")
+_HIDDEN_KEY = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)\x01\s*[:=]\s*[\x01'\"]?(?P<value>[A-Za-z0-9_./+=-]{8,})")
 # A document writes a password the signature of tokens does not read: a value in quotes made of any characters but blanks and quotes, and the
 # keys «пароль» and «pwd», in quotes or not (both patterns look first at the first letter of a key: for time alone).  A word of Russian letters alone in no quotes is a word of the text; a placeholder is no value.
 TITLE_WORD = re.compile(r"[А-Яа-яЁё]+\Z")
@@ -298,32 +347,34 @@ def text_word(value: str) -> bool:
     return bool(core) and all(char.isalpha() or char in "-/" for char in core)
 
 
-def _loose_spans(text: str, settings: bool) -> Iterator[tuple[int, int]]:
+def _loose_spans(text: str, settings: bool, loose: frozenset[str] = frozenset()) -> Iterator[tuple[int, int]]:
     """The span of the value of each reading of ``_LOOSE_FORM`` that is a secret."""
     for match in _LOOSE_FORMS[settings].finditer(text):
-        value = match.group("value").strip("`*|")  # the marks of Markdown around it
+        raw = match.group("value")
+        value = raw.strip("`*|")  # the marks of Markdown around it
         if len(value) >= 8 and not (text_word(value) or _NO_VALUE.fullmatch(value) or _LOOSE_NO_VALUE.fullmatch(value)) \
-                and secret_value(value.encode("utf-8")):
+                and secret_value(value.encode("utf-8")) and not _loosened_at(text, match.start("value") + len(raw) - len(raw.lstrip("`*|")), loose):
             yield match.span("value")
 
 
-def _loose_form(marked: bytes, settings: bool) -> bool:
-    return any(True for _ in _loose_spans(_SHELL_WORD.sub(r"\1 ", marked.decode("utf-8", "replace")), settings))
+def _loose_form(marked: bytes, settings: bool, loose: frozenset[str]) -> bool:
+    return any(True for _ in _loose_spans(_SHELL_WORD.sub(r"\1 ", marked.decode("utf-8", "replace")), settings, loose))
 
 
-def _document_spans(text: str, settings: bool) -> Iterator[tuple[int, int]]:
+def _document_spans(text: str, settings: bool, loose: frozenset[str] = frozenset()) -> Iterator[tuple[int, int]]:
     """The span of the value of each reading of ``_DOCUMENT_FORM`` that is a secret; ``settings``: the key may stand in plain quotes."""
     for match in _DOCUMENT_FORMS[settings].finditer(text):
         quoted, bare = match.group("quoted"), match.group("bare")
         if quoted is None and (match.group("token") or TITLE_WORD.match(bare)):  # the keys of the signature in no quotes are its own to judge
             continue
-        if not _NO_VALUE.fullmatch(quoted or bare) and secret_value((quoted or bare).encode("utf-8")):
-            yield match.span("quoted" if quoted else "bare")
+        group = "quoted" if quoted else "bare"
+        if not _NO_VALUE.fullmatch(quoted or bare) and secret_value((quoted or bare).encode("utf-8")) and not _loosened_at(text, match.start(group), loose):
+            yield match.span(group)
 
 
-def _document_form(marked: bytes, settings: bool) -> bool:
+def _document_form(marked: bytes, settings: bool, loose: frozenset[str]) -> bool:
     """Whether the text, the hidden quotes marked, assigns a value in one of those forms; ``settings``: the key may stand in plain quotes."""
-    return any(True for _ in _document_spans(marked.decode("utf-8", "replace"), settings))
+    return any(True for _ in _document_spans(marked.decode("utf-8", "replace"), settings, loose))
 
 
 _ASSIGNED = re.compile(r"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*['\"]?(?P<value>[A-Za-z0-9_./+=-]{8,})")
@@ -335,20 +386,22 @@ def assigned_spans(text: str) -> list[tuple[int, int]]:
     return [*(match.span("value") for match in _ASSIGNED.finditer(text)), *_document_spans(text, True), *_loose_spans(text, True), *header_spans(text)]
 
 
-def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False, place: str | None = None) -> str | None:
+def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False, place: str | None = None,
+                  loose: frozenset[str] = frozenset()) -> str | None:
     """The content rules in their order: the token signature, as written and with the quotes the format hides shown; the password of a settings
     file; a key in such quotes (not in a spec) and, of a document, ``_document_form`` and ``_loose_form``; the new forms and the tokens of the
-    headers (``place``: as ``_new_form``'s).  Those two come last: a file keeps the rule it had."""
-    rule_id = token_signature_rule(contents, source=source, settings=settings, headers=False) or token_signature_rule(shown_quotes(path.suffix, contents))
-    if rule_id is None and _has_password(path, contents):
+    headers (``place``: as ``_new_form``'s).  Those two come last: a file keeps the rule it had.  ``loose``: the forms that are no secret here."""
+    rule_id = token_signature_rule(contents, source=source, settings=settings, headers=False, loose=loose) or token_signature_rule(
+        shown_quotes(path.suffix, contents), loose=loose)
+    if rule_id is None and _has_password(path, contents, loose):
         rule_id = "password-assignment-v1"
     if rule_id is None:
         marked = shown_quotes(path.suffix, contents, b"\x01")
-        if not spec and _HIDDEN_KEY.search(marked) or not source and (
-                _document_form(marked or contents, settings) or _loose_form(marked or contents, settings)):
+        if not spec and _assigned(_HIDDEN_KEY, marked, loose) or not source and (
+                _document_form(marked or contents, settings, loose) or _loose_form(marked or contents, settings, loose)):
             rule_id = "token-assignment-v1"
     if rule_id is None:
-        rule_id = _new_form(path, contents, place)
+        rule_id = _new_form(path, contents, place, loose)
     if rule_id is None and place and any(_header_in(text, code=place == "code") for text in (contents, shown_quotes(path.suffix, contents)) if text):
         rule_id = "token-assignment-v1"
     return rule_id
@@ -384,7 +437,9 @@ def secret_rule(path: Path, contents: bytes, project_path: str | None = None) ->
     spec = path.suffix.casefold() in _SETTINGS_SUFFIXES and bool(_OPENAPI.search(contents[:4096]))  # a spec is a document: its examples stay
     suffix = path.suffix.casefold()
     place = "code" if is_source(path.name) or suffix == ".gradle" else "settings" if suffix in _HEADER_SETTINGS and not spec else None
-    rule_id = _content_rule(path, contents, source=is_source(path.name), settings=suffix in _SETTINGS_SUFFIXES and not spec, spec=spec, place=place)
+    loose = (_LOOSE_CODE if place == "code" else _LOOSE_SETTINGS if place == "settings"
+             else _LOOSE_DOCUMENT if suffix in _DOCUMENT_SUFFIXES or spec else frozenset())
+    rule_id = _content_rule(path, contents, source=is_source(path.name), settings=suffix in _SETTINGS_SUFFIXES and not spec, spec=spec, place=place, loose=loose)
     return None if rule_id is None else (rule_id, "token-signature")
 
 
@@ -401,16 +456,16 @@ def secret_value(raw: bytes) -> bool:
     return True
 
 
-def _has_password(path: Path, contents: bytes) -> bool:
+def _has_password(path: Path, contents: bytes, loose: frozenset[str] = frozenset()) -> bool:
     suffix = path.suffix.casefold()
     if suffix in _CONFIG_SUFFIXES:
         if _MESSAGE_BUNDLE.match(path.name):
             return False
-        return any((secret_value(value := match.group("value")) or suffix == ".sh" and _SHELL_DEFAULT.search(value))
+        return any((secret_value(value := match.group("value")) and not _loosened_value(value, loose) or suffix == ".sh" and _SHELL_DEFAULT.search(value))
                    and not (suffix == ".sh" and _SHELL_REFERENCE.fullmatch(value)) for match in _PASSWORD_LINE.finditer(contents))
     if suffix == ".json":
-        return any(secret_value(match.group("value")) for match in _PASSWORD_JSON.finditer(contents))
+        return any(secret_value(match.group("value")) and not _loosened_value(match.group("value"), loose) for match in _PASSWORD_JSON.finditer(contents))
     if suffix == ".xml":
-        return any(secret_value(match.group("value")) for pattern in (_PASSWORD_XML, _PASSWORD_XML_ATTR)
-                   for match in pattern.finditer(contents))
+        return any(secret_value(match.group("value")) and not _loosened_value(match.group("value"), loose)
+                   for pattern in (_PASSWORD_XML, _PASSWORD_XML_ATTR) for match in pattern.finditer(contents))
     return False

@@ -702,3 +702,23 @@ def run():
         for name, place in (("a.ts", "shown"), ("a.yml", "settings"), ("a.json", "settings")):
             _new_form(Path(name), line, place)
 """, 3.0)
+
+
+def test_the_loosened_forms_are_linear_on_one_long_line() -> None:  # covers: _FIELD_TYPE, _SEGMENT, _ROUTE, _PHRASE_WORD, _CYRILLIC_WORD, _BRACED_NAME, _VALUE_END (v0.11, В20-У6: 400 KB with no line break)
+    _time(r"""
+from pathlib import Path
+from tools.secret_rules import _has_password, _loosened_at, _loosened_value
+n = 400_000
+loose = frozenset({"type", "route", "phrase", "braces"})
+texts = ["char(" * (n // 5), "VARCHAR(1" * (n // 9), "/a" * (n // 2), "/a-b" * (n // 4) + "?", "/aAa" * (n // 4), "/{a}" * (n // 4) + "(",
+         "аб " * (n // 3) + "1234567", "а-" * (n // 2), "((((" * (n // 4) + "аб", "{{ " + "a." * (n // 2), "{{" + " " * n + "}}x"]
+lines = [b"password: {{ " * (n // 13), b'password = "/a' * (n // 14), b'token = "' + "пароль вход ".encode() * (n // 23),
+         b"secret: varchar(" * (n // 16), b"password='{{a}}" * (n // 14)]
+def run():
+    for text in texts:
+        _loosened_at(text, 0, loose)
+        _loosened_value(text.encode("utf-8"), loose)
+    for line in lines:
+        _has_password(Path("a.yml"), line, loose)
+        _has_password(Path("a.java"), line, loose)
+""", 0.5)
