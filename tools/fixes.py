@@ -31,6 +31,8 @@ FIXES: dict[str, str] = {
     "REVIEW_CONTEXT_LIMIT": "прочитанные файлы больше запаса этой сессии — так бывает только у ревью, открытого прежней версией пакета (новое вмещает все файлы inventory): "
                             "сессия ещё ждёт вердикта — закрой её `tools.api submit --run-root <run> --stage tc-reviewer:canonical "
                             "--abort REVIEW_CONTEXT_LIMIT`; вердикт уже записан — начни новый прогон (scan --new-run) и открой ревью заново командой `tools.api prepare --stage tc-reviewer:canonical`",
+    "PROJECT_PATH_TOO_LONG": "проект лежит слишком глубоко для этой настройки Windows, прогон не создан: покажите человеку поле human; после переноса проекта "
+                             "(или включения длинных путей) повторите `run_pipeline scan` той же командой",
     "REVIEWER_PROTOCOL": "входы не совпадают с журналом: повтори `tools.api prepare` / `submit` со стадией `tc-reviewer:canonical` — код берёт входы из журнала",
     "ORCHESTRATION_INPUT": "входы ревью не прошли проверку: их перечень называет diagnostics; файлов у агента нет — повтори `tools.api submit --stage tc-reviewer:canonical`",
     "ORCHESTRATION_PUBLICATION": "публикация не прочиталась обратно: ничего не правь руками, повтори команду; повторный отказ — "
@@ -514,6 +516,7 @@ HUMAN: dict[str, str] = {
     "REVIEWER_EVIDENCE_CHANGED": "Пока ревьюер работал, изменили файл проекта, который он прочитал. Верните файл как был — тот же ответ примут; или скажите агенту убрать этот файл из списка прочитанного и подать ответ снова.",
     "RUN_WRITE_FAILED": "Файл не записался: диск полон, запись запрещена или файл открыт в другой программе (например, отчёт в Word или Excel). Освободите место или закройте файл и скажите агенту повторить.",
     "ATTEMPT_TERMINAL": "Этот прогон уже закрыт, итог в отчёте. Делать ничего не нужно.",
+    "PROJECT_PATH_TOO_LONG": "Путь к проекту слишком длинный для этой настройки Windows. Переложите проект ближе к корню диска (например, C:\\work\\имя) или попросите администратора включить длинные пути.",
     "CONTEXT_DRIFTED": "Пока шёл прогон, изменили файл проекта. Верните его — прогон продолжится с того же места. Если изменение нужно, скажите агенту начать новый прогон.",
     "ANSWER_UNCHANGED": "Этот же файл пакет уже отклонил. Повтор не потрачен, делать ничего не нужно: агент исправит ответ и подаст снова.",
 }
@@ -683,12 +686,23 @@ def scope_pending_human(cause: str) -> str | None:
     return f"Прогон остановлен: {said}. Скажите агенту: ответить на вопросы по документу и начать новый прогон, исключить требования (и почему) или продолжать как есть."
 
 
+def long_path_human(cause: str) -> str | None:
+    """The phrase of ``PROJECT_PATH_TOO_LONG`` with its two numbers, from the *cause* ``<length>:<room>``; None without them."""
+    length, _, room = cause.partition(":")
+    if not (length.isdigit() and room.isdigit()):
+        return None
+    return (f"Путь к проекту — {length} знаков, а при этой настройке Windows пакету хватает места только до {room}. Переложите проект ближе к корню диска "
+            "(например, C:\\work\\имя) или попросите администратора включить длинные пути.")
+
+
 def human_for(code: object, cause: str = "") -> str | None:
     """The own phrase of a refusal or a warning code (of its ``cause``, when the raise site names it), or None: a refusal envelope then says the one of its
     family (``envelope_human``), a warning carries no ``human``."""
     if (reason := _reason(code, cause)) and reason[2]:
         return reason[2]
     if code == "SCOPE_PENDING" and (words := scope_pending_human(cause)):
+        return words
+    if code == "PROJECT_PATH_TOO_LONG" and (words := long_path_human(cause)):
         return words
     return HUMAN.get(code) if isinstance(code, str) else None
 
@@ -718,7 +732,7 @@ _FAMILY_CODES = {
         STEP_INPUT_UNRESOLVED AUTOMATION_RESPONSE_MISSING AUTOMATION_REVISION_INVALID EXEC_REPLACED EXECUTION_NOT_PREPARED INGEST_WITHOUT_MATERIALIZE
         INGEST_REASON_AFTER_RESULT INGEST_REASON_UNKNOWN INGEST_REASON_WITH_REPORTS MATERIALIZE_RESTORE_NOTHING ZEPHYR_EXPORT_NOT_CLOSED ASSEMBLE_ARGUMENTS
         SELECTION_DROP_BROKEN SELECTION_NOT_CLOSED""",
-    "ASK_HUMAN": """INDEPENDENCE_UNVERIFIED CONTEXT_DRIFTED REVIEWER_EVIDENCE_CHANGED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
+    "ASK_HUMAN": """INDEPENDENCE_UNVERIFIED CONTEXT_DRIFTED PROJECT_PATH_TOO_LONG REVIEWER_EVIDENCE_CHANGED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
         OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT CASES_CSV_NOT_IN_INVENTORY SKILLSRC_NOT_IN_INVENTORY NO_SUPPORTED_MODULE TASK_DOC_SECTION_CONFLICT
         TASK_DOC_SECTION_MISSING CONTEXT_ALL_SKIPPED CONTEXT_EXCLUDE_TASK_DOCUMENT CONTEXT_FILE_TOO_LARGE CONTEXT_ROOT_INVALID CONTEXT_TASK_DOCUMENT_TOO_LARGE
         GENERATOR_CONTEXT_NOT_IMPLEMENTED PROJECT_NOT_FOUND MODULE_UNKNOWN NO_BUILD_MODULE NO_AUTOTEST_LANGUAGE SOURCE_TARGET_INVALID SKILLSRC_UNREADABLE INVENTORY_INVALID DOCS_REQUIRED MODULE_REQUIRED MODULE_ROOT_INVALID

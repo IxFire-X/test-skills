@@ -17,7 +17,7 @@ import uuid
 from typing import Any, Mapping, Sequence
 
 from tools import doc_pictures, execution_gate, run_lock
-from tools.confined_output import is_reparse as _is_reparse, read_confined_bytes
+from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.existing_tests import own_tests
@@ -1072,11 +1072,20 @@ def _module_warnings(module: Mapping[str, Any], given: str | None) -> list[str]:
     return [item for item in found if item]
 
 
+def refuse_long_root(project: Path) -> None:
+    """A project too deep for this Windows: refused before the first write of a run, with the numbers and no path."""
+    found = path_room_exceeded(project)
+    if found:
+        raise HostStop("PROJECT_PATH_TOO_LONG", f"путь к проекту — {found[0]} знаков, а Windows здесь пишет файлы с путём до {WINDOWS_PATH_ROOM}: "
+                                               f"пакету хватает места, пока путь к проекту не длиннее {found[1]}", cause=f"{found[0]}:{found[1]}")
+
+
 def preflight_skillsrc(project: Path) -> None:
     """``.skillsrc`` is read before a run is created — a directory, a link, an unreadable or a foreign file is a refusal
     with its fix and no run behind it (the run_id line of a scan means a run exists)."""
     from tools.skillsrc_manifest import load_skillsrc, skillsrc_file_problem
 
+    refuse_long_root(project)  # first: no run can be written below a path too long
     path = project / ".skillsrc"
     problem = skillsrc_file_problem(path)
     if problem is not None:

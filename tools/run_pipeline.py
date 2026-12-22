@@ -43,6 +43,7 @@ from tools.run_scan import (  # what scan computes (C2); the command scan below 
     expand_docs,  # noqa: F401  # the tests of the documents take it from here
     HostStop,
     init_skillsrc_run as _init_skillsrc_run,
+    refuse_long_root as _refuse_long_root,
     inventory_invalid_detail as _inventory_invalid_detail,
     module_warnings as _module_warnings,
     open_run_of as _open_run_of,
@@ -272,6 +273,7 @@ def cmd_scan(args: Any) -> int:
 
 def _scan(args: Any) -> int:
     project = Path(args.project).resolve()
+    _refuse_long_root(project)  # before the first write: a run below a path too long dies half way
     request = _scan_request(args)
     _scan_command(project, request)  # the commands of this run print every value of the request: refused here, before the run is written
     abandoned: list[str] = []

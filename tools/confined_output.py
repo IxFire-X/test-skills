@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import os
 import stat
 import uuid
@@ -308,9 +309,38 @@ def _name_write_error(error: OSError, target: ConfinedOutputTarget) -> None:
     error.filename, error.code = str(target.destination), "RUN_WRITE_FAILED"
 
 
+# The longest path the package writes below a project root, its temporary names included; tests/test_long_path.py holds a run to it.
+LONGEST_BELOW_ROOT = 173
+WINDOWS_PATH_ROOM = 259  # MAX_PATH without the ending zero: the longest path of a Windows where long paths are off
+
+
+def temporary_name(name: str) -> str:
+    """The name of a file made beside ``name`` before it takes its place — 8 hex of the name and 8 at random, so it adds little to the path; created only if new."""
+    return f".{hashlib.sha256(name.encode('utf-8')).hexdigest()[:8]}.{uuid.uuid4().hex[:8]}.tmp"
+
+
+def long_paths_enabled() -> bool:
+    """What ``ntdll.RtlAreLongPathsEnabled`` says of this process; a Windows without the function answers no."""
+    try:
+        ask = ctypes.windll.ntdll.RtlAreLongPathsEnabled
+    except AttributeError:
+        return False
+    ask.argtypes = []
+    ask.restype = ctypes.c_ubyte  # a BOOLEAN: one byte, not the four of the default
+    return ask() != 0
+
+
+def path_room_exceeded(project: Path) -> tuple[int, int] | None:
+    """(characters of the project path, the most Windows leaves room for) when the package could not write below ``project``; else None."""
+    if os.name != "nt" or long_paths_enabled():
+        return None
+    length, room = len(str(project)), WINDOWS_PATH_ROOM - LONGEST_BELOW_ROOT
+    return (length, room) if length > room else None
+
+
 def _write_bytes(target: ConfinedOutputTarget, data: bytes) -> None:
     _verify_output_parent(target)
-    temporary = Path(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    temporary = Path(temporary_name(target.name))
     replacement_handle: int | None = None
     temporary_identity: tuple[int, int] | None = None
     descriptor: int | None = None
@@ -347,15 +377,15 @@ def _write_bytes(target: ConfinedOutputTarget, data: bytes) -> None:
         _name_write_error(error, target)
         raise
     finally:
-        if descriptor is not None:
+        if descriptor is not None:  # only what this call made: a name already taken is someone else's file, left as it is
             os.close(descriptor)
-        try:
-            if os.name == "nt":
-                (target.parent / temporary).unlink(missing_ok=True)
-            else:
-                os.unlink(temporary.name, dir_fd=target.parent_guard)
-        except FileNotFoundError:
-            pass
+            try:
+                if os.name == "nt":
+                    (target.parent / temporary).unlink(missing_ok=True)
+                else:
+                    os.unlink(temporary.name, dir_fd=target.parent_guard)
+            except FileNotFoundError:
+                pass
 
 
 def atomic_write_confined_bytes_at_root(project_root: Path, confined_root: Path, target: Path, data: bytes) -> None:
@@ -629,7 +659,7 @@ def create_confined_bytes_exclusive(
             if existing[0] != data:
                 raise OutputConfinementError("existing target differs from accepted output")
             return (False, None) if return_identity else False
-        temporary = Path(f".{record.name}.{uuid.uuid4().hex}.tmp")
+        temporary = Path(temporary_name(record.name))
         descriptor: int | None = None
         temporary_identity: tuple[int, int, int | None] | None = None
         installed_identity: tuple[int, int, int | None] | None = None
@@ -712,7 +742,7 @@ def create_confined_directory_exclusive(project_root: Path, confined_root: Path,
         raise OutputConfinementError("directory must be directly below exact confined root")
     if directory.exists():
         raise OutputConfinementError("confined directory already exists")
-    marker = directory / f".pilot-create-{uuid.uuid4().hex}.tmp"
+    marker = directory / f".pilot-create-{uuid.uuid4().hex[:8]}.tmp"
     marker_data = b""
     create_confined_bytes_exclusive(root, root.joinpath(*confined_parts), marker, marker_data)
     try:
