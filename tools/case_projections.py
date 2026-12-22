@@ -615,10 +615,11 @@ def _shell(value: str) -> str:
 def _variable(source: dict[str, Any], display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str]) -> str:
     """The Postman variable of a value the file must not or cannot carry, with its line of the legend; never a secret."""
     kind = source["kind"]
+    tail = kind
     if kind == "step_output":
-        name, line = source["output_id"], f"{source['output_id']} из ответа шага {display_orders[source['step_id']]}"
+        name, line, tail = source["output_id"], f"{source['output_id']} из ответа шага {display_orders[source['step_id']]}", f"шаг{display_orders[source['step_id']]}"
     elif kind == "setup_output":
-        name, line = source["output_id"], f"{source['output_id']} из подготовки к предусловию {setups[source['setup_id']] + 1}"
+        name, line, tail = source["output_id"], f"{source['output_id']} из подготовки к предусловию {setups[source['setup_id']] + 1}", f"подготовка{setups[source['setup_id']] + 1}"
     elif kind == "environment":
         name, line = source["name"], f"переменная окружения {source['name']}"
     elif kind == "fixture":
@@ -627,6 +628,8 @@ def _variable(source: dict[str, Any], display_orders: dict[str, int], setups: di
         name, line = source["safe_label"], "секрет, в файл не попадает"
     else:  # a kind no branch knows: its name, never a KeyError
         name, line = str(kind), str(kind)
+    if legend.get(name, line) != line:  # an output is named once in its step alone: the name that stands for another source gets its own variable
+        name = f"{name}_{tail}"
     legend.setdefault(name, line)
     return "{{" + name + "}}"
 
