@@ -558,7 +558,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     def name(code: str) -> str:
         return signed.get(code, code)
 
-    said = {"SREQ-": {sid: name(code) for sid, code in code_of.items()}, "CREQ-": {creq: ", ".join(dict.fromkeys(name(code_of[sid]) for sid in sids)) for creq, sids in by_canon.items()}, "TC-": labels,
+    said = {"SREQ-": {sid: name(code) for sid, code in code_of.items()}, "CREQ-": {creq: ", ".join(dict.fromkeys(name(code_of[sid]) for sid in sids)) for creq, sids in by_canon.items()}, "TC-": {**{case_id: f"ТК-{number}" for case_id, number in numbers.items()}, **labels},
             "line": {sid: row["line"] for row in rows if row["line"] for sid in row["sids"]}}  # the words of the ids for a text of the report (``say_ids``)
 
     def plain(text: Any) -> str:  # the ids of the package are the numbers of the document; the line of the note goes by the rule of the file of requirements

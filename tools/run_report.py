@@ -2781,16 +2781,31 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     unclear, generated = _unclear_texts(root), _generator_questions(root, last)
     page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed)
     facts = page.get("facts") or {}
+    said = facts.get("said") or _said_without_a_set(root, last)  # a case has one number for a person, with an accepted set or without
     questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state)), facts)
+    if said and not facts.get("said"):
+        questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)
     pictures = doc_pictures.of_bytes(run_documents(root, last, state)) if last else []
     questions = doc_pictures.with_questions(questions, pictures, NO_QUESTIONS)
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state), "analyst_other": other_questions(questions),
-                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": facts.get("said"), "pictures": doc_pictures.report_line(pictures)}).encode("utf-8"),  # the count is for the text only
+                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures)}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     return outputs, page_name, page_data
+
+
+def _said_without_a_set(root: Path, attempt_id: str | None) -> dict[str, Any] | None:
+    """The numbers of the cases of a run with no accepted set (the review aborted or not reached): as its UNREVIEWED file numbers them.  None where nothing was assembled."""
+    from tools.case_projections import section_labels  # the numbers of the shown set, as ``shown_numbers`` takes them
+    from tools.orchestrate_test_case_revision import journal_assembly  # the module of the journal of the cases: loaded where a number is asked for
+
+    try:
+        candidate = journal_assembly(root, str(attempt_id))[0]
+        return {"TC-": pult.case_labels(candidate, section_labels(candidate))}
+    except (KeyError, OSError, TypeError, ValueError, IndexError):
+        return None
 
 
 def left_out(report: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], known: Collection[str]) -> list[dict[str, Any]]:
