@@ -374,3 +374,41 @@ def test_a_kotlin_name_in_backticks_may_hold_a_quote(tmp_path: Path) -> None:  #
             _write(tmp_path, "src/test/kotlin/org/example/owner/OwnerServiceTest.kt", text)]
     found = build_map(tmp_path, {"files": rows}, ["src/main/kotlin/org/example/owner/OwnerService.kt"])
     assert set(found["OwnerService"]["OwnerServiceTest"]) == {"doesn't add an owner", "rejectsNegativeId"}
+
+
+def _map_of(tmp_path: Path, relative: str, text: str) -> dict:
+    from tools.existing_tests import build_map
+
+    rows = [_write(tmp_path, "src/main/java/Owner.java", "class Owner {}\n"), _write(tmp_path, relative, text)]
+    return build_map(tmp_path, {"files": rows}, ["src/main/java/Owner.java"])
+
+
+@pytest.mark.parametrize("head", [
+    '@ParameterizedTest\n  @ValueSource(strings = {"a", "b"})\n  void rejects(String value) {',
+    '@ParameterizedTest\n  @CsvSource({"a,1", "b,2"})\n  void rejects(String value, int age) {',
+    '@Test\n  void rejects(@ConvertWith(Upper.class) String value) {',
+    '@Test\n  @Tags({@Tag("a"), @Tag("b")})\n  public void rejects() throws Exception {',
+], ids=["an array of values", "rows of values", "an annotation of a parameter", "nested annotations"])
+def test_a_java_test_is_named_by_its_method(tmp_path: Path, head: str) -> None:
+    text = "class OwnerTest {\n  " + head + "\n    new Owner();\n  }\n}\n"
+    assert list(_map_of(tmp_path, "src/test/java/OwnerTest.java", text)["Owner"]["OwnerTest"]) == ["rejects"]
+
+
+@pytest.mark.parametrize("call, key", [
+    ("client.get('/users')", "GET /users"), ('client.get(f"/users/{uid}")', "GET /users/{}"), ("client.get(f'/users/{user[\"id\"]}')", "GET /users/{}"),
+    ('client.post(f"{settings.API_V1_STR}/items/", json={})', "POST /items"), ("client.delete('/users/' + uid + '/roles')", "DELETE /users/{}/roles"),
+], ids=["single quotes", "an f-string", "quotes inside an f-string", "a prefix in an f-string", "joined by plus"])
+def test_a_python_call_in_any_quotes_is_an_endpoint(tmp_path: Path, call: str, key: str) -> None:
+    value = _map_of(tmp_path, "tests/test_users.py", f"def test_users(client):\n    response = {call}\n    assert response.status_code == 200\n")
+    assert value == {key: {"test_users": {"test_users": ["200"]}}}
+
+
+@pytest.mark.parametrize("status", ["isUnprocessableEntity()", "is(HttpStatus.UNPROCESSABLE_ENTITY)"])
+def test_the_status_422_is_an_outcome(tmp_path: Path, status: str) -> None:
+    text = f'class OwnerTest {{\n  @Test\n  void rejects() throws Exception {{\n    mockMvc.perform(post("/owners")).andExpect(status().{status});\n  }}\n}}\n'
+    assert _map_of(tmp_path, "src/test/java/OwnerTest.java", text)["POST /owners"]["OwnerTest"]["rejects"] == ["422"]
+
+
+def test_a_java_character_is_no_path_of_a_call(tmp_path: Path) -> None:
+    text = "class OwnerTest {\n  @Test\n  void counts() {\n    new Owner();\n    counts.get('/');\n  }\n}\n"
+    assert set(_map_of(tmp_path, "src/test/java/OwnerTest.java", text)) == {"Owner"}
