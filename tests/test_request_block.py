@@ -138,3 +138,32 @@ def test_a_literal_zero_in_the_body_stays_beside_a_variable() -> None:
             "inputs": [_in(1, {"location": "body", "pointer": "/code"}, {"kind": "literal", "value": "0"}),
                        _in(2, {"location": "body", "pointer": "/id"}, {"kind": "step_output", "step_id": "STEP-1", "output_id": "id"}, "integer")]}
     assert "--data-raw '{\"code\":\"0\",\"id\":{{id}}}'" in request_block(step, {"STEP-1": 1}, CASE)  # a key «0» is an array member: no block
+
+
+def _get(path: str, *inputs: dict) -> dict:
+    return {"operation": {"kind": "http", "binding_profile": "http-binding-v1", "method": "GET", "path": path,
+                          "base_url_source": {"kind": "environment", "name": "BASE", "provenance": ["README"]}}, "inputs": list(inputs)}
+
+
+def test_two_outputs_of_one_name_are_two_variables() -> None:
+    step = _get("/owners/{ownerId}/pets/{petId}",
+                _in(1, {"location": "path", "name": "ownerId"}, {"kind": "step_output", "step_id": "STEP-1", "output_id": "id"}),
+                _in(2, {"location": "path", "name": "petId"}, {"kind": "step_output", "step_id": "STEP-2", "output_id": "id"}))
+    assert request_block(step, {"STEP-1": 1, "STEP-2": 2}, CASE) == "\n".join((
+        REQUEST_HEAD,
+        "curl -X GET '{{BASE}}/owners/{{id}}/pets/{{id_шаг2}}'",
+        "{{BASE}} — адрес стенда (переменная окружения BASE); {{id}} — id из ответа шага 1; {{id_шаг2}} — id из ответа шага 2."))
+
+
+def test_two_preparations_with_one_output_name_are_two_variables() -> None:
+    step = _get("/owners/{ownerId}/pets/{petId}",
+                _in(1, {"location": "path", "name": "ownerId"}, {"kind": "setup_output", "setup_id": "SETUP-1", "output_id": "id"}),
+                _in(2, {"location": "path", "name": "petId"}, {"kind": "setup_output", "setup_id": "SETUP-2", "output_id": "id"}))
+    case = {"setup": [{"setup_id": "SETUP-1", "precondition_index": 0}, {"setup_id": "SETUP-2", "precondition_index": 1}]}
+    assert request_block(step, {}, case).splitlines()[1] == "curl -X GET '{{BASE}}/owners/{{id}}/pets/{{id_подготовка2}}'"
+
+
+def test_one_output_used_twice_is_one_variable() -> None:
+    source = {"kind": "step_output", "step_id": "STEP-1", "output_id": "id"}
+    step = _get("/owners/{ownerId}", _in(1, {"location": "path", "name": "ownerId"}, source), _in(2, {"location": "query", "name": "owner"}, source))
+    assert request_block(step, {"STEP-1": 1}, CASE).splitlines()[1] == "curl -X GET '{{BASE}}/owners/{{id}}?owner={{id}}'"
