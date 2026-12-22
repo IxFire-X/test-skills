@@ -710,8 +710,8 @@ def cmd_report(args: Any) -> int:
 def cmd_select(args: Any) -> int:
     """v0.11 В1: take cases out of the accepted set of a closed run of cases (``case_selection``); no model, no journal."""
     _refuse_run_of_full_delivery(args)
-    from tools.case_selection import select
-    from tools.pilot_state import closure_cache
+    from tools.case_selection import select  # above this module: up the layers only inside a function
+    from tools.run_journal import closure_cache  # the journal is read where a run has a choice
 
     with closure_cache():
         result = select(Path(args.project).resolve(), args.run, line=args.line, drop=args.drop, keep_all=args.keep_all, yes=args.yes)

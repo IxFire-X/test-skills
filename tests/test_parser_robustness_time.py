@@ -642,7 +642,7 @@ def run():
 """, 2.0)
 
 
-def test_a_line_of_the_selection_and_the_numbers_of_a_phrase() -> None:  # covers: _HEAD, _TAIL, _ITEM, _DROP
+def test_a_line_of_the_selection_and_the_numbers_of_a_phrase() -> None:  # covers: _HEAD, _TAIL, _ITEM, _DROP, WHY
     _time(r"""
 from tools.selection_line import SelectionRefused, parse_drop, parse_line
 head = "Выбор кейсов be081fec-d2b2: снять "

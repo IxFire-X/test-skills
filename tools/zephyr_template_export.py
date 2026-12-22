@@ -362,7 +362,7 @@ def _choice(project: Path, root: Path) -> tuple[dict[str, Any] | None, dict[str,
 
 def _choice_files(root: Path, found: Mapping[str, Any], template: Template) -> tuple[bytes, dict[str, Any] | None]:
     """The files by the template of a choice: of the whole choice and, where it has cases written anew, of those."""
-    from tools.cases_import import run_hidden_cases
+    from tools.cases_import import run_hidden_cases  # the CSV of the person: read by an import run only
 
     withheld = {item["key"] for item in run_hidden_cases(root, found["attempt_id"])["withheld"]}
     _closed, automated = _automation_facts(root)
@@ -461,7 +461,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])
         withheld = {item["key"] for item in hidden["withheld"]}
         if chosen:
-            from tools import case_selection
+            from tools import case_selection  # the choice is read where one is there
 
             found = case_selection.applied(project, root, state)
             if not found or "csv" not in found or found["csv"].name != asked.name:

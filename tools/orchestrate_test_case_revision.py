@@ -522,7 +522,7 @@ def dropped_rows(run_root: Path, attempt_id: str, document: Mapping[str, Any], c
     imported = _run_imported(run_root, attempt_id)
     if imported is None or not case_ids:
         return []
-    from tools.cases_import import restored_rows
+    from tools.cases_import import restored_rows  # the CSV of the person: read by an import run only
 
     return restored_rows(document, set(case_ids), imported)
 

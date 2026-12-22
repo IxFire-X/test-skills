@@ -68,7 +68,7 @@ def _not_accepted() -> SelectionRefused:
 def published_set(project: Path, root: Path, state: Mapping[str, Any]) -> Published:
     """The accepted set of the run and its CSV, held to the journal as the export holds them: the file is the bytes the code derives from the journal."""
     from tools.orchestrate_test_case_revision import published_csv_of, published_dir  # the review is above this module: loaded where a choice is read
-    from tools.pilot_state import read_effective_canonical_if_present
+    from tools.effective_canonical import read_effective_canonical_if_present  # the set a run published: read where a choice is read
 
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     try:
@@ -92,8 +92,8 @@ def csv_path(published: Published, tag: str = CHOSEN) -> Path:
 
 def page_numbers(published: Published) -> tuple[dict[str, str], str]:
     """``({case id → «ТК-n» as the page names it}, the mark of the set)`` — by the same code as the page (``pult``)."""
-    from tools import pult
-    from tools.orchestrate_test_case_revision import shown_numbers
+    from tools import pult  # the choice is read where one is there
+    from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: loaded where a choice is read or built
 
     labels = pult.case_labels(published.document, shown_numbers(published.root, published.attempt_id, published.document))
     return labels, pult.set_mark(published.document, labels)
@@ -140,9 +140,9 @@ def derive(published: Published, removed: Sequence[str]) -> tuple[bytes, bytes |
     """``(the CSV of the choice, the CSV of its cases written anew or None, the rows of the person's cases that stay as their CSV had them)`` — from the
     published set and the numbers taken out, nothing else."""
     from tools.carry import new_only_csv  # the carry and the files of a set are above this module: loaded where a choice is built
-    from tools.case_projections import restored_csv
-    from tools.orchestrate_test_case_revision import dropped_rows, restored_tail
-    from tools.publish_test_case_bundle import build_bundle
+    from tools.case_projections import restored_csv  # the files of a set: loaded where a choice is built
+    from tools.orchestrate_test_case_revision import dropped_rows, restored_tail  # the review is above this module: loaded where a choice is read or built
+    from tools.publish_test_case_bundle import build_bundle  # the files of a set: loaded where a choice is built
 
     profile = published.receipt["csv_profile"]
     rows = dropped_rows(published.root, published.attempt_id, published.document, removed)
@@ -178,8 +178,8 @@ def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], remo
 
 
 def requirement_rows(published: Published) -> list[tuple[str, list[tuple[str, list[str]]]]]:
-    from tools import pult
-    from tools.requirement_lines import receipt_documents, run_views
+    from tools import pult  # the choice is read where one is there
+    from tools.requirement_lines import receipt_documents, run_views  # the documents of a run: read where the losses are said
 
     return pult.requirement_cases(published.document, receipt_documents(published.root, published.attempt_id, published.state), run_views(published.root))
 
@@ -273,8 +273,8 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
     record, unreadable = read_record(project, root)
     if record is None:
         return {"ignored": IGNORED_UNREADABLE} if unreadable else None
-    from tools.model_records import as_recorded
-    from tools.run_journal import derive_state
+    from tools.model_records import as_recorded  # the journal is read where a run has a choice
+    from tools.run_journal import derive_state  # the journal is read where a run has a choice
 
     with as_recorded(root):
         try:
@@ -293,7 +293,7 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
         anew = [case_id for case_id in _written_anew(published) if case_id not in set(removed)]
         day = None
         if record["source"]:
-            from tools.carry import ended_on
+            from tools.carry import ended_on  # the carry is above this module: loaded where a choice is built
 
             day = ended_on(project, project / ".pilot-runs" / record["source"])
     total = len(published.document["test_cases"])
@@ -316,13 +316,15 @@ def carried_drops(dropped: Mapping[str, str | None], now: Mapping[str, str], car
 def carry_over(run_root: Path, attempt_id: str) -> None:
     """The choice of the earlier run whose cases this run carried — or whose whole set it took — applies here without a new «да», and only to the cases carried
     unchanged; a case written anew is a new decision.  Nothing where there is none; the publication of the set never fails for it."""
-    from tools.carry import carried_from, case_digest, whole_set_source
-    from tools.model_records import as_recorded
-    from tools.run_journal import derive_state
-    from tools.run_store import project_of
+    from tools.carry import carried_from, case_digest, whole_set_source  # the carry is above this module: loaded where a choice is built
+    from tools.model_records import as_recorded  # the journal is read where a run has a choice
+    from tools.run_journal import derive_state  # the journal is read where a run has a choice
+    from tools.run_store import project_of  # the store of the runs: the same
 
     try:
         root = Path(run_root).resolve()
+        if not any(root.parent.glob("*/" + RECORD)):  # no run of the project holds a choice: no journal is read for one
+            return
         project, state = project_of(root), derive_state(root)
         carried = carried_from(root, attempt_id, state)
         source = carried[0] if carried else whole_set_source(root, attempt_id, state)
@@ -450,7 +452,7 @@ def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
 def _file_to_load(published: Published) -> tuple[str, str]:
     """``(the file the person loads now, the words of a file by the template that is not there)`` — where the project has a template, the file by it is built
     here, so the person need not ask for it; the decision of the file is ``zephyr_file``'s, as in every place."""
-    from tools.zephyr_template_export import ZephyrTemplateError, export_import_csv, files_to_load, not_built_words, template_is_set, zephyr_file
+    from tools.zephyr_template_export import ZephyrTemplateError, export_import_csv, files_to_load, not_built_words, template_is_set, zephyr_file  # the export is above this module: loaded where a file by the template is built or named
 
     project, root = published.project, published.root
     if template_is_set(project):
@@ -467,8 +469,8 @@ def _file_to_load(published: Published) -> tuple[str, str]:
 
 def select(project: Path, run_id: str, *, line: str | None = None, drop: str | None = None, keep_all: bool = False, yes: bool = False) -> dict[str, Any]:
     """``select`` of the pipeline: read the choice (the line of the page, the numbers of a phrase or «keep all»), say what it does and, with ``yes``, write it."""
-    from tools.model_records import as_recorded
-    from tools.names import PROFILE_CASES_ONLY
+    from tools.model_records import as_recorded  # the journal is read where a run has a choice
+    from tools.names import PROFILE_CASES_ONLY  # the profile of a run: read by the command only
     from tools.run_pipeline import read_run_coordinate  # the one reader of a run of a command: above this module
 
     choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")

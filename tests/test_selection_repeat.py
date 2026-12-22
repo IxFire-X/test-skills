@@ -28,7 +28,7 @@ def _chosen(project: Path, root: Path, drop: str) -> None:
     assert said["written"], said
 
 
-def _source(pack: Path, folder: Path, drop: str) -> dict:  # noqa: F811
+def _source(pack: Path, folder: Path, drop: str) -> dict:  # noqa: F811  (the fixture of the flow)
     source = flows._front(pack, folder, "cases-only-v1", requirements=3)
     flows._cases_to_effective(pack, source)
     _chosen(source["project"], source["run_root"], drop)
@@ -54,7 +54,7 @@ def test_only_a_case_carried_as_it_was_keeps_its_place_out() -> None:
     assert case_selection.carried_drops(dropped, now, carried) == {"kept": None}
 
 
-def test_a_repeat_after_an_edit_leaves_out_the_cases_carried_unchanged_and_only_those(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_a_repeat_after_an_edit_leaves_out_the_cases_carried_unchanged_and_only_those(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("sel-edit"), "1,2")
     root, attempt_id = _answered(pack, source)  # requirement 2 is edited: its case is written anew, the two others are carried
     _accepted_by_review(pack, root, attempt_id)
@@ -67,7 +67,7 @@ def test_a_repeat_after_an_edit_leaves_out_the_cases_carried_unchanged_and_only_
     assert first.startswith("Как в прошлый раз") and "ТК-1" in first, first
 
 
-def test_a_repeat_of_the_same_set_keeps_the_choice(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_a_repeat_of_the_same_set_keeps_the_choice(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("sel-same"), "3")
     root, attempt_id = _all_carried(pack, source)
     _accepted_by_review(pack, root, attempt_id)
@@ -87,7 +87,7 @@ def test_a_repeat_that_takes_the_whole_set_keeps_the_choice(tmp_path: Path) -> N
     assert said["human_summary"].startswith("Как в прошлый раз") and _titles(project, followed["run_root"]) == ["ТК-1"], said
 
 
-def test_a_repeat_of_a_run_with_no_choice_has_none(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_a_repeat_of_a_run_with_no_choice_has_none(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = flows._front(pack, tmp_path_factory.mktemp("sel-none"), "cases-only-v1", requirements=3)
     flows._cases_to_effective(pack, source)
     _command("finish", "--project", str(source["project"]), "--run", source["run_root"].name)
@@ -97,7 +97,7 @@ def test_a_repeat_of_a_run_with_no_choice_has_none(pack: Path, tmp_path_factory:
     assert not (root / "selection.json").exists() and "прошлый раз сняты" not in said["human_summary"], said
 
 
-def test_a_repeat_chosen_again_replaces_what_was_carried(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_a_repeat_chosen_again_replaces_what_was_carried(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("sel-again"), "1")
     root, attempt_id = _all_carried(pack, source)
     _accepted_by_review(pack, root, attempt_id)
