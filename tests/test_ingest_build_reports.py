@@ -252,3 +252,41 @@ def test_ingest_takes_a_real_run_whose_check_and_tear_down_failed(tmp_path: Path
     assert cli("report", "--project", str(project), "--run", run_root.name)[0] == 0
     said = (run_root / "report.md").read_text(encoding="utf-8")
     assert "test_selected (FAIL, проверка)" in said and "failed on teardown" in said, said[-4000:]
+
+
+# --- a generated file that can not be imported: pytest writes one row of the collection, no tests ---
+
+BROKEN = '''import pytest
+
+import nosuchlib_zz
+
+from sample import combine
+
+
+@pytest.mark.native
+def test_selected(plugin_value: str, conftest_value: str) -> None:
+    assert combine(plugin_value, conftest_value)
+'''
+
+
+def test_collection_failure_names_the_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = prepared_project(tmp_path, generated_content=BROKEN)
+    _human_run(project, _materialize(project, run_root, capsys))
+    _code, out = _pytest_ingest(project, run_root, capsys)
+    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "не импортируется" in out["fix"] and "tests/test_generated.py" in out["fix"], out
+    assert "ModuleNotFoundError: No module named 'nosuchlib_zz'" in out["fix"] and "--no-reports --reason TESTS_NOT_STARTED" in out["fix"], out["fix"]
+    closed = cli("ingest", "--project", str(project), "--run", run_root.name, "--no-reports", "--reason", "TESTS_NOT_STARTED")  # the advice, done literally
+    assert closed[0] in (0, 1) and closed[1]["verdict"] == "NOT_RUNNABLE", closed
+    assert not (project / "tests" / "test_generated.py").exists()  # the tests are taken out
+
+
+def test_collection_failure_of_a_foreign_file_keeps_the_usual_words(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = prepared_project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    suite = next(token.split("=", 1)[1] for token in printed["command"] if token.startswith("junit_suite_name="))
+    error = '<error message="collection failure">tests/test_other.py:1: in &lt;module&gt;&#10;E   ImportError: no thing</error>'
+    path = project / "test-results" / "pytest.xml"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f'<testsuites><testsuite name="{suite}" tests="1"><testcase classname="" name="tests.test_other">{error}</testcase></testsuite></testsuites>', encoding="utf-8")
+    _code, out = _pytest_ingest(project, run_root, capsys)
+    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "не импортируется" not in out["fix"] and "запустите команду из materialize" in out["fix"], out["fix"]
