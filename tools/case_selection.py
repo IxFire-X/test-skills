@@ -284,18 +284,25 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
         found = _removed(published, record)
         if found is None:
             return {"ignored": IGNORED_FOREIGN}
-        dropped, removed = found
-        data, new, rows = derive(published, removed)
-        csv, new_path = csv_path(published), csv_path(published, CHOSEN_NEW)
-        if _read(project, root, csv) != data or new is not None and _read(project, root, new_path) != new:
+        try:
+            return _offered(project, published, record, *found)
+        except (KeyError, OSError, TypeError, ValueError, IndexError):  # a choice that cannot be built is never replaced by the whole set in silence
             return {"broken": BROKEN}
-        labels, _mark = page_numbers(published)
-        anew = [case_id for case_id in _written_anew(published) if case_id not in set(removed)]
-        day = None
-        if record["source"]:
-            from tools.carry import ended_on  # the carry is above this module: loaded where a choice is built
 
-            day = ended_on(project, project / ".pilot-runs" / record["source"])
+
+def _offered(project: Path, published: Published, record: Mapping[str, Any], dropped: Mapping[str, str | None], removed: Sequence[str]) -> dict[str, Any]:
+    """The choice of a record that applies: its files, derived from the published set and held to what lies on the disk, and the numbers and names the words need."""
+    data, new, rows = derive(published, removed)
+    csv, new_path = csv_path(published), csv_path(published, CHOSEN_NEW)
+    if _read(project, published.root, csv) != data or new is not None and _read(project, published.root, new_path) != new:
+        return {"broken": BROKEN}
+    labels, _mark = page_numbers(published)
+    anew = [case_id for case_id in _written_anew(published) if case_id not in set(removed)]
+    day = None
+    if record["source"]:
+        from tools.carry import ended_on  # the carry is above this module: loaded where a choice is built
+
+        day = ended_on(project, project / ".pilot-runs" / record["source"])
     total = len(published.document["test_cases"])
     reduced = subtract(published.document, removed)
     return {"csv": csv, "new": None if new is None else new_path, "data": data, "new_data": new, "document": reduced,
@@ -370,7 +377,7 @@ def _write_files(published: Published, files: Mapping[str, bytes | None], old: M
     """Write the files of a choice and remove the ones of the choice before that this one has not: only names of the package, only its own bytes."""
     paths = _paths(published)
     for name, data in files.items():
-        if _foreign(published, paths[name], data, old, derived):
+        if data is not None and _foreign(published, paths[name], data, old, derived):
             raise SelectionRefused("SELECTION_FILE_FOREIGN", f"файл {name} записан не пакетом или изменён после записи: не заменяю")
     for name, data in files.items():
         if data is not None:

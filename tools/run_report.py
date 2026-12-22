@@ -1273,7 +1273,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     else:
         lead = f"Набор для импорта в Zephyr: {csv} ({count}{fields})"
     if choice:
-        lead = f"{lead if lead.endswith('.') else lead + '.'} {choice['words']}"
+        lead = f"{lead if lead.endswith('.') else lead + '.'} {_choice_words(choice, page)}"
     if state == "none":
         return [f"- {lead}", f"- {NO_FIELDS} {THREE_STEPS}"]
     if state == "set":
@@ -2269,7 +2269,7 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
     if found and found["state"] == "set":
         lines.append(f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}")
     if choice:
-        lines.append(f"- {choice['words']}")
+        lines.append(f"- {_choice_words(choice)}")
 
     def said(head: str, numbers: Sequence[str], many: str, one: str) -> str:
         return f"- {head}: {carry.case_numbers_said(numbers)} прошлого набора — {one if len(numbers) == 1 else many}"
@@ -2356,7 +2356,7 @@ def _whole_zephyr_lines(report: Mapping[str, Any]) -> list[str]:
         count = _how_many(choice["kept"], None) if choice and choice["state"] == "applied" else _how_many(taken["csv_cases"], taken.get("csv_numbers"))
         lines.append(f"- Не загружали — загрузите набор этого прогона: {name} ({count}).")
     if choice:
-        lines.append(f"- {choice['words']}")
+        lines.append(f"- {_choice_words(choice)}")
     if found and found["state"] == "set":
         lines.append(f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}")
     return [*lines, ""]
@@ -2461,10 +2461,17 @@ def _with_main_questions(text: str, facts: Mapping[str, Any]) -> str:
     return title + top + "\n" + said[len(title):] if top and said.startswith(title) else said
 
 
+def _choice_words(choice: Mapping[str, Any], page: bool = False) -> str:
+    """The words of a choice of cases in the report: as text (a Key of the CSV of the person is one of them), the page writes it as text itself."""
+    from tools.case_projections import escape_inline  # as the other human text of the report
+
+    return choice["words"] if page else escape_inline(choice["words"])
+
+
 def _carried_choice(report: Mapping[str, Any]) -> list[str]:
     """The first line of a report of a repeat that kept the cases of an earlier choice out: the words of the choice before anything else."""
     choice = (report.get("zephyr_file") or {}).get("choice")
-    return [choice["words"], ""] if choice and choice["state"] == "applied" and choice["carried"] else []
+    return [_choice_words(choice), ""] if choice and choice["state"] == "applied" and choice["carried"] else []
 
 
 def render_markdown(report: Mapping[str, Any]) -> str:

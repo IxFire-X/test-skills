@@ -334,7 +334,9 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
     try:
         setting = _template_setting(project)
     except Exception:  # noqa: BLE001 - see template_is_set
-        return None
+        if chosen is None:
+            return None
+        setting = None  # the settings do not read: the file of a choice is still the one to name, never the whole set in silence
     if setting is None:
         return {"state": "none", "file": _shown(project, bundle_csv), **({"new_file": _shown(project, second)} if second else {}), **extra}
     target = bundle_csv.with_name(import_name(bundle_csv.name))
