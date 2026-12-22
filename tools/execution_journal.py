@@ -887,15 +887,16 @@ RECEIPT_CHECKS = {
 
 
 # The publications of mode B: the files of mode B import them, the core takes them through ``execution_gate.from_mode_b``
-def _canonical_runner_output(text: str, *, limit: int = 2000) -> bytes:
-    """Return the only publishable UTF-8 runner-output representation."""
+def _canonical_runner_output(text: str, *, limit: int = 2000, headers: bool = False) -> bytes:
+    """Return the only publishable UTF-8 runner-output representation; ``headers``: a new output hides the headers of HTTP too — the check of a
+    recorded one reads by the rules it was written by."""
     if not isinstance(text, str) or not text:
         return b""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     lines: list[str] = []
     for line in normalized.splitlines(keepends=True):
         content = line[:-1] if line.endswith("\n") else line
-        if token_signature_rule(content.encode("utf-8", errors="replace")) or _credential_like(content) or any(_credential_like(fragment) for fragment in content.split()) or URL_CREDENTIALS_TEXT.search(
+        if token_signature_rule(content.encode("utf-8", errors="replace"), headers=headers) or _credential_like(content) or any(_credential_like(fragment) for fragment in content.split()) or URL_CREDENTIALS_TEXT.search(
             content,
         ):
             line = "<redacted>" + ("\n" if line.endswith("\n") else "")

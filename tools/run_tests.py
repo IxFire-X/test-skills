@@ -968,7 +968,7 @@ def masked_failure_text(text: str) -> str:
 
     lead = re.match(r"(?:ASSERT|SETUP)-[A-Za-z0-9_.:-]+", text)  # the label of the assertion (or of the setup, 1.2.0) is the reference of the quarantine mark, not free text
     head, rest = (lead.group(0), text[lead.end():]) if lead else ("", text)
-    masked = canonical_runner_output(rest, limit=500).decode("utf-8", errors="replace") if rest.strip() else rest
+    masked = canonical_runner_output(rest, limit=500, headers=True).decode("utf-8", errors="replace") if rest.strip() else rest
     return head + (" " + masked.strip() if head and masked.strip() == "<redacted>" else masked)
 
 
@@ -1627,7 +1627,7 @@ def _durable_execution_artifacts(
             "normalization": DURABLE_NATIVE_REPORT_NORMALIZATION,
             "path": published["path"], "digest": published["digest"],
         })
-    output = _canonical_runner_output(f"{outcome.stdout or ''}\n{outcome.stderr or ''}")
+    output = _canonical_runner_output(f"{outcome.stdout or ''}\n{outcome.stderr or ''}", headers=True)
     if output:
         published = publish_run_artifact_bytes(run_root, attempt_id, "runner-output.txt", output)
         artifacts.append({

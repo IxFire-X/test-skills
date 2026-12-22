@@ -7,6 +7,8 @@ scanner (``drift_scan``).
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from pathlib import Path
 from typing import Iterator
@@ -50,6 +52,7 @@ _TOKEN_SIGNATURES = (
 # (.md .txt .bru .hurl): there it is an example of the requirement, and the task document must never fall out (live/ 27.11: 58 such, none a secret).
 _OPENAPI = re.compile(rb"(?m)^[ \t{]*[\'\"]?(?:openapi|swagger)[\'\"]?[ \t]*:[ \t]*[\'\"]?\d")  # an OpenAPI/Swagger document (its version) in .json/.yaml
 _SETTINGS_SUFFIXES = frozenset({".json", ".yml", ".yaml", ".properties", ".ini", ".cfg", ".toml", ".conf"})
+_HEADER_SETTINGS = _SETTINGS_SUFFIXES | {".sh", ".xml"}  # the settings a header of a request is written in
 _QUOTED_ASSIGNMENT = re.compile(rb"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*['\"]?[A-Za-z0-9_./+=-]{8,}")
 # token-assignment-v1 in a source file — the same keys, a quoted literal of 8+ characters on one line.
 _SOURCE_TOKEN_LITERAL = re.compile(
@@ -93,8 +96,83 @@ def _real_credential_url(contents: bytes) -> bool:
                for m in _URL_PARTS.finditer(contents))
 
 
-def token_signature_rule(contents: bytes, *, source: bool = False, settings: bool = False) -> str | None:
-    """Return the existing scanner rule for a credential-like byte sequence; ``settings``: a settings file, where the key may be quoted."""
+# A token in a header of HTTP — Authorization (Bearer, Basic), X-Api-Key, a pair of Cookie — and «Bearer <token>» in quotes with no name of a header (a
+# constant of code, a pair of a collection).  Read in code, in settings and in a text a person is shown; not in a document, where such a line is the
+# example of a requirement, and not by the guards of what a journal keeps (``token_signature_rule`` with no ``source``): a record is read by the rules
+# it was written by.  Patterns of text: bytes are read as latin-1, a sign for a byte.
+_HEADER_GAP = r"""['"]?\]?[ \t]*[:=,][ \t]*['"`]?"""  # between the name of a header and its value: of a line, a call, a map, a JSON
+_HEADER_VALUE = r"[A-Za-z0-9._~+/=-]{8,}+"
+_AUTHORIZATION = re.compile(r"\b(?:proxy-)?authorization" + _HEADER_GAP + r"(?P<scheme>bearer|basic)[ \t]+(?P<value>" + _HEADER_VALUE + r")", re.I | re.A)
+_API_KEY_HEADER = re.compile(r"\bx-api-key" + _HEADER_GAP + r"(?P<value>" + _HEADER_VALUE + r")", re.I | re.A)
+_COOKIE = re.compile(r"""\b(?:set-)?cookie['"]?\]?[ \t]*[:,][ \t]*['"`]?(?P<pairs>[A-Za-z0-9_.-]{1,64}+=[^\r\n'"`]{0,2000}+)""", re.I | re.A)
+_COOKIE_PAIR = re.compile(r"""(?<![A-Za-z0-9_.-])(?P<name>[A-Za-z0-9_.-]{1,64}+)=(?P<value>[^;,\s'"`]*+)""")
+_COOKIE_ATTRIBUTES = frozenset({"path", "domain", "expires", "max-age", "samesite", "secure", "httponly", "priority", "partitioned"})
+_BEARER_LITERAL = re.compile(r"""(['"`])bearer[ \t]+(?P<value>[A-Za-z0-9._~+/=-]{20,}+)\1""", re.I | re.A)
+_HEADER_WORD = re.compile(r"(?i)authorization|x-api-key|cookie")  # a line with none of them has no header
+_QUOTE = re.compile(r"""['"`]""")
+_PLAIN_WORD = re.compile(r"[a-z]++(?:[_-][a-z]++)*+|[A-Z]++(?:_[A-Z0-9]++)*+|[A-Z]?[a-z]++(?:[A-Z][a-z]++)++|[A-Z][a-z]++")
+
+
+def _no_token(value: str) -> bool:
+    """A word or a stub where a token stands: «token-authentication», «xxxxxxxx», «eyJ...»."""
+    return "..." in value or not value.strip("xX*.-_") or bool(_PLAIN_WORD.fullmatch(value))
+
+
+def _basic_pair(value: str) -> bool:
+    try:
+        return b":" in base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+
+
+def _named_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The spans of the tokens that stand after the name of a header."""
+    for match in _AUTHORIZATION.finditer(text):
+        value = match.group("value")
+        if _basic_pair(value) if match.group("scheme").lower() == "basic" else not _no_token(value):
+            yield match.span("value")
+    for match in _API_KEY_HEADER.finditer(text):
+        if not _no_token(match.group("value")):
+            yield match.span("value")
+    for match in _COOKIE.finditer(text):
+        for pair in _COOKIE_PAIR.finditer(text, match.start("pairs"), match.end("pairs")):
+            value = pair.group("value")
+            if len(value) >= 8 and pair.group("name").lower() not in _COOKIE_ATTRIBUTES and value[0] not in "$<{%" and not _no_token(value) \
+                    and secret_value(value.encode("utf-8", "replace")):
+                yield pair.span("value")
+
+
+def header_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The spans of the tokens of the headers of ``text`` and of its «Bearer <token>» literals."""
+    yield from _named_spans(text)
+    for match in _BEARER_LITERAL.finditer(text):
+        if not _no_token(match.group("value")):
+            yield match.span("value")
+
+
+def _header_in(contents: bytes, *, code: bool) -> bool:
+    """Is there a token of a header; ``code``: a source, where a header counts on a line that has a quote before the value — a line of a comment has none."""
+    text = contents.decode("latin-1")
+    if not code:
+        return any(True for _ in header_spans(text))
+    if any(not _no_token(match.group("value")) for match in _BEARER_LITERAL.finditer(text)):
+        return True
+    for line in text.split("\n"):  # line by line: the first quote of a line is looked for once, however many headers stand on it
+        if _HEADER_WORD.search(line) and (quote := _QUOTE.search(line)) and any(start > quote.start() for start, _end in _named_spans(line)):
+            return True
+    return False
+
+
+def token_signature_rule(contents: bytes, *, source: bool = False, settings: bool = False, headers: bool | None = None) -> str | None:
+    """Return the existing scanner rule for a credential-like byte sequence; ``settings``: a settings file, where the key may be quoted;
+    ``headers``: read the headers of HTTP too — by default where the text is a line of code (``source``)."""
+    found = _signature_found(contents, source=source, settings=settings)
+    if found is None and (source if headers is None else headers) and _header_in(contents, code=False):
+        return "token-assignment-v1"
+    return found
+
+
+def _signature_found(contents: bytes, *, source: bool, settings: bool) -> str | None:
     if source:
         # in source code only a string literal is a secret — `this.password = password;` or
         # `Token token = read();` assign a variable, and a dotted property name ("java.net.socks.password") is a name.
@@ -180,15 +258,15 @@ _ASSIGNED = re.compile(r"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|pass
 
 def assigned_spans(text: str) -> list[tuple[int, int]]:
     """The spans of the values the content rules read as set to a key in the text of one cell of a CSV (a key may stand in its plain quotes):
-    the signature of tokens, ``_document_form`` and ``_loose_form`` — what a replacement of the value must take out for the file to pass."""
-    return [*(match.span("value") for match in _ASSIGNED.finditer(text)), *_document_spans(text, True), *_loose_spans(text, True)]
+    the signature of tokens, ``_document_form``, ``_loose_form`` and ``header_spans`` — what a replacement of the value must take out."""
+    return [*(match.span("value") for match in _ASSIGNED.finditer(text)), *_document_spans(text, True), *_loose_spans(text, True), *header_spans(text)]
 
 
-def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False) -> str | None:
+def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, spec: bool = False, headers: str | None = None) -> str | None:
     """The content rules in their order: the token signature, as written and with the quotes the format hides shown; the password of a settings
-    file; a key in such quotes (not in a spec) and, of a document, ``_document_form`` and ``_loose_form``.  Those come last: a file keeps the
-    rule it had."""
-    rule_id = token_signature_rule(contents, source=source, settings=settings) or token_signature_rule(shown_quotes(path.suffix, contents))
+    file; a key in such quotes (not in a spec) and, of a document, ``_document_form`` and ``_loose_form``; a token of a header (``headers``:
+    ``"code"`` or ``"any"``).  Those come last: a file keeps the rule it had."""
+    rule_id = token_signature_rule(contents, source=source, settings=settings, headers=False) or token_signature_rule(shown_quotes(path.suffix, contents))
     if rule_id is None and _has_password(path, contents):
         rule_id = "password-assignment-v1"
     if rule_id is None:
@@ -196,13 +274,16 @@ def _content_rule(path: Path, contents: bytes, *, source: bool, settings: bool, 
         if not spec and _HIDDEN_KEY.search(marked) or not source and (
                 _document_form(marked or contents, settings) or _loose_form(marked or contents, settings)):
             rule_id = "token-assignment-v1"
+    if rule_id is None and headers and any(_header_in(text, code=headers == "code") for text in (contents, shown_quotes(path.suffix, contents)) if text):
+        rule_id = "token-assignment-v1"
     return rule_id
 
 
 def quoted_line_rule(suffix: str, line: str) -> str | None:
     """``_content_rule`` for a line quoted from a document of ``suffix``, judged as the inventory judges a file of that suffix and no stricter:
     the one check of a text a person is shown."""
-    return _content_rule(Path("line" + suffix), line.encode("utf-8", errors="replace"), source=False, settings=suffix.casefold() in _SETTINGS_SUFFIXES)
+    return _content_rule(Path("line" + suffix), line.encode("utf-8", errors="replace"), source=False, settings=suffix.casefold() in _SETTINGS_SUFFIXES,
+                         headers="any")
 
 
 def shown_word(text: object, place: str) -> str:
@@ -226,7 +307,9 @@ def secret_rule(path: Path, contents: bytes, project_path: str | None = None) ->
     if not is_source(path.name) and _SECRET_NAME.search(path.stem):
         return "secret-filename-v1", "credential-material"
     spec = path.suffix.casefold() in _SETTINGS_SUFFIXES and bool(_OPENAPI.search(contents[:4096]))  # a spec is a document: its examples stay
-    rule_id = _content_rule(path, contents, source=is_source(path.name), settings=path.suffix.casefold() in _SETTINGS_SUFFIXES and not spec, spec=spec)
+    suffix = path.suffix.casefold()
+    headers = "code" if is_source(path.name) or suffix == ".gradle" else "any" if suffix in _HEADER_SETTINGS and not spec else None
+    rule_id = _content_rule(path, contents, source=is_source(path.name), settings=suffix in _SETTINGS_SUFFIXES and not spec, spec=spec, headers=headers)
     return None if rule_id is None else (rule_id, "token-signature")
 
 

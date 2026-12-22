@@ -1241,7 +1241,7 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
         return None
 
     def clean(text: str) -> str:
-        return canonical_runner_output(text).decode("utf-8", errors="replace")
+        return canonical_runner_output(text, headers=True).decode("utf-8", errors="replace")
 
     nested = repair_circle.nested_tests(failed, tables["names"])  # told to the person in the question and to the repairer in the warnings: such a change is not tied to its test
     if nested:
