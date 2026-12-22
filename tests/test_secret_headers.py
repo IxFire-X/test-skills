@@ -5,13 +5,15 @@ from __future__ import annotations
 import base64
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from tests.test_exec_prepares import _project
 from tests.test_p4_ingest import REPORT, _ingest, _junit, _materialize, _word, _write
-from tools import run_pipeline, secret_rules
-from tools.run_tests import masked_failure_text
+from tests.test_repair_offer import _as_setup, _failed_run
+from tools import repair_circle, run_pipeline, secret_rules
+from tools.run_tests import _durable_execution_artifacts, masked_failure_text
 from tools.secret_rules import assigned_spans, quoted_line_rule, secret_rule, token_signature_rule
 
 RULE = "token-assignment-v1"
@@ -101,6 +103,25 @@ def test_a_header_in_a_failure_message_is_hidden(kind: str) -> None:
     assert masked_failure_text(f"AssertionError: {LINES[kind]}") == "<redacted>"
 
 
+def test_a_header_of_the_output_of_a_run_is_hidden_in_the_file_of_the_run(tmp_path: Path) -> None:
+    project, run_root, attempt_id = _project(tmp_path)
+    outcome = SimpleNamespace(stdout=f"> GET /x\n{LINES['cookie']}\n", stderr="")
+    _reports, artifacts = _durable_execution_artifacts({}, project, {}, outcome, run_root, attempt_id)
+    [row] = artifacts
+    assert (run_root / row["path"]).read_text(encoding="utf-8").split() == [">", "GET", "/x", "<redacted>"]
+
+
+def test_a_header_in_a_text_of_the_stand_is_hidden_from_the_input_of_a_repair(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
+    cleaners, real = [], repair_circle.repair_input
+    monkeypatch.setattr(repair_circle, "repair_input", lambda rows, **kwargs: (cleaners.append(kwargs["clean"]), real(rows, **kwargs))[1])
+    project, run_root, _attempt_id = _failed_run(tmp_path, capsys)
+    code, got = _ingest(project, run_root, capsys)
+    assert code == 0 and "repair" in got and cleaners[0](LINES["cookie"]) == "<redacted>", got
+
+
 def test_a_header_value_of_a_cell_of_cases_is_hidden_as_a_password() -> None:
     text = f"curl -H 'Authorization: Bearer {TOKEN}' http://stand"
     assert any(text[start:end] == TOKEN for start, end in assigned_spans(text))
@@ -135,7 +156,7 @@ def test_a_header_in_a_test_name_is_ingested_and_shown_hidden(tmp_path: Path, ca
 def test_a_closed_run_of_0_10_1_with_a_header_in_a_test_name_keeps_its_result(tmp_path: Path, capsys: pytest.CaptureFixture[str],
                                                                               monkeypatch: pytest.MonkeyPatch) -> None:
     with monkeypatch.context() as old:  # the run is taken and closed by the rules of 0.10.1: none of the rules of v0.11
-        old.setattr(secret_rules, "_new_signatures", lambda *_args, **_kwargs: iter(()), raising=False)
+        old.setattr(secret_rules, "_header_in", lambda *_args, **_kwargs: False)
         project, run_root, (code, got) = _run_with_a_header_in_a_test_name(tmp_path, capsys)
         assert (code, got.get("verdict")) == (0, "PASS"), got
         before, _said_before = _said(project, run_root, capsys)

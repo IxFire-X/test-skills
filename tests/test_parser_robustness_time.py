@@ -674,3 +674,16 @@ def run():
     for line in lines:
         look("r.md", line)
 """, 2.0)
+
+
+def test_header_rule_is_linear_on_one_long_line() -> None:  # covers: _AUTHORIZATION, _API_KEY_HEADER, _COOKIE, _COOKIE_PAIR, _BEARER_LITERAL, _HEADER_GAP, _HEADER_VALUE, _HEADER_WORD, _QUOTE, _PLAIN_WORD (v0.11, В20-У6: 400 KB with no line break; a search of the quote before each finding was quadratic, 14 s)
+    _time(r"""
+from tools.secret_rules import _header_in, header_spans
+n = 400_000
+lines = [b'"' + b"Cookie: theme=dark; " * (n // 20), b'"Authorization:' + b" " * n, b'"Bearer ' * (n // 8), b"'Authorization: Bearer " * (n // 23),
+         b'"' + b"Set-Cookie: a=" * (n // 14)]
+def run():
+    for line in lines:
+        _header_in(line, code=True)
+        list(header_spans(line.decode("latin-1")))
+""", 0.5)
