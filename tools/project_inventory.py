@@ -470,22 +470,24 @@ def build_inventory(
     proved_dependency_files: Iterable[Path] = (),
     include: Iterable[str] | None = None,
     scanned: Iterable[Mapping[str, Any]] | None = None,
+    of_baseline: bool = False,
 ) -> dict[str, Any]:
     """Return a complete metadata-only inventory for one controller-selected module (once per command).  ``scanned``: inputs of a baseline
     this scanner froze (``drift_scan``) — a file with the same path and bytes is not judged by its content again, and such a build is not
-    cached; None: every file is judged."""
+    cached; None: every file is judged.  ``of_baseline``: the check of a frozen baseline — a proved dependency the content rules take for a
+    secret is left out (the check names it as changed), not a refusal."""
     generated_roots, proved_dependency_files = tuple(generated_roots), tuple(proved_dependency_files)
     passed = {str(row["project_path"]): str(row["content_digest"]) for row in scanned or ()}
     cache = _INVENTORY_CACHE.get()
     if cache is None or passed:
         return _build_inventory(project_root, module_root, skill_pack_root=skill_pack_root, generated_roots=generated_roots,
-                                proved_dependency_files=proved_dependency_files, include=include, passed=passed)
+                                proved_dependency_files=proved_dependency_files, include=include, passed=passed, of_baseline=of_baseline)
     skip = (*generated_roots, *((skill_pack_root,) if skill_pack_root is not None else ()))
     key = (str(Path(project_root).resolve()), str(Path(module_root).resolve()), str(skill_pack_root), tuple(map(str, generated_roots)),
-           tuple(sorted(map(str, proved_dependency_files))), None if include is None else tuple(include), tree_stamp(project_root, skip))
+           tuple(sorted(map(str, proved_dependency_files))), None if include is None else tuple(include), of_baseline, tree_stamp(project_root, skip))
     if key not in cache:
         cache[key] = _build_inventory(project_root, module_root, skill_pack_root=skill_pack_root, generated_roots=generated_roots,
-                                      proved_dependency_files=proved_dependency_files, include=include, passed=passed)
+                                      proved_dependency_files=proved_dependency_files, include=include, passed=passed, of_baseline=of_baseline)
     return copy.deepcopy(cache[key])
 
 
@@ -498,6 +500,7 @@ def _build_inventory(
     proved_dependency_files: Iterable[Path] = (),
     include: Iterable[str] | None = None,
     passed: Mapping[str, str],
+    of_baseline: bool = False,
 ) -> dict[str, Any]:
     """Return a complete metadata-only inventory for one controller-selected module.
 
@@ -640,6 +643,7 @@ def _build_inventory(
     walk(module_root, None)
     for context_root in skillsrc_context(project_root, module_root):  # read only, for the model context
         walk(context_root.resolve(), "context")
+    left: set[str] = set()  # the dependencies left out of a check of a baseline: a parent build file among them is not judged twice
     for declared_dependency in proved_dependency_files:
         raw = Path(declared_dependency)
         candidate = raw if raw.is_absolute() else project_root / raw
@@ -665,8 +669,13 @@ def _build_inventory(
             contents = candidate.read_bytes()
         except OSError as error:
             raise InventoryError("NOT_RUNNABLE/BASELINE_INCOMPLETE: local dependency is unreadable") from error
-        if b"\0" in contents[:8192] or (passed.get(lexical_path) != digest_bytes(contents) and _secret_rule(candidate, contents) is not None):  # these bytes passed
+        secret = None if passed.get(lexical_path) == digest_bytes(contents) else _secret_rule(candidate, contents)  # these bytes passed
+        if b"\0" in contents[:8192] or secret is not None and not of_baseline:
             raise InventoryError("NOT_RUNNABLE/BASELINE_INCOMPLETE: local dependency is unsafe")
+        if secret is not None:
+            exclusions.append(_exclusion(lexical_path, "SECRET_SUSPECTED", *secret))
+            left.add(lexical_path)
+            continue
         if any(item["project_path"] == lexical_path for item in files):
             raise InventoryError("proved local dependency duplicates an inventory input")
         files.append({
@@ -680,7 +689,7 @@ def _build_inventory(
     # A nested module executes under its own root; its parent build manifests can alter resolution: the same declared baseline.
     for path in parent_manifests(project_root, module_root):
         project_path = _safe_rel(project_root, path)
-        if project_path is None or any(item["project_path"] == project_path for item in files):
+        if project_path is None or project_path in left or any(item["project_path"] == project_path for item in files):
             continue
         try:
             contents = path.read_bytes()

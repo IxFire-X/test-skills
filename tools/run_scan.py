@@ -1058,6 +1058,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         project, module_root, skill_pack_root=ROOT, generated_roots=(root.parent,),
         proved_dependency_files=baseline_external_input_paths(project, baseline),
         scanned=passed_inputs(baseline) if of_status else None,
+        of_baseline=True,
     )
     if left := set(left_temporaries(project, root, attempt, durable_delta["files"])):  # the package's own leftover is no change; one of the scan is in the baseline and stays
         from tools.run_journal import frozen_inventory  # the inventory the baseline names
@@ -1093,19 +1094,22 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         adapter_parameters=parameters, runtime_identity_value=identity, policy_profile=policy, project_root=project,
     )
     if vanished is None:
-        return _of_the_rules(project, baseline, current, result)
+        return _of_the_rules(project, root, baseline, current, result)
     return {**result, "status": "DECLARED_INPUT_DRIFT", "changed": [vanished, *(result.get("changed") or [])]}
 
 
-def _of_the_rules(project: Path, baseline: Mapping[str, Any], current: Mapping[str, Any], result: Mapping[str, Any]) -> Mapping[str, Any]:
+def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], current: Mapping[str, Any], result: Mapping[str, Any]) -> Mapping[str, Any]:
     """``result`` with ``rules_changed`` where the drift is of another version of the package: another scanner froze the baseline, and no file that differs
-    was changed by a hand — each is as ``scan`` froze it, or one the rules of this version take and the former ones left out."""
+    was changed by a hand — each is as ``scan`` froze it, or one the rules of this version take and ``scan`` left out for a secret in its content."""
     from tools.drift_scan import scanner_digest
+    from tools.project_inventory import read_inventory_receipt
 
     if result.get("status") == "UNCHANGED" or not result.get("changed") or baseline.get("scanner_digest") == scanner_digest():
         return result
     frozen = {str(row["project_path"]): row["content_digest"] for key in ("inputs", "secret_inputs", "binary_inputs") for row in baseline.get(key) or []}
-    taken = {str(row["project_path"]) for row in current["files"]}
+    receipt = read_inventory_receipt(project, run_root, run_root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
+    left = {str(row["project_path"]) for row in receipt["exclusions"] if str(row.get("scanner_rule_id")) in CONTENT_RULES}
+    taken = {str(row["project_path"]) for row in current["files"]} & left
     root = project.resolve()
     for path in map(str, result["changed"]):
         file = _plain_project_file(root, path)
