@@ -33,7 +33,7 @@ if __package__:
     )
     from .schema_validation import StrictJsonError, load_json_strict
     from .module_ids import legacy_module_id, module_id_for
-    from .confined_output import is_reparse as _is_reparse
+    from .confined_output import is_reparse as _is_reparse, read_confined_bytes
 else:
     from stack_catalog import (
         walk_confined,
@@ -57,7 +57,7 @@ else:
     )
     from schema_validation import StrictJsonError, load_json_strict
     from module_ids import legacy_module_id, module_id_for
-    from confined_output import is_reparse as _is_reparse
+    from confined_output import is_reparse as _is_reparse, read_confined_bytes
 
 MARKERS = {"python": (PYTHON_FRAMEWORK_MARKERS, PYTHON_TEST_MARKERS, "pip"), "java": (JAVA_FRAMEWORK_MARKERS, JAVA_TEST_MARKERS, "maven"), "typescript": (JS_FRAMEWORK_MARKERS, JS_TEST_MARKERS, "npm"), "go": (GO_FRAMEWORK_MARKERS, GO_TEST_MARKERS, "go-mod")}
 # JUnit 4 in the same build — spring-boot-starter-test alone is then no proof of JUnit 5.
@@ -82,6 +82,35 @@ def _usable_dir(root: Path, path: Path) -> bool:
 def _read(p: Path) -> str:
     try: return p.read_text(encoding="utf-8", errors="replace")
     except OSError: return ""
+_CATALOG_REF = re.compile(r"\blibs\.(\w+(?:\.\w+)*)")
+def _catalog_libraries(folder: Path, project: Path) -> dict[str, list[str]]:
+    """``{accessor: ["group:artifact", …]}`` of the version catalog of the Gradle build *folder* lies in: the nearest ``gradle/libs.versions.toml`` from the folder
+    up to the project root, read as a file of the project (through no link); {} without one or when it does not read."""
+    if folder != project and project not in folder.parents: return {}
+    for start in (folder, *folder.parents):
+        catalog = start / "gradle" / "libs.versions.toml"
+        if catalog.is_file() or start == project: break
+    try:
+        data = tomllib.loads((read_confined_bytes(project, catalog.parent, catalog) or b"").decode("utf-8-sig"))
+    except (OSError, ValueError): return {}
+    def accessor(alias: str) -> str: return re.sub(r"[-_]", ".", alias)
+    libraries, bundles, found = data.get("libraries"), data.get("bundles"), {}
+    for alias, value in libraries.items() if isinstance(libraries, dict) else ():
+        if isinstance(value, str): coordinate = ":".join(value.split(":")[:2])
+        elif isinstance(value, dict): coordinate = value.get("module") or f"{value.get('group')}:{value.get('name')}"
+        else: continue
+        if isinstance(coordinate, str): found[accessor(alias)] = [coordinate]
+    for alias, names in bundles.items() if isinstance(bundles, dict) else ():
+        if isinstance(names, list):
+            found["bundles." + accessor(alias)] = [coordinate for name in names if isinstance(name, str) for coordinate in found.get(accessor(name), [])]
+    return found
+def _build_text(path: Path, project: Path) -> str:
+    """The text of a build file; a ``build.gradle`` also names, quoted, the libraries it takes from the version catalog."""
+    text = _read(path)
+    if not path.name.startswith("build.gradle"): return text
+    catalog = _catalog_libraries(path.parent, project)
+    refs = dict.fromkeys(ref.removesuffix(".get").removesuffix(".asProvider") for ref in _CATALOG_REF.findall(text)) if catalog else {}
+    return text + "".join(f'\n"{coordinate}"' for ref in refs for coordinate in catalog.get(ref, ()))
 def _parse(p: Path) -> Any:
     text = _read(p)
     if p.name == "package.json": return load_json_strict(p)
@@ -188,7 +217,7 @@ def module_test_evidenced(project_dir: Path, module: Mapping[str, Any]) -> bool:
     for rel in module.get("detected_from") or []:
         path = root / str(rel)
         if _ok(root, path) and path.is_file():
-            texts[str(rel)] = _read(path).lower()
+            texts[str(rel)] = _build_text(path, root).lower()
     return framework in _test_values(lang, texts)
 _COMPILER_LEVEL_FIELDS = ("release", "testRelease", "source", "testSource", "target", "testTarget")
 _GRADLE_LEVEL = (
@@ -306,8 +335,9 @@ def junit_params_available(module_root: Path, project_root: Path | None = None) 
                 artifact = next(((child.text or "").strip() for child in dependency if _xml_name(child) == "artifactId"), "")
                 if artifact in _JUNIT_PARAMS_ARTIFACTS or _BOOT_TEST_STARTER.fullmatch(artifact):
                     return True
+    project = Path(project_root).resolve() if project_root is not None else project_root_of(root) or root
     for name in ("build.gradle", "build.gradle.kts"):
-        text = _read(root / name) if (root / name).is_file() else ""
+        text = _build_text(root / name, project) if (root / name).is_file() else ""
         if re.search(r"""['"](?:org\.junit\.jupiter:junit-jupiter(?:-params)?|org\.springframework\.boot:spring-boot-starter-test)\b""", text):
             return True
     return False
@@ -427,7 +457,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[s
         suffixes=SOURCE_SUFFIXES.get(lang, frozenset().union(*SOURCE_SUFFIXES.values()))
         module["_source_ready"]=any(_source_dir_has_code(root,base/name,suffixes) for name in paths.get("source",[]))
         if lang:
-            fm,tm,_=MARKERS[lang]; texts={p:_read(p).lower() for p in owned}; vals={}
+            fm,tm,_=MARKERS[lang]; texts={p:_build_text(p,root).lower() for p in owned}; vals={}
             for needle,v in fm:
                 hits=[f"{_rel(root,p)}:marker.{v}" for p in owned if needle in texts[p]]
                 if hits: vals.setdefault(v,[]).extend(hits)

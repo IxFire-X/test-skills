@@ -767,3 +767,13 @@ def run():
     for head in heads:
         _without_annotations(head)
 """, 1.0)
+
+
+def test_the_references_to_a_version_catalog_over_long_runs_of_names_and_dots() -> None:  # covers: _CATALOG_REF
+    _time(r"""
+from tools.discover_project import _CATALOG_REF
+texts = ["libs." * 40_000, "libs.a" + ".a" * 100_000, "libs." + "a" * 200_000, "libs" + "." * 200_000]
+def run():
+    for text in texts:
+        _CATALOG_REF.findall(text)
+""", 0.25)
