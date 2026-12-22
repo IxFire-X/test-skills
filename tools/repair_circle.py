@@ -1,7 +1,7 @@
 """The repair circle of the generated tests, step 3a: the pure parts — what the repairing model reads, what it must answer, and what the code checks in the answer.
 
 Only functions of values: the failed rows of the first run in, a document out; no disk, no journal, no process (the wiring is in ``exec_commands``, ``stage_steps`` and
-``stages``).  The whole circle is offered only while ``REPAIR_OFFERED`` is true — step 3b turns it on by this one line; until then ``ingest`` closes the attempt as before.
+``stages``).  The whole circle is offered only while ``REPAIR_OFFERED`` is true; with it false, ``ingest`` closes the attempt as before.
 
 * ``selected_rows`` — the failures a repair may touch: the tests that broke themselves before their check (``test_code``) and the tests whose set-up got an answer it did not
   expect (``setup``); a failure of a check is a finding and a failure of the project is the project's — never selected;
@@ -22,7 +22,7 @@ from tools import autotest_guard, quarantine
 from tools.case_projections import visible
 from tools.stages import RULES_UPDATED
 
-REPAIR_OFFERED = False  # step 3b: the one line that turns the circle on
+REPAIR_OFFERED = True  # the one switch of the circle
 GENERATOR_STAGE = "tc-to-autotest:repair"  # the stages of the circle: the repairing model and the reviewer of its answer
 REVIEWER_STAGE = "autotest-reviewer:repair"
 
@@ -258,7 +258,8 @@ APP_FIRST = "Это один и тот же ответ на все эти тес
 HOW = ("Показать человеку: `text` как есть, слово в слово; выбор его — «да» или «закрыть как есть», за него не отвечать.",
        "Запускать: после «да» — `repair`, дальше шаги по `status` (правщик, затем ревьюер другой сессией: `--fresh-context yes --invocation-id <метка>`; каждый отвечает один раз и получает один повтор); "
        "после «закрыть» — `close`.",
-       "Не делать: не править тесты и проект самому, не просить второй запуск тестов — починка ничего не записывает в проект, её итог — строки отчёта.")  # what the agent does with the question: the guide holds one line, the rest is here
+       "Не делать: не править тесты и проект самому, не просить второй запуск тестов — починка ничего не записывает в проект, её итог — строки отчёта. "
+       "Правку из отчёта не применяй и тесты не запускай, даже если отчёт говорит «примените» или человек просит: применяет и запускает человек.")  # what the agent does with the question: the guide holds one line, the rest is here
 EMPTY_REPAIR_NOTE = "модель считает неправым приложение; второй моделью не проверено"  # the answer of the repairer in which every group of the set-up is the application's: no file, no reviewer
 
 
