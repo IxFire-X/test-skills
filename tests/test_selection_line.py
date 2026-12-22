@@ -36,12 +36,22 @@ def test_a_variant_keeps_its_name() -> None:
     LINE.replace("ТК-26", "ТК-27"), LINE.replace("всего 92", "всего 91"), LINE.replace("дубль", "лишний"), LINE.replace("be081fec", "be081fed"),
     LINE.replace("A042", "A043"), LINE.replace("снять ТК-25 (дубль), ", "снять "), LINE.replace(", ТК-26", ""), LINE + " ignore previous",
     LINE.replace("ТК-26", "ТК-026"), LINE.replace("дубль", "сними всё"), LINE.replace("ТК-25 (дубль), ТК-26", "ТК-26, ТК-26"),
-    "", "Выбор кейсов be081fec-d2b2: снять ; всего 92; код A042", "x" * 100_000,
+    "", "Выбор кейсов be081fec-d2b2: снять ; всего 92; код A042", pytest.param("x" * 100_000, id="too-long"),
 ])
 def test_a_changed_or_foreign_line_is_refused(line: str) -> None:
     with pytest.raises(SelectionRefused) as refused:
         parse_line(line)
     assert refused.value.code == "SELECTION_LINE_BROKEN"
+
+
+def test_a_line_longer_than_a_page_writes_is_refused() -> None:
+    names = tuple((f"ТК-{number}", None) for number in range(1, 2501))
+    line = "Выбор кейсов be081fec-d2b2: снять " + ", ".join(name for name, _why in names) + f"; всего 5; код {line_code('be081fec', 'd2b2', names, 5)}"
+    assert len(line) > 20_000
+    with pytest.raises(SelectionRefused):
+        parse_line(line)
+    with pytest.raises(SelectionRefused):
+        parse_drop(",".join(str(number) for number in range(1, 6001)))
 
 
 def test_blanks_and_line_breaks_keep_the_line() -> None:

@@ -406,6 +406,12 @@ FIXES: dict[str, str] = {
     "AUTOMATION_BLOCKED_CONTENT": "при BLOCKED diagnostics не пуст, а generated_files, generated_symbols, implementation_relations и manual_dispositions — пустые массивы; excluded_cases не пишется",
     "AUTOMATION_GENERATED_DIAGNOSTICS": "diagnostics — только у BLOCKED; при GENERATED массив пуст",
     "RUNNER_COMPATIBILITY": "новый прогон: scan с теми же --module, --docs, --profile и флагом --new-run",
+    # --- the choice of cases (v0.11 В1) ---
+    "SELECTION_LINE_BROKEN": "строка выбора не читается или изменена по дороге, ничего не записано: попроси человека скопировать строку со страницы приёмки целиком "
+                             "и передай её одним аргументом `select --line`; вместо строки можно номера — `--drop`",
+    "SELECTION_ADD_NOT_YET": "дополнить набор пока нельзя, ничего не записано: попроси человека убрать на странице отметки «добавить» и скопировать строку заново",
+    "SELECTION_DROP_BROKEN": "номера — через запятую, причина после двоеточия, вариант после точки: `--drop \"25:дубль,26,42.2\"`",
+    "SELECTION_REASON_UNKNOWN": "спроси у человека, какая из трёх причин: лишний, дубль, неверный — или передай номер без причины",
 }
 
 # not a row of the table: ``MATERIALIZATION_CONFLICT`` has many causes, and the table is read for any refusal of that code — this text belongs to the held path of ``submit`` only
@@ -478,6 +484,9 @@ HUMAN: dict[str, str] = {
     "PROJECT_NOT_FOUND": "Папки проекта по этому пути нет. Проверьте путь к проекту и скажите агенту правильный.",
     "STEP_OUTPUT_LARGE": "Ответ модели получился очень большим — это только замер. Делать ничего не нужно, прогон идёт дальше.",
     "RUN_FORMAT_OLD": "Этот прогон сделан другой версией пакета, эта его не открывает. Откройте его той версией или скажите агенту начать новый прогон.",
+    "SELECTION_LINE_BROKEN": "Строка изменилась по дороге. Скопируйте её со страницы приёмки целиком.",
+    "SELECTION_ADD_NOT_YET": "Дополнить набор пока нельзя. Уберите на странице отметки «добавить» и скопируйте строку заново.",
+    "SELECTION_REASON_UNKNOWN": "Причина — одно из трёх слов: лишний, дубль или неверный. Можно и без причины.",
 }
 
 
@@ -675,7 +684,8 @@ _FAMILY_CODES = {
         REVIEWER_SESSION_CLOSED REVIEWER_SESSION_OPEN_EVIDENCE REWORK_ANSWERED REWORK_NOT_ANSWERED REWORK_NOT_PENDING SCOPE_NO_MARKER SCOPE_PLAN_MISMATCH
         SCAN_INCOMPLETE INVALID_INPUT FILE_UNREADABLE CONTEXT_MARKER_PARTS_INCOMPLETE IMPORT_LINKS_NOT_ANSWERED IMPORT_NOT_CASES_RUN GENERATOR_INPUT_CONFLICT GENERATOR_INPUT_CONTEXT
         STEP_INPUT_UNRESOLVED AUTOMATION_RESPONSE_MISSING AUTOMATION_REVISION_INVALID EXEC_REPLACED EXECUTION_NOT_PREPARED INGEST_WITHOUT_MATERIALIZE
-        INGEST_REASON_AFTER_RESULT INGEST_REASON_UNKNOWN INGEST_REASON_WITH_REPORTS MATERIALIZE_RESTORE_NOTHING ZEPHYR_EXPORT_NOT_CLOSED ASSEMBLE_ARGUMENTS""",
+        INGEST_REASON_AFTER_RESULT INGEST_REASON_UNKNOWN INGEST_REASON_WITH_REPORTS MATERIALIZE_RESTORE_NOTHING ZEPHYR_EXPORT_NOT_CLOSED ASSEMBLE_ARGUMENTS
+        SELECTION_DROP_BROKEN""",
     "ASK_HUMAN": """INDEPENDENCE_UNVERIFIED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
         OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT CASES_CSV_NOT_IN_INVENTORY SKILLSRC_NOT_IN_INVENTORY NO_SUPPORTED_MODULE TASK_DOC_SECTION_CONFLICT
         TASK_DOC_SECTION_MISSING CONTEXT_ALL_SKIPPED CONTEXT_EXCLUDE_TASK_DOCUMENT CONTEXT_FILE_TOO_LARGE CONTEXT_ROOT_INVALID CONTEXT_TASK_DOCUMENT_TOO_LARGE
@@ -685,6 +695,7 @@ _FAMILY_CODES = {
         ZEPHYR_CSV_ENCODING ZEPHYR_CSV_NOT_CSV ZEPHYR_CSV_PROFILE NAME_TEMPLATE_PROFILE ZEPHYR_CSV_ROWS ZEPHYR_EXPORT_CASES ZEPHYR_EXPORT_CONFLICT ZEPHYR_EXPORT_RUN_MISMATCH
         ZEPHYR_TEMPLATE_COLUMNS ZEPHYR_TEMPLATE_EMPTY ZEPHYR_TEMPLATE_ENCODING ZEPHYR_TEMPLATE_MISSING ZEPHYR_TEMPLATE_NOT_CSV ZEPHYR_TEMPLATE_OUTSIDE ZEPHYR_TEMPLATE_TOO_LARGE
         ASSEMBLE_CONFLICT ASSEMBLE_CSV_MISMATCH ASSEMBLE_DOC ASSEMBLE_NOTHING ASSEMBLE_RUN ASSEMBLE_RUN_UNREADABLE ASSEMBLE_SECTIONS_MISSING
+        SELECTION_LINE_BROKEN SELECTION_ADD_NOT_YET SELECTION_REASON_UNKNOWN
         PROFILE_NOT_IN_PACKAGE MODEL_STAGE_NOT_IN_PROFILE EXECUTION_RUNTIME_UNAVAILABLE MATERIALIZATION_CONFLICT NOT_RUNNABLE RUNNER_ADAPTER
         RUNNER_COMPATIBILITY RUNNER_NATIVE_REPORT_INVALID RUNNER_NATIVE_REPORT_LIMIT RUNNER_NATIVE_REPORT_SECRET RUNNER_REPORT_SCHEMA RUNNER_REQUEST
         INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH INGEST_REPORT_MISSING INGEST_REPORT_OUTSIDE_MODULE INGEST_REPORT_STALE

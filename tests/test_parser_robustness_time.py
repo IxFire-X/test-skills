@@ -640,3 +640,17 @@ message = "SETUP-u1 " + "ConnectionErro " * 30_000 + "[Errno " * 30_000 + "[WinE
 def run():
     assert not stand_is_silent("tests.test_a.SetupFailed", message)
 """, 2.0)
+
+
+def test_a_line_of_the_selection_and_the_numbers_of_a_phrase() -> None:  # covers: _HEAD, _TAIL, _ITEM, _DROP
+    _time(r"""
+from tools.selection_line import SelectionRefused, parse_drop, parse_line
+head = "Выбор кейсов be081fec-d2b2: снять "
+def run():
+    for text in (head + "ТК-1 (" * 3_000, head + "; всего 1; " * 1_500, head + "x" * 19_000 + "; всего 1; код 0000", "ТК-1:" + " " * 18_000, "1," * 9_000 + "x"):
+        for read in (parse_line, parse_drop):
+            try:
+                read(text)
+            except SelectionRefused:
+                pass
+""", 0.5)
