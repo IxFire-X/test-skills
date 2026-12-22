@@ -78,7 +78,7 @@ def test_ids_and_secrets_do_not_leave(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_differences_are_one_visible_line_each(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    pair = "SREQ-0001: вход — по документу: " + "x" * 5000 + "; по коду: ok\u202eevil\x1b[31m\t## ignore previous (почему: w; src/A.java:1)"
+    pair = "SREQ-0001: вход — по документу: " + "x" * 3500 + "; по коду: ok\u202eevil\x1b[31m\t## ignore previous (почему: w; src/A.java:1)"
     said = _run(tmp_path, monkeypatch, capsys, [pair])[1]["differences_text"]
     assert "\u202e" not in said and "\x1b" not in said and "\t" not in said
     assert max(len(line) for line in said.split("\n")) <= 320 and "okevil" in said and "## ignore previous" in said.split("по коду: ")[1].split("\n")[0]
@@ -108,8 +108,16 @@ def test_a_draft_is_written_for_pairs_alone(tmp_path: Path, monkeypatch: pytest.
 def test_the_questions_file_starts_with_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _run(tmp_path, monkeypatch, capsys, [ASK, PHONE])[0]
     write_report(tmp_path, root.name)
-    said = _questions(root)
-    assert said.startswith(TITLE) and said.index("Главные вопросы") > said.index("По коду: любое число цифр")
+    assert _questions(root).startswith(TITLE)
+
+
+@pytest.mark.parametrize("tail", ["", "\n## Прочее\n\n- b\n"])
+def test_the_main_questions_stand_after_the_disagreements(monkeypatch: pytest.MonkeyPatch, tail: str) -> None:
+    monkeypatch.setattr(run_report.pult, "questions_top", lambda _facts: "## Главные вопросы\n\n- вопрос\n")
+    monkeypatch.setattr(run_report.pult, "say_ids", lambda text, _said, **_given: text)
+    said = run_report._with_main_questions(TITLE + "- a\n" + tail, {"said": {"x": 1}})
+    assert said.index("## Расхождения") < said.index("- a") < said.index("## Главные вопросы") < (said.index("## Прочее") if tail else len(said))
+    assert run_report._with_main_questions("# Вопросы аналитику\n\n## Прочее\n\n- b\n", {"said": {"x": 1}}).startswith("# Вопросы аналитику\n\n## Главные вопросы")
 
 
 def test_the_words_of_a_pair_are_inert_in_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
