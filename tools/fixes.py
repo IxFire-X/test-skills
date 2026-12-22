@@ -420,6 +420,7 @@ FIXES: dict[str, str] = {
     "SELECTION_NOT_CLOSED": "сначала `finish` этого прогона, потом `select`",
     "SELECTION_NOT_ACCEPTED": "у прогона нет принятого набора с файлом: выбирать не из чего (см. `status`)",
     "SELECTION_FILE_FOREIGN": "файл выбора записан не пакетом или изменён после записи, ничего не записано: человек удаляет или переименовывает его, потом повтори `select`",
+    "SELECTION_FILE_BUSY": "файл выбора занят другой программой (обычно открыт в Excel), запись не доведена до конца: человек закрывает его, потом повтори ту же команду",
 }
 
 # not a row of the table: ``MATERIALIZATION_CONFLICT`` has many causes, and the table is read for any refusal of that code — this text belongs to the held path of ``submit`` only
@@ -503,6 +504,7 @@ HUMAN: dict[str, str] = {
     "SELECTION_NOT_CLOSED": "Прогон ещё не закрыт. Скажите агенту довести его до конца, потом выбирайте кейсы.",
     "SELECTION_NOT_ACCEPTED": "В этом прогоне нет принятого набора кейсов — выбирать не из чего.",
     "SELECTION_FILE_FOREIGN": "Файл с выбором изменён не пакетом, и я его не заменяю. Удалите или переименуйте его и повторите.",
+    "SELECTION_FILE_BUSY": "Файл с выбором занят другой программой (например, открыт в Excel). Закройте его и повторите.",
 }
 
 
@@ -712,7 +714,7 @@ _FAMILY_CODES = {
         ZEPHYR_TEMPLATE_COLUMNS ZEPHYR_TEMPLATE_EMPTY ZEPHYR_TEMPLATE_ENCODING ZEPHYR_TEMPLATE_MISSING ZEPHYR_TEMPLATE_NOT_CSV ZEPHYR_TEMPLATE_OUTSIDE ZEPHYR_TEMPLATE_TOO_LARGE
         ASSEMBLE_CONFLICT ASSEMBLE_CSV_MISMATCH ASSEMBLE_DOC ASSEMBLE_NOTHING ASSEMBLE_RUN ASSEMBLE_RUN_UNREADABLE ASSEMBLE_SECTIONS_MISSING
         SELECTION_LINE_BROKEN SELECTION_ADD_NOT_YET SELECTION_REASON_UNKNOWN SELECTION_OTHER_RUN SELECTION_OTHER_SET SELECTION_UNKNOWN_CASE
-        SELECTION_NOTHING_LEFT SELECTION_MODE SELECTION_NOT_ACCEPTED SELECTION_FILE_FOREIGN
+        SELECTION_NOTHING_LEFT SELECTION_MODE SELECTION_NOT_ACCEPTED SELECTION_FILE_FOREIGN SELECTION_FILE_BUSY
         PROFILE_NOT_IN_PACKAGE MODEL_STAGE_NOT_IN_PROFILE EXECUTION_RUNTIME_UNAVAILABLE MATERIALIZATION_CONFLICT NOT_RUNNABLE RUNNER_ADAPTER
         RUNNER_COMPATIBILITY RUNNER_NATIVE_REPORT_INVALID RUNNER_NATIVE_REPORT_LIMIT RUNNER_NATIVE_REPORT_SECRET RUNNER_REPORT_SCHEMA RUNNER_REQUEST
         INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH INGEST_REPORT_MISSING INGEST_REPORT_OUTSIDE_MODULE INGEST_REPORT_STALE

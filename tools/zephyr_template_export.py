@@ -248,13 +248,22 @@ def _package_wrote(path: Path, record: Mapping[str, Any]) -> bool:
     return False
 
 
+def _of_a_choice(root: Path, path: Path) -> bool:
+    """Whether the file at *path* is one of a choice of cases the record of the choice says the package wrote."""
+    if ".выбор" not in path.name:
+        return False
+    from tools import case_selection  # above this module: up the layers only inside a function
+
+    return not path.is_symlink() and path.is_file() and case_selection.owns(root, path)
+
+
 def _to_write(root: Path, target: Path, data: bytes) -> bool:
     """Whether *data* is to be written at *target*: not where the file holds these bytes already.  A link, a folder or a file that is not the one the package wrote is a conflict."""
     if not target.is_symlink() and not target.exists():
         return True
     if not target.is_symlink() and target.is_file() and target.read_bytes() == data:
         return False
-    if not _package_wrote(target, _recorded(root)):  # a link and a folder are none the package wrote
+    if not (_package_wrote(target, _recorded(root)) or _of_a_choice(root, target)):  # a link and a folder are none the package wrote
         raise ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT", str(target))
     return True
 
@@ -349,7 +358,7 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
     record = _recorded(Path(root)) if lying else {}
     return {"state": "set", "template": template, "file": _shown(project, bundle_csv), "import_file": _shown(project, target),
             **({"new_file": _shown(project, second), "new_import_file": _shown(project, new_target)} if second and new_target else {}), **({"command": command} if command else {}),
-            **({"stale": "replace" if all(_package_wrote(path, record) for path in lying) else "keep"} if lying else {}), **extra}
+            **({"stale": "replace" if all(_package_wrote(path, record) or _of_a_choice(Path(root), path) for path in lying) else "keep"} if lying else {}), **extra}
 
 
 def _choice(project: Path, root: Path) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -474,6 +483,8 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
             data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld=withheld)
             second = _second_import(root, attempt_id, bundle_csv, document, receipt, template, automated, withheld)  # a repeat that wrote cases anew: its second file, by the same template, in the same call
         target = bundle_csv.with_name(import_name(bundle_csv.name))
+        if chosen:  # the record of the choice knows the files by the template before they are written
+            case_selection.claim(project, root, {target.name: data, **({} if second is None else {second["target"].name: second["data"]})})
         if second is not None and "data" in second:
             _to_write(root, second["target"], second["data"])  # a conflict of the second file stops before the first is written: the record names both or neither
         _install(project, root, target, data)

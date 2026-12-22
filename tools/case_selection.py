@@ -235,7 +235,7 @@ def _closed_record(record: Any) -> bool:
     return (isinstance(record, dict) and set(record) == {"schema_version", "run", "document_sha256", "dropped", "source", "files"}
             and record["schema_version"] == "1.0.0" and isinstance(record["run"], str) and isinstance(record["document_sha256"], str)
             and (record["source"] is None or isinstance(record["source"], str) and len(record["source"]) == 32 and set(record["source"]) <= _HEX)
-            and isinstance(record["files"], dict) and all(isinstance(value, str) for value in record["files"].values())
+            and isinstance(record["files"], dict) and all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in record["files"].values())
             and isinstance(record["dropped"], list)
             and all(isinstance(row, dict) and set(row) == {"case_id", "why"} and isinstance(row["case_id"], str)
                     and (row["why"] is None or isinstance(row["why"], str) and row["why"] in WHY) for row in record["dropped"]))
@@ -273,6 +273,8 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
     record, unreadable = read_record(project, root)
     if record is None:
         return {"ignored": IGNORED_UNREADABLE} if unreadable else None
+    if not record["dropped"]:  # no case taken out: the record only holds what the package wrote
+        return None
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.run_journal import derive_state  # the journal is read where a run has a choice
 
@@ -360,48 +362,94 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
 # ---- the command -----------------------------------------------------------------------------------------------------------------------------
 
 
-def _paths(published: Published) -> dict[str, Path]:
-    return {csv_path(published).name: csv_path(published), csv_path(published, CHOSEN_NEW).name: csv_path(published, CHOSEN_NEW)}
+def choice_files(published: Published) -> dict[str, Path]:
+    """The four files a choice may lie in: the CSV of the choice and the one of its cases written anew, and the file by the template of each."""
+    from tools.zephyr_template_export import import_name  # the export is above this module: loaded where the names of its files are asked for
+
+    scale = [csv_path(published), csv_path(published, CHOSEN_NEW)]
+    return {path.name: path for path in [*scale, *(path.with_name(import_name(path.name)) for path in scale)]}
 
 
-def _foreign(published: Published, path: Path, data: bytes | None, written: Mapping[str, str], derived: Mapping[str, bytes]) -> bool:
-    """Whether something lies at *path* that is not the package's file: a link or folder, or bytes that are neither the new ones, nor the ones the record names,
-    nor the ones the record's choice derives."""
+def _known(record: Mapping[str, Any] | None, derived: Mapping[str, bytes], name: str, data: bytes) -> bool:
+    """Whether *data* under *name* is the package's: named by the record (every digest it wrote or was about to write) or derived from its choice."""
+    return digest_bytes(data) in ((record or {}).get("files") or {}).get(name, []) or derived.get(name) == data
+
+
+def _claimed(record: Mapping[str, Any], files: Mapping[str, bytes]) -> dict[str, Any]:
+    owned = {name: list(digests) for name, digests in record["files"].items()}
+    for name, data in files.items():
+        if digest_bytes(data) not in owned.setdefault(name, []):
+            owned[name].append(digest_bytes(data))
+    return {**record, "files": owned}
+
+
+def _store(project: Path, root: Path, record: Mapping[str, Any]) -> None:
+    confined_output.atomic_write_confined_bytes_at_root(project, root, root / RECORD, json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
+
+
+def claim(project: Path, root: Path, files: Mapping[str, bytes]) -> None:
+    """Before the package writes under a name of a choice, it records there what it is about to write: a write cut short leaves only files the record knows."""
+    record, _unreadable = read_record(project, root)
+    if record is not None:
+        _store(project, root, _claimed(record, files))
+
+
+def owns(root: Path, path: Path) -> bool:
+    """Whether the file at *path* is one the record of the choice says the package wrote."""
+    from tools.run_store import project_of  # the store of the runs: loaded where a choice is read
+
+    project = project_of(root)
+    record, _unreadable = read_record(project, root)
+    lies = _read(project, root, path)
+    return record is not None and lies is not None and _known(record, {}, path.name, lies)
+
+
+def _record(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, list[str]]) -> dict[str, Any]:
+    return {"schema_version": "1.0.0", "run": published.root.name, "document_sha256": document_sha256(published.document),
+            "dropped": [{"case_id": case_id, "why": dropped[case_id]} for case_id in in_order(published.document, list(dropped))], "source": source,
+            "files": dict(files)}
+
+
+def _busy(name: str) -> SelectionRefused:
+    return SelectionRefused("SELECTION_FILE_BUSY", f"файл {name} не записать: он занят другой программой (например, открыт в Excel); закройте его и повторите")
+
+
+def _foreign(published: Published, path: Path, data: bytes, record: Mapping[str, Any] | None, derived: Mapping[str, bytes]) -> bool:
+    """Whether something lies at *path* that is not the package's file: a link or folder, or bytes that are neither the new ones nor the package's."""
     if not os.path.lexists(path):
         return False
     lies = _read(published.project, published.root, path)
-    return lies is None or lies != data and written.get(path.name) != digest_bytes(lies) and derived.get(path.name) != lies
+    return lies is None or lies != data and not _known(record, derived, path.name, lies)
 
 
-def _write_files(published: Published, files: Mapping[str, bytes | None], old: Mapping[str, str], derived: Mapping[str, bytes]) -> None:
-    """Write the files of a choice and remove the ones of the choice before that this one has not: only names of the package, only its own bytes."""
-    paths = _paths(published)
-    for name, data in files.items():
-        if data is not None and _foreign(published, paths[name], data, old, derived):
-            raise SelectionRefused("SELECTION_FILE_FOREIGN", f"файл {name} записан не пакетом или изменён после записи: не заменяю")
-    for name, data in files.items():
-        if data is not None:
-            confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, paths[name], data)
-    _remove(published, [name for name, data in files.items() if data is None], old, derived)
-
-
-def _remove(published: Published, names: Sequence[str], written: Mapping[str, str], derived: Mapping[str, bytes]) -> list[str]:
-    """Remove the package's own unchanged files *names*; the names of the files left because they are not its own."""
-    paths, left = _paths(published), []
+def _remove(published: Published, names: Sequence[str], record: Mapping[str, Any] | None, derived: Mapping[str, bytes], *, whole: bool = False) -> tuple[list[str], list[str]]:
+    """Remove the package's own files *names*: ``(the names left because they are not its own, the names held by another program)``.  *whole*: a held file
+    leaves every file as it was."""
+    paths, foreign, stuck, gone = choice_files(published), [], [], []
     for name in names:
         path = paths[name]
         if not os.path.lexists(path):
             continue
         lies = _read(published.project, published.root, path)
-        if lies is None or (written.get(name) != digest_bytes(lies) and derived.get(name) != lies) or not confined_output.remove_confined_bytes_if_equal(published.project, published.root, path, lies):
-            left.append(name)
-    return left
+        if lies is None or not _known(record, derived, name, lies):
+            foreign.append(name)
+            continue
+        try:
+            removed = confined_output.remove_confined_bytes_if_equal(published.project, published.root, path, lies)
+        except (OSError, ValueError):
+            removed = False
+        gone += [(path, lies)] if removed else []
+        stuck += [] if removed else [name]
+    if stuck and whole:
+        for path, data in gone:
+            confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, path, data)
+    return foreign, stuck
 
 
 def _previous(published: Published) -> tuple[dict[str, Any] | None, list[str], dict[str, bytes]]:
-    """``(the record of the choice before, the cases it takes out, the bytes its files should hold)``."""
+    """``(the record of the choice before, the cases it takes out, the bytes its CSV files should hold)``."""
     record, _unreadable = read_record(published.project, published.root)
-    found = None if record is None else _removed(published, record)
+    found = None if record is None or not record["dropped"] else _removed(published, record)
     if found is None:
         return record, [], {}
     data, new, _rows = derive(published, found[1])
@@ -424,36 +472,48 @@ def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str
     return " ".join([*said, "Записать? Ответьте «да»."])
 
 
-def _record_bytes(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, bytes | None]) -> bytes:
-    record = {"schema_version": "1.0.0", "run": published.root.name, "document_sha256": document_sha256(published.document),
-              "dropped": [{"case_id": case_id, "why": dropped[case_id]} for case_id in in_order(published.document, list(dropped))], "source": source,
-              "files": {name: digest_bytes(data) for name, data in files.items() if data is not None}}
-    return json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n"
-
-
 def write_choice(published: Published, dropped: Mapping[str, str | None], removed: Sequence[str], source: str | None = None) -> None:
-    """Write the files of the choice and, last, its record (the record is what makes it a choice)."""
+    """Write the files of the choice and, last, its record (the record is what makes it a choice).  Before a file is written its digest is recorded under its
+    name, so a write cut short is finished by the next one; only the package's own files are replaced or removed."""
     record, _before, derived = _previous(published)
     data, new, _rows = derive(published, removed)
-    files = {csv_path(published).name: data, csv_path(published, CHOSEN_NEW).name: new}
-    _write_files(published, files, (record or {}).get("files") or {}, derived)
-    confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, published.root / RECORD, _record_bytes(published, dropped, source, files))
+    paths = choice_files(published)
+    files = {csv_path(published).name: data, **({} if new is None else {csv_path(published, CHOSEN_NEW).name: new})}
+    for name, value in files.items():
+        if _foreign(published, paths[name], value, record, derived):
+            raise SelectionRefused("SELECTION_FILE_FOREIGN", f"файл {name} записан не пакетом или изменён после записи: не заменяю")
+    name = RECORD
+    try:
+        _store(published.project, published.root, _claimed(record or _record(published, {}, None, {}), files))
+        for name, value in files.items():
+            confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, paths[name], value)
+        _left, held = _remove(published, [other for other in paths if other not in files], record, derived)  # of the choice before: its files by the template, a second file
+        kept = {other: (record or {}).get("files", {}).get(other, []) for other in held}
+        name = RECORD
+        _store(published.project, published.root, _record(published, dropped, source, {**{other: [digest_bytes(value)] for other, value in files.items()}, **kept}))
+    except (OSError, ValueError):
+        raise _busy(name) from None
 
 
 def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
     record, before, derived = _previous(published)
+    paths = choice_files(published)
     shown_path = published.full.relative_to(published.project).as_posix()
-    if record is None and not os.path.lexists(published.root / RECORD):
+    nothing = record is not None and not record["dropped"] or record is None and not os.path.lexists(published.root / RECORD)
+    if nothing and not any(os.path.lexists(path) for path in paths.values()):
         return {"written": False, "human_summary": f"Все кейсы и так в файле — грузите {shown_path}."}
     if not yes:
         labels, _mark = page_numbers(published)
         back = f" Вернутся в файл: {', '.join(labels[case_id] for case_id in before)}." if before else ""
         return {"written": False, "human_summary": f"Понял так: вернуть все кейсы.{back} Записать? Ответьте «да»."}
-    lies = _read(published.project, published.root, published.root / RECORD)  # the record first: without it no file of the choice is offered
+    order = list(paths)[::-1]  # the files by the template first, the CSV of the choice last; the record after all of them
+    foreign, held = _remove(published, order, record, derived, whole=True)
+    if held:
+        return {"written": False, "human_summary": f"Не убрал {', '.join(held)}: файл занят другой программой (например, открыт в Excel). Закройте его и повторите «верни все кейсы»."}
+    lies = _read(published.project, published.root, published.root / RECORD)
     if lies is not None:
         confined_output.remove_confined_bytes_if_equal(published.project, published.root, published.root / RECORD, lies)
-    left = _remove(published, list(_paths(published)), (record or {}).get("files") or {}, derived)
-    return {"written": True, "left": left}
+    return {"written": True, "left": foreign}
 
 
 def _file_to_load(published: Published) -> tuple[str, str]:
@@ -463,7 +523,7 @@ def _file_to_load(published: Published) -> tuple[str, str]:
 
     project, root = published.project, published.root
     if template_is_set(project):
-        chosen = csv_path(published) if os.path.lexists(root / RECORD) else published.full
+        chosen = csv_path(published) if csv_path(published).is_file() else published.full
         try:
             export_import_csv(project, root.name, chosen)
         except (ZephyrTemplateError, KeyError, OSError, TypeError, ValueError):
