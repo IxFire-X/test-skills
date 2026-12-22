@@ -663,20 +663,30 @@ def _publish_model_stage_artifact(
         value, mechanics = fill_rework_mechanics(value, **_stand_option(project, root, state))
     if stage_instance_id.startswith("context-marker:"):
         from tools.answer_normalizer import with_marker_separators
-        from tools.requirement_lines import placed_answer  # up the layers (the requirements of the subject): only inside a function
 
         value, mechanics = with_marker_separators(value)
-        value = placed_answer(root, value)  # a mark of the view of a section is recorded as the mark of its file
     if stage_instance_id in ("tc-reviewer:canonical", _REWORK_REVIEW_STAGE):  # the control word the reviewer names is kept as its sha256 only
         from tools.review_canaries import hash_codeword
 
         value = hash_codeword(value)
+    responses = [
+        event for event in state["events"]
+        if event.get("attempt_id") == attempt_id
+        and event.get("stage_instance_id") == stage_instance_id
+        and event.get("event_type") == "MODEL_RESPONSE_RECEIVED"
+    ]
+    # the marker answered in one piece — the requirements, or the whole baseline of one context batch; a part carries the requirements of the recorded answer and the merge of the parts is code's
+    marker_whole = stage_instance_id == "context-marker:requirements" or (stage_instance_id == "context-marker:baseline" and not _context_marker_parts(state, attempt_id)[1])
     if len(requests) == 1:  # the digest fields the journal fixes and the answer leaves out — put by the code
         prior = read_model_request(root, attempt_id, stage_instance_id, str(requests[0].get("artifact_digest", "")))
         reused = prior.get("reuse")
         if isinstance(reused, Mapping) and stage_instance_id == _REUSED_AUTOMATION:  # but for the one field that holds the path of the run, which is put again like any binding
             value, reused = _rebound(value, None), None
         if not isinstance(reused, Mapping):  # a reused answer is passed as it is
+            if marker_whole and not responses:  # a new answer only: a recorded one read once more stays as it was recorded — by an earlier version with the cites of the view
+                from tools.requirement_lines import placed_answer  # up the layers (the requirements of the subject): only inside a function
+
+                value = placed_answer(root, value)  # a mark of the view of a section is recorded as the mark of its file
             if (stage_instance_id.startswith("tc-generator:BATCH-") and isinstance(value, dict) and value.get("status") == "COMPLETE"
                     and value.get("context_receipt") in (None, "")):
                 # the context receipt of the batch — by the digest the published plan binds to this batch (never the digest the answer
@@ -691,12 +701,6 @@ def _publish_model_stage_artifact(
             value, filled = _fill_response_bindings(project, root, state, attempt_id, stage_instance_id, prior, value)
     data = _model_stage_artifact_bytes(value)
     content_digest = "sha256:" + hashlib.sha256(data).hexdigest()
-    responses = [
-        event for event in state["events"]
-        if event.get("attempt_id") == attempt_id
-        and event.get("stage_instance_id") == stage_instance_id
-        and event.get("event_type") == "MODEL_RESPONSE_RECEIVED"
-    ]
     if (
         len(requests) != 1
         or len(responses) > 1
@@ -787,7 +791,7 @@ def _publish_model_stage_artifact(
     labels_note = None
     from tools.cases_import import is_code_requirements
 
-    if stage_instance_id == "context-marker:requirements" or (stage_instance_id == "context-marker:baseline" and not _context_marker_parts(state, attempt_id)[1]):  # one context batch: the marker is one answer; at its write only, never at the read of a written one
+    if marker_whole:  # at its write only, never at the read of a written one
         if not is_code_requirements(root, attempt, value):  # the requirements of an import are its cases, no numbers of a document
             labels_note = _check_requirement_labels(project, root, state, attempt, _published_context_receipts(state, attempt_id, stage_instance_id) if stage_instance_id.endswith("requirements")
                                                     else _context_marker_receipt_digests(project, root, state, attempt_id, stage_instance_id, request["input_digests"]), value)
