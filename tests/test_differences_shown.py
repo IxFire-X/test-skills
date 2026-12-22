@@ -50,13 +50,13 @@ def test_said_once_the_marking_stands(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_pairs_of_one_cause_are_one_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    pairs = ["SREQ-0002: поиск — по документу: i; по коду: j (почему: k; src/Search.java:30)",
-             "SREQ-0001: телефон — по документу: a; по коду: b (почему: c; src/Owner.java:12-20)",
+    pairs = ["SREQ-0001: телефон — по документу: a; по коду: b (почему: c; src/Search.java:30)",
+             "SREQ-0002: поиск — по документу: i; по коду: j (почему: k; src/Owner.java:12-20)",
              "SREQ-0003: список — по документу: d; по коду: e (почему: f; src/Owner.java:18)",      # the lines overlap
              "SREQ-0004: вход — по документу: g; по коду: h (почему: f; src/Other.java:3)"]          # the same cause in words: the chain goes on
     said = _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"]
     assert said.startswith(HEAD.format("2 места"))
-    assert "\n1. FR-01 (строка 3), FR-03 (строка 5), FR-04 (строка 6): телефон\n" in said and "\n2. FR-02 (строка 4): поиск\n" in said  # the one with more requirements first
+    assert "\n1. FR-02 (строка 4), FR-03 (строка 5), FR-04 (строка 6): поиск\n" in said and "\n2. FR-01 (строка 3): телефон\n" in said  # the one with more requirements first
 
 
 def test_the_places_of_other_files_are_not_one_cause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

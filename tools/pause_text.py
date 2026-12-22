@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools import cases_import
-from tools.marker_notes import DOC_LABEL, marker_notes, question_theme, says_5xx
+from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
 from tools.requirements_file import named_line
 from tools.run_store import project_of
@@ -399,7 +399,7 @@ def _places_word(count: int) -> str:
 def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """``differences`` of the run in *root*, while its plan of the batches is not published: the marking and the documents as the run holds them."""
     marker = marker_of(root, state, attempt_id)
-    if marker is None or not any(DOC_LABEL in str(line) for line in marker.get("warnings") or []) or plan_of(root, attempt_id, state) is not None:
+    if marker is None or not any(note["kind"] == "pair" for note in marker_notes(marker.get("warnings") or [])) or plan_of(root, attempt_id, state) is not None:
         return None
     found = run_documents(root, attempt_id, state)
     csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
