@@ -1443,7 +1443,7 @@ def _boundary_fresh(pilot: Any, root: Path, attempt_id: str, revision: int) -> b
 
 def _read_past_the_room(pilot: Any, root: Path, attempt_id: Any) -> int | None:
     """The KiB of project files the reviewer read through ``evidence``, when they are more than the room of one context batch; else None."""
-    from tools.run_scan import scan_context_budget
+    from tools.run_scan import scan_context_budget  # run_scan stands above the report
 
     if not attempt_id:
         return None
