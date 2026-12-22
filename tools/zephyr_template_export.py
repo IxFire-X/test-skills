@@ -13,6 +13,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +27,7 @@ from tools.case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEAD
 from tools.zephyr_csv import detect_delimiter
 
 TEMPLATE_LIMIT = 1024 * 1024
+CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
 AUTOMATED = "Автоматизирован"
 _YES_NO = {"да": "нет", "нет": "да", "yes": "no", "no": "yes", "true": "false", "false": "true"}
 _YES = {"да", "yes", "true"}
@@ -322,25 +324,64 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
     """Where the file for Zephyr of an accepted set stands with the fields of Zephyr: ``none`` (no template: its fields are empty), ``set`` (a template, the file by it is not built:
     ``import_file`` is where it will be, ``command`` builds it) or ``built``; ``file`` is the file to load, from the project.  The name of the built file is made from the set, not read from the record.
     A repeat that wrote cases anew has a second file, *second* (the second CSV the package wrote, which ``carry.new_only_file_changed`` does not call changed): the same states and the same keys with
-    ``new_`` before them — ``new_file``, ``new_import_file`` —, and ``built`` only where both files by the template are there.  ``None`` where the settings do not read."""
+    ``new_`` before them — ``new_file``, ``new_import_file`` —, and ``built`` only where both files by the template are there.  ``None`` where the settings do not read.
+    Where the person took cases out of the set (``case_selection``), the files are those of the choice, derived again here; ``choice`` says what is said of it."""
     project = Path(project).resolve()
+    found, chosen = _choice(project, Path(root))
+    if found is not None and "csv" in found:
+        bundle_csv, second = found["csv"], found["new"]
+    extra = {} if chosen is None else {"choice": chosen}
     try:
         setting = _template_setting(project)
     except Exception:  # noqa: BLE001 - see template_is_set
         return None
     if setting is None:
-        return {"state": "none", "file": _shown(project, bundle_csv), **({"new_file": _shown(project, second)} if second else {})}
-    target = bundle_csv.with_name(bundle_csv.name.removesuffix(SCALE_SUFFIX) + IMPORT_SUFFIX)
+        return {"state": "none", "file": _shown(project, bundle_csv), **({"new_file": _shown(project, second)} if second else {}), **extra}
+    target = bundle_csv.with_name(import_name(bundle_csv.name))
     new_target = None if second is None else second.with_name(import_name(second.name))
     template = _template_words(project, setting)
-    if _built(Path(root), target, setting, new_target):
-        return {"state": "built", "template": template, "file": _shown(project, target), **({"new_file": _shown(project, new_target)} if new_target else {})}
+    if _built(Path(root), target, setting, new_target) and (found is None or "csv" not in found or _rederived(project, Path(root), found, setting, target, new_target)):
+        return {"state": "built", "template": template, "file": _shown(project, target), **({"new_file": _shown(project, new_target)} if new_target else {}), **extra}
     command = _command(project, Path(root), bundle_csv)
     lying = [path for path in (target, new_target) if path is not None and (path.is_symlink() or path.exists())]  # a file by that name is there, and the template is not the one it was built by
     record = _recorded(Path(root)) if lying else {}
     return {"state": "set", "template": template, "file": _shown(project, bundle_csv), "import_file": _shown(project, target),
             **({"new_file": _shown(project, second), "new_import_file": _shown(project, new_target)} if second and new_target else {}), **({"command": command} if command else {}),
-            **({"stale": "replace" if all(_package_wrote(path, record) for path in lying) else "keep"} if lying else {})}
+            **({"stale": "replace" if all(_package_wrote(path, record) for path in lying) else "keep"} if lying else {}), **extra}
+
+
+def _choice(project: Path, root: Path) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """``(the choice of the run as it stands, what ``zephyr_file`` says of it)``; ``(None, None)`` where the run has none."""
+    if not os.path.lexists(root / "selection.json"):
+        return None, None
+    from tools import case_selection  # the choice is read where one is there
+
+    found = case_selection.applied(project, root)
+    return (None, None) if found is None else (found, case_selection.choice_key(found))
+
+
+def _choice_files(root: Path, found: Mapping[str, Any], template: Template) -> tuple[bytes, dict[str, Any] | None]:
+    """The files by the template of a choice: of the whole choice and, where it has cases written anew, of those."""
+    from tools.cases_import import run_hidden_cases
+
+    withheld = {item["key"] for item in run_hidden_cases(root, found["attempt_id"])["withheld"]}
+    _closed, automated = _automation_facts(root)
+    data = build_import_csv(found["data"], found["document"], template, automated_case_ids=automated, withheld=withheld)
+    if found["new"] is None:
+        return data, None
+    made = build_import_csv(found["new_data"], found["new_document"], template, automated_case_ids=automated, withheld=withheld)
+    rows = sum(1 for _ in csv.reader(io.StringIO(made.decode("utf-8-sig"), newline=""), delimiter=template.delimiter)) - 1
+    return data, {"target": found["new"].with_name(import_name(found["new"].name)), "data": made, "rows": rows}
+
+
+def _rederived(project: Path, root: Path, found: Mapping[str, Any], setting: str, target: Path, new_target: Path | None) -> bool:
+    """Whether the files by the template of a choice are, byte for byte, what the template and the choice give now: a choice changes, so the record of an export does not tell it."""
+    try:
+        data, second = _choice_files(root, found, read_template(project, setting))
+        wanted = [(target, data), *([] if second is None else [(new_target, second["data"])])]
+        return all(path is not None and not path.is_symlink() and path.read_bytes() == made for path, made in wanted)
+    except (ZephyrTemplateError, KeyError, OSError, TypeError, ValueError):
+        return False
 
 
 def files_to_load(found: Mapping[str, Any]) -> tuple[str, str | None]:
@@ -388,6 +429,10 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
             bundle_csv = output_guard.input_file(bundle_csv, root)
             if (root / "published") not in bundle_csv.parents:
                 raise ValueError
+            asked = bundle_csv
+            chosen = bundle_csv.name.endswith(CHOICE_END)  # the file of a choice: the set it is taken from is judged first, then what its record derives
+            if chosen:
+                bundle_csv = bundle_csv.with_name(bundle_csv.name.removesuffix(CHOICE_END) + ".zephyr-scale.csv")
             base = bundle_csv.name.removesuffix(".zephyr-scale.csv")
             if base == bundle_csv.name:
                 raise ValueError
@@ -415,9 +460,18 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
 
         hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])
         withheld = {item["key"] for item in hidden["withheld"]}
-        data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld=withheld)
-        second = _second_import(root, attempt_id, bundle_csv, document, receipt, template, automated, withheld)  # a repeat that wrote cases anew: its second file, by the same template, in the same call
-        target = bundle_csv.with_name(base + ".zephyr-import.csv")
+        if chosen:
+            from tools import case_selection
+
+            found = case_selection.applied(project, root, state)
+            if not found or "csv" not in found or found["csv"].name != asked.name:
+                raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", f"{asked}: файл не тот, что даёт выбор кейсов: повторите select")
+            data, second = _choice_files(root, found, template)
+            bundle_csv = asked
+        else:
+            data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld=withheld)
+            second = _second_import(root, attempt_id, bundle_csv, document, receipt, template, automated, withheld)  # a repeat that wrote cases anew: its second file, by the same template, in the same call
+        target = bundle_csv.with_name(import_name(bundle_csv.name))
         if second is not None and "data" in second:
             _to_write(root, second["target"], second["data"])  # a conflict of the second file stops before the first is written: the record names both or neither
         _install(project, root, target, data)

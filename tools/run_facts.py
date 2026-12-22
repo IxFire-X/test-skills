@@ -223,6 +223,13 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     load, load_new = files_to_load(zephyr) if zephyr else (csv, None)  # no state read: the file of the set, as it lies
     fields = f"(поля — из {'шаблона ' + template if template else 'вашего шаблона'})"
     after = _no_fields(zephyr) if state == "none" else " " + _not_built(zephyr) if state == "set" else ""
+    choice = (zephyr or {}).get("choice")
+    if choice and choice["state"] == "broken":  # the file of the choice is not the one the package wrote: no file is offered
+        return f"{head}. {choice['words']}"
+    if choice and choice["state"] == "applied":  # the person took cases out: every word of the file says how many are in it and which are not; a choice carried from an earlier run comes first
+        ready = "Набор для импорта в Zephyr" if state == "set" else "Файл для Zephyr готов"
+        said = f"{ready}: {load}{'' if state == 'none' else ' ' + fields}{rejected}.{after}" + (f" Если прошлый набор уже в Zephyr — грузите только новое: {load_new}." if load_new else "")
+        return f"{choice['words']} {head}. {said}" if choice["carried"] else f"{head}. {choice['words']} {said}"
     if whole_taken:
         from tools.carry import WHOLE_TAKEN  # the words of the report: the carry's; the module is above this one: up the layers only inside a function
 
@@ -310,7 +317,10 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
         taken = whole_set_source(root, attempt_id, state)
         previous = None if taken is None else earlier_said(taken, ended_on(Path(project_of(root)), Path(project_of(root)) / ".pilot-runs" / taken))
     present = csv is not None and csv.is_file()
-    return {"human_summary": summary_tail(human_summary(acceptance, shown, present, new_only, previous, zephyr, taken is not None), openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
+    said = human_summary(acceptance, shown, present, new_only, previous, zephyr, taken is not None)
+    if (choice := (zephyr or {}).get("choice")) and choice["state"] == "ignored":  # a record of a choice that is not applied: said after the line of the whole set
+        said = f"{said} {choice['words']}"
+    return {"human_summary": summary_tail(said, openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
 
 
 def _journal(root: Path) -> Mapping[str, Any]:
