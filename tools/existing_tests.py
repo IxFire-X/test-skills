@@ -32,6 +32,9 @@ _TEST_ANNOTATION = re.compile(r"@\s*(?:Test|ParameterizedTest|RepeatedTest)\b")
 _METHOD_NAME = re.compile(r"\b(\w+)\s*\(")
 _DIGEST_TEXT = re.compile(r"sha256:[0-9a-f]{64}")
 _HTTP_CALL = re.compile(r"\b(get|post|put|delete|patch)\s*\(\s*\"(/[^\"]*)\"", re.IGNORECASE)
+# Python: single quotes too (a character in Java), and an f-string, whose leading ``{prefix}`` is left out (a repeat is compared by the segments from the end)
+_PY_HTTP_CALL = re.compile(r"""\b(get|post|put|delete|patch)\s*\(\s*(?:[rR]?[fF](?=["'])(?:"(?:\{[^{}"\n]*\})?(/[^"\n]*)"|'(?:\{[^{}'\n]*\})?(/[^'\n]*)')"""
+                           r"""|"(/[^"\n]*)"|'(/[^'\n]*)')""", re.IGNORECASE)
 _STATUS = re.compile(r"status\(\)\s*\.\s*(is\w+)\s*\(\s*(\d{3})?\s*\)|HttpStatus\s*\.\s*([A-Z_]+)|statusCode\s*\(\s*(\d{3})\s*\)"
                      r"|status_code\s*==\s*(\d{3})")
 _VIEW = re.compile(r"view\(\)\s*\.\s*name\s*\(\s*\"([^\"]+)\"\s*\)")
@@ -43,7 +46,7 @@ _FIELD_ERRORS = re.compile(r"attributeHasFieldErrors\s*\(\s*\"\w+\"\s*,((?:\s*\"
 _EXCEPTION = re.compile(r"\b([A-Z]\w*(?:Exception|Error))\s*(?:\.|::)\s*class\b"  # Java ``X.class``, Kotlin ``X::class``
                         r"|(?:pytest\.raises\s*\(|assertThrows\s*<|assertFailsWith\s*<)\s*([A-Z]\w*(?:Exception|Error))\b")
 _NAMED_STATUS = {"isOk": 200, "isCreated": 201, "isAccepted": 202, "isNoContent": 204, "isFound": 302, "isBadRequest": 400,
-                 "isUnauthorized": 401, "isForbidden": 403, "isNotFound": 404, "isConflict": 409, "OK": 200, "CREATED": 201,
+                 "isUnauthorized": 401, "isForbidden": 403, "isNotFound": 404, "isConflict": 409, "isUnprocessableEntity": 422, "UNPROCESSABLE_ENTITY": 422, "OK": 200, "CREATED": 201,
                  "NO_CONTENT": 204, "FOUND": 302, "BAD_REQUEST": 400, "UNAUTHORIZED": 401, "FORBIDDEN": 403, "NOT_FOUND": 404,
                  "CONFLICT": 409}
 _KOTLIN_FUN = re.compile(r"\bfun\s+(?:`([^`\n]+)`|(\w+))\s*\(")  # a Kotlin test is often named in backticks, blanks and all
@@ -82,6 +85,25 @@ def _without_comments(text: str) -> str:
     return mask_java_comments(text)
 
 
+_ANNOTATION = re.compile(r"@\s*[\w.]+(\s*\()?")
+
+
+def _without_annotations(head: str) -> str:
+    """A Java method head with every annotation blanked, its arguments too: the braces of an array value are not the body, and the name of an annotation is no name of a method."""
+    out, done = list(head), 0
+    for match in _ANNOTATION.finditer(head):
+        if match.start() < done:
+            continue  # inside the arguments of the annotation before
+        done = match.end()
+        if match.group(1):
+            depth = 1
+            while done < len(head) and depth:
+                depth += (head[done] == "(") - (head[done] == ")")
+                done += 1
+        out[match.start():done] = " " * (done - match.start())
+    return "".join(out)
+
+
 def _java_methods(text: str, kotlin: bool = False) -> Iterable[tuple[str, str]]:
     """(name, body) of each test method: from its annotation to the next test annotation (comments and strings of the
     method head masked, its body kept for the quoted paths and view names).  ``kotlin``: the name follows ``fun``, in backticks or not."""
@@ -92,7 +114,7 @@ def _java_methods(text: str, kotlin: bool = False) -> Iterable[tuple[str, str]]:
     marks = [match.start() for match in _TEST_ANNOTATION.finditer(masked)]
     for index, start in enumerate(marks):
         end = marks[index + 1] if index + 1 < len(marks) else len(text)
-        head = masked[start:end]
+        head = masked[start:end] if kotlin else _without_annotations(masked[start:end])
         brace = head.find("{")
         head = head[:brace] if brace >= 0 else head
         fun = _KOTLIN_FUN.search(head) if kotlin else None
@@ -235,16 +257,23 @@ def _python_defined(project: Path, inventory: Mapping[str, Any], in_context: set
 _CAPITALIZED = re.compile(r"\b[A-Z]\w*\b")
 _PLUS = re.compile(r"\s*\+\s*")
 _LITERAL = re.compile(r'"([^"\\\n]*)"')
+_PY_LITERAL = re.compile(r"""[fF]?(?:"([^"\\\n]*)"|'([^'\\\n]*)')""")
 
 
-def _joined(body: str, at: int, path: str) -> str:
+def _http_calls(body: str, python: bool) -> Iterable[tuple[re.Match[str], str, str]]:
+    """``(match, verb, first literal of the path)`` of each HTTP call of a test body."""
+    for match in (_PY_HTTP_CALL if python else _HTTP_CALL).finditer(body):
+        yield match, match.group(1).upper(), next(path for path in match.groups()[1:] if path is not None)
+
+
+def _joined(body: str, at: int, path: str, python: bool = False) -> str:
     """The path of a call built with ``+``: a literal as it is, an expression as ``{}`` (``"/owners/" + ownerId`` is ``/owners/{}``)."""
     parts = [path]
     while (plus := _PLUS.match(body, at)) is not None:
         at = plus.end()
-        literal = _LITERAL.match(body, at)
+        literal = (_PY_LITERAL if python else _LITERAL).match(body, at)
         if literal is not None:
-            parts.append(literal.group(1))
+            parts.append(next(text for text in literal.groups() if text is not None))
             at = literal.end()
             continue
         depth, start = 0, at
@@ -257,10 +286,10 @@ def _joined(body: str, at: int, path: str) -> str:
     return "".join(parts)
 
 
-def _calls(body: str) -> tuple[tuple[str, tuple[str, ...], frozenset[str]], ...]:
+def _calls(body: str, python: bool = False) -> tuple[tuple[str, tuple[str, ...], frozenset[str]], ...]:
     """Each HTTP call of a test method with what is checked after it, up to the next call: ``(endpoint, outcomes, status codes)`` — a
     MockMvc chain, a Python ``response = client.get(…)`` and then ``assert response.status_code``; not every check of the method to every call."""
-    found = [(match.start(), match.group(1).upper(), _joined(body, match.end(), match.group(2))) for match in _HTTP_CALL.finditer(body)]
+    found = [(match.start(), verb, _joined(body, match.end(), path, python)) for match, verb, path in _http_calls(body, python)]
     result = []
     for index, (at, verb, called) in enumerate(found):
         segment = body[at:found[index + 1][0] if index + 1 < len(found) else len(body)]
@@ -297,8 +326,8 @@ def _parsed_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str
         methods = list(_java_methods(text, kotlin=relative.endswith(".kt"))) if jvm else list(_python_tests(text))
         names = frozenset(_CAPITALIZED.findall(_without_comments(text)) if jvm else _python_names(text))
         files.append((relative, Path(relative).stem, jvm, names, tuple(
-            (name, tuple(_outcomes(body)), frozenset(f"{verb.upper()} {_normal_path(found)}" for verb, found in _HTTP_CALL.findall(body)),
-             frozenset(_CAPITALIZED.findall(body)) if jvm else frozenset(), _calls(body)) for name, body in methods)))
+            (name, tuple(_outcomes(body)), frozenset(f"{verb} {_normal_path(found)}" for _match, verb, found in _http_calls(body, not jvm)),
+             frozenset(_CAPITALIZED.findall(body)) if jvm else frozenset(), _calls(body, not jvm)) for name, body in methods)))
     result = (own_files(project, inventory)[0], files)
     if kept is not None and key is not None:
         kept[key] = result

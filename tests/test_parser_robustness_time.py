@@ -754,3 +754,16 @@ def run():
         secret_rule(Path(name), text, name)
     _outside_stop(None, "docs/a.md", note, "документ")
 """, 3.0)
+
+
+def test_the_calls_of_a_python_test_and_the_annotations_of_a_method_over_long_runs() -> None:  # covers: _PY_HTTP_CALL, _PY_LITERAL, _ANNOTATION
+    _time(r"""
+from tools.existing_tests import _calls, _without_annotations
+texts = ["get(" + " " * 100_000, 'get(f"{' + "a" * 100_000, 'get(f"' + "{" * 100_000, "post(f'{x}/" + "a" * 100_000, "get('/a'" + " + 'b'" * 20_000, "get(" * 25_000]
+heads = ["@a(" * 50_000, "@" + " " * 100_000, "@a" + " " * 100_000, "@a " * 50_000]
+def run():
+    for text in texts:
+        _calls(text, python=True)
+    for head in heads:
+        _without_annotations(head)
+""", 1.0)
