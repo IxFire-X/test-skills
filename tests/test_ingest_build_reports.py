@@ -176,6 +176,8 @@ def test_words_from_a_report_are_one_visible_line() -> None:
     _statuses, errors = _match(_java(), _suite(_case("a&#10;b&#8238;c" + "x" * 300)))
     said = next(error for error in errors if error.startswith(run_tests.RENAMED))
     assert "‮" not in said and "\n" not in said and "a b" in said and "x" * 201 not in said, ascii(said)
+    assert "\x1b" not in run_tests.report_word("a\x1b[31mb")  # no XML carries an ESC; a line of a build log may
+    assert run_tests.report_word("Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345") == "«значение скрыто»"
 
 
 def test_a_secret_in_a_report_name_is_not_shown() -> None:
@@ -246,7 +248,7 @@ def test_ingest_takes_a_real_run_whose_check_and_tear_down_failed(tmp_path: Path
     project, run_root, _attempt_id = prepared_project(tmp_path, generated_content=TWICE)
     _human_run(project, _materialize(project, run_root, capsys))
     _code, out = _pytest_ingest(project, run_root, capsys)
-    assert out.get("verdict") == "FAIL", out
+    assert out.get("verdict") == "FAIL" and out["failure_classes"] == {"check": 1}, out  # a check that did not match: the application may be wrong
     assert cli("report", "--project", str(project), "--run", run_root.name)[0] == 0
     said = (run_root / "report.md").read_text(encoding="utf-8")
-    assert "возможный дефект приложения" in said and "stand is still busy" in said, said[-2000:]
+    assert "test_selected (FAIL, проверка)" in said and "failed on teardown" in said, said[-4000:]

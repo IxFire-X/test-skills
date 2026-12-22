@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import bisect
+import dataclasses
 import hashlib
 import json
 import re
@@ -1291,6 +1292,24 @@ def _group_pair(case: JUnitCase, bindings: Mapping[tuple[str, str], Mapping[str,
             and found.group(2) in binding["param_rows"]]
 
 
+def merge_teardown(cases: Sequence[JUnitCase], java: bool) -> Sequence[JUnitCase]:
+    """pytest writes two rows of one name for a test whose check failed and whose tear-down failed too: they are one failed test (its check ran), the words of the tear-down beside
+    the words of the check.  No other rows of one name are one: of a Java report none."""
+    if java:
+        return cases
+    named: dict[tuple[str, str, str | None], list[JUnitCase]] = {}
+    for case in cases:
+        named.setdefault(case.identity, []).append(case)
+    merged: list[JUnitCase] = []
+    for rows in named.values():
+        failed, down = sorted(rows, key=lambda case: case.status != "FAILED")[:2] if len(rows) == 2 else (None, None)
+        if failed is not None and failed.status == "FAILED" and down.status == "ERROR" and down.message.startswith("failed on teardown"):
+            merged.append(dataclasses.replace(failed, message=f"{failed.message[:300]}; {down.message}"[:500]))
+        else:
+            merged.extend(rows)
+    return merged
+
+
 _CLASS_ROW_NAMES = ("initializationError", "executionError")  # Gradle and Surefire 3.6; Surefire 3.5 writes "" and 2.22.2 the class itself
 RENAMED = "testcase of a reviewed class is named by text, not by a method: "  # followed by «class» → «name»: ``exec_commands`` puts them in its words
 
@@ -1604,7 +1623,7 @@ def _records_from_snapshots(snapshots: Mapping[Path, bytes], compatibility: Runn
         except ET.ParseError:
             malformed.append("invalid JUnit report")
             continue
-        for case in parsed.cases:
+        for case in merge_teardown(parsed.cases, java):
             if case.identity in identities:
                 duplicates.append(case.identity)
             identities.add(case.identity)
@@ -1631,7 +1650,7 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
             parsed = parse_junit_element(ET.fromstring(content))
         except ET.ParseError:
             continue
-        for case in parsed.cases:
+        for case in merge_teardown(parsed.cases, java):
             if case.status not in {"FAILED", "ERROR"}:
                 continue
             pairs = [pair for pair, binding in compatibility.bindings.items() if _case_matches_pair(case, binding, java)] or (_group_pair(case, compatibility.bindings) if java else [])
