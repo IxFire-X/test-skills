@@ -151,6 +151,20 @@ def test_a_former_run_of_cases_goes_on(tmp_path: Path, monkeypatch: pytest.Monke
     assert api.main(["prepare", "--run-root", scan["run_root"], "--stage", status["next"]["stage"]]) == 0
 
 
+def test_a_former_run_of_cases_with_unreadable_evidence_is_not_told_to_bring_files_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                        capsys: pytest.CaptureFixture[str]) -> None:
+    project, module = _project(tmp_path)
+    _write(module, "src/api_client.py", FORM)
+    _write(module, "docs/to_do/T1/spec.md", "Задача.\n")
+    with monkeypatch.context() as former:
+        _former(former)
+        scan = _scan(project, former, ["services/api/docs/to_do/T1/spec.md"])
+    for selection in Path(scan["run_root"], "context-selections").rglob("*.json"):
+        selection.write_text("{}", encoding="utf-8")  # the run cannot read what it wrote
+    status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=scan["run_id"])))
+    assert status["state"] == "drift" and status["drift"]["fix"].startswith(UPDATED) and "верните" not in json.dumps(status, ensure_ascii=False), status
+
+
 def test_the_repair_of_a_former_run_says_the_package_was_updated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run_journal, "derive_state", lambda root: {"attempts": [{"attempt_id": "a", "module": "."}]})
     monkeypatch.setattr(run_scan, "baseline_check", lambda *args, **kwargs: {"status": "DECLARED_INPUT_DRIFT", "changed": ["src/a.py"], "rules_changed": True})
