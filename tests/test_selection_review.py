@@ -131,6 +131,19 @@ def test_a_file_held_open_keeps_the_choice_and_a_repeat_finishes_it(templated: d
     assert said["written"] and not _chosen(templated) and not (templated["run_root"] / "selection.json").exists(), said
 
 
+@pytest.mark.skipif(os.name != "nt", reason="a file held open cannot be removed or replaced on Windows only")
+def test_a_file_by_the_template_held_open_refuses_the_new_choice_and_changes_nothing(templated: dict) -> None:
+    _select(templated, "--drop", "1", "--yes")
+    root = templated["run_root"]
+    before = {path.name: path.read_bytes() for path in [*_chosen(templated), root / "selection.json"]}
+    with _twin(templated).open("rb"):
+        code, said = _select(templated, "--drop", "2", "--yes")
+    assert (code, said["code"]) == (2, "SELECTION_FILE_BUSY"), said
+    record = json.loads((root / "selection.json").read_bytes())
+    assert [row["case_id"] for row in record["dropped"]] == [row["case_id"] for row in json.loads(before["selection.json"])["dropped"]]
+    assert {path.name: path.read_bytes() for path in _chosen(templated)} == {name: data for name, data in before.items() if name != "selection.json"}
+
+
 def _cut_before_the_record(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
     """The write of a choice ends after its CSV and before its record."""
     real = confined_output.atomic_write_confined_bytes_at_root
