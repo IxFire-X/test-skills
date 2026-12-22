@@ -5,6 +5,7 @@ and is compared byte for byte), and a CRLF package failed ``doctor`` with "does 
 from __future__ import annotations
 
 import builtins
+import contextlib
 import io
 import json
 import os
@@ -14,8 +15,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.helpers_mode_b import prepared_project
+from tests.test_p4_ingest import _args, _human_run
 from tests.test_review_notes import _selected_run, _two_notes
-from tools import ready, run_pipeline
+from tools import exec_commands, ready, run_pipeline
 from tools.doctor import inspect_environment
 from tools.run_pipeline import HostStop, _read_run_coordinate
 
@@ -218,19 +221,42 @@ def test_the_report_of_a_moved_project_keeps_the_numbers(tmp_path: Path, capsys:
 def test_the_report_of_a_moved_project_says_so_itself(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:
     _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
     report, text = _report(target, run_id, capsys)
-    assert report["moved_run"] == {"changed": 0}
+    assert report["moved_run"] == {"changed": 0, "ran": True}
     assert "Запуск был в другой папке" in "\n".join(text.splitlines()[:8]) and str(tmp_path.name) not in text, text[:600]
 
 
-@pytest.mark.parametrize("name", [".skillsrc", "tests/test_generated.py"], ids=["a file of the inventory", "a test of the run"])
-def test_another_project_with_the_same_names_shows_no_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, name: str) -> None:
+def test_another_project_with_the_same_names_shows_no_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:
     _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
-    path = target / name
+    path = target / "tests" / "test_generated.py"
     path.write_bytes(path.read_bytes() + b"\n")
     report, text = _report(target, run_id, capsys)
-    assert report["moved_run"] == {"changed": 1} and report["execution_stats"] is None and report["counts"]["execution"] is None, report["counts"]
+    assert report["moved_run"] == {"changed": 1, "ran": True} and report["execution_stats"] is None and report["counts"]["execution"] is None, report["counts"]
     assert not report["quarantine"] and not report["execution_source"]
-    assert "изменено 1) — его результат к ним не относится" in "\n".join(text.splitlines()[:8]) and "упал" not in "\n".join(text.splitlines()[:8]), text[:900]
+    head = "\n".join(text.splitlines()[:8])
+    assert "изменено 1) — его результат к ним не относится" in head and "упал" not in head and "не запускались" not in head, head
+
+
+@pytest.fixture(scope="module")
+def ingested(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
+    """A pytest run taken by ``ingest``: its inventory holds the sources of the project (the made runs hold ``.skillsrc`` alone)."""
+    project, run_root, _attempt_id = prepared_project(tmp_path_factory.mktemp("ingested"))
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        assert exec_commands.cmd_materialize(_args(project, run_root)) == 0
+    _human_run(project, json.loads(out.getvalue()))
+    with contextlib.redirect_stdout(io.StringIO()):
+        exec_commands.cmd_ingest(_args(project, run_root))
+    return project, run_root.name
+
+
+@pytest.mark.parametrize("name, changed", [(None, 0), ("src/sample.py", 1)], ids=["as it was", "a source of the project changed"])
+def test_the_files_of_the_inventory_are_held_against_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], ingested, name: str | None, changed: int) -> None:
+    source, run_id = ingested
+    target = tmp_path / "copy"
+    shutil.copytree(source, target)
+    if name:
+        (target / name).write_bytes((target / name).read_bytes() + b"\n")
+    report, _text = _report(target, run_id, capsys)
+    assert report["moved_run"] == {"changed": changed, "ran": True} and bool(report["execution_stats"]) is (changed == 0), report["moved_run"]
 
 
 def test_the_recorded_folder_is_never_touched(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -265,8 +291,17 @@ def test_the_paths_of_a_recorded_folder_are_compared_as_words(root: str, monkeyp
     with monkeypatch.context() as patch:
         for module, name in ((os, "stat"), (os, "lstat"), (os.path, "realpath"), (builtins, "open")):
             patch.setattr(module, name, touched)
-        module, expected, executable, cwd = _recorded_paths(root, "api", "mvnw.cmd", request, False)
+        module, expected, executable, cwd = _recorded_paths(root, "api", "mvnw.cmd", request)
     assert executable == expected and cwd == module and str(module) == separator.join((root, "api"))
+
+
+def test_the_system_maven_of_a_recorded_run_is_the_one_its_baseline_names() -> None:
+    from tools.execution_journal import _recorded_paths
+
+    launcher = r"C:\tools\maven\bin\mvn.cmd"
+    request = SimpleNamespace(executable=launcher, cwd=r"D:\work\petclinic")
+    _module, expected, executable, _cwd = _recorded_paths(r"D:\work\petclinic", ".", launcher, request)
+    assert str(expected) == str(executable) == launcher
 
 
 def test_an_unreadable_record_of_the_run_is_said(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -283,4 +318,4 @@ def test_an_unreadable_record_of_the_run_is_said(tmp_path: Path, capsys: pytest.
     monkeypatch.setattr(pilot_state, "read_attempt_receipt", broken)
     report, text = _report(source, run_id, capsys)
     head = "\n".join(text.splitlines()[:8])
-    assert report["run_record_unread"] is True and "запуск был, но запись о нём не читается" in head and "не получены" not in head, head
+    assert report["run_record_unread"] is True and "Запуск был, но запись о нём не читается" in head and "не получены" not in head and "не запускались" not in head, head
