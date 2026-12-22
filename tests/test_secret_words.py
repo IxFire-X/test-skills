@@ -105,3 +105,11 @@ def test_a_content_secret_of_settings_and_documents_is_a_suspicious_exclusion() 
     rows = [{"project_path": path, "reason_code": "SECRET_SUSPECTED", "scanner_rule_id": "password-assignment-v1", "safe_label": "token-signature"}
             for path in ("app/application.yml", "docs/a.md", "src/A.java")]
     assert exclusion_summary(rows)["suspicious"] == {"secret_content": ["app/application.yml", "docs/a.md"], "source_secret_content": ["src/A.java"]}
+
+
+def test_a_header_outside_the_named_section_of_a_document_is_not_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, module = _project(tmp_path)
+    _write(module, "src/app.py", "X = 1\n")
+    _write(module, "docs/to_do/T1/spec.md", f"# Задача\n\nТекст.\n\n# Прочее\n\nAuthorization: Bearer {TOKEN}\n")
+    scan = _scan(project, monkeypatch, [DOC + "#Задача"])
+    assert not [line for line in scan["warnings"] if "заголовка" in line]
