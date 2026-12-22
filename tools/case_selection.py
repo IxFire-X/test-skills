@@ -558,15 +558,18 @@ def select(project: Path, run_id: str, *, line: str | None = None, drop: str | N
                     raise SelectionRefused("SELECTION_OTHER_RUN", "это строка другого прогона")
                 if choice.mark != mark or choice.total != total - len(choice.drop):
                     raise SelectionRefused("SELECTION_OTHER_SET", "набор изменился после того, как открыта страница")
-            dropped, alone = resolve(published.document, labels, choice)
-            removed = in_order(published.document, [*dropped, *alone])
-            answer = {"dropped": [labels[case_id] for case_id in removed], "written": yes}
-            if not yes:
-                _record, before, _derived = _previous(published)
-                rows = len({case_id for case_id, _row in derive(published, removed)[2]})
-                run_said = "" if choice.run is not None else f"Прогон {root.name[:8]}, в наборе {total} кейсов. "  # a phrase carries no mark of the page: the human sees which run it is
-                return {**answer, "human_summary": run_said + _asked(published, labels, dropped, alone, before, rows)}
-            write_choice(published, dropped, removed)
+            if choice.run is not None and not choice.drop:  # «весь основной набор» of the page: every case back, as «keep all»
+                choice, answer = None, _keep_all(published, yes)
+            else:
+                dropped, alone = resolve(published.document, labels, choice)
+                removed = in_order(published.document, [*dropped, *alone])
+                answer = {"dropped": [labels[case_id] for case_id in removed], "written": yes}
+                if not yes:
+                    _record, before, _derived = _previous(published)
+                    rows = len({case_id for case_id, _row in derive(published, removed)[2]})
+                    run_said = "" if choice.run is not None else f"Прогон {root.name[:8]}, в наборе {total} кейсов. "  # a phrase carries no mark of the page: the human sees which run it is
+                    return {**answer, "human_summary": run_said + _asked(published, labels, dropped, alone, before, rows)}
+                write_choice(published, dropped, removed)
     if not answer["written"]:
         return answer
     path, not_built = _file_to_load(published)
