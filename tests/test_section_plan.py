@@ -1,5 +1,5 @@
-"""A document taken by sections: the plan is built from the marker as the model answered it (its rows keep the cite of the view), but what the plan decides of a requirement — the cut of a
-mark of the line, the files the generator reads, the lines a carried case rests on — reads the cite of a view as the cite of its file, as the stop and the page do."""
+"""A document taken by sections: the marker records a cite of the view as the cite of its file, and what the plan decides of a requirement — the cut of a mark of the line, the files the
+generator reads, the lines a carried case rests on — reads a cite of a view as the cite of its file, as the stop and the page do (a run of an earlier version keeps its view cites)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -39,10 +39,10 @@ def test_a_view_cite_gives_the_generator_the_files_a_file_cite_gives(tmp_path: P
     assert by_view["context_files"] == by_file["context_files"]
 
 
-def test_the_rows_of_the_plan_keep_the_cite_the_marker_answered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_rows_of_the_plan_name_the_file_of_a_view_cite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     by_file, by_view = _pair(tmp_path, monkeypatch, capsys)
-    assert {row["provenance"][0].rpartition(":")[0] for row in by_file["source_requirements"]} == {DOC}
-    assert all("/doc-sections/" in row["provenance"][0] for row in by_view["source_requirements"])  # the review and a repeat compare the rows with the answer
+    for plan in (by_file, by_view):  # the marker records the cite of the file, so the set the plan feeds holds no path of the run
+        assert {row["provenance"][0].rpartition(":")[0] for row in plan["source_requirements"]} == {DOC}
 
 
 def test_a_plan_of_a_run_of_0_10_0_is_read_as_it_stood(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

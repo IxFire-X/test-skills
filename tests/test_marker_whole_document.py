@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from tests.helpers_run import api_with_capsys, openspec_scan
-from tests.test_section_place import DOC, SECTION, TEXT
+from tests.helpers_run import api_with_capsys, openspec_scan, published_plan_of, record_scope, submit_plan
+from tests.test_section_place import DOC, LINES, SECTION, TEXT
 from tests.test_task_docs_context import _write
-from tools import run_scan, step_size
+from tools import pilot_state, run_scan, step_size
 from tools.context_marker_parts import plan
 
 READS_DOCUMENTS = ("context-marker:baseline", "context-marker:requirements")
@@ -68,6 +68,45 @@ def test_a_file_the_step_cannot_hold_stays_the_section_and_is_said(tmp_path: Pat
     assert _view(root) in files and tmp_path / DOC not in files
     assert read["note"] == (f"Документ {DOC} целиком ({round(size / 1024)} КБ) в шаг разметки не помещается: она читает только названный раздел "
                             "и может спросить о том, что написано в соседнем.")
+
+
+def _marked(capsys: pytest.CaptureFixture[str], root: Path, marks: list[str]) -> tuple[int, dict]:
+    """The marker of the section: requirement N cites ``marks[N]``."""
+    lines = TEXT.splitlines()
+    rows = [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": lines[at - 1], "provenance": [mark], "digest": "sha256:" + "0" * 64}
+            for (n, at), mark in zip(LINES.items(), marks)]
+    _prepared(capsys, root, "context-marker:baseline")
+    (root / "incoming" / "context-marker-baseline.json").write_text(json.dumps({"schema_version": "5.0.0", "stage": "context-marker", "warnings": [], "artifacts": {
+        "analytics_documentation": {"requirements": rows}, "source_code_and_diff": {"sources": ["(none) — no authorized source files"]}}}, ensure_ascii=False), encoding="utf-8")
+    return api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", "context-marker:baseline"])
+
+
+def _view_of(root: Path) -> str:
+    return _view(root).relative_to(root.parents[1]).as_posix()
+
+
+@pytest.mark.parametrize("cited", ["view", "view with backslashes", "file with backslashes"])
+def test_a_view_cite_is_recorded_as_the_cite_of_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cited: str) -> None:
+    root = _scan(tmp_path, monkeypatch, text=TEXT)
+    path = DOC if cited.startswith("file") else _view_of(root)
+    code, out = _marked(capsys, root, [f"{path.replace('/', chr(92)) if cited.endswith('backslashes') else path}:{at}" for at in LINES.values()])
+    assert code == 0, out
+    attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
+    recorded = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:baseline", out["result"]["content_digest"])["artifact"]
+    want = [[f"{DOC}:{at}"] for at in LINES.values()]
+    assert [row["provenance"] for row in recorded["artifacts"]["analytics_documentation"]["requirements"]] == want
+    assert "doc-sections" not in json.dumps(recorded)
+    record_scope(root, attempt_id, excluded=[], reason=None, proceed=True)
+    assert submit_plan(capsys, root)[0] == 0
+    assert [row["provenance"] for row in published_plan_of(root, attempt_id)["source_requirements"]] == want  # the set takes its rows from the plan
+
+
+@pytest.mark.parametrize("cited", ["view", "file with backslashes"])
+def test_a_line_outside_the_section_cited_by_the_view_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cited: str) -> None:
+    root = _scan(tmp_path, monkeypatch, text=TEXT)
+    path = _view_of(root) if cited == "view" else DOC.replace("/", chr(92))
+    code, out = _marked(capsys, root, [f"{path}:5", f"{DOC}:10", f"{DOC}:11"])  # line 5 is of the section beside
+    assert code == 2 and out["code"] == "CONTEXT_MARKER_REQUIREMENT_OUTSIDE_SECTION", out
 
 
 def test_a_code_part_of_the_marker_reads_no_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
