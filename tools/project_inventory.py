@@ -119,6 +119,17 @@ def _validate_receipt_schema(value: Mapping[str, Any], schema_name: str, error_t
         raise error_type(f"{schema_name} is invalid: {errors[0]['code']}")
 
 
+def plain_file(root: Path, relative: str) -> Path | None:
+    """The file ``relative`` of the project ``root`` — plain, with no link on its way; None where it is none such."""
+    return _plain_project_file(root, relative)
+
+
+def holds_digest(root: Path, relative: str, digest: str) -> bool:
+    """The plain file ``relative`` of the project ``root`` is there with the bytes of ``digest``."""
+    file = plain_file(root, relative)
+    return file is not None and _content_digest(file) == digest
+
+
 def _content_digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:

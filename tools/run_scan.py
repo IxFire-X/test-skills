@@ -20,6 +20,7 @@ from tools import doc_pictures, execution_gate, run_lock
 from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, is_temporary_of, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
 from tools.digests import digest_bytes as _digest_bytes, json_digest
+from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.carry import own_tests_from
@@ -31,8 +32,9 @@ from tools.run_store import CLOSURE_CACHE, earlier_run_note, run_roots
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
-    _content_digest,
-    _plain_project_file,
+    holds_digest,
+    plain_file,
+    read_inventory_receipt,
     context_filter,
     select_context_batches,
     skillsrc_exclude,
@@ -1101,9 +1103,6 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
 def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], current: Mapping[str, Any], result: Mapping[str, Any]) -> Mapping[str, Any]:
     """``result`` with ``rules_changed`` where the drift is of another version of the package: another scanner froze the baseline, and no file that differs
     was changed by a hand — each is as ``scan`` froze it, or one the rules of this version take and ``scan`` left out for a secret in its content."""
-    from tools.drift_scan import scanner_digest
-    from tools.project_inventory import read_inventory_receipt
-
     if result.get("status") == "UNCHANGED" or not result.get("changed") or baseline.get("scanner_digest") == scanner_digest():
         return result
     frozen = {str(row["project_path"]): row["content_digest"] for key in ("inputs", "secret_inputs", "binary_inputs") for row in baseline.get(key) or []}
@@ -1112,8 +1111,7 @@ def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], cu
     taken = {str(row["project_path"]) for row in current["files"]} & left
     root = project.resolve()
     for path in map(str, result["changed"]):
-        file = _plain_project_file(root, path)
-        if (file is None or _content_digest(file) != frozen[path]) if path in frozen else path not in taken:
+        if not holds_digest(root, path, frozen[path]) if path in frozen else path not in taken:
             return result
     return {**result, "rules_changed": True}
 
@@ -1391,7 +1389,7 @@ def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> lis
 def _secret_numbers(project: Path, path: str) -> list[int]:
     """The lines of the secret of a file of the project that the inventory leaves out, a plain file with no link on the way; empty where none can be told."""
     try:
-        file = _plain_project_file(project.resolve(), path)
+        file = plain_file(project.resolve(), path)
         return [] if file is None else secret_lines(file, file.read_bytes(), path)
     except (OSError, ValueError):
         return []
