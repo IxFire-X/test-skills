@@ -2471,7 +2471,7 @@ def _choice_words(choice: Mapping[str, Any], page: bool = False) -> str:
 def _carried_choice(report: Mapping[str, Any]) -> list[str]:
     """The first line of a report of a repeat that kept the cases of an earlier choice out: the words of the choice before anything else."""
     choice = (report.get("zephyr_file") or {}).get("choice")
-    return [_choice_words(choice), ""] if choice and choice["state"] == "applied" and choice["carried"] else []
+    return [_choice_words(choice), ""] if choice and (choice["state"] == "lost" or choice["state"] == "applied" and choice["carried"]) else []
 
 
 def render_markdown(report: Mapping[str, Any]) -> str:

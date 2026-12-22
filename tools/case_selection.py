@@ -26,6 +26,7 @@ _HEX = frozenset("0123456789abcdef")
 
 IGNORED_UNREADABLE = "Запись выбора не читается и не применена: в файле все кейсы. Выберите кейсы заново."
 IGNORED_FOREIGN = "Запись выбора не от этого набора и не применена: в файле все кейсы. Выберите кейсы заново."
+LOST = "Выбор прошлого прогона ({run}) в этот набор не перенесён: в файле все кейсы. Чтобы убрать их снова, назовите кейсы."
 BROKEN = "Файл с выбором не тот, что записал пакет: не грузите его. Удалите или переименуйте его и выберите кейсы заново."
 
 
@@ -65,8 +66,9 @@ def _not_accepted() -> SelectionRefused:
     return SelectionRefused("SELECTION_NOT_ACCEPTED", "у прогона нет принятого ревью набора с файлом для Zephyr")
 
 
-def published_set(project: Path, root: Path, state: Mapping[str, Any]) -> Published:
-    """The accepted set of the run and its CSV, held to the journal as the export holds them: the file is the bytes the code derives from the journal."""
+def published_set(project: Path, root: Path, state: Mapping[str, Any], *, csv: bool = True) -> Published:
+    """The accepted set of the run and its CSV, held to the journal as the export holds them: the file is the bytes the code derives from the journal.  *csv* off: the set
+    alone, from the journal — the source of a carried choice, whose file a person may have saved again."""
     from tools.orchestrate_test_case_revision import published_csv_of, published_dir  # the review is above this module: loaded where a choice is read
     from tools.effective_canonical import read_effective_canonical_if_present  # the set a run published: read where a choice is read
 
@@ -77,7 +79,7 @@ def published_set(project: Path, root: Path, state: Mapping[str, Any]) -> Publis
             raise _not_accepted()
         document, receipt = record["document"], record["effective_bundle_receipt"]
         full = published_dir(root) / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv"
-        if _read(project, root, full) != published_csv_of(root, attempt_id, document, receipt):
+        if csv and _read(project, root, full) != published_csv_of(root, attempt_id, document, receipt):
             raise _not_accepted()
     except (KeyError, OSError, TypeError, ValueError) as error:
         if isinstance(error, SelectionRefused):
@@ -198,8 +200,8 @@ def _restored_words(rows: Sequence[Sequence[Any]]) -> str:
 
 def words(found: Mapping[str, Any]) -> str:
     """What a place that offers the file of a choice says of it: every case taken out, how many are in the file, the way back."""
-    if "ignored" in found or "broken" in found:
-        return str(found.get("ignored") or found["broken"])
+    if "ignored" in found or "broken" in found or "lost" in found:
+        return str(found.get("ignored") or found.get("broken") or found["lost"])
     head = f"Как в прошлый раз (прогон {found['source'][:8]}{', ' + found['day'] if found.get('day') else ''}), сняты" if found["source"] else "Сняты вами"
     return (f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} кейсов. Вернуть — «верни все кейсы»."
             + _restored_words(found["restored"]))
@@ -207,7 +209,7 @@ def words(found: Mapping[str, Any]) -> str:
 
 def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
     """What ``zephyr_file`` says of the choice of a run: its state, the words every place says of it, and the numbers of the files."""
-    state = "ignored" if "ignored" in found else "broken" if "broken" in found else "applied"
+    state = next((name for name in ("ignored", "broken", "lost") if name in found), "applied")
     numbers = {} if state != "applied" else {"kept": found["kept"], "total": found["total"], "carried": bool(found["source"]), "new": len(found["new_ids"]),
                                              "new_file": None if found["new"] is None else found["new"].name}
     return {"state": state, "words": words(found), **numbers}
@@ -273,8 +275,8 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
     record, unreadable = read_record(project, root)
     if record is None:
         return {"ignored": IGNORED_UNREADABLE} if unreadable else None
-    if not record["dropped"]:  # no case taken out: the record only holds what the package wrote
-        return None
+    if not record["dropped"]:  # no case taken out: the record only holds what the package wrote — or says that the choice of an earlier run did not carry
+        return {"lost": LOST.format(run=record["source"][:8])} if record["source"] else None
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.run_journal import derive_state  # the journal is read where a run has a choice
 
@@ -324,7 +326,8 @@ def carried_drops(dropped: Mapping[str, str | None], now: Mapping[str, str], car
 
 def carry_over(run_root: Path, attempt_id: str) -> None:
     """The choice of the earlier run whose cases this run carried — or whose whole set it took — applies here without a new «да», and only to the cases carried
-    unchanged; a case written anew is a new decision.  Nothing where there is none; the publication of the set never fails for it."""
+    unchanged; a case written anew is a new decision.  A choice that does not carry is recorded as such, so that the places of this run say it; the publication
+    of the set never fails for it."""
     from tools.carry import carried_from, case_digest, whole_set_source  # the carry is above this module: loaded where a choice is built
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.run_journal import derive_state  # the journal is read where a run has a choice
@@ -340,23 +343,31 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
         source_root = project / ".pilot-runs" / str(source)
         if not source or not os.path.lexists(source_root / RECORD):
             return
+        ours = published_set(project, root, state)
+    except (KeyError, OSError, TypeError, ValueError, IndexError):
+        return  # the set of this run does not read: its own places say what they can
+    try:
         with as_recorded(source_root):
             record, _unreadable = read_record(project, source_root)
-            if record is None:
+            if record is not None and not record["dropped"]:
+                return  # the source holds no choice of its own
+            theirs = None if record is None else published_set(project, source_root, derive_state(source_root), csv=False)
+            there = None if theirs is None else _removed(theirs, record)
+        if there is not None:
+            mine = {case["case_id"]: case_digest(case) for case in ours.document["test_cases"]}
+            unchanged = carried[1] if carried else {case["case_id"]: case_digest(case) for case in theirs.document["test_cases"]}
+            inherited = carried_drops(there[0], mine, unchanged)
+            removed = in_order(ours.document, [*inherited, *dragged(ours.document, inherited)])
+            if inherited and len(removed) < len(mine):
+                write_choice(ours, inherited, removed, source=str(source))
                 return
-            theirs = published_set(project, source_root, derive_state(source_root))
-            there = _removed(theirs, record)
-        if there is None:
-            return
-        ours = published_set(project, root, state)
-        mine = {case["case_id"]: case_digest(case) for case in ours.document["test_cases"]}
-        unchanged = carried[1] if carried else {case["case_id"]: case_digest(case) for case in theirs.document["test_cases"]}
-        inherited = carried_drops(there[0], mine, unchanged)
-        removed = in_order(ours.document, [*inherited, *dragged(ours.document, inherited)])
-        if inherited and len(removed) < len(mine):
-            write_choice(ours, inherited, removed, source=str(source))
-    except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
-        return  # a source that does not read gives nothing to carry: its own places say what its choice is
+    except (KeyError, OSError, TypeError, ValueError, IndexError):
+        pass  # said below as a choice that did not carry
+    try:
+        written, _unreadable = read_record(project, root)  # what a write cut short had recorded stays the package's
+        _store(project, root, {**_record(ours, {}, str(source), {}), "files": (written or {}).get("files", {})})
+    except (KeyError, OSError, TypeError, ValueError):
+        return
 
 
 # ---- the command -----------------------------------------------------------------------------------------------------------------------------

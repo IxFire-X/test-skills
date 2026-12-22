@@ -334,6 +334,8 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     said = human_summary(acceptance, shown, present, new_only, previous, zephyr, taken is not None)
     if (choice := (zephyr or {}).get("choice")) and choice["state"] == "ignored":  # a record of a choice that is not applied: said after the line of the whole set
         said = f"{said} {choice['words']}"
+    elif choice and choice["state"] == "lost":  # the choice of an earlier run did not carry: said first
+        said = f"{choice['words']} {said}"
     return {"human_summary": summary_tail(said, openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
 
 
