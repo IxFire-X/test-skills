@@ -24,3 +24,9 @@ def test_quickstart_leads_to_cases_only_first() -> None:  # approved 27.11, text
     text = (ROOT / "QUICKSTART.md").read_text(encoding="utf-8")
     assert "Первый прогон — только тест-кейсы и их ревью, без автотестов: так работает любая поставка." in text
     assert "До первого шага модели от вас нужно от одного до пяти решений:" in text
+
+
+def test_the_first_cases_are_promised_in_the_time_the_runs_took() -> None:  # v0.11, № 144: eleven projects of others, 20 to 43 minutes by the clock
+    head = "\n".join((ROOT / "QUICKSTART.md").read_text(encoding="utf-8").splitlines()[:3])
+    assert "От подключения пакета до первых тест-кейсов — обычно от получаса; большой документ — дольше." in head and "пятнадцать" not in head, head
+
