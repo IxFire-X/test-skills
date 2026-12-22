@@ -320,13 +320,18 @@ def _one_value_varies(cases: list[dict[str, Any]]) -> bool:
     return len({row for _holder, row in varying}) <= 1 and len({holder for holder, _row in varying}) == len(varying)  # one row, once in a step
 
 
+def _read_alike(cases: list[dict[str, Any]]) -> bool:
+    """A section of a group prints the preconditions, the priority and the folder of its first case for all of them; an imported case (``--cases``) keeps its own."""
+    return len({json.dumps([case["preconditions"], case["priority"], case["management"]["folder"]], ensure_ascii=False) for case in cases}) == 1
+
+
 def shown_groups(document: dict[str, Any]) -> list[dict[str, Any]]:
-    """The parameter groups shown as one section: those whose cases differ in at most one value of their inputs.  The others are shown case by case;
-    the canonical keeps the group."""
+    """The parameter groups shown as one section: those whose cases differ in at most one value of their inputs and read the same in what the section prints (``_read_alike``).  The others
+    are shown case by case; the canonical keeps the group."""
     groups = param_groups(document)
     if not groups or SLOT in json.dumps(document, ensure_ascii=False):  # a text of the document holds the mark of the slot: nothing is folded
         return []
-    return [group for group in groups if _one_value_varies(group["cases"])]
+    return [group for group in groups if _one_value_varies(group["cases"]) and _read_alike(group["cases"])]
 
 
 def _grouped_cases(document: dict[str, Any], labels: dict[str, Any] | None = None) -> list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]]:
