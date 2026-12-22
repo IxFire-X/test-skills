@@ -16,7 +16,7 @@ import re
 import uuid
 from typing import Any, Mapping, Sequence
 
-from tools import execution_gate, run_lock
+from tools import doc_pictures, execution_gate, run_lock
 from tools.confined_output import is_reparse as _is_reparse, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
 from tools.digests import digest_bytes as _digest_bytes, json_digest
@@ -387,6 +387,8 @@ def _read_docs(project: Path, docs: list[str] | None) -> tuple[list[dict[str, st
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError as error:
+            if doc_pictures.not_text(data):
+                raise ValueError(f"DOCS_ENCODING: {rel} — не текст (Word, PDF или картинка); fix: {doc_pictures.NOT_TEXT_FIX}") from error
             raise ValueError(f"DOCS_ENCODING: {rel} не в UTF-8; fix: сохраните документ в кодировке UTF-8 и повторите команду") from error
         texts[rel] = text
         entry = {"path": rel, "sha256": _digest_bytes(data), "content": text}

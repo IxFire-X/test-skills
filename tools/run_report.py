@@ -19,14 +19,14 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, case_selection, execution_gate, fixes, output_guard, pult, pult_page
+from tools import call_trace, carry, case_selection, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
 from tools.marker_notes import marker_notes, parse_note
 from tools.pause_text import shown_words
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
-from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_views
+from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import frozen_digests
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
@@ -2581,6 +2581,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
         f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
+        *([f"- {report['pictures']}"] if report.get("pictures") else []),
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
         *([] if report.get("carried_cases") else _repeat_lines(report)),
         *([_own_tests_line(report["own_tests_of_earlier_runs"])] if report.get("own_tests_of_earlier_runs") else []),
@@ -2752,10 +2753,12 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed)
     facts = page.get("facts") or {}
     questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state)), facts)
+    pictures = doc_pictures.of_bytes(run_documents(root, last, state)) if last else []
+    questions = doc_pictures.with_questions(questions, pictures, NO_QUESTIONS)
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state), "analyst_other": other_questions(questions),
-                                      "analyst_file": questions != NO_QUESTIONS, "page": page, "said": facts.get("said")}).encode("utf-8"),  # the count is for the text only
+                                      "analyst_file": questions != NO_QUESTIONS, "page": page, "said": facts.get("said"), "pictures": doc_pictures.report_line(pictures)}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     return outputs, page_name, page_data

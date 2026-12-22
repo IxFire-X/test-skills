@@ -1453,7 +1453,9 @@ def context_filter(
                                   f"документ задачи нельзя исключить: уберите «{pattern}» из .skillsrc paths.exclude или сузьте шаблон")
             size = int(item.get("size", 0))
             if size > byte_budget:  # a task document is never cut, so it must fit one batch
+                inside = b"data:image/" in _read_context_file(Path(project_root).resolve(), project_path)  # a picture in the text goes to the model as letters: no «raise the limit»
                 raise ContextStop("CONTEXT_TASK_DOCUMENT_TOO_LARGE", f"{project_path}: {size} Б больше пачки {byte_budget} Б",
+                                  "Документ велик из-за картинок внутри текста: уберите их или замените ссылками на файлы и повторите scan." if inside else
                                   "разбейте документ задачи на части (по функции на документ) или поднимите .skillsrc "
                                   "limits.context_batch_bytes выше размера документа: бюджет шага limits.step_input_bytes — "
                                   "только предупреждение, предел даёт окно модели (≈ 1 МБ у рабочей модели)")

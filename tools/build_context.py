@@ -13,6 +13,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from tools import doc_pictures
 from tools.json_cli import JsonArgumentParser, emit_error
 from tools.openspec_scope import SCOPE_HEADS, SHOWN
 from tools.openspec_scope import lines as scope_lines
@@ -855,6 +856,8 @@ def build_context(
             try:
                 text = data.decode("utf-8")
             except UnicodeDecodeError as error:
+                if doc_pictures.not_text(data):
+                    raise ValueError(f"DOCS_ENCODING: {doc} — не текст (Word, PDF или картинка); fix: {doc_pictures.NOT_TEXT_FIX}") from error
                 raise ValueError(f"DOCS_ENCODING: docs file is not UTF-8: {doc}; fix: сохрани документ в UTF-8 и повтори scan") from error
             doc_entries.append(
                 {

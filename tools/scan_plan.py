@@ -26,6 +26,7 @@ from tools import (
     cases_import,
     cases_scope,
     discover_project,
+    doc_pictures,
     doc_sections,
     execution_gate,
     fixes,
@@ -504,11 +505,12 @@ def check_size(project: Path, docs: Sequence[str], automation: bool, language: s
             documents[rel] = held[rel]
             if heading := doc_sections.resolve_spec(root, raw)[1]:
                 named.setdefault(rel, []).append(heading)
+    pictures = [_row("docs:pictures", CASES, "WARN", doc_pictures.message(document), doc_pictures.fix(document)) for document in doc_pictures.of_documents(documents, root)]
     try:
         found = build_context.large_document(root, documents, named, automation, language=language)
     except (OSError, ValueError):  # a foreign .skillsrc (SkillsrcError is a ValueError): the skillsrc row says what is wrong
-        return []
-    return [*([_row("docs:size", CASES, "WARN", build_context.say(found[1], found[2]))] if found else []), *section_rows(documents, named)]
+        return pictures
+    return [*([_row("docs:size", CASES, "WARN", build_context.say(found[1], found[2]))] if found else []), *section_rows(documents, named), *pictures]
 
 
 # ---- the stages of the plan -------------------------------------------------------------------------------------------------------------------------------
