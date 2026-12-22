@@ -1190,8 +1190,9 @@ def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
     return attempt_id, False, None
 
 
-def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> tuple[str, str | None]:
-    """What ``next`` adds to its command, and for the plan with no source the reason it carries nothing (:func:`plan_source`), as ``(flag, reason)``;
+def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> tuple[str, str | None, str | None]:
+    """What ``next`` adds to its command, for the plan with no source the reason it carries nothing (:func:`plan_source`), and the words of a source that was
+    left before its review, as ``(flag, reason, note)``;
     the flag: ``--reuse-from`` of the run the suggestion of the scan (``marker_reuse_suggestion``) offers for *stage*, and for the
     plan, where it offers none, the run the plan carries cases from (:func:`plan_source`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
@@ -1200,7 +1201,7 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
     from tools.run_scan import command_token
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
-    found = reason = None
+    found = reason = note = None
     runs: list[Path] | None = None
     if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
         with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
@@ -1211,9 +1212,10 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
                 attempt_id, asked, source = _taken_from(run_root)
                 suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source, runs=runs) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id, runs=runs)
             found = (suggestion or {}).get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in (suggestion or {}).get("stages") or []) else None
+            note = suggestion.get("left") if found else None
         if not found and stage == "plan":
             found, reason = plan_source(run_root, runs=runs)
-    return (f" --reuse-from {command_token(found)}" if found else ""), reason
+    return (f" --reuse-from {command_token(found)}" if found else ""), reason, note
 
 
 # ---- what a repeat takes: the verdict ------------------------------------------------------------------------------------------------------

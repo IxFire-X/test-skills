@@ -161,6 +161,8 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         result["next_command"] = command + (" --transport-attempts 2" if result.get("answer_refused") else "")  # the answer before was refused: this one is the retry
         if said[1]:
             result["carry_reason"] = said[1]  # the plan of a repeat is asked in full: why no case is carried
+        if said[2]:
+            result["reuse_note"] = said[2]  # the run the call is repeated from was left before the review of its cases
         from tools.next_step import model_id_advice  # up the layers
 
         if advice := model_id_advice(result):
@@ -177,17 +179,18 @@ def next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon
 
 
 def _next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon: str | None = None,
-                  reuse: Mapping[str, Any] | None = None) -> tuple[str | None, str | None]:
-    """:func:`next_command` and, for the plan that carries no case from an earlier run, the reason — one search of the earlier runs gives both."""
+                  reuse: Mapping[str, Any] | None = None) -> tuple[str | None, str | None, str | None]:
+    """:func:`next_command`, for the plan that carries no case from an earlier run the reason, and the words of a source left before its review — one search of the
+    earlier runs gives all."""
     verb, stage = step.get("verb"), step.get("stage")
     if verb in ("prepare", "submit") and stage:
         from tools.carry import reuse_advice
 
-        flag, reason = reuse_advice(run_root, verb, stage, reuse)
-        return f"{printed(sys.executable)} -m tools.api {verb} --run-root {printed(run_root)} --stage {printed(stage)}" + flag, reason
+        flag, reason, note = reuse_advice(run_root, verb, stage, reuse)
+        return f"{printed(sys.executable)} -m tools.api {verb} --run-root {printed(run_root)} --stage {printed(stage)}" + flag, reason, note
     if verb in ("finish", "report"):
-        return f"{printed(sys.executable)} -m tools.run_pipeline {verb} --project {printed(project)} --run {printed(run_root.name)}" + (f" --abandon {abandon}" if abandon and verb == "finish" else ""), None
-    return None, None
+        return f"{printed(sys.executable)} -m tools.run_pipeline {verb} --project {printed(project)} --run {printed(run_root.name)}" + (f" --abandon {abandon}" if abandon and verb == "finish" else ""), None, None
+    return None, None, None
 
 
 def _scope_mismatch(run_root: Path, attempt_id: str) -> str | None:
