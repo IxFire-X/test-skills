@@ -49,7 +49,7 @@ def only_tests(tmp_path: Path) -> Path:
 
 
 def no_source(tmp_path: Path) -> Path:
-    return _java(tmp_path, **{"server/Main.java": "class Main {}\n"})
+    return _java(tmp_path, **{"server/Main.java": "class Main {}\n", "client/Main.java": "class Main {}\n"})  # two folders of code, neither a source root discovery knows
 
 
 def _ready(project: Path, profile: str = "cases-only-v1", target: str | None = None) -> dict[str, Any]:

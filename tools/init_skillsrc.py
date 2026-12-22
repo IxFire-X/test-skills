@@ -9,21 +9,21 @@ import os
 import re
 import sys
 from pathlib import Path, PureWindowsPath
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from tools.digests import digest_bytes as _digest
 
 if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
-    from .discover_project import SOURCE_SUFFIXES, _ok, _source_dir_has_code, discover_project
+    from .discover_project import SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
     from .schema_validation import StrictJsonError, load_json_strict
-    from .stack_catalog import NO_MODULE_ERRORS, is_ignored_path, no_module_text
+    from .stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text
     from .skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 else:
     from confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
-    from discover_project import SOURCE_SUFFIXES, _ok, _source_dir_has_code, discover_project
+    from discover_project import SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
     from schema_validation import StrictJsonError, load_json_strict
-    from stack_catalog import NO_MODULE_ERRORS, is_ignored_path, no_module_text
+    from stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text
     from skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 
 
@@ -526,6 +526,53 @@ def _code_folder(root: Path, base: str, code: str | None) -> bool:
     return folder is not None and folder.is_dir()
 
 
+NOT_THE_CODE = frozenset({"tests", "test", "testing", "docs", "doc", "documentation", "examples", "example", "samples", "scripts", "benchmarks", "benchmark", "tools", "ci", "migrations", "fixtures", "e2e"})
+NOT_LOOSE_CODE = frozenset({"setup.py", "conftest.py", "manage.py", "noxfile.py", "fabfile.py", "__init__.py"})  # files of a module root that are no code of the application
+
+
+def _code_folders(root: Path, module: Mapping[str, Any], modules: list[Any]) -> tuple[list[str], bool]:
+    """``(the folders right below the module that hold code of its language, whether code also lies loose beside them)`` — not its tests, docs or scripts, not an ignored folder, not one of another module."""
+    base = root / str(module.get("root") or ".")
+    suffixes = SOURCE_SUFFIXES.get((module.get("stack") or {}).get("language"), frozenset().union(*SOURCE_SUFFIXES.values()))
+    others = [str(other.get("root") or ".") for other in modules if other is not module]
+    try:
+        entries = sorted(base.iterdir())
+    except OSError:
+        return [], False
+    folders: list[str] = []
+    for entry in entries:
+        name, parents = entry.name, _parts(root, base)
+        here = "/".join((*parents, name))
+        if (name.casefold() not in NOT_THE_CODE and name != "src" and not name.startswith(".")  # ``src`` is judged by discovery: it is here only when it holds tests alone and _usable_dir(root, entry) and not is_ignored_dir(parents, name)
+                and not any(other == here or other.startswith(here + "/") for other in others) and _source_dir_has_code(root, entry, suffixes)):
+            folders.append(name)
+    loose = any(entry.suffix in suffixes and entry.name not in NOT_LOOSE_CODE and not _is_reparse(entry) and _ok(root, entry) and entry.is_file() for entry in entries)
+    return folders, loose
+
+
+def with_code_folders(root: Path, discovery: Mapping[str, Any], take: bool, answered: Iterable[str] = ()) -> tuple[dict[str, Any], list[tuple[str, str]]]:
+    """*discovery* with the folders of code of the modules whose sources it did not find (``app`` of a FastAPI backend).  *take* (a run of cases only): one folder and no code beside it is taken (``paths.source``)
+    and said — ``(module, folder)``.  Else the question stays and names the folders of this module (never a module of tests only: its code is here); no code at all leaves it as it was.  A question the person
+    has answered (*answered*) is left as it is: the answer wins."""
+    modules = copy.deepcopy(list(discovery.get("modules", [])))
+    by_id = {str(module.get("id")): module for module in modules if isinstance(module, dict)}
+    questions: list[Any] = []
+    taken: list[tuple[str, str]] = []
+    for question in discovery.get("questions", []):
+        field = str(question.get("field", "")) if isinstance(question, Mapping) else ""
+        module = by_id.get(field.split(".")[1]) if field.endswith(".paths.source") else None
+        folders, loose = _code_folders(root, module, modules) if module is not None else ([], False)
+        if take and len(folders) == 1 and not loose and str(question.get("id")) not in set(answered):  # an answer of the person wins
+            module["paths"] = {**(module.get("paths") or {}), "source": folders}
+            taken.append((str(module["id"]), folders[0]))
+        elif folders or loose:
+            options = [{"id": name, "value": name, "evidence": [f"{name}:code"]} for name in folders] or [{"id": "provide-source-root", "value": "provide-source-root", "evidence": ["code:module-root"]}]
+            questions.append({**question, "options": options})
+        else:
+            questions.append(question)
+    return {**discovery, "modules": modules, "questions": questions}, taken
+
+
 _ONLY_AUTOTESTS = (".stack.build_tool", ".test.framework")  # cases are written and reviewed with no build and no run: neither is asked, so neither is written
 
 
@@ -549,6 +596,14 @@ def for_cases_only(root: Path, discovery: Mapping[str, Any], selected: str | Non
                 continue
         questions.append(question)
     return {**discovery, "questions": questions}
+
+
+def _of_the_task(found: list[tuple[str, str]], discovery: Mapping[str, Any], selected: str | None) -> list[tuple[str, str]]:
+    """The rows of *found* that are of the module of the task (all when none is named)."""
+    from tools.module_ids import current_id
+
+    chosen = None if selected is None else current_id([module for module in discovery.get("modules", []) if isinstance(module, Mapping)], selected)
+    return [row for row in found if chosen is None or row[0] == chosen]
 
 
 def _unasked_builds(discovery: Mapping[str, Any], existing: Mapping[str, Any] | None, selected: str | None) -> list[tuple[str, list[tuple[str, str]]]]:
@@ -656,7 +711,11 @@ def answers_hint(project: Path, questions: list[Any], module: str | None = None)
     from tools.run_pipeline import printed
 
     first = next((item for item in questions if isinstance(item, Mapping) and item.get("options")), {"id": "<id вопроса>", "options": [{"id": "<id варианта>"}]})
-    example = "<папка исходников от корня модуля>" if str(first.get("field", "")).endswith(".paths.source") else first["options"][0]["id"]
+    field, example = str(first.get("field", "")), first["options"][0]["id"]
+    if field.endswith(".paths.source") and example == "provide-source-root":
+        example = "<папка исходников от корня модуля>"
+    elif field.endswith(".paths.context"):
+        example = NO_CODE[0]  # an answer the module takes: never a folder of another module
     return (f'файл ответов — JSON-объект {{"<id вопроса>": "<id варианта или путь>"}}, например {{"{first["id"]}": "{example}"}}; сохраните его внутри проекта '
             f'(например .pilot-runs/init/answers.json) и повторите: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}'
             + (f" --module {printed(module)}" if module else "") + " --answers <файл> --write")
@@ -745,17 +804,20 @@ def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, 
     """*autotests* False — a run of cases only: what only autotests need is not asked (``for_cases_only``); *code* — the folder of the code the request named."""
     notes: list[str] = []
     builds: list[tuple[str, list[tuple[str, str]]]] = []
+    taken: list[tuple[str, str]] = []
     receipt = _ensure_skillsrc(project_dir, answers, write, replacement_approval=replacement_approval,
-                               immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes, autotests=autotests, code=code, builds=builds)
+                               immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes, autotests=autotests, code=code, builds=builds, taken=taken)
     if builds:
         receipt["_builds"] = builds
+    if taken:
+        receipt["_taken"] = taken
     if notes and receipt.get("status") in {"created", "updated", "preview", "unchanged"}:
         receipt["warnings"] = list(receipt.get("warnings") or []) + notes
     return receipt
 
 
 def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str],
-                     autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]]) -> dict[str, Any]:
+                     autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]]) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
     try:
         discovery = discover_project(root)
@@ -795,7 +857,10 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     working_discovery = copy.deepcopy(discovery)
     if not autotests:
         builds.extend(_unasked_builds(discovery, existing, selected_module))
-        if existing is None or module_absent(existing, selected_module):  # only what is about to be written: a file that is there is read as it is
+    if existing is None or module_absent(existing, selected_module):  # only what is about to be written: a file that is there is read as it is
+        working_discovery, found = with_code_folders(root, working_discovery, not autotests, answers)
+        taken.extend(_of_the_task(found, discovery, selected_module))
+        if not autotests:
             working_discovery = for_cases_only(root, working_discovery, selected_module, code)
     declared_existing = {
         str(module.get("id"))

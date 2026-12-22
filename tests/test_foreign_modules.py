@@ -17,13 +17,16 @@ POM = "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactI
 
 
 def _module(root: Path, name: str, *, sources: bool = True) -> None:
-    """A Python module; without ``sources`` its source folder is a question (code lies in ``run/``, not in ``src/``)."""
+    """A Python module; without ``sources`` its source folder is a question (code lies in ``run/`` and ``tool/``, not in ``src/``: one folder of code would be taken without a question)."""
     folder = root / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "pyproject.toml").write_text(PYPROJECT.format(name.replace("/", "-")), encoding="utf-8")
     place = folder / ("src" if sources else "run")
     place.mkdir(exist_ok=True)
     (place / "mod.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    if not sources:
+        (folder / "tool").mkdir(exist_ok=True)
+        (folder / "tool" / "mod.py").write_text("def g():\n    return 2\n", encoding="utf-8")
 
 
 def _click_like(tmp_path: Path) -> Path:

@@ -13,7 +13,7 @@ from tools import init_skillsrc, ready
 
 DOC = "docs/req.md"
 TEXT = "# Требования\n\nFR-1. Система возвращает список.\n"
-PROJECT = "[project]\nname = 'x'\n"
+PROJECT = "[project]\nname = 'x'\ndependencies = ['pytest']\n"  # the test runner is in the build file: it is no question here
 
 
 def _backend(tmp_path: Path, *folders: str, loose: bool = False) -> Path:
@@ -45,13 +45,12 @@ def _source(project: Path) -> list[str] | None:
     return next(module for module in modules if module["id"] == "backend").get("paths", {}).get("source")
 
 
-@pytest.mark.parametrize("profile", ["cases-only-v1", "local-pilot-v1"])
-def test_one_folder_of_code_is_taken_and_said(tmp_path: Path, profile: str) -> None:
+def test_one_folder_of_code_is_taken_and_said(tmp_path: Path) -> None:
     project = _backend(tmp_path, "app")
-    report = _ready(project, profile)
+    report = _ready(project)
     assert not [row for row in report["checks"] if row["level"] == "STOP" and row["id"] in ("skillsrc", "module")], report["checks"]
     assert [row["message"] for row in report["checks"] if row["id"] == "skillsrc:code-folder"] == ["Код модуля backend: папка app — других папок с кодом в нём нет."]
-    assert init_skillsrc.ensure_skillsrc(project, {}, write=True, selected_module="backend", autotests=profile == "local-pilot-v1")["status"] == "created"
+    assert init_skillsrc.ensure_skillsrc(project, {}, write=True, selected_module="backend", autotests=False)["status"] == "created"
     assert _source(project) == ["app"]
 
 
@@ -62,6 +61,18 @@ def test_several_folders_of_code_are_named_by_the_question_and_only_folders_of_t
     assert '"module:backend:paths.source": "app"' in stop["fix"], stop["fix"]
 
 
+def test_autotests_ask_about_the_one_folder_and_offer_it_not_a_folder_of_another_module(tmp_path: Path) -> None:
+    stop = _stop(_ready(_backend(tmp_path, "app"), "local-pilot-v1"))
+    assert "где лежит исходный код модуля backend" in stop["message"] and "Папки с кодом в модуле: app" in stop["message"], stop["message"]
+    assert '"module:backend:paths.source": "app"' in stop["fix"] and "frontend" not in stop["message"] + stop["fix"], stop
+
+
+def test_an_answer_of_the_person_is_taken_for_a_question_the_package_would_answer_itself(tmp_path: Path) -> None:
+    project = _backend(tmp_path, "app")  # one folder: taken without a question — unless the person, or an older instruction, answers it
+    answered = init_skillsrc.ensure_skillsrc(project, {"module:backend:paths.source": "app"}, write=True, selected_module="backend", autotests=False)
+    assert answered["status"] == "created" and _source(project) == ["app"], answered
+
+
 def test_the_answer_of_several_folders_is_taken_by_init(tmp_path: Path) -> None:
     project = _backend(tmp_path, "app", "worker")
     answered = init_skillsrc.ensure_skillsrc(project, {"module:backend:paths.source": "app,worker"}, write=True, selected_module="backend", autotests=False)
@@ -69,7 +80,8 @@ def test_the_answer_of_several_folders_is_taken_by_init(tmp_path: Path) -> None:
 
 
 def test_code_beside_the_folders_leaves_the_question(tmp_path: Path) -> None:
-    assert "paths.source" in _stop(_ready(_backend(tmp_path, "app", loose=True)))["message"]
+    message = _stop(_ready(_backend(tmp_path, "app", loose=True)))["message"]
+    assert "где лежит исходный код модуля backend" in message and "Папки с кодом в модуле: app" in message, message
 
 
 def test_the_example_of_a_question_about_the_code_of_another_module_is_no_folder_of_it(tmp_path: Path) -> None:
@@ -77,3 +89,18 @@ def test_the_example_of_a_question_about_the_code_of_another_module_is_no_folder
     stop = _stop(_ready(project))
     assert '"module:backend:paths.context": "no-application-code"' in stop["fix"], stop
     assert '": "frontend"' not in stop["fix"], stop["fix"]
+
+
+def test_a_folder_that_holds_another_module_is_no_code_of_the_outer_one(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    write(project, DOC, TEXT)
+    write(project, "pyproject.toml", PROJECT)
+    write(project, "app/main.py", "X = 1\n")
+    write(project, "tests/test_app.py", "def test_x():\n    pass\n")
+    write(project, "packages/tool/pyproject.toml", PROJECT)
+    write(project, "packages/tool/src/tool.py", "X = 1\n")
+    receipt = init_skillsrc.ensure_skillsrc(project, {}, write=True, selected_module="root", autotests=False)
+    assert receipt["status"] == "created", receipt
+    modules = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))["modules"]
+    assert next(module for module in modules if module["id"] == "root")["paths"]["source"] == ["app"]
+

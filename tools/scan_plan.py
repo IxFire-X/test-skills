@@ -152,7 +152,9 @@ def _question_text(questions: Any) -> str:
     first = next((item for item in questions or [] if isinstance(item, Mapping)), {})
     field = str(first.get("field", "?"))
     if field.endswith(".paths.source"):
-        return f"пакет не нашёл, где лежит исходный код модуля {shown_word(field.removeprefix('modules.').removesuffix('.paths.source'), '.skillsrc: id модуля')}. Скажите агенту папку исходников (от корня модуля)."
+        folders = [shown_word(item.get("id"), "папка кода") for item in first.get("options") or [] if isinstance(item, Mapping) and item.get("id") != "provide-source-root"]
+        named = f" Папки с кодом в модуле: {', '.join(folders)} — назовите нужные через запятую." if folders else ""
+        return f"пакет не нашёл, где лежит исходный код модуля {shown_word(field.removeprefix('modules.').removesuffix('.paths.source'), '.skillsrc: id модуля')}. Скажите агенту папку исходников (от корня модуля).{named}"
     if not field.endswith(".test.framework"):
         return f"пакет не смог сам определить настройку проекта ({shown_word(field, '.skillsrc: поле вопроса')}). Скажите агенту, что указать."
     options = ", ".join(str(item.get("id")) for item in first.get("options") or [] if isinstance(item, Mapping))
@@ -162,8 +164,15 @@ def _question_text(questions: Any) -> str:
 def check_skillsrc(project: Path, module: str | None = None, autotests: bool = True, code: str | None = None) -> list[dict[str, Any]]:
     """Validity of .skillsrc and its drift from the project, through the existing init flow (no write)."""
     builds: list[tuple[str, list[tuple[str, str]]]] = []
-    rows = _skillsrc_rows(project, module, autotests, code, builds)
-    return rows + [_build_tool_row(name, files) for name, files in builds]
+    taken: list[tuple[str, str]] = []
+    rows = _skillsrc_rows(project, module, autotests, code, builds, taken)
+    return rows + [_code_folder_row(name, folder) for name, folder in taken] + [_build_tool_row(name, files) for name, files in builds]
+
+
+def _code_folder_row(module: str, folder: str) -> dict[str, Any]:
+    """The one folder of code a module has, taken without a question: the person is told which."""
+    whose = "Код проекта" if module == "root" else f"Код модуля {shown_word(module, '.skillsrc: id модуля')}"
+    return _row("skillsrc:code-folder", CASES, "OK", f"{whose}: папка {shown_word(folder, 'папка кода')} — других папок с кодом в нём нет.")
 
 
 def _build_tool_row(module: str, files: Sequence[tuple[str, str]]) -> dict[str, Any]:
@@ -174,7 +183,7 @@ def _build_tool_row(module: str, files: Sequence[tuple[str, str]]) -> dict[str, 
     return _row("skillsrc:build-tool", EXECUTION, "OK", f"Сборщик: {where}в проекте есть и {said}. Для кейсов это неважно — не спрашиваю. Для автотестов уточнить, какой из них рабочий.")
 
 
-def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]]) -> list[dict[str, Any]]:
+def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]]) -> list[dict[str, Any]]:
     unreadable = skillsrc_manifest.skillsrc_file_problem(Path(project) / ".skillsrc")  # the scan's SKILLSRC_UNREADABLE, seen here first
     if unreadable is not None:
         return [_row("skillsrc", CASES, "STOP", f"SKILLSRC_UNREADABLE: {unreadable}", fixes.fix_for("SKILLSRC_UNREADABLE"))]
@@ -192,6 +201,7 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
                      "значения этих ключей (в JSON): " + " | ".join(keys), {"legacy_yaml_keys": keys})]
     receipt = init_skillsrc.ensure_skillsrc(Path(project), {}, write=False, selected_module=module, autotests=autotests, code=code)
     builds.extend(receipt.get("_builds") or [])
+    taken.extend(receipt.get("_taken") or [])
     status = receipt.get("status")
     if receipt.get("_appended") and status in {"preview", "needs_input"}:  # the file has no module of the task: scan adds it, the written ones stay
         if status == "preview":
@@ -275,7 +285,8 @@ def proposed_modules(project: Path, selected: str | None = None, known_only: boo
     if known_only and selected is not None:
         if module_ids.select(discovery.get("modules", []), selected) is None:  # a name the project does not know: no question about the others, select_module says so
             return []
-    if not autotests:  # as the first scan writes it: what only autotests need is not asked
+    discovery, _taken = init_skillsrc.with_code_folders(root, discovery, not autotests)  # as the first scan writes it: of cases only, the one folder of code is its sources
+    if not autotests:  # and what only autotests need is not asked
         discovery = init_skillsrc.for_cases_only(root, discovery, selected, code)
     discovery, _omitted = init_skillsrc.omit_foreign_open(discovery, selected)  # a module outside the task with a question is not written
     return list(skillsrc_manifest.normalize_skillsrc(init_skillsrc.compile_skillsrc(discovery, init_skillsrc.not_selected_defaults(discovery, selected)[0], root))["modules"])
