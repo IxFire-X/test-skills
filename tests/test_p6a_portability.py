@@ -298,6 +298,14 @@ def test_the_paths_of_a_recorded_folder_are_compared_as_words(root: str, monkeyp
     assert executable == expected and cwd == module and str(module) == separator.join((root, "api"))
 
 
+def test_status_of_a_moved_run_does_not_send_to_materialize(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = prepared_project(tmp_path)
+    target = tmp_path / "copy"
+    shutil.copytree(project, target)
+    code, answer = _call(["status", "--project", str(target), "--run", run_root.name], capsys)
+    assert code == 0 and answer["next"]["verb"] == "scan", answer.get("next")
+
+
 def test_a_link_in_place_of_a_folder_of_the_run_is_not_read(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:
     _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
     outside = tmp_path / "outside"
