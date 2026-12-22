@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import pytest
 
 from tests import helpers_mode_b
+from tests.helpers_project import CSV
+from tests.helpers_run import batch_stage, csv_to_generator
 from tests.p4_flow import flow_args
 from tests.test_phase2_scan import _project
 from tests.test_scan_exclusions import _write
@@ -26,6 +28,11 @@ def _no_new_form(former: pytest.MonkeyPatch) -> None:
 
 def _no_route(former: pytest.MonkeyPatch) -> None:
     former.setattr(secret_rules, "_LOOSE_CODE", frozenset())
+
+
+def _no_headers(former: pytest.MonkeyPatch) -> None:
+    former.setattr(secret_rules, "header_spans", lambda text: iter(()))
+    former.setattr(secret_rules, "_header_places", lambda text, *, code: iter(()))
 
 
 def _former(former: pytest.MonkeyPatch, rules=_no_new_form) -> None:
@@ -104,3 +111,15 @@ def test_a_former_run_under_repair_is_closed_and_not_called_changed() -> None:
              "drift": {"changed": ["src/a.py"], "rules_changed": True}, "repair_files": [stages.RULES_UPDATED]}
     said = stages.next_action(facts)
     assert said["state"] == "closure" and said["recovery"].startswith(UPDATED) and "изменил" not in said["recovery"]
+
+
+def test_a_former_import_with_a_cookie_goes_on_and_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    text = CSV.replace("аргументами «a» и «b»", "заголовком Cookie: JSESSIONID=" + "9F8E7D6C5B4A32" + "10FEDCBA")
+    with monkeypatch.context() as former:
+        _former(former, _no_headers)
+        run = csv_to_generator(tmp_path, former, text)
+    root, project = run["root"], run["project"]
+    assert api.main(["prepare", "--run-root", str(root), "--stage", batch_stage(run)]) == 0, capsys.readouterr().out
+    finished = _answer(capsys, lambda: run_pipeline.cmd_finish(SimpleNamespace(project=str(project), run=root.name, abandon="LEFT_BEFORE_REVIEW")))
+    report = _answer(capsys, lambda: run_pipeline.cmd_report(SimpleNamespace(project=str(project), run=root.name)))
+    assert finished["status"] == "ok" and report["status"] == "ok", (finished, report)
