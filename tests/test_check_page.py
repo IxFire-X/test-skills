@@ -66,7 +66,7 @@ def test_the_report_of_a_check_of_cases_leads_to_its_page(tmp_path: Path, monkey
     assert code == 0 and (root / "check.html").is_file() and f".pilot-runs/{root.name}/check.html" in said, said
 
 
-FORMER = ("Документ изменили после начала проверки: замечания — о прежней версии. Нужна проверка новой — скажите агенту проверить ещё раз.")
+FORMER = ("Документ или выгрузку изменили после начала проверки: замечания — о прежней версии. Нужна проверка новой — скажите агенту проверить ещё раз.")
 
 
 @pytest.mark.parametrize(("waiting", "changed"), [(_answered, "docs/spec.md"), (_answered, "cases/zephyr.csv"), (_marked, "docs/spec.md")],
