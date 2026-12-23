@@ -2811,12 +2811,6 @@ def write_report(project: Path, run_id: str) -> list[str]:
     return _reading(project, run_id, _write_report)
 
 
-def report_files(project: Path, run_id: str) -> dict[str, bytes]:
-    """What ``write_report`` writes — the three files and, under its name in ``published/``, the page of the acceptance — as bytes, nothing written (the run is only read)."""
-    files, page_name, page_data = _outputs(Path(project).resolve(), run_id)
-    return {**files, **({page_name: page_data} if page_name and page_data else {})}
-
-
 def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> Any:
     from tools import pilot_state
 

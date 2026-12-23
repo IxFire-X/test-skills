@@ -8,7 +8,6 @@ the cut).
 """
 from __future__ import annotations
 
-import copy
 import fnmatch
 import hashlib
 import json
@@ -32,8 +31,6 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     REWORK_STAGE as _REWORK_STAGE,
     SKELETON_KIND as _SKELETON_KIND,
     canonical_bytes as _canonical_bytes,
-    canonical_digest as _digest,
-    closure_cache,
     closure_cached,
     derive_state, head_behind,
     frozen_baseline,

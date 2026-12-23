@@ -1925,12 +1925,6 @@ def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_i
                   {"carried_operations": pasted_operations(proved, other), "carried_cases": pasted_cases(proved, other)})
 
 
-def paste_carried(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Any) -> tuple[Any, list[str]]:
-    """The answer of a model for the batch *batch_id* with the carried part glued to it where the batch is a mixed one (``paste_checked``): the value and what the glue told."""
-    pasted = paste_checked(root, attempt_id, state, batch_id, value)
-    return pasted.value, pasted.filled
-
-
 def check_needs(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Mapping[str, Any], transport_attempts: Any) -> None:
     """The answer for a mixed batch (the part glued) holds a case of its own for every requirement it must write (``unmet_fresh``: refused on the retry too) and what was
     named to its generator, or it is refused once (``refuse_unmet``); the one retry the stage has (``--transport-attempts 2``) is not refused for the second: what is still
