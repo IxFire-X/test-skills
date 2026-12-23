@@ -522,8 +522,9 @@ def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes],
 
 
 def pickable(report: Mapping[str, Any]) -> bool:
-    """Whether the page of the run offers the choice of cases: a closed run of cases whose set the review accepted, whole or in part — the runs ``select`` takes."""
-    return (report.get("policy_profile") == PROFILE_CASES_ONLY and (report.get("counts") or {}).get("completion") is not None
+    """Whether the page of the run offers the choice of cases: a closed run of cases whose set the review accepted, whole or in part, read in the folder it was made in —
+    the runs ``select`` takes."""
+    return (report.get("policy_profile") == PROFILE_CASES_ONLY and not report.get("moved_run") and (report.get("counts") or {}).get("completion") is not None
             and (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL"))
 
 
