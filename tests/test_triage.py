@@ -179,4 +179,133 @@ def test_triage_writes_only_its_names(tmp_path: Path, capsys) -> None:
 
     after = _files(run_root)
     changed = {name for name in after if before.get(name) != after[name]}
-    assert changed == {"triage.json", "incoming/triage.json"} and set(before) <= set(after)
+    assert changed == {"triage.json", "incoming/triage.json", "published/defects/D1.md"} and set(before) <= set(after)
+
+
+# --- the causes, the drafts and the report -------------------------------------------------------------------------------------------------------
+
+DOCUMENT = {"source_requirements": [{"source_requirement_id": "R1", "text": "An owner is created with the answer 201."}],
+            "test_cases": [{"case_id": "TC-1", "title": "Create an owner", "preconditions": ["The stand is up."],
+                            "steps": [{"action": "Send the form of the owner.", "test_data": "name: Ann", "expectations": [{"text": "The answer is 201."}]}]}]}
+TOKEN = "Qm7kP2xLw9ZrT4vBn8cY6sHd3fJg5aKe1uXoIqMtNpRz"  # 44 signs of no meaning
+BASIC, SESSION = "dXNlcjpwYXNzd29yZDEyMw==", "9F3A1C0B7E5D4A2F8C6B0E1D3A5F7C9B"
+
+
+def _groups(*rows: dict) -> list[dict]:
+    return ft.build_input(list(rows), names=NAMES, cases=CASES, requirements=REQUIREMENTS, judged={}, test_files=[], source_files=[])[1]
+
+
+def _result(verdicts: list[dict], *rows: dict, **counts) -> dict:
+    return {"causes": ft.causes({"verdicts": verdicts}, _groups(*rows)), "silent": 0, "omitted": 0, "warnings": [], **counts}
+
+
+def test_tests_of_one_place_are_one_cause() -> None:
+    rows = [_row("F::a"), _row("F::b"), _row("F::c")]
+
+    causes = ft.causes({"verdicts": [_verdict("G1"), _verdict("G2"), _verdict("G3", line=13)]}, _groups(*rows))
+
+    assert [(cause["id"], cause["line"], cause["tests"]) for cause in causes] == [("D1", 12, ["T.a", "T.b"]), ("D2", 13, ["T.c"])]
+
+
+def test_the_report_says_the_words_of_the_plan() -> None:
+    rows = [_row("F::a"), _row("F::b"), _row("F::c")]
+    verdicts = [_verdict("G1"), _verdict("G2", side="test", file="tests/test_owners.py", line=3, wrong="the test sends no date"),
+                _verdict("G3", side="unclear", file=None, line=None, wrong="the message says nothing", requirement=None)]
+
+    lines = ft.report_section(_result(verdicts, *rows, silent=2))
+
+    text = "\n".join(lines)
+    assert lines[0].startswith("> Разбор упавших тестов (вывод модели, не проверка")
+    assert "D1 — виновато приложение (уверенность высокая): `src/app/Owners.java:12` — the answer is 200. Требование R1. Упали тесты: 1. Черновик: published/defects/D1.md" in text
+    assert "T1 — виноват тест: `tests/test_owners.py:3` — the test sends no date. Пакет проверки не правит." in text
+    assert "Не определить: the message says nothing" in text and "Стенд не ответил: 2 тестов." in text
+
+
+def test_the_draft_names_the_defect_and_leads_to_its_case() -> None:
+    cause = ft.causes({"verdicts": [_verdict("G1")]}, _groups(_row("F::a", message="expected 201 but was 200")))[0]
+
+    text = ft.draft_text(cause, DOCUMENT)
+
+    assert text.startswith("Черновик. Пакет в баг-трекер ничего не отправил: проверьте и перенесите сами.\n")
+    for part in ("Owner is not created", "Send the form of the owner", "name: Ann", "The answer is 201", "An owner is created with the answer 201", "expected 201 but was 200",
+                 "`src/app/Owners.java:12`", "вывод модели"):
+        assert part in text, part
+
+
+def test_an_opaque_bearer_basic_and_cookie_are_hidden_in_a_draft() -> None:
+    message = f"the request sent Authorization: Bearer {TOKEN} and Authorization: Basic {BASIC}"
+    wrong = f"the stand takes Cookie: JSESSIONID={SESSION}"
+    result = _result([_verdict("G1", wrong=wrong, title=f"Authorization: Bearer {TOKEN}")], _row("F::a", message=message))
+
+    texts = [json.dumps(result, ensure_ascii=False), ft.draft_text(result["causes"][0], DOCUMENT), "\n".join(ft.report_section(result))]
+
+    for secret in (TOKEN, BASIC, SESSION):
+        assert [secret in text for text in texts] == [False, False, False], secret
+
+
+def test_model_words_in_a_draft_are_one_inert_line() -> None:
+    words = "![x](https://h.example/?d=1) !https://h.example/x.png! [a|https://h.example]\u202e\n## head <img src=//h.example/y>"
+    result = _result([_verdict("G1", wrong=words, title=words)], _row("F::a"))
+
+    draft = ft.draft_text(result["causes"][0], DOCUMENT)
+    report = "\n".join(ft.report_section(result))
+
+    for text in (draft, report):
+        assert "https://" not in text and "\u202e" not in text and "![x]" not in text and "<img" not in text
+        assert not any(line.lstrip("> ").startswith("## head") for line in text.split("\n"))
+
+
+@pytest.mark.parametrize(("said", "kept"), [("to 10.1.2.3:8080 and db.corp.local:5432 failed", "to <адрес> and <адрес> failed"),
+                                            ("Owners.java:12 and the version 2.5.1", "Owners.java:12 and the version 2.5.1"),
+                                            ("localhost:9000/api/x", "<адрес>/api/x")])
+def test_a_host_with_a_port_is_hidden_and_a_place_of_a_file_is_not(said: str, kept: str) -> None:
+    assert ft.words(said, 500) == kept
+
+
+def _recorded(tmp_path: Path, capsys) -> tuple[Path, Path]:
+    project, run_root = _closed(tmp_path, capsys)
+    _code, asked = _triage(project, run_root, capsys)
+    _answer(asked)
+    code, done = _triage(project, run_root, capsys, "--submit")
+    assert code == 0, done
+    return project, run_root
+
+
+def test_the_draft_takes_steps_from_the_case_and_the_fact_from_the_receipt(tmp_path: Path, capsys) -> None:
+    project, run_root = _recorded(tmp_path, capsys)
+
+    draft = (run_root / "published" / "defects" / "D1.md").read_text(encoding="utf-8")
+
+    assert draft.startswith("Черновик. Пакет в баг-трекер ничего не отправил")
+    assert "expected 201 but was 403" in draft and "Открыть каталог товаров" in draft and "`src/sample.py:2`" in draft
+
+
+def test_without_a_record_there_is_no_section(tmp_path: Path, capsys) -> None:
+    project, run_root = _closed(tmp_path, capsys)
+
+    assert ft.report_lines(project, run_root) == []
+
+
+def test_a_record_of_another_run_is_not_read(tmp_path: Path, capsys) -> None:
+    project, run_root = _recorded(tmp_path, capsys)
+    assert "D1 — виновато приложение" in "\n".join(ft.report_lines(project, run_root))
+    record = run_root / "triage.json"
+    kept = record.read_bytes()
+
+    for name in ("run_id", "execution_receipt_digest"):
+        changed = json.loads(kept.decode("utf-8"))
+        changed[name] = "0" * 32
+        record.write_bytes(json.dumps(changed).encode("utf-8"))
+        assert ft.report_lines(project, run_root) == [], name
+    record.write_bytes(b"not json")
+    assert ft.report_lines(project, run_root) == []
+
+
+def test_a_draft_the_person_changed_is_left_alone(tmp_path: Path, capsys) -> None:
+    project, run_root = _recorded(tmp_path, capsys)
+    draft = run_root / "published" / "defects" / "D1.md"
+    draft.write_bytes(b"mine\n")
+
+    code, output = _triage(project, run_root, capsys)
+
+    assert code == 0 and output["triage"] == "recorded" and draft.read_bytes() == b"mine\n"
