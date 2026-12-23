@@ -79,7 +79,7 @@ def test_no_quote_reads_nothing() -> None:
 
 
 def _context(tmp_path: Path, files: dict[str, str], left_out: str = "") -> tuple:
-    """A run whose context holds every file of *files* but *left_out*: the arguments of ``quote_sources``."""
+    """A run whose context holds every file of *files* but *left_out*: the arguments of ``quote_sources``, the plan as one of a single context is."""
     project = tmp_path / "project"
     for name, text in files.items():
         (project / name).parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +91,7 @@ def _context(tmp_path: Path, files: dict[str, str], left_out: str = "") -> tuple
     chosen = [row["opaque_id"] for row in inventory["files"] if row["project_path"] in files and row["project_path"] != left_out]
     receipt = project_inventory.select_context_batches(inventory, project, chosen, byte_budget=4096)[0]["receipt"]
     context = pilot_state.publish_context_selection(root, attempt_id, receipt)
-    return project, root, attempt_id, {"context_receipt_digests": [context["digest"]], "source_requirements": [{"text": "Текст требования"}]}
+    return project, root, attempt_id, {"context_receipt_digest": context["digest"], "source_requirements": [{"text": "Текст требования"}]}
 
 
 def test_the_stage_reads_no_file_outside_the_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,3 +122,14 @@ def test_a_dry_run_of_a_batch_names_the_quote(tmp_path: Path, capsys: pytest.Cap
     write_slot(run["root"], run["stages"][0], value)
     code, out = stage_call(capsys, "submit", run["root"], run["stages"][0], "--dry-run")
     assert code == 0 and [entry["rule"] for entry in out["result"]["quality"]] == ["Q"]
+
+
+def test_a_dry_run_looks_a_quote_up_in_a_run_of_one_context(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = generator_run(tmp_path)
+    value = run["values"][0]
+    value.pop("digest", None)
+    value["test_cases"][0]["steps"][0]["expectations"][0]["text"] = "Показано «has not been found»."
+    assert stage_call(capsys, "prepare", run["root"], run["stages"][0])[0] == 0
+    write_slot(run["root"], run["stages"][0], value)
+    code, out = stage_call(capsys, "submit", run["root"], run["stages"][0], "--dry-run")
+    assert code == 0, out

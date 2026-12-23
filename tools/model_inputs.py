@@ -109,7 +109,7 @@ def quote_sources(project: Path, root: Path, attempt_id: str, plan: Mapping[str,
     from tools.api_contract import is_api_contract  # the contract of an API is above this module: read when an answer quotes something
 
     named, documents, code = set(_named_docs(project, root)), {}, {}
-    for digest in plan["context_receipt_digests"]:
+    for digest in _plan_contexts(plan):
         for item in read_context_selection(root, attempt_id, digest)["files"]:
             path = item["project_path"].replace("\\", "/")
             try:
