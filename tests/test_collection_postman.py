@@ -322,6 +322,31 @@ def test_a_pattern_that_can_run_for_ever_or_read_otherwise_is_left_to_the_person
     assert safe_pattern(pattern) is kept and ("new RegExp" in script) is kept and ("Проверить глазами" in _requests(collection)[0]["request"].get("description", {}).get("content", "")) is (not kept)
 
 
+@pytest.mark.parametrize("repeat", ["a?", "a??", "a{0,1}", "a{0,1}?", "a{1,2}", "(?:a)?"])
+def test_many_repeats_with_a_choice_are_left_to_the_person(repeat: str) -> None:
+    assert not safe_pattern("^" + repeat * 24 + "a$")
+
+
+@pytest.mark.parametrize("pattern", ["a*b*" + "c?" * 5, "a{0,2000}b{0,2000}c{0,2000}", "a{,99}" * 3])
+def test_repeats_with_a_choice_count_together_with_the_open_ones(pattern: str) -> None:
+    assert not safe_pattern(pattern)
+
+
+@pytest.mark.parametrize("sign", ["\\?", "[?]", "\\{0,9}", "[*+{]", "a{}"])
+def test_a_sign_of_a_repeat_that_is_text_is_not_counted(sign: str) -> None:
+    assert safe_pattern("^" + sign * (150 // len(sign)) + "$")
+
+
+@pytest.mark.parametrize("pattern", [
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})?$",
+    r"^\+?\d{1,3}?[- ]?\(?\d{3}\)?[- ]?\d{3}[- ]?\d{2}[- ]?\d{2}$",
+    r"^-?\d+(?:\.\d+)?$", r"^https?://[^ ]+/[^ ]*$", r"^.{1,255}$", r"^.{1,2000}$", r"^owners/\d+$",
+])
+def test_an_ordinary_pattern_of_a_document_stays_a_check(pattern: str) -> None:
+    assert safe_pattern(pattern)
+
+
 def test_a_check_no_script_reads_is_left_to_the_person_and_makes_no_variable() -> None:
     schema = {"kind": "schema_ref", "uri": "schemas/a.json", "sha256": "sha256:" + "a" * 64, "draft": "2020-12", "provenance": ["a:1"]}
     collection, text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[_check(_body("/x", "object"), "schema_matches", expected=schema)])))

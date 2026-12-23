@@ -75,6 +75,26 @@ def test_other_bytes_under_the_name_are_left_and_named_and_not_offered(run) -> N
     assert "не тот, что строит пакет" in lines({"foreign": "a.postman.json"})[0] and "не импортируй" in lines({"foreign": "a.postman.json"})[0]
 
 
+def test_a_file_that_appears_just_before_the_write_is_left_as_it_is(run, monkeypatch: pytest.MonkeyPatch) -> None:
+    document = _document(2, 0)
+    path = run[2] / file_name(document)
+    write = confined_output.create_confined_bytes_exclusive
+
+    def late(*arguments):
+        path.write_bytes(b"the person's")
+        return write(*arguments)
+
+    monkeypatch.setattr(confined_output, "create_confined_bytes_exclusive", late)
+    assert collection(*run, document) == {"foreign": path.name}
+    assert path.read_bytes() == b"the person's" and _files(run[2]) == [path.name]
+
+
+def test_a_second_call_names_its_own_file_again(run) -> None:
+    document = _document(2, 0)
+    assert collection(*run, document) == collection(*run, document)
+    assert _files(run[2]) == [file_name(document)]
+
+
 def test_a_junction_under_the_name_is_not_followed(run, tmp_path: Path) -> None:
     document = _document(2, 0)
     elsewhere = tmp_path / "elsewhere"
@@ -88,7 +108,7 @@ def test_a_write_that_fails_is_a_code_without_its_words(run, monkeypatch: pytest
     def refused(*_arguments):
         raise PermissionError("C:/secret/place")
 
-    monkeypatch.setattr(confined_output, "atomic_write_confined_bytes_at_root", refused)
+    monkeypatch.setattr(confined_output, "create_confined_bytes_exclusive", refused)
     document = _document(2, 0)
     found = collection(*run, document)
     assert found == {"failed": file_name(document), "code": "PermissionError"}
