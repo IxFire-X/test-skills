@@ -125,7 +125,7 @@ Write every ordinary human field in clear Russian, including requirement text, o
 4. **Step** — one action, one observable result. Data as «field: value», from the document or the starting data; a created entity whose name must be unique (a user, a record) carries the batch label (`namespace`, e.g. `b1`) and the case number: batches do not see each other's data, and a value of the document is a sample of the form, not the required name; a variable («позиция A») only when the value is unknown in advance. Bulk data: one step with a template where the operation is composite (for `http` a request is a step). No data: `test_data` is `—` (an `http` step without a body: «Тело запроса отсутствует.»), never empty and never filler.
 5. **Expected result** names what is seen: a code, a field, on-screen text — not «Статья создана». In an `http` expectation write words only: the code puts the «Пример тела» JSON from the `http_body` assertions and the outputs of the step, a condition («непустой массив») goes in your words. Write the JSON yourself, one block, the last, only where the code cannot (a root pointer). No instructions to the tester, no remarks on the document.
 6. **Cleanup** — the last step, its action starts with «Уборка:»; its expectation names what is seen after it («записи в карточке нет»), not that it was done (an HTTP step with a status keeps the status line).
-7. **Outcome undefined by the document:** no case, no stub; a row of `analyst_questions`: `question` — what the document lacks, `requirement_ids` — `CREQ`s. A `CREQ` with no case has its own row; only few: two or a fifth per batch, a fifth per set. A case fixes what the program must do, not what it does.
+7. **Outcome undefined by the document** is the only reason for no case (no stub either); any other doubt gets the case and the question both. A row of `analyst_questions`: `question` — what the document lacks, `requirement_ids` — `CREQ`s. A `CREQ` with no case has its own row; only few: two or a fifth per batch, a fifth per set. A case fixes what the program must do, not what it does.
 8. **Priority:** `HIGH` — main path and prohibitions from the requirements; `MEDIUM` — variants and boundaries; `LOW` — observations. **Folder** (`management.folder`) — a requirements section, not one per set. Cases that differ in one data value are one `param_group` (rule in `SKILL.md`).
 
 Cases also document behavior for readers unfamiliar with the project. Explain the
@@ -170,8 +170,7 @@ The Expected Result first states the observable system result, then, for HTTP, a
 
 Expected describes a criterion before execution. «Проверено автотестом», «проверка
 пройдена» and other execution-only marks cannot replace the system result, including
-in the last step. Mentioning an autotest inside a substantive observable result is not
-itself a violation. Actual PASS/FAIL remains in the execution report.
+in the last step.
 A valid single-action case needs no extra CRUD cycle or ID transfer. Review its oracle
 and requirement coverage rather than its length.
 
