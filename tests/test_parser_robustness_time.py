@@ -322,6 +322,16 @@ def run():
 """, 1.0)
 
 
+def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _AFTER_CODE, _BODY, _note
+    _time(r"""
+from tools.quarantine import _note
+texts = ["SETUP-1 " + "_" * 300_000, "failed: HTTP " * 20_000, "failed: HTTP 500" + "0" * 300_000, "body" * 80_000, "SETUP-" * 50_000]
+def run():
+    for text in texts:
+        _note("SETUP-1", text)
+""", 1.0)
+
+
 def test_the_frames_of_a_trace_of_slashes_prefixes_and_open_causes() -> None:  # covers: _TRACE_FRAME, _CAUSE_HEAD, _SUPPRESSED_HEAD; a line of 60 000 module prefixes, of 20 000 versions, a dotted word with no bracket, 10 000 heads of a cause
     _time(r"""
 from tools.run_tests import trace_frames

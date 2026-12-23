@@ -343,7 +343,7 @@ def one_cause(groups: Sequence[Mapping[str, Any]], failed: int) -> Mapping[str, 
 
 # the answer of the stand in the words of a setup: the mark stays in a file of the project, so it ends at the code of the answer, or before the body where no code is said
 _AFTER_CODE = re.compile(r"(?<=failed: HTTP [1-5]\d\d)(?!\d).*")
-_BODY = re.compile(r"[ _]*\bbody:.*")
+_BODY = re.compile(r"(?<![A-Za-z])body:.*")
 
 
 def _note(reason: str, ref: str) -> str:
@@ -351,7 +351,7 @@ def _note(reason: str, ref: str) -> str:
     the words of the application are left out, and the label is not said twice.  The whole text stays in the receipt and in the report."""
     label, words = _safe_words(reason), _safe_words(ref)
     if SETUP_REF.fullmatch(reason):
-        words = _BODY.sub("", _AFTER_CODE.sub("", words))
+        words = _BODY.sub("", _AFTER_CODE.sub("", words)).rstrip(" _")
         if re.search(rf"(?<![\w.-]){re.escape(label)}(?![\w-])", words):
             label = ""
     return f"{MARK}: {' '.join(part for part in (label, words) if part)}".strip()
