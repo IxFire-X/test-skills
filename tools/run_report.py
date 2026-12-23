@@ -2981,7 +2981,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         words, _accepted = _tests_said(report)
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes(warnings, known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_state(report), "tests": words}, [*out, *asked_rows], run_views(root), zephyr_lines(report))
+                           {"state": run_state(report), "tests": words}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state))
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"

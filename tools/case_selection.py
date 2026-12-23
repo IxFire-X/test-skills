@@ -318,6 +318,18 @@ def _applied(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict
             return {"broken": BROKEN}
 
 
+def page_choice(project: Path, root: Path, state: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+    """What the page of the run says of the written choice: ``None`` where there is none; ``{"note": words}`` for one that is not applied; else the cases the person named
+    (with their reasons), the names of all that left the file, its numbers and a mark of the record — a draft the browser kept before it is none of this one."""
+    found = applied(project, root, state)
+    if found is None:
+        return None
+    if "named" not in found:
+        return {"note": found.get("ignored") or found.get("broken") or found["lost"]}
+    mark = digest_bytes(json.dumps(sorted(found["named"].items()), ensure_ascii=False).encode("utf-8"))[-8:]
+    return {"mark": mark, "named": found["named"], "removed": [label for label, _why in found["dropped"]], "kept": found["kept"], "total": found["total"]}
+
+
 def _offered(project: Path, published: Published, record: Mapping[str, Any], dropped: Mapping[str, str | None], removed: Sequence[str]) -> dict[str, Any]:
     """The choice of a record that applies: its files, derived from the published set and held to what lies on the disk, and the numbers and names the words need."""
     data, new, rows = derive(published, removed)
@@ -336,7 +348,7 @@ def _offered(project: Path, published: Published, record: Mapping[str, Any], dro
     return {"csv": csv, "new": None if new is None else new_path, "data": data, "new_data": new, "document": reduced,
             "new_document": {**reduced, "test_cases": [case for case in reduced["test_cases"] if case["case_id"] in set(anew)]}, "new_ids": anew,
             "attempt_id": published.attempt_id, "total": total, "kept": total - len(removed) + len({case_id for case_id, _row in rows}),
-            "removed": removed, "dropped": [[labels[case_id], dropped.get(case_id)] for case_id in removed],
+            "removed": removed, "named": dict(dropped), "dropped": [[labels[case_id], dropped.get(case_id)] for case_id in removed],
             "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day}
 
 

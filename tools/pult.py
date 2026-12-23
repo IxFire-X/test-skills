@@ -530,7 +530,7 @@ def pickable(report: Mapping[str, Any]) -> bool:
 def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources: Mapping[str, bytes], numbers: Mapping[str, Any], notes: Sequence[Mapping[str, Any]] = (),
           asked: Sequence[Mapping[str, Any]] = (), execution: Mapping[str, Any] | None = None, automation: Mapping[str, Any] | None = None,
           tied: Mapping[tuple[str, str], Sequence[str]] | None = None, result: Mapping[str, Any] | None = None, left_out: Sequence[Mapping[str, Any]] = (),
-          views: Mapping[str, str] | None = None, zephyr: Sequence[str] = ()) -> dict[str, Any]:
+          views: Mapping[str, str] | None = None, zephyr: Sequence[str] = (), chosen: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The data of the page of the acceptance and the numbers of the first lines of the report of one run.
 
     ``report``: the dict of ``run_report.build_report``; ``document``: the accepted canon (``None`` — no set, no page); ``sources``: path → bytes of the documents of the run that still are
@@ -640,7 +640,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     data = {"mode": "review", "run": str(report["run_id"])[:8], "set": set_mark(document, labels), "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
-            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"]}
+            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"], "chosen": chosen}
 
     cited = {code for codes in own.values() for code in codes}
     without = [row["code"] for row in rows if row["code"] not in cited]

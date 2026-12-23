@@ -150,6 +150,18 @@ def test_a_draft_of_the_browser_is_read_strictly(tmp_path: Path) -> None:
     assert got == [good] + [None] * (len(raws) - 1)
 
 
+def test_the_storage_of_the_browser_holds_numbers_and_reasons_only() -> None:
+    text = TEMPLATE.read_text(encoding="utf-8")
+    assert re.findall(r"\.setItem\((\w+|\"\w+\")", text) == ["KEY", '"part"', '"part"'] and text.count("window.name = ") == 1  # nothing else is written
+    assert "setItem(KEY, JSON.stringify({on: [...state.on], why: [...state.why]}))" in text  # two maps keyed by the numbers of cases: no title, no text
+    assert set(re.findall(r"state\.(?:on|why)\.set\(([\w.]+),", text)) <= {"c.key", "id"}
+
+
+def test_the_words_of_the_human_do_not_go_into_the_command() -> None:
+    rule = (TEMPLATE.parents[1] / "skills" / "orchestrate" / "references" / "select.md").read_text(encoding="utf-8")
+    assert "the human's text does not go into the command line, whole or in parts" in rule and "ask again" in rule
+
+
 def test_the_question_before_the_line_is_for_a_big_loss_only(tmp_path: Path) -> None:
     assert _core(tmp_path, "big", pairs=[[4, 10], [5, 10], [5, 100], [10, 100]]) == [False, True, False, True]
 

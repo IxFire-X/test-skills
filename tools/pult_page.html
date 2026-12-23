@@ -378,8 +378,12 @@ function readDraft(raw, ids) {
 const bigLoss = (bare, total) => bare >= Math.max(5, total / 10);
 const needsSure = (sure, bare, total) => sure !== true && bigLoss(bare, total);  // пропускает только ответ человека «Собрать строку»
 const keptOf = (cases, isOn, gone) => cases.filter(c => isOn(c) && !gone.has(c.key));  // что на самом деле идёт в файл: отмеченные без ушедших с группой
+/* ключ черновика в браузере: прогон, набор и метка записанного выбора — новая запись не наследует старые отметки */
+const storeKey = (run, set, mark) => "vybor-" + run + "-" + set + (mark ? "-" + mark : "");
+/* с чего начинается выбор: весь основной набор, кроме названного в записанном выборе, причины — из записи */
+const startMarks = (cases, named) => ({on: cases.map(c => [c.key, !c.extra && !(c.key in named)]), why: Object.entries(named).filter(pair => pair[1])});
 /* конец ядра выбора */
-const KEY = "vybor-" + D.run + "-" + D.set, store = () => D.both ? sessionStorage : localStorage;  // показ каждый раз начинается с чистого набора
+const KEY = storeKey(D.run, D.set, D.chosen && D.chosen.mark), store = () => D.both ? sessionStorage : localStorage;  // показ каждый раз начинается с чистого набора
 /* где хранилище запрещено, файл для показа помнит отметки в имени вкладки: переход «Приёмка» ↔ «Выбор» их не теряет */
 const tab = {getItem: k => { try { return JSON.parse(window.name)[k] || null; } catch (e) { return null; } }, setItem: (k, v) => { let all = {}; if (D.both) try { all = JSON.parse(window.name) || {}; } catch (e) { /* имя вкладки пустое */ } window.name = JSON.stringify({...all, [k]: v}); }};  // у страницы пакета в имени вкладки только свой черновик
 const keep = () => { try { store().getItem(KEY); return store(); } catch (e) { if (D.both || D.pick) return tab; throw e; } };
@@ -438,7 +442,9 @@ const FELL = new Map(), STUCK = new Map();  // упала сама провер�
 const SETUP = "Автотест упал на подготовке", SETUP_WHY = SETUP + ": проверка кейса не выполнялась";  // слова отчёта о таком падении
 const STUCK_WORD = t => t.word || SETUP, STUCK_WHY = t => t.word || SETUP_WHY, STUCK_QUIET = new Set([SETUP, ...D.fallen.map(t => t.word).filter(Boolean)]);  // стенд не ответил, исключение в коде теста, неясно: свои слова из данных, они же в отчёте
 for (const t of D.fallen) for (const id of t.cases) { const to = t.kind ? STUCK : FELL; to.set(id, (to.get(id) || []).concat(t)); }
-const state = {on: new Map(D.cases.map(c => [c.key, !c.extra])), why: new Map(), open: new Set(), more: new Set(), q: "", list: PICK};
+const CHOSEN = D.chosen && D.chosen.named ? D.chosen : null;  // записанный выбор прогона: страница открывается с ним
+const started = startMarks(D.cases, CHOSEN ? CHOSEN.named : {});
+const state = {on: new Map(started.on), why: new Map(started.why), open: new Set(), more: new Set(), q: "", list: PICK};
 const on = c => state.on.get(c.key);
 const own = ownCase;
 
@@ -1217,7 +1223,8 @@ const fork = svg("0 0 30 46", "M7 2V23a8 8 0 0 0 16 0", "M15 31V44", "M23 2C17.6
 $("mast").replaceChildren(fork, el("b", {}, "Камертон"), D.both || D.pick ? el("div", {cls: "parts", role: "group", "aria-label": "Часть страницы"}, [["Приёмка", false], ["Выбор", true]].map(([name, pick]) => el("button", {type: "button", "aria-pressed": String(PICK === pick), on: {click: () => { if (PICK !== pick) swapPart(pick); }}}, name))) : el("span", {}, PICK ? "выбор кейсов" : "приёмка прогона"),
   el("span", {cls: "run"}, (D.note ? D.note + ", " : "") + "прогон " + D.run + " от " + D.date));
 if (PICK) {
-  $("lead").replaceChildren(el("div", {}, el("h1", {}, "Что пойдёт в Zephyr"), el("p", {}, glue(up(D.title) + ". Весь набор уже отмечен: снимите лишнее. Снимете последнюю проверку — струна порвётся."))),
+  $("lead").replaceChildren(el("div", {}, el("h1", {}, "Что пойдёт в Zephyr"), el("p", {}, glue(up(D.title) + ". " + (CHOSEN ? "Сейчас в файле " + CHOSEN.kept + " из " + CHOSEN.total + ": сняты " + CHOSEN.removed.slice(0, 12).join(", ") + (CHOSEN.removed.length > 12 ? " и ещё " + (CHOSEN.removed.length - 12) : "") + ". Вернуть — напишите «верни все кейсы»." : "Весь набор уже отмечен: снимите лишнее.") + " Снимете последнюю проверку — струна порвётся.")),
+    D.chosen && D.chosen.note ? el("p", {cls: "gloss"}, D.chosen.note) : null),
     el("div", {cls: "count"}, el("b", {id: "n-all"}), el("span", {}, el("span", {id: "n-word"}), el("small", {id: "n-main"}), el("small", {id: "n-more"}))));
   $("heads").replaceChildren(el("b", {}, "Требования"), el("span", {}, ""), el("span", {cls: "k"}, [...KINDS.map(k => k[1]), EXTRA.length ? "можно добавить" : ""].map(t => el("span", {}, t))), el("span", {}, "берём"));
 } else {
