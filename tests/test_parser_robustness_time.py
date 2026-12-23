@@ -868,13 +868,12 @@ def run():
 """, 1.0)
 
 
-
-def test_the_places_of_the_code_in_the_words_of_an_action() -> None:  # covers: _CODE_FILE, _CODE_FILES, _REF_ASIDE, _REF_AHEAD, _REF_BEHIND, _NAMES_ONLY, _SAYS_REQUEST; words of a capability of 100 KB and more
+def test_the_places_of_the_code_in_the_words_of_an_action() -> None:  # covers: _CODE_FILE, _CODE_FILES, _REF_ASIDE, _REF_AHEAD, _REF_BEHIND, _NAMES_ONLY, _SAYS_REQUEST, _QUOTED_SPAN; words of a capability of 100 KB and more
     _time(r"""
-from tools.case_projections import _SAYS_REQUEST, _without_code_refs
+from tools.case_projections import _SAYS_REQUEST, _cut, _without_code_refs
 texts = ["a." * 100_000, "a/" * 100_000, "x.py:" + "1," * 100_000, "x.py, " * 30_000, "x.py и " * 30_000, "a, " * 60_000, "— " * 100_000,
-         "( " * 100_000, "a.py — " * 30_000, "GET " * 60_000]
+         "( " * 100_000, "a.py — " * 30_000, "GET " * 60_000, " 'a" * 100_000, "\"" + "a" * 200_000, "'" * 200_000]
 def run():
     for text in texts:
-        _without_code_refs(text), _SAYS_REQUEST.search(text)
+        _without_code_refs(text), _SAYS_REQUEST.search(text), _cut(text)
 """, 1.0)

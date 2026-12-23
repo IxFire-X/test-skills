@@ -659,7 +659,8 @@ def _setup_data(case: dict[str, Any]) -> dict[str, str]:
 
 _HOW_HEAD = "Как подготовить"
 _STEP_HOW_HEAD = "Как выполнить"
-_HOW_LIMIT = 300  # the words of one action
+_HOW_LIMIT = 150  # the words of one action
+_QUOTED_SPAN = re.compile(r"(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"")
 _CODE_FILE = (r"(?:[\w.-]+/)*[\w.-]+\.(?:java|kt|py|ts|tsx|js|jsx|cs|go|rs|rb|php|scala|sql|ya?ml|json|xml|md|properties|toml|gradle|feature)\b"
               r"(?::\d+(?:-\d+)?(?:, ?\d+(?:-\d+)?)*)?")
 _CODE_FILES = rf"(?<![\w/.-]){_CODE_FILE}(?:(?:, ?| и ){_CODE_FILE})*"
@@ -681,6 +682,21 @@ def _without_code_refs(text: str) -> str:
     return "; ".join(kept)
 
 
+def _cut(said: str) -> str:
+    """The beginning of *said* within ``_HOW_LIMIT``: up to a part that «;» ends or else a word, never inside brackets or quotes — no address and no
+    expression is left half; where neither is there in the second half, the signs alone."""
+    quoted = {place for found in _QUOTED_SPAN.finditer(said) for place in range(found.start() + 1, found.end())}
+    depth, parts, words = 0, [], []
+    for place, sign in enumerate(said[:_HOW_LIMIT + 1]):
+        if sign == " " and depth <= 0 and place not in quoted:
+            (parts if said[place - 1:place] == ";" else words).append(place)
+        depth += (sign in "([{«") - (sign in ")]}»")
+    for places in (parts, words):
+        if places and places[-1] >= _HOW_LIMIT // 2:
+            return said[:places[-1]].rstrip(" ;,:—") + "…"
+    return said[:words[-1] if words else _HOW_LIMIT].rstrip(" ;,:—") + "…"
+
+
 def _how(capability: Mapping[str, Any]) -> str:
     """The words of one project action for a tester; nothing where its provenance only points at the code."""
     from tools.cases_import import hide_text  # the module reads the CSV this one writes: an import at the top would be a cycle
@@ -689,7 +705,7 @@ def _how(capability: Mapping[str, Any]) -> str:
     if not said:
         return ""
     said = hide_text(said)  # a password alone is hidden, the words around it stay; before the cut: no half of it is left
-    return said.rstrip(".") if len(said) <= _HOW_LIMIT else said[:_HOW_LIMIT] + "…"
+    return said.rstrip(".") if len(said) <= _HOW_LIMIT else _cut(said)
 
 
 def _how_line(head: str, items: list[str]) -> str:
