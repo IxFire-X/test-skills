@@ -39,6 +39,8 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     read_run,
     refuse_left,
     run_root_of as _run_root,
+    credential_like as _credential_like,
+    safe_label as _safe_label,
     safe_model_label as _safe_model_label,
     sealed as _sealed,
     self_review_accepted_at as _self_review_accepted_at,
@@ -229,6 +231,17 @@ def left_attempt(run_root: Path) -> str | None:
     return str(attempts[-1]["attempt_id"]) if attempts and is_left(state["events"], attempts[-1]["attempt_id"]) else None
 
 
+# the label of a session is held to the rule of the boundary of the review (``_safe_label``): one the boundary does not take leaves written cases that no review can be opened for
+BAD_INVOCATION = ("--invocation-id is not a safe label (letters, digits, . _ -, up to 64, no secret-like value)",
+                  "--invocation-id — метка из букв, цифр и . _ - (до 64 знаков), например gen-1 или rev-1; без ключей, токенов и паролей")
+
+
+def _model_label_fix(model_id: str) -> str:
+    if len(model_id) <= 64 and not model_id.lower().startswith("sk-") and _credential_like(model_id):  # said without the value
+        return "--model-id — имя похоже на токен (длинное из больших, малых букв и цифр или с двумя точками): напиши имя короче, например qwen3-coder"
+    return "--model-id — метка из букв, цифр и . _ : / - (до 256 знаков), например model-v4; без ключей, токенов и паролей"
+
+
 @closure_cached
 def publish_model_request(
     run_root: Path,
@@ -266,8 +279,6 @@ def publish_model_request(
         if known is None and stage in {"tc-to-autotest", "autotest-reviewer"}:
             known = _automation_inputs(project, root, state, attempt_id, stage_instance_id)
         inputs = [digest for digest, _source in known or ()]
-    label_fix = ("метка из букв, цифр и . _ : / - (до 256 знаков), например model-v4 или context-1; "
-                 "без ключей, токенов и паролей")
     broken = next(((reason, fix) for failed, reason, fix in (
         (attempt is None, f"no attempt {attempt_id} in this run", "--attempt — attempt_id этого прогона из run_pipeline status"),
         (attempt is not None and attempt["state"] == "TERMINAL", "the attempt is closed (TERMINAL); a new request needs a new run",
@@ -277,9 +288,8 @@ def publish_model_request(
         (declaration is None, f"unknown stage {stage!r}; known: {', '.join(sorted(_MODEL_STAGE_REGISTRY))}",
          "--stage одной из стадий " + ", ".join(sorted(_MODEL_STAGE_REGISTRY)) + ", например " + _STAGE_EXAMPLES),
         (model_id is not None and not _safe_model_label(model_id), "--model-id is not a safe label (letters, digits, . _ -, no secret-like value)",
-         "--model-id — " + label_fix),
-        (not _safe_model_label(invocation_id), "--invocation-id is not a safe label (letters, digits, . _ -, no secret-like value)",
-         "--invocation-id — " + label_fix),
+         _model_label_fix(model_id)),
+        (not (_safe_label if reuse_from is None else _safe_model_label)(invocation_id), *BAD_INVOCATION),  # a repeat takes the label the earlier run recorded
         (not inputs, f"MODEL_INPUTS_REQUIRED: the journal does not fix the inputs of {stage_instance_id}, no --input-digest given",
          "--input-digest на каждый вход стадии, в её порядке (для context-marker — вход строит `prepare`; при неверном входе "
          "отказ MODEL_INPUTS_MISMATCH называет верный digest и его источник)"),

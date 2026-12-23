@@ -18,7 +18,7 @@ from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, last_answer_refusal, spent_stages
 from tools.model_inputs import ModelReuseMismatch, context_receipts, quote_sources
-from tools.model_steps import read_model_request, refuse_unchanged
+from tools.model_steps import BAD_INVOCATION, ModelRequestInvalid, read_model_request, refuse_unchanged
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
@@ -657,6 +657,8 @@ def prepare(run_root: Path, stage: str, **kwargs: Any) -> dict[str, Any]:
     """Publish the request of ``stage`` and say what the model reads and where the answer goes (see ``_prepare``)."""
     if str(kwargs.get("model_id") or "").startswith("controller:"):  # the labels of the steps of the code: from a host it is dropped, or the report would count its step as one
         kwargs["model_id"] = None
+    if (label := kwargs.get("invocation_id")) is not None and not pilot_state.safe_label(label):  # before anything of the stage is written
+        raise ModelRequestInvalid(f"invalid model request: {BAD_INVOCATION[0]}; fix: {BAD_INVOCATION[1]}")
     with _cached(stage, kwargs.get("reuse_from") is not None):
         return _prepare(run_root, stage, **kwargs)
 

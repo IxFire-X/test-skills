@@ -46,6 +46,12 @@ def test_a_long_text_keeps_its_label_and_what_was_expected() -> None:
     assert len(text) <= 500 and text.startswith("[ASSERT-B1-001-01-1-1 HTTP status; POST /contracts -> HTTP 400") and text.endswith("expected: 201 but was: 400")
 
 
+@pytest.mark.parametrize("label", ["ASSERT-B1-001-01-1-1", "SETUP-B1-0001-01"])
+def test_a_hidden_text_keeps_the_label_in_brackets(label: str) -> None:
+    assert _recorded(f"[{label}] login failed for pwd=Qx7vRt9pLm2") == f"[{label}] <redacted>"
+    assert failure_note(_recorded(f"[{label} HTTP status; pwd=Qx7vRt9pLm2] expected: 201"))[0] == label
+
+
 @pytest.mark.parametrize("message", ["login failed for pwd=Qx7vRt9pLm2", "пароль: Qx7vRt9pLm2", "expected {'pwd': 'Qx7vRt9pLm2'}"])
 def test_a_password_under_pwd_or_a_russian_key_is_hidden(message: str) -> None:
     assert _recorded(message) == "<redacted>"

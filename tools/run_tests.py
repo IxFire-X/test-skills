@@ -969,7 +969,7 @@ def masked_failure_text(text: str) -> str:
     into the receipt, the report and the annotation of a quarantined method.  The rules read the whole line; only then is it cut, in characters."""
     from tools.execution_journal import canonical_runner_output
 
-    lead = re.match(r"(?:ASSERT|SETUP)-[A-Za-z0-9_.:-]+", text)  # the label of the assertion (or of the setup, 1.2.0) is the reference of the quarantine mark, not free text
+    lead = re.match(r"\[?(?:ASSERT|SETUP)-[A-Za-z0-9_.:-]+\]?", text)  # AssertJ writes it in brackets; the label of the assertion (or of the setup, 1.2.0) is the reference of the quarantine mark, not free text
     head, rest = (lead.group(0), text[lead.end():]) if lead else ("", text)
     masked = canonical_runner_output(rest, limit=1 << 30, headers=True).decode("utf-8", errors="replace") if rest.strip() else rest  # no cut in bytes: a Russian character takes two
     kept = head + (" " + masked.strip() if head and masked.strip() == "<redacted>" else masked)

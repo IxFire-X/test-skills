@@ -8,7 +8,7 @@ import pytest
 
 from tests.test_review_requested import _generated_run
 from tests.helpers_run import shared_parts_run
-from tools import pilot_state
+from tools import pilot_state, stage_steps
 from tools.batch_assembly import with_digest
 from tools.fixes import fix_for
 from tools.json_cli import error_fields
@@ -28,6 +28,8 @@ def _request(run: dict, **extra):
     ({"input_digests": ["sha256:" + "1" * 64, "sha256:" + "1" * 64]}, "an --input-digest is repeated"),
     ({"input_digests": ["sha256:short"]}, "an --input-digest is not sha256:<64 hex>"),
     ({"invocation_id": "bad id with spaces"}, "--invocation-id is not a safe label"),
+    ({"invocation_id": "session:gen-1"}, "--invocation-id is not a safe label"),  # the boundary of the review takes no «:»: the cases would be written and never reviewed
+    ({"invocation_id": "g" * 65}, "--invocation-id is not a safe label"),
 ])
 def test_an_invalid_model_request_names_its_condition(tmp_path: Path, extra: dict, named: str) -> None:
     run = _generated_run(tmp_path, generated=False)
@@ -86,6 +88,7 @@ def test_an_answer_without_its_request_names_the_missing_request(tmp_path: Path)
     ("tc-generator:BATCH-x", {"input_digests": ["sha256:short"]}, "sha256:<64 hex>"),
     ("tc-generator:BATCH-x", {"invocation_id": "bad id with spaces"}, "--invocation-id — метка"),
     ("tc-generator:BATCH-x", {"model_id": "sk-live-0123456789abcdefABCDEF0123456789"}, "--model-id — метка"),
+    ("tc-generator:BATCH-x", {"model_id": "Qwen3-Coder-30B-A3B-Instruct"}, "напиши имя короче"),
     ("tc-unknown:x", {}, "--stage <stage>:<instance>, например context-marker:baseline"),
 ])
 def test_every_invalid_model_request_carries_a_fix_field(tmp_path: Path, stage: str, extra: dict, fixed: str) -> None:
@@ -97,6 +100,15 @@ def test_every_invalid_model_request_carries_a_fix_field(tmp_path: Path, stage: 
     fields = error_fields(refused.value)
     assert fields["code"] == "MODEL_REQUEST_INVALID" and fixed in fields["fix"], fields
     assert "sk-live" not in fields["fix"], "a secret-like value is never echoed in the fix"
+
+
+@pytest.mark.parametrize("stage", ["context-marker:baseline", "tc-reviewer:canonical"])
+def test_prepare_refuses_a_label_no_review_takes(tmp_path: Path, stage: str) -> None:
+    run = _generated_run(tmp_path, generated=False)
+    before = (run["run_root"] / "events.jsonl").read_bytes()
+    with pytest.raises(ModelRequestInvalid, match="--invocation-id is not a safe label") as refused:
+        stage_steps.prepare(run["run_root"], stage, model_id="m", invocation_id="session:rev-1", fresh_context=True)
+    assert "например gen-1" in error_fields(refused.value)["fix"] and (run["run_root"] / "events.jsonl").read_bytes() == before
 
 
 def test_a_closed_attempt_names_the_scan_of_a_new_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
