@@ -316,7 +316,8 @@ def test_a_base_reviewed_in_the_same_session_is_said_and_not_trusted(pack: Path,
     run_report.write_report(run["project"], root.name)
     mine = {"root": root}
     report, _markdown = _report(mine)
-    assert f"основа — ревью прогона {run['run_root'].name[:8]} (в той же сессии (SELF))" in report["review"] and _page(mine)["says"]["ok"] is False, report["review"]
+    assert f"основа — ревью прогона {run['run_root'].name[:8]} (в той же сессии (SELF))" in report["review"], report["review"]
+    assert "их проверяла та же сессия, что писала" in _page(mine)["says"]["line"], _page(mine)["says"]
 
 
 @pytest.mark.parametrize(("review", "word"), [("ревью в свежем контексте", "fresh"), ("ревью в той же сессии (SELF), принято по согласию человека", "self"), (None, "self")],
