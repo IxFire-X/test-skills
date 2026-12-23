@@ -298,6 +298,18 @@ def run():
 """, 2.0)
 
 
+def test_the_expressions_of_the_collection_over_long_texts() -> None:  # covers: _OPENING, _RESERVED, _SECRET_NAMES, _PATH_BAD, _PATH_PARAMETER, _ESCAPED, _CLASS, _STACKED, _OPEN_REPEAT, build
+    _time(r"""
+from tools.collection_postman import _RESERVED, _SECRET_NAMES, _plain_path, literal, safe_pattern
+texts = ["{" * 300_000, "{a" * 100_000 + "{" + "b" * 100_000, "api-" * 60_000, "x-auth" * 40_000, "/" + "{a" * 100_000, "/" + "a" * 300_000]
+def run():
+    for text in texts:
+        literal(text), _plain_path(text, parameters=True), _SECRET_NAMES.search(text), _RESERVED.search(text)
+    for pattern in ("[" * 200, "\\" * 100, "(" * 100 + ")" * 100, "{1," * 60, "x" * 300_000):
+        safe_pattern(pattern)
+""", 1.0)
+
+
 def test_the_frames_of_a_trace_of_slashes_prefixes_and_open_causes() -> None:  # covers: _TRACE_FRAME, _CAUSE_HEAD, _SUPPRESSED_HEAD; a line of 60 000 module prefixes, of 20 000 versions, a dotted word with no bracket, 10 000 heads of a cause
     _time(r"""
 from tools.run_tests import trace_frames
