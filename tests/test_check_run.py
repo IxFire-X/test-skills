@@ -8,7 +8,7 @@ import pytest
 
 from tests.helpers_project import CSV, csv_project, csv_row
 from tests.helpers_run import durable_status, marker_answer, new_run, stage_call, step_events, write_slot
-from tests.test_release_ways_out import _main
+from tests.test_release_ways_out import _argv, _main
 from tools import context_marker_parts, pilot_state, run_pipeline, stage_steps, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
@@ -300,3 +300,22 @@ def test_the_answer_text_hides_a_password(tmp_path: Path, monkeypatch: pytest.Mo
     write_slot(root, "check:cases", {"page": "## Главные вопросы\nThe password is Zorro2024"})
     assert stage_call(capsys, "submit", root, "check:cases")[0] == 0
     assert "Zorro2024" not in (root / "check-answer.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("flags", "stage"), [(CASES, "check:cases"), (DOC, "context-marker:baseline")], ids=["cases", "doc"])
+def test_a_document_changed_while_a_check_waits_has_one_way_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                                flags: tuple[str, ...], stage: str) -> None:
+    root = _checked(tmp_path, monkeypatch, flags)
+    asked = "check:cases" if flags == CASES else context_marker_parts.plan(root)["parts"][0]["stage"]
+    assert stage_call(capsys, "prepare", root, asked)[0] == 0
+    (root.parents[1] / "docs" / "spec.md").write_text(SPEC + "Ещё одно требование.\n", encoding="utf-8")
+    command = _command(capsys, "status", root)[1]["drift"]["command"]  # the one command status prints
+    printed: list[dict] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(run_pipeline, "_print", printed.append)
+        code = run_pipeline.main(_argv(command))
+    scanned = printed[-1]
+    assert code == 0, scanned
+    new = Path(scanned["run_root"])
+    assert new != root and durable_status(new)["next"] == {"verb": "prepare", "stage": stage}, scanned
+    assert json.loads((new / "run-manifest.json").read_text(encoding="utf-8"))["scan_request"]["check"] == flags[1]
