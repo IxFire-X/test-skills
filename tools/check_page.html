@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Камертон — проверка набора</title>
+<style>/*STYLE*/
+.hero{padding-bottom:26px}
+#list{max-width:1100px;margin:0 auto;padding:10px var(--side) 40px}
+#list section{margin-top:28px}
+#list h2{font:600 clamp(20px,1.65vw,28px)/1.2 var(--num);margin:0 0 10px;border-bottom:1px solid var(--hair);padding-bottom:6px}
+#list ul{margin:0;padding-left:1.2em}
+#list li,#list p{margin:7px 0;max-width:80ch;overflow-wrap:anywhere}
+#list .none{color:var(--mute)}
+@media print{.hero{background:#fff;color:#000}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="mast"><b>Камертон</b></div><div class="lead"><div id="lead"></div></div></header>
+<noscript><p>В этом браузере выключены скрипты, поэтому страница пуста. Тот же ответ есть в файле check-answer.txt рядом.</p></noscript>
+<main id="list"></main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+"use strict";
+/* Ответ модели по разделам. Любой текст проекта и модели попадает на страницу как текст, разметкой не становится. */
+const D = JSON.parse(document.getElementById("data").textContent);
+const el = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
+document.getElementById("lead").append(el("h1", "Проверка набора"), el("p", D.said), ...D.lead.map(line => el("p", line)));
+for (const section of D.sections) {
+  const box = document.createElement("section");
+  box.append(el("h2", section.title));
+  if (section.items.length) {
+    const list = document.createElement("ul");
+    list.append(...section.items.map(item => el("li", item)));
+    box.append(list);
+  }
+  box.append(...section.text.map(line => el("p", line)));
+  if (!section.items.length && !section.text.length) box.append(el("p", "Замечаний нет.", "none"));
+  document.getElementById("list").append(box);
+}
+</script>
+</body>
+</html>
