@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -298,6 +299,12 @@ def test_a_note_to_the_base_is_cleaned_like_any_words_of_a_model(monkeypatch: py
     monkeypatch.setattr(complement, "blocking_named", lambda *_: [({"message": message}, {"TC-1"})])
     [note] = complement._base_notes(Path("."), "attempt-1", {"artifacts": {"validation_report": {}}}, {"TC-1"}, {"TC-1": 1})
     assert note.startswith("ТК-1: ") and hidden not in note, ascii(note)
+
+
+def test_the_added_mark_takes_no_style_of_another_element() -> None:
+    page = (flows.ROOT / "tools" / "pult_page.html").read_text(encoding="utf-8")
+    [name] = re.findall(r'el\("em", \{cls: "(\w+)"\}, " дописан"\)', page)
+    assert re.findall(rf"[^{{}}\n]*\.{name}\b[^{{}}]*\{{", page) == [f".ci .{name}{{"], "a rule of the same name reaches the mark"
 
 
 def test_status_names_the_source_of_a_complement(complemented: dict) -> None:
