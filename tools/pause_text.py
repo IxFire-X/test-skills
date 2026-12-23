@@ -52,6 +52,9 @@ CAUSES = 10  # causes named in ``differences``; the rest are in questions-for-an
 FIELD_LIMIT = 300  # characters of a field of a disagreement: a place, a topic, one half
 DIFFERENCES = "Код расходится с документом: {} (по чтению кода, тесты не запускались). Из-за этого прогон не останавливается."
 REST = "Ещё {} — в начале " + FILE + "."
+ALSO = 3  # topics of the other disagreements of a cause named in «там же»
+ALSO_LINE = "   там же: {}"
+ALSO_REST = " и ещё {} — в " + FILE
 
 
 def is_russian(text: str) -> bool:
@@ -377,15 +380,19 @@ def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     causes = []
     for at, group in enumerate(_causes(pairs)):
         numbers = sorted({str(code) for pair in group for code in pair["numbers"]}, key=number_of)
-        causes.append((-len(numbers), number_of(numbers[0])[0], at, numbers, sorted(group, key=lambda pair: number_of(str(pair["number"])))[0]))
+        causes.append((-len(numbers), number_of(numbers[0])[0], at, numbers, sorted(group, key=lambda pair: number_of(str(pair["number"])))))
     lines = [DIFFERENCES.format(_places_word(len(causes)))]
-    for at, (_count, _first, _at, numbers, pair) in enumerate(sorted(causes, key=lambda cause: cause[:3])[:CAUSES], 1):
+    def field(pair: Mapping[str, Any], key: str) -> str:  # a word of the marking: one visible line, the numbers of ours said, under the rule of the secrets, cut
+        return _cut(_words(one_line(pair[key]), str(pair["number"]), lambda other: named(other, here)))
+
+    for at, (_count, _first, _at, numbers, (pair, *others)) in enumerate(sorted(causes, key=lambda cause: cause[:3])[:CAUSES], 1):
         found = [named(code, here) or ("" if code.startswith(CODES) else one_line(code)) for code in numbers]
         heading = _cut(shown_words(", ".join(filter(None, found))))
-        own = str(pair["number"])
-        topic, doc, code = (_cut(_words(one_line(pair[key]), own, lambda other: named(other, here))) for key in ("topic", "doc", "code"))
+        topic, doc, code = (field(pair, key) for key in ("topic", "doc", "code"))
         places = [one_line(place).replace("\\", "/").rsplit("/", 1)[-1] for place in pair["places"][:1]]
         lines += [f"{at}. {heading}: {topic}" if heading else f"{at}. {topic}", f"   по документу: {doc}", f"   по коду: {code}" + (f" ({_cut(shown_words(places[0]))})" if places else "")]
+        if also := [name for name in dict.fromkeys(field(other, "topic") for other in others) if name != topic]:  # one place of the code, more than one disagreement: none is silent
+            lines.append(ALSO_LINE.format("; ".join(also[:ALSO])) + (ALSO_REST.format(len(also) - ALSO) if len(also) > ALSO else ""))
     if len(causes) > CAUSES:
         lines.append(REST.format(len(causes) - CAUSES))
     return "\n".join(lines)

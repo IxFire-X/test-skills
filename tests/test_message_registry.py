@@ -109,7 +109,7 @@ ROWS = (
     ("id", "run_scan:_durable_status,_section_entry,_init_skillsrc_run,_open_run_of,_scan_cut,_name_fix", "", (), "a count, a run id, a number of lines, a closed word of the rule of a file name, a folder of the closed list SECRET_DIRS", 11),
     ("id", "scan_plan:check_openspec_base,_docs_id,_doc_rows,_each_document,early_document_verdicts,check_scan,check_context", "", (), "paths of --docs, names of OpenSpec folders (debt: file names), rule ids, counts, sizes, the closed list of suffixes", 32),
     ("closed", "pause_text:differences,_places_word", "shown_words", ("test_differences_shown::test_ids_and_secrets_do_not_leave", "test_differences_shown::test_differences_are_one_visible_line_each"),
-     "the words of the document and of the marking about a disagreement with the code, each one visible line under the rule of the secrets before it is cut; the rest: numbers of the causes and of the places", 9),
+     "the words of the document and of the marking about a disagreement with the code, each one visible line under the rule of the secrets before it is cut; the rest: numbers of the causes and of the places", 10),
     ("debt", "cases_import:_verdict_errors,require_case_links", "", (), "v0.10: ids of the model answer returned in IMPORT_CASE_LINKS (answers are not scanned)", 8),
     ("debt", "requirements_file:write_requirements_file", "", (), "v0.10: the text of an exception of the render in requirements_file_error", 2),
     ("debt", "*:Key", "", (), "v0.10: a password under six characters is no secret; as a Key it is printed by the repeat of a Key", None),
