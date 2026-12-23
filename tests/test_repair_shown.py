@@ -19,7 +19,7 @@ class _Circle:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, before: str = BEFORE, after: str = AFTER, path: str = PATH, verdict: str = "ПРИНЯТЬ", reason: str = "it is right",
                  asked: bool = True, later: str | None = None, broken: bool = False, self_review: bool = False, quote: str = "a requirement", verdict_reason: str = "the address was wrong",
-                 said: str = "read", warnings: tuple[str, ...] = ()) -> None:
+                 said: str = "read", warnings: tuple[str, ...] = (), module: str = ".") -> None:
         def event(kind: str, stage: str, digest: str) -> dict:
             return {"attempt_id": "A", "stage_instance_id": stage, "event_type": kind, "artifact_digest": digest}
 
@@ -38,7 +38,7 @@ class _Circle:
 
         group = {"group": "G1", "count": 1, "class": "setup", "cases": ["TC-1"]}
         context = {"document": {"groups": [group], "groups_omitted": 0, "selected_count": 1}, "rows": [], "groups": [], "requirements": {"TC-1": [quote]}, "case_texts": {},
-                   "before": {path: ("f1", before)}, "tables": {"names": {}}, "language": "java"}
+                   "before": {path: ("f1", before)}, "tables": {"names": {}}, "language": "java", "module": module}
         monkeypatch.setattr(run_journal, "derive_state", lambda root: {"events": events})
         monkeypatch.setattr(model_inputs, "read_model_stage_artifact", read)
         monkeypatch.setattr(rc, "_read_context", lambda project, root, attempt: context)
@@ -57,6 +57,12 @@ def test_the_accepted_change_is_shown_as_a_diff(monkeypatch: pytest.MonkeyPatch)
     assert ACCEPTED in text
     for line in ("> ```diff", f"> --- a/{PATH}", f"> +++ b/{PATH}", "> -        old();", "> +        fresh();", "> ```"):
         assert line in text.split("\n"), line
+
+
+def test_the_names_of_the_diff_are_from_the_root_of_the_project_where_the_tests_are_of_a_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    lines = _Circle(monkeypatch, module="owners-service").text().split("\n")
+
+    assert f"> --- a/owners-service/{PATH}" in lines and f"> +++ b/owners-service/{PATH}" in lines
 
 
 def test_a_refused_change_is_not_shown_and_the_report_says_why(monkeypatch: pytest.MonkeyPatch) -> None:

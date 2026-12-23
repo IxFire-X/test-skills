@@ -373,6 +373,13 @@ def test_the_changed_literals_are_shown_twelve_at_most_and_the_rest_is_counted()
     assert [row.kind for row in rows] == ["literal"] * 13 and rows[-1].text == "и ещё 8"
 
 
+def test_the_line_of_a_changed_literal_is_the_line_that_changed_where_the_same_literal_stands_again() -> None:
+    before = src(a_test('Object a = r.field("ownerId");\n Object b = r.field("id");\n assertEquals(1, f());'))  # the class is on line 1, the first read on line 2
+    after = before.replace(b'"ownerId"', b'"id"')
+    (row,) = [row for row in new_surface("java", before, after) if row.kind == "literal"]
+    assert (row.text, row.line) == ('"ownerId" → "id"', 2)
+
+
 def test_a_method_of_the_life_cycle_that_the_repair_changed_reaches_every_test() -> None:
     before = src(a_test("assertEquals(1, f());"), "@Test void b() { }", "@BeforeEach void up() { int x = 1; }")
     (change,) = helper_reach("java", before, before.replace(b"int x = 1;", b"int x = 2;"))
