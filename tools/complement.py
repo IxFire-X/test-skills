@@ -12,7 +12,6 @@ from typing import Any
 
 from tools import model_inputs, run_lock
 from tools.carry import BLOCKS_KIND, earlier_of, tied_groups
-from tools.case_projections import visible
 from tools.effective_canonical import read_effective_canonical_if_present
 from tools.model_records import as_recorded
 from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
@@ -159,6 +158,7 @@ def gap_words(gaps: list[list[str]], names: Mapping[str, str]) -> list[str]:
 
 def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, base: set[str], numbers: Mapping[str, int]) -> list[str]:
     """The blocking findings that name cases of the base and no other: they take nothing out, the person is told (the words of the reviewer: one line, cut)."""
+    from tools.pause_text import one_line, shown_words  # lazy: the words of a pause are a layer above this one
 
     report = ((answer or {}).get("artifacts") or {}).get("validation_report")
     if not isinstance(report, Mapping):
@@ -168,7 +168,7 @@ def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, b
     for finding, named in blocking_named(candidate, dict(report), verify(Path(root), attempt_id) or ()):
         if named and named <= base:
             who = ", ".join(f"ТК-{numbers[item]}" for item in sorted(named) if item in numbers)
-            notes.append(f"{who or '—'}: {' '.join(visible(str(finding.get('message') or '')).split())[:NOTE_CHARS]}")
+            notes.append(f"{who or '—'}: {shown_words(one_line(finding.get('message') or ''))[:NOTE_CHARS]}")  # the secrets rule reads the whole line, the cut comes after it
     return notes[:NOTES_SHOWN]
 
 
