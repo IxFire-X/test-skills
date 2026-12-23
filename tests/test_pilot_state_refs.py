@@ -29,7 +29,7 @@ KNOWN: dict[str, int] = {
     "generated_delta.py": 20,
     "init_skillsrc.py": 1,
     "json_cli.py": 6,
-    "model_inputs.py": 22,
+    "model_inputs.py": 20,
     "model_records.py": 20,
     "model_steps.py": 22,
     "orchestrate_test_case_revision.py": 86,
