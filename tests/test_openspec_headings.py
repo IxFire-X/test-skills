@@ -12,7 +12,7 @@ from tests.test_openspec_change_only import _entry
 from tests.test_openspec_marker import _answer_of, _part, _prepare
 from tests.test_openspec_selection import ADD, BASE, SPEC, _project, _scan
 from tests.test_task_docs_context import _write
-from tools import api, build_context, pilot_state
+from tools import api, build_context, openspec_headings, pilot_state
 from tools.carry import carry_choice, requirement_blocks
 from tools.cases_scope import scope
 
@@ -132,24 +132,28 @@ def test_a_section_of_a_delta_is_refused_at_scan(tmp_path: Path, monkeypatch: py
     assert scan["reason"] == "OPENSPEC_SOURCE_CONFLICT" and ADD in scan["message"] and "#Раздел" in scan["message"]
 
 
+def _as_0_10_1(then: pytest.MonkeyPatch) -> None:
+    """The headings as the package read them up to 0.10.1, in the composition and in the check of its sources."""
+    then.setattr(build_context, "read_headings", lambda text, legacy=False: openspec_headings.headings(text, True))
+    then.setattr(build_context, "renames", lambda text, found, index, legacy=False: openspec_headings.renames(text, found, index, True))
+
+
 @pytest.mark.parametrize("takeover", ["merge", "read"])
 def test_a_run_written_by_the_parser_of_0_10_1_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], takeover: str) -> None:
-    current = build_context._openspec_rows
-    monkeypatch.setattr(build_context, "_openspec_rows", functools.partial(current, legacy=True))
     project = _project(tmp_path)
     _write(project, BASE, HARD_SPEC)
     _write(project, ADD, HARD_DELTA)
-    scan = _scan(project, monkeypatch, DOCS)
-    root = Path(scan["run_root"])
-    _prepare(root, "context-marker:requirements", capsys)
-    if takeover == "merge":
-        monkeypatch.setattr(build_context, "_openspec_rows", current)
-    slot = Path(_prepare(root, "context-marker:batch-001", capsys)["answer_slot"])
-    slot.write_text(json.dumps(_part(["src/a.py — reads owners"])), encoding="utf-8")
-    assert api.main(["submit", "--run-root", str(root), "--stage", "context-marker:batch-001"]) == 0, capsys.readouterr().out
-    merged = json.loads(capsys.readouterr().out)["result"]["merged"]
-    monkeypatch.setattr(build_context, "_openspec_rows", current)
-    pilot_state.read_model_stage_artifact(root, scan["attempt_id"], "context-marker:baseline", merged["content_digest"])
+    with monkeypatch.context() as then:
+        _as_0_10_1(then)
+        scan = _scan(project, monkeypatch, DOCS)
+        root = Path(scan["run_root"])
+        _prepare(root, "context-marker:requirements", capsys)
+        merged = _merged(root, scan["attempt_id"], capsys) if takeover == "read" else None
+    if merged is None:  # the requirements answered then, the merge today
+        merged = _merged(root, scan["attempt_id"], capsys)
+    state = pilot_state.derive_state(root)
+    [digest] = [event["artifact_digest"] for event in state["events"] if event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"]
+    assert pilot_state.read_model_stage_artifact(root, scan["attempt_id"], "context-marker:baseline", digest)["artifact"] == merged
 
 
 def test_requirements_keep_the_order_of_the_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -169,10 +173,23 @@ def test_cases_carry_to_requirements_numbered_in_the_order_of_the_document(tmp_p
     assert chosen["affected"] == [] and len(chosen["carried"]) == 3
 
 
+def test_a_requirement_rewritten_since_a_run_of_0_10_1_keeps_the_count_of_its_cases(tmp_path: Path) -> None:
+    before = "## Requirements\n" + "".join(f"### Requirement: {name}\nThe owner: {name}.\n{SCENARIO}" for name in ("Вход", "Аудит", "Блокировка"))
+    after = before.replace("The owner: Блокировка.", "The owner: lock.")
+    read = functools.partial(build_context.build_context, tmp_path)
+    then = read(docs_snapshot=[_entry(BASE, before)])["artifacts"]["analytics_documentation"]["requirements"]
+    old = [{**row, "source_requirement_id": f"SREQ-{number:04}"} for number, row in enumerate(sorted(then, key=lambda row: row["text"]), start=1)]
+    new = read(docs_snapshot=[_entry(BASE, after)])["artifacts"]["analytics_documentation"]["requirements"]
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": old}
+    chosen = carry_choice(source, requirement_blocks(old, {BASE: before.encode("utf-8")}), new, requirement_blocks(new, {BASE: after.encode("utf-8")}))
+    [rewritten] = [row["source_requirement_id"] for row in new if "lock." in row["text"]]
+    assert chosen["affected"] == [rewritten] and chosen["fewer"] == {rewritten: 1}
+
+
 def test_a_renamed_requirement_is_said_as_renamed_not_as_a_retelling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     delta = "## RENAMED Requirements\n- FROM: `### Requirement: Fax`\n- TO: `### Requirement: Mail`\n" + SEARCH
     scan = _run(tmp_path, monkeypatch, capsys, delta=delta)[0]
     root = Path(scan["run_root"])
     _merged(root, scan["attempt_id"], capsys)
     page = (root / "requirements.md").read_text(encoding="utf-8")
-    assert "было «Fax», стало «Mail»" in page and "пересказ модели" not in page
+    assert "было «Fax», стало «Mail»" in page and "Как записала разметка" not in page
