@@ -233,6 +233,8 @@ _KEY_BLOCK = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
                         r"(?:(?:[ \t\r]*\n)*[ \t]*-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----)?")
 # the same key with a mark before or after its lines («> », «- », a quote, «<br>»): from BEGIN to END whatever stands between, unless another key begins there
 _KEY_SPAN = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:(?!-----BEGIN )[\s\S]){0,20000}?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
+# a key cut before its END, with marks beside its lines: the lines after BEGIN that hold a long run of its signs
+_KEY_CUT = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[^\n]*(?:\n[^\n]*[A-Za-z0-9+/=]{40,}[^\n]*)+")
 _SWALLOWS = 2  # a value may stand over so many line breaks; a longer one is read line by line — most likely a quote nobody closed, which takes the document with it
 _ONE_TOKEN = re.compile(r"^[ \t]*(\S+)[ \t\r]*$", re.M)  # a line of one word: what a value of many lines is made of, and a line of a requirement is not
 
@@ -241,7 +243,7 @@ def hide_document(text: str) -> tuple[str, int]:
     """``(text, lines)``: a document or an answer of a model with what reads as a password hidden, and how many of its lines that touched.  The rules are those of ``hide_text``,
     asked of the whole text (a value may stand on the line after its key) and of each line alone: a finding over more than ``_SWALLOWS`` line breaks ends with its first line, a
     private key is hidden to its END line and a line a signature reads is hidden whole — never the document.  Of a longer value the lines of one word are hidden too."""
-    spans = [match.span() for rule in (_KEY_BLOCK, _KEY_SPAN) for match in rule.finditer(text)]
+    spans = [match.span() for rule in (_KEY_BLOCK, _KEY_SPAN, _KEY_CUT) for match in rule.finditer(text)]
     for start, end in _value_spans(text, True, True):
         if text.count("\n", start, end) <= _SWALLOWS:
             spans.append((start, end))

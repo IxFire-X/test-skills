@@ -310,6 +310,12 @@ def test_an_opaque_value_is_taken_out_of_a_fact(message: str) -> None:
     assert OPAQUE not in ft._fact(message % OPAQUE)
 
 
+def test_a_value_of_base64_is_taken_out_whole() -> None:
+    value = "Qw/12+Er" * 5
+    said = ft._fact(f"token was {value}== at /api/v1/owners/12/pets")
+    assert not any(value[at:at + 12] in said for at in range(len(value) - 12)) and said.endswith("at /api/v1/owners/12/pets")
+
+
 def test_the_labels_and_the_paths_of_a_fact_stay() -> None:
     said = ft._fact("[ASSERT-batch-a-001-01-2-1] expected 201 but was 404 at /api/v1/owners/12/pets")
     assert said == "[ASSERT-batch-a-001-01-2-1] expected 201 but was 404 at /api/v1/owners/12/pets"

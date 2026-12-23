@@ -524,7 +524,8 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
 
         review_decision(candidate, value, imported=_run_imported(root, attempt_id), canaries=canaries, share=reject_share(root, attempt_id))
     except OrchestrationError as error:
-        rows = "; ".join(f"{row.get('path') or '/'} {row.get('code')}" for row in error.diagnostics[:8])
+        rows = "; ".join(f"{row.get('path') or '/'} {row.get('code')}" + (f" ({row['message']})" if row.get("code") == "SUCCESSOR_FIELD_NOT_EDITABLE" else "")  # what to do instead: one retry is left
+                         for row in error.diagnostics[:8])
         raise ValueError(f"REVIEW_DECISION_INVALID: {rows}; fix: это ошибка ответа ревьюера — исправь решение и отдай его "
                          "единственным повтором стадии (--transport-attempts 2), ничего не записано") from None
     from tools.json_cli import stage_refused  # the journal of the refusals: read here only, as the check that spends the retry

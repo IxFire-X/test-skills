@@ -100,6 +100,14 @@ def words(text: Any, limit: int) -> str:
 _OPAQUE = re.compile(r"[A-Za-z0-9_-]{20,}")  # a word this long of letters and digits is no word: an id of a session, a token with no name beside it
 
 
+_BASE64 = re.compile(r"[A-Za-z0-9+/]{32,}={0,2}")  # the same with the signs of base64 between: a capital, a small letter and a digit tell it from a path
+
+
+def _mixed(found: re.Match[str]) -> str:
+    word = found.group()
+    return "<значение>" if all(any(test(sign) for sign in word) for test in (str.isupper, str.islower, str.isdigit)) else word
+
+
 def _opaque(found: re.Match[str]) -> str:
     word = found.group()
     plain = word.startswith(("ASSERT-", "SETUP-")) or word.isalpha() or not any(sign.isdigit() for sign in word) or not any(sign.isalpha() for sign in word)
@@ -111,7 +119,7 @@ def _fact(message: Any) -> str:
     out, for the draft goes to a tracker, then ``words``."""
     from tools.run_tests import masked_failure_text  # the same scan the receipt got
 
-    said = _OPAQUE.sub(_opaque, masked_failure_text(str(message or "")))
+    said = _OPAQUE.sub(_opaque, _BASE64.sub(_mixed, masked_failure_text(str(message or ""))))
     return words(said.replace("<redacted>", HIDDEN), MAX_MESSAGE)
 
 def _silent(row: Mapping[str, Any]) -> bool:

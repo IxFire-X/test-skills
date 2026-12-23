@@ -897,26 +897,26 @@ def run():
 """, 0.5)
 
 
-def test_the_header_of_a_secret_and_an_opaque_value_over_long_texts() -> None:  # covers: _SECRET_HEADER, _OPAQUE
+def test_the_header_of_a_secret_and_an_opaque_value_over_long_texts() -> None:  # covers: _SECRET_HEADER, _OPAQUE, _BASE64
     _time(r"""
 from tools.execution_journal import _SECRET_HEADER
-from tools.failure_triage import _OPAQUE, _opaque
+from tools.failure_triage import _BASE64, _OPAQUE, _mixed, _opaque
 texts = ["x-" * 150_000, "x-a-b-c-" * 40_000, "cookie " * 40_000, "authorization" + " " * 200_000, "a1_-" * 70_000]
 def run():
     for text in texts:
-        _SECRET_HEADER.search(text), _OPAQUE.sub(_opaque, text)
+        _SECRET_HEADER.search(text), _OPAQUE.sub(_opaque, text), _BASE64.sub(_mixed, text)
 """, 1.0)
 
 
-def test_a_private_key_mark_and_the_lines_of_one_word() -> None:  # covers: _KEY_BLOCK, _KEY_SPAN, _ONE_TOKEN; blank lines and blanks after a BEGIN mark, a long run of a key and no end, thousands of marks
+def test_a_private_key_mark_and_the_lines_of_one_word() -> None:  # covers: _KEY_BLOCK, _KEY_SPAN, _KEY_CUT, _ONE_TOKEN; blank lines and blanks after a BEGIN mark, a long run of a key and no end, thousands of marks
     _time(r"""
-from tools.cases_import import _KEY_BLOCK, _KEY_SPAN, _ONE_TOKEN
+from tools.cases_import import _KEY_BLOCK, _KEY_CUT, _KEY_SPAN, _ONE_TOKEN
 mark = "-----BEGIN PRIVATE KEY-----"
 texts = [mark + "\n" + "    \n" * 50_000 + "x", mark + "\n" + " \t" * 100_000 + "x", mark + "\n" + "A" * 200_000 + " x", (mark + "\n\n") * 5_000, mark + "\n" + "AAAA\n" * 40_000,
          "\n" * 100_000 + " " * 100_000 + "a b", ("a " * 100 + "\n") * 1_000, "x" * 200_000 + " y"]
 def run():
     for text in texts:
-        list(_KEY_BLOCK.finditer(text)), list(_KEY_SPAN.finditer(text))
+        list(_KEY_BLOCK.finditer(text)), list(_KEY_SPAN.finditer(text)), list(_KEY_CUT.finditer(text))
         list(_ONE_TOKEN.finditer(text))
 """, 1.0)
 

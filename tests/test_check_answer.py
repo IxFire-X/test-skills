@@ -107,6 +107,13 @@ def test_a_private_key_with_a_mark_before_its_lines_is_hidden(before: str, after
     assert "Qwerty123" not in hidden and "Asdf4567" not in hidden and hidden.startswith("до\n") and hidden.endswith("\nдалее")
 
 
+@pytest.mark.parametrize("before", ["> ", "- ", "| ", "12. "])
+def test_a_private_key_cut_before_its_end_is_hidden(before: str) -> None:
+    line = "Qwerty123Asdf4567" * 4
+    hidden = cases_import.hide_document("\n".join(["до", before + "-----BEGIN " + "PRIVATE KEY-----", before + line, before + line, "далее по тексту"]))[0]
+    assert "Qwerty123" not in hidden and hidden.startswith("до\n") and hidden.endswith("\nдалее по тексту")
+
+
 def test_a_token_in_the_answer_hides_its_line_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _checked(tmp_path, monkeypatch)
     assert _submitted(root, capsys, "## Главные вопросы\n- первый\n- см. https://user:Qwerty123@example.invalid/x\n- третий")[0] == 0
