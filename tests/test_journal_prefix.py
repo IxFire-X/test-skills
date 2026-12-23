@@ -14,6 +14,7 @@ ENTRY_POINTS = [
     ("tools.pilot_state", "publish_model_request"),
     ("tools.pilot_state", "publish_model_stage_artifact"),
     ("tools.pilot_state", "publish_context_selection"),
+    ("tools.pilot_state", "publish_prior_capabilities"),
     ("tools.pilot_state", "read_effective_canonical"),
     ("tools.pilot_state", "open_automation_review_boundary"),
     ("tools.batch_assembly", "assemble_candidate"),
