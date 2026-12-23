@@ -621,7 +621,7 @@ _CHECK_KINDS = (CHECK_ANSWER_KIND, CHECK_SECOND_KIND)
 
 def _check_calls(project: Path, root: Path, events: Sequence[Mapping[str, Any]], limits: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     """The rows of the steps of a check the model answered with no request in the journal: the bytes it read as ``prepare`` measured them, its answer as it lies in the slot, the time from the event before."""
-    from tools.step_size import TOKENS_PER_BYTE, output_warning, recorded_step
+    from tools.step_size import TOKENS_PER_BYTE, output_warning, recorded_step  # the heavy module is loaded when a report is made
 
     ordered, rows = sorted(events, key=lambda event: event["seq"]), []
     for before, event in zip(ordered, ordered[1:]):

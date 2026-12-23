@@ -796,7 +796,7 @@ def inventory_view_bytes(project: Path, root: Path, inventory_digest: str) -> by
 
 def write_inventory_view(project: Path, root: Path, attempt: Mapping[str, Any]) -> str:
     """The view of the inventory of *attempt* written where a marker step has it; its path."""
-    from tools.pilot_state import frozen_baseline
+    from tools.run_journal import frozen_baseline  # the journal (its owner, not the facade)
 
     digest = str(frozen_baseline(root, attempt)["inventory_digest"])
     target = inventory_view_path(root, digest)
