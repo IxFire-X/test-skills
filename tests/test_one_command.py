@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_mode_b import autotest_run, run_generator
 from tests.helpers_project import python_project
 from tests.helpers_review import open_review, select_verdict, verdict_file
 from tests.helpers_run import generated_run, shared_generator_run, stage_call as call, write_slot as put
@@ -95,6 +96,24 @@ def test_ingest_before_materialize_names_materialize(tmp_path: Path, capsys: pyt
 
     assert (code, refused["reason"]) == (2, "INGEST_WITHOUT_MATERIALIZE"), refused
     assert refused["next"] and " materialize " in refused["next"] and refused["next"] in refused["fix"], refused
+
+
+def test_materialize_before_the_review_names_the_review(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = autotest_run(tmp_path)
+    assert run_generator(run)[0] == 0
+
+    code, refused = _pipeline(capsys, "materialize", "--project", tmp_path, "--run", run["root"].name)
+
+    assert (code, refused["reason"]) == (2, "EXECUTION_NOT_PREPARED"), refused
+    assert refused["next"] == _command("prepare", run["root"], "autotest-reviewer:r1"), refused
+
+
+def test_materialize_asks_the_person_to_run_the_tests(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = _build_project(tmp_path)
+
+    code, laid = _pipeline(capsys, "materialize", "--project", project, "--run", run_root.name)
+
+    assert code == 0 and "Запустите тесты" in laid["ask"] and " ingest " in laid["next"], laid
 
 
 def _reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path, str, dict]:
