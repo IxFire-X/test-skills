@@ -507,18 +507,24 @@ def set_mark(document: Mapping[str, Any], labels: Mapping[str, str]) -> str:
 
 
 def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes], views: Mapping[str, str] | None = None) -> list[tuple[str, list[tuple[str, list[str]]]]]:
-    """``(the requirement as the page names it, [(case id, the kinds of its checks)])`` of every requirement of the document that a case checks or not, in its order."""
+    """``(the requirement as the page names it, [(case id, the kinds of its checks)])`` of every requirement of the document that a case checks or not, in its order.  The cases it
+    stands on: its own and, where it has none of its own, the through ones (``_cases_of``), as the page counts."""
     rows = _requirements(document, sources, (), views)
     code_of = {sid: at for at, row in enumerate(rows) for sid in row["sids"]}
     by_canon: dict[str, list[str]] = {}
     for mapping in document["source_to_canonical_mappings"]:
         for creq in mapping["canonical_requirement_ids"]:
             by_canon.setdefault(creq, []).append(mapping["source_requirement_id"])
-    held: list[list[tuple[str, list[str]]]] = [[] for _row in rows]
-    for case in document["test_cases"]:
-        for at in dict.fromkeys(code_of[sid] for creq in case["requirement_ids"] for sid in by_canon.get(creq, ()) if sid in code_of):
-            held[at].append((case["case_id"], _kinds(case["categories"])))
-    return [(f"№ {row['code']}" if row.get("plain") else row["code"], cases) for row, cases in zip(rows, held)]
+    own = {case["case_id"]: list(dict.fromkeys(code_of[sid] for creq in case["requirement_ids"] for sid in by_canon.get(creq, ()) if sid in code_of)) for case in document["test_cases"]}
+    kinds = {case["case_id"]: _kinds(case["categories"]) for case in document["test_cases"]}
+    held = _cases_of(own)
+    return [(f"№ {row['code']}" if row.get("plain") else row["code"], [(case_id, kinds[case_id]) for case_id in held.get(at, [])]) for at, row in enumerate(rows)]
+
+
+def pickable(report: Mapping[str, Any]) -> bool:
+    """Whether the page of the run offers the choice of cases: a closed run of cases whose set the review accepted, whole or in part — the runs ``select`` takes."""
+    return (report.get("policy_profile") == PROFILE_CASES_ONLY and (report.get("counts") or {}).get("completion") is not None
+            and (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL"))
 
 
 def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources: Mapping[str, bytes], numbers: Mapping[str, Any], notes: Sequence[Mapping[str, Any]] = (),
@@ -553,7 +559,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     home = {case: THROUGH if not codes or len(codes) >= WIDE else min(codes, key=lambda code: refs[code]) for case, codes in own.items()}
     cases = [{"key": case["case_id"], "id": labels[case["case_id"]], "home": home[case["case_id"]], "reqs": own[case["case_id"]], "kinds": _kinds(case["categories"]),
               "high": case["priority"] == "HIGH", "title": case["title"], "aim": case["objective"], "pre": list(case["preconditions"]),
-              "steps": [list(row) for row in step_texts(case)]} for case in document["test_cases"]]
+              "steps": [list(row) for row in step_texts(case)], **({"group": case["param_group"]} if "param_group" in case else {})} for case in document["test_cases"]]
     signed = {row["code"]: f"№ {row['code']}" if row.get("plain") else row["code"] for row in rows}  # a number the document gives is said as it is, a number by order as «№ n»
 
     def name(code: str) -> str:
@@ -634,7 +640,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     data = {"mode": "review", "run": str(report["run_id"])[:8], "set": set_mark(document, labels), "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
-            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr)}
+            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"]}
 
     cited = {code for codes in own.values() for code in codes}
     without = [row["code"] for row in rows if row["code"] not in cited]

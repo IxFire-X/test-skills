@@ -47,7 +47,7 @@ h1{margin:0;font:600 clamp(32px,3.75vw,72px)/1.04 var(--num);letter-spacing:-.01
 .link{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}.link:hover{text-decoration-thickness:2px}
 .count{display:flex;gap:18px;align-items:flex-end;justify-content:flex-end}
 .count b{font:600 clamp(84px,9.4vw,168px)/.76 var(--num);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
-.count span{font-size:17px;line-height:1.32}.count small{display:block;font-size:15px}
+.count span{font-size:17px;line-height:1.32}.count small{display:block;font-size:15px;max-width:18em}.count b{flex:none}
 
 /* полоса */
 .bar{position:sticky;top:calc(var(--strip) - var(--H));z-index:4;background:#fff;border-bottom:1px solid var(--hair)}
@@ -197,7 +197,7 @@ main{padding:14px 0 30px}
 .pick-on .rq .ln{color:var(--ink);padding-top:2px}.listed .rq{margin-top:12px}.listed .rq .ln .t{font-weight:600}.listed .rq .ln .t>span{white-space:normal}.listed .rq .ln .t::after{background:none}.listed .rq.first{margin-top:26px}.listed .rq:first-child{margin-top:0}
 .ci{display:grid;grid-template-columns:var(--cols);gap:0 var(--gap);align-items:center;min-height:30px;padding:0 var(--side);font-size:15.5px;line-height:1.3;scroll-margin-top:calc(var(--bar) + 40px)}.ci:hover{background:var(--soft)}
 .ci>.p{grid-column:1;grid-row:1;font:600 15.5px/1.2 var(--num)}.ci .pick{grid-column:2;grid-row:1;padding:0;justify-self:end;display:grid;place-content:center;width:34px;height:30px;margin-right:-8px}.ci .pick input{width:20px;height:20px}.ci .pick input::after{width:9px;height:5px;border-width:0 0 2.3px 2.3px}
-.ci .nm{grid-column:3;grid-row:1;display:grid;grid-template-columns:54px minmax(0,1fr);align-items:baseline;line-height:1.3;padding:4px 0}.ci .nm b{font:600 14.5px/1.3 var(--num);color:var(--mute)}.ci .nm:hover span{color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.ci .nm{grid-column:3;grid-row:1;display:grid;grid-template-columns:minmax(54px,max-content) minmax(0,1fr);column-gap:6px;align-items:baseline;line-height:1.3;padding:4px 0}.ci .nm b{font:600 14.5px/1.3 var(--num);color:var(--mute)}.ci .nm:hover span{color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .ci .z{grid-column:4;grid-row:1;height:26px}.ci .z::before,.ci .z::after{width:5px;height:5px;margin:-2.5px}.ci .z path{stroke-width:1.1}.ci.one .z path{stroke:var(--blue);stroke-width:2.6}.ci.one .z::before,.ci.one .z::after{width:9px;height:9px;margin:-4.5px}.ci.off .z::before,.ci.off .z::after{background:#fff;box-shadow:inset 0 0 0 1.3px #a5aacb}
 .ci>.r{grid-column:5/7;grid-row:1;font-size:14.5px;color:var(--mute)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin:0 9px 1px 1px}.dots em{position:absolute;left:-99em}.ci .k>span{white-space:nowrap}.ci .k>.solo{font-size:14.5px;color:var(--ink);white-space:normal;padding:3px 0}.ci .solo::before{display:none}.ci .nm>span,.ln .t>span,.ln .r{overflow-wrap:anywhere}
 .ci.off .nm span{text-decoration:line-through;color:var(--mute)}.ci.extra.off .nm span{text-decoration:none;color:var(--ink)}.ci.extra .pick input{border-style:dashed}.ci.extra .pick input:checked{border-style:solid}.ci .shut{color:var(--blue-ink);font-weight:600;line-height:1.3;padding:4px 0}
@@ -252,12 +252,12 @@ dialog{border:0;padding:0}html:has(dialog[open]){overflow:hidden}
 #done{width:min(860px,calc(100vw - 24px));max-height:calc(100dvh - 32px);border-radius:18px;background:var(--field);color:#fff;box-shadow:inset 0 0 0 1px #34386f}.mini{--p:1;display:flex;gap:2px;height:38px;margin:0 0 38px}.mini .cord{height:38px}
 dialog::backdrop{background:rgba(6,7,26,.74)}#done :focus-visible{outline-color:#fff}
 .dl{padding:38px 46px 42px}.dl .big{margin:0;display:flex;gap:18px;align-items:flex-end;font:600 26px/1.12 var(--num)}.dl .big b{font:600 124px/.78 var(--num);letter-spacing:-.03em}
-.dl>p{margin:16px 0 0}.gloss{background:var(--loud);color:var(--ink);border-radius:12px;padding:11px 18px}
+.dl>p{margin:16px 0 0}.dl p+.acts{margin-top:16px}.dl ul+.acts{margin-top:18px}.gloss{background:var(--loud);color:var(--ink);border-radius:12px;padding:11px 18px}
 .line{display:block;width:100%;margin:22px 0 16px;padding:18px 20px;border:0;border-radius:12px;background:#fff;color:var(--ink);font:15px/1.55 "Cascadia Mono",Consolas,monospace;resize:vertical;min-height:92px}
 .acts{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center}.copy{background:#fff;color:var(--blue-ink);border-radius:999px;padding:12px 30px;font-weight:600}.copy:hover{background:#dfe4ff}
-.dl h3{margin:28px 0 4px;font:600 20px/1.2 var(--num)}.dl ul{margin:0;padding:0;list-style:none}.dl li{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:14px;padding:9px 0;border-top:1px solid rgba(255,255,255,.28);font-size:15.5px}
+.dl h3{margin:28px 0 4px;font:600 20px/1.2 var(--num)}.dl ul{margin:0;padding:0;list-style:none}.dl li{display:grid;grid-template-columns:minmax(56px,max-content) minmax(0,1fr) auto;gap:14px;padding:9px 0;border-top:1px solid rgba(255,255,255,.28);font-size:15.5px}
 
-@media (min-width:1600px){.heads b{font-size:26px}.heads{min-height:46px}.ci{font-size:17px}.ci .nm{grid-template-columns:62px minmax(0,1fr)}.ci>.r,.ci .solo{font-size:16px}.ci .nm b{font-size:15.5px}:root{--cols:minmax(0,168px) 56px minmax(0,1.12fr) minmax(170px,15vw) minmax(0,1.04fr) 60px;--gap:28px}.ln{font-size:18.5px}.ln .n{font-size:19px}.cap{font-size:32px!important}}
+@media (min-width:1600px){.heads b{font-size:26px}.heads{min-height:46px}.ci{font-size:17px}.ci .nm{grid-template-columns:minmax(62px,max-content) minmax(0,1fr)}.ci>.r,.ci .solo{font-size:16px}.ci .nm b{font-size:15.5px}:root{--cols:minmax(0,168px) 56px minmax(0,1.12fr) minmax(170px,15vw) minmax(0,1.04fr) 60px;--gap:28px}.ln{font-size:18.5px}.ln .n{font-size:19px}.cap{font-size:32px!important}}
 @media (max-width:1279px){:root{--cols:46px minmax(0,1.12fr) minmax(120px,15vw) minmax(0,1fr) 64px!important;--gap:16px!important}}
 @media all{
   :root{--cols:60px minmax(0,1.1fr) minmax(170px,17vw) minmax(0,1.1fr) 76px;--gap:24px}
@@ -279,7 +279,7 @@ dialog::backdrop{background:rgba(6,7,26,.74)}#done :focus-visible{outline-color:
   main{padding-top:4px}
   .ln,.whole .ln{grid-template-columns:44px minmax(0,1fr) auto;gap:0 8px;padding-block:13px;border-top:1px solid var(--hair);align-items:start;font-size:16px}
   .dots .dot{display:none}.dots em{position:static;font-style:normal}.rail{display:none}:root{--strip:45px;--gut:0px!important}.tag{display:none}
-  .ci{grid-template-columns:44px minmax(0,1fr);gap:0 8px;padding-block:5px;font-size:16px}.ci .pick{grid-column:1;grid-row:1;justify-self:start;margin:-3px 0 0 -6px;width:40px;height:34px}.ci .pick input{width:23px;height:23px}.ci .nm{grid-column:2;grid-template-columns:54px minmax(0,1fr)}.ci .z{display:none}.ci>.r{grid-column:2;grid-row:2;display:block;padding-left:54px}.ci>.why{display:flex;flex-wrap:wrap;padding:4px 0 6px 54px}.ci .full{grid-column:1/-1;grid-row:3}.adding .ci .pick{grid-row:1/3}.adding .ci>.r{grid-row:3}.adding .ci .full{grid-row:4}
+  .ci{grid-template-columns:44px minmax(0,1fr);gap:0 8px;padding-block:5px;font-size:16px}.ci .pick{grid-column:1;grid-row:1;justify-self:start;margin:-3px 0 0 -6px;width:40px;height:34px}.ci .pick input{width:23px;height:23px}.ci .nm{grid-column:2;grid-template-columns:minmax(54px,max-content) minmax(0,1fr)}.ci .z{display:none}.ci>.r{grid-column:2;grid-row:2;display:block;padding-left:54px}.ci>.why{display:flex;flex-wrap:wrap;padding:4px 0 6px 54px}.ci .full{grid-column:1/-1;grid-row:3}.adding .ci .pick{grid-row:1/3}.adding .ci>.r{grid-row:3}.adding .ci .full{grid-row:4}
   .near,.rest{padding-left:calc(var(--side) + 52px)}#snap{bottom:12px;padding:11px 12px}#snap .see{font-size:15px}
   .ln>*{grid-row:auto}.ln .n{grid-row:1;padding-top:3px}.ln .t{display:block;grid-column:2;grid-row:1}.ln .t::after{display:none}.ln .t>span{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
   .ln .x{grid-column:3;grid-row:1;padding-top:2px}.ln .z{grid-column:2/4;height:30px;margin:8px 12px 2px 12px;align-self:auto}
@@ -292,7 +292,7 @@ dialog::backdrop{background:rgba(6,7,26,.74)}#done :focus-visible{outline-color:
   .step{grid-template-columns:24px minmax(0,1fr)}.step>*{grid-column:2}.step>b{grid-column:1}.step pre{grid-column:2}.full{padding:14px 14px 6px}
   .duo{display:block;padding:24px 20px}.half{grid-template-columns:minmax(0,1fr);gap:16px}.duo .z{height:96px;margin:6px 24px}
   .walk{gap:0 14px;padding:0 18px}.walk .t{font-size:0}.walk .t::before{font-size:24px;content:"→"}#one-back::before{content:"←"}.walk .x::before{content:"Закрыть";font-size:15px}.walk .x{padding:0 14px}.seq{gap:1px}.seq button{min-width:1px}
-  .dl{padding:26px 20px}.dl .big{font-size:21px}.dl .big b{font-size:88px}.dl li{grid-template-columns:50px minmax(0,1fr)}.dl li .link{grid-column:2}
+  .dl{padding:26px 20px}.dl .big{font-size:21px}.dl .big b{font-size:88px}.dl li{grid-template-columns:minmax(50px,max-content) minmax(0,1fr)}.dl li .link{grid-column:2}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* бумага: отдельный протокол, а не страница с экрана. Чёрным по белому, шапка таблицы повторяется на каждом листе */
@@ -329,14 +329,60 @@ dialog::backdrop{background:rgba(6,7,26,.74)}#done :focus-visible{outline-color:
    Любой текст проекта попадает на страницу как текст, разметкой не становится. */
 const D = JSON.parse(document.getElementById("data").textContent);
 /* файл для показа держит приёмку и выбор вместе; у страницы из пакета одна часть */
-if (D.both) { D.mode = location.hash === "#vybor" ? "select" : "review"; if (D.mode === "select") { D.tests = null; D.fallen = []; } history.scrollRestoration = "manual"; }
+if (D.both || D.pick) { D.mode = location.hash === "#vybor" ? "select" : "review"; if (D.mode === "select") { D.tests = null; D.fallen = []; } history.scrollRestoration = "manual"; }
 const PICK = D.mode === "select";
 const KIND = {pos: ["обычный случай", "проверки обычного случая"], edge: ["граница", "проверки границы"], neg: ["отказ", "проверки отказа"]};
-const WHY = ["лишний", "дубль", "неверный"];
+/* ядро выбора: что страница считает для выбора кейсов. Без экрана — его же исполняют тесты пакета (node); правила те же, что у пакета (case_selection, pult.requirement_cases) */
+const WHY = ["лишний", "дубль", "неверный"];  // причины — только эти слова: из них строка для чата, фраза и черновик браузера
+const LOSS_KINDS = ["pos", "edge", "neg"], DRAFT_LIMIT = 65536;
+const ownCase = c => c.home !== "E2E";  // сквозной сценарий не считается проверкой отдельного требования
+/* кейсы, на которых стоит требование: свои, а где своих нет — сквозные */
+const heldBy = (cases, code) => { const all = cases.filter(c => c.reqs.includes(code)), mine = all.filter(ownCase); return mine.length ? mine : all; };
+/* вариант группы, оставшийся один: группой он не бывает и уходит вместе с ней */
+function draggedOf(cases, off) {
+  const groups = new Map();
+  for (const c of cases) if (c.group) groups.set(c.group, (groups.get(c.group) || []).concat(c));
+  return [...groups.values()].filter(all => all.length > 1).map(all => all.filter(c => !off.has(c.key))).filter(rest => rest.length === 1).map(rest => rest[0].key);
+}
+/* что уносят снятые: у каких требований не осталось вида проверки и какие остались без кейсов совсем */
+function lossesOf(requirements, cases, gone) {
+  const lost = [], bare = [];
+  for (const {code} of requirements) {
+    const had = heldBy(cases, code), left = had.filter(c => !gone.has(c.key));
+    if (left.length === had.length) continue;
+    if (!left.length) bare.push(code);
+    for (const kind of LOSS_KINDS) { const of = had.filter(c => c.kinds.includes(kind)); if (of.length && !left.some(c => c.kinds.includes(kind))) lost.push({code, kind, had: of}); }
+  }
+  return {lost, bare};
+}
+/* строка для чата: прогон, набор, что снято (у файла для показа — и что добавлено), итог и проверочный код от порчи при копировании */
+function chatLine(run, set, off, extra, why, total) {
+  const said = "Выбор кейсов " + run + "-" + set + ": " + (off.length || extra.length ? [off.length ? "снять " + off.map(c => c.id + (why.has(c.key) ? " (" + why.get(c.key) + ")" : "")).join(", ") : "",
+    extra.length ? "добавить " + extra.map(c => c.id).join(", ") : ""].filter(Boolean).join("; ") : "весь основной набор") + "; всего " + total;
+  let sum = 0x811c9dc5;  // по номерам, а не по фразе: лишний пробел из чата ничего не ломает
+  for (const ch of [run, set, ...off.map(c => "-" + c.id + (why.has(c.key) ? ":" + WHY.indexOf(why.get(c.key)) : "")), ...extra.map(c => "+" + c.id), total].join(" ")) { sum ^= ch.codePointAt(0); sum = Math.imul(sum, 0x01000193) >>> 0; }
+  return said + "; код " + sum.toString(16).toUpperCase().padStart(8, "0").slice(0, 4);
+}
+/* короткая фраза, которую набирают руками: номера как для --drop (вариант после точки), причины теми же словами */
+const phraseOf = (off, why) => "снять " + off.map(c => c.id.replace("ТК-", "").replace(/ \(вариант (\d+)\)/, ".$1") + (why.has(c.key) ? " (" + why.get(c.key) + ")" : "")).join(", ");
+/* черновик отметок из браузера: только номера кейсов, «взят» и причины из списка; что-то не так — не берётся ничего (у страниц с диска хранилище общее) */
+function readDraft(raw, ids) {
+  if (typeof raw !== "string" || raw.length > DRAFT_LIMIT) return null;
+  let draft;
+  try { draft = JSON.parse(raw); } catch (e) { return null; }
+  if (!draft || typeof draft !== "object" || Array.isArray(draft) || Object.keys(draft).sort().join() !== "on,why") return null;
+  const pairs = (list, fits) => Array.isArray(list) && list.every(p => Array.isArray(p) && p.length === 2 && ids.has(p[0]) && fits(p[1])) && new Set(list.map(p => p[0])).size === list.length;
+  return pairs(draft.on, v => typeof v === "boolean") && pairs(draft.why, v => WHY.includes(v)) ? draft : null;
+}
+/* «точно?» перед строкой — только при крупной потере: без единой проверки остаётся не меньше пяти требований и десятой части */
+const bigLoss = (bare, total) => bare >= Math.max(5, total / 10);
+const needsSure = (sure, bare, total) => sure !== true && bigLoss(bare, total);  // пропускает только ответ человека «Собрать строку»
+const keptOf = (cases, isOn, gone) => cases.filter(c => isOn(c) && !gone.has(c.key));  // что на самом деле идёт в файл: отмеченные без ушедших с группой
+/* конец ядра выбора */
 const KEY = "vybor-" + D.run + "-" + D.set, store = () => D.both ? sessionStorage : localStorage;  // показ каждый раз начинается с чистого набора
 /* где хранилище запрещено, файл для показа помнит отметки в имени вкладки: переход «Приёмка» ↔ «Выбор» их не теряет */
-const tab = {getItem: k => { try { return JSON.parse(window.name)[k] || null; } catch (e) { return null; } }, setItem: (k, v) => { let all = {}; try { all = JSON.parse(window.name) || {}; } catch (e) { /* имя вкладки пустое */ } window.name = JSON.stringify({...all, [k]: v}); }};
-const keep = () => { try { store().getItem(KEY); return store(); } catch (e) { if (D.both) return tab; throw e; } };
+const tab = {getItem: k => { try { return JSON.parse(window.name)[k] || null; } catch (e) { return null; } }, setItem: (k, v) => { let all = {}; if (D.both) try { all = JSON.parse(window.name) || {}; } catch (e) { /* имя вкладки пустое */ } window.name = JSON.stringify({...all, [k]: v}); }};  // у страницы пакета в имени вкладки только свой черновик
+const keep = () => { try { store().getItem(KEY); return store(); } catch (e) { if (D.both || D.pick) return tab; throw e; } };
 const $ = id => document.getElementById(id);
 
 function el(tag, attrs, ...kids) {
@@ -394,7 +440,7 @@ const STUCK_WORD = t => t.word || SETUP, STUCK_WHY = t => t.word || SETUP_WHY, S
 for (const t of D.fallen) for (const id of t.cases) { const to = t.kind ? STUCK : FELL; to.set(id, (to.get(id) || []).concat(t)); }
 const state = {on: new Map(D.cases.map(c => [c.key, !c.extra])), why: new Map(), open: new Set(), more: new Set(), q: "", list: PICK};
 const on = c => state.on.get(c.key);
-const own = c => c.home !== "E2E";  // сквозной сценарий не считается проверкой отдельного требования
+const own = ownCase;
 
 /* требование: его код, состояния, кейсы */
 const shown = r => r.plain ? "№ " + r.code : r.code;
@@ -437,20 +483,29 @@ const NOPROOF = D.tests_state === "hidden" ? "по чтению кода, рез
 const UNSURE = new Set(D.unsure);  // кейсы, которым упавший тест мог принадлежать: связи «тест → кейс» не хватило
 
 /* что остаётся от покрытия, когда кейсы снимают */
-const cover = (cases, code, kind) => cases.filter(c => own(c) && c.reqs.includes(code) && c.kinds.includes(kind));
-const BASE = D.requirements.flatMap(r => Object.keys(KIND).map(kind => ({code: r.code, kind, had: cover(MAIN, r.code, kind)}))).filter(x => x.had.length);
-let LOST = [], SOLO = new Map();  // SOLO: кейс → проверки, которые сейчас держит он один
+const cover = (cases, code, kind) => heldBy(cases, code).filter(c => c.kinds.includes(kind));
+const BASE = D.requirements.flatMap(r => LOSS_KINDS.map(kind => ({code: r.code, kind, had: cover(MAIN, r.code, kind)}))).filter(x => x.had.length);
+let LOST = [], BARE = new Set(), GONE = new Set(), SOLO = new Map();  // SOLO: кейс → проверки, которые сейчас держит он один; GONE: снятые и ушедшие с группой
 function recount() {
-  LOST = []; SOLO = new Map();
-  if (PICK) for (const x of BASE) { const left = cover(D.cases, x.code, x.kind).filter(on); if (!left.length) LOST.push(x); else if (left.length === 1) SOLO.set(left[0].key, (SOLO.get(left[0].key) || []).concat(x)); }
+  LOST = []; BARE = new Set(); GONE = new Set(); SOLO = new Map();
+  if (!PICK) return;
+  const off = new Set(D.cases.filter(c => !on(c)).map(c => c.key));
+  GONE = new Set([...off, ...draggedOf(D.cases, off)]);
+  const found = lossesOf(D.requirements, MAIN.concat(EXTRA.filter(on)), GONE);
+  LOST = found.lost; BARE = new Set(found.bare);
+  for (const x of BASE) { const left = x.had.filter(c => !GONE.has(c.key)); if (left.length === 1) SOLO.set(left[0].key, (SOLO.get(left[0].key) || []).concat(x)); }
 }
+const taken = cases => keptOf(cases, on, GONE);
+/* громко (всплывающее, струна рвётся) — только последняя проверка отказа или границы и требование совсем без кейса; «обычный случай» — только в счётчике */
+const loud = () => LOST.filter(x => x.kind !== "pos" || BARE.has(x.code));
+const loudOf = code => loud().filter(x => x.code === code);
 const soloText = c => { const by = new Map(); for (const x of SOLO.get(c.key) || []) by.set(x.kind, (by.get(x.kind) || []).concat(x.code)); return [...by].map(([kind, codes]) => "единственная " + KIND[kind][1].replace("проверки", "проверка") + (codes.length === 1 && codes[0] === c.home ? "" : " у " + codes.map(x => shown(byCode.get(x))).join(", "))).join("; "); };
 const EXTRASAY = "Основной набор уже проверяет каждое требование. Эти кейсы копают глубже: сохранилось ли изменение, не задело ли оно чужие данные, работают ли поля вместе. Они не обязательны, поэтому не отмечены: возьмите те, что важны вам.";
 /* потеряли проверку — сказать сразу и дать вернуть. Возвращает требования, которые потеряли её только что */
 let wasLost = new Set(), wasOn = null, undo = null;
 function snapped() {
-  const key = x => x.code + x.kind, fresh = wasOn ? LOST.filter(x => !wasLost.has(key(x))) : [], back = wasOn ? D.cases.filter(c => wasOn.has(c.key) && !on(c)) : [], old = $("snap");
-  wasLost = new Set(LOST.map(key)); wasOn = new Set(D.cases.filter(on).map(c => c.key));
+  const key = x => x.code + x.kind, fresh = wasOn ? loud().filter(x => !wasLost.has(key(x))) : [], back = wasOn ? D.cases.filter(c => wasOn.has(c.key) && !on(c)) : [], old = $("snap");
+  wasLost = new Set(loud().map(key)); wasOn = new Set(D.cases.filter(on).map(c => c.key));
   if (old) old.remove();
   if (back.length) undo = () => { undo = null; set(back, true); changed(back.length === 1 ? back[0] : undefined); };
   if (fresh.length && !$("done").open) {
@@ -462,22 +517,24 @@ function snapped() {
   return new Set(fresh.map(x => x.code));
 }
 const lostOf = code => LOST.filter(x => x.code === code);
-const lostBy = c => on(c) ? [] : LOST.filter(x => x.had.includes(c));
-const bareOf = code => !D.cases.some(c => own(c) && on(c) && c.reqs.includes(code));  // не осталось ни одного кейса
+const bareOf = code => BARE.has(code);  // не осталось ни одного кейса
 const lossOf = code => "не останется " + (bareOf(code) ? "ни одной проверки" : lostOf(code).map(x => KIND[x.kind][1]).join(" и "));
 const lossSay = (list, most) => { const codes = [...new Set(list.map(x => x.code))]; return up(codes.slice(0, most).map(code => "у " + shown(byCode.get(code)) + " " + lossOf(code)).join("; ")) + (codes.length > most ? " и ещё у " + (codes.length - most) : "") + "."; };
-const totals = () => { const main = MAIN.filter(on).length, extra = EXTRA.filter(on).length; return {main, extra, n: main + extra, off: MAIN.length - main}; };
+const totals = () => { const main = taken(MAIN).length, extra = EXTRA.filter(on).length; return {main, extra, n: main + extra, off: MAIN.filter(c => !on(c) || GONE.has(c.key)).length}; };
 
+let spoiled = false;  // в хранилище лежит не то, что писала эта страница: черновик не берём
 function load() {
   if (!PICK) return true;
+  let lasting = true;
+  try { store().getItem(KEY); } catch (e) { lasting = false; }  // браузер не хранит отметки для файла: страница работает и говорит об этом
   try {
-    const kept = JSON.parse(keep().getItem(KEY) || "null");
-    if (kept) {
-      for (const [id, v] of kept.on) if (byId.has(id)) state.on.set(id, v);
-      for (const [id, v] of kept.why) if (byId.has(id)) state.why.set(id, v);
+    const raw = keep().getItem(KEY);
+    if (raw) {
+      const draft = readDraft(raw, new Set(byId.keys()));
+      if (draft) { for (const [id, v] of draft.on) state.on.set(id, v); for (const [id, v] of draft.why) state.why.set(id, v); } else spoiled = true;
     }
-    return true;
-  } catch (e) { return false; }  // браузер не хранит отметки для файла: страница работает и говорит об этом
+  } catch (e) { return false; }
+  return lasting;
 }
 function save() { if (PICK) try { keep().setItem(KEY, JSON.stringify({on: [...state.on], why: [...state.why]})); } catch (e) { /* сказано при открытии */ } }
 function set(cases, value) {
@@ -532,20 +589,26 @@ function proof(g) {
   return {yes: true, cases: g.fell, why: [...new Set(tests.map(t => t.why).filter(Boolean))], text: n === 1 ? "Упал автотест" : "Автотест упал на " + num(n, "кейсе", "кейсах", "кейсах")};
 }
 
-/* строка для чата: прогон, что снято, что добавлено, итог и проверочный код от порчи при копировании */
+/* что пойдёт в строку: «всего» — все минус названные в строке (так считает пакет); вариант, уходящий с группой, в строке не называется */
 function choice() {
   const off = MAIN.filter(c => !on(c)), extra = EXTRA.filter(on), n = MAIN.length - off.length + extra.length;
-  const said = "Выбор кейсов " + D.run + "-" + D.set + ": " + (off.length || extra.length ? [off.length ? "снять " + off.map(c => c.id + (state.why.has(c.key) ? " (" + state.why.get(c.key) + ")" : "")).join(", ") : "",
-    extra.length ? "добавить " + extra.map(c => c.id).join(", ") : ""].filter(Boolean).join("; ") : "весь основной набор") + "; всего " + n;
-  let sum = 0x811c9dc5;  // по номерам, а не по фразе: лишний пробел из чата ничего не ломает
-  for (const ch of [D.run, D.set, ...off.map(c => "-" + c.id + (state.why.has(c.key) ? ":" + WHY.indexOf(state.why.get(c.key)) : "")), ...extra.map(c => "+" + c.id), n].join(" ")) { sum ^= ch.codePointAt(0); sum = Math.imul(sum, 0x01000193) >>> 0; }
-  return {off, extra, n, text: said + "; код " + sum.toString(16).toUpperCase().padStart(8, "0").slice(0, 4)};
+  const alone = draggedOf(D.cases, new Set(off.map(c => c.key))).map(key => byId.get(key));
+  return {off, extra, n, alone, kept: n - alone.length, text: chatLine(D.run, D.set, off, extra, state.why, n)};
 }
-function finish() {
-  const got = choice(), line = el("textarea", {cls: "line", readonly: true, id: "d-line", rows: "3", "aria-label": "Строка выбора", on: {focus: e => e.target.select()}}, got.text);
+const keptRows = () => num(D.restored, "ваша прежняя строка остаётся", "ваши прежние строки остаются", "ваших прежних строк остаются") + " в файле";
+const withGroup = c => { const with_ = D.cases.filter(x => x.group === c.group && x.key !== c.key); return "Вместе с " + with_.map(x => x.id).join(", ") + " уйдёт " + c.id + ": один вариант группой не бывает."; };
+function finish(sure) {
+  if (needsSure(sure, BARE.size, N.req)) {
+    $("d-body").replaceChildren(el("h2", {cls: "big", id: "d-title"}, el("span", {}, "Без проверки останется " + num(BARE.size, ...REQ) + " из " + N.req + ". Всё равно собрать строку?")),
+      el("p", {cls: "gloss"}, lossSay(loud(), 12)),
+      el("div", {cls: "acts"}, el("button", {cls: "copy", type: "button", on: {click: () => $("done").close()}}, "Вернуться к кейсам"), el("button", {cls: "link", type: "button", on: {click: () => finish(true)}}, "Собрать строку")));
+    if (!$("done").open) $("done").showModal();
+    return;
+  }
+  const got = choice(), line = el("textarea", {cls: "line", readonly: true, id: "d-line", rows: String(Math.min(9, 2 + Math.ceil(got.text.length / 60))), "aria-label": "Строка выбора", on: {focus: e => e.target.select()}}, got.text);
   const said = el("p", {role: "status", cls: "said"}, "Вставьте строку агенту в чат. CSV для Zephyr соберёт пакет и перед этим ещё раз проверит набор.");
   const item = c => el("li", {}, el("b", {}, c.id), el("span", {}, c.title, state.why.has(c.key) ? " — " + state.why.get(c.key) : null),
-    el("button", {cls: "link", type: "button", on: {click: () => { set([c], !c.extra); changed(c); finish(); }}}, c.extra ? "Убрать" : "Вернуть"));
+    el("button", {cls: "link", type: "button", on: {click: () => { set([c], !c.extra); changed(c); finish(true); }}}, c.extra ? "Убрать" : "Вернуть"));
   const copy = el("button", {cls: "copy", type: "button", on: {click: async () => {
     line.focus(); line.select();
     let ok = false;
@@ -555,13 +618,15 @@ function finish() {
   }}}, "Скопировать строку");
   const mini = el("div", {cls: "mini", "aria-hidden": "true"}, STR.map(s => { const n = el("span", {cls: s.node.className.replace(" mute", "").replace(" now", "")}); n.append(s.node.querySelector(".small").cloneNode(true)); n.style.setProperty("--t", s.node.style.getPropertyValue("--t")); return n; }));
   $("d-body").replaceChildren(mini,
-    el("h2", {cls: "big", id: "d-title"}, el("b", {}, String(got.n)), el("span", {}, plural(got.n, "кейс пойдёт", "кейса пойдут", "кейсов пойдут") + " в CSV для Zephyr")),
-    el("p", {}, got.off.length || got.extra.length ? "Снято " + got.off.length + (EXTRA.length ? ", добавлено " + got.extra.length : "") + "." : "Вы ничего не меняли: пойдёт весь основной набор."),
-    ...(LOST.length ? [el("p", {cls: "gloss"}, el("b", {}, "Потеряно проверок: " + LOST.length + ". "), lossSay(LOST, 6))] : []),
-    line, ...(kept ? [] : [el("p", {cls: "nk"}, "Браузер не хранит отметки для этого файла: скопируйте строку до того, как закроете страницу.")]), el("div", {cls: "acts"}, copy, el("button", {cls: "link", type: "button", on: {click: () => $("done").close()}}, "Вернуться к кейсам"),
-      got.off.length || got.extra.length ? el("button", {cls: "link", type: "button", on: {click: () => { for (const c of D.cases) state.on.set(c.key, !c.extra); state.why.clear(); recount(); save(); changed(); finish(); }}}, "Начать заново") : null), said,
+    el("h2", {cls: "big", id: "d-title"}, el("b", {}, String(got.kept)), el("span", {}, plural(got.kept, "кейс пойдёт", "кейса пойдут", "кейсов пойдут") + " в CSV для Zephyr")),
+    el("p", {}, got.off.length || got.extra.length ? "Снято " + (got.off.length + got.alone.length) + (EXTRA.length ? ", добавлено " + got.extra.length : "") + "." : "Вы ничего не меняли: пойдёт весь основной набор."),
+    ...got.alone.map(c => el("p", {}, withGroup(c))), ...(D.restored ? [el("p", {}, "И ещё " + keptRows() + ".")] : []),
+    ...(LOST.length ? [el("p", {cls: "gloss"}, el("b", {}, "Потеряно проверок: " + LOST.length + ". "), lossSay(LOST, 12))] : []),
+    line, ...(kept ? [] : [el("p", {cls: "nk"}, "Браузер не хранит отметки для этого файла: скопируйте строку до того, как закроете страницу.")]), el("div", {cls: "acts"}, copy, el("button", {cls: "link", type: "button", on: {click: () => $("done").close()}}, "Вернуться к кейсам")), said,
+    ...(got.off.length && !got.extra.length ? [el("p", {}, "Не копируется — напишите коротко: «" + phraseOf(got.off, state.why) + "». Пакет перескажет, что понял, и спросит «да».")] : []),
     ...(got.off.length ? [el("h3", {}, "Сняты"), el("ul", {}, got.off.map(item))] : []),
-    ...(got.extra.length ? [el("h3", {}, "Добавлены"), el("ul", {}, got.extra.map(item))] : []));
+    ...(got.extra.length ? [el("h3", {}, "Добавлены"), el("ul", {}, got.extra.map(item))] : []),
+    ...(got.off.length || got.extra.length ? [el("div", {cls: "acts"}, el("button", {cls: "link", type: "button", on: {click: () => { for (const c of D.cases) state.on.set(c.key, !c.extra); state.why.clear(); recount(); save(); changed(); finish(true); }}}, "Начать заново"))] : []));
   if (!$("done").open) $("done").showModal();
   copy.focus();
 }
@@ -606,11 +671,11 @@ function paper(head, mark) {
   const out = [el("p", {cls: "pm"}, "Камертон, " + (PICK ? "выбор кейсов" : "приёмка прогона") + ". Прогон " + D.run + " от " + D.date + ". " + up(D.title) + ". " + DOCS)];
   if (PICK) {
     const got = choice(), list = cases => cases.map(c => el("div", {}, c.id + " " + c.title, state.why.has(c.key) ? " — " + state.why.get(c.key) : ""));
-    out.push(el("h1", {}, "Что пойдёт в Zephyr: " + num(got.n, ...CASE)), el("p", {}, got.off.length || got.extra.length ? "Снято " + got.off.length + (EXTRA.length ? ", добавлено " + got.extra.length : "") + "." : "Ничего не снято: идёт весь основной набор."),
+    out.push(el("h1", {}, "Что пойдёт в Zephyr: " + num(got.n, ...CASE)), el("p", {}, got.off.length || got.extra.length ? "Снято " + (got.off.length + got.alone.length) + (EXTRA.length ? ", добавлено " + got.extra.length : "") + "." : "Ничего не снято: идёт весь основной набор."),
       LOST.length ? el("p", {cls: "pl"}, el("b", {}, "! Потеряно проверок: " + LOST.length + ". "), lossSay(LOST, 99)) : null, el("p", {cls: "pc"}, got.text));
     if (got.off.length) out.push(el("h2", {}, "Сняты"), table(["16mm", "", "34mm"], ["", "кейс", "почему"], got.off.map(c => tr(el("b", {}, c.id), c.title, state.why.get(c.key) || "не указано")), "tight"));
     if (got.extra.length) out.push(el("h2", {}, "Добавлены"), table(["16mm", ""], ["", "кейс"], got.extra.map(c => tr(el("b", {}, c.id), c.title)), "tight"));
-    out.push(el("h2", {}, "Пойдут в Zephyr"), table(["19mm", "58mm", ""], ["", "требование", "кейсы"], GROUPS.filter(g => g.main.concat(g.extra).some(on)).map(g => tr(code(g), short(g), list(g.main.concat(g.extra).filter(on)))).concat(WIDE.some(on) ? [tr("", "Сквозной сценарий: весь путь целиком", list(WIDE.filter(on)))] : []), "tight"));
+    out.push(el("h2", {}, "Пойдут в Zephyr"), table(["19mm", "58mm", ""], ["", "требование", "кейсы"], GROUPS.filter(g => taken(g.main.concat(g.extra)).length).map(g => tr(code(g), short(g), list(taken(g.main.concat(g.extra))))).concat(taken(WIDE).length ? [tr("", "Сквозной сценарий: весь путь целиком", list(taken(WIDE)))] : []), "tight"));
     return el("section", {id: "paper"}, out);
   }
   const div = HAS.div.flatMap(g => g.div.map((d, i) => [g, d, i])), ask = HAS.ask.flatMap(g => g.ask.map((q, i) => [g, q, i]));
@@ -691,13 +756,13 @@ const halves = d => d.topic ? differ(d.doc, d.code) : [coded(up(d.doc)), coded(b
 const lobesOf = g => 3 + 2 * Math.max(1, Math.min(4, g.div.length));
 function stringOf(g, i) {
   const list = checks(g).filter(c => !c.extra || on(c));
-  if (PICK) return lostOf(g.code).length ? string("torn", {cases: list.filter(on)}) : string(list.length || g.wide.length ? "calm" : "loose", {cases: list.length ? list : g.wide});
+  if (PICK) return loudOf(g.code).length ? string("torn", {cases: taken(list)}) : string(list.length || g.wide.length ? "calm" : "loose", {cases: list.length ? list : g.wide});
   if (g.div.length || g.fell.length) return string("wave", {lobes: lobesOf(g), amp: shapeOf(g).amp, ask: g.ask.length, i});
   return string(list.length || g.wide.length ? "calm" : "loose", {cases: list.length ? list : g.wide, ask: g.ask.length});
 }
 function toneOf(g) {
   const hole = g !== E2E && !checks(g).some(c => !c.extra) && !g.wide.length ? "hole" : "";
-  if (PICK) return lostOf(g.code).length ? "lost" : hole;
+  if (PICK) return loudOf(g.code).length ? "lost" : hole;
   return [g.div.length ? "div" : g.fell.length || g.unsure || g.bad ? "fail" : hole, g.ask.length ? "ask" : ""].filter(Boolean).join(" ");
 }
 /* слова справа: [текст, жирный ли, сколько строк]. Расхождение — полным текстом, до трёх строк */
@@ -714,11 +779,11 @@ function rightText(g) {
 }
 const KINDS = [["pos", "обычный"], ["edge", "граница"], ["neg", "отказ"]];
 function kindCells(g) {
-  if (g === E2E) return [el("span", {style: "grid-column:1/-1"}, WIDE.every(on) ? "берём" : WIDE.some(on) ? "берём часть" : "сняли")];
+  if (g === E2E) return [el("span", {style: "grid-column:1/-1"}, taken(WIDE).length === WIDE.length ? "берём" : taken(WIDE).length ? "берём часть" : "сняли")];
   const free = g.extra.filter(c => !on(c)).length;
-  if (lostOf(g.code).length && bareOf(g.code)) return [el("span", {cls: "no all-gone"}, "ни одной проверки"), free ? el("span", {cls: "plus", style: "grid-column:4"}, "+" + free) : null];
+  if (bareOf(g.code)) return [el("span", {cls: "no all-gone"}, "ни одной проверки"), free ? el("span", {cls: "plus", style: "grid-column:4"}, "+" + free) : null];
   return [...KINDS.map(([kind, name]) => {
-    const base = cover(MAIN, g.code, kind).length, now = cover(D.cases, g.code, kind).filter(on).length;
+    const base = cover(MAIN, g.code, kind).length, now = taken(cover(D.cases, g.code, kind)).length;
     return !base && !now ? el("span", {cls: "nil"}, "") : !now ? el("span", {cls: "no", "data-k": name}, "нет") : el("span", {"data-k": name}, el("b", {}, String(now)), now < base ? " из " + base : "");
   }), free ? el("span", {cls: "plus"}, "+" + free) : el("span", {cls: "nil"})];
 }
@@ -756,19 +821,19 @@ function lineOf(g, part, i) {
     el("span", {cls: "p"}, part || ""), el("span", {cls: "n"}, wide ? "" : g.code), el("span", {cls: "t"}, el("span", {}, left)),
     stringOf(g, i),
     PICK ? el("span", {cls: "r k"}, kindCells(g)) : el("span", {cls: "r" + (said ? "" : " calm"), title: said ? said[0] : null}, said ? right() : g.tested === "passed" ? el("span", {cls: "tick", "aria-label": "замечаний нет, автотест прошёл", title: "Автотест прошёл"}, "✓") : el("span", {cls: "none"}, "замечаний нет")),
-    el("span", {cls: "x"}, PICK ? g.main.length ? g.main.concat(g.extra).filter(on).length + "\u00a0из\u00a0" + g.main.length : "—" : tally(g)));
+    el("span", {cls: "x"}, PICK ? g.main.length ? taken(g.main.concat(g.extra)).length + "\u00a0из\u00a0" + g.main.length : "—" : tally(g)));
 }
 const kindWords = (c, solo) => { const names = KINDS.filter(([kind]) => c.kinds.includes(kind)).map(x => x[1]).join(" и "); return glue(names + (!solo ? "" : names.includes(" ") || solo.length > 1 || solo[0].code !== c.home ? ": " + soloText(c) : solo[0].kind === "edge" ? ", единственная" : ", единственный")); };
 /* выбор: кейс — своя нить под струной требования. Нить целая — берём, пунктир — сняли, толстая — держит проверку один */
 function caseLine(c, first, plain) {
-  const off = !on(c), open = state.open.has(c.key), solo = SOLO.get(c.key), closes = c.closes && c.closes.length ? glue(plain ? up(c.closes.join("; ")) : "закрывает пропуск: " + c.closes.join("; ")) : "";
+  const off = !on(c), leaves = !off && GONE.has(c.key), open = state.open.has(c.key), solo = SOLO.get(c.key), closes = c.closes && c.closes.length ? glue(plain ? up(c.closes.join("; ")) : "закрывает пропуск: " + c.closes.join("; ")) : "";
   const turn = e => { set([c], e.target.checked); changed(c); };
-  return el("div", {cls: "ci" + (off ? " off" : "") + (c.extra ? " extra" : "") + (solo ? " one" : "") + (open ? " open" : ""), id: "c-" + c.key},
+  return el("div", {cls: "ci" + (off || leaves ? " off" : "") + (c.extra ? " extra" : "") + (solo ? " one" : "") + (open ? " open" : ""), id: "c-" + c.key},
     first ? el("span", {cls: "p"}, first) : null,
-    el("label", {cls: "pick", title: off ? "Взять в CSV" : "Снять"}, el("input", {type: "checkbox", checked: !off, "aria-label": c.id + " " + c.title, on: {change: turn}})),
+    el("label", {cls: "pick", title: leaves ? null : off ? "Взять в CSV" : "Снять"}, el("input", {type: "checkbox", checked: !(off || leaves), disabled: leaves, "aria-label": c.id + " " + c.title, on: {change: turn}})),
     el("button", {cls: "nm", type: "button", "aria-expanded": String(open), title: c.title, on: {click: () => { open ? state.open.delete(c.key) : state.open.add(c.key); redraw(c); }}}, el("b", {}, c.id), el("span", {}, clip(glue(c.title), COL.nf, COL.nm, COL.phone || c.extra ? 4 : 2))),
     string("calm", {cases: [c]}),
-    off && !c.extra ? el("span", {cls: "r why", role: "group", "aria-label": "Почему сняли"}, el("span", {}, "Почему?"), WHY.map(w => el("button", {type: "button", "aria-pressed": String(state.why.get(c.key) === w), on: {click: () => { state.why.get(c.key) === w ? state.why.delete(c.key) : state.why.set(c.key, w); save(); redraw(c); }}}, w)))
+    leaves ? el("span", {cls: "r why"}, el("span", {}, withGroup(c))) : off && !c.extra ? el("span", {cls: "r why", role: "group", "aria-label": "Почему сняли"}, el("span", {}, "Почему?"), WHY.map(w => el("button", {type: "button", "aria-pressed": String(state.why.get(c.key) === w), on: {click: () => { state.why.get(c.key) === w ? state.why.delete(c.key) : state.why.set(c.key, w); save(); redraw(c); }}}, w)))
       : c.extra && closes ? el("span", {cls: "r shut"}, closes)
         : el("span", {cls: "r k"}, solo ? el("span", {cls: "solo", style: "grid-column:" + (KINDS.findIndex(([kind]) => c.kinds.includes(kind)) + 1) + "/-1"}, el("i", {cls: "dot"}), kindWords(c, solo).replace(/^[а-я]+, /, "")) : KINDS.map(([kind, name]) => c.kinds.includes(kind) ? el("span", {cls: "dots", title: name}, el("i", {cls: "dot"}), el("em", {}, name)) : el("span", {cls: "nil"}))),
     open ? caseBody(c) : null);
@@ -778,11 +843,11 @@ function extrasOf(g) {
   const list = g.extra.filter(fits), top = list.filter(c => c.closes.length || on(c)), rest = list.filter(c => !top.includes(c)), all = state.more.has(g.code) || state.q;
   return [top.map(c => caseLine(c)), all ? rest.map(c => caseLine(c)) : rest.length ? el("button", {cls: "rest link", type: "button", on: {click: () => { state.more.add(g.code); swap(g.code); }}}, "Можно добавить ещё " + rest.length) : null];
 }
-const fits = c => (view !== "off" || (!c.extra && !on(c))) && (view !== "extra" || c.extra) && found(c);
+const fits = c => (view !== "off" || (!c.extra && (!on(c) || GONE.has(c.key)))) && (view !== "extra" || c.extra) && found(c);
 function linesOf(g) {
   if (g === E2E) return WIDE.filter(fits).map(c => caseLine(c));
   const main = g.main.filter(fits);
-  return [main.map(c => caseLine(c)), !g.main.length && view === "all" && !state.q ? el("p", {cls: "near"}, g.shared.length ? "Своих кейсов нет: " + plural(g.shared.filter(on).length, "проверяет ", "проверяют ", "проверяют ") + num(g.shared.filter(on).length, ...CASE) + " других требований" : g.wide.length ? "Своих кейсов нет: проверяет сквозной сценарий" : g.cut ? "Кейса нет: " + g.cut : "Нет ни одного кейса") : null, view === "off" ? null : extrasOf(g)];
+  return [main.map(c => caseLine(c)), !g.main.length && view === "all" && !state.q ? el("p", {cls: "near"}, g.shared.length ? "Своих кейсов нет: " + plural(taken(g.shared).length, "проверяет ", "проверяют ", "проверяют ") + num(taken(g.shared).length, ...CASE) + " других требований" : g.wide.length ? "Своих кейсов нет: проверяет сквозной сценарий" : g.cut ? "Кейса нет: " + g.cut : "Нет ни одного кейса") : null, view === "off" ? null : extrasOf(g)];
 }
 /* вкладка «Можно добавить»: сверху те, что закрывают пропуски */
 function extraView() {
@@ -798,13 +863,13 @@ const redraw = c => { const old = $("c-" + c.key); if (old) swapNode(old, PICK ?
 const saidOf = g => el("div", {cls: "said"}, g.name ? el("h3", {}, g.name) : null, textOf(g), g.line ? el("span", {cls: "src-line"}, "В документе: " + where(g)) : null,
   g.quote ? el("span", {cls: "src-line"}, "Эта строка в документе оформлена цитатой — например, пересказ письма. Проверьте, что это действующее требование.") : null);
 function casesOf(g) {
-  const helps = g.shared.filter(on);
+  const helps = taken(g.shared);
   return [g.main.length ? el("div", {cls: "ch"}, plural(g.main.length, "Проверяет ", "Проверяют ", "Проверяют ") + num(g.main.length, ...CASE)) : null,
     g.main.map(c => caseRow(c, redraw)),
     g.main.length ? helps.length ? el("p", {cls: "and"}, "И заодно: " + helps.slice(0, 10).map(c => c.id).join(", ") + (helps.length > 10 ? " и ещё " + (helps.length - 10) : "")) : null : nearOf(g),
     g.cut_part ? el("p", {cls: "and"}, "Частично без кейса: " + g.cut_part + ".") : null];
 }
-const nearOf = g => { const helps = g.shared.filter(on); return el("div", {}, el("div", {cls: "ch"}, helps.length ? plural(helps.length, "Проверяет ", "Проверяют ", "Проверяют ") + num(helps.length, ...CASE) + " других требований" : "Своих кейсов нет"),
+const nearOf = g => { const helps = taken(g.shared); return el("div", {}, el("div", {cls: "ch"}, helps.length ? plural(helps.length, "Проверяет ", "Проверяют ", "Проверяют ") + num(helps.length, ...CASE) + " других требований" : "Своих кейсов нет"),
   helps.length ? [PICK ? el("p", {cls: "and"}, "Они уже в наборе, добавлять ничего не надо.") : null, ids(helps)] : el("p", {cls: "and"}, g.wide.length ? "Проверяет сквозной сценарий " + g.wide.map(c => c.id).join(", ") + "." : g.cut ? "Кейса нет: " + g.cut + "." : "Это требование не проверяет ни один кейс.")); };
 function pairOf(g, d, last) {
   const [doc, code] = halves(d), cls = "w" + (Math.max(d.doc.length, d.code.length) > (d.topic ? 70 : 105) ? " s" : "") + (d.topic ? " two-tone" : "");
@@ -862,7 +927,7 @@ const thread = (dx, bow = 0) => { const x = (50 + dx + bow).toFixed(1), x2 = (50
 function drawHarp() {
   STR.length = 0;
   const one = g => {
-    const tone = toneOf(g), list = checks(g).filter(on).length, wave = /div|fail/.test(tone), hum = a => "M9 0C" + (9 + a * 9) + " 13 " + (9 + a * 9) + " 25 9 38";
+    const tone = toneOf(g), list = taken(checks(g)).length, wave = /div|fail/.test(tone), hum = a => "M9 0C" + (9 + a * 9) + " 13 " + (9 + a * 9) + " 25 9 38";
     const kind = /lost/.test(tone) ? "lost" : wave ? "wave" : /hole/.test(tone) ? "hole" : /ask/.test(tone) ? "ask" : PICK && !list && !g.wide.length ? "off" : "calm";
     const small = svg("0 0 18 38", ...(kind === "wave" ? [1, .55, 0, -.55, -1].map(hum) : kind === "lost" ? ["M9 0V12C9 17 14 17 15 13", "M9 38V26C9 21 4 21 3 25"] : kind === "hole" ? ["M9 0V4M9 34V38"] : ["M9 0V38"]));
     small.setAttribute("class", "small");
@@ -960,11 +1025,11 @@ function spot() {
   win.style.left = a.left + "px"; win.style.width = Math.max(6, b.right - a.left) + "px";
 }
 function tagOf(g) {
-  const tag = $("tag"), s = document.querySelector('[data-s="' + g.code + '"]').getBoundingClientRect(), lost = PICK && lostOf(g.code).length, big = far(), d = !PICK && g.div[0];
+  const tag = $("tag"), s = document.querySelector('[data-s="' + g.code + '"]').getBoundingClientRect(), lost = PICK && loudOf(g.code).length, big = far(), d = !PICK && g.div[0];
   const said = lost ? lossOf(g.code) : [g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") : g.fell.length ? "упал автотест" : "", g.ask.length ? num(g.ask.length, "вопрос", "вопроса", "вопросов") : ""].filter(Boolean).join(" и ");
   tag.hidden = false; tag.classList.toggle("far", big);
   if (big && d) { const [a, b] = halves(d); tag.replaceChildren(el("b", {}, glue(d.topic || short(g))), el("p", {}, el("small", {}, d.topic ? "По документу" : "Документ ждёт"), a), el("p", {cls: "c"}, el("small", {}, d.topic ? "По коду" : "Код делает"), b), ...(g.div.length > 1 ? [el("small", {style: "margin-top:9px"}, "и ещё " + num(g.div.length - 1, "расхождение", "расхождения", "расхождений"))] : [])); }
-  else if (big) tag.replaceChildren(el("b", {}, g === E2E ? "Сквозной сценарий" : glue(short(g))), el("small", {}, said ? up(said) : checks(g).length ? num(checks(g).filter(on).length, ...CASE) + (PICK ? "" : ", замечаний нет") : g.wide.length ? "Проверяет сквозной сценарий" : "Нет ни одного кейса"));
+  else if (big) tag.replaceChildren(el("b", {}, g === E2E ? "Сквозной сценарий" : glue(short(g))), el("small", {}, said ? up(said) : checks(g).length ? num(taken(checks(g)).length, ...CASE) + (PICK ? "" : ", замечаний нет") : g.wide.length ? "Проверяет сквозной сценарий" : "Нет ни одного кейса"));
   else tag.replaceChildren(g === E2E ? "Сквозной сценарий" : el("b", {}, shown(g)), g === E2E ? "" : short(g), said ? ". " + up(said) : "");
   tag.style.left = "0"; const w = tag.offsetWidth, right = s.right + 12 + w < innerWidth - 12;
   tag.style.left = (big ? right ? s.right + 12 : Math.max(12, s.left - 12 - w) : Math.max(12, Math.min(innerWidth - w - 12, s.left - 12))) + "px";
@@ -1005,12 +1070,13 @@ function drawBar() {
     : [["all", "Все требования", N.req], ...(N.red ? [["code", "Код делает иначе", N.red]] : []), ...(N.ask ? [["ask", "Спросить", N.ask]] : [])];
   $("seg").replaceChildren(...tabs.map(([key, name, n]) => el("button", {type: "button", "aria-pressed": String(view === key), on: {click: () => { view = key; opened = null; drawBar(); drawList(); }}}, name, el("b", {}, String(n)))));
   if (!PICK) return;
-  $("n-all").textContent = t.n; $("n-word").textContent = plural(t.n, ...CASE) + " в CSV"; $("n-main").textContent = EXTRA.length ? "основных " + t.main + " из " + MAIN.length : t.main === MAIN.length ? "весь набор" : "из " + MAIN.length + " в наборе"; $("n-more").textContent = EXTRA.length ? "добавлено " + t.extra + " из " + EXTRA.length : "";
+  $("n-all").textContent = t.n; $("n-word").textContent = plural(t.n, ...CASE) + " в CSV"; $("n-main").textContent = EXTRA.length ? "основных " + t.main + " из " + MAIN.length : t.main === MAIN.length ? "весь набор" : "из " + MAIN.length + " в наборе"; $("n-more").textContent = EXTRA.length ? "добавлено " + t.extra + " из " + EXTRA.length : D.restored ? "и ещё " + keptRows() : "";
   $("b-loss").className = "loss" + (LOST.length ? " on" : ""); $("b-loss").textContent = LOST.length ? "Потеряно проверок: " + LOST.length : "Все проверки на месте";
   $("b-go").textContent = "Готово, " + num(t.n, ...CASE); $("nk").hidden = kept; $("whole").checked = state.list;
 }
 let justLost = new Set();
-function changed(c) { justLost = snapped(); if (c) for (const code of own(c) ? c.reqs : ["E2E"]) strike(code, on(c) ? -9 : 9); for (const code of justLost) snapString(code); if (justLost.size) setTimeout(() => { justLost = new Set(); }, 600); drawBar(); if (!c) return drawList(); for (const code of own(c) ? c.reqs : ["E2E", ...c.reqs]) swap(code); drawHarp(); const row = $("c-" + c.key), box = $("snap"); if (row && box) row.querySelector(".pick").after(box); }
+function changed(c) { justLost = snapped(); if (c) for (const code of own(c) ? c.reqs : ["E2E"]) strike(code, on(c) ? -9 : 9); for (const code of justLost) snapString(code); if (justLost.size) setTimeout(() => { justLost = new Set(); }, 600); drawBar(); if (!c) return drawList(); const mates = c.group ? D.cases.filter(m => m.group === c.group) : [c];
+  for (const code of new Set(mates.flatMap(m => own(m) ? m.reqs : ["E2E", ...m.reqs]))) swap(code); drawHarp(); const row = $("c-" + c.key), box = $("snap"); if (row && box) row.querySelector(".pick").after(box); }
 
 /* по одному на весь экран: сначала сбои кода, от самых понятных; потом вопросы */
 const hard = d => ((d.doc + d.code).match(/[A-Za-z_\\{}\/=]+/g) || []).join("").length * 3 + (d.doc + d.code).length;  // меньше латиницы и короче — понятнее человеку не из проекта
@@ -1146,9 +1212,9 @@ const STORY = null;
 
 document.title = (PICK ? "Что пойдёт в Zephyr" : HEAD.h) + " · Камертон";
 document.body.classList.toggle("pick-on", PICK);
-const swapPart = pick => { keep().setItem("part", "1"); location.hash = pick ? "vybor" : ""; location.reload(); };
+const swapPart = pick => { if (D.both) keep().setItem("part", "1"); location.hash = pick ? "vybor" : D.both ? "" : "priemka"; location.reload(); };
 const fork = svg("0 0 30 46", "M7 2V23a8 8 0 0 0 16 0", "M15 31V44", "M23 2C17.6 5.8 17.6 9 23 12.5C28.4 16 28.4 19.2 23 23", "M23 2C28.4 5.8 28.4 9 23 12.5C17.6 16 17.6 19.2 23 23"); fork.removeAttribute("preserveAspectRatio"); for (const k of [2, 3]) fork.children[k].setAttribute("class", "hum");
-$("mast").replaceChildren(fork, el("b", {}, "Камертон"), D.both ? el("div", {cls: "parts", role: "group", "aria-label": "Часть страницы"}, [["Приёмка", false], ["Выбор", true]].map(([name, pick]) => el("button", {type: "button", "aria-pressed": String(PICK === pick), on: {click: () => { if (PICK !== pick) swapPart(pick); }}}, name))) : el("span", {}, PICK ? "выбор кейсов" : "приёмка прогона"),
+$("mast").replaceChildren(fork, el("b", {}, "Камертон"), D.both || D.pick ? el("div", {cls: "parts", role: "group", "aria-label": "Часть страницы"}, [["Приёмка", false], ["Выбор", true]].map(([name, pick]) => el("button", {type: "button", "aria-pressed": String(PICK === pick), on: {click: () => { if (PICK !== pick) swapPart(pick); }}}, name))) : el("span", {}, PICK ? "выбор кейсов" : "приёмка прогона"),
   el("span", {cls: "run"}, (D.note ? D.note + ", " : "") + "прогон " + D.run + " от " + D.date));
 if (PICK) {
   $("lead").replaceChildren(el("div", {}, el("h1", {}, "Что пойдёт в Zephyr"), el("p", {}, glue(up(D.title) + ". Весь набор уже отмечен: снимите лишнее. Снимете последнюю проверку — струна порвётся."))),
@@ -1156,14 +1222,14 @@ if (PICK) {
   $("heads").replaceChildren(el("b", {}, "Требования"), el("span", {}, ""), el("span", {cls: "k"}, [...KINDS.map(k => k[1]), EXTRA.length ? "можно добавить" : ""].map(t => el("span", {}, t))), el("span", {}, "берём"));
 } else {
   const fact = (cls, sign, head, ...rest) => el("div", {}, el("i", {cls, "aria-hidden": "true"}, sign), el("b", {}, head), el("span", {}, rest.map(x => typeof x === "string" ? glue(x) : x)));
-  $("lead").replaceChildren(el("div", {}, el("h1", {}, hitNumber(HEAD.h)), el("div", {cls: "act"}, STORY && innerWidth > 860 ? el("button", {cls: "btn", type: "button", id: "b-show", on: {click: STORY.open}}, "Начать показ") : null, WALK.length ? walkButton() : null, el("span", {}, glue(RUNSAY + "." + (SUB ? " " + SUB : ""))))),
+  $("lead").replaceChildren(el("div", {}, el("h1", {}, hitNumber(HEAD.h)), el("div", {cls: "act"}, STORY && innerWidth > 860 ? el("button", {cls: "btn", type: "button", id: "b-show", on: {click: STORY.open}}, "Начать показ") : null, WALK.length ? walkButton() : null, el("span", {}, glue(RUNSAY + "." + (SUB ? " " + SUB : "") + (D.pick ? " Лишние кейсы можно снять на части «Выбор»." : ""))))),
     el("div", {cls: "two"}, fact(SETOK ? "ok" : "no", SETOK ? "✓" : "!", SETSAY, SETWHY + FACTS.filter((f, i) => i || WHOLE).map(f => f.n + " " + f.t).join(", ") + "." + OWN),
       ZEPHYR.length ? fact("", "→", "Какой файл грузить в Zephyr", ZEPHYR.map(line => line.replace(/\.$/, "")).join(". ") + ".") : null,
       N.ask ? fact("", "?", "По " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + " есть вопросы к документу", "Надо спросить аналитика. ", copyButton("Скопировать вопросы", askText, "link")) : null));
   $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, CODE_HEAD), el("span", {}, "кейсов"));
 }
 $("foot").textContent = up(D.title) + ". " + DOCS + ". " + (PICK ? "" : HEAD.p.replace(/ Аналитику стоит.*$/, "") + " Сквозной сценарий отдельным требованиям не засчитан.");
-if (PICK) { $("b-loss").hidden = $("b-go").hidden = false; $("b-go").addEventListener("click", finish); $("b-loss").addEventListener("click", () => { if (LOST.length) go(LOST[0].code); }); }
+if (PICK) { $("b-loss").hidden = $("b-go").hidden = false; $("b-go").addEventListener("click", () => finish()); $("b-loss").addEventListener("click", () => { if (LOST.length) go(LOST[0].code); }); }
 $("whole").addEventListener("change", e => { if (PICK) { state.list = e.target.checked; opened = null; } else { state.whole = e.target.checked; document.body.classList.toggle("whole", state.whole); } drawList(); });
 if (PICK) $("whole").nextSibling.data = "Кейсы списком";
 $("q").addEventListener("input", e => { state.q = e.target.value.trim().toLowerCase(); opened = null; drawList(); });
@@ -1194,6 +1260,8 @@ printing("сходится или нет", g => stringOf(g));
 kept = load();
 recount(); snapped(); drawBar(); fit();
 if (D.both) { if (keep().getItem("part")) document.querySelector(".parts [aria-pressed=true]").focus({preventScroll: true, focusVisible: false}); keep().setItem("part", ""); }
+if (D.pick && location.hash) document.querySelector(".parts [aria-pressed=true]").focus({preventScroll: true, focusVisible: false});
+if (spoiled) $("lead").firstChild.append(el("p", {cls: "gloss"}, "Отметки из браузера не подошли — начните заново."));
 /* один короткий момент при открытии: струны натянулись, красные дрогнули; дальше тишина */
 if (STORY && location.hash === "#pokaz") STORY.open();
 document.body.classList.add("intro"); setTimeout(() => document.body.classList.remove("intro"), 2900);

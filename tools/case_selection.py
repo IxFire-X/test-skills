@@ -162,9 +162,9 @@ def derive(published: Published, removed: Sequence[str]) -> tuple[bytes, bytes |
     return data, new, rows
 
 
-def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], removed: Sequence[str] | set[str]) -> list[str]:
-    """What *removed* cases take with them, by the requirements of the document (``pult.requirement_cases``): loud, the last check of a refusal or a border of a
-    requirement; then the requirements left with no case."""
+def lost_checks(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], removed: Sequence[str] | set[str]) -> tuple[list[str], dict[str, list[tuple[str, int]]]]:
+    """``(the requirements left with no case, {"neg" | "edge": [(requirement, how many checks of the kind it had)]})`` of taking *removed* cases out, by the requirements
+    of the document (``pult.requirement_cases``); the page of the acceptance counts the same."""
     gone, lost = [], {"neg": [], "edge": []}
     for name, cases in rows:
         left = [kinds for case_id, kinds in cases if case_id not in removed]
@@ -176,6 +176,12 @@ def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], remo
             had = sum(1 for _case_id, kinds in cases if kind in kinds)
             if had and not any(kind in kinds for kinds in left):
                 found.append((shown(name), had))
+    return gone, lost
+
+
+def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], removed: Sequence[str] | set[str]) -> list[str]:
+    """What *removed* cases take with them, in words: loud, the last check of a refusal or a border of a requirement; then the requirements left with no case."""
+    gone, lost = lost_checks(rows, removed)
     said = []
     for kind, what in (("neg", "проверки отказа"), ("edge", "проверки границы")):
         if len(lost[kind]) == 1:
