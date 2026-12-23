@@ -90,3 +90,11 @@ def test_an_unchanged_check_says_nothing_of_a_former_version(tmp_path: Path, mon
     _code, told = _command(capsys, "report", root)
     assert "прежней версии" not in done["human_summary"] + Path(told["report_md"]).read_text(encoding="utf-8")
     assert _data((root / "check.html").read_bytes())["note"] == ""
+
+
+def test_the_page_is_built_of_the_recorded_answer_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _closed(tmp_path, monkeypatch, capsys)
+    (root / "check-answer.json").write_text('{"page": "Чужой текст"}', encoding="utf-8")
+    code, told = _command(capsys, "report", root)
+    page = root / "check.html"
+    assert not page.exists() or "Чужой текст" not in page.read_text(encoding="utf-8"), told
