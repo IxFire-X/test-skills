@@ -298,16 +298,14 @@ def _linked(links: Mapping[str, Any], names: Collection[tuple[str, str]], skip: 
     return numbers, said, len(rows)
 
 
-def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted: set[tuple[str, str]]) -> dict[str, str]:
+def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted: set[tuple[str, str]], missing: int = 0) -> dict[str, str]:
     """``{words, short, stale, doubt}`` of the cases: *words* for the person and *short* (their counts alone, where the words would not fit the chat), the two texts of the
     page (``""`` where there is none).  *wanted*: the requirements that stand and that the change changes or removes; *contradicted*: those a confirmed contradiction
-    stands against."""
+    stands against.  *missing*: the points that edit a requirement that is not there — such a change is never said to edit nothing."""
     contradicted = contradicted - wanted
-    if not wanted and not contradicted:
-        return {"words": NEW_ONLY, "short": NEW_ONLY, "stale": "", "doubt": ""}
     links = (carry.accepted_links(project, root, wanted) if wanted else None) or (carry.accepted_links(project, root, contradicted) if contradicted else None)
     if links is None:
-        none = " ".join(filter(None, [NO_CASES, "" if wanted else NEW_ONLY]))
+        none = NO_CASES if wanted or missing else NEW_ONLY  # one line: a change that edits nothing stales nothing, whatever it contradicts
         return {"words": none, "short": none, "stale": "", "doubt": ""}
     source = f"По принятому набору прогона {carry.earlier_said(links['run_id'], links['day'])} (кейсов в нём {links['total']})."
     words, short, stale, doubt, numbers = [], [], "", "", []
@@ -317,7 +315,7 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
         stale = "; ".join(filter(None, [listed, *wide]))
         words.append(f"{STALE_CASES}: {stale}.")
         short.append(f"{STALE_CASES}: {count} из {links['total']}, номера на странице." if count else words[-1])
-    else:
+    elif not missing:
         words.append(NEW_ONLY)
         short.append(NEW_ONLY)
     listed_doubt, wide, count = _linked(links, contradicted, numbers)
@@ -368,7 +366,7 @@ def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
         project = project_of(root)
         found = _sorted(composed, rows)
         wanted = {(area, title) for area, title in composed["wanted"]}
-        cases = _stale(project, root, wanted, {(area, title) for area, title in found.pop("contradicted")})
+        cases = _stale(project, root, wanted, {(area, title) for area, title in found.pop("contradicted")}, composed["missing"])
         lines = [line for line in openspec_code_lines(root, attempt_id) if line.startswith((DISPUTED, PARTIAL))]
         record = {"attempt_id": attempt_id, "change": name, "areas": composed["areas"], "requirements": len(composed["requirements"]), "lines": lines, "found": found,
                   "points": composed["points"], "missing": composed["missing"], "cases": cases}

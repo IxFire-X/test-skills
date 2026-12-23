@@ -309,14 +309,24 @@ def proposed_modules(project: Path, selected: str | None = None, known_only: boo
     return list(skillsrc_manifest.normalize_skillsrc(init_skillsrc.compile_skillsrc(discovery, init_skillsrc.not_selected_defaults(discovery, selected)[0], root))["modules"])
 
 
-def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = None, discovery: Mapping[str, Any] | None = None) -> str | None:
-    """«назовите модуль: --module <id>; модули: …» for a project of several modules when none is named (up to 12 ids), else None.  ``modules``: what ``.skillsrc`` holds, ``discovery``: the look at the project, when the caller has them."""
+def _found_modules(project: Path, modules: Sequence[Mapping[str, Any]] | None = None, discovery: Mapping[str, Any] | None = None) -> Sequence[Mapping[str, Any]]:
+    """The modules the question about the module is about: what ``.skillsrc`` holds, else the look at the project."""
     try:
-        found = (modules if modules is not None else _modules(project)) if (Path(project) / ".skillsrc").is_file() else (
+        return (modules if modules is not None else _modules(project)) if (Path(project) / ".skillsrc").is_file() else (
             discovery if discovery is not None else discover_project.discover_project(Path(project).resolve()))["modules"]
     except (OSError, ValueError):  # the other rows say what is wrong with the project
-        return None
-    ids = [shown_word(item["id"], ".skillsrc: id модуля") for item in found]
+        return []
+
+
+def default_module(project: Path) -> str | None:
+    """The module a run that reads no code takes with no question: «root», else the first of the list; None where the project leaves no choice to make."""
+    ids = [str(item["id"]) for item in _found_modules(project)]
+    return ("root" if "root" in ids else ids[0]) if len(ids) > 1 else None
+
+
+def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = None, discovery: Mapping[str, Any] | None = None) -> str | None:
+    """«назовите модуль: --module <id>; модули: …» for a project of several modules when none is named (up to 12 ids), else None.  ``modules``: what ``.skillsrc`` holds, ``discovery``: the look at the project, when the caller has them."""
+    ids = [shown_word(item["id"], ".skillsrc: id модуля") for item in _found_modules(project, modules, discovery)]
     return f"назовите модуль: --module <id>; модули: {', '.join(ids[:12])}" + (f" …и ещё {len(ids) - 12}" if len(ids) > 12 else "") if len(ids) > 1 else None
 
 
@@ -841,12 +851,14 @@ def request_of(project: Path, typed: Sequence[str], profile: str | None, module:
 
 
 def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None, module: str | None = None, target: str | None = None,
-               cases: str | None = None, reference: str | None = None, full: bool = True, accept_self_review: bool = False, defect: str | None = None) -> dict[str, Any]:
+               cases: str | None = None, reference: str | None = None, full: bool = True, accept_self_review: bool = False, defect: str | None = None,
+               check: str | None = None) -> dict[str, Any]:
     """The plan of ``scan`` for a request — only reads (nothing is written, no process is started).  ``full``: also what ``ready`` alone stops on (the questions of ``.skillsrc``,
     its drift from the project); ``scan`` leaves them to its own questions, so a stop of the plan made for ``scan`` always has its code.
 
     Returns ``verdicts`` (rows with ``id``, ``block``, ``level``, ``message``, ``fix``; a stop with a ``code`` is a refusal of ``scan``), ``notes`` (reference rows), ``profile`` (of
     the request, as the package can do it), ``mode`` (what the run goes in), ``docs`` (the files of ``--docs``), ``cases`` (what ``check_cases`` gave), ``inventory``, ``module``.
+    A check (*check*: ``scan --check``) of an OpenSpec change reads no code: with no ``module`` named the plan takes one and says it in ``module_taken``.
     A fault of the package is no verdict: it is raised, and ``ready`` and ``scan`` each say it in their own way."""
     project = Path(project).resolve()
     requested = profile or execution_gate.default_profile()  # what this package can do
@@ -860,7 +872,7 @@ def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None
         out.append(stop_of(missing, "project"))
         return plan
     token = run_store.CLOSURE_CACHE.set({}) if run_store.CLOSURE_CACHE.get() is None else None  # the files of the request are read once for the stages that follow
-    state: dict[str, Any] = {"docs": list(docs), "full": full, "asked_defect": defect}
+    state: dict[str, Any] = {"docs": list(docs), "full": full, "asked_defect": defect, "check": check}
     try:
         _stages(plan, state, project, docs, (requested, effective, refused), module, target, cases, reference, full, accept_self_review)
         if full and plan["module"] is None:  # where no inventory says it, the documents are judged on the files themselves
@@ -898,6 +910,14 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
     state["inventory_docs"] = (run_scan.expand_docs(project, state["each_docs"]) if state.get("each_docs") else []) if state.get("docs_stop") else state["docs"]
     state["inventory_entries"] = state.get("entries") or state.get("each_entries") or []
     out.extend(preflight_verdicts(project, state, cases_rel, reference))
+    if module is None and state.get("check") == "doc" and not state.get("docs_stop"):
+        from tools import change_check  # the step of the check stands beside the plan: read only for a check of a document
+
+        try:
+            if change_check.of_docs(project, plan["docs"]):
+                module = plan["module_taken"] = default_module(project)
+        except ValueError:  # a change named beside another document: the command refuses it
+            pass
     skillsrc_stopped = any(row["level"] == "STOP" and row["id"] == "skillsrc" for row in out)
     if full and not skillsrc_stopped:
         try:

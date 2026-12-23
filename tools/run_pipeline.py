@@ -303,11 +303,13 @@ def cmd_scan(args: Any) -> int:
     # of the plan, and no run or file of the project is written for it.  The plan reads the files of the request once; the command goes on with what it found.
     plan = scan_plan.build_plan(project, list(getattr(args, "docs", None) or []), profile=getattr(args, "profile", None), module=getattr(args, "module", None),
                                 target=getattr(args, "target", None), cases=getattr(args, "cases", None), reference=getattr(args, "reference", None), full=False,
-                                accept_self_review=bool(getattr(args, "accept_self_review", False)), defect=getattr(args, "defect", None))
+                                accept_self_review=bool(getattr(args, "accept_self_review", False)), defect=getattr(args, "defect", None), check=getattr(args, "check", None))
     if refusals := scan_plan.refusals(plan):
         _print(scan_plan.refusal_payload(refusals[0]))
         return 2
     args.profile, args.docs = plan["profile"], plan["docs"]
+    if plan.get("module_taken"):  # a check of a change reads no code: the run goes on with the module the plan took
+        args.module = plan["module_taken"]
     if getattr(args, "check", None) == "doc":
         try:
             args.change = change_check.of_docs(project, args.docs)  # a check of an OpenSpec change asks of one folder of it alone

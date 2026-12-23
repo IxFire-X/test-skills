@@ -334,10 +334,12 @@ def _public(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def check(project: Path, docs: Sequence[str], profile: str | None = None, module: str | None = None,
-          target: str | None = None, cases: str | None = None, reference: str | None = None, defect: str | None = None) -> dict[str, Any]:
-    """The rows of ``ready``: the machine (Python, the pack, git), then the plan of ``scan`` for this request — its verdicts as they are, ``tools.scan_plan`` — then the build of the
+          target: str | None = None, cases: str | None = None, reference: str | None = None, defect: str | None = None, kind: str | None = None) -> dict[str, Any]:
+    """*kind*: the check the scan will be (``scan --check``), planned as ``scan`` plans it.
+    The rows of ``ready``: the machine (Python, the pack, git), then the plan of ``scan`` for this request — its verdicts as they are, ``tools.scan_plan`` — then the build of the
     module (style checks, the Java level), then the reference rows of the plan.  Nothing is written, nothing is started."""
     project = Path(project).resolve()
+    profile = PROFILE_CASES_ONLY if kind else profile  # a check writes no test, whatever this package can do
     rows: list[dict[str, Any]] = [check_python()]
     deps = check_deps()
     if deps["level"] != "OK":  # nothing of the plan is read before the validator of the package works
@@ -347,7 +349,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
     try:  # the import of the plan and the plan are one try: a pack that does not hold together is one row, said as it is, not a traceback and not a row of the project
         from tools import scan_plan
 
-        plan = scan_plan.build_plan(project, docs, profile=profile, module=module, target=target, cases=cases, reference=reference, defect=defect)
+        plan = scan_plan.build_plan(project, docs, profile=profile, module=module, target=target, cases=cases, reference=reference, defect=defect, check=kind)
     except Exception as error:  # noqa: BLE001 - a fault of the package: the check did not finish, and the line says whose it is
         rows.extend([deps, _git_row(project, profile or ""), check_pack(), _row("plan", CASES, "STOP", f"проверка не закончена — ошибка пакета, а не проекта: {type(error).__name__}: {error}",
                                                                                 "пришлите эту строку тому, кто дал вам пакет")])
@@ -393,6 +395,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--profile", choices=(PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT), default=None,
                         help="P8a-1: default is what this package can do — local-pilot-v1 with its execution files, else cases-only-v1")
     parser.add_argument("--module")
+    parser.add_argument("--check", choices=("cases", "doc"), help="the check of scan --check: it goes in cases-only, and one of an OpenSpec change asks no module")
     parser.add_argument("--target", help="the narrowed context of scan --target, to preview before the scan")
     parser.add_argument("--cases", help="the Zephyr CSV of scan --cases: checked as scan checks it")
     parser.add_argument("--reference", help="the Zephyr CSV of scan --reference: checked as scan checks it")
@@ -400,7 +403,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if execution_gate.mode_b_available():
         parser.add_argument("--defect", help="the description of a defect of scan --defect: checked as scan checks it")
     args = parser.parse_args(argv)
-    report = check(Path(args.project), args.docs, args.profile, args.module, args.target, args.cases, args.reference, getattr(args, "defect", None))
+    report = check(Path(args.project), args.docs, args.profile, args.module, args.target, args.cases, args.reference, getattr(args, "defect", None), args.check)
     print(json.dumps(report, ensure_ascii=False, sort_keys=True, default=str))
     print(_table(report), file=sys.stderr)
     return 0 if report["status"] == "READY" else 2
