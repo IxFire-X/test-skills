@@ -33,7 +33,7 @@ CODE = {
     "src/api.py": f"headers = {{'Cookie': 'JSESSIONID={TOKEN}'}}",
     "src/Client.java": f'.header("X-Api-Key", "{TOKEN}")',
     "config.yml": f"headers:\n  Authorization: Bearer {TOKEN}\n",
-    "run.sh": f'curl -H "Authorization: Basic {BASIC}" http://stand',
+    "run.sh": f'curl -H "Authorization: Basic {BASIC}" https://stand',
     "collection.json": f'{{"key": "Authorization", "value": "Bearer {TOKEN}"}}',
 }
 PLACEHOLDERS = ("<token>", "<your-token>", "${TOKEN}", "$TOKEN", "{{token}}", "{{ token }}", "{token}", "%s", "xxx", "xxxxxxxxxxxx", "...", "***")
@@ -123,7 +123,7 @@ def test_a_header_in_a_text_of_the_stand_is_hidden_from_the_input_of_a_repair(tm
 
 
 def test_a_header_value_of_a_cell_of_cases_is_hidden_as_a_password() -> None:
-    text = f"curl -H 'Authorization: Bearer {TOKEN}' http://stand"
+    text = f"curl -H 'Authorization: Bearer {TOKEN}' https://stand"
     assert any(text[start:end] == TOKEN for start, end in assigned_spans(text))
 
 
