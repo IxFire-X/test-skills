@@ -96,8 +96,9 @@ FIXES: dict[str, str] = {
     "BATCH_PARTITION_CONFLICT": "фрагмент закрывает ровно требования своей пачки: owned_source_requirement_ids — как в плане, "
                                 "mappings — по одному на каждое из них, кейс ссылается только на требования своей пачки",
     "BATCH_SEMANTIC_CONFLICT": "смотри diagnostics: у каждой строки свой путь и fix; исправь все за один заход и подай фрагмент единственным повтором стадии (submit --transport-attempts 2)",
-    "BATCH_UNCOVERED_REQUIREMENT": "у каждого требования пачки должен быть кейс: добавь кейс с этим requirement_ids (или кейс с "
-                                   "явным блокером) — это ошибка ответа, стадия имеет единственный повтор",
+    "BATCH_UNCOVERED_REQUIREMENT": "у каждого требования пачки должен быть кейс: добавь кейс с этим requirement_ids (или кейс с явным блокером). Без кейса остаётся только "
+                                   "требование, о котором одном задан вопрос в analyst_questions (чего не говорит документ), и таких немного — пределы в message; это ошибка ответа, "
+                                   "стадия имеет единственный повтор",
     "BATCH_CAPABILITY_CONFLICT": "одна capability_id — одно описание во всех пачках: сделай описания одинаковыми или дай разные id",
     "IMPORT_HUMAN_FIELD_CHANGED": "кейс из CSV импорта не переписывается: верни человеческие поля (title, шаги, ожидания) как в CSV; кейсов в пачке — по одному на кейс CSV плюс новые под requirements из `write` скелета, у новых Key пуст",
     "IMPORT_TRACE_CHANGED": "requirement_ids кейса импорта должны вести только к требованиям его строки CSV (новый кейс — только к требованиям из `write`): верни трассировку",
@@ -244,6 +245,7 @@ FIXES: dict[str, str] = {
     "SEMANTIC_SECRET_HANDLE_IN_HUMAN_FIELD": "значение секрета в человеческом поле не пишется: ссылка на secret_handle через safe_label",
     "SEMANTIC_UNCOVERED_REQUIREMENT": "у каждого требования должен быть кейс: добавь кейс с его requirement_ids",
     "SEMANTIC_UNKNOWN_CANONICAL_REQUIREMENT": "ссылка на требование, которого нет в requirements: поправь id или добавь требование",
+    "SEMANTIC_WITHOUT_CASE_SHARE": "без кейса осталась больше чем пятая часть требований документа: напиши кейсы по тому, что документ задаёт, а вопросы оставь только о том, чего в нём нет",
     "SEMANTIC_UNKNOWN_CAPABILITY": "operation.capability_id ссылается на необъявленную capability: объяви её в operation_capabilities этого фрагмента; capability прошлой пачки — копия слово в слово из входа prior_capabilities",
     "SEMANTIC_UNKNOWN_REQUIREMENT": "requirement_ids кейса ссылаются на требование, которого нет в requirements: поправь id",
     "SEMANTIC_UNKNOWN_SOURCE_REQUIREMENT": "mapping ссылается на SREQ, которого нет в плане: возьми id из batch-plan.json",

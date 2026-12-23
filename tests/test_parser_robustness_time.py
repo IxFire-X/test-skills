@@ -841,3 +841,14 @@ def run():
     renames(blank, headings(blank, True), 0, True)
     _openspec_rows(entries)
 """, 2.0)
+
+
+def test_the_number_of_a_section_is_read_in_one_pass() -> None:  # covers: canonical_document._SECTION_NUMBER
+    _time(r"""
+from tools.canonical_document import section_number
+n = 100_000
+texts = [" " * n + "x", "1" + ".1" * n + ".x", "1" * n + "x", "1." * n]
+def run():
+    for text in texts:
+        section_number(text)
+""", 0.5)
