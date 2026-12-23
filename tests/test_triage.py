@@ -3,7 +3,10 @@
 The failed rows below are values: the code that groups and checks them runs nothing.  The end-to-end tests use a real failed run of the fixture project."""
 from __future__ import annotations
 
+import builtins
 import json
+import os
+import re
 from pathlib import Path
 
 import pytest
@@ -11,8 +14,8 @@ import pytest
 from tests.p4_flow import ingest
 from tests.snapshots import restored
 from tests.test_repair_offer import _failed_run
+from tools import confined_output, run_pipeline
 from tools import failure_triage as ft
-from tools import run_pipeline
 
 NAMES = {"F::a": "T.a", "F::b": "T.b", "F::c": "T.c"}
 CASES = {"F::a": ["TC-1"], "F::b": ["TC-2"], "F::c": ["TC-3"]}
@@ -218,7 +221,7 @@ def test_the_report_says_the_words_of_the_plan() -> None:
     assert lines[0].startswith("> Разбор упавших тестов (вывод модели, не проверка")
     assert "D1 — виновато приложение (уверенность высокая): `src/app/Owners.java:12` — the answer is 200. Требование R1. Упали тесты: 1. Черновик: published/defects/D1.md" in text
     assert "T1 — виноват тест: `tests/test_owners.py:3` — the test sends no date. Пакет проверки не правит." in text
-    assert "Не определить: the message says nothing" in text and "Стенд не ответил: 2 тестов." in text
+    assert "Не определить: the message says nothing" in text and "Стенд не ответил: 2 теста." in text
 
 
 def test_the_draft_names_the_defect_and_leads_to_its_case() -> None:
@@ -232,7 +235,7 @@ def test_the_draft_names_the_defect_and_leads_to_its_case() -> None:
         assert part in text, part
 
 
-def test_an_opaque_bearer_basic_and_cookie_are_hidden_in_a_draft() -> None:
+def test_an_opaque_bearer_and_basic_are_hidden_in_a_draft() -> None:
     message = f"the request sent Authorization: Bearer {TOKEN} and Authorization: Basic {BASIC}"
     wrong = f"the stand takes Cookie: JSESSIONID={SESSION}"
     result = _result([_verdict("G1", wrong=wrong, title=f"Authorization: Bearer {TOKEN}")], _row("F::a", message=message))
@@ -251,7 +254,7 @@ def test_model_words_in_a_draft_are_one_inert_line() -> None:
     report = "\n".join(ft.report_section(result))
 
     for text in (draft, report):
-        assert "https://" not in text and "\u202e" not in text and "![x]" not in text and "<img" not in text
+        assert "https://" not in text and "\u202e" not in text and "![x]" not in text and not re.search(r"(?<!\\)<img", text)
         assert not any(line.lstrip("> ").startswith("## head") for line in text.split("\n"))
 
 
@@ -278,6 +281,45 @@ def test_the_draft_takes_steps_from_the_case_and_the_fact_from_the_receipt(tmp_p
 
     assert draft.startswith("Черновик. Пакет в баг-трекер ничего не отправил")
     assert "expected 201 but was 403" in draft and "Открыть каталог товаров" in draft and "`src/sample.py:2`" in draft
+
+
+def _link(link: Path, target: Path) -> None:
+    """A folder of the project that leads out of it: a junction on Windows (it needs no right), a symlink elsewhere."""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("file", ["../../etc/hosts", "C:/Windows/win.ini", "src/linked/secret.py", ".env"])
+def test_a_model_place_is_matched_not_opened(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch, file: str) -> None:
+    project, run_root = _closed(tmp_path, capsys)
+    (project / ".env").write_text("PASSWORD=x\n", encoding="utf-8")
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "secret.py").write_text("x = 1\n", encoding="utf-8")
+    _link(project / "src" / "linked", tmp_path / "outside")
+    _code, asked = _triage(project, run_root, capsys)
+    _answer(asked, file=file)
+    touched: list[str] = []
+
+    def watched(real):
+        def call(path, *args, **kwargs):
+            touched.append(str(path).replace("\\", "/"))
+            return real(path, *args, **kwargs)
+        return call
+
+    for holder, name in ((builtins, "open"), (os, "open"), (os, "stat"), (os, "lstat"), (confined_output, "read_confined_bytes")):
+        monkeypatch.setattr(holder, name, watched(getattr(holder, name)))
+    monkeypatch.setattr(ft, "_line_count", lambda _project, path: touched.append(path) or 1)
+
+    code, refused = _triage(project, run_root, capsys, "--submit")
+
+    monkeypatch.undo()
+    assert code != 0 and "TRIAGE_PLACE_UNKNOWN" in json.dumps(refused)
+    named = file.lstrip("./") if file.startswith("..") else file
+    assert [path for path in touched if named.casefold() in path.casefold()] == []
 
 
 def test_without_a_record_there_is_no_section(tmp_path: Path, capsys) -> None:

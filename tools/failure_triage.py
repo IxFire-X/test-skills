@@ -16,11 +16,11 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from tools import confined_output, quarantine, repair_circle
-from tools.case_projections import visible
+from tools.case_projections import escape_inline
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.schema_engine import Draft202012Validator
 from tools.schema_validation import StrictJsonError, loads_json_strict
-from tools.secret_rules import token_signature_rule
+from tools.secret_rules import quoted_line_rule, token_signature_rule
 
 SCHEMA = "triage/v1"
 RECORD = "triage.json"
@@ -40,6 +40,8 @@ MAX_ANSWER = 200_000  # bytes of the slot
 MAX_RECORD = 2_000_000
 MAX_WARNINGS = 10
 MAX_REFUSALS = 2  # one answer and one repeat
+HIDDEN = "значение скрыто — смотрите файлы прогона"
+DRAFTS = "published/defects"  # below the run; the name of a draft is the package's: D<n>.md
 _CODE_SUFFIXES = (".java", ".kt", ".py", ".ts", ".js", ".go")
 # a host with a port or an IPv4 address: ``mask_addresses`` hides only what stands after ``://``; a name of a source file before ``:12`` is a place, not a host
 _HOST = re.compile(r"\b(?:(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?|localhost:\d{1,5}|(?:[A-Za-z0-9-]{1,63}\.){1,8}"
@@ -73,12 +75,18 @@ def words(text: Any, limit: int) -> str:
     """Words as a person or the model may see them: ``repair_circle.said_words`` over the whole line, then the token rules and the host with a port it does not know, then the cut."""
     line = repair_circle.said_words(str(text or ""))
     if token_signature_rule(line.encode("utf-8", errors="replace"), headers=True):
-        line = "значение скрыто — смотрите файлы прогона"
+        line = HIDDEN
     line = _HOST.sub("<адрес>", line)
     return line if len(line) <= limit else line[:limit - 1] + "…"
 
 
 # --- the input of the call -------------------------------------------------------------------------------------------------------------------
+
+def _fact(message: Any) -> str:
+    """A message of a failure from the receipt as it is shown: the scan of the text of a run once more (a secret is replaced there), then ``words``."""
+    from tools.execution_journal import canonical_runner_output  # the scanner of a written output: at the call, as the other modules of the package take it
+
+    return words(canonical_runner_output(str(message or ""), limit=1 << 30, headers=True).decode("utf-8", errors="replace"), MAX_MESSAGE)
 
 def _silent(row: Mapping[str, Any]) -> bool:
     kind, message = str(row.get("failure_type") or ""), str(row.get("message") or "")
@@ -126,7 +134,7 @@ def build_input(rows: Sequence[Mapping[str, Any]], *, names: Mapping[str, str], 
         ids = list(dict.fromkeys(sid for case in group["cases"] for sid, _text in requirements.get(case, ())))[:MAX_REQUIREMENTS]
         texts.update({sid: words(text, MAX_REQUIREMENT_TEXT) for case in group["cases"] for sid, text in requirements.get(case, ()) if sid in ids})
         shown.append({"group": group["group"], "class": str(row.get("failure_class") or ""), "count": len(group["tests"]), "tests": [words(name, 200) for name in group["tests"][:MAX_NAMES]],
-                      "type": words(row.get("failure_type"), 200), "message": words(row.get("message"), MAX_MESSAGE), "place": words(row.get("place"), 200),
+                      "type": words(row.get("failure_type"), 200), "message": _fact(row.get("message")), "place": words(row.get("place"), 200),
                       "cases": list(group["cases"])[:MAX_CASES], "requirements": ids, **({"side": "application"} if group["side"] else {})})
     wanted = {case for entry in shown for case in entry["cases"]}
     document = {"note": _NOTE, "groups": shown, "groups_omitted": omitted, "requirements": texts,
@@ -303,7 +311,7 @@ def _store(context: Mapping[str, Any], *, asked: Mapping[str, Any] | None, refus
 
 # --- the result ------------------------------------------------------------------------------------------------------------------------------
 
-def _causes(value: Mapping[str, Any], groups: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def causes(value: Mapping[str, Any], groups: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The verdicts joined by place (one defect — all its tests), the most tests first; the application's are numbered D1…, the test's T1…."""
     by_group = {group["group"]: group for group in groups}
     found: dict[tuple[Any, ...], dict[str, Any]] = {}
@@ -319,17 +327,136 @@ def _causes(value: Mapping[str, Any], groups: Sequence[Mapping[str, Any]]) -> li
                                   "wrong": words(verdict["wrong"], 500), "requirement": verdict.get("requirement"), "tests": [], "cases": [], "messages": []}
         cause["tests"] += [words(name, 200) for name in group["tests"]]
         cause["cases"] += [case for case in group["cases"] if case not in cause["cases"]]
-        cause["messages"].append({"test": words(group["tests"][0], 200), "message": words(group["row"].get("message"), MAX_MESSAGE)})
-    causes = sorted(found.values(), key=lambda cause: (SIDES.index(cause["side"]), -len(cause["tests"]), cause["tests"][0]))
+        cause["messages"].append({"test": words(group["tests"][0], 200), "message": _fact(group["row"].get("message"))})
+    ordered = sorted(found.values(), key=lambda cause: (SIDES.index(cause["side"]), -len(cause["tests"]), cause["tests"][0]))
     numbers = {"application": 0, "test": 0}
-    for cause in causes:
+    for cause in ordered:
         if cause["side"] in numbers:
             numbers[cause["side"]] += 1
             cause["id"] = f"{'D' if cause['side'] == 'application' else 'T'}{numbers[cause['side']]}"
-    return causes
+    return ordered
+
+
+# --- what the person reads ------------------------------------------------------------------------------------------------------------------
+
+_SIDE_CONFIDENCE = {"high": "высокая", "medium": "средняя", "low": "низкая"}
+
+
+def _md(text: Any, limit: int = 500) -> str:
+    """A text of the model, of the document or of the receipt as a line of markdown: ``words``, then every sign that could make markup escaped."""
+    return escape_inline(words(text, limit))
+
+
+def _sentence(text: str) -> str:
+    return text if text.endswith((".", "!", "?", "…")) else text + "."
+
+
+def _place(cause: Mapping[str, Any]) -> str:
+    if not cause.get("file"):
+        return "место в коде не названо"
+    path = words(cause["file"], 300).replace("`", "")
+    return f"`{path}:{int(cause['line'])}`"
+
+
+def _tests(count: int) -> str:
+    return f"{count} {repair_circle._plural(count, 'тест', 'теста', 'тестов')}"
+
+
+def report_section(result: Mapping[str, Any]) -> list[str]:
+    """The block of the report: one line a cause, then what no model was asked about; ``[]`` where there is nothing to say."""
+    lines: list[str] = []
+    for cause in result.get("causes") or []:
+        side, wrong = cause["side"], _sentence(_md(cause["wrong"]))
+        requirement = f" Требование {_md(cause['requirement'], 80)}." if cause.get("requirement") else ""
+        if side == "application":
+            lines.append(f"> - {cause['id']} — виновато приложение (уверенность {_SIDE_CONFIDENCE[cause['confidence']]}): {_place(cause)} — {wrong}{requirement} "
+                         f"Упали тесты: {len(cause['tests'])}. Черновик: {DRAFTS}/{cause['id']}.md")
+        elif side == "test":
+            lines.append(f"> - {cause['id']} — виноват тест: {_place(cause)} — {wrong} Пакет проверки не правит.")
+        else:
+            lines.append(f"> - {'Виноват стенд' if side == 'stand' else 'Не определить'}: {wrong} Тестов: {len(cause['tests'])}.")
+    if silent := int(result.get("silent") or 0):
+        lines.append(f"> - Стенд не ответил: {_tests(silent)}.")
+    if omitted := int(result.get("omitted") or 0):
+        lines.append(f"> - Не разобраны (слишком много разных падений): {_tests(omitted)}.")
+    if not lines:
+        return []
+    return ["> Разбор упавших тестов (вывод модели, не проверка; проверьте перед тем, как заводить дефект):", *lines, ">"]
+
+
+def draft_text(cause: Mapping[str, Any], document: Mapping[str, Any]) -> str:
+    """The draft of a defect of the application: the steps and the expectation from the accepted case and the requirement, the fact from the receipt of the run, the place and the title from the
+    model and marked so.  Every line is read by the secret rules once more, for a line put together of two words may hold a value neither of them does."""
+    cases = {case["case_id"]: case for case in document.get("test_cases") or []}
+    sources = {item["source_requirement_id"]: str(item.get("text") or "") for item in document.get("source_requirements") or []}
+    known = [case_id for case_id in cause["cases"] if case_id in cases]
+    lines = ["Черновик. Пакет в баг-трекер ничего не отправил: проверьте и перенесите сами.", "",
+             f"# {_md(cause['title'], 150)}", "",
+             f"Заголовок, место и «что не так» — вывод модели (уверенность {_SIDE_CONFIDENCE[cause['confidence']]}): проверьте перед тем, как заводить.", ""]
+    if cause.get("requirement") in sources:
+        lines.append(f"- Требование {_md(cause['requirement'], 80)}: {_md(sources[cause['requirement']])}")
+    lines.append(f"- Упали тесты: {', '.join(_md(name, 200) for name in cause['tests'])}")
+    if known:
+        lines.append(f"- Кейсы: {'; '.join(_md(case_id, 80) + ' — ' + _md(cases[case_id].get('title'), 200) for case_id in known)}")
+        case = cases[known[0]]
+        if case.get("preconditions"):
+            lines += ["", f"## Предусловия (кейс {_md(known[0], 80)})", *(f"- {_md(item)}" for item in case["preconditions"])]
+        steps = case.get("steps") or []
+        lines += ["", f"## Шаги (кейс {_md(known[0], 80)})"]
+        lines += [f"{number}. {_md(step.get('action'))}" + (f" Данные: {_md(step.get('test_data'))}" if step.get("test_data") else "") for number, step in enumerate(steps, 1)]
+        lines += ["", "## Ожидалось"]
+        lines += [f"- Шаг {number}: {_md(expected.get('text'))}" for number, step in enumerate(steps, 1) for expected in step.get("expectations") or []]
+    lines += ["", "## Получено (из отчёта прогона)", *(f"- {_md(row['test'], 200)}: {_md(row['message'])}" for row in cause["messages"])]
+    lines += ["", "## Где (вывод модели, проверьте)", f"{_place(cause)} {_md(cause['symbol'], 120)} — {_md(cause['wrong'])}"]
+    safe = [HIDDEN if quoted_line_rule("", line) or token_signature_rule(line.encode("utf-8", errors="replace"), headers=True) else line for line in lines]
+    return "\n".join(safe) + "\n"
 
 
 # --- the command -----------------------------------------------------------------------------------------------------------------------------
+
+def report_lines(project: Path, root: Path) -> list[str]:
+    """The block of the report of a run that has a record of its triage; ``[]`` for every other run.  Only reads; never an error of the report."""
+    from tools.run_journal import derive_state
+    from tools.run_receipts import read_attempt_receipt
+
+    try:
+        attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
+        digest = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["digest"]
+        record = _record({"project": project, "root": root, "run_id": root.name, "digest": digest})
+        return report_section(record["result"]) if record and record.get("result") else []
+    except (KeyError, IndexError, OSError, TypeError, ValueError):
+        return []
+
+
+def _write_drafts(context: Mapping[str, Any], result: Mapping[str, Any]) -> list[str]:
+    """One draft for each cause of the application, built from the record; a file that is there and differs is the person's and is left as it is.  The names of those left."""
+    from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: loaded where a draft is written
+
+    kept: list[str] = []
+    for cause in result.get("causes") or []:
+        if cause["side"] != "application":
+            continue
+        path = published_dir(context["root"]) / "defects" / f"{cause['id']}.md"
+        data = draft_text(cause, context["document"]).encode("utf-8")
+        existing = confined_output.read_confined_bytes(context["project"], context["root"], path)
+        if existing is None:
+            confined_output.atomic_write_confined_bytes_at_root(context["project"], context["root"], path, data)
+        elif existing != data:
+            kept.append(path.name)
+    return kept
+
+
+def _said(context: Mapping[str, Any], result: Mapping[str, Any], kept: Sequence[str]) -> str:
+    lines = [line.removeprefix("> ").removeprefix("- ") for line in report_section(result) if line != ">"]
+    if kept:
+        lines.append(f"Черновики с правками человека не переписаны: {', '.join(kept)}.")
+    return "\n".join(lines) or "Разбор записан."
+
+
+def _recorded(context: Mapping[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
+    kept = _write_drafts(context, record["result"])
+    return {"triage": "recorded", "for_human": _said(context, record["result"], kept)}
+
 
 def _pack() -> Path:
     return Path(__file__).resolve().parents[1]
@@ -340,19 +467,19 @@ def prepare(project: Path, root: Path) -> dict[str, Any]:
     context = _context(project, root)
     record = _record(context)
     if record and record.get("result") is not None:
-        return {"triage": "recorded", "for_human": "Разбор этого прогона уже записан: он в отчёте."}
+        return _recorded(context, record)
     asked, groups, silent, _ids = _input(context)
     if not asked["groups"]:
         _store(context, asked=None, refused=[], result={"causes": [], "silent": silent, "omitted": asked["groups_omitted"], "warnings": []})
-        return {"triage": "nothing", "for_human": "Разбирать нечего: модель не спрашиваю." + (f" Стенд не ответил: {silent} тестов." if silent else "")}
+        return {"triage": "nothing", "for_human": "Разбирать нечего: модель не спрашиваю." + (f" Стенд не ответил: {_tests(silent)}." if silent else "")}
     _store(context, asked=asked, refused=record.get("refused", []) if record else [], result=None)
     if confined_output.is_reparse(root / SLOT[0]):
         raise TriageRefused("TRIAGE_INBOX_UNSAFE", "папка incoming прогона — ссылка: ответ модели ушёл бы мимо прогона", "убери ссылку на месте <run>/incoming и повтори `triage`")
     if not (root / SLOT[0]).exists():
         confined_output.create_confined_directory_exclusive(project, root, root / SLOT[0])
     return {"triage": "asked",
-            "for_human": "Разбираю упавшие тесты: кто виноват, где это в коде и что написать в баг-трекер. Это подсказка модели — место проверьте перед тем, как заводить дефект. "
-                         "Это один вызов модели.",
+            "for_human": "Разбор упавших тестов — один вызов модели.\nРазбираю упавшие тесты: кто виноват, где это в коде и что написать в баг-трекер. Это подсказка модели — место "
+                         "проверьте перед тем, как заводить дефект.",
             "read": [str(_pack().joinpath(*ROLE.split("/"))), str(root / RECORD)], "answer_slot": str(root.joinpath(*SLOT))}
 
 
@@ -361,7 +488,7 @@ def submit(project: Path, root: Path) -> dict[str, Any]:
     context = _context(project, root)
     record = _record(context)
     if record and record.get("result") is not None:
-        return {"triage": "recorded", "for_human": "Разбор этого прогона уже записан: он в отчёте."}
+        return _recorded(context, record)
     if record is None:
         raise TriageRefused("TRIAGE_NOT_PREPARED", "вход разбора ещё не записан", "сначала `triage` без --submit, потом модель, потом `triage --submit`")
     refused = list(record.get("refused") or [])
@@ -391,6 +518,6 @@ def submit(project: Path, root: Path) -> dict[str, Any]:
             _store(context, asked=asked, refused=[*refused, mark], result=None)
         raise TriageRefused("TRIAGE_ANSWER_INVALID", "ответ разбора отклонён: исправь по строкам diagnostics и повтори один раз", "исправь файл в answer_slot и повтори `triage --submit`",
                             rows)
-    result = {"causes": _causes(value, groups), "silent": silent, "omitted": asked["groups_omitted"], "warnings": [words(text, 500) for text in value.get("warnings") or []]}
-    _store(context, asked=asked, refused=refused, result=result)
-    return {"triage": "recorded", "for_human": "Разбор записан в отчёт."}
+    result = {"causes": causes(value, groups), "silent": silent, "omitted": asked["groups_omitted"], "warnings": [words(text, 500) for text in value.get("warnings") or []]}
+    _store(context, asked=asked, refused=refused, result=result)  # the record first: a draft cut short is written by the next call
+    return {"triage": "recorded", "for_human": _said(context, result, _write_drafts(context, result))}
