@@ -13,7 +13,7 @@ from tests.helpers_review import candidate_file
 from tests.helpers_run import document_digest_of, put_json
 from tests.test_asked_without_case import _batch
 from tests.test_asked_without_case_run import _json
-from tools import run_report
+from tools import assemble_sections, run_report
 
 WORDS = "Строка документа задаёт,\nчто пользователь видит список."
 
@@ -41,9 +41,10 @@ def walked(cases_only_pack: Path, tmp_path_factory: pytest.TempPathFactory) -> d
     project, root = run["project"], run["run_root"]
     said = _json("finish", "--project", str(project), "--run", root.name)
     run_report.write_report(project, root.name)
+    assembled = assemble_sections.assemble(project, [root.name])
     [page] = sorted((root / "published").glob("*.priemka.html"))
     data = json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
-    return {"summary": said["human_summary"], "report": (root / "report.md").read_text(encoding="utf-8"), "raw": (root / "report.json").read_text(encoding="utf-8"), "page": data}
+    return {"assembled": assembled["without_case"], "summary": said["human_summary"], "report": (root / "report.md").read_text(encoding="utf-8"), "raw": (root / "report.json").read_text(encoding="utf-8"), "page": data}
 
 
 def test_the_set_is_accepted_whole(walked: dict) -> None:
@@ -53,6 +54,10 @@ def test_the_set_is_accepted_whole(walked: dict) -> None:
 
 def test_finish_names_the_dispute(walked: dict) -> None:
     assert "Ревьюер спорит" in walked["summary"] and "otvety.md" in walked["summary"], walked["summary"]
+
+
+def test_the_assembly_of_sections_says_the_reviewer_disputes_it(walked: dict) -> None:
+    assert "ждёт ответа аналитика, ревьюер спорит" in walked["assembled"], walked["assembled"]
 
 
 def test_the_report_has_the_words_beside_the_requirement_and_what_to_do(walked: dict) -> None:

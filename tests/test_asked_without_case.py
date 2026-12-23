@@ -176,6 +176,8 @@ def test_the_assembly_of_sections_names_the_requirements_that_wait() -> None:
     second = found["awaiting"][0]["requirement"]
     assert _without_case([found]) == {"without_case": f"без кейса: п. 1.1 (SREQ-r1, прогон 1 — нет принятого кейса); п. 1.1 ({second}, прогон 1 — ждёт ответа аналитика)"}
     assert _without_case([{}]) == {}
+    disputed = _uncovered(document, {second})
+    assert [row["disputed"] for row in disputed["awaiting"]] == [True] and "ждёт ответа аналитика, ревьюер спорит" in _without_case([disputed])["without_case"]
 
 
 def test_a_listed_requirement_that_is_not_of_the_document_is_refused() -> None:
