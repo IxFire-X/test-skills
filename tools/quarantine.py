@@ -341,9 +341,20 @@ def one_cause(groups: Sequence[Mapping[str, Any]], failed: int) -> Mapping[str, 
     return top if top and top["count"] >= ONE_CAUSE_MIN and 2 * top["count"] >= failed else None
 
 
+# the answer of the stand in the words of a setup: the mark stays in a file of the project, so it ends at the code of the answer, or before the body where no code is said
+_AFTER_CODE = re.compile(r"(?<=failed: HTTP [1-5]\d\d)(?!\d).*")
+_BODY = re.compile(r"[ _]*\bbody:.*")
+
+
 def _note(reason: str, ref: str) -> str:
-    """The mark's text: only characters that need no escaping in a Java or Python string."""
-    return f"{MARK}: {_safe_words(reason)} {_safe_words(ref)}".strip()
+    """The mark's text: only characters that need no escaping in a Java or Python string.  *reason* is the label the finding is told by, *ref* the words of its failure; of a setup
+    the words of the application are left out, and the label is not said twice.  The whole text stays in the receipt and in the report."""
+    label, words = _safe_words(reason), _safe_words(ref)
+    if SETUP_REF.fullmatch(reason):
+        words = _BODY.sub("", _AFTER_CODE.sub("", words))
+        if re.search(rf"(?<![\w.-]){re.escape(label)}(?![\w-])", words):
+            label = ""
+    return f"{MARK}: {' '.join(part for part in (label, words) if part)}".strip()
 
 
 def _split(content: str) -> tuple[list[str], str, bool]:
