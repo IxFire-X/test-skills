@@ -62,7 +62,7 @@ REASONS = {
     "INPUTS_DIFFER": "входы иные: {names}",
     "SAMPLES_DIFFER": "входы иные: образцы стиля (.skillsrc style.samples)",
     "CODE_DIFFERS": "код не тот, что у источника: {names}",
-    "SECTION_DOC_EDITED": "документ взят по разделу (--docs файл#Раздел): при его правке кейсы пишутся заново, правка в любом месте файла считается: {path}",
+    "SECTION_DOC_EDITED": "документ взят по разделу (--docs файл#Раздел): кейсы переносятся, только когда вне названных разделов файл не менялся, а это не подтверждается: {path}",
     "DOC_EDITED_LATER": "входы иные: {names} — целиком прошлый прогон не берётся; какие кейсы перенесутся, скажет `next` после разметки",
     "SOURCE_CSV": "кейсы прогона с --cases не переносятся",
     "NO_BLOCKS": "у него нет квитанции requirement-blocks",
@@ -930,13 +930,23 @@ def _named_documents(project: Path, root: Path) -> tuple[set[str], set[str]]:
 
 def task_documents(project: Path, root: Path) -> set[str]:
     """The documents of the task of a run, as project paths: the whole files its scan took by ``--docs``.  A file named by a section is not one of
-    them — the model reads only the section, so an edit anywhere in the file keeps a repeat from carrying (:func:`section_documents`)."""
+    them — an edit outside its sections keeps a repeat from carrying (:func:`section_documents`)."""
     return _named_documents(project, root)[0]
 
 
 def section_documents(project: Path, root: Path) -> set[str]:
-    """The files its scan took by a section (``--docs file#Section``): an edit anywhere in one is no change of the code, and no carry."""
+    """The files its scan took by a section (``--docs file#Section``): an edit of one outside the sections keeps a carry out, one inside them does not."""
     return _named_documents(project, root)[1]
+
+
+def _outside_marks(root: Path) -> dict[str, str]:
+    """What the run recorded of the files its scan took by section (``outside_sections``); nothing where it recorded none or its manifest does not read."""
+    from tools.run_store import read_run  # the owner of the name; the store takes no module above it
+
+    try:
+        return dict(read_run(root)["manifest"].get("outside_sections") or {})
+    except (OSError, KeyError, TypeError, ValueError):
+        return {}
 
 
 def _frozen_files(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], *, live: bool) -> dict[str, list[Any]]:
@@ -1035,7 +1045,11 @@ def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: M
     differs by, the style samples the last: they are an input of every batch beside the code."""
     changed = code_differences(project, root, state, attempt, source, files)
     samples, changed = SAMPLES_INPUT in changed, [item for item in changed if item != SAMPLES_INPUT]
-    if changed and not set(changed) - (section_documents(project, root) | section_documents(project, source["root"])):
+    sectioned = section_documents(project, root) | section_documents(project, source["root"])
+    if sectioned.intersection(changed):  # an edit inside the named sections alone is none: what they hide stands as both runs recorded it
+        mine, theirs = _outside_marks(root), _outside_marks(source["root"])
+        changed = [path for path in changed if not (path in sectioned and mine.get(path) and mine.get(path) == theirs.get(path))]
+    if changed and not set(changed) - sectioned:
         return reason_for("SECTION_DOC_EDITED", path=changed[0], paths=changed[:_PATHS], count=len(changed))
     if changed:
         return reason_for("CODE_DIFFERS", names=", ".join(changed[:_NAMED]) + (f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""),

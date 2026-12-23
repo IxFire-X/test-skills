@@ -9,6 +9,8 @@ section keep the numbers they have in the source file — the provenance ``пу�
 from __future__ import annotations
 
 import bisect
+import hashlib
+import json
 import re
 from pathlib import PurePosixPath
 from typing import NamedTuple, Sequence
@@ -175,6 +177,18 @@ def split_sections(text: str, lines: Sequence[int], cap: int, within: Sequence[S
     return [(title, found) for title, found, _line in leaves]
 
 
+def outside_digest(text: str, names: Sequence[str]) -> str | None:
+    """The digest of what a view of the sections *names* of a file hides — the lines outside them as they are — with the titles named beside them.  None where a
+    title named stands twice: the section read could be another."""
+    titles = sorted({" ".join(name.split()) for name in names})
+    rows = headings(text)
+    if any(sum(title == name for _line, _level, title in rows) != 1 for name in titles):
+        return None
+    inside = {number for name in titles for section in [find_section(text, name)] for number in range(section.first, section.last + 1)}
+    outside = [line for number, line in enumerate(text_lines(text), start=1) if number not in inside]
+    return "sha256:" + hashlib.sha256(json.dumps([titles, outside], ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def view(text: str, section: Section | Sequence[Section], path: str, *, note: bool = True) -> str:
     """The file with the lines outside *section* (one, or several of one file) empty: the lines of the section keep their source numbers.  ``note`` puts
     on the empty line 1 what the file is (for the model); without it the text is the section alone (for the code's inventory)."""
@@ -204,7 +218,5 @@ def resolve_spec(project, raw: str) -> tuple[str, str | None]:
 
 def view_name(path: str, heading: str | Sequence[str]) -> str:
     """The file name of the view of the sections of a file inside ``<run>/doc-sections/`` (one view per path and headings; one heading — as it always was)."""
-    import hashlib
-
     names = [heading] if isinstance(heading, str) else list(heading)
     return hashlib.sha256((f"{path}#" + "#".join(" ".join(name.split()) for name in names)).encode("utf-8")).hexdigest()[:16] + ".md"

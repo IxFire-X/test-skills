@@ -20,7 +20,7 @@ from typing import Any, Mapping, Sequence
 from tools import doc_pictures, execution_gate, run_lock
 from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, is_temporary_of, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
-from tools.doc_sections import ANSWERS_NAME, SECTION_JOIN, headings, is_answers_file
+from tools.doc_sections import ANSWERS_NAME, SECTION_JOIN, headings, is_answers_file, outside_digest
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
@@ -587,6 +587,25 @@ def _scan_disposition_policy(project: Path, args: Any) -> str | None:
     return "cleanup" if document.get("disposition_policy") == "cleanup" else None
 
 
+def _outside_digests(project: Path, docs: list[str] | None) -> dict[str, str]:
+    """``{path: the digest of what its sections hide}`` (:func:`outside_digest`) of each file --docs takes by section: a later run carries the cases over an edit inside them only."""
+    if not any("#" in doc for doc in docs or ()):
+        return {}
+    entries, _raw, texts = _docs_full(project, docs)
+    found = {row["path"]: outside_digest(texts[row["path"]], row["section"].split(SECTION_JOIN)) for row in entries if "section" in row}
+    return {path: digest for path, digest in found.items() if digest is not None}
+
+
+def _section_reuse_warnings(project: Path, docs: list[str] | None, reuse: Mapping[str, Any]) -> list[str]:
+    """One line for the human on a repeat of a document taken by section: whether the cases of the earlier run can go on."""
+    cases = reuse.get("cases") or {}
+    if cases.get("code") == "SECTION_DOC_EDITED":
+        return [str(cases["reason"])]
+    if cases.get("code") == "DOC_EDITED_LATER" and _outside_digests(project, docs):
+        return ["Правка внутри названных разделов переносу не мешает: кейсы требований, чей текст не менялся, перенесутся без модели — какие именно, скажет next после разметки."]
+    return []
+
+
 def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any] | None = None) -> tuple[Mapping[str, Any], dict[str, Any]]:
     from tools.init_skillsrc import ensure_skillsrc
     from tools.pilot_state import create_lowered_run, create_run
@@ -611,7 +630,7 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     if scan_request is not None:
         from tools.pilot_state import create_scan_run
 
-        run = create_scan_run(project, profile, authorization, scan_request, skipped)
+        run = create_scan_run(project, profile, authorization, scan_request, skipped, _outside_digests(project, getattr(args, "docs", None)))
     else:
         run = create_run(project, profile, authorization) if skipped is None else create_lowered_run(project, authorization, skipped)
     from tools.init_skillsrc import module_absent  # the init flow is read when a module is named, not at import
@@ -1296,6 +1315,8 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
     if unread:  # the human must see why the input is larger than it was meant to be (a moved project, a damaged run), and which runs
         context_warnings = [*context_warnings, f"OWN_TESTS_UNREAD: прошлых прогонов не прочитано: {len(unread)} ({', '.join(unread[:5])}{f' и ещё {len(unread) - 5}' if len(unread) > 5 else ''}; папка проекта перенесена или скопирована, "
                             "прогон повреждён или занят другой командой); это не ошибка, работу можно продолжать — тесты, записанные ими в проект, остаются во входе модели, вход больше"]
+    reuse = _marker_reuse(run_root, attempt_id)
+    context_warnings = [*context_warnings, *_section_reuse_warnings(project, args.docs, reuse)]
     return _durable_status(
         project,
         run_root,
@@ -1320,7 +1341,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **({"abandoned_runs": list(abandoned)} if abandoned else {}),
         **({"plan_notes": list(notes)} if (notes := getattr(args, "plan_notes", None)) else {}),
         **extra,
-        reuse=_marker_reuse(run_root, attempt_id),
+        reuse=reuse,
     )
 
 

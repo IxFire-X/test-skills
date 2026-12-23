@@ -333,10 +333,11 @@ def create_run(project: Path, policy_profile: str, authorization: Mapping[str, A
 
 
 def create_scan_run(project: Path, policy_profile: str, authorization: Mapping[str, Any], scan_request: Mapping[str, Any],
-                    skipped: Mapping[str, str] | None = None) -> Mapping[str, Any]:
-    """The run of a scan — its flags as given go to the manifest (``scan_request``); lowered when ``skipped``."""
+                    skipped: Mapping[str, str] | None = None, outside: Mapping[str, str] | None = None) -> Mapping[str, Any]:
+    """The run of a scan — its flags as given go to the manifest (``scan_request``); lowered when ``skipped``; *outside*: of each document taken by section, the
+    digest of what its sections hide (``outside_sections``)."""
     downgrade = None if skipped is None else {"requested_policy_profile": PROFILE_LOCAL_PILOT, **skipped}
-    return _create_run(project, PROFILE_CASES_ONLY if skipped is not None else policy_profile, authorization, downgrade, scan_request)
+    return _create_run(project, PROFILE_CASES_ONLY if skipped is not None else policy_profile, authorization, downgrade, scan_request, outside)
 
 
 def create_lowered_run(project: Path, authorization: Mapping[str, Any], skipped: Mapping[str, str]) -> Mapping[str, Any]:
@@ -345,7 +346,7 @@ def create_lowered_run(project: Path, authorization: Mapping[str, Any], skipped:
 
 
 def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, Any], downgrade: Mapping[str, Any] | None,
-                scan_request: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+                scan_request: Mapping[str, Any] | None = None, outside: Mapping[str, str] | None = None) -> Mapping[str, Any]:
     safe_auth = _validate_authorization(policy_profile, authorization)
     root_project = _project_root(project)
     runs = root_project / ".pilot-runs"
@@ -379,6 +380,8 @@ def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, 
         if scan_request is not None:
             # the scan's own flags as given — to compare a repeated scan and to print the next scan; absent in a run no scan made.
             manifest_data["scan_request"] = dict(scan_request)
+        if outside:
+            manifest_data["outside_sections"] = dict(outside)
         manifest = _publish(root_project, root, root / "run-manifest.json", manifest_data, "run manifest")
         _append_event(root_project, root, "RUN_CREATED", actor="controller", attempt_id=None, batch_id=None, artifact_digest=manifest["digest"])
         return {"run_root": str(root), "manifest": manifest, "authorization": receipt}
