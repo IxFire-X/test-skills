@@ -78,6 +78,15 @@ def test_the_trust_line_does_not_say_every_requirement_has_a_case_while_the_numb
     assert EVERY not in pult._trust_words([], canaries, numbered=False)[1]
 
 
+def test_the_page_and_the_report_take_the_line_with_no_such_words_from_build() -> None:
+    from tests.test_pult_data import _facts, _report
+
+    differ = {"documents": [{"path": DOC, "labels": 12}], "requirements": 4}
+    assert EVERY in _facts()["summary"]["trust"]["line"]
+    facts = _facts(report=_report(requirement_labels=differ))
+    assert EVERY not in facts["summary"]["trust"]["line"] and EVERY not in facts["data"]["says"]["why"]
+
+
 def test_the_partial_block_does_not_say_every_requirement_kept_a_case_while_the_numbers_differ() -> None:
     from tests.test_partial_report import _acceptance
 
