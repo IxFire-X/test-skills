@@ -25,6 +25,7 @@ _JAVA_LINE = re.compile(r'^\s*(?:@org\.junit\.jupiter\.api\.Tag\("' + TAG + r'"\
 _PYTHON_LINE = re.compile(r'^\s*(?:@pytest\.mark\.test_skills_finding  # ' + re.escape(MARK) + r':[^\n]*|'
                           r'@pytest\.mark\.xfail\(strict=True, reason="' + _OLD + r':[^\n]*\))\s*$')
 _SAFE = re.compile(r"[^A-Za-zА-Яа-яЁё0-9 ._:/#@=+-]")
+_ADDRESS = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]{0,63}://[^\s/\"'<>)\]]+")  # scheme://host[:port]: the path stays — the repair needs it
 
 
 _ASSERT_REF = re.compile(r"ASSERT-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # a ref ends on a letter, a digit or «_»: the «:» or «.» after the id is not its part
@@ -85,11 +86,17 @@ def _safe_words(text: str) -> str:
     return _SAFE.sub("_", text).replace("И", "и")
 
 
+def mask_addresses(text: str, mark: str = "<адрес>") -> str:
+    """The host of an address in a text of the stand is *mark*; what follows it (the path) stays."""
+    return _ADDRESS.sub(mark, text)
+
+
 def failure_note(message: str) -> tuple[str, str]:
     """``(ref, message)`` of a framework failure — the ``ASSERT-…`` label or ``FAIL``, and its first line made safe."""
     from tools.run_tests import masked_failure_text  # the same check as the receipt: a secret is not written into the source file
 
     first = masked_failure_text((message or "").strip().splitlines()[0].strip()) if (message or "").strip() else ""
+    first = mask_addresses(first, "<address>")  # the address of the stand is not written into the source file either
     match = _ASSERT_REF.search(first)
     if match and match.start() == int(first.startswith("[")):  # AssertJ writes the label of ``as(…)`` in brackets
         # The mark already shows the ref, so the note does not repeat it.

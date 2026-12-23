@@ -20,6 +20,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import autotest_guard, quarantine
 from tools.case_projections import visible
+from tools.quarantine import mask_addresses
 from tools.stages import RULES_UPDATED
 
 REPAIR_OFFERED = True  # the one switch of the circle
@@ -51,7 +52,6 @@ _REF = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+){0,64}-\d+(?:-\d+)*\b")  # ``T
 _NUMBER = re.compile(r"\d+")
 _EXPECTED = re.compile(r"(?:expected|ожидал\w{0,40})\W{0,3}(?:status\W{0,3})?(?:code\W{0,3})?[1-5]\d\d|[1-5]\d\d\W{0,3}(?:expected|ожидал\w{0,40})", re.IGNORECASE)  # the code that was wanted, not the answer
 _SPACE = re.compile(r"\s+")
-_ADDRESS = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]{0,63}://[^\s/\"'<>)\]]+")  # scheme://host[:port]: the path stays — the repair needs it
 
 
 def answer_of_stand(failure_type: str, message: str) -> str | None:
@@ -84,11 +84,6 @@ def group_key(row: Mapping[str, Any]) -> tuple[str, str, str, str, str]:
     if str(row.get("failure_class")) == "setup" and answer.startswith("ответ ") and FAILED in message:
         return "setup", "", message.partition(FAILED)[2].strip()[:MAX_MESSAGE], "", answer
     return str(row.get("failure_class")), str(row.get("failure_type") or ""), message[:MAX_MESSAGE], str(row.get("place") or ""), answer
-
-
-def mask_addresses(text: str) -> str:
-    """The host of an address in a text of the stand is ``<адрес>``; what follows it (the path) stays."""
-    return _ADDRESS.sub("<адрес>", text)
 
 
 def _cut(text: str, limit: int) -> str:
