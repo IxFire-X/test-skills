@@ -25,7 +25,7 @@ from tools.requirements_file import write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools.run_store import project_of
-from tools.design_hints import quality_pass, quoted_from_code
+from tools.design_hints import left_behind, quality_pass, quoted_from_code
 
 SLOT_DIR = "incoming"
 
@@ -159,7 +159,7 @@ def _candidate(root: Path, document: Mapping[str, Any], receipt: Mapping[str, An
 def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _extra: Any) -> dict[str, Any] | None:
     """Before the write of the answer that completes the set — the last one by the order of the plan, one after another, whichever it is when the batches go in waves: the
     candidate of all the batches — a refusal leaves the answer unwritten, so the one retry is still there.  The same ``assemble_candidate`` the review reads from the journal
-    (``journal_assembly``).  A dry run of any batch also says ``quality`` (``design_hints.quality_pass`` and ``quoted_from_code``; of the completing answer also ``review_fit``): never a refusal —
+    (``journal_assembly``).  A dry run of any batch also says ``quality`` (``design_hints.quality_pass``, ``left_behind`` where the data are shared, and ``quoted_from_code``; of the completing answer also ``review_fit``): never a refusal —
     the agent may ask the generator once before the batch is written."""
     state = pilot_state.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
@@ -168,7 +168,8 @@ def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _
     found = []
     if dry_run:
         quoted = quoted_from_code(value, lambda: quote_sources(project_of(root), root, attempt_id, plan))  # reads the context only when the answer quotes something
-        found = [*(quality_pass(value) or []), *([quoted] if quoted else [])]
+        left = left_behind(value) if stand_rules.shared_data(project_of(root), root, state["attempts"][-1]) else None
+        found = [*(quality_pass(value) or []), *([left] if left else []), *([quoted] if quoted else [])]
     quality = {"quality": found} if found else {}
     answered = {event.get("stage_instance_id") for event in pilot_state.whole_answers(state["events"], attempt_id)}  # of the journal read here, under the lock of the run
     if stage not in {_batch_stage(batch) for batch in plan["batches"]} or any(_batch_stage(batch) not in answered for batch in plan["batches"] if _batch_stage(batch) != stage):

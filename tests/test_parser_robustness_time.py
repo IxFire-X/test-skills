@@ -556,6 +556,7 @@ row("_unseen_state _VISIBLE", lambda text: dh._unseen_state(case_of(text)), lamb
 row("_vague_text _VAGUE", lambda text: dh._vague_text(case_of(text)), lambda n: "ошибк" * (n // 5), lambda n: "ошибк" + "а" * n, lambda n: "данные изменен" * (n // 14), lambda n: "данные изменен" + "о" * n, lambda n: "ошибка поля " * (n // 12))
 row("_quotes _QUOTE", lambda text: list(dh._quotes(text)), lambda n: "«" * n, lambda n: "“" * n, lambda n: '"' * n, lambda n: "„" * n, lambda n: "«" + "a " * (n // 2), lambda n: '"a b' + " " * n,
     lambda n: '"a b" ' * (n // 6), lambda n: "«метк" * (n // 5))
+row("left_behind braces of a path", lambda text: dh._resource({"kind": "http", "method": "GET", "path": text}), lambda n: "{" * n, lambda n: "{a" * (n // 2), lambda n: "}" * n, lambda n: "/{}" * (n // 3), lambda n: "/" * n + "x")
 row("quoted_from_code _CODE_TAKEN", lambda text: dh._CODE_TAKEN.search(text), lambda n: "текущ" * (n // 5), lambda n: "текущ" + "ь" * n, lambda n: "текущий " * (n // 8), lambda n: "current" + " a" * (n // 2),
     lambda n: "из" + " " * n, lambda n: "по исходн" + "о" * n, lambda n: "в" + " " * n + "этом")
 """,

@@ -8,8 +8,6 @@ import pytest
 from tests.helpers_run import generator_run, stage_call, write_slot
 from tools import stand
 
-pytestmark = pytest.mark.contract
-
 
 def _step(method: str, path: str, status: int = 201, action: str = "Вызвать") -> dict:
     assertion = {"actual": {"kind": "http_status"}, "operator": "equals", "expected": {"kind": "literal", "value": status}}
@@ -49,6 +47,16 @@ def test_under_the_threshold_is_silent() -> None:
 def test_a_case_that_says_what_is_left_is_silent() -> None:
     said = _step("GET", "/api/items", 200, "Уборка: запись остаётся, на неё ссылается демо-запись")
     assert not _named(*(_case(number, CREATE, said) for number in range(5)), DELETING)
+
+
+def test_a_case_that_deletes_what_it_creates_is_silent() -> None:
+    gone = _step("DELETE", "/api/items/{id}", 204, "Удалить")
+    assert not _named(*(_case(number, CREATE, gone) for number in range(5)), DELETING)
+
+
+def test_a_case_of_the_human_is_left_alone() -> None:
+    human = {"management": {"external_keys": {"zephyr_scale": "PRJ-T1"}}}
+    assert not _named(*({**_case(number, CREATE), **human} for number in range(5)), DELETING)
 
 
 def test_a_record_the_batch_cannot_delete_is_silent() -> None:

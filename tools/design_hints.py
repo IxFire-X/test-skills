@@ -362,6 +362,7 @@ _STATE_CLAIM = re.compile(r"не\s+(?:был[аио]?\s+)?(?:созда|сохр
 _VISIBLE = re.compile(r"\d|прежн|по-прежнему|числ|количеств|запис\w{0,40} (?:нет|не)|не найден|пуст|в списке|в карточке|в базе нет|ровно", re.IGNORECASE)
 _VAGUE = re.compile(r"(?<!не)успешн|(?<!не)корректн|ошибк\w{0,40} пол[яе](?=\s*(?:[;.,]|$))|данные изменен\w*(?=\s*(?:[;.,]|$))", re.IGNORECASE)
 QUALITY_SHARE, QUALITY_MIN = 0.25, 5
+# C — the data are shared and a case leaves the records it created (v0.11 В11, R&D-136: a set of 136 was rejected whole for 61 of them); the thresholds are those above.
 # Q — an expectation quotes a text taken from the code (v0.11 В11, R&D-154: 94 of 11 901 cases, 59 % right).  Not under the thresholds above: one case is enough,
 #     the tester reads the document and not the code.
 _QUOTE = re.compile(r'«([^«»\n]*)»|“([^“”\n]*)”|„([^„“”\n]*)[“”]|"([^"\n]*)"')
@@ -382,6 +383,10 @@ QUALITY_FIX_Q = ("в этих кейсах ожидание цитирует т�
                  "наблюдаемый результат без цитаты; остальное не меняй" + _QUALITY_ONCE)
 QUALITY_HUMAN_Q = ("Код нашёл в {found} из {cases} кейсов пачки текст в кавычках, которого нет в документах: он есть только в коде. "
                    "Агент один раз попросит генератора заменить его тем, что говорит документ.")
+QUALITY_FIX_C = ("данные стенда общие, а эти кейсы создают записи и не убирают их: допиши в конец шаг «Уборка: …» — удаление созданного запросами самой системы по id из ответов (SQL не пиши) и проверку, что записи нет; "
+                 "чего по правилу о чужих записях удалять нельзя, назови в этом шаге словами (что остаётся и почему); остальное не меняй" + _QUALITY_ONCE)
+QUALITY_HUMAN_C = ("Код нашёл кейсы, которые создают записи в общей среде и не убирают их: {found} из {cases} кейсов пачки. "
+                   "Агент один раз попросит генератора дописать уборку до ревью.")
 QUALITY_FIX_SIZE = ("набор не вместится в ревью: вход с ролью и ответом по расчёту {bytes} Б при пределе {limit} Б. Сведи кейсы, которые различаются только значениями одного параметра, "
                     "в `param_group` (в виде ревью группа показана один раз); кейсы и проверки не выбрасывай и не объединяй; сводить нечего — оставь ответ как есть" + _QUALITY_ONCE
                     + ". Строку `human` этой записи скажи человеку дословно")
@@ -457,6 +462,43 @@ def quoted_from_code(fragment: Mapping[str, Any], sources: Callable[[], tuple[st
     if not rows:
         return None
     return {"rule": "Q", "code": "TEXT_FROM_CODE", "cases": rows, "fix": QUALITY_FIX_Q, "human": QUALITY_HUMAN_Q.format(found=len({row["case_id"] for row in rows}), cases=len(cases))}
+
+
+def _resource(operation: Any) -> tuple[str, str]:
+    """``(method, path)`` of an HTTP operation, every part of the path in braces as ``{}``; empty for any other."""
+    if not isinstance(operation, Mapping) or operation.get("kind") != "http":
+        return "", ""
+    return str(operation.get("method", "")).upper(), re.sub(r"\{[^{}]*\}", "{}", str(operation.get("path") or "")).rstrip("/")
+
+
+def _accepted(step: Mapping[str, Any]) -> bool:
+    codes = [value for assertion in _assertions(step) if _is_status(assertion) and assertion.get("operator") == "equals" and isinstance(value := _literal(assertion), int)]
+    return not codes or all(200 <= code < 300 for code in codes)
+
+
+def left_behind(fragment: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The entry C of ``quality``, for data that are shared (``stand.shared_data``): cases that POST more records of a resource than they DELETE, where the batch
+    knows a DELETE of that resource (a record the system has no delete for stays without words) and the case says nothing of «Уборка»."""
+    cases = [case for case in fragment.get("test_cases") or [] if not _imported(case)]
+    deletable = {path.removesuffix("/{}") for case in cases for step in case.get("steps") or [] for method, path in [_resource(step.get("operation"))] if method == "DELETE"}
+    rows = []
+    for case in cases:
+        if any("уборк" in text.lower() for text in _strings(case, ())):  # the step, or the words that say what is left and why
+            continue
+        balance: Counter[str] = Counter()
+        made: dict[str, Any] = {}
+        for step in [*(case.get("setup") or []), *(case.get("steps") or [])]:
+            method, path = _resource(step.get("operation"))
+            if method == "POST" and path in deletable and _accepted(step):
+                balance[path] += 1
+                made[path] = step.get("step_id")
+            elif method == "DELETE":
+                balance[path.removesuffix("/{}")] -= 1
+        if left := [made[path] for path, count in balance.items() if count > 0]:
+            rows.append({"case_id": case.get("case_id"), "step_id": left[0]})
+    if len(rows) < max(QUALITY_MIN, QUALITY_SHARE * len(cases)):
+        return None
+    return {"rule": "C", "code": "SHARED_RECORDS_LEFT", "cases": rows, "fix": QUALITY_FIX_C, "human": QUALITY_HUMAN_C.format(found=len(rows), cases=len(cases))}
 
 
 def quality_pass(fragment: Mapping[str, Any]) -> list[dict[str, Any]] | None:
