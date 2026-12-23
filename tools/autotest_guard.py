@@ -30,7 +30,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import Callable, Iterable, NamedTuple, Sequence
+from typing import Callable, Container, Iterable, NamedTuple, Sequence
 
 from tools.java_text import java_obscured, java_spans, mask_java_comments
 
@@ -989,16 +989,28 @@ def _keys_of(f: _File, names: frozenset[str]) -> tuple[set[str], list[str]]:
     return keys, sorted(names - known)
 
 
-def _new_indexes(before: Sequence[str], after: Sequence[str]) -> list[int]:
-    """The indexes of the tokens *after* has more of than *before* (each token as many times as it grew, from the end: the new ones come last in a pass over the body;
-    one pass, no alignment of two long bodies)."""
+def _new_indexes(before: Sequence[str], after: Sequence[str], first: Container[int] = ()) -> list[int]:
+    """The indexes of the tokens *after* has more of than *before* (each token as many times as it grew: of equal ones those of *first*, then from the end — the new ones come last
+    in a pass over the body; one pass, no alignment of two long bodies)."""
     extra = Counter(after) - Counter(before)
     out: list[int] = []
-    for i in range(len(after) - 1, -1, -1):
+    for i in sorted(range(len(after) - 1, -1, -1), key=lambda i: i not in first):
         if extra[after[i]] > 0:
             extra[after[i]] -= 1
             out.append(i)
-    return out[::-1]
+    return sorted(out)
+
+
+def _on_new_lines(f: _File, m: M, g: _File, other: M) -> set[int]:
+    """The indexes in the body of *m* (of the file *f*) of the tokens on a line the body of *other* does not have: where a person is shown a token that stands in the method twice."""
+    def lines(file: _File, method: M) -> dict[int, list[str]]:
+        rows: dict[int, list[str]] = {}
+        for j, x in enumerate(method.body):
+            rows.setdefault(file.at[method.at + j], []).append(x)
+        return rows
+
+    had, own = {tuple(row) for row in lines(g, other).values()}, lines(f, m)
+    return {j for j in range(len(m.body)) if tuple(own[f.at[m.at + j]]) not in had}
 
 
 def _anonymous(toks: Sequence[str], i: int) -> bool:
@@ -1605,15 +1617,18 @@ def _surface(fb: _File, fa: _File) -> list[Shown]:
         ma = fa.ms.get(key)
         if ma is None or ma.body == mb.body:
             continue
-        before_literals = [x for x in mb.body if x[:1] in "\"'0123456789" or x.endswith(".class")]  # a class literal is a literal: ``Map.class`` for ``Object.class``
+        before_literals = [(j, x) for j, x in enumerate(mb.body) if x[:1] in "\"'0123456789" or x.endswith(".class")]  # a class literal is a literal: ``Map.class`` for ``Object.class``
         after_literals = [(j, x) for j, x in enumerate(ma.body) if x[:1] in "\"'0123456789" or x.endswith(".class")]
-        old = [before_literals[i] for i in _new_indexes([x for _j, x in after_literals], before_literals)]  # the literals that went, in the order they stood
-        new = [after_literals[i] for i in _new_indexes(before_literals, [x for _j, x in after_literals])]
+        stale, fresh = _on_new_lines(fb, mb, fa, ma), _on_new_lines(fa, ma, fb, mb)  # the lines that went and the lines that came
+        old = [before_literals[i][1] for i in _new_indexes([x for _j, x in after_literals], [x for _j, x in before_literals],
+                                                           {i for i, (j, _x) in enumerate(before_literals) if j in stale})]  # the literals that went, in the order they stood
+        new = [after_literals[i] for i in _new_indexes([x for _j, x in before_literals], [x for _j, x in after_literals], {i for i, (j, _x) in enumerate(after_literals) if j in fresh})]
         for k, (j, x) in enumerate(new):
             literals.append(Shown("literal", ma.name, fa.at[ma.at + j], f"{old[k]} → {x}" if k < len(old) else f"+ {x}"))
         literals += [Shown("literal", ma.name, ma.line, f"- {x}") for x in old[len(new):]]
         called_before, called_after = _called(mb.body), _called(ma.body)  # the call a request is made by: ``post`` → ``get``, a helper by another one
-        gone, came = [called_before[i] for i in _new_indexes([x for _j, x in called_after], [x for _j, x in called_before])], [called_after[i] for i in _new_indexes([x for _j, x in called_before], [x for _j, x in called_after])]
+        gone = [called_before[i] for i in _new_indexes([x for _j, x in called_after], [x for _j, x in called_before], {i for i, (j, _x) in enumerate(called_before) if j in stale})]
+        came = [called_after[i] for i in _new_indexes([x for _j, x in called_before], [x for _j, x in called_after], {i for i, (j, _x) in enumerate(called_after) if j in fresh})]
         for k, (j, x) in enumerate(came):
             note = " (другой помощник теста)" if x in fa.named and k < len(gone) else ""
             calls.append(Shown("call", ma.name, fa.at[ma.at + j], f"вызов: {gone[k][1]}(…) → {x}(…){note}" if k < len(gone) else f"вызов: + {x}(…)"))

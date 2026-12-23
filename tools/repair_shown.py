@@ -15,22 +15,24 @@ UNSEEN = frozenset({"Cc", "Cf", "Zl", "Zp"})  # the categories of the signs that
 SECRET = "в правке похожее на пароль или токен — смотрите файлы прогона"
 
 
-def shown_files(before: Mapping[str, tuple[str, str]], files: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def shown_files(before: Mapping[str, tuple[str, str]], files: Sequence[Mapping[str, Any]], module: str = ".") -> dict[str, Any]:
     """``{"files": [lines of the diff, …]}`` of the *files* of an accepted answer (``path``, ``content``) over *before* (path → id and content of the file that ran), or
     ``{"why": …}`` — one line — where the change must not be printed: a file that did not run; a name that does not print; a value that reads as a password or a token; a sign
-    that is not seen; a changed line with a check.  The ends of the lines are not part of the diff."""
+    that is not seen; a changed line with a check.  The ends of the lines are not part of the diff.  *module*: the folder of the module the paths are of, "." at the root of the project — the
+    names in the diff are from that root, so that the person applies it there."""
     shown = []
     for item in files:
         path, after = item.get("path"), item.get("content")
         known = before.get(path) if isinstance(path, str) else None
         if known is None or not isinstance(after, str):
             return {"why": "ответ правщика не читается"}
-        if not path.isprintable():
+        if not path.isprintable() or not module.isprintable():
             return {"why": "имя файла в ней не печатается"}
         if any(secret_rule(Path(path), text.encode("utf-8", "replace")) for text in (known[1], after)):
             return {"why": SECRET}
         old, new = (text.replace("\r\n", "\n").removesuffix("\n").split("\n") for text in (known[1], after))
-        diff = list(difflib.unified_diff(old, new, f"a/{path}", f"b/{path}", n=3, lineterm=""))
+        name = path if module == "." else f"{module}/{path}"
+        diff = list(difflib.unified_diff(old, new, f"a/{name}", f"b/{name}", n=3, lineterm=""))
         if not diff:
             return {"why": "в ней изменены только концы строк"}
         if any(sign != "\t" and unicodedata.category(sign) in UNSEEN for line in diff for sign in line):

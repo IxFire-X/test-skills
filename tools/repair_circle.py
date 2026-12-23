@@ -546,7 +546,7 @@ def _read_context(project: Path, root: Path, attempt_id: str) -> dict[str, Any]:
     module = stand.module_stand(project, root, attempt)
     return {"document": document, "rows": failed, "groups": groups, "tables": tables, "requirements": requirements, "case_texts": case_texts, "main_types": java_classes(inventory)[0],
             "stand_env": module["service_url_env"] if module else None, "language": "python" if baseline["adapter_id"] == PYTEST else "java",
-            "before": {row["path"]: (row["file_id"], row["content"]) for row in automation["artifacts"]["generated_files"]}}
+            "before": {row["path"]: (row["file_id"], row["content"]) for row in automation["artifacts"]["generated_files"]}, "module": str(attempt["module"])}
 
 
 def answer_rows(project: Path, root: Path, attempt_id: str, value: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -792,7 +792,7 @@ def state_text(state: Mapping[str, Any]) -> str:
             + (f" Не взято починкой файлов: {state['closed']} — {_set_aside_words(state['closed'] - (state.get('outside') or 0), state.get('outside') or 0)}" if state.get("closed") else ""))
 
 
-def shown_change(root: Path, attempt_id: str, before: Mapping[str, tuple[str, str]], answer: Mapping[str, Any]) -> dict[str, Any]:
+def shown_change(root: Path, attempt_id: str, before: Mapping[str, tuple[str, str]], answer: Mapping[str, Any], module: str) -> dict[str, Any]:
     """The change of an accepted repair as the report may print it (``repair_shown.shown_files``) — only where the answer that is shown is the one the reviewer was asked of
     (security V3-U5): else ``{"why": …}``."""
     from tools.run_journal import derive_state  # the digest the review was asked of against the digest of the answer
@@ -805,7 +805,7 @@ def shown_change(root: Path, attempt_id: str, before: Mapping[str, tuple[str, st
     asked, given = digests("REVIEW_REQUESTED", REVIEWER_STAGE), digests("MODEL_RESPONSE_RECEIVED", GENERATOR_STAGE)
     if not asked or not given or asked[-1] != given[-1]:
         return {"why": "ответ правщика не тот, что смотрела вторая модель"}
-    return shown_files(before, answer.get("files") or [])
+    return shown_files(before, answer.get("files") or [], module)
 
 
 def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] | None:
@@ -826,7 +826,7 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
     review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
     said = {str(item.get("group")): item for item in review.get("group_reviews") or [] if isinstance(item, Mapping)}
     accepted = review.get("verdict") == "ПРИНЯТЬ"
-    change = ({"why": "ответ правщика не читается"} if taken is None else shown_change(root, attempt_id, context["before"], taken)) if accepted else {}
+    change = ({"why": "ответ правщика не читается"} if taken is None else shown_change(root, attempt_id, context["before"], taken, context["module"])) if accepted else {}
     groups = {group["group"]: group for group in context["document"].get("groups", ())}
     given = {str(item.get("path")): item.get("content") for item in answer.get("files") or [] if isinstance(item, Mapping)}
     found = []
