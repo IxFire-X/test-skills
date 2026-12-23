@@ -395,15 +395,19 @@ def _proven(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]],
 
 
 def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Sequence[str], state: str, tests: Mapping[str, Any] | None, silent: Mapping[str, int], check: int,
-               accepted: bool, names: Sequence[str] = ()) -> str:
+               accepted: bool, names: Sequence[str] = (), unread: int = 0) -> str:
     """The line of the report about the code, in the numbers of the title of the page: the requirements the code does differently (*red*), those of them read in the code (*divergent*) and
     those a test fell on (*fell*); where the tests did not run the line says that the run has not proved the code.  «Прошли все автотесты» only where the report *accepted* the run, as
-    ``SURE`` of the page: a flaky or a skipped test fails nothing and is no pass (verdict UNKNOWN)."""
+    ``SURE`` of the page: a flaky or a skipped test fails nothing and is no pass (verdict UNKNOWN).  *unread*: the failed tests of an open attempt, counted by the receipt and not classed yet —
+    the classes come with the closing, and until then no line denies the falls or says they cannot be placed."""
+    later = f"упали автотесты ({unread}), разбор по требованиям появится после завершения прогона."
     if red:
         head = (f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}"
                 + (f" ({', '.join(names[:TOP])}{f' и ещё {len(names) - TOP}' if len(names) > TOP else ''})" if names else ""))  # named: «4 из 15» was read as the four without a case
         if state != "ran":
             return head + (f" — по чтению кода; {NOT_SHOWN}." if state == "hidden" else " — по чтению кода, автотесты не запускались.")
+        if unread:  # nothing fell by the classes there are none of yet: every red requirement is one read in the code
+            return head + ": названо при чтении кода; " + later
         both = sum(1 for code in divergent if code in fell)
         if not divergent:
             return head + ": упал автотест."
@@ -415,6 +419,8 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
     if not tests["failed"]:
         return "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты." if accepted else \
             "По чтению кода расхождений с документом не найдено; результат запуска автотестов не принят."
+    if unread:
+        return later[0].upper() + later[1:]
     if silent and not check:  # every fall that is named says nothing of the code: each kind in its words
         return "О коде автотесты ничего не сказали: " + "; ".join(words for kind, words in NOT_CODE_LINE.items() if silent.get(kind)) + "."
     return f"Упали автотесты ({check or tests['failed']}), но к требованиям их отнести не удалось: какой кейс, не определить."
@@ -682,7 +688,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
                         "line": _code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
-                                           given["state"] == "accepted", [name(code) for code in red])},
+                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0)},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else
                              f"Ещё {loose} {_plural(loose, 'вопрос', 'вопроса', 'вопросов')} {'не привязан' if loose % 10 == 1 and loose % 100 != 11 else 'не привязаны'} к требованиям: "

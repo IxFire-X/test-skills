@@ -1077,7 +1077,7 @@ def _model_words(text: str, limit: int) -> str:
     return escape_inline(one_line(text, limit))
 
 
-def _group_lines(found: Mapping[str, Any]) -> list[str]:
+def _group_lines(found: Mapping[str, Any], found_at: str) -> list[str]:
     """A line for every group of the input of the repair: who is at fault by the repairer's word, its reason, what the second model said of it — the quotation only where that model
     agreed (the code checked that the words are in the requirements, not that they speak of this failure) — and, under them, one line of the failures the repair does not judge."""
     from tools.case_projections import escape_inline  # the Markdown of a word of the model, asked only where a repair was
@@ -1114,7 +1114,7 @@ def _group_lines(found: Mapping[str, Any]) -> list[str]:
         return []
     rest = [f"{words} — {found['rest'][kind]}" for kind, words in _REST_SAID if (found.get("rest") or {}).get(kind)]
     rest += [f"не вошли во вход починки — {found['omitted']}"] if found.get("omitted") else []
-    return ["> Разбор упавших (слова модели, не проверка):", *lines, ">", *([f"> Остальные падения ({', '.join(rest)}) разбор не судит: они в «Находках».", ">"] if rest else [])]
+    return ["> Разбор упавших (слова модели, не проверка):", *lines, ">", *([f"> Остальные падения ({', '.join(rest)}) разбор не судит: {found_at}.", ">"] if rest else [])]
 
 
 def _change_lines(files: Sequence[Sequence[str]], self_review: bool) -> list[str]:
@@ -1139,7 +1139,8 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     if not found:
         return []
     state = found.get("state") or {}
-    lines = _group_lines(found)
+    listed = report.get("quarantine") or report.get("quarantine_unresolved")  # «Находки» is written from these, and the closing fills them: before it the section is not there
+    lines = _group_lines(found, "они в «Находках»" if listed else "они появятся в «Находках» после завершения прогона")
     warned = found.get("warnings") or []
     shown, chars = execution_gate.from_mode_b("repair_circle", "WARNINGS_SHOWN", "WARNING_CHARS")
     for text in warned[:shown]:  # what the repairer wrote for the person (a decision that is his, a doubt): the person is not told only the lines above
