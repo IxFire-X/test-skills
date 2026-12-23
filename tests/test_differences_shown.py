@@ -55,6 +55,26 @@ def test_pairs_of_one_cause_are_one_line(tmp_path: Path, monkeypatch: pytest.Mon
     said = _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"]
     assert said.startswith(HEAD.format("2 места"))
     assert "\n1. FR-02 (строка 4), FR-03 (строка 5), FR-04 (строка 6): поиск\n" in said and "\n2. FR-01 (строка 3): телефон\n" in said  # the one with more requirements first
+    assert "\n   по коду: j (Owner.java:12-20)\n   там же: список; вход\n2. " in said and said.count("там же") == 1  # a cause of one pair has no such line
+
+
+def test_the_second_pair_of_a_requirement_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    pairs = [f"SREQ-0001: {topic} — по документу: a; по коду: b (почему: {topic}; src/A.java:1)" for topic in ("телефон", "код страны")]
+    assert _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"].endswith("\n   там же: код страны")
+
+
+def test_three_other_topics_are_named_and_the_rest_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    pairs = [f"SREQ-0001: {topic} — по документу: a; по коду: b (почему: одна; src/A.java:1)" for topic in ("т0", "т1", "т1", "т0", "т2", "т3", "т4", "т5")]
+    said = _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"]
+    assert said.endswith("\n   там же: т1; т2; т3 и ещё 2 — в questions-for-analyst.md")  # no topic twice, the one shown not again
+
+
+def test_the_other_topics_stand_under_the_same_rules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    topics = ("вход", f'password = "{VALUE}"', "a\u202eb\x1b\t" + "x" * 400, "как SREQ-0002")
+    pairs = [f"SREQ-0001: {topic} — по документу: a; по коду: b (почему: одна; src/A.java:1)" for topic in topics]
+    line = _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"].split("\n")[-1]
+    assert line.startswith("   там же: ") and VALUE not in line and "SREQ-" not in line and "FR-02 (строка 4)" in line
+    assert "\u202e" not in line and "\x1b" not in line and "\t" not in line and "x" * 300 not in line
 
 
 def test_the_places_of_other_files_are_not_one_cause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
