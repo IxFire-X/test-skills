@@ -17,6 +17,7 @@ from tools.canonical_document import CanonicalDocumentError, awaiting_rows, cano
 from tools.digests import json_digest
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.output_guard import project_relative_text, run_output_directory
+from tools.collection_file import collection
 from tools.publish_test_case_bundle import Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, status_payloads, verify_bundle
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
                                       disputes, finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
@@ -837,6 +838,11 @@ def open_rework_review(run_root: Path, attempt_id: str, *, model_id: str | None,
                               "Вернись в рабочую сессию — `submit` этой стадии.")}
 
 
+def _write_collection(run_root: Path, receipt: Receipt, document: Mapping[str, Any]) -> None:
+    """The collection of the requests of the accepted set beside its CSV; the report says what became of it (``collection_file``)."""
+    collection(Path(run_root).parent.parent, Path(run_root), Path(receipt.csv_path).parent, document)
+
+
 def _carry_choice(run_root: Path, attempt_id: str) -> None:
     """The choice of cases of the run whose cases this one took (``case_selection.carry_over``)."""
     from tools.case_selection import carry_over  # above this module: up the layers only inside a function
@@ -887,6 +893,7 @@ def _publish_final(run_root: Path, attempt_id: str, data: Mapping[str, Any], fin
         files = write_status_files(run_root, shown, published, profile, "REJECTED-CASES", extras=extras, intro=intro, mode_b=mode_b, setup_shown=setup_shown)
     second = _write_new_only(run_root, attempt_id, effective, profile, naming, setup_shown)
     publish_effective_canonical(Path(run_root), attempt_id, effective, {**_receipt_value(receipt), **(second or {})}, str(ledger["digest"]))
+    _write_collection(run_root, receipt, effective)
     _carry_choice(run_root, attempt_id)
     return files
 
@@ -1493,6 +1500,7 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
             raise ValueError("effective canonical read-back mismatch")
     except (KeyError, TypeError, ValueError) as error:
         raise OrchestrationError("ORCHESTRATION_SELECTION", [_diag("/effective_canonical", "ORCHESTRATION_EFFECTIVE_RECEIPT")], candidate_receipt, successor_receipt) from error
+    _write_collection(run_root, publication_receipt, _plain(effective))
     _carry_choice(run_root, attempt_id)
     return OrchestrationResult(_freeze(candidate_value), candidate_receipt, "UNREVIEWED", None if successor is None else _freeze(successor), successor_receipt, _freeze(effective), _receipt_copy(publication_receipt), "EFFECTIVE_SELECTED", _freeze({"reviewer_session_digest": facts["reviewer_session_digest"]}), ())
 

@@ -8,7 +8,7 @@ import pytest
 
 from tests import test_profile_flows as flows
 from tests.helpers_project import junction
-from tests.test_collection_postman import _case, _check, _doc, _lit, _step
+from tests.test_collection_postman import _at, _case, _doc, _from, _out, _step
 from tests.test_pack_profile import copy_profile
 from tools import confined_output, run_report
 from tools.collection_file import collection, file_name, lines
@@ -111,12 +111,10 @@ def test_the_lines_of_a_file_say_where_it_is_and_what_running_it_does(run) -> No
 
 
 def test_the_lines_name_the_steps_without_a_request_and_the_scheme_of_the_token(run) -> None:
-    token = _step(1, "GET", "/a", inputs=[_lit("body", "/x", "1")])
-    token["inputs"] = [{"input_id": "INPUT-9", "display_order": 1, "target": {"location": "header", "name": "Authorization"}, "semantic_type": "string",
-                        "source": {"kind": "secret_handle", "handle": "h", "safe_label": "токен"}, "type_provenance": ["a:1"]}]
-    document = _doc(_case(1, token, _manual(2)), valid=False)
-    said = "\n".join(lines(collection(*run, document)))
-    assert "запросы у 1 из 2 шагов; остальные" in said and "auth_scheme" in said
+    login = _step(1, "POST", "/login", outputs=[_out("token", "/token")])
+    reading = _step(2, "GET", "/a", _at(1, "header", "Authorization", _from("STEP-1", "token")))
+    said = "\n".join(lines(collection(*run, _doc(_case(1, login, reading, _manual(3))))))
+    assert "запросы у 2 из 3 шагов; остальные" in said and "auth_scheme" in said
 
 
 def test_a_choice_of_cases_does_not_touch_the_collection_and_the_line_says_so() -> None:

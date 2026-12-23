@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, case_selection, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
+from tools import call_trace, carry, case_selection, collection_file, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
 from tools.confined_output import is_reparse
 from tools.marker_notes import marker_notes, parse_note
@@ -1320,6 +1320,22 @@ def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | No
     return {} if found is None else {"zephyr_file": found}
 
 
+def _collection_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None) -> dict[str, Any]:
+    """``collection`` of the report: the file of the requests of the accepted set (``collection_file``); nothing where no set is accepted with its CSV."""
+    if not isinstance(document, Mapping) or not acceptance or acceptance.get("outcome") == "REWORK":
+        return {}
+    published = root / "published"
+    if not (published / f"{document.get('document_id')}.r{document.get('revision')}.zephyr-scale.csv").is_file():
+        return {}
+    found = collection_file.collection(project, root, published, document)
+    return {"collection": found} if found else {}
+
+
+def _collection_bullets(report: Mapping[str, Any]) -> list[str]:
+    choice = (report.get("zephyr_file") or {}).get("choice")
+    return collection_file.lines(report.get("collection"), chosen=bool(choice) and choice["state"] == "applied")
+
+
 def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], kept: Sequence[Any] = (), page: bool = False) -> list[str]:
     """The bullets of «Файлы для работы» about the file for Zephyr: the set to import — the file by the template where the template is set, the file of the export where it is not
     (``zephyr_template_export.files_to_load``, the one decision) — and, where the fields of the file of the export are empty, or the file by the template is not built, what to do.  A repeat names the
@@ -1842,6 +1858,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "quarantine_unresolved": "QUARANTINE_UNRESOLVED" if status.get("quarantine_unresolved") else None,
         "zephyr_import": _zephyr_import(root),
         **_zephyr_file_key(project, root, document, acceptance, moved),
+        **_collection_key(project, root, document, acceptance),
         "test_design": test_design_summary(document) if isinstance(document, Mapping) else None,
         "expectations": expectation_summary(document) if isinstance(document, Mapping) else None,
         "autotest_assertions": autotest_summary(automation) if isinstance(automation, Mapping) else None,
@@ -2315,7 +2332,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     lines += _label_lines(report)
     said = _review_line(report) if review else None
     if acc["outcome"] != "PARTIAL":
-        return lines + ([said, ""] if said else []) + (["Файлы для работы:", *_zephyr_bullets(report, acc), ""] if acc["outcome"] == "ACCEPTED_WHOLE" and report.get("zephyr_file") else [])
+        return lines + ([said, ""] if said else []) + (["Файлы для работы:", *_zephyr_bullets(report, acc), *_collection_bullets(report), ""] if acc["outcome"] == "ACCEPTED_WHOLE" and report.get("zephyr_file") else [])
     gaps, files, kept = acc["coverage_gaps"], acc["files"], acc.get("restored") or []  # kept: the cases of the CSV the export has as the human wrote them
     names = [f"{row['key'] or 'Key нет'} (строка {row['row']})" for row in kept]
     rework = rework if rework and rework["state"] != "not_started" else None  # nothing was sent back: the three rows of V6
@@ -2327,7 +2344,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               (f"Пробелы покрытия: {len(gaps)} {plural(len(gaps), 'требование осталось', 'требования остались', 'требований остались')} без принятого кейса — см. «Пробелы покрытия»." if gaps
                else "Пробелов покрытия из-за ревью нет." if acc.get("awaiting") else "Пробелов покрытия нет: у каждого требования остался принятый кейс."),
               *([f"Из CSV отклонено ревью и вошло в выгрузку прежним: {', '.join(names)}; коды замечаний: {', '.join(sorted({code for row in kept for code in row['codes']})) or '—'}."] if kept else []), "",
-              "Файлы для работы:", *_zephyr_bullets(report, acc, kept), f"- Набор для чтения: {files['set']}",
+              "Файлы для работы:", *_zephyr_bullets(report, acc, kept), *_collection_bullets(report), f"- Набор для чтения: {files['set']}",
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
     if gaps:
         lines += ["## Пробелы покрытия", "", "| Требование | Почему нет кейса | Что сказал ревьюер |", "|---|---|---|",

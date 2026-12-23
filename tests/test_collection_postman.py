@@ -134,7 +134,7 @@ def _doc(*cases: dict, valid: bool = True) -> dict:
                 expectation.update(expectation_id=f"EXP-{number}-{place}-{order}", display_order=order)
                 for rank, row in enumerate(expectation["assertions"], 1):
                     row.update(assertion_id=f"ASSERT-{number}-{place}-{order}-{rank}", display_order=rank)
-            if step["operation"]["kind"] == "project_action":
+            if (step["operation"] or {}).get("kind") == "project_action":
                 step["operation"]["capability_id"] = f"CAP-{len(capabilities) + 1:03}"
                 arguments = sorted(({"name": item["target"]["name"], "semantic_type": item["semantic_type"], "required": True} for item in step["inputs"]), key=lambda row: row["name"])
                 capabilities.append({"capability_id": step["operation"]["capability_id"], "adapter": "adapter", "action": f"call_{len(capabilities)}", "provenance": ["a:1"], "arguments": arguments,

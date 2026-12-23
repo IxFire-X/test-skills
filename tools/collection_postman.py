@@ -227,7 +227,7 @@ def build(document: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     bases = [name for key, name in names.taken.items() if key[0] == "base"]
     variables = [{"key": name, "value": NO_HOST} for name in bases] + ([{"key": "auth_scheme", "value": ""}] if ("scheme",) in names.taken else [])
     legend = [f"{name} — {line}" for name, line in names.legend.items() if not name.startswith("tk") and re.search(rf"\b{name}\b", text)]
-    said = [ONLY_STAND, *_delete_lines(totals["deletes"], totals["ready_deletes"], totals["delete_cases"]), WARNING + ".",
+    said = [ONLY_STAND, *delete_lines(totals["deletes"], totals["ready_deletes"], totals["delete_cases"]), WARNING + ".",
             "Переменные коллекции: " + "; ".join(legend) + ".",
             "Всё, что коллекция создаёт на стенде, там и остаётся: уборки, кроме шагов самих кейсов, в ней нет."]
     collection = {"info": {"name": title, "schema": SCHEMA, "description": _description(said)}, "variable": variables, "item": built}
@@ -238,7 +238,7 @@ def render(collection: Mapping[str, Any]) -> bytes:
     return (json.dumps(collection, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def _delete_lines(count: int, ready: int, cases: Sequence[str]) -> list[str]:
+def delete_lines(count: int, ready: int, cases: Sequence[str]) -> list[str]:
     if not count:
         return []
     named = f" ({', '.join(cases[:20])}{' и другие' if len(cases) > 20 else ''})" if cases else ""
@@ -300,7 +300,7 @@ def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals
         totals["deletes"] += len(deletes)
         totals["ready_deletes"] += ready
         totals["delete_cases"].append(label.split()[0] if label else f"№ {index}")
-        manual[:0] = [ONLY_STAND, *_delete_lines(len(deletes), ready, [])]
+        manual[:0] = [ONLY_STAND, *delete_lines(len(deletes), ready, [])]
     inner = [{"name": "Подготовка", "item": [items[id(op)] for op, _title, _request_ in prepared]}] if prepared else []
     name = f"{label} · {_one_line(case['title'], _NAME_LIMIT)}" if label else _one_line(case["title"], _NAME_LIMIT)
     return {"name": name, **({"description": _description(manual)} if manual else {}), "item": inner + [items[id(op)] for op, _title, _request_ in steps]}

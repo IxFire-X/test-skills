@@ -32,7 +32,7 @@
                requirements_file
 предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
                case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  project_inventory
-               existing_tests  collection_postman …
+               existing_tests  collection_postman  collection_file …
 журнал прогона run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад) < model_records < effective_canonical
   (ядро)       < run_closure < model_inputs < model_steps < execution_journal (только mode-b)
 основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  secret_rules
@@ -117,6 +117,7 @@
 | `review_fit` | обе | на `--dry-run` ответа, который завершает набор: ревью не вместится в окно модели — запись в `quality`, без остановки |
 | `case_projections` | обе | превью для человека и CSV Zephyr фиксированного профиля |
 | `collection_postman` | обе | коллекция Postman v2.1 из принятых кейсов: строит код из машинного слоя, пакет её не шлёт и не запускает |
+| `collection_file` | обе | файл коллекции рядом с CSV принятого набора: пишет при публикации там, где под именем ничего нет, называет своим только равный построенному заново; вне квитанций |
 | `publish_test_case_bundle` | обе | публикация набора: JSON, HTML, CSV и Markdown |
 | `case_selection` | обе | выбор человека после прогона: `selection.json` и файлы рядом с принятым набором; сам набор не меняется |
 | `selection_line` | обе | строка выбора («снять ТК-25 (дубль)…») и номера из фразы: одна закрытая грамматика |
