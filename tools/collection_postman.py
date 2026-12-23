@@ -362,25 +362,27 @@ def _checks(step: Mapping[str, Any], names: _Names, index: int, orders: dict[str
         order = expected["display_order"]
         for number, check in enumerate(found, 1):
             if check is not None:
-                value, chain = check
-                lines.append(f'pm.test({literal(f"ожидание {order}, проверка {number}")}, () => {{ pm.expect({value}).{chain}; }});')
+                said = " ".join(f"pm.expect({value}).{chain};" for value, chain in check)
+                lines.append(f'pm.test({literal(f"ожидание {order}, проверка {number}")}, () => {{ {said} }});')
         if not found or None in found:
             by_eye.append(_said(expected["text"]))
     return lines, by_eye
 
 
-def _pattern(value: str, pattern: str) -> tuple[str, str] | None:
-    """The check of a text against the pattern of an accepted document; None where a script cannot run it safely or it holds a token."""
+def _pattern(value: str, pattern: str) -> list[tuple[str, str]] | None:
+    """The check of a text against the pattern of an accepted document; None where a script cannot run it safely or it holds a token.  Only a text is tried: a pattern reads
+    «undefined» and «null» as words."""
     if not safe_pattern(pattern) or _secret(pattern) or _RESERVED.search(pattern):
         return None
     made = literal(pattern.replace(RUN_MARK, RUN_LABEL))
     if RUN_MARK in pattern:
         made += f'.split({literal(RUN_LABEL)}).join(pm.collectionVariables.get("run_label"))'
-    return f"new RegExp({made}).test(String({value}).slice(0, 10000))", "to.eql(true)"
+    return [(f'typeof {value} === "string" && new RegExp({made}).test({value}.slice(0, 10000))', "to.eql(true)")]
 
 
-def _assertion(writer: _Collection, row: Mapping[str, Any]) -> tuple[str, str] | None:
-    """``(what is looked at, the chain of chai)`` of one assertion; None where the record does not say it in a way a script can check."""
+def _assertion(writer: _Collection, row: Mapping[str, Any]) -> list[tuple[str, str]] | None:
+    """The expectations of one assertion, each ``(what is looked at, the chain of chai)``; None where the record does not say it in a way a script can check.  A value that is
+    not there — no field, no header, nothing saved by an earlier step — fails every check but «not exists»: left to chai, «not equal» passes on it."""
     actual, operator, expected = row["actual"], row["operator"], row.get("expected")
     kind = actual["kind"]
     if kind == "http_status":
@@ -394,11 +396,12 @@ def _assertion(writer: _Collection, row: Mapping[str, Any]) -> tuple[str, str] |
     else:
         return None
     if operator == "exists":
-        return f"{value} !== undefined", "to.eql(true)"
+        return [(f"{value} !== undefined", "to.eql(true)")]
     if operator == "not_exists":
-        return f"{value} === undefined", "to.eql(true)"
+        return [(f"{value} === undefined", "to.eql(true)")]
     if expected["kind"] == "regex":
         return _pattern(value, expected["pattern"]) if operator == "matches" else None
+    needed = [] if kind == "http_status" else [value]  # as they are read, before a conversion makes a text or a number of nothing
     if expected["kind"] == "literal":
         wanted, secrets = expected["value"], []
         try:
@@ -418,21 +421,25 @@ def _assertion(writer: _Collection, row: Mapping[str, Any]) -> tuple[str, str] |
                 return None
     elif expected["kind"] in ("step_output", "setup_output"):
         wanted, said = None, f"pm.collectionVariables.get({literal(writer.response(expected, ''))})"
+        needed.append(said)
         value = f"String({value})"
     elif expected["kind"] in ("environment", "fixture", "secret_handle"):
         wanted, said = None, f"pm.collectionVariables.get({literal(writer.variable(expected, 'header').strip('{}'))})"
+        needed.append(said)
         value = f"String({value})"
     else:
         return None  # the schema of a file, or a kind this module does not know: the person checks it
     if operator in ("equals", "not_equals"):
-        return value, ("to.not.eql(" if operator == "not_equals" else "to.eql(") + said + ")"
-    if operator == "contains":
-        return value, f"to.deep.include({said})"
-    if operator in _NUMBERED:
-        return (value, f"to.be.{_NUMBERED[operator]}({said})") if isinstance(wanted, (int, float)) and not isinstance(wanted, bool) else None
-    if operator == "length_equals":
-        return (value, f"to.have.lengthOf({said})") if isinstance(wanted, int) and not isinstance(wanted, bool) else None
-    return None
+        chain = ("to.not.eql(" if operator == "not_equals" else "to.eql(") + said + ")"
+    elif operator == "contains":
+        chain = f"to.deep.include({said})"
+    elif operator in _NUMBERED and isinstance(wanted, (int, float)) and not isinstance(wanted, bool):
+        chain = f"to.be.{_NUMBERED[operator]}({said})"
+    elif operator == "length_equals" and isinstance(wanted, int) and not isinstance(wanted, bool):
+        chain = f"to.have.lengthOf({said})"
+    else:
+        return None
+    return [*((f"{read} !== undefined", "to.eql(true)") for read in needed), (value, chain)]
 
 
 def _item(title: str, request: Mapping[str, Any], op: Mapping[str, Any], checks: tuple[list[str], list[str]], outputs: dict[tuple[str, str], tuple[str, set[str]]]) -> dict[str, Any]:

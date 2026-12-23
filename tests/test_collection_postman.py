@@ -439,7 +439,7 @@ def test_a_check_of_what_an_answer_does_not_have_is_red(tmp_path: Path) -> None:
     assert absent == [False, True, False, False, False, False, False, False, *nothing]
     assert null == [True, False, False, True, False, False, False, False, *nothing]
     assert empty == [True, False, False, True, False, False, False, False, True, False, False, True, False, False]
-    assert text == [True, False, True, True, True, False, True, True, True, False, True, True, True, True]
+    assert text == [True, False, True, True, True, True, True, True, True, False, True, True, True, True]
 
 
 @pytest.mark.skipif(NODE is None, reason="no node")
