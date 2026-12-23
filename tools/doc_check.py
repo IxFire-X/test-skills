@@ -82,7 +82,7 @@ def stale_said(found: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
         said = f"Какие кейсы устареют после правки, не считаю: {check_page.readable(found['reason'])[0]}."
     else:
         numbers, total = found["stale"], found["total"]
-        listed = f"{', '.join(numbers)} ({len(numbers)} из {total})" if numbers else f"нет (0 из {total})"
+        listed = f"{carry.id_ranges(numbers)} ({len(numbers)} из {total})" if numbers else f"нет (0 из {total})"
         said = f"Устареют кейсы после правки: {listed}."
     return said, {"title": STALE_CASES, "text": f"{source} {said}"}
 

@@ -301,14 +301,15 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
     words, stale, doubt, numbers = [], "", "", []
     if wanted:
         numbers, wide, _found = _linked(links, wanted)
-        listed = f"{', '.join(numbers)} ({len(numbers)} из {links['total']})" if numbers else "" if wide else f"нет (0 из {links['total']})"
+        listed = f"{carry.id_ranges(numbers)} ({len(numbers)} из {links['total']})" if numbers else "" if wide else f"нет (0 из {links['total']})"
         stale = "; ".join(filter(None, [listed, *wide]))
         words.append(f"{STALE_CASES}: {stale}.")
     else:
         words.append(NEW_ONLY)
     listed_doubt, wide, _found = _linked(links, contradicted, numbers)
     if listed_doubt or wide:
-        doubt = "; ".join(filter(None, [", ".join(listed_doubt), *wide]))
+        count = f" (кейсов {len(listed_doubt)})" if len(listed_doubt) > 2 else ""  # they are said as ranges: a live check named 57 numbers in a row
+        doubt = "; ".join(filter(None, [carry.id_ranges(listed_doubt) + count, *wide]))
         words.append(f"{DOUBT_CASES}: {doubt}.")
     return {"words": " ".join(words), "stale": f"{source} {stale}." if stale else "", "doubt": f"{source} {doubt}." if doubt else ""}
 

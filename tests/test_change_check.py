@@ -348,6 +348,15 @@ def test_wide_requirement_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert "Устареют кейсы: ТК-4" in said and "требование «Create» сквозное — его проверяют 3 из 5 кейсов" in said and "ТК-1" not in said, said
 
 
+def test_many_cases_are_said_as_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import carry, change_check
+
+    rows = [(f"ТК-{number}", [("visits", "A" if number < 5 else "B")]) for number in (1, 2, 3, 4, 5, 6, 7, 9)]
+    monkeypatch.setattr(carry, "accepted_links", lambda *_args: {"run_id": "a" * 32, "day": None, "total": 40, "rows": rows})
+    words = change_check._stale(Path("."), Path("."), {("visits", "A")}, {("visits", "B")})["words"]
+    assert "Устареют кейсы: ТК-1…4 (4 из 40)." in words and "не решено: ТК-5…7, ТК-9 (кейсов 4)." in words, words
+
+
 def test_a_renamed_requirement_stales_the_cases_of_its_old_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path, ADDED + "## RENAMED Requirements\n- FROM: `### Requirement: Fax`\n- TO: `### Requirement: Telefax`\n")
     _accepted(project, capsys, monkeypatch)
