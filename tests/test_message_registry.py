@@ -31,7 +31,7 @@ Q = "test_c10_quoted::"
 # (kind, "module:function,function", the owner a closed row calls, the tests that hold it, why, the number of its quoting interpolations).  Kinds: closed — through the owner; upstream — the text
 # of a file the inventory or ``refuse_secrets`` judged first; id — numbers, digests, codes, closed words, paths; carrier — the error class; pattern — no message; debt — v0.10.
 ROWS = (
-    ("closed", "zephyr_csv:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells", 4),
+    ("closed", "zephyr_csv:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells; the rest: numbers of rows, columns of a closed list", 6),
     ("closed", "doc_sections:find_section", "quoted_line_rule", (B + "test_missing_section_listing_does_not_print_a_heading_with_a_secret",), "headings of a missing section", 6),
     ("closed", "requirements_file:named_line", "quoted_line_rule", ("test_c12_named::test_the_name_of_a_section_that_looks_like_a_secret_is_not_shown",), "the name of a section --docs named", 4),
     ("closed", "requirements_file:_cell", "quoted_line_rule", ("test_requirements_file::test_a_line_the_inventory_would_call_a_secret_is_not_shown",), "lines quoted in requirements.md", 0),
@@ -100,6 +100,8 @@ ROWS = (
     ("closed", "run_scan:skillsrc_left_out", "quoted_line_rule", ("test_c10_skillsrc::test_the_stop_names_the_file_the_line_and_the_reason_and_never_the_value",), "the line of .skillsrc the rules read, never the value; the rest: a rule id", 3),
     ("closed", "run_scan:_said_path,_outside_stop,secret_warnings", "shown_word", ("test_secret_words::test_a_file_name_that_reads_as_a_password_is_not_said",),
      "a path of the project through shown_word; the rest: counts and numbers of lines", 8),
+    ("closed", "run_scan:twin_heading_warnings", "shown_word", ("test_doc_sections::test_a_heading_that_reads_as_a_password_is_not_said",),
+     "the heading --docs named through shown_word, the path through _said_path; the rest: numbers of lines", 4),
     ("id", "run_scan:_lines_said", "", (), "numbers of lines", 2),
     ("upstream", "run_scan:_module_warnings", "", (Q + "test_the_derived_level_of_a_module_does_not_print_its_id",), "the note is made by level_derived_note, which names the module through shown_word", 2),
     ("upstream", "scan_plan:request_verdicts", "", (Q + "test_a_cell_of_the_cases_that_is_a_secret_is_not_said_by_the_row_of_the_cases",), "the note of the hidden passwords of --cases: places (row, column), never a value", 2),

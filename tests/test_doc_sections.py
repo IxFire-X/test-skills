@@ -10,7 +10,7 @@ import pytest
 
 from tests.test_first_run import _python_project
 from tests.test_scan_guard import DOCS, _scan
-from tools import doc_sections
+from tools import doc_sections, run_scan
 
 SPEC = (
     "# Аналитика\n"                   # 1
@@ -131,6 +131,12 @@ def test_the_scan_says_that_the_first_of_two_headings_of_one_title_is_taken(tmp_
     warnings = [text for text in payload.get("warnings", []) if "несколько заголовков" in text]
     assert code == 0 and warnings == ([f"В документе {DOCS} несколько заголовков «{FUNCTIONAL}», строки 5 и {again}: взят раздел со строки 5. Нужен другой — сделайте названия разными."] if said else []), payload
 
+
+def test_a_heading_that_reads_as_a_password_is_not_said(tmp_path: Path) -> None:
+    title = "password: Qx7vRt9pLm2"
+    (tmp_path / "spec.md").write_text(f"## {title}\n\nREQ-1 Один.\n\n## {title}\n\nREQ-2 Два.\n", encoding="utf-8")
+    said = " ".join(run_scan.twin_heading_warnings(tmp_path, [f"spec.md#{title}"]))
+    assert "<заголовок: значение скрыто>" in said and "Qx7vRt9pLm2" not in said
 
 def test_the_scan_gives_the_model_the_view_as_the_requirements_and_the_file_whole_as_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import pilot_state, step_size
