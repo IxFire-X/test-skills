@@ -129,14 +129,35 @@ def test_places_alone_say_nothing(provenance: str) -> None:
     assert _cell(_document([_prepare(1, "seed")], _capability("seed", provenance))) == LINE
 
 
+def _words(said: str) -> str:
+    return _cell(_document([_prepare(1, "seed")], _capability("seed", said))).removeprefix(f"{LINE} Как подготовить: seed: ")
+
+
 def test_a_long_action_is_cut() -> None:
-    cell = _cell(_document([_prepare(1, "seed")], _capability("seed", "ж" * 400)))
-    assert cell == f"{LINE} Как подготовить: seed: {'ж' * 300}…"
+    assert _words("ж" * 400) == f"{'ж' * 150}…"
+
+
+def test_a_cut_keeps_whole_parts() -> None:
+    first = "POST /owners " + "ж" * 80
+    assert _words(f"{first}; затем POST /vets {'я' * 90}") == first + "…"
+
+
+def test_a_cut_keeps_whole_words_without_a_part() -> None:
+    assert _words("слово " * 40) == ("слово " * 25).rstrip() + "…"
+
+
+@pytest.mark.parametrize(("tail", "kept"), [
+    ("/api/owners/{owner_id}/pets/{pet_id}", ""), ("{name: 'Барсик', birthDate: '2020-01-15'}", ""), ("save(новая Appointment: vetId, petId)", ""),
+    ("«Bearer token и ещё»", ""), ("кличка 'Барсик Мурзик Иванов'", " кличка"),
+], ids=["address", "braces", "call", "quotes", "apostrophes"])
+def test_a_cut_is_not_inside_an_address_or_an_expression(tail: str, kept: str) -> None:
+    head = ("слово " * 23).rstrip()  # 137 signs: the tail crosses the limit
+    assert _words(f"{head} {tail}") == head + kept + "…"
 
 
 def test_a_line_of_many_actions_counts_what_did_not_fit() -> None:
-    capabilities = [_capability(f"seed{number}", "ж" * 280) for number in range(5)]
-    cell = _cell(_document([_prepare(number + 1, f"seed{number}") for number in range(5)], *capabilities))
+    capabilities = [_capability(f"seed{number}", "ж" * 140) for number in range(8)]
+    cell = _cell(_document([_prepare(number + 1, f"seed{number}") for number in range(8)], *capabilities))
     assert cell.endswith(" … ещё 2 действия.") and len(cell) < 1100
 
 
