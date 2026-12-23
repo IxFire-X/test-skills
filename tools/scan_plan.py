@@ -70,6 +70,7 @@ def verdict(check_id: str, level: str, code: str, detail: str, fix: str | None =
     code and the text, the code said once).  A row without a code (``_row``) is what ``ready`` alone stops on."""
     human = fixes.human_for(code, cause) if level == "STOP" else None
     said = detail if code in detail else f"{code}: {detail}"
+    human = human and human.removesuffix(f" ({code})")  # the detail beside it says the code
     row = _row(check_id, block, level, f"{human} ({said})" if human else said, fix, details)
     row.update(code=code, detail=detail, cause=cause)
     return row

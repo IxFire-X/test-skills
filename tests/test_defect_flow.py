@@ -381,15 +381,15 @@ def _failed(failure_class: str | None = "check", message: str = "expected: <a:b>
     (_payload(_failed()), [], "Воспроизведён: тест упал на проверке — expected: <a:b> but was: <ab>."),
     (_payload(_failed(failure_class=None)), [], "Воспроизведён:"),
     (_payload(passed=1), [], "Не воспроизведён: тест прошёл."),
-    (_payload(_failed("setup", "HTTP 403")), [], "Не проверено: тест не дошёл до проверки"),
-    (_payload(_failed("test_code", "boom", "TypeError", "error")), [], "Не проверено: тест не дошёл до проверки"),
+    (_payload(_failed("setup", "HTTP 403")), [], "Не проверено: проверка в тесте не выполнялась"),
+    (_payload(_failed("test_code", "boom", "TypeError", "error")), [], "Не проверено: проверка в тесте не выполнялась"),
     (_payload(_failed()), ["test"], "Не проверено: разбор падений относит падение к самому тесту"),
     (_payload(_failed("setup", "java.net.ConnectException: Connection refused", "SetupFailed", "error")), [], "Не проверено: стенд не ответил"),
     ({"stats": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0}, "failed_methods": None}, [], "Не проверено:"),
     ({"stats": {"total": 1, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "flaky": 1}, "failed_methods": None}, [], "Не проверено: тест упал и прошёл на повторе"),
     (_payload(_failed()), ["stand"], "Не проверено: разбор падений винит стенд"),
     (_payload(_failed()), ["unclear"], "Не проверено: разбор падений не смог определить, кто виноват"),
-    (_payload(_failed("project", "NullPointerException", "NullPointerException", "error")), [], "Не проверено: приложение бросило исключение до проверки. Если в описании эта же ошибка — дефект повторён."),
+    (_payload(_failed("project", "NullPointerException", "NullPointerException", "error")), [], "Не проверено: проверка не выполнялась, приложение бросило исключение. Если в описании эта же ошибка — дефект повторён."),
     (_payload(_failed("project", "NullPointerException", "NullPointerException", "error")), ["application"], "Воспроизведён: тест упал, разбор падений винит приложение — NullPointerException.")])
 def test_the_result_words_of_a_defect_run(payload: dict, sides: list[str], begins: str) -> None:
     from tools.defect_source import verdict_lines
