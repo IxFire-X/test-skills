@@ -20,7 +20,7 @@ _NOTHING = re.compile(r"(?i)(?:нет|—|-|нет замечаний|не на�
 _QUOTE = re.compile(r'«([^«»]*)»|["“„]([^"“”„]*)["“”]')
 _PLAIN = re.compile(r"[\s`*_#|«»\"'“”„‘’.,;:!?()\[\]{}<>—–-]+")
 _GAP = re.compile(r"\.{3}|…")
-_DIGITS = re.compile(r"\d+\Z")
+_DIGITS = re.compile(r"(?<!\d)\d+\Z")  # from the start of the run of digits only: a long Key is read once
 
 
 def _plain(text: str) -> str:
@@ -101,8 +101,9 @@ def sort_out(page: str, cases: list[Mapping[str, Any]], documents: list[str]) ->
     for section in sorted(number for number in sections if number in LABELS):
         for body in sections[section]:
             said = set(keyish.findall(body)) if keyish else set()
+            plain = _plain(body)
             named = [_name(case) for case in cases
-                     if (case.get("key") and str(case["key"]) in said) or (not case.get("key") and len(title := _plain(str(case.get("title", "")))) >= 6 and title in _plain(body))]
+                     if (case.get("key") and str(case["key"]) in said) or (not case.get("key") and len(title := _plain(str(case.get("title", "")))) >= 6 and title in plain)]
             if said - set(keys) - set(keyish.findall(text_of_documents) if keyish else ()):
                 unknown += 1
                 continue

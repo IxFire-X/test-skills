@@ -899,3 +899,19 @@ def run():
     for text in texts:
         _without_code_refs(text), _SAYS_REQUEST.search(text), _cut(text)
 """, 1.0)
+
+
+def test_the_page_of_a_check_is_sorted_in_one_pass() -> None:  # covers: case_audit.sort_out; _HEADING, _BULLET, _NOTHING, _QUOTE, _PLAIN, _GAP, _DIGITS; long runs of each mark of a remark and of a Key
+    _time(r"""
+from tools.case_audit import sort_out
+n = 100_000
+cases = [{"key": "KEY-T1", "title": "Склейка двух значений", "objective": "", "preconditions": "", "steps": []}, {"key": "1" * n + "x", "title": "Без цифр в конце", "objective": "",
+         "preconditions": "", "steps": []}, *({"key": "", "title": f"Кейс номер {at}", "objective": "", "preconditions": "", "steps": []} for at in range(200))]
+item = "## 3. Повторы\n- "
+pages = ["## 1." + " " * n + "x", "#" * n, item + " " * n + "x", item + "«" * n, item + '"' * n + "x", item + "«" + "." * n + "»", item + "A" * n, item + "1" * n + "x",
+         item + "KEY-T" + "1" * n + "x", "## 3. Повторы\n" + "- нет\n" * (n // 6), item + "AB_" * (n // 3) + "-T"]
+def run():
+    for page in pages:
+        sort_out(page, cases, ["Требование."])
+""", 2.0)
+
