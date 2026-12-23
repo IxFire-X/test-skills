@@ -18,7 +18,8 @@ class _Circle:
     """A journal and the two answers of a repair, faked where ``report_facts`` reads them."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, before: str = BEFORE, after: str = AFTER, path: str = PATH, verdict: str = "ПРИНЯТЬ", reason: str = "it is right",
-                 asked: bool = True, later: str | None = None, broken: bool = False, self_review: bool = False) -> None:
+                 asked: bool = True, later: str | None = None, broken: bool = False, self_review: bool = False, quote: str = "a requirement", verdict_reason: str = "the address was wrong",
+                 said: str = "read", warnings: tuple[str, ...] = ()) -> None:
         def event(kind: str, stage: str, digest: str) -> dict:
             return {"attempt_id": "A", "stage_instance_id": stage, "event_type": kind, "artifact_digest": digest}
 
@@ -27,16 +28,16 @@ class _Circle:
             events += [event("REVIEW_REQUESTED", rc.REVIEWER_STAGE, ASKED), event("MODEL_REQUESTED", rc.REVIEWER_STAGE, ASKED), event("MODEL_RESPONSE_RECEIVED", rc.REVIEWER_STAGE, LATER)]
         if later:
             events.append(event("MODEL_RESPONSE_RECEIVED", rc.GENERATOR_STAGE, later))
-        answer = {"verdicts": [{"group": "G1", "side": "test", "case_id": "TC-1", "quote": "a requirement", "reason": "the address was wrong"}], "files": [{"file_id": "f1", "path": path, "content": after}]}
-        review = {"repair_review": {"verdict": verdict, "reason": reason, "group_reviews": [{"group": "G1", "agree": verdict == "ПРИНЯТЬ", "reason": "read"}]}}
+        answer = {"verdicts": [{"group": "G1", "side": "test", "case_id": "TC-1", "quote": quote, "reason": verdict_reason}], "files": [{"file_id": "f1", "path": path, "content": after}]}
+        review = {"repair_review": {"verdict": verdict, "reason": reason, "group_reviews": [{"group": "G1", "agree": verdict == "ПРИНЯТЬ", "reason": said}]}}
 
         def read(root, attempt, stage, digest):
             if broken and stage == rc.GENERATOR_STAGE:
                 raise ValueError("model stage artifact readback mismatch")
-            return {"artifact": {"artifacts": answer if stage == rc.GENERATOR_STAGE else review, "warnings": []}}
+            return {"artifact": {"artifacts": answer if stage == rc.GENERATOR_STAGE else review, "warnings": list(warnings) if stage == rc.GENERATOR_STAGE else []}}
 
         group = {"group": "G1", "count": 1, "class": "setup", "cases": ["TC-1"]}
-        context = {"document": {"groups": [group], "groups_omitted": 0, "selected_count": 1}, "rows": [], "groups": [], "requirements": {"TC-1": ["a requirement"]}, "case_texts": {},
+        context = {"document": {"groups": [group], "groups_omitted": 0, "selected_count": 1}, "rows": [], "groups": [], "requirements": {"TC-1": [quote]}, "case_texts": {},
                    "before": {path: ("f1", before)}, "tables": {"names": {}}, "language": "java"}
         monkeypatch.setattr(run_journal, "derive_state", lambda root: {"events": events})
         monkeypatch.setattr(model_inputs, "read_model_stage_artifact", read)
