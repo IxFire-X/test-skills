@@ -1,0 +1,125 @@
+"""В11 Ш2: a requirement the generator asks the analyst about needs no case — the code decides it, within three limits, and says it everywhere the set is told."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from tests.helpers_canon import batch_fragment, batch_header, batch_plan, context_receipt, letter_digest, refresh_digest
+from tools.batch_assembly import BatchAssemblyError, assemble_candidate, require_batch_coverage, validate_fragment
+from tools.canonical_document import validate_canonical_document
+
+WHY = "Какой код ответа при повторном запросе?"
+
+
+def _plan(sources: int = 10):
+    header, context = batch_header(), context_receipt()
+    rows = [{"source_requirement_id": f"SREQ-r{i}", "display_order": i, "text": f"{i}.1 Правило {i}", "provenance": [f"source:r{i}"], "digest": letter_digest("a")}
+            for i in range(1, sources + 1)]
+    return header, context, batch_plan(header, context, rows)
+
+
+def _batch(plan, context, index: int, canon: int = 1, cased=None, asked=(), question: str = WHY) -> dict:
+    """One batch: *canon* canonical requirements of its one source requirement; *cased* (from 1; all by default) have a case; each tuple of *asked* is a question on those."""
+    fragment = batch_fragment(plan, context, index)
+    base, case = fragment["requirements"][0], fragment["test_cases"][0]
+    ids = [f"{base['requirement_id']}-{number}" for number in range(1, canon + 1)]
+    fragment["requirements"] = [{**base, "requirement_id": item} for item in ids]
+    fragment["source_to_canonical_mappings"][0]["canonical_requirement_ids"] = ids
+    text, mark = json.dumps(case, ensure_ascii=False), case["case_id"].removeprefix("TC-")
+    fragment["test_cases"] = [{**json.loads(text.replace(mark, f"{mark}-{number}")), "requirement_ids": [ids[number - 1]]} for number in (range(1, canon + 1) if cased is None else cased)]
+    if asked:
+        fragment["analyst_questions"] = [{"question": question, "requirement_ids": [ids[number - 1] for number in row]} for row in asked]
+    refresh_digest(fragment)
+    return fragment
+
+
+def _id(plan, index: int, number: int) -> str:
+    return f"{_batch(plan, context_receipt(), index, canon=number)['requirements'][-1]['requirement_id']}"
+
+
+def _checked(plan, header, context, fragment, earlier=()) -> None:
+    validate_fragment(fragment, plan, header, context, list(earlier))
+
+
+def _refused(plan, header, context, fragment, earlier=()) -> str:
+    with pytest.raises(BatchAssemblyError) as caught:
+        _checked(plan, header, context, fragment, earlier)
+    return f"{caught.value.code} {caught.value.detail}"
+
+
+def test_a_requirement_named_in_a_question_needs_no_case() -> None:
+    header, context, plan = _plan()
+    _checked(plan, header, context, _batch(plan, context, 0, canon=3, cased=[1, 3], asked=[(2,)]))
+
+
+def test_a_question_about_two_requirements_releases_neither() -> None:
+    header, context, plan = _plan()
+    said = _refused(plan, header, context, _batch(plan, context, 0, canon=3, cased=[1], asked=[(2, 3)]))
+    assert "BATCH_UNCOVERED_REQUIREMENT" in said and _id(plan, 0, 2) in said and _id(plan, 0, 3) in said
+
+
+@pytest.mark.parametrize("question", ["?", "   ", "Уточнить"])
+def test_a_question_that_does_not_say_what_is_missing_releases_nothing(question: str) -> None:
+    header, context, plan = _plan()
+    assert "BATCH_UNCOVERED_REQUIREMENT" in _refused(plan, header, context, _batch(plan, context, 0, canon=2, cased=[1], asked=[(2,)], question=question))
+
+
+def test_a_batch_keeps_at_least_one_case() -> None:
+    header, context, plan = _plan(20)
+    assert "BATCH_UNCOVERED_REQUIREMENT" in _refused(plan, header, context, _batch(plan, context, 0, canon=2, cased=[], asked=[(1,), (2,)]))
+
+
+def test_over_the_limit_of_a_batch_is_refused() -> None:
+    header, context, plan = _plan(20)  # the set allows 4, the batch of 4 requirements allows max(2, 0)
+    said = _refused(plan, header, context, _batch(plan, context, 0, canon=4, cased=[1], asked=[(2,), (3,), (4,)]))
+    assert "BATCH_UNCOVERED_REQUIREMENT" in said and "2" in said
+
+
+def test_a_big_batch_may_ask_a_fifth() -> None:
+    header, context, plan = _plan(20)
+    _checked(plan, header, context, _batch(plan, context, 0, canon=15, cased=range(4, 16), asked=[(1,), (2,), (3,)]))
+
+
+def test_over_the_limit_of_the_set_is_refused_with_the_batch_that_crosses_it() -> None:
+    header, context, plan = _plan(5)  # a fifth of five requirements is one
+    first = _batch(plan, context, 0, canon=2, cased=[1], asked=[(2,)])
+    _checked(plan, header, context, first)
+    assert "BATCH_UNCOVERED_REQUIREMENT" in _refused(plan, header, context, _batch(plan, context, 1, canon=2, cased=[1], asked=[(2,)]), [first])
+    _checked(plan, header, context, _batch(plan, context, 1, canon=2), [first])  # a batch that asks nothing passes: the earlier one is not its to mend
+
+
+def _built(sources: int = 10, **first):
+    header, context, plan = _plan(sources)
+    fragments = [_batch(plan, context, index, **(first if index == 0 else {})) for index in range(sources)]
+    return assemble_candidate(header, plan, fragments)[0]
+
+
+def test_the_document_lists_the_requirements_without_a_case() -> None:
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    assert document["requirements_without_case"] == [_id(_plan()[2], 0, 2)]
+    assert validate_canonical_document(document) == []
+
+
+def test_a_document_that_asks_nothing_has_no_list() -> None:
+    assert "requirements_without_case" not in _built()
+
+
+def test_a_question_about_a_requirement_with_a_case_lists_nothing() -> None:
+    assert "requirements_without_case" not in _built(canon=2, asked=[(1,)])
+
+
+def test_a_listed_requirement_that_has_a_case_is_refused() -> None:
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    document["requirements_without_case"] = [document["test_cases"][0]["requirement_ids"][0]]
+    assert "SEMANTIC_UNCOVERED_REQUIREMENT" in {row["code"] for row in validate_canonical_document(document)}
+
+
+def test_a_list_longer_than_a_fifth_of_the_document_is_refused() -> None:
+    document = _built(5, canon=2, cased=[1], asked=[(2,)])
+    second = document["requirements"][-1]["requirement_id"]
+    document["test_cases"] = [case for case in document["test_cases"] if second not in case["requirement_ids"]]
+    for order, case in enumerate(document["test_cases"], 1):
+        case["display_order"] = order
+    document["requirements_without_case"] = [*document["requirements_without_case"], second]
+    assert {row["code"] for row in validate_canonical_document(document)} == {"SEMANTIC_WITHOUT_CASE_SHARE"}
