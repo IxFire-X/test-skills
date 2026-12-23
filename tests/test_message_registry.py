@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OWNERS = {"hide_text", "quoted_line_rule", "hide_passwords"}
 SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template_export cases_scope openspec_scope style_samples "
          "reference_match requirement_lines").split()
+RENDERS = {"case_projections"}  # renders the accepted document: an f-string there is the document itself; a message about an input is what it raises
 B, S, R, T = "test_secret_bypasses::", "test_secret_replace_third::", "test_cases_import::", "test_message_registry::"
 Q = "test_c10_quoted::"
 # (kind, "module:function,function", the owner a closed row calls, the tests that hold it, why, the number of its quoting interpolations).  Kinds: closed — through the owner; upstream — the text
@@ -102,6 +103,7 @@ ROWS = (
      "a path of the project through shown_word; the rest: counts and numbers of lines", 8),
     ("closed", "run_scan:twin_heading_warnings", "shown_word", ("test_doc_sections::test_a_heading_that_reads_as_a_password_is_not_said",),
      "the heading --docs named through shown_word, the path through _said_path; the rest: numbers of lines", 4),
+    ("id", "case_projections:_reject_unknown_profile,_render_zephyr_csv_validated", "", (), "the profile of the CSV a command or a receipt names, and the closed list of them: no text of the input", 3),
     ("id", "run_scan:_lines_said", "", (), "numbers of lines", 2),
     ("upstream", "run_scan:_module_warnings", "", (Q + "test_the_derived_level_of_a_module_does_not_print_its_id",), "the note is made by level_derived_note, which names the module through shown_word", 2),
     ("upstream", "scan_plan:request_verdicts", "", (Q + "test_a_cell_of_the_cases_that_is_a_secret_is_not_said_by_the_row_of_the_cases",), "the note of the hidden passwords of --cases: places (row, column), never a value", 2),
@@ -178,6 +180,13 @@ def _quoting(node: ast.AST) -> list[str]:
     return out
 
 
+def _messages(module: str, node: ast.AST) -> list[str]:
+    """The quoting interpolations of *node* that are messages: of a module of ``RENDERS`` those it raises, of any other every one."""
+    if module not in RENDERS:
+        return _quoting(node)
+    return [part for item in _own(node) if isinstance(item, ast.Raise) and item.exc is not None for part in _quoting(item.exc)]
+
+
 def _modules() -> list[str]:
     """``SCOPE`` and any other module of ``tools`` that imports an owner: it reads the input and answers about it."""
     auto = {path.stem for path in (ROOT / "tools").glob("*.py") if any(
@@ -190,7 +199,7 @@ def _rows() -> set[str]:
 
 
 def test_every_function_that_quotes_a_text_of_the_input_has_a_row() -> None:
-    found = {f"{m}:{name}" for m in _modules() for name, node in _defs(ROOT / "tools" / f"{m}.py").items() if _quoting(node)}
+    found = {f"{m}:{name}" for m in _modules() for name, node in _defs(ROOT / "tools" / f"{m}.py").items() if _messages(m, node)}
     assert sorted(found - _rows()) == [], "a message that quotes the input and has no row in ROWS: through hide_text / quoted_line_rule, or a row"
 
 
@@ -201,7 +210,7 @@ def test_no_row_names_a_function_that_is_gone() -> None:
 
 def test_a_row_holds_the_number_of_quoting_interpolations_it_was_written_for() -> None:
     """A new ``f"…{text}"`` in a function that has a row is a new message: through the owner, then the number here changes with it."""
-    now = {where: sum(len(_quoting(_defs(ROOT / "tools" / f"{where.split(':')[0]}.py")[name])) for name in where.split(":")[1].split(",")) for _k, where, *_ in ROWS if where[0] != "*"}
+    now = {where: sum(len(_messages(where.split(":")[0], _defs(ROOT / "tools" / f"{where.split(':')[0]}.py")[name])) for name in where.split(":")[1].split(",")) for _k, where, *_ in ROWS if where[0] != "*"}
     assert now == {where: n for _k, where, *_, n in ROWS if where[0] != "*"}
 
 
