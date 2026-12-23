@@ -235,6 +235,23 @@ def test_a_link_at_the_import_path_is_a_conflict_even_to_the_same_bytes(tmp_path
     assert caught.value.code == "ZEPHYR_EXPORT_CONFLICT" and target.is_symlink() and elsewhere.read_bytes() == data
 
 
+def test_a_record_of_the_export_that_is_a_link_is_said_before_anything_is_written(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import os
+
+    from tools.zephyr_template_export import ZephyrTemplateError, export_import_csv, import_name
+
+    project, run_root, bundle_csv = _cases_only_run(tmp_path, capsys)
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text("{}", encoding="utf-8")
+    try:
+        os.symlink(elsewhere, run_root / "zephyr-import.json")
+    except OSError as error:  # pragma: no cover - a Windows host without the symlink privilege
+        pytest.skip(f"no symlink here: {error}")
+    with pytest.raises(ZephyrTemplateError) as caught:
+        export_import_csv(project, run_root.name, bundle_csv)
+    assert "zephyr-import.json в папке прогона — ссылка" in caught.value.hint and not bundle_csv.with_name(import_name(bundle_csv.name)).exists()
+
+
 def test_without_a_template_nothing_is_written_and_the_bundle_is_unchanged(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from tools.zephyr_template_export import export_import_csv
 
