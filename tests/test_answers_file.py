@@ -14,7 +14,7 @@ from tests.helpers_run import api_with_capsys
 from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
 from tests.test_carry import PAGE, TEXT_OF_PAGE, _accepted, _document, _follow, _found, _read
 from tools import carry, pause_text, run_pipeline
-from tools.build_context import document_label_counts
+from tools.build_context import document_label_counts, numbering_view
 
 ANSWERS = "docs/otvety.md"
 ANSWER = "Ответ к FR-01 (docs/requirements.md, строка 3): статус ответа — 400.\n"
@@ -62,6 +62,7 @@ def test_its_lines_are_no_numbers(tmp_path: Path) -> None:
     answers = "".join(f"FR-{n:02d} (docs/r.md, строка {n}): 409.\n" for n in range(1, 9))
     documents = {"docs/r.md": "".join(f"FR-{n:02d}. Правило {n}.\n" for n in range(1, 11)), ANSWERS: answers, "docs/r.otvety.md": answers}
     assert list(document_label_counts(documents, tmp_path)) == ["docs/r.md"]
+    assert "otvety" not in (numbering_view(documents, tmp_path) or "otvety")
 
 
 def test_a_forgotten_one_is_said_by_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
