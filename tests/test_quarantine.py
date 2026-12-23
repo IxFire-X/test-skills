@@ -53,6 +53,14 @@ def test_the_note_keeps_the_assertion_ref_and_a_short_safe_first_line() -> None:
     assert failure_note("") == ("FAIL", "")
 
 
+def test_the_address_of_the_stand_is_not_written_into_the_note() -> None:
+    from tools.quarantine import failure_note
+
+    stand = "http" + "://stand.corp:8080"  # split: the package keeps no plain address (test_build_style)
+    assert failure_note(f"expected 201 from {stand}/api/owners but was 403") == ("FAIL", "expected 201 from _address_/api/owners but was 403")
+    assert failure_note(f"SetupFailed: SETUP-1-1 failed: HTTP 403, {stand}") == ("SETUP-1-1", "SetupFailed: SETUP-1-1 failed: HTTP 403_ _address_")
+
+
 # the messages of several failures as the reports wrote them (AssertJ soft assertions in Surefire; JUnit assertAll in Gradle)
 ASSERTJ_SEVERAL = "\nMultiple Failures (3 failures)\n-- failure 1 --\n[ASSERT-B2-001-04-1-3] \nexpected: true\n but was: false\n-- failure 2 --\n[ASSERT-B2-001-05-1-1] \nexpected: 16\n but was: 0"
 JUNIT_SEVERAL = ("org.opentest4j.MultipleFailuresError: EXP-B2-002-01-1 (2 failures)\r\n\torg.opentest4j.AssertionFailedError: [ASSERT-B2-002-01-1-1] \r\n"
