@@ -123,3 +123,38 @@ def test_a_list_longer_than_a_fifth_of_the_document_is_refused() -> None:
         case["display_order"] = order
     document["requirements_without_case"] = [*document["requirements_without_case"], second]
     assert {row["code"] for row in validate_canonical_document(document)} == {"SEMANTIC_WITHOUT_CASE_SHARE"}
+
+
+def test_a_gap_the_review_leaves_is_not_the_one_asked() -> None:
+    from tools.revision_selection import coverage_gaps
+
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    gone = document["test_cases"].pop()["requirement_ids"]  # a case the review took out: its requirement is a gap, the one asked about is not
+    assert coverage_gaps(document) == gone
+
+
+def test_a_generator_told_to_write_a_case_may_ask_instead() -> None:
+    from tools.carry import unmet_fresh, unmet_needs
+
+    _header, context, plan = _plan()
+    fragment = _batch(plan, context, 0, canon=2, cased=[1], asked=[(2,)])
+    second = fragment["requirements"][1]["requirement_id"]
+    assert unmet_needs([{"creq": second}], fragment) == []
+    only = _batch(plan, context, 0, cased=[], asked=[(1,)])
+    assert unmet_fresh({"fresh": only["owned_source_requirement_ids"]}, only) == []
+    assert unmet_fresh({"fresh": only["owned_source_requirement_ids"]}, _batch(plan, context, 0, cased=[])) == only["owned_source_requirement_ids"]
+
+
+def test_a_requirement_asked_about_stays_said_in_the_built_document() -> None:
+    from tools.carry import unmet_needs
+
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    assert unmet_needs([{"creq": document["requirements_without_case"][0]}], document) == []
+
+
+def test_the_report_names_the_requirements_by_their_numbers() -> None:
+    from tools.canonical_document import awaiting_rows
+
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    assert awaiting_rows(document) == [{"requirement": document["requirements_without_case"][0], "source": "SREQ-r1", "number": "1.1"}]
+    assert awaiting_rows(_built()) == []
