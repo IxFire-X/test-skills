@@ -135,13 +135,14 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
 
 def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
     """The requirements of the accepted set with no case (the rule of «Пробелы покрытия»), each by its id and its number in the document («4.3.4»), never its text."""
-    from tools.canonical_document import awaiting_rows, section_number
+    from tools.canonical_document import WITHOUT_CASE, awaiting_rows, section_number
     from tools.revision_selection import coverage_gaps
 
     gone, texts = set(coverage_gaps(dict(document))), {row["source_requirement_id"]: str(row["text"]) for row in document["source_requirements"]}
+    bare = gone | set(document.get(WITHOUT_CASE) or ())  # a line one of whose requirements waits and another was left out has no case either
     gaps = [{"requirement": sid, "number": section_number(texts.get(sid, ""))}
             for row in document["source_to_canonical_mappings"] if (sid := row["source_requirement_id"]) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", sid)
-            and row["canonical_requirement_ids"] and gone.issuperset(row["canonical_requirement_ids"])]
+            and gone.intersection(row["canonical_requirement_ids"]) and bare.issuperset(row["canonical_requirement_ids"])]
     return {**({"uncovered": gaps} if gaps else {}), **({"awaiting": waiting} if (waiting := awaiting_rows(document)) else {})}
 
 
@@ -358,11 +359,17 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         if _already_there(root, target, payload):
             continue
         atomic_write_confined_bytes_at_root(project, root, target, payload)
-    lost = [(f"п. {gap['number']} " if gap["number"] else "") + f"({gap['requirement']}, прогон {number} — нет принятого кейса)" for number, row in enumerate(runs, 1) for gap in row.get("uncovered", [])]
     return {"status": "ok", "output": str(root / "assembled" / f"{stem}.zephyr-scale.csv"), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
-            "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **({"without_case": "без кейса: " + "; ".join(lost)} if lost else {}),
+            "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case(runs),
             **({"changed": where_found["changed"]} if where_found and "changed" in where_found else {}),
             **({"chosen": "; ".join(f"прогон {row['run_id'][:8]}: {row['chosen']}" for row in runs if "chosen" in row)} if any("chosen" in row for row in runs) else {})}
+
+
+def _without_case(runs: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """``without_case``: the requirements of the runs with no case — the ones the accepted set lacks, then the ones that wait for the analyst — each by its number, its run and why."""
+    said = [(f"п. {gap['number']} " if gap["number"] else "") + f"({gap['requirement']}, прогон {number} — {why})"
+            for key, why in (("uncovered", "нет принятого кейса"), ("awaiting", "ждёт ответа аналитика")) for number, row in enumerate(runs, 1) for gap in row.get(key) or ()]
+    return {"without_case": "без кейса: " + "; ".join(said)} if said else {}
 
 
 def main(argv: list[str] | None = None) -> int:
