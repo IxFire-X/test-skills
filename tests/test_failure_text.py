@@ -6,8 +6,10 @@ from xml.sax.saxutils import quoteattr
 
 import pytest
 
+from tools.execution_journal import canonical_runner_output
 from tools.quarantine import failure_groups, failure_note
 from tools.run_tests import parse_junit_bytes
+from tools.secret_rules import worded_password
 
 EN = ["must not be empty, please fill the field in"] * 5
 RU = ["Поле «Номер договора» обязательно для заполнения", "Поле «Дата начала» не может быть раньше сегодняшней", "Поле «ИНН» должно содержать 10 или 12 цифр",
@@ -42,6 +44,23 @@ def test_five_failures_with_a_body_keep_their_checks_and_are_one_cause(texts: li
 def test_a_long_text_keeps_its_label_and_what_was_expected() -> None:
     text = _recorded(_answer("ASSERT-B1-001-01-1-1", RU * 5))
     assert len(text) <= 500 and text.startswith("[ASSERT-B1-001-01-1-1 HTTP status; POST /contracts -> HTTP 400") and text.endswith("expected: 201 but was: 400")
+
+
+@pytest.mark.parametrize("message", ["login failed for pwd=Qx7vRt9pLm2", "пароль: Qx7vRt9pLm2", "expected {'pwd': 'Qx7vRt9pLm2'}"])
+def test_a_password_under_pwd_or_a_russian_key_is_hidden(message: str) -> None:
+    assert _recorded(message) == "<redacted>"
+
+
+def test_a_word_after_the_russian_key_is_a_text() -> None:
+    assert _recorded("пароль: неверный") == "пароль: неверный"
+
+
+def test_the_new_rule_reads_pwd_and_the_russian_key_alone() -> None:
+    assert worded_password("pwd: Qx7vRt9pLm2") and not worded_password('token: "Qx7vRt9pLm2"')
+
+
+def test_a_record_of_before_is_checked_by_the_rules_it_was_written_by() -> None:
+    assert canonical_runner_output("pwd=Qx7vRt9pLm2") == b"pwd=Qx7vRt9pLm2"
 
 
 def test_a_secret_in_the_cut_middle_of_a_line_hides_the_line() -> None:

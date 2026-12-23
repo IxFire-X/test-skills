@@ -391,9 +391,11 @@ def _loose_form(marked: bytes, settings: bool, loose: frozenset[str]) -> bool:
     return any(True for _ in _loose_spans(_SHELL_WORD.sub(r"\1 ", marked.decode("utf-8", "replace")), settings, loose))
 
 
-def _document_spans(text: str, settings: bool, loose: frozenset[str] = frozenset()) -> Iterator[tuple[int, int]]:
-    """The span of the value of each reading of ``_DOCUMENT_FORM`` that is a secret; ``settings``: the key may stand in plain quotes."""
+def _document_spans(text: str, settings: bool, loose: frozenset[str] = frozenset(), tokens: bool = True) -> Iterator[tuple[int, int]]:
+    """The span of the value of each reading of ``_DOCUMENT_FORM`` that is a secret; ``settings``: the key may stand in plain quotes; ``tokens`` False: of the keys «pwd» and «пароль» alone."""
     for match in _DOCUMENT_FORMS[settings].finditer(text):
+        if not tokens and match.group("token"):
+            continue
         quoted, bare = match.group("quoted"), match.group("bare")
         if quoted is None and (match.group("token") or TITLE_WORD.match(bare)):  # the keys of the signature in no quotes are its own to judge
             continue
@@ -405,6 +407,11 @@ def _document_spans(text: str, settings: bool, loose: frozenset[str] = frozenset
 def _document_form(marked: bytes, settings: bool, loose: frozenset[str]) -> bool:
     """Whether the text, the hidden quotes marked, assigns a value in one of those forms; ``settings``: the key may stand in plain quotes."""
     return any(True for _ in _document_spans(marked.decode("utf-8", "replace"), settings, loose))
+
+
+def worded_password(line: str) -> bool:
+    """Whether a line sets a password under «pwd» or «пароль», which the signature of tokens does not read — for a line of the output of a run."""
+    return any(True for _ in _document_spans(line, True, tokens=False))
 
 
 _ASSIGNED = re.compile(r"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['\"]?\s*[:=]\s*['\"]?(?P<value>[A-Za-z0-9_./+=-]{8,})")

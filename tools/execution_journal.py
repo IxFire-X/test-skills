@@ -17,7 +17,7 @@ from tools import execution_gate
 from tools.confined_output import create_confined_bytes_exclusive, read_confined_bytes
 from tools.digests import json_digest
 from tools.names import PROFILE_LOCAL_PILOT
-from tools.secret_rules import URL_CREDENTIALS_TEXT, token_signature_rule
+from tools.secret_rules import URL_CREDENTIALS_TEXT, token_signature_rule, worded_password
 from tools.run_store import moved_recorded
 from tools.schema_validation import ReceiptSchemaError, schema_diagnostics
 from tools.pilot_state import (  # noqa: F401  (a name per line of the journal this module reads)
@@ -896,7 +896,7 @@ def _canonical_runner_output(text: str, *, limit: int = 2000, headers: bool = Fa
     lines: list[str] = []
     for line in normalized.splitlines(keepends=True):
         content = line[:-1] if line.endswith("\n") else line
-        if token_signature_rule(content.encode("utf-8", errors="replace"), headers=headers) or _credential_like(content) or any(_credential_like(fragment) for fragment in content.split()) or URL_CREDENTIALS_TEXT.search(
+        if token_signature_rule(content.encode("utf-8", errors="replace"), headers=headers) or headers and worded_password(content) or _credential_like(content) or any(_credential_like(fragment) for fragment in content.split()) or URL_CREDENTIALS_TEXT.search(
             content,
         ):
             line = "<redacted>" + ("\n" if line.endswith("\n") else "")
