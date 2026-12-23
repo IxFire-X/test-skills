@@ -75,7 +75,7 @@ def _plain_constants(path: Path) -> list[tuple[int, str]]:
 
 def test_no_text_of_the_code_names_a_scan_command_without_a_document() -> None:
     bad = [(path.name, number) for path in sorted((ROOT / "tools").glob("*.py")) for number, text in _plain_constants(path)
-           if re.search(r"scan --project|run_pipeline scan", text) and not re.search(r"--docs|--cases", text)]
+           if re.search(r"scan --project|run_pipeline scan", text) and not re.search(r"--docs|--cases|--complement", text)]  # a complement takes the documents of its run
     assert not bad, f"a scan without --docs and --cases is DOCS_REQUIRED: {bad}"
 
 

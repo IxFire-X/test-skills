@@ -846,10 +846,16 @@ def _literal_url_value(value: Any) -> str:
 
 def _taken_outputs(value: Any) -> set[tuple[str, str]]:
     """``(setup, output)`` of every output of a setup that *value* — the steps and the setups of a case — takes."""
-    if isinstance(value, dict):
-        own = {(value["setup_id"], value["output_id"])} if value.get("kind") == "setup_output" else set()
-        return own.union(*map(_taken_outputs, value.values()))
-    return set().union(*map(_taken_outputs, value)) if isinstance(value, list) else set()
+    taken, rest = set(), [value]  # a list, not a call in a call: a value of a document may be nested without end
+    while rest:
+        item = rest.pop()
+        if isinstance(item, dict):
+            if item.get("kind") == "setup_output":
+                taken.add((item["setup_id"], item["output_id"]))
+            rest.extend(item.values())
+        elif isinstance(item, list):
+            rest.extend(item)
+    return taken
 
 
 def _record_numbers(case: dict[str, Any]) -> dict[tuple[str, str], tuple[int, int]]:
