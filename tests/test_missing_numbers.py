@@ -1,0 +1,87 @@
+"""№ 148: a numbered statement the marker did not take is named by its number and line, and no text says every requirement has a case while the numbers differ."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests import test_requirement_labels as labels
+from tests.test_openspec_selection import _scan
+from tests.test_requirement_labels import DOC, _marker, _project
+from tools import pult, review_canaries
+from tools.run_report import _acceptance_lines, _outputs, build_report, render_markdown
+
+TEXT = "# Требования\n\nВведение.\n\n" + "".join(f"O{n:02d}. Поле {n} обязательно.\n\n" for n in range(1, 15))  # O<n> stands on line 3 + 2n
+EVERY = "у каждого требования есть кейс"
+
+
+def _taken(monkeypatch: pytest.MonkeyPatch, numbers: list[int], text=lambda n: f"O{n:02d}. Поле {n}", line=lambda n: 3 + 2 * n) -> None:
+    rows = [{"source_requirement_id": f"SREQ-{i:04d}", "display_order": i, "text": text(n), "provenance": [f"{DOC}:{line(n)}"], "digest": ""} for i, n in enumerate(numbers, 1)]
+    monkeypatch.setattr(labels, "_rows", lambda _count: rows)
+
+
+def _run(tmp_path, monkeypatch, capsys, numbers, document: str = TEXT, **how):
+    project = _project(tmp_path, document)
+    scan = _scan(project, monkeypatch, [DOC])
+    _taken(monkeypatch, numbers, **how)
+    code, out = _marker(project, scan, len(numbers), capsys)
+    assert code == 0, out
+    return project, scan, out["result"]
+
+
+def test_a_skipped_number_is_named_with_its_line(tmp_path: Path, monkeypatch, capsys) -> None:
+    project, scan, result = _run(tmp_path, monkeypatch, capsys, [n for n in range(1, 15) if n != 6])
+    assert "номеров 14, требований в разметке 13: нет O06 (строка 15)" in result["requirement_labels"]
+    report, _ = build_report(project, scan["run_id"])
+    assert report["requirement_labels"]["missing"] == [{"path": DOC, "label": "O06", "line": 15}]
+    text = render_markdown(report)
+    assert f"> **Внимание: в документе {DOC} номеров 14, требований в разметке 13: нет O06 (строка 15).**" in text and "  - нет O06 (строка 15)" in text
+
+
+def test_the_number_is_found_by_the_text_where_the_line_is_not_its_own(tmp_path: Path, monkeypatch, capsys) -> None:
+    _, _, result = _run(tmp_path, monkeypatch, capsys, [n for n in range(1, 15) if n != 6], line=lambda n: 3)
+    assert "нет O06 (строка 15)" in result["requirement_labels"]
+
+
+def test_numbers_that_cannot_be_matched_are_not_guessed(tmp_path: Path, monkeypatch, capsys) -> None:
+    project, scan, result = _run(tmp_path, monkeypatch, capsys, list(range(1, 14)), text=lambda n: f"Поле {n}", line=lambda n: 2 + 2 * n)  # blank lines
+    assert "требований в разметке 13 — сверьте" in result["requirement_labels"]
+    assert "missing" not in build_report(project, scan["run_id"])[0]["requirement_labels"]
+
+
+def test_five_are_named_and_the_rest_counted(tmp_path: Path, monkeypatch, capsys) -> None:
+    _, _, result = _run(tmp_path, monkeypatch, capsys, list(range(1, 9)))
+    assert "нет O09 (строка 21), O10 (строка 23), O11 (строка 25), O12 (строка 27), O13 (строка 29) и ещё 1 — сверьте" in result["requirement_labels"]
+
+
+@pytest.mark.parametrize("document", [TEXT, "# Требования\n\nПервое.\n\nВторое.\n"])
+def test_nothing_is_said_where_the_numbers_agree_or_there_are_none(tmp_path: Path, monkeypatch, capsys, document: str) -> None:
+    project, scan, result = _run(tmp_path, monkeypatch, capsys, list(range(1, 15)), document)
+    assert "requirement_labels" not in result
+    text = render_markdown(build_report(project, scan["run_id"])[0])
+    assert "номеров" not in text and "Ревьюер об этом" not in text
+
+
+def test_the_words_of_the_reviewer_about_the_number_reach_the_report_without_a_password(tmp_path: Path, monkeypatch, capsys) -> None:
+    project, scan, _ = _run(tmp_path, monkeypatch, capsys, [n for n in range(1, 15) if n != 6])
+    said = ["O06 не покрыт: подтвердить у человека. <b>", "O06: password=Qw7!kd93Lm", "O060 про другое", "Замечание не про номера"]
+    monkeypatch.setattr(review_canaries, "recorded_answer", lambda *_args: {"warnings": said})
+    text = _outputs(project, scan["run_id"])[0]["report.md"].decode("utf-8")
+    assert "> Ревьюер об этом (его слова): «O06 не покрыт: подтвердить у человека. \\<b" in text or "> Ревьюер об этом (его слова): «O06 не покрыт: подтвердить у человека. &lt;b" in text
+    assert "Qw7!kd93Lm" not in text and "O060" not in text and "не про номера" not in text
+    assert "Ревьюер об этом" not in _outputs(project, scan["run_id"])[0]["report.json"].decode("utf-8")
+
+
+def test_the_trust_line_does_not_say_every_requirement_has_a_case_while_the_numbers_differ() -> None:
+    canaries = {"caught": 4, "seeded": 4}
+    assert EVERY in pult._trust_words([], canaries)[1]
+    assert EVERY not in pult._trust_words([], canaries, numbered=False)[1]
+
+
+def test_the_partial_block_does_not_say_every_requirement_kept_a_case_while_the_numbers_differ() -> None:
+    from tests.test_partial_report import _acceptance
+
+    report = {"acceptance": {**_acceptance(), "coverage_gaps": []}, "review_canaries": None, "reviewer_isolation_state": "verified", "quarantine": [], "counts": {"automation": False}}
+    said = "у каждого требования остался принятый кейс"
+    assert said in "\n".join(_acceptance_lines(report))
+    assert said not in "\n".join(_acceptance_lines({**report, "requirement_labels": {"documents": [{"path": DOC, "labels": 12}], "requirements": 9}}))

@@ -76,6 +76,18 @@ def run():
 """, 0.25)
 
 
+def test_the_numbers_the_marker_did_not_take_among_thousands_of_numbers_and_long_words() -> None:  # covers: requirement_lines._WRITTEN
+    _time(r"""
+from tools.requirement_lines import missing_numbers, words_about
+text = "".join(f"D{n}. x\n" for n in range(1, 5_001))
+places = {"d.md": [(n, f"D{n}") for n in range(1, 5_001)]}
+rows = [{"text": "a-" * 50_000 + "1.2" * 20_000, "provenance": ["d.md:1"]}] + [{"text": f"D{n}.", "provenance": [f"d.md:{n}"]} for n in range(2, 4_000)]
+def run():
+    found = missing_numbers(rows, places, {"d.md": text})
+    assert len(found) == 1_001 and len(words_about(["_a" * 100_000 + " D4000"], found)) == 1
+""", 1.0)
+
+
 _CELL = """
 from tools.cases_import import password_cells
 case = {"row": 2, "key": "", "title": "t", "objective": %s, "preconditions": "", "steps": [], "management": {"custom_fields": {}}}
