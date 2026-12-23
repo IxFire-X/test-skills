@@ -39,6 +39,7 @@ PATH_FLAGS = {
     "autotest_hints.py": {"--automation": "guard"},
     "build_context.py": {"--project": "parser", "--docs": "guard"},
     "ci_gate.py": {"--root": "maintainer"},
+    "code_files.py": {"--project": "parser"},  # --folder is a path in the project: ``resolve_module_root`` and the inventory judge it
     "contract_check.py": {"--root": "maintainer"},
     "doctor.py": {"--root": "maintainer"},
     "exec_commands.py": {"--run": "run"},
@@ -95,6 +96,7 @@ def test_the_file_flags_of_the_api_commands_are_the_registered_ones() -> None:
 # ``zephyr-import.json`` that no journal event binds: ``output_guard.project_file`` before the digest is taken.
 PATH_FIELDS = {
     "batch_assembly.py": {"project_path"}, "cases_import.py": {"project_path"}, "code_skeleton.py": {"project_path"}, "existing_tests.py": {"project_path"},
+    "code_files.py": {"project_path"},  # the rows of the inventory it has just built, named to the agent; no file is opened by them
     "generated_delta.py": {"project_path"}, "model_inputs.py": {"project_path"}, "model_records.py": {"project_path"},
     "orchestrate_test_case_revision.py": {"project_path"},
     "project_inventory.py": {"project_path"}, "scan_plan.py": {"project_path"},

@@ -37,16 +37,17 @@ def test_a_closed_run_with_cases_sent_back_is_assembled_and_exported_after_the_s
 
 
 def _open_as_0_9_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str = V6) -> dict:
-    """A run whose review was opened by the version before this one: its profile (v6) and no setting of the name."""
+    """A run whose review was opened by an earlier version: its profile (v6), no setting of the name and no mark of the shown data."""
     from tests.helpers_review import open_with_canaries
     from tests.test_review_requested import _generated_run
     from tools import orchestrate_test_case_revision as orchestrate
 
     run = _generated_run(tmp_path)
-    real = orchestrate.review_inputs
+    real, planned = orchestrate.review_inputs, orchestrate.planned_receipt
     with pytest.MonkeyPatch.context() as old:
         old.setattr(orchestrate, "_PROFILE", profile)
         old.setattr(orchestrate, "_naming", lambda _root: None)
+        old.setattr(orchestrate, "planned_receipt", lambda *args, **kwargs: planned(*args, **{**kwargs, "setup_shown": False}))
         old.setattr(orchestrate, "review_inputs", lambda *args, **kwargs: real(*args, **{**kwargs, "csv_profile": profile}))
         open_with_canaries(run, monkeypatch)
     return run
