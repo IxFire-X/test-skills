@@ -15,7 +15,8 @@ from tests.helpers_run import api_with_capsys, csv_project, csv_scan, published_
 from tests.p4_flow import ingest
 from tests.test_repair_offer import _failed_run
 from tests.test_triage import _closed
-from tools import exec_commands, model_steps, pilot_state, run_pipeline, run_report, run_scan, scan_plan, step_size
+from tools.model_inputs import read_model_stage_artifact
+from tools import exec_commands, execution_gate, model_steps, pilot_state, run_pipeline, run_report, run_scan, scan_plan, step_size
 from tools.run_journal import derive_state
 
 DEFECT = "# BUG-1\n\nСейчас combine(\"a\", \"b\") возвращает «ab».\nДолжно быть: «a:b».\n"
@@ -103,8 +104,8 @@ def test_the_defect_file_is_read_inside_the_project_only(named: str, tmp_path: P
     assert not list((project / ".pilot-runs").glob("*/defect.md"))
 
 
-@pytest.mark.parametrize(("text", "code"), [("x" * 40000, "DEFECT_FILE_TOO_LARGE"), (" \n\n", "DEFECT_FILE_UNREADABLE"),
-                                            (DEFECT + "password = Kx9vQ2mLp7Rt4Zs\n", "DEFECT_FILE_SECRET")], ids=["large", "blank", "secret"])
+@pytest.mark.parametrize(("text", "code"), [("x" * 40000, "DEFECT_FILE_TOO_LARGE"), (" \n\n", "DEFECT_FILE_UNREADABLE"), ("curl -H 'Authorization: Bearer abcdef0123456789abcdef' http://x\n", "DEFECT_FILE_SECRET"),
+                                            (DEFECT + "password = Kx9vQ2mLp7Rt4Zs\n", "DEFECT_FILE_SECRET")], ids=["large", "blank", "header", "secret"])
 def test_a_file_that_cannot_be_taken_stops_the_scan_and_is_not_quoted(text: str, code: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, text)
 
@@ -308,6 +309,18 @@ def test_a_case_does_not_expect_what_happens_now(tmp_path: Path, monkeypatch: py
 
     code, refused = submit_stage(root, f"tc-generator:{batch_id}", wrong)
     assert code == 2 and refused["code"] == "DEFECT_NOW_EXPECTED", refused
+
+
+def test_a_recorded_marking_of_a_defect_run_is_read_without_mode_b(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _project_dir, root, attempt_id = _marked(tmp_path, monkeypatch)
+    state = pilot_state.derive_state(root)
+    digest = next(str(event["artifact_digest"]) for event in reversed(state["events"]) if event["event_type"] == "MODEL_RESPONSE_RECEIVED")
+
+    def missing(*_args):
+        raise AssertionError("mode B is not in a delivery of cases")
+
+    monkeypatch.setattr(execution_gate, "from_mode_b", missing)
+    assert read_model_stage_artifact(root, attempt_id, "context-marker:baseline", digest)["artifact"]
 
 
 # --- what the person reads ----------------------------------------------------------------------------------------------------------------

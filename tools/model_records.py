@@ -257,7 +257,7 @@ def _validate_context_marker_sources(
 
     stage_instance_id = str(request["stage_instance_id"])
     attempt_id = str(attempt["attempt_id"])
-    if stage_instance_id in ("context-marker:requirements", "context-marker:baseline") and (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
+    if not recorded and stage_instance_id in ("context-marker:requirements", "context-marker:baseline") and (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
         execution_gate.from_mode_b("defect_source", "check_marker")[0](root, value)
     snapshots = [] if _read_as_recorded(root) else _context_marker_snapshots(project, root, state, attempt, stage_instance_id, request["input_digests"])  # as_recorded
     requirements, batches = _context_marker_parts(state, attempt_id)

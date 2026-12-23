@@ -22,7 +22,7 @@ from tools.pause_text import one_line, shown_words
 from tools.requirement_lines import mark_place
 from tools.run_scan import HostStop, input_files, project_not_found
 from tools.scope_pause import question_row, unset_ids
-from tools.secret_rules import secret_rule
+from tools.secret_rules import secret_rule, token_signature_rule
 
 MAX_BYTES = 32 * 1024
 SAID_CHARS = 300  # a text of the description in a line for the person
@@ -76,8 +76,9 @@ def read(project: Path, raw: str) -> tuple[str, bytes]:
         raise HostStop("DEFECT_FILE_UNREADABLE", f"{rel}: описание дефекта — не текст в UTF-8") from None
     if not text.strip():
         raise HostStop("DEFECT_FILE_UNREADABLE", f"{rel}: описание дефекта пустое")
-    if (found := secret_rule(Path(rel), data, rel)) is not None:
-        raise HostStop("DEFECT_FILE_SECRET", f"{rel}: в описании дефекта есть то, что пакет читает как секрет (правило {found[0]}): значение не повторяется")
+    found = secret_rule(Path(rel), data, rel)
+    if (rule := found[0] if found else token_signature_rule(data, headers=True)) is not None:  # the description goes to the model: a header of an authorization too
+        raise HostStop("DEFECT_FILE_SECRET", f"{rel}: в описании дефекта есть то, что пакет читает как секрет (правило {rule}): значение не повторяется")
     return rel, data
 
 
