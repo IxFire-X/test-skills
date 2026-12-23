@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.helpers_canon import batch_header
-from tests.helpers_run import generated_run, put_json, stage_call, write_slot
+from tests.helpers_run import generated_run, put_json, shared_generator_run, stage_call, write_slot
 from tests.test_batches_at_once import _go, build_run
 from tests.test_reuse_cases import REVIEW, _answers, _follow, _new, _own_context, _reuse, _scanned, _source
 from tools import model_inputs, pilot_state, stage_steps
@@ -77,6 +77,14 @@ def test_the_report_of_a_run_that_took_from_a_left_one_says_so(tmp_path: Path, c
     assert pipeline_main(["report", "--project", str(src["project"]), "--run", run["run_root"].name]) == 0
     text = (run["run_root"] / "report.md").read_text(encoding="utf-8")
     assert f"взято без вызова модели" in text and SAID in text, text[:2000]
+
+
+def test_a_left_run_with_no_ready_batch_gives_its_marking_alone(tmp_path: Path) -> None:
+    src = shared_generator_run(tmp_path)  # the plan, no batch answered
+    _leave(src["project"], src["run_root"])
+    said = model_inputs.marker_reuse_suggestion(*_scanned(src))
+    assert said["run_id"] == src["run_root"].name and "разметка берётся" in said["left"] and "план" not in said["left"], said
+    assert said["cases"]["reason"] == f"прогон {src['run_root'].name}: готовых пачек в нём нет", said
 
 
 @pytest.mark.parametrize("stage", [REVIEW, "tc-generator:rework-1", "tc-reviewer:rework-1", "tc-to-autotest:r1"])
