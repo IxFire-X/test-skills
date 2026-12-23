@@ -8,8 +8,6 @@ import pytest
 from tests.helpers_run import generator_run, new_run, stage_call, write_slot
 from tools import pilot_state, project_inventory, stage_steps
 
-pytestmark = pytest.mark.contract
-
 DOCUMENTS = "Система сообщает «Item saved»."
 CODE = 'NOT_FOUND = "has not been found"\nSAVED = "Item saved"\nFILE = "owners/find.html"\nKEY = "users.pkey"\nLABEL = "Two words"\nTEMPLATE = "record {name}"\n'
 
