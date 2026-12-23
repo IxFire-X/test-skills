@@ -32,7 +32,7 @@ def collection(project: Path, root: Path, published: Path, document: Mapping[str
         data, path = render(built), published / name
         try:
             confined_output.create_confined_bytes_exclusive(project, root, path, data)  # never over a file that is there, one of a moment ago too
-        except Exception:
+        except Exception:  # noqa: BLE001  # whatever stopped the write, what lies under the name decides
             if not os.path.lexists(path):  # nothing lies under the name: the write itself failed
                 raise
     except Exception as error:  # noqa: BLE001 - the file is beside the set: whatever fails here, the run goes on
