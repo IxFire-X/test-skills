@@ -325,6 +325,11 @@ def _safe_model_label(value: Any) -> bool:
     return not _credential_like(value)
 
 
+def safe_session_label(value: Any) -> bool:
+    """The label of a session in a new request: the rule of the boundary of the review, and nothing that looks like a key (the two rules know different keys)."""
+    return _safe_label(value) and _safe_model_label(value)
+
+
 def _validate_authorization(policy_profile: str, authorization: Mapping[str, Any]) -> dict[str, Any]:
     if policy_profile not in _PROFILES or set(authorization) - _AUTH_KEYS or set(authorization) < {"request_id", "execution_requested"}:
         raise ValueError("unsafe authorization")

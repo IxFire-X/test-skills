@@ -24,7 +24,7 @@ from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
 from tools.run_journal import CHECK_RUN_STEP, REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
-from tools.run_store import project_of, safe_label
+from tools.run_store import project_of, safe_session_label
 from tools.design_hints import left_behind, quality_pass, quoted_from_code
 
 SLOT_DIR = "incoming"
@@ -659,7 +659,7 @@ def prepare(run_root: Path, stage: str, **kwargs: Any) -> dict[str, Any]:
     """Publish the request of ``stage`` and say what the model reads and where the answer goes (see ``_prepare``)."""
     if str(kwargs.get("model_id") or "").startswith("controller:"):  # the labels of the steps of the code: from a host it is dropped, or the report would count its step as one
         kwargs["model_id"] = None
-    if (label := kwargs.get("invocation_id")) is not None and not safe_label(label):  # before anything of the stage is written
+    if (label := kwargs.get("invocation_id")) is not None and not safe_session_label(label):  # before anything of the stage is written
         raise ModelRequestInvalid(f"invalid model request: {BAD_INVOCATION[0]}; fix: {BAD_INVOCATION[1]}")
     with _cached(stage, kwargs.get("reuse_from") is not None):
         return _prepare(run_root, stage, **kwargs)

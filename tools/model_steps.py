@@ -97,7 +97,7 @@ from tools.model_inputs import (  # the names of the inputs of a step these bodi
     reuse_source as _reuse_source,
     skill_pack_digest,
 )
-from tools.run_store import credential_like as _credential_like, project_of, safe_label as _safe_label
+from tools.run_store import credential_like as _credential_like, project_of, safe_session_label
 
 
 def _outside_sections(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], rows: Sequence[Any]) -> list[str]:
@@ -246,7 +246,7 @@ def left_attempt(run_root: Path) -> str | None:
     return str(attempts[-1]["attempt_id"]) if attempts and is_left(state["events"], attempts[-1]["attempt_id"]) else None
 
 
-# the label of a session is held to the rule of the boundary of the review (``_safe_label``): one the boundary does not take leaves written cases that no review can be opened for
+# the label of a session is held to the rule of the boundary of the review (``safe_session_label``): one the boundary does not take leaves written cases that no review can be opened for
 BAD_INVOCATION = ("--invocation-id is not a safe label (letters, digits, . _ -, up to 64, no secret-like value)",
                   "--invocation-id — метка из букв, цифр и . _ - (до 64 знаков), например gen-1 или rev-1; без ключей, токенов и паролей")
 
@@ -304,7 +304,7 @@ def publish_model_request(
          "--stage одной из стадий " + ", ".join(sorted(_MODEL_STAGE_REGISTRY)) + ", например " + _STAGE_EXAMPLES),
         (model_id is not None and not _safe_model_label(model_id), "--model-id is not a safe label (letters, digits, . _ -, no secret-like value)",
          lambda: _model_label_fix(str(model_id))),  # only on this refusal: a host need not name its model
-        (not (_safe_label if reuse_from is None else _safe_model_label)(invocation_id), *BAD_INVOCATION),  # a repeat takes the label the earlier run recorded
+        (not (safe_session_label if reuse_from is None else _safe_model_label)(invocation_id), *BAD_INVOCATION),  # a repeat takes the label the earlier run recorded
         (not inputs, f"MODEL_INPUTS_REQUIRED: the journal does not fix the inputs of {stage_instance_id}, no --input-digest given",
          "--input-digest на каждый вход стадии, в её порядке (для context-marker — вход строит `prepare`; при неверном входе "
          "отказ MODEL_INPUTS_MISMATCH называет верный digest и его источник)"),
