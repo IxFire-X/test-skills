@@ -1,0 +1,88 @@
+"""The advice of a refusal, taken literally: the refusal is met, the one thing it says is done, the refusal is gone — and nothing that was done is thrown away."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import shlex
+from pathlib import Path
+
+import pytest
+
+from tests.helpers_review import candidate_file, open_review, review_events, select_verdict
+from tests.helpers_run import generated_run, put_json, write_review_answer
+from tools import api, run_pipeline
+
+
+def _cli(module, *argv: str) -> tuple[int, dict]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = module.main([str(part) for part in argv])
+    printed = out.getvalue()
+    return code, json.loads(printed[printed.index("{"):])
+
+
+def _finish(run: dict) -> tuple[int, dict]:
+    return _cli(run_pipeline, "finish", "--project", run["project"], "--run", run["run_root"].name)
+
+
+def _commands(text: str) -> list[str]:
+    """The commands a text prints: from the quoted interpreter to the next ``;``."""
+    parts = text.split(" -m tools.")
+    return [f'"{before.rsplit(chr(34), 2)[1]}" -m tools.{after.split(";")[0].strip()}' for before, after in zip(parts, parts[1:])]
+
+
+def _do(command: str) -> tuple[int, dict]:
+    """A printed command, run as it is: the same parser, no shell."""
+    parts = [part.strip('"') for part in shlex.split(command, posix=False)]
+    at = parts.index("-m")
+    return _cli({"tools.api": api, "tools.run_pipeline": run_pipeline}[parts[at + 1]], *parts[at + 2:])
+
+
+def _refused_review(tmp_path: Path, times: int = 1) -> dict:
+    """A run whose review was asked and whose answer was refused *times*: an answer that does not list every case."""
+    run = generated_run(tmp_path)
+    code, opened = open_review(run, "--model-id", "model-v1")
+    assert code == 0, opened
+    candidate_file(run)
+    answer = json.loads(Path(write_review_answer(run, "ПРИНЯТО")).read_bytes())
+    answer["artifacts"]["validation_report"]["reviewed_case_ids"] = answer["artifacts"]["validation_report"]["reviewed_case_ids"][:1]
+    wrong = put_json(run["tmp"] / "wrong.json", answer)
+    for call in range(times):
+        assert select_verdict(run, wrong, *(("--transport-attempts", "2") if call else ()))[0] == 2
+    return run
+
+
+@pytest.mark.slow
+def test_finish_during_a_review_that_can_still_answer_names_the_retry_and_no_abort(tmp_path: Path) -> None:
+    run = _refused_review(tmp_path)
+
+    code, refused = _finish(run)
+
+    assert (code, refused["code"]) == (2, "FINISH_FACT_UNDETERMINED"), refused
+    assert "--abort REVIEW" not in refused["fix"], refused["fix"]  # an abort throws the review away while its one retry is left
+    (command,) = _commands(refused["fix"])
+    from tools import stage_steps
+
+    stage_steps.slot(run["run_root"], "tc-reviewer:canonical").write_bytes(Path(write_review_answer(run, "ПРИНЯТО")).read_bytes())  # the reviewer mends its answer
+    code, done = _do(command)
+    assert code == 0, done
+    code, closed = _finish(run)
+    assert closed["status"] == "ok" and closed["reason_code"] is None, closed
+    assert not any(row["event_type"] == "REVIEW_SESSION_ABORTED" for row in review_events(run["run_root"]))
+
+
+@pytest.mark.slow
+def test_finish_after_the_retry_of_the_review_is_spent_names_the_one_abort(tmp_path: Path) -> None:
+    run = _refused_review(tmp_path, times=2)
+
+    code, refused = _finish(run)
+
+    assert (code, refused["code"]) == (2, "FINISH_FACT_UNDETERMINED"), refused
+    (command,) = _commands(refused["fix"])
+    assert command.endswith("--abort REVIEW_UNUSABLE"), command
+    code, done = _do(command)
+    assert code == 0, done
+    code, closed = _finish(run)
+    assert closed["status"] == "ok" and closed["reason_code"] == "REVIEW_UNUSABLE", closed
