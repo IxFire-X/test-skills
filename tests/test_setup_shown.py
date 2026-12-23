@@ -84,7 +84,8 @@ def test_a_first_variant_longer_than_the_room_of_the_others_is_still_shown() -> 
     document = grouped(("Анна", "Борис"))
     for number, case in enumerate(document["test_cases"][:2], 1):
         case["steps"] = copy.deepcopy(document["test_cases"][0]["steps"])
-        case["preconditions"], case["setup"] = [LINE], _setup(*[(f"field{index}", f"{number}" + "z" * 150) for index in range(8)])
+        common = [(f"field{index}", "q" * 75) for index in range(1, 16)]  # one value alone differs, or the variants are no longer one section
+        case["preconditions"], case["setup"] = [LINE], _setup(("field0", f"{number}" + "z" * 75), *common)  # each body near the whole room
     text = _md(document)
     assert " по вариантам — 1: field0: " in text and "; … ещё вариантов: 1." in text
 
