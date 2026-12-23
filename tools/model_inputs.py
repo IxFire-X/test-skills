@@ -527,7 +527,6 @@ def publish_imported_cases(run_root: Path, attempt_id: str) -> dict[str, Any]:
     return {"digest": value["digest"], "cases": len(value["cases"]), "path": target.relative_to(root).as_posix()}
 
 
-@closure_cached
 def _source_capabilities(project: Path, run_id: str, batch_id: str) -> Mapping[str, Any] | None:
     """What the request of the batch took in the run it is repeated from — its composition and the batches its receipt names; None where that does not read (the
     limit of this run says then, and the inputs are compared with the source's all the same)."""
@@ -543,6 +542,7 @@ def _source_capabilities(project: Path, run_id: str, batch_id: str) -> Mapping[s
         return None
 
 
+@closure_cached
 def publish_prior_capabilities(run_root: Path, attempt_id: str, batch_id: str, like: str | None = None) -> dict[str, Any]:
     """Publish the fifth tc-generator input of batch k>=2 — built from the journal, one receipt per batch; the same value
     again changes nothing, another one is refused."""
