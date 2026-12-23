@@ -86,6 +86,21 @@ def test_finish_during_a_review_that_can_still_answer_names_the_retry_and_no_abo
 
 
 @pytest.mark.slow
+def test_finish_where_status_cannot_be_read_still_names_no_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _refused_review(tmp_path)
+
+    def unreadable(*_args: object, **_kwargs: object) -> dict:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(run_pipeline, "_status_result", unreadable)
+
+    code, refused = _finish(run)
+
+    assert (code, refused["code"]) == (2, "FINISH_FACT_UNDETERMINED"), refused
+    assert "--abort REVIEW" not in refused["fix"] and "run_pipeline status" in refused["fix"], refused["fix"]
+
+
+@pytest.mark.slow
 def test_finish_after_the_retry_of_the_review_is_spent_names_the_one_abort(tmp_path: Path) -> None:
     run = _refused_review(tmp_path, times=2)
 
