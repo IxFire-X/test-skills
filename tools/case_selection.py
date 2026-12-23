@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Sequence
 
@@ -108,18 +109,8 @@ def page_numbers(published: Published) -> tuple[dict[str, str], str]:
     return labels, pult.set_mark(published.document, labels)
 
 
-def dragged(document: Mapping[str, Any], dropped: Mapping[str, Any]) -> list[str]:
-    """The variants a group is left alone with: a group of one case cannot be, so it goes with the rest of its group (as the review takes it out)."""
-    groups: dict[str, list[str]] = {}
-    for case in document["test_cases"]:
-        if "param_group" in case:
-            groups.setdefault(case["param_group"], []).append(case["case_id"])
-    left = [[item for item in members if item not in dropped] for members in groups.values()]
-    return [rest[0] for rest, members in zip(left, groups.values()) if len(rest) == 1 and len(members) > 1]
-
-
-def resolve(document: Mapping[str, Any], labels: Mapping[str, str], choice: Choice) -> tuple[dict[str, str | None], list[str]]:
-    """``({case id → reason}, [the variants that go with their group])`` of *choice*; a number with no variant of a phrase is every variant of it."""
+def resolve(document: Mapping[str, Any], labels: Mapping[str, str], choice: Choice) -> dict[str, str | None]:
+    """``{case id → reason}`` of *choice*; a number with no variant of a phrase is every variant of it."""
     by_label = {label: case_id for case_id, label in labels.items() if label}
     dropped: dict[str, str | None] = {}
     for name, why in choice.drop:
@@ -128,10 +119,9 @@ def resolve(document: Mapping[str, Any], labels: Mapping[str, str], choice: Choi
             numbers = [int(label.split()[0].removeprefix("ТК-")) for label in by_label]
             raise SelectionRefused("SELECTION_UNKNOWN_CASE", f"кейса {name} в наборе нет (в нём ТК-{min(numbers)}…ТК-{max(numbers)})")
         dropped.update(dict.fromkeys(ids, why))
-    alone = dragged(document, dropped)
-    if len(dropped) + len(alone) >= len(document["test_cases"]):
+    if len(dropped) >= len(document["test_cases"]):
         raise SelectionRefused("SELECTION_NOTHING_LEFT", "снять все кейсы нельзя: грузить будет нечего")
-    return dropped, alone
+    return dropped
 
 
 def in_order(document: Mapping[str, Any], case_ids: Sequence[str]) -> list[str]:
@@ -145,6 +135,15 @@ def _written_anew(published: Published) -> list[str]:
     return written_anew(published.root, published.attempt_id, published.document) or []
 
 
+def _of_choice(document: Mapping[str, Any], removed: Sequence[str]) -> dict[str, Any]:
+    """The document the files of a choice are built from: without the cases taken out.  A variant left alone of its group is a case to the person and stays; a group of
+    one is no group, so this copy holds it without ``param_group`` — the accepted document keeps it."""
+    reduced = subtract(document, removed)
+    size = Counter(case["param_group"] for case in reduced["test_cases"] if "param_group" in case)
+    reduced["test_cases"] = [{key: value for key, value in case.items() if key != "param_group"} if size.get(case.get("param_group")) == 1 else case for case in reduced["test_cases"]]
+    return reduced
+
+
 def derive(published: Published, removed: Sequence[str]) -> tuple[bytes, bytes | None, list[tuple[str, Mapping[str, Any]]]]:
     """``(the CSV of the choice, the CSV of its cases written anew or None, the rows of the person's cases that stay as their CSV had them)`` — from the
     published set and the numbers taken out, nothing else."""
@@ -155,7 +154,7 @@ def derive(published: Published, removed: Sequence[str]) -> tuple[bytes, bytes |
 
     profile = published.receipt["csv_profile"]
     rows = dropped_rows(published.root, published.attempt_id, published.document, removed)
-    data = (build_bundle(subtract(published.document, removed), profile, naming=published.naming, setup_shown=published.setup_shown).csv_bytes
+    data = (build_bundle(_of_choice(published.document, removed), profile, naming=published.naming, setup_shown=published.setup_shown).csv_bytes
             + restored_tail(published.root, published.attempt_id) + restored_csv([row for _case, row in rows]))
     anew = [case_id for case_id in _written_anew(published) if case_id not in set(removed)]
     new = new_only_csv(published.document, anew, profile, published.naming, published.setup_shown) if anew else None
@@ -273,13 +272,13 @@ def read_record(project: Path, root: Path) -> tuple[dict[str, Any] | None, bool]
 
 
 def _removed(published: Published, record: Mapping[str, Any]) -> tuple[dict[str, str | None], list[str]] | None:
-    """The cases a record takes out of the published set, the groups rule included; ``None`` where the record is not of this run or set, or names no case of it."""
+    """The cases a record takes out of the published set; ``None`` where the record is not of this run or set, or names no case of it."""
     document = published.document
     known = {case["case_id"] for case in document["test_cases"]}
     dropped = {row["case_id"]: row["why"] for row in record["dropped"]}
     if record["run"] != published.root.name or record["document_sha256"] != document_sha256(document) or not set(dropped) <= known:
         return None
-    removed = in_order(document, [*dropped, *dragged(document, dropped)])
+    removed = in_order(document, list(dropped))
     return None if len(removed) >= len(known) else (dropped, removed)
 
 
@@ -344,7 +343,7 @@ def _offered(project: Path, published: Published, record: Mapping[str, Any], dro
 
         day = ended_on(project, project / ".pilot-runs" / record["source"])
     total = len(published.document["test_cases"])
-    reduced = subtract(published.document, removed)
+    reduced = _of_choice(published.document, removed)
     return {"csv": csv, "new": None if new is None else new_path, "data": data, "new_data": new, "document": reduced,
             "new_document": {**reduced, "test_cases": [case for case in reduced["test_cases"] if case["case_id"] in set(anew)]}, "new_ids": anew,
             "attempt_id": published.attempt_id, "total": total, "kept": total - len(removed) + len({case_id for case_id, _row in rows}),
@@ -432,7 +431,7 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
             mine = {case["case_id"]: case_digest(case) for case in ours.document["test_cases"]}
             unchanged = carried[1] if carried else {case["case_id"]: case_digest(case) for case in theirs.document["test_cases"]}
             inherited = carried_drops(there[0], mine, unchanged)
-            removed = in_order(ours.document, [*inherited, *dragged(ours.document, inherited)])
+            removed = in_order(ours.document, list(inherited))
             if inherited and len(removed) < len(mine):
                 write_choice(ours, inherited, removed, source=str(source))
                 return
@@ -543,14 +542,13 @@ def _previous(published: Published) -> tuple[dict[str, Any] | None, list[str], d
     return record, found[1], derived
 
 
-def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str, str | None], alone: Sequence[str], before: Sequence[str], rows: int) -> str:
+def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str, str | None], before: Sequence[str], rows: int) -> str:
     """«Понял так: …» — what the choice does before it is written."""
     titles = {case["case_id"]: case["title"] for case in published.document["test_cases"]}
-    removed = in_order(published.document, [*dropped, *alone])
+    removed = in_order(published.document, list(dropped))
     total = len(titles)
-    named = [f"{labels[case_id]} «{shown(titles[case_id])}»" + (f" ({dropped[case_id]})" if dropped.get(case_id) else "") for case_id in removed if case_id in dropped]
+    named = [f"{labels[case_id]} «{shown(titles[case_id])}»" + (f" ({dropped[case_id]})" if dropped.get(case_id) else "") for case_id in removed]
     said = ["Понял так: снять " + (", ".join(named[:LISTED]) + (f" и ещё {len(named) - LISTED}" if len(named) > LISTED else "")) + "."]
-    said += [f"Вместе с ними уйдёт {labels[case_id]}: один вариант группой не бывает." for case_id in alone]
     if back := [case_id for case_id in before if case_id not in set(removed)]:
         said.append("Вернутся в файл: " + ", ".join(labels[case_id] for case_id in back) + ".")
     said.append(f"В файле останется {total - len(removed) + rows} из {total} кейсов.")
@@ -659,14 +657,14 @@ def select(project: Path, run_id: str, *, line: str | None = None, drop: str | N
             if choice.run is not None and not choice.drop:  # «весь основной набор» of the page: every case back, as «keep all»
                 choice, answer = None, _keep_all(published, yes)
             else:
-                dropped, alone = resolve(published.document, labels, choice)
-                removed = in_order(published.document, [*dropped, *alone])
+                dropped = resolve(published.document, labels, choice)
+                removed = in_order(published.document, list(dropped))
                 answer = {"dropped": [labels[case_id] for case_id in removed], "written": yes}
                 if not yes:
                     _record, before, _derived = _previous(published)
                     rows = len({case_id for case_id, _row in derive(published, removed)[2]})
                     run_said = "" if choice.run is not None else f"Прогон {root.name[:8]}, в наборе {total} кейсов. "  # a phrase carries no mark of the page: the human sees which run it is
-                    return {**answer, "human_summary": run_said + _asked(published, labels, dropped, alone, before, rows)}
+                    return {**answer, "human_summary": run_said + _asked(published, labels, dropped, before, rows)}
                 write_choice(published, dropped, removed)
     if not answer["written"]:
         return answer

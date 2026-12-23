@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_pult_data import DOC, _document, _report
+from tests.test_pult_pick import _built
 from tools import pult, pult_page
 
 STAND_IN = r"""
@@ -22,10 +23,10 @@ const no = () => {}, store = () => ({getItem: () => null, setItem: no});
 const screen = {document: any(), window: any(), location: {hash: process.argv[3] || "", reload: no}, history: {}, localStorage: store(), sessionStorage: store(), innerWidth: 1440, innerHeight: 1000,
   devicePixelRatio: 1, scrollY: 0, matchMedia: () => any(), addEventListener: no, removeEventListener: no, requestAnimationFrame: no, cancelAnimationFrame: no, setTimeout: no, clearTimeout: no,
   getComputedStyle: () => any(), ResizeObserver: any(), IntersectionObserver: any(), MutationObserver: any(), navigator: any(), performance: {now: () => 0}, scrollTo: no, Node: any(), CSS: any()};
-// in the part of the choice one case is taken out and «Готово» is pressed: that is the screen of the choice too
-const then = "\nif (PICK) { set([MAIN[0]], false); recount(); changed(MAIN[0]); finish(true); }\nreturn PICK;";
-process.stdout.write(String(new Function(...Object.keys(screen), js + then)(...Object.values(screen))));
+process.stdout.write(String(new Function(...Object.keys(screen), js + "\n" + process.argv[4])(...Object.values(screen))));
 """
+# in the part of the choice one case is taken out and «Готово» is pressed: that is the screen of the choice too
+PRESS = "if (PICK) { set([MAIN[0]], false); recount(); changed(MAIN[0]); finish(true); } return PICK;"
 
 # a document with no numbers of its own: the page names its requirements «№ n»
 TEXT = "## Статьи\nСоздание статьи с заголовком.\nУдаление своей статьи.\n".encode()
@@ -44,14 +45,24 @@ def test_a_gap_is_named_by_the_code_of_its_requirement() -> None:
     assert data["gaps"] == ["2"] and [row["code"] for row in data["requirements"] if row.get("gap")] == ["2"]  # the word «№» is put by the page
 
 
-@pytest.mark.parametrize("part, choice", [("", "false"), ("#vybor", "true")], ids=["acceptance", "choice"])
-def test_the_script_of_the_page_runs_to_its_end(tmp_path: Path, part: str, choice: str) -> None:
+def _script(folder: Path, data: dict, part: str, then: str) -> str:
+    """What the script of the page of *data* answers to *then*, run after it in the part *part*."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not on PATH: the script of the page is run only where it is")
-    page, script = tmp_path / "page.html", tmp_path / "stand_in.js"
-    page.write_bytes(pult_page.page(_page_with_a_gap()))
+    page, script = folder / "page.html", folder / "stand_in.js"
+    page.write_bytes(pult_page.page(data))
     script.write_text(STAND_IN, encoding="utf-8")
-    done = subprocess.run([node, str(script), str(page), part], capture_output=True, timeout=60)
+    done = subprocess.run([node, str(script), str(page), part, then], capture_output=True, timeout=60)
     assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")[-900:]
-    assert done.stdout.decode("utf-8") == choice
+    return done.stdout.decode("utf-8")
+
+
+@pytest.mark.parametrize("part, choice", [("", "false"), ("#vybor", "true")], ids=["acceptance", "choice"])
+def test_the_script_of_the_page_runs_to_its_end(tmp_path: Path, part: str, choice: str) -> None:
+    assert _script(tmp_path, _page_with_a_gap(), part, PRESS) == choice
+
+
+def test_a_variant_left_alone_stays_in_the_file(tmp_path: Path) -> None:
+    then = 'set([byId.get("TC-5")], false); recount(); changed(byId.get("TC-5")); const got = choice(); finish(true); return JSON.stringify([got.n, got.off.length, totals().off]);'
+    assert json.loads(_script(tmp_path, _built(), "#vybor", then)) == [7, 1, 1]  # eight cases, TC-6 of the same group stays

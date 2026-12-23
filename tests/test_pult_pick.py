@@ -23,14 +23,12 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "tools" / "pult_page.html"
 START, END = "/* ядро выбора", "/* конец ядра выбора */"
 HARNESS = """
 const ask = JSON.parse(require("fs").readFileSync(0, "utf8"));
-const goneOf = (cases, off) => new Set([...off, ...draggedOf(cases, off)]);
 const calls = {
   line: a => { const off = new Set(a.off), why = new Map(Object.entries(a.why)), named = a.cases.filter(c => off.has(c.key));
-    return {text: chatLine(a.run, a.set, named, [], why, a.cases.length - named.length), phrase: phraseOf(named, why), gone: [...goneOf(a.cases, off)].sort()}; },
-  losses: a => a.offs.map(off => lossesOf(a.requirements, a.cases, goneOf(a.cases, new Set(off)))),
+    return {text: chatLine(a.run, a.set, named, [], why, a.cases.length - named.length), phrase: phraseOf(named, why)}; },
+  losses: a => a.offs.map(off => lossesOf(a.requirements, a.cases, new Set(off))),
   drafts: a => a.raws.map(raw => readDraft(raw, new Set(a.ids))),
   big: a => a.pairs.map(([bare, total]) => bigLoss(bare, total)),
-  kept: a => { const off = new Set(a.off); return keptOf(a.cases, c => !off.has(c.key), goneOf(a.cases, off)).map(c => c.key); },
   sure: a => a.asks.map(([sure, bare, total]) => needsSure(sure, bare, total)),
 };
 process.stdout.write(JSON.stringify(calls[ask.call](ask)));
@@ -96,18 +94,13 @@ def test_the_kept_rows_of_the_person_are_counted() -> None:
     assert _built(report)["restored"] == 2
 
 
-def test_a_group_of_variants_is_said_in_the_data_of_the_page() -> None:
-    assert [case["group"] for case in _built()["cases"] if "group" in case] == ["G-1", "G-1"]
-
-
 def test_the_line_of_the_page_is_read_by_the_package(tmp_path: Path) -> None:
     document, numbers = _set()
     data = _built()
     got = _core(tmp_path, "line", run=data["run"], set=data["set"], cases=data["cases"], off=["TC-2", "TC-5"], why={"TC-2": "дубль", "TC-5": "неверный"})
     choice, labels = parse_line(got["text"]), pult.case_labels(document, numbers)
     assert (choice.run, choice.mark, choice.total) == (data["run"], pult.set_mark(document, labels), 6)
-    dropped, alone = case_selection.resolve(document, labels, choice)
-    assert dropped == {"TC-2": "дубль", "TC-5": "неверный"} and sorted([*dropped, *alone]) == got["gone"]
+    assert case_selection.resolve(document, labels, choice) == {"TC-2": "дубль", "TC-5": "неверный"}  # TC-6, the other variant of TC-5, is a case of its own
 
 
 def test_the_short_phrase_is_the_form_of_drop(tmp_path: Path) -> None:
@@ -116,8 +109,7 @@ def test_the_short_phrase_is_the_form_of_drop(tmp_path: Path) -> None:
     got = _core(tmp_path, "line", run=data["run"], set=data["set"], cases=data["cases"], off=["TC-2", "TC-5"], why={"TC-2": "дубль"})
     assert got["phrase"] == "снять 2 (дубль), 5.1"
     drop = got["phrase"].removeprefix("снять ").replace(" (", ":").replace(")", "")  # as ``select.md`` turns the phrase of a person into ``--drop``
-    dropped, _alone = case_selection.resolve(document, pult.case_labels(document, numbers), parse_drop(drop))
-    assert dropped == {"TC-2": "дубль", "TC-5": None}
+    assert case_selection.resolve(document, pult.case_labels(document, numbers), parse_drop(drop)) == {"TC-2": "дубль", "TC-5": None}
 
 
 def test_page_and_package_name_the_same_losses(tmp_path: Path) -> None:
@@ -129,8 +121,7 @@ def test_page_and_package_name_the_same_losses(tmp_path: Path) -> None:
     offs = [["TC-2"], ["TC-7"], ["TC-5"], ["TC-8"], *(sorted(seed.sample(ids, seed.randint(1, len(ids) - 2))) for _ in range(120))]
     said = _core(tmp_path, "losses", requirements=data["requirements"], cases=data["cases"], offs=offs)
     for off, page in zip(offs, said):
-        removed = {*off, *case_selection.dragged(document, dict.fromkeys(off))}
-        gone, lost = case_selection.lost_checks(rows, removed)
+        gone, lost = case_selection.lost_checks(rows, set(off))
         assert (page["bare"], [row["code"] for row in page["lost"] if row["kind"] == "neg"], [row["code"] for row in page["lost"] if row["kind"] == "edge"]) == \
             (gone, [name for name, _had in lost["neg"]], [name for name, _had in lost["edge"]]), off
 
@@ -166,11 +157,6 @@ def test_the_question_before_the_line_is_for_a_big_loss_only(tmp_path: Path) -> 
     assert _core(tmp_path, "big", pairs=[[4, 10], [5, 10], [5, 100], [10, 100]]) == [False, True, False, True]
 
 
-def test_a_variant_that_leaves_with_its_group_is_not_counted_as_taken(tmp_path: Path) -> None:
-    cases = [{"key": "TC-5", "group": "G"}, {"key": "TC-6", "group": "G"}, {"key": "TC-7"}]
-    assert _core(tmp_path, "kept", cases=cases, off=["TC-5"]) == ["TC-7"]
-
-
 def test_a_click_on_done_still_asks_about_a_big_loss(tmp_path: Path) -> None:
     click = {"type": "click"}  # a handler of the button gets the event: only the answer of the person («Собрать строку») passes the question
     assert _core(tmp_path, "sure", asks=[[click, 7, 26], [True, 7, 26], [click, 1, 26]]) == [True, False, False]
@@ -184,7 +170,7 @@ def test_no_two_functions_of_the_page_share_a_name() -> None:
 def test_the_page_counts_by_the_rules_of_its_core_and_done_asks_with_no_answer_of_its_own() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
     screen = text[:text.index(START)] + text[text.index(END):]  # the part that draws: the rules below are the ones the tests hold to the package
-    rules = ["draggedOf", "lossesOf", "chatLine", "phraseOf", "readDraft", "needsSure", "heldBy", "keptOf"]
+    rules = ["lossesOf", "chatLine", "phraseOf", "readDraft", "needsSure", "heldBy"]
     assert [rule for rule in rules if rule + "(" not in screen] == [] and 'addEventListener("click", () => finish())' in screen
 
 
@@ -194,26 +180,10 @@ def test_the_question_before_the_line_starts_on_the_way_back() -> None:
     assert question.index('"Вернуться к кейсам"') < question.index('"Собрать строку"')
 
 
-def test_a_variant_that_leaves_with_its_group_says_so_in_its_row() -> None:
-    text = TEMPLATE.read_text(encoding="utf-8")
-    assert "withGroup(c)" in text[text.index("function caseLine"):text.index("/* «можно добавить»")]
-
-
-def test_the_window_and_the_tab_count_the_leaving_variant_as_taken_out() -> None:
-    text = TEMPLATE.read_text(encoding="utf-8")
-    assert "got.off.length + got.alone.length" in text and "!on(c) || GONE.has(c.key)" in text
-
-
-def test_a_leaving_variant_shows_no_mark() -> None:
-    text = TEMPLATE.read_text(encoding="utf-8")
-    row = text[text.index("function caseLine"):text.index("/* «можно добавить»")]
-    assert "checked: !(off || leaves)" in row and "disabled: leaves" in row
-
-
 def test_the_page_says_how_cases_are_taken_out_and_typed_by_hand() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
     wanted = ["Лишние кейсы можно снять на части «Выбор».", "Не копируется — напишите коротко:", "Пакет перескажет, что понял, и спросит «да».", "Всё равно собрать строку?",
-              "Отметки из браузера не подошли — начните заново.", "один вариант группой не бывает.", "ваших прежних строк остаются"]
+              "Отметки из браузера не подошли — начните заново.", "ваших прежних строк остаются"]
     assert [words for words in wanted if words not in text] == []
 
 

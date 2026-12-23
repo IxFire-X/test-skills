@@ -559,7 +559,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     home = {case: THROUGH if not codes or len(codes) >= WIDE else min(codes, key=lambda code: refs[code]) for case, codes in own.items()}
     cases = [{"key": case["case_id"], "id": labels[case["case_id"]], "home": home[case["case_id"]], "reqs": own[case["case_id"]], "kinds": _kinds(case["categories"]),
               "high": case["priority"] == "HIGH", "title": case["title"], "aim": case["objective"], "pre": list(case["preconditions"]),
-              "steps": [list(row) for row in step_texts(case)], **({"group": case["param_group"]} if "param_group" in case else {})} for case in document["test_cases"]]
+              "steps": [list(row) for row in step_texts(case)]} for case in document["test_cases"]]
     signed = {row["code"]: f"№ {row['code']}" if row.get("plain") else row["code"] for row in rows}  # a number the document gives is said as it is, a number by order as «№ n»
 
     def name(code: str) -> str:

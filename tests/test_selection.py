@@ -311,12 +311,11 @@ def test_the_words_in_the_report_are_text_not_markup() -> None:
     assert "A\\_B\\*\\<x\\>" in markdown and "A_B*<x>" in page
 
 
-def test_a_lone_variant_goes_with_its_group() -> None:
+def test_a_lone_variant_is_not_taken_out_with_the_other() -> None:
     document = grouped(("Anna", "Boris"))
     ids = [case["case_id"] for case in document["test_cases"] if "param_group" in case]
     labels = {case["case_id"]: f"ТК-{n}" for n, case in enumerate(document["test_cases"], 1)}
-    dropped, dragged = case_selection.resolve(document, labels, parse_drop(labels[ids[0]].removeprefix("ТК-")))
-    assert list(dropped) == [ids[0]] and dragged == [ids[1]]
+    assert case_selection.resolve(document, labels, parse_drop(labels[ids[0]].removeprefix("ТК-"))) == {ids[0]: None}
 
 
 def test_the_rows_of_the_variants_that_stay_are_byte_for_byte() -> None:
