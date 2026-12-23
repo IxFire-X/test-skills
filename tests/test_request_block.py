@@ -167,3 +167,8 @@ def test_one_output_used_twice_is_one_variable() -> None:
     source = {"kind": "step_output", "step_id": "STEP-1", "output_id": "id"}
     step = _get("/owners/{ownerId}", _in(1, {"location": "path", "name": "ownerId"}, source), _in(2, {"location": "query", "name": "owner"}, source))
     assert request_block(step, {"STEP-1": 1}, CASE).splitlines()[1] == "curl -X GET '{{BASE}}/owners/{{id}}?owner={{id}}'"
+
+
+def test_the_address_of_the_stand_used_as_a_value_is_the_same_variable() -> None:
+    step = _get("/owners", _in(1, {"location": "header", "name": "Origin"}, {"kind": "environment", "name": "BASE"}))
+    assert request_block(step, {}, CASE).splitlines()[1] == "curl -X GET '{{BASE}}/owners' -H 'Origin: {{BASE}}'"
