@@ -659,7 +659,7 @@ def _setup_data(case: dict[str, Any]) -> dict[str, str]:
 
 _HOW_HEAD = "Как подготовить"
 _STEP_HOW_HEAD = "Как выполнить"
-_HOW_LIMIT = 300  # the words of one action: at 150 the recipe was cut in 106 cases of 110 of a live set, and a case is not done by half of it
+_HOW_LIMIT = 600  # the words of one action: at 300 the recipe was cut in 353 cases of 382 of three live sets of Java by some 1–214 signs, at 600 in none; a case is not done by half of it
 _QUOTED_SPAN = re.compile(r"(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"")
 _CODE_FILE = (r"(?:[\w.-]+/)*[\w.-]+\.(?:java|kt|py|ts|tsx|js|jsx|cs|go|rs|rb|php|scala|sql|ya?ml|json|xml|md|properties|toml|gradle|feature)\b"
               r"(?::\d+(?:-\d+)?(?:, ?\d+(?:-\d+)?)*)?")

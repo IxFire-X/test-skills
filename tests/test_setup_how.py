@@ -146,16 +146,16 @@ def _words(said: str) -> str:
 
 
 def test_a_long_action_is_cut() -> None:
-    assert _words("ж" * 400) == f"{'ж' * 300}…"
+    assert _words("ж" * 700) == f"{'ж' * 600}…"
 
 
 def test_a_cut_keeps_whole_parts() -> None:
-    first = "POST /owners " + "ж" * 180
-    assert _words(f"{first}; затем POST /vets {'я' * 140}") == first + "…"
+    first = "POST /owners " + "ж" * 380
+    assert _words(f"{first}; затем POST /vets {'я' * 340}") == first + "…"
 
 
 def test_a_cut_keeps_whole_words_without_a_part() -> None:
-    assert _words("слово " * 70) == ("слово " * 50).rstrip() + "…"
+    assert _words("слово " * 120) == ("слово " * 100).rstrip() + "…"
 
 
 @pytest.mark.parametrize(("tail", "kept"), [
@@ -163,7 +163,7 @@ def test_a_cut_keeps_whole_words_without_a_part() -> None:
     ("«Bearer token и ещё»", ""), ("кличка 'Барсик Мурзик Иванов'", " кличка"),
 ], ids=["address", "braces", "call", "quotes", "apostrophes"])
 def test_a_cut_is_not_inside_an_address_or_an_expression(tail: str, kept: str) -> None:
-    head = ("слово " * 48).rstrip()  # 287 signs: the tail crosses the limit
+    head = ("слово " * 98).rstrip()  # 587 signs: the tail crosses the limit
     assert _words(f"{head} {tail}") == head + kept + "…"
 
 
