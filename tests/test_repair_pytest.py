@@ -82,7 +82,7 @@ def test_pytest_input_masks_the_canary(tmp_path: Path, capsys, monkeypatch: pyte
     """Security V3-U3: of the report of pytest only the type and the text of a failure go into the input, and the text through the scan of secrets."""
     token = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2"  # built in pieces: a token by its signature
     _as_setup(monkeypatch)
-    project, run_root, attempt_id = _failed_run(tmp_path, capsys, message=f"expected 201 but was 403 at http://stand.local:8080/owners&#10;Authorization: Bearer {token}")
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys, message=f"expected 201 but was 403 at https://stand.local:8080/owners&#10;Authorization: Bearer {token}")
     report = project / REPORT
     text = report.read_text(encoding="utf-8").replace("<testcase ", '<properties><property name="p" value="CANARY-PROPERTY"/></properties><testcase ', 1)
     report.write_text(text.replace("</testcase>", "<system-out>CANARY-OUT</system-out><system-err>CANARY-ERR</system-err></testcase>"), encoding="utf-8")
