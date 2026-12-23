@@ -16,13 +16,14 @@ from typing import Any, Literal, Mapping, Sequence
 from tools.canonical_document import CanonicalDocumentError, awaiting_rows, canonical_bytes, dispute_words, document_sha256, require_valid_canonical_document
 from tools.digests import json_digest
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
-from tools.output_guard import project_relative_text, run_output_directory
+from tools.output_guard import project_file, project_relative_text, run_output_directory
 from tools.collection_file import collection
 from tools.publish_test_case_bundle import Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, status_payloads, verify_bundle
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
                                       disputes, finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
 from tools.review_edits import reviewer_successor
 from tools.schema_validation import classify_version, schema_diagnostics
+from tools.secret_rules import secret_rule
 from tools.pilot_state import closure_cached as _closure_cached
 from tools.run_store import CLOSURE_CACHE as _NAMING_CACHE, project_of
 
@@ -1043,13 +1044,14 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     by_path = {item["project_path"]: item["opaque_id"] for item in inventory["files"]}
     paths = sorted({project_relative_text(project_of(run_root), path) or path for path in project_paths})
     unknown = [path for path in paths if path not in by_path]
-    left = {path: reason for path in unknown if (reason := _left_out(inventory, path))}
+    left = [found for path in unknown if (found := _left_out(project_of(run_root), inventory, path))]
     if not paths or len(left) != len(unknown):
         raise ValueError(f"REVIEWER_EVIDENCE_PATH_UNKNOWN: not in the attempt inventory: {unknown}")
     named = {path for event in events for path in event.get("excluded_paths") or ()}
-    if not dry_run and (new := [path for path in unknown if path not in named]):  # said in the report; never opened, budgeted or given on
+    secret = dict(left)
+    if not dry_run and (new := [path for path in secret if path not in named]):  # said in the report; never opened, budgeted or given on
         events.append({"ordinal": len(events) + 1, "event_type": "EXCLUDED_EVIDENCE_NAMED", "excluded_paths": new,
-                       "secret_paths": [path for path in new if left[path] == "SECRET_SUSPECTED"]})
+                       "secret_paths": [path for path in new if secret[path]]})
         session.update(events=events)
         session["digest"] = _session_digest(session)
         _publish_reviewer_ledger(Path(run_root), attempt_id, session)
@@ -1091,13 +1093,22 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     return {"evidence_receipt": receipt, "reviewer_session_digest": _publish_reviewer_ledger(Path(run_root), attempt_id, session)}
 
 
-def _left_out(inventory: Mapping[str, Any], path: str) -> str | None:
-    """The reason the inventory left *path* out — itself or a folder above it, by the text only; ``None`` for any other path and for a file of a run."""
+def _left_out(project: Path, inventory: Mapping[str, Any], path: str) -> tuple[str, bool] | None:
+    """``(name to record, a suspected secret)`` for a *path* the inventory left out, itself or a folder above it; ``None`` for any other path and for a file of a run.
+    A name below a left out folder is the reviewer's word: it is recorded only where such a file is (nothing is opened), else the folder of the inventory."""
     parts = path.split("/")
     if any(part in ("", ".", "..", ".pilot-runs") for part in parts) or not path.isprintable():
         return None
     reasons = {row["project_path"]: row["reason_code"] for row in inventory.get("exclusions") or ()}
-    return next((reasons[head] for end in range(len(parts), 0, -1) if (head := "/".join(parts[:end])) in reasons), None)
+    head = next((head for end in range(len(parts), 0, -1) if (head := "/".join(parts[:end])) in reasons), None)
+    if head is None:
+        return None
+    if head != path:
+        try:
+            project_file(project, path)
+        except (OSError, ValueError):
+            path = head
+    return path, reasons[head] == "SECRET_SUSPECTED" or secret_rule(Path(path), b"", path) is not None
 
 
 # the pre-verdict aborts: the context ceiling, and a reviewer answer that twice failed its check or a select

@@ -1572,7 +1572,10 @@ def left_out_named_line(project: Path, root: Path, state: Mapping[str, Any], att
     paths = sorted({path for event in events for path in event.get("excluded_paths") or () if _plain_path(path)}, key=lambda path: (path not in secret, path))
     if not paths:
         return None
-    shown = ", ".join(paths[:5]) + (f" и ещё {len(paths) - 5}" if len(paths) > 5 else "")
+    from tools.case_projections import escape_inline  # a name is a word of the reviewer or of a file: as ``said_of`` of the questions shows one
+    from tools.pause_text import one_line
+
+    shown = ", ".join(escape_inline(shown_words(one_line(path))[:200]) for path in paths[:5]) + (f" и ещё {len(paths) - 5}" if len(paths) > 5 else "")
     kind = "" if not secret else " (похоже на пароль или токен)" if secret >= set(paths) else " (среди них похожие на пароль или токен)"
     return f"Ревьюер открывал файлы, которые пакет моделям не даёт: {shown}{kind}." + (" Решите, не нужно ли сменить значения." if secret else "")
 
