@@ -41,7 +41,7 @@ def test_a_full_disk_names_the_file_and_the_same_command_is_taken_after(tmp_path
         write_slot(root, stage, run["values"][0])
     _disk_full_once(monkeypatch)
     code, out = stage_call(capsys, command, root, stage)
-    assert code == 2 and out["code"] == "RUN_WRITE_FAILED" and out["family"] == "RETRY_OR_WAIT", out
+    assert code == 2 and out["code"] == "RUN_WRITE_FAILED" and out["family"] == "ASK_HUMAN", out
     assert "No space left on device" in out["message"] and ".json" in out["message"], out
     assert "диск полон" in out["human"], out
     assert stage_call(capsys, command, root, stage)[0] == 0
@@ -59,7 +59,7 @@ def test_a_report_open_in_another_program_is_named(tmp_path: Path, capsys: pytes
         code = pipeline_main(arguments)
     out = json.loads(capsys.readouterr().out)
     assert code == 2 and out["code"] == "RUN_WRITE_FAILED" and "report.md" in out["message"], out
-    assert "открыт в другой программе" in out["human"] and "закрой" in out["fix"], out
+    assert "открыт в другой программе" in out["human"] and "попроси человека" in out["fix"] and "сам ничего не удаляй и программ не закрывай" in out["fix"], out
     assert pipeline_main(arguments) == 0
 
 
