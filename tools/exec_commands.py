@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from tools.stack_catalog import walk_confined
-from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, fix_for
+from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, MATERIALIZED_ASK, fix_for
 from tools.json_cli import one_closure as _one_closure
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED
@@ -39,6 +39,7 @@ from tools.run_pipeline import (
     drift_report as _drift_report,
     print_payload as _print,
     read_run_coordinate as _read_run_coordinate, report_next as _report_next,
+    status_result as _status_result,
 )
 from tools.run_scan import baseline_check as _baseline_check, left_temporaries
 from tools.schema_validation import diagnostic
@@ -886,7 +887,7 @@ def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: 
         "review_required": True, "note": _REVIEW_NOTICE,
         "service_note": "если у модуля есть стенд (service_url_env), поднимите его до запуска; пакет к нему не обращается. Значение переменной — базовый адрес, от которого в документе даны пути, с префиксом, если он есть",
         **_stand_paths_note(project, root, coordinates["attempt"]),
-        "next": ingest, "next_powershell": ingest_powershell,
+        "ask": MATERIALIZED_ASK, "next": ingest, "next_powershell": ingest_powershell,
     })
     return 0
 
@@ -909,6 +910,16 @@ def _close_incomplete_materialization(root: Path, attempt_id: str) -> int | None
             "message": f"тесты записаны в проект не полностью: файл {failed} не записан (ошибка записи); записанные пакетом файлы убраны, попытка закрыта",
             "fix": "причину ошибки записи (место на диске, права, длина пути, антивирус) исправляет человек; затем новый прогон тем же scan с флагом --new-run"})
     return 2
+
+
+def _unprepared_next(project: Path, run_id: str) -> dict[str, str]:
+    """``next`` of ``EXECUTION_NOT_PREPARED``: the step ``status`` names; none where it names ``materialize`` again (the ``fix`` says what a person does first)."""
+    try:
+        status = _status_result(project, run_id)
+        command = status.get("next_command")
+        return {"next": command} if command and status["next"]["verb"] != "materialize" else {}
+    except Exception:  # noqa: BLE001  # the refusal stays itself
+        return {}
 
 
 @_one_closure
@@ -942,7 +953,7 @@ def cmd_materialize(args: Any) -> int:
         _prepare_execution(coordinates)
     except HostStop as stop:
         _print({"status": "error", "stage": "materialize", "reason": stop.code, "message": str(stop), **({"fix": stop.fix} if stop.fix else {}),
-                "attempt_id": attempt_id})
+                **(_unprepared_next(project, args.run) if stop.code == "EXECUTION_NOT_PREPARED" else {}), "attempt_id": attempt_id})
         return 2
     incomplete = _close_incomplete_materialization(root, attempt_id)
     if incomplete is not None:
@@ -1397,9 +1408,8 @@ def cmd_ingest(args: Any) -> int:
         return _ingest_refusal(attempt_id, "INGEST_REASON_UNKNOWN", "причина без --no-reports или не из списка", "--no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED|RESULT_UNAVAILABLE")
     printed = _read_printed(root, attempt_id)
     if printed is None:
-        return _ingest_refusal(
-            attempt_id, "INGEST_WITHOUT_MATERIALIZE", "команда запуска не напечатана: тесты ещё не положены в проект",
-            _pipeline_line("materialize", project, root.name))
+        lay = _pipeline_line("materialize", project, root.name)
+        return _ingest_refusal(attempt_id, "INGEST_WITHOUT_MATERIALIZE", "команда запуска не напечатана: тесты ещё не положены в проект", lay, next=lay)
     existing = None
     try:
         existing = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]

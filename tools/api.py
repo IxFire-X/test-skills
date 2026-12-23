@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from tools import canonical_document, next_step, output_guard, stage_steps, step_size
-from tools.fixes import RETRY_SPENT, refused_answer
+from tools.fixes import RETRY_SPENT, named_human, refused_answer
 from tools.json_cli import JsonArgumentParser, emit_json, error_envelope, record_refusal
 from tools.run_journal import closure_cache
 from tools.schema_validation import StrictJsonError, load_json_strict, loads_json_strict
@@ -230,7 +230,11 @@ def _refusal(args: argparse.Namespace, error: Exception, dry_run: bool) -> dict[
                 **({"diagnostics": [dict(row) for row in error.diagnostics]} if hasattr(error, "diagnostics") else {})}
     _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run, getattr(error, "answer_sha256", None))
     if _says_next(args):
-        envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, envelope.get("code"))
+        code, fix = envelope.get("code"), envelope.get("fix")
+        envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, code, fix)
+        if envelope["next"] and (add := next_step.refusal_add(args.command, args.stage, code, fix)):
+            envelope["next_command_add"] = add
+    envelope["human"] = named_human(envelope["human"], envelope.get("next"))
     return envelope
 
 

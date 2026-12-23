@@ -1009,7 +1009,7 @@ def _run_in_progress(project: Path, root: Path, request: Mapping[str, Any] | Non
     python = f"{printed(sys.executable)} -m tools.run_pipeline"
     try:
         facts = _durable_status(project, root, stage="status")
-        where = {key: facts[key] for key in ("state", "waiting_for", "next")}
+        where = {key: facts[key] for key in ("state", "waiting_for")}
     except (HostStop, OSError, KeyError, TypeError, ValueError):
         where = {}
     try:
@@ -1018,11 +1018,12 @@ def _run_in_progress(project: Path, root: Path, request: Mapping[str, Any] | Non
         closes = False
     # finish only where it closes the attempt (rework, a refused automation), never as a dead end
     finish = f"закрыть его без продолжения: {python} finish --project {printed(project)} --run {root.name}; " if closes else ""
+    look = f"{python} status --project {printed(project)} --run {root.name}"  # only reads: whether to go on or to start anew is the person's
     return {
         "status": "error", "stage": "scan", "reason": "SCAN_RUN_IN_PROGRESS", "run_id": root.name, "run_root": str(root),
-        **where,
+        **where, "next": look,
         "message": "для этого проекта, документа и профиля уже есть незавершённый прогон; новый не создан",
-        "fix": (f"продолжите его: {python} status --project {printed(project)} --run {root.name}; "
+        "fix": (f"продолжите его: {look}; "
                 f"{finish}нужен ещё один прогон рядом или этот не закрыть — "
                 + (_scan_command(project, request, extra=("--new-run",), pause=True) if request is not None else "повторите этот scan с флагом --new-run")),
     }

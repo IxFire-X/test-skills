@@ -835,6 +835,20 @@ FAMILY_NAMES = {"FIX_ANSWER": "исправить ответ", "FOLLOW_NEXT": "�
                 "STOP_NEW_RUN": "начать заново"}
 
 
+# the family phrase of a wrong call promises a command: where ``next`` holds none it says that the agent looks itself
+FOLLOW_UNNAMED_HUMAN = "Агент вызвал не тот шаг. Делать ничего не нужно: он сам посмотрит, что дальше."
+# what is left after ``report``, said by its answer and by ``status`` of a closed run whose report is current
+REPORT_ASK = "Готово, отчёт: {path}."
+NOTHING_LEFT = "Больше ничего делать не нужно."  # only where the closed outcome proposes no next run
+# the one thing of the person after ``materialize``: ``next`` of its answer (``ingest``) is for afterwards
+MATERIALIZED_ASK = "Запустите тесты показанной командой и напишите, когда они отработают."
+
+
+def named_human(human: str, next_command: object) -> str:
+    """*human* of a refusal, without the promise of a command where ``next`` holds none."""
+    return FOLLOW_UNNAMED_HUMAN if not next_command and human == FAMILY_HUMAN["FOLLOW_NEXT"] else human
+
+
 def envelope_human(code: object, fix: str = "", cause: str = "") -> str:
     """The tester's phrase of a refusal envelope: of a spent retry, of an answer the code built, of the code (of its ``cause``), else of its family."""
     if fix.startswith(RETRY_SPENT + ABORT_LEAD):  # the stage ends without an answer, the run goes on

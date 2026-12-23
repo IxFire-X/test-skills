@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools import output_guard, stages, step_size
+from tools.fixes import RETRY_SPENT, refused_answer
 from tools.json_cli import UNTOUCHED_RUN, jsonl_rows as json_rows, spent_stages
 from tools.model_steps import read_model_request
 from tools.run_journal import closure_cache, derive_state
@@ -167,11 +168,46 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
     return _joined(result, found)
 
 
-def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None) -> str | None:
-    """The command for a refusal of ``prepare`` or ``submit``, only where it is another step than the refused one: a refused answer is mended as its
-    ``fix`` says (``status`` would repeat the refused command, without ``--transport-attempts 2``)."""
+# what a refused call needs beside its command: a command run as it is would be refused again
+RETRY_ADD = "сначала исправь ответ в answer_slot по fix, потом выполни next"
+REVIEW_RETRY_ADD = "сначала сессия ревьюера исправляет ответ в answer_slot по fix, потом выполни next"
+REVIEW_LABEL_ADD = "next без добавок не пройдёт: добавь к нему --fresh-context и --invocation-id, как сказано в fix, и --model-id модели ревьюера"
+
+
+def _refused_model_answer(command: str, code: str | None, fix: str | None) -> bool:
+    """A refused answer of a model with its one retry left: the same stage once more."""
+    return command == "submit" and refused_answer(code, fix) and not str(fix or "").startswith(RETRY_SPENT)
+
+
+def refusal_add(command: str, stage: str, code: str | None, fix: str | None) -> str | None:
+    """The words beside the ``next`` of a refusal, where the command alone does not get through."""
+    if _refused_model_answer(command, code, fix):
+        return REVIEW_RETRY_ADD if _is_review(stage) else RETRY_ADD
+    return REVIEW_LABEL_ADD if code == "REVIEW_INVOCATION_REQUIRED" else None
+
+
+def _step_command(run_root: Path, verb: str, stage: str) -> str | None:
+    """The line of ``prepare`` or ``submit`` of *stage*; None where it cannot be printed or the run is not found."""
+    try:
+        project, root = output_guard.existing_run(run_root)
+        from tools.run_scan import next_command  # up the layers
+
+        return next_command(project, root, {"verb": verb, "stage": stage})
+    except Exception:  # noqa: BLE001  # as in ``_as_status``: the refusal stays itself
+        return None
+
+
+def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None, fix: str | None = None) -> str | None:
+    """The command for a refusal of ``prepare`` or ``submit``: a refused answer with its retry left — the same stage with ``--transport-attempts 2``
+    (mended first, as ``fix`` says); a review asked without its label — its ``prepare``; else the step ``status`` names, only where it is another one
+    than the refused (repeating a refused call as it is leads nowhere)."""
     if code in UNTOUCHED_RUN:  # ``status`` would meet the same run: a second wait for a busy lock, to say nothing
         return None
+    if _refused_model_answer(command, code, fix):
+        found_retry = _step_command(run_root, "submit", stage)
+        return found_retry and found_retry + " --transport-attempts 2"
+    if code == "REVIEW_INVOCATION_REQUIRED":
+        return _step_command(run_root, command, stage)
 
     def other(compare: bool) -> str | None:
         found = _as_status(run_root, compare)

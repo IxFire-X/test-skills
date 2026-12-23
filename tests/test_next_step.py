@@ -75,12 +75,12 @@ def test_a_stage_name_without_its_batch_is_refused_with_the_command(tmp_path: Pa
     assert code == 2 and out["code"] == "STAGE_UNKNOWN" and out["next"] == _command("prepare", run["root"], run["stages"][0])
 
 
-def test_a_refused_answer_gets_no_command_and_a_spent_retry_gets_the_way_out(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_refused_answer_gets_its_retry_and_a_spent_retry_the_way_out(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
     call(capsys, "prepare", run["root"], run["stages"][0])
     put(run["root"], run["stages"][0], {"status": "COMPLETE"})
     code, out = call(capsys, "submit", run["root"], run["stages"][0])
-    assert code == 2 and out["next"] is None  # the way is in the fix: the answer, once more, with --transport-attempts 2
+    assert code == 2 and out["next"] == _command("submit", run["root"], run["stages"][0]) + " --transport-attempts 2"
     put(run["root"], run["stages"][0], {"status": "COMPLETE", "again": True})  # another bad answer: the very same file spends nothing (V24)
     code, out = call(capsys, "submit", run["root"], run["stages"][0], "--transport-attempts", "2")
     assert code == 2 and out["next"].endswith(f'--run "{run["root"].name}" --abandon LEFT_BEFORE_REVIEW')
@@ -93,7 +93,7 @@ def test_a_refused_answer_costs_no_comparison_of_the_project(tmp_path: Path, cap
     compared: list[object] = []
     monkeypatch.setattr(run_pipeline, "_status_drift", lambda *args: compared.append(args) or {})
     code, out = call(capsys, "submit", run["root"], run["stages"][0])
-    assert code == 2 and out["next"] is None and not compared
+    assert code == 2 and out["next"].endswith(" --transport-attempts 2") and not compared
 
 
 def test_a_busy_run_is_not_waited_for_a_second_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
