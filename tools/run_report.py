@@ -1063,20 +1063,17 @@ def _repair_facts(project: Path, root: Path, attempt_id: str | None, events: Seq
         return None
 
 
-WARNINGS_SHOWN = 3  # the warnings of the repairer the report names; the rest is counted
-WARNING_CHARS = 500  # a warning longer than this is cut in the report
 REASON_CHARS = 300  # the reason of a verdict and of the second model: what the schemas and the checks of the answers hold them to
 _SIDE_SAID = {"application": "виновато приложение", "test": "виноват тест", "stand": "виноват стенд", "unclear": "по требованиям не определить"}
 _REST_SAID = (("check", "проверка"), ("project", "код проекта"), ("unclear", "по трассе не определить"), ("stand", "стенд не ответил"), ("other", "другого вида"))
 
 
 def _model_words(text: str, limit: int) -> str:
-    """Words of a model as the person is shown them: no invisible signs, one line, cut at *limit*, plain text in Markdown."""
+    """Words of a model as the person is shown them in the report: ``repair_circle.one_line``, plain text in Markdown."""
     from tools.case_projections import escape_inline
 
-    (visible,) = execution_gate.from_mode_b("repair_circle", "visible")
-    line = " ".join(visible(text).split())
-    return escape_inline(line if len(line) <= limit else line[:limit - 1] + "…")
+    (one_line,) = execution_gate.from_mode_b("repair_circle", "one_line")
+    return escape_inline(one_line(text, limit))
 
 
 def _group_lines(found: Mapping[str, Any]) -> list[str]:
@@ -1130,10 +1127,11 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     state = found.get("state") or {}
     lines = _group_lines(found)
     warned = found.get("warnings") or []
-    for text in warned[:WARNINGS_SHOWN]:  # what the repairer wrote for the person (a decision that is his, a doubt): the person is not told only the lines above
-        lines.append(f"> Починка: замечание правщика (слова модели): {_model_words(str(text), WARNING_CHARS)}")
-    if len(warned) > WARNINGS_SHOWN:
-        lines.append(f"> Починка: ещё замечаний правщика: {len(warned) - WARNINGS_SHOWN}.")
+    shown, chars = execution_gate.from_mode_b("repair_circle", "WARNINGS_SHOWN", "WARNING_CHARS")
+    for text in warned[:shown]:  # what the repairer wrote for the person (a decision that is his, a doubt): the person is not told only the lines above
+        lines.append(f"> Починка: замечание правщика (слова модели): {_model_words(str(text), chars)}")
+    if len(warned) > shown:
+        lines.append(f"> Починка: ещё замечаний правщика: {len(warned) - shown}.")
     if found.get("files"):
         review = (f"ревью: {state['verdict']}" if state.get("verdict") else {"не просили": "ревью не запрашивали", "спросили": "ревью запрошено, ответа нет"}.get(str(state.get("reviewer")), "ревью: ответ без решения"))
         lines.append(f"> Починка: правка предложена в файлах — {len(found['files'])}; в проект она не записана; {review}.")

@@ -521,6 +521,8 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                 outcome = automation_next(root, attempt_id)[0]
                 next_artifact = (MATERIALIZE if outcome == VERDICT_ACCEPTED
                                  else AUTOMATION if outcome == "PENDING" or correction_offered(root, attempt_id) else CLOSURE)
+            if stage_id in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # what the repairer wrote for the person stays in the status until the closing
+                repair_facts.update(execution_gate.from_mode_b("repair_circle", "warnings_note")[0](root, attempt_id))
             marker_done = stage_id.startswith("context-marker:") and next_artifact == GENERATOR  # the plan may wait for the human here (scope pause)
             record(digest, stage_id, next_artifact, publication["path"], **({"after_marker": True} if marker_done else {}), **repair_facts)
         except (OSError, KeyError, TypeError, ValueError):
