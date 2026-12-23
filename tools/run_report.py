@@ -1064,11 +1064,11 @@ def _repair_facts(project: Path, root: Path, attempt_id: str | None, events: Seq
         return None
 
 
-def _triage_facts(project: Path, root: Path) -> list[str]:
-    """The block of the triage of the failed tests (mode B, ``failure_triage.report_lines``); ``[]`` where there is none."""
-    if not execution_gate.mode_b_available():
+def _triage_facts(project: Path, root: Path, digest: str | None) -> list[str]:
+    """The block of the triage of the failed tests (mode B, ``failure_triage.report_lines``); ``[]`` where there is none.  *digest*: of the execution receipt of the run."""
+    if not digest or not execution_gate.mode_b_available():
         return []
-    return execution_gate.from_mode_b("failure_triage", "report_lines")[0](project, root)
+    return execution_gate.from_mode_b("failure_triage", "report_lines")[0](project, root, digest)
 
 
 REASON_CHARS = 300  # the reason of a verdict and of the second model: what the schemas and the checks of the answers hold them to
@@ -1703,9 +1703,11 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     execution: Mapping[str, Any] = {}
     ran = any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind") == "execution-receipt" and event.get("attempt_id") == attempt_id for event in events)
     unread = False  # the journal has the record of the run and it does not read back: the run was made, its numbers are lost
+    tested = None  # the digest of the record of the run: a triage of its failures is told by it
     if attempt_id:
         try:
-            execution = pilot.read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+            receipt = pilot.read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
+            execution, tested = receipt["payload"], receipt.get("digest")
         except (KeyError, OSError, TypeError, ValueError):
             execution, unread = {}, ran
     elsewhere = _elsewhere(project, root, attempt, ran, events)
@@ -1890,7 +1892,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "autotest_review_notes": {"count": autotest_notes["count"], "items": autotest_notes["items"]},
         "execution_stats": execution.get("stats"),
         **({"repair": found} if (found := _repair_facts(project, root, attempt_id, events)) and not other_files else {}),  # only a run that had a repair: the reports of the others keep their bytes
-        **({"triage": said} if (said := _triage_facts(project, root)) and not other_files else {}),  # only a run that has a record of its triage
+        **({"triage": said} if (said := _triage_facts(project, root, tested)) and not other_files else {}),  # only a run that has a record of its triage
         **({"moved_run": elsewhere} if elsewhere else {}), **({"run_record_unread": True} if unread else {}),  # a moved project; a record of the run that does not read back
         "quarantine": classed_rows,
         **kinds,

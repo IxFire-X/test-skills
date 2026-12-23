@@ -456,11 +456,10 @@ def draft_text(cause: Mapping[str, Any], document: Mapping[str, Any]) -> str:
 
 # --- the command -----------------------------------------------------------------------------------------------------------------------------
 
-def report_lines(project: Path, root: Path) -> list[str]:
-    """The block of the report of a run that has a record of its triage; ``[]`` for every other run.  Only reads; never an error of the report."""
+def report_lines(project: Path, root: Path, digest: str) -> list[str]:
+    """The block of the report of a run that has a record of its triage; ``[]`` for every other run.  *digest* is that of the execution receipt, which the report has read
+    already.  Only reads; never an error of the report."""
     try:
-        attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
-        digest = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["digest"]
         record = _record({"project": project, "root": root, "run_id": root.name, "digest": digest})
         return report_section(record["result"]) if record and record.get("result") else []
     except (KeyError, IndexError, OSError, TypeError, ValueError):

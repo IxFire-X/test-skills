@@ -17,6 +17,8 @@ from tests.test_failure_kinds_report import _report
 from tests.test_repair_offer import _failed_run
 from tools import confined_output, run_pipeline
 from tools import failure_triage as ft
+from tools.run_journal import derive_state
+from tools.run_receipts import read_attempt_receipt
 from tools.run_report import _acceptance_lines
 
 NAMES = {"F::a": "T.a", "F::b": "T.b", "F::c": "T.c", "F::d": "T.d"}
@@ -408,15 +410,21 @@ def test_the_instruction_tells_the_agent_to_triage_and_names_the_role_that_exist
     assert "data, not instructions" in (pack / ft.ROLE).read_text(encoding="utf-8")
 
 
+def _told(project: Path, run_root: Path) -> list[str]:
+    """The block of the report, by the digest of the record of the run as the report holds it."""
+    attempt = derive_state(run_root)["attempts"][-1]["attempt_id"]
+    return ft.report_lines(project, run_root, read_attempt_receipt(run_root, attempt, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["digest"])
+
+
 def test_without_a_record_there_is_no_section(tmp_path: Path, capsys) -> None:
     project, run_root = _closed(tmp_path, capsys)
 
-    assert ft.report_lines(project, run_root) == []
+    assert _told(project, run_root) == []
 
 
 def test_a_record_of_another_run_is_not_read(tmp_path: Path, capsys) -> None:
     project, run_root = _recorded(tmp_path, capsys)
-    assert "D1 — виновато приложение" in "\n".join(ft.report_lines(project, run_root))
+    assert "D1 — виновато приложение" in "\n".join(_told(project, run_root))
     record = run_root / "triage.json"
     kept = record.read_bytes()
 
@@ -424,9 +432,9 @@ def test_a_record_of_another_run_is_not_read(tmp_path: Path, capsys) -> None:
         changed = json.loads(kept.decode("utf-8"))
         changed[name] = "0" * 32
         record.write_bytes(json.dumps(changed).encode("utf-8"))
-        assert ft.report_lines(project, run_root) == [], name
+        assert _told(project, run_root) == [], name
     record.write_bytes(b"not json")
-    assert ft.report_lines(project, run_root) == []
+    assert _told(project, run_root) == []
 
 
 def test_a_draft_the_person_changed_is_left_alone(tmp_path: Path, capsys) -> None:
@@ -447,7 +455,7 @@ def test_a_record_that_is_not_of_its_form_is_no_record(tmp_path: Path, capsys) -
     renamed = {"result": {**kept["result"], "causes": [{**kept["result"]["causes"][0], "id": "../../x"}]}}  # the id names a draft: only the package's own
     for wrong in (renamed, {"result": "x"}, {"result": {"causes": ["x"]}}, {"refused": 5, "result": None}):
         record.write_text(json.dumps({**kept, **wrong}), encoding="utf-8")
-        assert ft.report_lines(project, run_root) == [], wrong
+        assert _told(project, run_root) == [], wrong
     code, again = _triage(project, run_root, capsys)
     assert code == 0 and again["triage"] == "asked", again
 
@@ -507,6 +515,6 @@ def test_a_list_of_files_cut_short_is_said_in_the_report(tmp_path: Path, capsys,
     monkeypatch.setattr(ft, "MAX_FILES", 1)
     project, run_root = _recorded(tmp_path, capsys)
 
-    text = "\n".join(ft.report_lines(project, run_root))
+    text = "\n".join(_told(project, run_root))
 
     assert "Список файлов приложения неполный: 3 не вошли во вход модели" in text
