@@ -20,7 +20,7 @@ from typing import Any, Mapping, Sequence
 from tools import doc_pictures, execution_gate, run_lock
 from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, is_temporary_of, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
-from tools.doc_sections import ANSWERS_NAME, is_answers_file
+from tools.doc_sections import ANSWERS_NAME, SECTION_JOIN, headings, is_answers_file
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
@@ -1503,8 +1503,6 @@ def secret_warnings(project: Path, docs: list[str] | None, exclusions: Sequence[
 
 def twin_heading_warnings(project: Path, docs: list[str] | None) -> list[str]:
     """``--docs path#Section`` takes the first heading of that title: said where the file has more than one, so the person knows which section the run reads."""
-    from tools.doc_sections import SECTION_JOIN, headings
-
     if not docs:
         return []
     entries, _raw, texts = _docs_full(project, docs)
