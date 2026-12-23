@@ -2,6 +2,7 @@
 the address of a stand is a variable, nothing is sent or run by the package."""
 from __future__ import annotations
 
+import copy
 import json
 import re
 import shlex
@@ -11,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_canon import canonical_fixture
+from tools.canonical_document import require_valid_canonical_document
 from tools.case_projections import request_block
 from tools.collection_postman import build, render, safe_pattern
 
@@ -23,8 +26,11 @@ HOSTILE = ["{{slug}}", "{{$guid}}", "{{vault:x}}", "{% file 'x' %}", "{# x #}"]
 PAY = '");alert(1);//`${process.exit()}</script>\u2028\\'
 
 
-def _in(order: int, target: dict, source: dict, kind: str = "string") -> dict:
-    return {"input_id": f"IN-{order}", "display_order": order, "target": {"sensitive": source["kind"] == "secret_handle", **target}, "source": source, "semantic_type": {"kind": "json", "type": kind}}
+def _in(order: int, target: dict, source: dict, kind: str | None = None) -> dict:
+    said = {type(None): "null", bool: "boolean", int: "integer", float: "number", str: "string", list: "array", dict: "object"}
+    kind = kind or (said[type(source["value"])] if source["kind"] == "literal" else "string")
+    return {"input_id": f"INPUT-{order}", "display_order": order, "target": {"sensitive": source["kind"] == "secret_handle", **target}, "source": source, "semantic_type": {"kind": "json", "type": kind},
+            **({"type_provenance": ["a:1"]} if source["kind"] in ("fixture", "environment", "secret_handle") else {})}
 
 
 def _lit(value) -> dict:
@@ -35,7 +41,7 @@ def _from(step: str, output: str) -> dict:
     return {"kind": "step_output", "step_id": step, "output_id": output}
 
 
-def _at(order: int, location: str, name: str, source: dict, kind: str = "string") -> dict:
+def _at(order: int, location: str, name: str, source: dict, kind: str | None = None) -> dict:
     target = {"location": location, "pointer": name} if location == "body" else {"location": location, "name": name}
     return _in(order, target, source, kind)
 
@@ -45,33 +51,105 @@ def _http(method: str, path: str) -> dict:
 
 
 def _step(order: int, method: str, path: str, *inputs: dict, action: str = "Шаг", outputs: list | None = None, expect: list | None = None, operation: dict | None = None) -> dict:
-    return {"step_id": f"STEP-{order}", "display_order": order, "action": action, "test_data": "", "manual_only": False, "manual_reason": None, "automation_blockers": [],
-            "operation": operation or _http(method, path), "inputs": list(inputs), "outputs": outputs or [], "expectations": expect or []}
+    return {"step_id": f"STEP-{order}", "display_order": order, "action": action, "test_data": "—", "manual_only": True, "manual_reason": None, "automation_blockers": [],
+            "operation": operation or _http(method, path), "inputs": list(inputs), "outputs": outputs or [],
+            "expectations": expect or [{"expectation_id": "EXP-1", "display_order": 1, "text": "Ответ получен.", "assertions": []}]}
 
 
 def _out(name: str, pointer: str) -> dict:
     return {"output_id": name, "display_order": 1, "source": {"kind": "http_body", "pointer": pointer}, "semantic_type": {"kind": "json", "type": "string"}, "type_provenance": ["a:1"]}
 
 
-def _check(actual: dict, operator: str, value=None) -> dict:
+def _result(name: str) -> dict:
+    return {"output_id": name, "display_order": 1, "source": {"kind": "project_result", "name": name}, "semantic_type": {"kind": "json", "type": "string"}}
+
+
+def _check(actual: dict, operator: str, value=None, expected: dict | None = None) -> dict:
     row = {"assertion_id": "ASSERT-1", "display_order": 1, "actual": actual, "operator": operator}
-    return {"expectation_id": "EXP-1", "display_order": 1, "text": "Ожидается", "assertions": [row if value is None else {**row, "expected": _lit(value)}]}
+    expected = expected or (None if value is None else _lit(value))
+    return {"expectation_id": "EXP-1", "display_order": 1, "text": "Ожидается", "assertions": [{**row, "expected": expected} if expected else row]}
 
 
-def _body(pointer: str) -> dict:
-    return {"kind": "http_body", "pointer": pointer, "semantic_type": {"kind": "json", "type": "string"}, "type_provenance": ["a:1"]}
+def _regex(pattern: str) -> dict:
+    return {"kind": "regex", "dialect": "portable-regex-v1", "pattern": pattern}
+
+
+def _body(pointer: str, kind: str = "string") -> dict:
+    return {"kind": "http_body", "pointer": pointer, "semantic_type": {"kind": "json", "type": kind}, "type_provenance": ["a:1"]}
 
 
 def _case(order: int, *steps: dict, title: str = "Кейс", setup: list | None = None, preconditions: list | None = None) -> dict:
-    return {"case_id": f"TC-{order}", "display_order": order, "title": title, "preconditions": preconditions or [], "steps": list(steps), **({"setup": setup} if setup else {})}
+    return {**canonical_fixture()["test_cases"][0], "case_id": f"TC-{order}", "display_order": order, "title": title, "preconditions": preconditions or [], "steps": list(steps),
+            **({"setup": setup} if setup else {})}
 
 
-def _doc(*cases: dict) -> dict:
-    return {"schema_version": "1.0.0", "document_id": "TCDOC-1", "metadata": {"subject": {"name": "Набор"}}, "test_cases": list(cases)}
+def _shaped(pairs: list) -> object:
+    """The JSON of ``(pointer, value)`` pairs, as a person writes the body of a request or of an answer."""
+    root: dict = {}
+    for pointer, value in pairs:
+        *head, last = [token.replace("~1", "/").replace("~0", "~") for token in pointer.split("/")[1:]]
+        holder = root
+        for token in head:
+            holder = holder.setdefault(token, {})
+        holder[last] = value
+    return root
 
 
-def _file(*cases: dict) -> tuple[dict, str, dict]:
-    collection, totals = build(_doc(*cases))
+def _written(step: dict) -> None:
+    """The texts a person reads, as the package's check wants them beside the machine contract: a step with checks is not manual, an HTTP one shows its bodies and its status."""
+    checked = any(expectation["assertions"] for expectation in step["expectations"])
+    step.update(manual_only=not checked, manual_reason=None if checked else "Проверяет человек.")
+    if not checked or step["operation"]["kind"] != "http":
+        return
+    body = [(item["target"]["pointer"], item["source"].get("value", "<значение>")) for item in step["inputs"] if item["target"]["location"] == "body"]
+    step["test_data"] = json.dumps(_shaped(body), ensure_ascii=False, indent=2) if body else "Тело запроса отсутствует."
+    for expectation in step["expectations"]:
+        answer = [(row["actual"]["pointer"], row["expected"]["value"] if row["operator"] == "equals" and row["expected"]["kind"] == "literal" else "<значение>")
+                  for row in expectation["assertions"] if row["actual"]["kind"] == "http_body" and row["operator"] != "not_exists"]
+        status = "".join(f"\n\nHTTP {row['expected']['value']} OK" for row in expectation["assertions"] if row["actual"]["kind"] == "http_status")
+        expectation["text"] = "Ответ получен." + status + ("\n" + json.dumps(_shaped(answer), ensure_ascii=False, indent=2) if answer else "")
+
+
+def _doc(*cases: dict, valid: bool = True) -> dict:
+    """A canonical document of *cases* that the package's own check takes (``valid=False``: the builder holds on a document the check refuses too).  The ids are made unique in the
+    document and every list is numbered in its order, as the check wants."""
+    document = {**canonical_fixture(), "test_cases": [copy.deepcopy(case) for case in cases]}
+    capabilities = document["operation_capabilities"]
+    for case in document["test_cases"]:
+        number = case["display_order"]
+        steps, setups = case["steps"], case.get("setup", [])
+        renamed = {step["step_id"]: f"STEP-{number}-{place}" for place, step in enumerate(steps, 1)}
+        renamed |= {setup["setup_id"]: f"SETUP-{number}-{place}" for place, setup in enumerate(setups, 1)}
+        for place, step in enumerate([*setups, *steps], 1):
+            key = "setup_id" if "setup_id" in step else "step_id"
+            step[key], step["display_order"] = renamed[step[key]], int(renamed[step[key]].rsplit("-", 1)[1])
+            sources = [item["source"] for item in step["inputs"]] + [row[side] for expectation in step.get("expectations", []) for row in expectation["assertions"] for side in ("actual", "expected") if side in row]
+            for source in sources:
+                for reference in ("step_id", "setup_id"):
+                    if reference in source:
+                        source[reference] = renamed[source[reference]]
+            for order, item in enumerate(step["inputs"], 1):
+                item.update(input_id=f"INPUT-{number}-{place}-{order}", display_order=order)
+            for order, expectation in enumerate(step.get("expectations", []), 1):
+                expectation.update(expectation_id=f"EXP-{number}-{place}-{order}", display_order=order)
+                for rank, row in enumerate(expectation["assertions"], 1):
+                    row.update(assertion_id=f"ASSERT-{number}-{place}-{order}-{rank}", display_order=rank)
+            if step["operation"]["kind"] == "project_action":
+                step["operation"]["capability_id"] = f"CAP-{len(capabilities) + 1:03}"
+                arguments = sorted(({"name": item["target"]["name"], "semantic_type": item["semantic_type"], "required": True} for item in step["inputs"]), key=lambda row: row["name"])
+                capabilities.append({"capability_id": step["operation"]["capability_id"], "adapter": "adapter", "action": f"call_{len(capabilities)}", "provenance": ["a:1"], "arguments": arguments,
+                                     "results": [{"name": output["source"]["name"], "semantic_type": output["semantic_type"]} for output in step["outputs"]]})
+            if "expectations" in step:
+                _written(step)
+    if any(case.get("setup") for case in cases):
+        document["schema_version"] = "1.2.0"
+    if valid:
+        require_valid_canonical_document(document)
+    return document
+
+
+def _file(*cases: dict, valid: bool = True) -> tuple[dict, str, dict]:
+    collection, totals = build(_doc(*cases, valid=valid))
     return collection, render(collection).decode("utf-8"), totals
 
 
@@ -90,7 +168,7 @@ def _scripts(collection: dict, listen: str = "test") -> list[str]:
 
 def test_a_folder_a_case_in_the_order_of_the_document_with_the_preparations_first() -> None:
     setup = [{"setup_id": "SETUP-1", "display_order": 1, "precondition_index": 0, "operation": _http("POST", "/owners"), "inputs": [], "outputs": []}]
-    collection, _text, _totals = _file(_case(1, _step(2, "GET", "/a2"), _step(1, "GET", "/a1"), title="Первый", setup=setup, preconditions=["Есть владелец", "Открыта база"]),
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", "/a1"), _step(2, "GET", "/a2"), title="Первый", setup=setup, preconditions=["Есть владелец", "Открыта база"]),
                                        _case(2, _step(1, "GET", "/b"), title="Второй"))
     first, second = collection["item"]
     assert (first["name"], second["name"]) == ("ТК-1 · Первый", "ТК-2 · Второй")
@@ -131,17 +209,20 @@ def test_no_template_opening_of_a_literal() -> None:
         steps.append(_step(order + 20, "POST", "", operation={"kind": "project_action", "capability_id": "CAP-1"}, action=bad))
         steps[-1]["inputs"] = [_in(1, {"location": "arg", "name": "method"}, _lit("POST")), _in(2, {"location": "arg", "name": "path"}, _lit("/a" + bad.replace(" ", ""))),
                                _in(3, {"location": "arg", "name": "body"}, _lit({"x": bad, bad: 1}))]
+        steps.append(copy.deepcopy(steps[-1]) | {"step_id": f"STEP-{order + 30}", "display_order": order + 30})
+        steps[-1]["inputs"][1] = _in(2, {"location": "arg", "name": "path"}, _lit("/c"))
     collection, text, _totals = _file(_case(1, *steps, title=" ".join(HOSTILE), preconditions=HOSTILE))
     left = OURS.sub("", text)
     assert [mark for mark in OPENINGS if mark in left] == []
     sent = [item["request"] for item in _requests(collection)]
     assert [json.loads(item["body"]["raw"])["x"] for item in sent if item["url"].startswith("{{base_url}}/a/")] == HOSTILE  # the stand gets the literal as it is
+    assert [json.loads(item["body"]["raw"])["x"] for item in sent if item["url"] == "{{base_url2}}/c"] == HOSTILE
 
 
 def test_a_variable_is_a_name_of_the_code_and_stands_for_one_thing() -> None:
-    first = _case(1, _step(1, "POST", "/a", outputs=[_out("id x", "/id")]), _step(2, "GET", "/a/{id}", _at(1, "path", "id", _from("STEP-1", "id x")),
+    first = _case(1, _step(1, "POST", "/a", outputs=[_out("id.x", "/id")]), _step(2, "GET", "/a/{id}", _at(1, "path", "id", _from("STEP-1", "id.x")),
                   _at(2, "query", "f", {"kind": "fixture", "name": "x}}{{vault:db"})))
-    second = _case(2, _step(1, "POST", "/a", outputs=[_out("id x", "/id")]), _step(2, "GET", "/a/{id}", _at(1, "path", "id", _from("STEP-1", "id x"))))
+    second = _case(2, _step(1, "POST", "/a", outputs=[_out("id.x", "/id")]), _step(2, "GET", "/a/{id}", _at(1, "path", "id", _from("STEP-1", "id.x"))))
     collection, text, _totals = _file(first, second)
     used = re.findall(r"\{\{([^{}]*)\}\}", "\n".join(item["request"]["url"] for item in _requests(collection)))
     assert all(re.fullmatch(r"[A-Za-z0-9_]+", name) for name in used) and {"tk1_s1_1_u", "tk2_s1_1_u", "fix1"} <= set(used)
@@ -155,7 +236,7 @@ def test_a_literal_with_a_mark_of_the_builder_gives_no_request() -> None:
 
 @pytest.mark.parametrize("path", ["//evil.example/x", "/a/../b", "/a/%2e%2e/b", "/a\\b", "/a b", "/a#f", "/a/{x y}", "/a/{unfilled}", "http://x.example/a", "/a/./b", "/a//b", "a/b", "/a<b", "/a?x=1#y"])
 def test_a_path_that_leaves_the_stand_or_its_folder_gives_no_request(path: str) -> None:
-    collection, _text, _totals = _file(_case(1, _step(1, "GET", path)))
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", path)), valid=False)
     assert _requests(collection) == []
 
 
@@ -208,22 +289,24 @@ def test_the_requests_that_delete_are_counted_with_their_cases() -> None:
 
 
 def test_a_variable_the_person_writes_by_hand_is_named_and_never_unset() -> None:
-    manual = _step(1, "POST", "", operation={"kind": "project_action", "capability_id": "CAP-1"}, outputs=[_out("id", "/id")])
+    manual = _step(1, "POST", "", operation={"kind": "project_action", "capability_id": "CAP-1"}, outputs=[_result("id")])
     collection, _text, _totals = _file(_case(1, manual, _step(2, "GET", "/a/{id}", _at(1, "path", "id", _from("STEP-1", "id")))))
     assert "tk1_s1_1_u" in collection["item"][0]["description"]["content"]
     assert not [script for script in _scripts(collection, "prerequest") if "unset" in script]
 
 
 def test_the_run_label_is_one_variable_the_collection_makes_itself() -> None:
-    collection, text, _totals = _file(_case(1, _step(1, "POST", "/a", _at(1, "body", "/x", _lit("имя-{<метка прогона>")), expect=[_check(_body("/x"), "equals", "имя-<метка прогона>")])))
+    expect = [_check(_body("/x"), "equals", "имя-<метка прогона>"), _check(_body("/x"), "matches", expected=_regex("^имя-<метка прогона>$"))]
+    collection, text, _totals = _file(_case(1, _step(1, "POST", "/a", _at(1, "body", "/x", _lit("имя-{<метка прогона>")), expect=expect)))
     assert "{{{" not in text and _requests(collection)[0]["request"]["body"]["raw"].endswith('{{run_label}}"}')
-    assert 'pm.collectionVariables.set("run_label"' in _scripts(collection, "prerequest")[0] and 'join(pm.collectionVariables.get("run_label"))' in _scripts(collection)[0]
+    assert 'pm.collectionVariables.set("run_label"' in _scripts(collection, "prerequest")[0]
+    assert [line.count('join(pm.collectionVariables.get("run_label"))') for line in _scripts(collection)[0].splitlines() if "pm.test(" in line][-2:] == [1, 1]
 
 
 def test_a_text_of_a_document_is_shown_as_text_and_a_token_in_it_is_not_shown() -> None:
     hostile = "![x](http://evil.example/p.png) <img src=x> a\u202eb"
     jwt = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlMTIzNDU2Nzg5"
-    step = _step(1, "GET", "/a", action="Вызвать с " + jwt, expect=[_check(_body("/t"), "equals", {"t": jwt})])
+    step = _step(1, "GET", "/a", action="Вызвать с " + jwt, expect=[_check(_body("/t", "object"), "equals", {"t": jwt})])
     collection, text, _totals = _file(_case(1, step, title=hostile, preconditions=[hostile]))
     said = collection["item"][0]["description"]["content"]
     assert jwt not in text and "\u202e" not in text and not re.search(r"(?<!\\)<img|!\[x\]\(", said)
@@ -233,9 +316,16 @@ def test_a_text_of_a_document_is_shown_as_text_and_a_token_in_it_is_not_shown() 
 @pytest.mark.parametrize("pattern, kept", [("(a+)+$", False), ("(?i)a", False), ("a++", False), ("a\\Z", False), ("(a)\\1", False), ("a*b*c*", False), ("x" * 201, False), ("^[a-z]+$", True),
                                            ("(?:ab){2}", False), ("(?:ab)?c", True), ("\\d{3}-\\d{4}", True)])
 def test_a_pattern_that_can_run_for_ever_or_read_otherwise_is_left_to_the_person(pattern: str, kept: bool) -> None:
-    collection, _text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[_check(_body("/x"), "matches", pattern)])))
+    collection, text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[_check(_body("/x"), "matches", expected=_regex(pattern))])))
     script = "".join(_scripts(collection))
+    assert "sec1" not in text  # a pattern is not a secret the person writes
     assert safe_pattern(pattern) is kept and ("new RegExp" in script) is kept and ("Проверить глазами" in _requests(collection)[0]["request"].get("description", {}).get("content", "")) is (not kept)
+
+
+def test_a_check_no_script_reads_is_left_to_the_person_and_makes_no_variable() -> None:
+    schema = {"kind": "schema_ref", "uri": "schemas/a.json", "sha256": "sha256:" + "a" * 64, "draft": "2020-12", "provenance": ["a:1"]}
+    collection, text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[_check(_body("/x", "object"), "schema_matches", expected=schema)])))
+    assert _scripts(collection) == [] and "Проверить глазами" in _requests(collection)[0]["request"]["description"]["content"] and "sec1" not in text
 
 
 def test_a_script_holds_the_data_of_a_document_as_literals_only() -> None:
