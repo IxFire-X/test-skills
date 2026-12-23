@@ -857,22 +857,65 @@ def _secret_header(name: str, legend: dict[str, str]) -> str:
     return "{{" + name + "}}"
 
 
-def _http_parts(step: dict[str, Any], display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str]) -> tuple[str, str, list[tuple[str, str]], str | None] | None:
+class RequestWriter:
+    """What the builders of a request write for each value of the machine layer — the curl line of the CSV and the collection of Postman (``collection_postman``) differ
+    here alone.  This one is the curl line: every literal as it is, a variable by the name the record gives it."""
+
+    def __init__(self, display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str]) -> None:
+        self.display_orders, self.setups, self.legend = display_orders, setups, legend
+
+    def base(self, name: str, line: str) -> str:
+        """The address of a service, the first thing of a URL."""
+        self.legend.setdefault(name, line)
+        return "{{" + name + "}}"
+
+    def variable(self, source: dict[str, Any], place: str) -> str:
+        """The variable of a value the request cannot carry, at *place*: ``path``, ``query``, ``header``, ``body`` (a member) or ``whole`` (the whole body)."""
+        return _variable(source, self.display_orders, self.setups, self.legend)
+
+    def secret_name(self, name: str) -> bool:
+        return _SECRET_HEADER.search(name) is not None
+
+    def secret_header(self, name: str, source: dict[str, Any]) -> str:
+        return _secret_header(name, self.legend)
+
+    def segment(self, value: Any) -> str:
+        """A literal that fills a ``{name}`` of the path."""
+        return quote(_literal_url_value(value), safe="")
+
+    def pair(self, name: str, value: Any) -> str:
+        """``name=value`` of the query."""
+        return urlencode([(name, _literal_url_value(value))])
+
+    def text(self, value: Any) -> str:
+        """A literal where nothing can be escaped: a header, a field of a form, the path of a project action."""
+        return _literal_url_value(value)
+
+    def dumps(self, value: Any) -> str:
+        """The JSON body of an ``http`` operation."""
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    def dumps_whole(self, value: Any) -> str:
+        """The body a project action holds as one literal."""
+        return _compact_json(value)
+
+
+def _http_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, list[tuple[str, str]], str | None] | None:
     """Method, URL, headers and JSON body of an ``http`` operation; None when its body cannot be put together from the pointers."""
     operation = step["operation"]
-    base = operation["base_url_source"]["name"]
-    legend.setdefault(base, f"адрес стенда (переменная окружения {base})")
+    name = operation["base_url_source"]["name"]
+    base = writer.base(name, f"адрес стенда (переменная окружения {name})")
     path, query, headers, body, sentinels = operation["path"], [], [], None, {}
     for item in sorted(step["inputs"], key=lambda row: row["display_order"]):
         target, source = item["target"], item["source"]
         literal = source["kind"] == "literal"
-        value = source["value"] if literal else _variable(source, display_orders, setups, legend)
+        value = source["value"] if literal else writer.variable(source, target["location"])  # a variable is named in the legend even where a secret header takes its place
         if target["location"] == "path":
-            path = path.replace("{" + target["name"] + "}", quote(_literal_url_value(value), safe="") if literal else value)
+            path = path.replace("{" + target["name"] + "}", writer.segment(value) if literal else value)
         elif target["location"] == "query":
-            query.append(urlencode([(target["name"], _literal_url_value(value))]) if literal else urlencode([(target["name"], "")]) + value)
+            query.append(writer.pair(target["name"], value) if literal else urlencode([(target["name"], "")]) + value)
         elif target["location"] == "header":
-            headers.append((target["name"], _secret_header(target["name"], legend) if _SECRET_HEADER.search(target["name"]) else _literal_url_value(value) if literal else value))
+            headers.append((target["name"], writer.secret_header(target["name"], source) if writer.secret_name(target["name"]) else writer.text(value) if literal else value))
         else:
             tokens = [token.replace("~1", "/").replace("~0", "~") for token in target["pointer"].split("/")[1:]]
             if not literal:  # the variable goes into the body after the dump: bare for a number, quoted for a string
@@ -894,14 +937,14 @@ def _http_parts(step: dict[str, Any], display_orders: dict[str, int], setups: di
         return None
     text = None
     if body is not None:
-        text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+        text = writer.dumps(body)
         for sentinel, variable in sentinels.items():
-            text = text.replace(json.dumps(sentinel, ensure_ascii=False), variable)
+            text = text.replace(writer.dumps(sentinel), variable)
         headers.append(("Content-Type", "application/json"))
-    return operation["method"], "{{" + base + "}}" + path + ("?" + "&".join(query) if query else ""), headers, text
+    return operation["method"], base + path + ("?" + "&".join(query) if query else ""), headers, text
 
 
-def _action_parts(step: dict[str, Any], display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str]) -> tuple[str, str, list[tuple[str, str]], str | None, list[str]] | None:
+def _action_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, list[tuple[str, str]], str | None, list[str]] | None:
     """Method, URL, headers, body and form fields of a project action of the strict form; None for any other action (its helper builds the request)."""
     args = {item["target"].get("name"): item["source"] for item in step["inputs"]}
     if any(item["target"]["location"] != "arg" for item in step["inputs"]) or not {"method", "path"} <= set(args) or set(args) - _REQUEST_ARGS:
@@ -911,7 +954,7 @@ def _action_parts(step: dict[str, Any], display_orders: dict[str, int], setups: 
         return None
     if not path["value"].startswith("/") or _TEMPLATE.search(path["value"]):
         return None
-    legend.setdefault("baseUrl", "адрес стенда")
+    base = writer.base("baseUrl", "адрес стенда")
     query, form, headers, body = [], [], [], None
     for name in ("params", "parameters", "query"):
         source = args.get(name)
@@ -919,50 +962,61 @@ def _action_parts(step: dict[str, Any], display_orders: dict[str, int], setups: 
             continue
         if source["kind"] != "literal" or not isinstance(source["value"], dict):
             return None
-        pairs = [(key, _literal_url_value(item)) for key, value in source["value"].items() for item in (value if isinstance(value, list) else [value])]
+        pairs = [(key, item) for key, value in source["value"].items() for item in (value if isinstance(value, list) else [value])]
         if name == "query" or method["value"] in {"GET", "HEAD"}:
-            query.append(urlencode(pairs))
+            query.append("&".join(writer.pair(key, item) for key, item in pairs))
         else:
-            form.extend(f"{key}={value}" for key, value in pairs)  # --data-urlencode encodes the value itself
+            form.extend(f"{key}={writer.text(item)}" for key, item in pairs)  # --data-urlencode encodes the value itself
     if "headers" in args:
         if args["headers"]["kind"] != "literal" or not isinstance(args["headers"]["value"], dict):
             return None
-        headers = [(key, _secret_header(key, legend) if _SECRET_HEADER.search(key) else _literal_url_value(value)) for key, value in args["headers"]["value"].items()]
+        headers = [(key, writer.secret_header(key, args["headers"]) if writer.secret_name(key) else writer.text(value)) for key, value in args["headers"]["value"].items()]
     if "body" in args:
         source = args["body"]
         if form or source["kind"] == "literal" and not isinstance(source["value"], (dict, list)):
             return None
-        body = _compact_json(source["value"]) if source["kind"] == "literal" else _variable(source, display_orders, setups, legend)
+        body = writer.dumps_whole(source["value"]) if source["kind"] == "literal" else writer.variable(source, "whole")
         headers.append(("Content-Type", "application/json"))
-    target = path["value"] + ("&" if "?" in path["value"] else "?") + "&".join(item for item in query if item) if any(query) else path["value"]
-    return method["value"], "{{baseUrl}}" + target, headers, body, form
+    address = writer.text(path["value"])
+    target = address + ("&" if "?" in path["value"] else "?") + "&".join(item for item in query if item) if any(query) else address
+    return method["value"], base + target, headers, body, form
 
 
-def request_block(step: dict[str, Any], display_orders: dict[str, int], case: dict[str, Any]) -> str | None:
-    """The approved block «Запрос curl …» of an HTTP step: the head, one curl line and the legend of its variables; None when the
-    machine layer does not say the whole request (no block is better than a wrong request)."""
+def request_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, list[tuple[str, str]], str | None, list[str]] | None:
+    """Method, URL, headers, body and form fields of a step as *writer* writes its values; None when the machine layer does not say the whole request (no request is better than a
+    wrong one) or when a part of it would become another header or argument."""
     operation = step["operation"]
     if operation is None:
         return None
-    setups = {item["setup_id"]: item["precondition_index"] for item in case.get("setup") or []}
-    legend: dict[str, str] = {}
     if operation["kind"] == "http":
-        parts = _http_parts(step, display_orders, setups, legend)
-        form: list[str] = []
+        parts = _http_parts(step, writer)
         if parts is None:
             return None
-        method, url, headers, body = parts
+        method, url, headers, body, form = (*parts, [])
     else:
-        action = _action_parts(step, display_orders, setups, legend)
+        action = _action_parts(step, writer)
         if action is None:
             return None
         method, url, headers, body, form = action
     if not all(_HTTP_TOKEN.fullmatch(name) for name in [*(name for name, _value in headers), *(field.split("=", 1)[0] for field in form)]):
         return None  # a name from the canon of the model: «@» before «=» or at the head of -H makes curl read a local file
+    said = " ".join((method, url, *(f"{name}: {value}" for name, value in headers), body or "", *form))
+    if "\r" in said or "\n" in said:
+        return None  # one line each: a line break in a header, the path, the query or a form value would make another header or argument
+    return method, url, headers, body, form
+
+
+def request_block(step: dict[str, Any], display_orders: dict[str, int], case: dict[str, Any]) -> str | None:
+    """The approved block «Запрос curl …» of an HTTP step: the head, one curl line and the legend of its variables; None when
+    ``request_parts`` gives none."""
+    setups = {item["setup_id"]: item["precondition_index"] for item in case.get("setup") or []}
+    legend: dict[str, str] = {}
+    parts = request_parts(step, RequestWriter(display_orders, setups, legend))
+    if parts is None:
+        return None
+    method, url, headers, body, form = parts
     line = ["curl", "-X", method, _shell(url), *(word for name, value in headers for word in ("-H", _shell(f"{name}: {value}")))]
     line += ["--data-raw", _shell(body)] if body is not None else [word for field in form for word in ("--data-urlencode", _shell(field))]
-    if "\r" in " ".join(line) or "\n" in " ".join(line):
-        return None  # one curl line: a line break in a header, the path, the query or a form value would make another header or argument
     # the address of the stand first, then the variables in the order of the request
     names = sorted(legend, key=lambda name: not legend[name].startswith("адрес стенда"))
     return "\n".join((REQUEST_HEAD, " ".join(line), "; ".join("{{" + name + "}} — " + legend[name] for name in names) + "."))
