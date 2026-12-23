@@ -30,7 +30,7 @@ UPDATED = "Пакет обновился после того прогона. С�
 PROFILE = "cases-only-v1"
 KIND_WORDS = {"neg": "проверки отказа", "edge": "проверки границы", "pos": "проверки обычного случая", "none": "ни одной проверки"}  # «закрывает пропуск: у LIST-2 не было …»
 NOTES_SHOWN, NOTE_CHARS = 10, 300  # the notes of the review to the base the report carries
-TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--reference", "--pause")  # what a complement takes from its source: not given beside --complement
+TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--check", "--reference", "--pause")  # what a complement takes from its source: not given beside --complement
 
 
 class ComplementRefused(ValueError):
@@ -65,11 +65,11 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
         raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} Нет такого прогона.")
     try:
         with as_recorded(run):  # its documents may have changed since: compared apart
-            source = model_inputs.run_source(project, run_id, wait=wait)
-            manifest = read_run(source["root"])["manifest"]
+            manifest = read_run(run)["manifest"]  # its kind first: a run of a check holds no answers a source is made of
             request = manifest.get("scan_request") or {}
             why = kind_refused({"profile": manifest.get("policy_profile"), "check": request.get("check"), "cases": request.get("cases")})
-            if not why and source["attempt"].get("state") != "TERMINAL":
+            source = None if why else model_inputs.run_source(project, run_id, wait=wait)
+            if source is not None and source["attempt"].get("state") != "TERMINAL":
                 why = "Тот прогон не закрыт: сначала `finish`."
             accepted = not why and source["verdict"] in (*model_inputs.ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ")
             effective = read_effective_canonical_if_present(source["root"], str(source["attempt"]["attempt_id"])) if accepted else None
