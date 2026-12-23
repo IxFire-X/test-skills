@@ -1794,6 +1794,7 @@ scan_request = _scan_request
 open_run_of = _open_run_of
 run_in_progress = _run_in_progress
 scan_command = _scan_command
+left_mark = _left_mark
 module_warnings = _module_warnings
 inventory_invalid_detail = _inventory_invalid_detail
 scan_context_plan = _scan_context_plan

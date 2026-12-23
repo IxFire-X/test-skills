@@ -863,6 +863,12 @@ FAMILY_NAMES = {"FIX_ANSWER": "исправить ответ", "FOLLOW_NEXT": "�
 FOLLOW_UNNAMED_HUMAN = "Агент вызвал не тот шаг. Делать ничего не нужно: он сам посмотрит, что дальше."
 # the one thing left after ``report``, said by its answer and by ``status`` of a closed run whose report is current
 REPORT_ASK = "Готово, отчёт: {path}."
+# «продолжай» where the code cannot choose a run (``tools.open_runs``); the first two are the lead's words (23.12)
+CONTINUE_SEVERAL = "Незаконченных прогонов несколько. Назовите, какой продолжить."
+CONTINUE_OFFER = "Незаконченных прогонов нет. Начать новый по тем же документам: {docs}, режим «{mode}»?"
+CONTINUE_NOTHING = "Назовите документ с требованиями — начнём новый прогон."
+CONTINUE_UNREADABLE = "Не читаются, пропущены прогоны: {ids}."
+MODE_WORDS = {"cases": "Только кейсы", "autotests": "Кейсы и автотесты", "check": "Проверка"}
 # the one thing of the person after ``materialize``: ``next`` of its answer (``ingest``) is for afterwards
 MATERIALIZED_ASK = "Запустите тесты показанной командой и напишите, когда они отработают."
 

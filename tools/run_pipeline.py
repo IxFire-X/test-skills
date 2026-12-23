@@ -5,13 +5,14 @@ from __future__ import annotations
 import functools
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import hashlib
 import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import call_trace, change_check, check_run, complement, execution_gate
+from tools import call_trace, change_check, check_run, complement, execution_gate, open_runs
 from tools.fixes import REPORT_ASK, envelope_human, family_of, fix_for, named_human
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
@@ -872,7 +873,7 @@ def cmd_status(args: Any) -> int:
     # one block, so the run manifest is validated and the journal derived once; the answer is printed after
     # the block's final full journal check.
     with moved_project_allowed(), closure_cache():  # status of a moved project works (the final check of closure_cache too)
-        result = _status_result(project, args.run)
+        result = _status_result(project, args.run) if args.run else _continue_result(project)
     _print(result)
     return 0
 
@@ -956,6 +957,40 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     return _with_moved_note(result, project, root)
 
 
+def _continue_result(project: Path) -> dict[str, Any]:
+    """«Продолжай» (``status`` with no ``--run``): the one unfinished run as its ``status``; several — the person chooses; none — the new scan offered, to run after a yes."""
+    runs, unreadable = open_runs.found(project)
+    unfinished = [run for run in runs if run.unfinished]
+    if not execution_gate.mode_b_available():  # a delivery of cases only answers for no run with the automation
+        of_full = [run for run in unfinished if run.full]
+        unfinished = [run for run in unfinished if not run.full]
+        if of_full and not unfinished:
+            _refuse_run_of_full_delivery(SimpleNamespace(project=str(project), run=of_full[0].root.name))
+    answers = []
+    for run in unfinished:
+        try:
+            answers.append((run, _status_result(project, run.root.name)))
+        except (HostStop, OSError, KeyError, TypeError, ValueError) as error:  # one run that does not answer does not block the others
+            open_runs.refuse_busy(error)
+            unreadable.append(run.root.name)
+    live = [pair for pair in answers if pair[1]["state"] != "drift" and "project_moved" not in pair[1]]
+    answers = live or answers  # a run stopped by a changed file, or made in another folder, is no choice beside one that goes on
+    if not answers and runs and runs[0].closed and _current_report(runs[0].root) is None:  # the report of the last run is still to be built
+        answers = [(runs[0], _status_result(project, runs[0].root.name))]
+    if len(answers) == 1:
+        return open_runs.with_unreadable(answers[0][1], unreadable)
+    if answers:
+        named = [run for run, _result in answers[:open_runs.RUNS_SHOWN]]
+        commands = [f"{printed(sys.executable)} -m tools.run_pipeline status --project {printed(project)} --run {run.root.name}" for run in named]
+        return open_runs.with_unreadable(open_runs.several(named, commands), unreadable)
+    request = open_runs.offered(runs)
+    try:
+        command = _scan_command(project, request, extra=("--new-run",)) if request is not None else None
+    except (HostStop, KeyError, TypeError, ValueError, AttributeError):  # a value no shell takes as it is, or a request of another shape: the document is asked for
+        command = None
+    return open_runs.with_unreadable(open_runs.no_open(request, command), unreadable)
+
+
 def _current_report(root: Path) -> str | None:
     """The report of the run where it is not older than what the run records after it: its journal and the person's choice of cases (``select``)."""
     from tools.case_selection import RECORD  # above this module: up the layers only inside a function
@@ -1003,7 +1038,7 @@ def build_parser() -> JsonArgumentParser:
     finish_parser.add_argument("--abandon", choices=("STAGE_RETRY_EXHAUSTED", "ASSEMBLY_INVALID", "AUTOMATION_NOT_MATERIALIZABLE",
                                                      "LEFT_BEFORE_REVIEW"),
                                help="FaT-AB: close an automation chain that cannot go on, only where no other command closes it.")
-    status_parser.add_argument("--run", required=True, help="Exact durable run ID")
+    status_parser.add_argument("--run", help="Exact durable run ID; without it — the unfinished run of the project («продолжай»)")
     execution = execution_gate.load("exec_commands")  # exec (replaced), materialize and ingest exist only where their module does
     if execution is not None:
         execution.add_parsers(sub, shared)
