@@ -183,11 +183,12 @@ def test_a_check_run_cannot_close_as_ordinary(tmp_path: Path, monkeypatch: pytes
                                      **({"stage_instance_id": "assembly"} if event_type == "CANDIDATE_PUBLISHED" else {}))
 
 
-def test_an_ordinary_run_cannot_close_as_checked(tmp_path: Path) -> None:
+@pytest.mark.parametrize("kind", ["check-result", "check-answer", "check-second"])
+def test_an_ordinary_run_cannot_close_as_checked(tmp_path: Path, kind: str) -> None:
     root, attempt_id = new_run(tmp_path)
     before = step_events(root)
     with pytest.raises(ValueError, match="^CHECK_RUN_STEP"):
-        pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest="sha256:" + "d" * 64, kind="check-result")
+        pilot_state.append_event(root, "ARTIFACT_PUBLISHED", actor="controller", attempt_id=attempt_id, artifact_digest="sha256:" + "d" * 64, kind=kind)
     assert step_events(root) == before
 
 

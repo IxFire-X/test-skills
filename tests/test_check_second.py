@@ -163,3 +163,13 @@ def test_a_check_of_cases_without_a_document_is_asked_for_one(tmp_path: Path, ca
     code, told = _main(capsys, ["scan", "--project", str(project), "--check", "cases", "--cases", "cases/zephyr.csv"])
     assert code == 2 and "Кейсы я сравниваю с документом требований. Назовите файл с требованиями." in json.dumps(told, ensure_ascii=False), told
 
+
+@pytest.mark.parametrize("given", [{"P001": {"v": "снять"}}, {**VERDICTS, "P004": {"v": "снять"}}])
+def test_the_second_look_answers_every_remark_and_no_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], given: dict) -> None:
+    root = _checked(tmp_path, monkeypatch, capsys, _page(FINDINGS))
+    assert stage_call(capsys, "prepare", root, "check:second", "--fresh-context", "yes")[0] == 0
+    write_slot(root, "check:second", given)
+    code, told = stage_call(capsys, "submit", root, "check:second")
+    assert (code, told["code"]) == (2, "MODEL_STAGE_ARTIFACT_INVALID"), told
+    assert not (root / "check-second.json").exists()
+
