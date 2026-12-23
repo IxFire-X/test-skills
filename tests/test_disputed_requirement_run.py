@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import test_profile_flows as flows
-from tests import test_review_two_commands as review_flow
+from tests import helpers_review, test_profile_flows as flows
 from tests.helpers_review import candidate_file
 from tests.helpers_run import document_digest_of, put_json
 from tests.test_asked_without_case import _batch
@@ -36,7 +35,7 @@ def walked(cases_only_pack: Path, tmp_path_factory: pytest.TempPathFactory) -> d
     plan, context = (json.loads(Path(run[key]).read_bytes()) for key in ("plan", "context"))
     Path(run["fragments"][0]).write_bytes(json.dumps(_batch(plan, context, 0, canon=2, cased=[1], asked=[(2,)]), ensure_ascii=False).encode("utf-8"))
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(review_flow, "_verdict", _disputing)
+        patch.setattr(helpers_review, "verdict_file", _disputing)
         flows._cases_to_effective(cases_only_pack, run)
     project, root = run["project"], run["run_root"]
     said = _json("finish", "--project", str(project), "--run", root.name)

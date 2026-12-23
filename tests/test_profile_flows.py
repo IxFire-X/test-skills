@@ -188,7 +188,7 @@ def _cases_to_effective(pack: Path, run: dict, *, same_session: bool = False) ->
     """The generator batch by batch (``prepare``, the fragment in the slot, ``submit``; the last one assembles), the review the same way (``prepare``, the answer
     in the slot, ``submit``): the effective canonical of the run, read by the library.  No file of the candidate is on the disk when the review opens.
     ``same_session``: the review is of the same session (``--fresh-context no``; the run admitted SELF)."""
-    from tests.test_review_two_commands import _verdict
+    from tests.helpers_review import verdict_file as _verdict
     from tools.pilot_state import read_effective_canonical
 
     plan = json.loads(Path(run["plan"]).read_bytes())
