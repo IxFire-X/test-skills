@@ -1111,8 +1111,8 @@ def _automation_refusal(run_root: Path, attempt_id: str, effective: Mapping[str,
             return abandon
         if pilot_state.is_published(run_root, attempt_id, "generated-delta"):  # materialize is done (a part of it closes by the delta, above): saying it again was a circle
             raise FinalizationError("FINISH_FACT_UNDETERMINED: тесты уже разложены в проект, а отчётов сборки ещё нет — попытку закрывает ingest",
-                                    fix="запусти тесты командой command_text из ответа materialize (повторный materialize напечатает её снова), затем прими отчёты: "
-                                        "python -m tools.run_pipeline ingest --project <project> --run <run_id>; finish — только после ingest")
+                                    fix="покажи человеку команду из ответа materialize (command_text; повторный materialize напечатает её снова) — тесты запускает он, не агент; "
+                                        "когда скажет, что запустил, прими отчёты: python -m tools.run_pipeline ingest --project <project> --run <run_id>; finish — только после ingest")
         raise FinalizationError("FINISH_FACT_UNDETERMINED: автоматизация принята — тесты кладёт materialize, попытку закрывает ingest",
                                 fix="python -m tools.run_pipeline materialize --project <project> --run <run_id>; если materialize отказал из-за среды запуска, человек возвращает её (агент ничего не ставит); если не может — "
                                     "новый прогон: scan с теми же --module, --docs, --profile и флагом --new-run")

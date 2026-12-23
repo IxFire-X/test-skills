@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import io
 import json
 import re
@@ -14,7 +15,9 @@ import pytest
 from tests.helpers_project import python_project
 from tests.helpers_review import candidate_file, open_review, review_events, select_verdict
 from tests.helpers_run import generated_run, generator_run, paused_run, put_json, write_review_answer, write_slot
-from tests.test_p4_ingest import _human_run, _materialize, _project as _build_project
+from tests.test_abandon_closure import _scan_not_blocked
+from tests.test_p4_ingest import REPORT, _human_run, _junit, _materialize, _word, _project as _build_project
+from tests.test_rework_stage import STAGE as REWORK, _prepared_rework, _reworked
 from tools import api, run_pipeline
 
 
@@ -106,6 +109,7 @@ def test_finish_after_materialize_sends_to_the_build_and_ingest_not_to_materiali
     assert (code, refused["code"]) == (2, "FINISH_FACT_UNDETERMINED"), refused
     (command,) = _commands(refused["fix"])
     assert " ingest " in command and "command_text" in refused["fix"], refused["fix"]  # the tests lie in the project: run them, then take the reports
+    assert "покажи человеку" in refused["fix"] and "не агент" in refused["fix"], refused["fix"]  # the agent never runs the command of materialize (references/mode-b.md)
     assert _human_run(project, printed).returncode == 0  # the build of command_text, as the person runs it
     code, taken = _do(command)
     assert taken["status"] == "ok", taken
@@ -177,3 +181,132 @@ def test_a_review_under_the_label_of_the_writer_opens_under_another(tmp_path: Pa
     assert "--invocation-id" in refused["fix"], refused["fix"]
     code, opened = _api("prepare", run["root"], "tc-reviewer:canonical", *review, "reviewer-1")  # «отдельной сессией», под своим именем
     assert code == 0, opened
+
+
+# the rows of the table of frequent refusals whose advice no probe had followed yet
+
+
+def _again(run_root: Path, stage: str, value: object) -> tuple[int, dict]:
+    """The mended answer, as the fix of a refused one says: into the slot and ``submit --transport-attempts 2``."""
+    write_slot(run_root, stage, value)
+    return _api("submit", run_root, stage, "--transport-attempts", "2")
+
+
+@pytest.mark.slow
+def test_a_fragment_with_a_broken_rule_is_mended_by_its_diagnostics(tmp_path: Path) -> None:
+    run = generator_run(tmp_path)
+    stage, value = run["stages"][0], {key: item for key, item in run["values"][0].items() if key != "digest"}
+    assert _api("prepare", run["root"], stage)[0] == 0
+    broken = copy.deepcopy(value)
+    broken["source_to_canonical_mappings"][0]["canonical_requirement_ids"] = ["CREQ-NOWHERE-001"]
+    write_slot(run["root"], stage, broken)
+
+    code, refused = _api("submit", run["root"], stage)
+
+    assert (code, refused["code"]) == (2, "BATCH_SEMANTIC_CONFLICT"), refused
+    assert "--transport-attempts 2" in refused["fix"] and all(row["fix"] and row["path"] for row in refused["diagnostics"]), refused
+    code, done = _again(run["root"], stage, value)
+    assert code == 0, done
+
+
+@pytest.mark.slow
+def test_a_file_of_the_run_in_the_evidence_of_the_reviewer_is_left_out(tmp_path: Path) -> None:
+    run = generated_run(tmp_path)
+    assert open_review(run, "--model-id", "model-v1")[0] == 0
+    candidate_file(run)
+    good = json.loads(Path(write_review_answer(run, "ПРИНЯТО")).read_bytes())
+    wrong = put_json(run["tmp"] / "wrong.json", {**good, "evidence": ["model-stage-artifacts/answer.json"]})
+
+    code, refused = select_verdict(run, wrong)
+
+    assert (code, refused["code"]) == (2, "REVIEWER_EVIDENCE_PATH_UNKNOWN"), refused
+    assert "убери ключ" in refused["fix"], refused["fix"]  # the list is empty without the file of the run: no key
+    code, done = select_verdict(run, put_json(run["tmp"] / "mended.json", good), "--transport-attempts", "2")
+    assert code == 0, done
+
+
+@pytest.mark.slow
+def test_a_rework_of_a_wrong_shape_is_mended_and_given_once_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run, root = _prepared_rework(tmp_path, monkeypatch, capsys)
+    good = _reworked(run)
+    steps = good["test_cases"][0]["steps"]
+    write_slot(root, REWORK, _reworked(run, steps=steps + steps))  # every step twice
+
+    code, refused = _api("submit", root, REWORK)
+
+    assert (code, refused["code"]) == (2, "REWORK_INVALID"), refused
+    code, done = _again(root, REWORK, good)
+    assert code == 0, done
+
+
+@pytest.mark.slow
+def test_reports_of_other_tests_go_after_the_whole_command_of_materialize(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = _build_project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    report = project / REPORT
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(_junit([("other.module.tests", "test_x")], suite=_word(printed)), encoding="utf-8")
+    ingest = ("ingest", "--project", project, "--run", run_root.name)
+
+    code, refused = _cli(run_pipeline, *ingest)
+
+    assert (code, refused["code"]) == (2, "INGEST_REPORT_MISMATCH"), refused
+    assert "запустите команду из materialize" in refused["fix"], refused["fix"]
+    assert _human_run(project, printed).returncode == 0  # «целиком»: it writes its own report over the other one
+    code, taken = _cli(run_pipeline, *ingest)
+    assert taken["status"] == "ok", taken
+
+
+@pytest.mark.slow
+def test_a_close_cut_in_ingest_is_done_by_ingest_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import finalize_attempt
+
+    project, run_root, _attempt_id = _build_project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    assert _human_run(project, printed).returncode == 0
+    ingest = ("ingest", "--project", project, "--run", run_root.name)
+
+    def cut(*_args: object) -> None:
+        raise OSError("cut")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(finalize_attempt, "finalize_durable_execution_attempt", cut)
+        code, refused = _cli(run_pipeline, *ingest)
+
+    assert (code, refused["code"]) == (2, "FINALIZATION"), refused
+    assert "повторите ingest" in refused["fix"], refused["fix"]
+    code, taken = _cli(run_pipeline, *ingest)
+    assert taken["status"] == "ok", taken
+
+
+@pytest.mark.slow
+def test_a_project_changed_after_scan_closes_the_run_and_a_new_one_is_not_blocked(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = _build_project(tmp_path)
+    source = next(path for path in sorted(project.rglob("*.py")) if ".pilot-runs" not in path.parts and ".venv" not in path.parts)
+    before = source.read_bytes()
+    source.write_bytes(before + b"\n# changed\n")
+    materialize = ("materialize", "--project", project, "--run", run_root.name)
+
+    code, refused = _cli(run_pipeline, *materialize)
+
+    assert (code, refused["code"]) == (2, "BASELINE_DRIFT"), refused
+    assert source.name in refused["message"] and "новый прогон" in refused["message"] and "--new-run" in refused["message"], refused["message"]
+    source.write_bytes(before)
+    assert _cli(run_pipeline, *materialize)[0] == 2  # putting the file back does not reopen the run: a new one is the whole way on
+    _scan_not_blocked(run_root)
+
+
+@pytest.mark.slow
+def test_a_document_with_a_secret_word_in_its_name_is_taken_under_another(tmp_path: Path) -> None:
+    project = python_project(tmp_path, runtime=False)
+    document = project / "services" / "api" / "docs" / "feature.md"
+    named = document.rename(document.with_name("token.md"))
+    scan = ("scan", "--project", project, "--profile", "cases-only-v1", "--module", "services/api", "--docs")
+
+    code, refused = _cli(run_pipeline, *scan, "services/api/docs/token.md")
+
+    assert (code, refused["code"]) == (2, "TASK_DOC_OUTSIDE_CONTEXT"), refused
+    assert "переименуйте" in refused["fix"], refused["fix"]
+    named.rename(document)
+    code, scanned = _cli(run_pipeline, *scan, "services/api/docs/feature.md")
+    assert code == 0 and scanned["state"] == "marker", scanned
